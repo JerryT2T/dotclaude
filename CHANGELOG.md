@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.413.1] — 2026-11-29
+
+### Fixed
+- devops Home: the 👉/⏳/🟩 chips and „→ Batch“ open sessions the Home session did not start: on the app's refusal the press opens the session's app link instead of showing an error toast.
+
 ## [0.413.0] — 2026-11-28
 
 ### Added
