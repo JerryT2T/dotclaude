@@ -502,8 +502,10 @@ async function main() {
   if (!all.length) return { code: 0, stdout: '', stderr: '' };
   const modules = selectModules(manifest, event, payload, PLUGIN_ROOT, { fast });
   if (!modules.length) return { code: 0, stdout: '', stderr: '' };
+  const toRun = require('./idle').dropIdle(modules, payload);
+  if (!toRun.length) return { code: 0, stdout: '', stderr: '' };
   const lanes = loadLanes();
-  const r = await runEvent({ event, raw, payload, modules, budgetS: eventBudgetS(all), startedAt, processMode: dispatchDisabled(), tele, lanes: lanes ? lanes[laneKey] : undefined });
+  const r = await runEvent({ event, raw, payload, modules: toRun, budgetS: eventBudgetS(all), startedAt, processMode: dispatchDisabled(), tele, lanes: lanes ? lanes[laneKey] : undefined });
   const p = payload && typeof payload === 'object' ? payload : {};
   return { ...r, guarded: guardedLane(all, fast), sessionId: typeof p.session_id === 'string' ? p.session_id : '', tool: typeof p.tool_name === 'string' ? p.tool_name : '' };
 }
