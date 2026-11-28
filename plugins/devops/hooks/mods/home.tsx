@@ -805,17 +805,47 @@ function pressCleanup($: EngineInterface, ctx: HomeCtx): void {
 }
 
 /**
- * A state tile: bring that session to the front through the app's own window tool. The session's `link` as an
- * anchor hands the click to the OS instead of the app, so the press goes through the app's own tool.
+ * The OS command that hands a session's app deep link (`claude://claude.ai/…`, from list_sessions' `link`) to the
+ * Claude app, which then shows that session in its main pane. Only that exact shape passes, so nothing a title or
+ * a row could carry reaches a shell; anything else answers null.
+ */
+export function deepLinkCommands(link: string, win: boolean): string[][] {
+  if (!/^claude:\/\/claude\.ai\/[A-Za-z0-9_/-]+$/.test(String(link || ''))) return []
+  // Windows: the URL protocol handler directly (no cmd quoting); macOS `open`, then Linux `xdg-open`.
+  return win ? [['rundll32', 'url.dll,FileProtocolHandler', link]] : [['open', link], ['xdg-open', link]]
+}
+
+/**
+ * A state tile: bring that session to the front. `open_session_in` only arranges this session and the sessions it
+ * started ("was not started from this session" for every other one, and refused while the cursor sits in a text
+ * field), so a refusal falls back to the session's deep link, which the app opens for any session.
  */
 function pressOpen($: EngineInterface, s: HomeSession): void {
   void (async () => {
+    let why = 'unbekannt'
     try {
       const res = await $.mcp.call('ccd_window', 'open_session_in', { session_id: s.id, target: 'focus' })
-      if (res.isError) throw new Error(textOf(res).slice(0, 160))
+      if (!res.isError) return
+      why = textOf(res).slice(0, 160)
     } catch (err) {
-      $.ui.toast(`Sitzung „${s.title.replace(/^\S+\s+➜\s+/u, '').slice(0, 40)}“ lässt sich nicht öffnen: ${err instanceof Error ? err.message : 'unbekannt'}`, { timeoutMs: 8000 })
+      why = err instanceof Error ? err.message : why
     }
+    let win = false
+    try {
+      win = (await $.env.get('OS')) === 'Windows_NT'
+    } catch {
+      win = false
+    }
+    for (const cmd of deepLinkCommands(s.link, win)) {
+      try {
+        const r = await $.process.run(cmd, { timeoutMs: BROWSER_TIMEOUT_MS })
+        if (r.exitCode === 0) return
+      } catch {
+        // command not there: try the next one
+      }
+    }
+    if (!s.link) why = `${why} (kein App-Link für diese Sitzung)`
+    $.ui.toast(`Sitzung „${s.title.replace(/^\S+\s+➜\s+/u, '').slice(0, 40)}“ lässt sich nicht öffnen: ${why}`, { timeoutMs: 8000 })
   })()
 }
 
