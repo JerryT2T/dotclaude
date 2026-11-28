@@ -129,6 +129,16 @@
         "hunks": [
           "4a52ea8cc5c7"
         ]
+      },
+      {
+        "ship": "claude/project-thread-hx50gy",
+        "by": "Jerry",
+        "value": "122 (generated count: this ship's hook plus the one from #1254)",
+        "decided": true,
+        "at": "2026-11-28T23:59:27.736Z",
+        "hunks": [
+          "5b98f0359370"
+        ]
       }
     ],
     "README.md›hooks-summary›count": [
@@ -533,6 +543,16 @@
         "hunks": [
           "4815c33dbf5a"
         ]
+      },
+      {
+        "ship": "claude/project-thread-hx50gy",
+        "by": "Jerry",
+        "value": "35 (generated count incl. 1 new pre hook)",
+        "decided": true,
+        "at": "2026-11-28T23:59:27.736Z",
+        "hunks": [
+          "3c26e4d159e7"
+        ]
       }
     ],
     "plugins/devops/docs/architecture.html›devops:count:hooks:prompt›value": [
@@ -596,6 +616,16 @@
         "at": "2026-11-28T01:05:56.761Z",
         "hunks": [
           "a8e65e057fe7"
+        ]
+      },
+      {
+        "ship": "claude/project-thread-hx50gy",
+        "by": "Jerry",
+        "value": "122 (generated count: this ship's hook plus the one from #1254)",
+        "decided": true,
+        "at": "2026-11-28T23:59:27.736Z",
+        "hunks": [
+          "1ca38cc22b06"
         ]
       }
     ],
