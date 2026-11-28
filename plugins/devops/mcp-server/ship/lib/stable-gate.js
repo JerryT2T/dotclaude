@@ -110,10 +110,11 @@ export function checkLatency({ rollup, percentile, now }) {
       }
       const med = hist ? percentile(hist, 0.5) : null;
       if (med === null) { ok = false; parts.push(`${ev}: keine Daten`); continue; }
-      if (med >= LATENCY_MAX_MS) ok = false;
+      // med is a bucket upper bound: the 500 ms bucket means "median <= 0.5 s", which meets the limit.
+      if (med > LATENCY_MAX_MS) ok = false;
       parts.push(`${ev}: Median ≤ ${med} ms`);
     }
-    return { id: "latency", ok, detail: `${parts.join(", ")} (Grenze < ${LATENCY_MAX_MS} ms, ${LATENCY_DAYS} Tage)` };
+    return { id: "latency", ok, detail: `${parts.join(", ")} (Grenze ≤ ${LATENCY_MAX_MS} ms, ${LATENCY_DAYS} Tage)` };
   });
 }
 
