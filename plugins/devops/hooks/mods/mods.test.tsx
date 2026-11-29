@@ -2077,8 +2077,9 @@ test('under the prompt: "● devops" beside the engine hint; a press opens the d
     home = await $.ui.mount({ ...pane('devops-home', 'devops Home'), surface: 'desktop' } as any)
     text = JSON.stringify((await home.find({ type: 'Text', text: /≈ 20 k/ })) ?? '')
   }
-  expect(text).toMatch(/≈ 20 k/) // the headline tile: the net estimate
-  expect(await home.find({ type: 'Text', text: /searches narrowed/ })).toBeDefined()
+  expect(text).toMatch(/≈ 20 k/) // the kept-out side of the token balance
+  expect(await home.find({ key: 'home-stat-balance' })).toBeDefined()
+  expect(await home.find({ type: 'Text', text: /Suchen eingegrenzt/ })).toBeDefined()
   expect(await home.find({ type: 'Text', text: /devops 9.9.9/ })).toBeDefined()
   // The ⏻ in the head owns on/off now (C17): no switch row in any tab.
   expect(await home.find({ key: 'home-devops-switch' })).toBeUndefined()

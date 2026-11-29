@@ -13,16 +13,16 @@
  * "＋ Batch" (fills the prompt box, see batchPrompt) or "→ Batch". Einstellungen is a grouped list (label left, value
  * right, › opens the choice): Allgemein (Browser, Ausgabestil = scripts/output-style.js, user level), Claude-Projekte
  * behind the `project-threads` feature (Threads starten, Ausnahmen, Voraussetzungen as keywords with ⓘ, the copy
- * button for the project-instructions block), Hilfe (restart the tour). Statistik shows the info card's figures as big
- * numbers with proportion bars, from InfoData only. A five-step first-run tour overlays the pane once per machine
- * (`~/.claude/devops-home-tour.json`).
+ * button for the project-instructions block), Hilfe (restart the tour). Statistik leads with the token
+ * balance (kept out by the token guard vs written in by the hooks, one sum), then activity tiles, from InfoData only.
+ * A five-step first-run tour overlays the pane once per machine (`~/.claude/devops-home-tour.json`).
  *
  * Pure helpers are exported for the tests; the engine side reaches the rest of the mod only through `HomeDeps`.
  */
 import type { EngineInterface } from 'claude-code'
 
 import type { Budget, InfoData } from '../../types/index'
-import { bandBars, budgetBarAlt, budgetBarSvg, BUDGET_BAR_SIZE, infoHeadline, infoIsEmpty, infoRows } from './format'
+import { bandBars, budgetBarAlt, budgetBarSvg, BUDGET_BAR_SIZE, compactTokens, infoHeadline, infoIsEmpty, infoRows } from './format'
 import { featureAllowed, homeDir } from './gate'
 import type { BudgetBar, InfoRow, Locale } from './format'
 
@@ -873,7 +873,12 @@ const ICON_COLOR = '#cfcfcf'
 const TIP_WIDTH = 40
 /** C9: the pane's icons a step larger than the text glyphs they replaced. */
 const ICON = 22
-const SHARE_W = 180
+/** Statistik: the two sides of the balance and the bar track. */
+const KEPT_COLOR = '#3fb950'
+const OWN_COLOR = '#d29922'
+const TRACK_COLOR = '#2f2f2f'
+const BAR_LABEL_W = 16
+const BAR_VALUE_W = 9
 
 // ── pure (round 2) ───────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -900,41 +905,61 @@ export function bedSvg(color: string): string {
   )
 }
 
-/** A two-part proportion bar: `a` in `ca` from the left, the rest `b` in `cb`. */
-export function shareSvg(a: number, b: number, ca: string, cb: string, width = SHARE_W): string {
-  const total = Math.max(0, a) + Math.max(0, b)
-  const wa = total > 0 ? Math.round((Math.max(0, a) / total) * width) : 0
-  return (
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="10" viewBox="0 0 ${width} 10">` +
-    `<rect x="0" y="1" width="${width}" height="8" rx="4" fill="${cb}"/>` +
-    (wa > 0 ? `<rect x="0" y="1" width="${wa}" height="8" rx="4" fill="${ca}"/>` : '') +
-    '</svg>'
-  )
+/**
+ * The token balance of the last 7 days, the one sum the Statistik tab leads with: what the token guard kept out of
+ * the context (`kept`, an estimate: blocked minus released) against what the devops hooks wrote into it themselves
+ * (`own`, measured: characters ÷ 4; null when the hook telemetry has no rollup). `net` = kept − own, or null without
+ * `own`. The two were shown as unrelated numbers before (a hero of ≈ 1,1 M beside a tile of ≈ 923 k): they are the
+ * two sides of one balance, so the tab draws them as such.
+ */
+export type StatBalance = { kept: number; own: number | null; net: number | null; blocks: number; released: number }
+/** One measured activity of the week: big value, label, and its basis as a visible line (no hover needed). */
+export type StatFact = { key: string; value: string; label: string; sub: string }
+
+/** "+0,2 M" / "−90 k" / "0": a signed token amount, the sign always written. */
+export function signedTokens(n: number, loc: Locale): string {
+  if (Math.round(n) === 0) return '0'
+  return `${n > 0 ? '+' : '−'}${compactTokens(Math.abs(n), loc)}`
 }
 
-export type StatShare = { a: number; b: number; aLabel: string; bLabel: string }
-export type StatTile = InfoRow & { share?: StatShare }
+/** A bar's share of the larger side, in whole percent; a non-zero value never vanishes below 2 %. */
+export function barPct(v: number, max: number): number {
+  if (!(v > 0) || !(max > 0)) return 0
+  return Math.max(2, Math.min(100, Math.round((v / max) * 100)))
+}
+
+function dayMonthDe(t: number): string {
+  const d = new Date(t)
+  return `${String(d.getUTCDate()).padStart(2, '0')}.${String(d.getUTCMonth() + 1).padStart(2, '0')}.`
+}
 
 /**
- * C15: the Statistik tab from InfoData only. The hero is the net estimate with blocked vs released searches; a tile
- * gets a proportion bar where the data carries two parts of one whole (reused of shipped branches, gain vs own cost).
- * InfoData keeps 7-day sums, no per-day series, so there is no sparkline: nothing is drawn that was not measured.
+ * C15, reworked (2026-11-29): the Statistik tab from InfoData only, nothing drawn that was not measured. `balance`
+ * whenever either side has data; `facts` = the week's activity, each with its basis spelled out.
  */
-export function statTiles(d: InfoData | null, loc: Locale): { hero: StatTile | null; tiles: StatTile[] } {
-  if (!d || infoIsEmpty(d)) return { hero: null, tiles: [] }
+export function statModel(d: InfoData | null, loc: Locale): { balance: StatBalance | null; facts: StatFact[] } {
+  if (!d || infoIsEmpty(d)) return { balance: null, facts: [] }
   const b = d.benefit
-  const hero: StatTile | null = b.net7 > 0
-    ? { ...infoHeadline(d, loc), ...(b.blocks7 + b.released7 > 0 ? { share: { a: b.blocks7, b: b.released7, aLabel: `${b.blocks7} gehalten`, bLabel: `${b.released7} freigegeben` } } : {}) }
+  const own = d.overhead ? d.overhead.ownTokens7 : null
+  const balance: StatBalance | null = b.blocks7 + b.released7 > 0 || b.net7 > 0 || (own !== null && own > 0)
+    ? { kept: b.net7, own, net: own === null ? null : b.net7 - own, blocks: b.blocks7, released: b.released7 }
     : null
-  const tiles = infoRows(d, loc).map((r): StatTile => {
-    if (r.key === 'info-shipped' && d.ships && d.ships.reused7 > 0 && d.ships.reused7 <= d.ships.branches7) {
-      const rest = d.ships.branches7 - d.ships.reused7
-      return { ...r, share: { a: d.ships.reused7, b: rest, aLabel: `${d.ships.reused7} wiederverwendet`, bLabel: `${rest} neu` } }
-    }
-    if (r.key === 'info-own' && d.overhead && b.net7 > 0) return { ...r, share: { a: b.net7, b: d.overhead.ownTokens7, aLabel: 'Nutzen', bLabel: 'eigene Kosten' } }
-    return r
-  })
-  return { hero, tiles }
+  const facts: StatFact[] = []
+  if (b.narrowed > 0) {
+    facts.push({ key: 'narrowed', value: String(b.narrowed), label: 'Suchen eingegrenzt', sub: `bis zu ${compactTokens(b.narrowedTokens, loc)} Tokens kleiner${b.since === null ? '' : ` · seit ${dayMonthDe(b.since)}`}` })
+  }
+  if (d.overhead && d.overhead.guardBlocks7 > 0) {
+    facts.push({ key: 'guards', value: String(d.overhead.guardBlocks7), label: 'Eingriffe der Schutz-Hooks', sub: 'Aufrufe angehalten · 7 Tage' })
+  }
+  if (d.ships && d.ships.branches7 > 0) {
+    const r = d.ships.reused7
+    facts.push({ key: 'shipped', value: String(d.ships.branches7), label: d.ships.branches7 === 1 ? 'Branch ausgeliefert' : 'Branches ausgeliefert', sub: r > 0 ? `${r} ${r === 1 ? 'Testlauf' : 'Testläufe'} wiederverwendet · 7 Tage` : 'jeder mit eigenem Testlauf · 7 Tage' })
+  }
+  if (d.api && d.api.runs7 > 0) {
+    const usd = d.api.usd7.toFixed(2).replace('.', ',')
+    facts.push({ key: 'api', value: `${usd} $`, label: 'API-Guthaben statt Abo', sub: `${d.api.runs7} ${d.api.runs7 === 1 ? 'Nebenlauf' : 'Nebenläufe'} · 7 Tage` })
+  }
+  return { balance, facts }
 }
 
 /** C16: one keyword per prerequisite; the full sentence (the path) sits behind its ⓘ. */
@@ -1281,43 +1306,67 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
 
   // ── Statistik (C15) ──
   if (tab === 'stats') {
-    const { hero, tiles } = statTiles(s.info, loc)
-    const share = (key: string, sh: StatShare, ca: string) => (
-      <Box key={key} flexDirection="column">
-        <Svg source={shareSvg(sh.a, sh.b, ca, '#3a3a3a')} alt={`${sh.aLabel} · ${sh.bLabel}`} width={SHARE_W} height={10} />
-        <Text dimColor size="footnote">{`${sh.aLabel} · ${sh.bLabel}`}</Text>
+    // Every basis is a visible line, not a hover tooltip: the ⓘ overlays were clipped at the pane's edge.
+    const { balance, facts } = statModel(s.info, loc)
+    const bar = (key: string, label: string, v: number, max: number, color: string, value: string) => (
+      <Box key={key} flexDirection="row" alignItems="center" columnGap={1}>
+        <Box width={BAR_LABEL_W}><Text>{label}</Text></Box>
+        <Box flexGrow={1} height={1} backgroundColor={TRACK_COLOR} flexDirection="row">
+          {barPct(v, max) > 0 ? <Box width={`${barPct(v, max)}%`} height={1} backgroundColor={color} /> : null}
+        </Box>
+        <Box width={BAR_VALUE_W} justifyContent="flex-end"><Text tabular>{value}</Text></Box>
       </Box>
     )
+    const balanceCard = (bl: StatBalance) => {
+      const max = Math.max(bl.kept, bl.own ?? 0)
+      const plus = bl.net !== null && bl.net >= 0
+      const big = bl.net === null ? `≈ ${compactTokens(bl.kept, loc)}` : `≈ ${signedTokens(bl.net, loc)}`
+      const caption = bl.net === null
+        ? 'Tokens aus deinem Kontext ferngehalten (Eigenverbrauch der Hooks nicht gemessen)'
+        : plus
+          ? 'Tokens weniger in deinem Kontext, nach Abzug dessen, was devops selbst hineinschreibt'
+          : 'Tokens mehr in deinem Kontext: die Hooks schrieben mehr hinein, als der Token-Schutz fernhielt'
+      const keptWhy = bl.blocks + bl.released > 0
+        ? `Ferngehalten: ${bl.blocks} große Such- und Leseaufrufe angehalten${bl.released > 0 ? `, ${bl.released} liefen beim zweiten Versuch doch und sind abgezogen` : ''}. Geschätzt.`
+        : 'Ferngehalten: diese Woche nichts angehalten.'
+      return (
+        <Box key="home-stat-balance" flexDirection="column" rowGap={1} borderStyle="round" borderColor={plus ? HEAD.on.border : GROUP_BORDER} backgroundColor={plus ? HEAD.on.bg : GROUP_BG} paddingX={2} paddingY={1}>
+          <Box flexDirection="row" alignItems="center">
+            <Text bold>Token-Bilanz</Text>
+            <Box flexGrow={1} />
+            <Text dimColor size="footnote">letzte 7 Tage</Text>
+          </Box>
+          <Box flexDirection="column">
+            <Text key="home-stat-net" bold size="title" tabular color={bl.net === null || plus ? HEAD.on.dot : OWN_COLOR}>{big}</Text>
+            <Text dimColor>{caption}</Text>
+          </Box>
+          <Box flexDirection="column" rowGap={1}>
+            {bar('home-stat-kept', 'Ferngehalten', bl.kept, max, KEPT_COLOR, `≈ ${compactTokens(bl.kept, loc)}`)}
+            {bl.own !== null ? bar('home-stat-own', '− Eigenverbrauch', bl.own, max, OWN_COLOR, `≈ ${compactTokens(bl.own, loc)}`) : null}
+          </Box>
+          <Box flexDirection="column">
+            <Text dimColor size="footnote">{keptWhy}</Text>
+            {bl.own !== null ? <Text dimColor size="footnote">Eigenverbrauch: Text, den die devops-Hooks selbst in den Kontext schreiben (Hinweise, Regeln). Gemessen, Zeichen ÷ 4.</Text> : null}
+          </Box>
+        </Box>
+      )
+    }
     return frame(
       <Box key="home-stats" flexDirection="column" rowGap={1}>
-        <Text dimColor size="footnote">7 TAGE</Text>
-        {hero ? (
-          <Box key="home-stat-hero" flexDirection="column" rowGap={1} borderStyle="round" borderColor={HEAD.on.border} backgroundColor={HEAD.on.bg} paddingX={2} paddingY={1}>
-            <Box flexDirection="row" alignItems="center" columnGap={1}>
-              <Text bold size="heading" tabular color={HEAD.on.dot}>{hero.value}</Text>
-              <Box flexGrow={1} />
-              {iBtn('stat-hero', hero.note)}
-            </Box>
-            <Text>{hero.label}</Text>
-            {hero.share ? share('home-stat-hero-share', hero.share, HEAD.on.ring) : null}
-            {iNote('stat-hero', hero.note)}
-          </Box>
-        ) : tiles.length ? <Text key="home-quality" bold color={STATE_COLOR.done}>✓ Nutzen diese Woche: Qualität statt Tokens</Text> : null}
-        {!hero && !tiles.length ? <Text key="home-info-empty" dimColor>Noch keine devops-Messwerte.</Text> : null}
-        <Box key="home-stat-grid" flexDirection="row" flexWrap="wrap" columnGap={1} rowGap={1}>
-          {tiles.map(t => (
-            <Box key={`tile-${t.key}`} flexDirection="column" rowGap={0} width={30} borderStyle="round" borderColor={GROUP_BORDER} backgroundColor={GROUP_BG} paddingX={1} paddingY={1}>
-              <Box flexDirection="row" alignItems="center" columnGap={1}>
-                <Text bold size="heading" tabular>{t.value}</Text>
-                <Box flexGrow={1} />
-                {t.note ? iBtn(`stat-${t.key}`, t.note) : null}
+        {balance ? balanceCard(balance) : null}
+        {!balance && !facts.length ? <Text key="home-info-empty" dimColor>Noch keine devops-Messwerte.</Text> : null}
+        {facts.length ? <Text key="home-stat-act" dimColor size="footnote">AKTIVITÄT</Text> : null}
+        {facts.length ? (
+          <Box key="home-stat-grid" flexDirection="row" flexWrap="wrap" columnGap={1} rowGap={1}>
+            {facts.map(f => (
+              <Box key={`tile-${f.key}`} flexDirection="column" flexGrow={1} minWidth={20} borderStyle="round" borderColor={GROUP_BORDER} backgroundColor={GROUP_BG} paddingX={1} paddingY={1}>
+                <Text bold size="heading" tabular>{f.value}</Text>
+                <Text>{f.label}</Text>
+                {f.sub ? <Text dimColor size="footnote">{f.sub}</Text> : null}
               </Box>
-              <Text>{t.label}</Text>
-              {t.share ? share(`tile-${t.key}-share`, t.share, '#8957e5') : null}
-              {t.note ? iNote(`stat-${t.key}`, t.note) : null}
-            </Box>
-          ))}
-        </Box>
+            ))}
+          </Box>
+        ) : null}
         {foot}
       </Box>,
     )
