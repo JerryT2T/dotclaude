@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.417.0] — 2026-11-29
+
+### Fixed
+- **Concept implement click (#1240):** an implement click on an artifact concept page is now recorded as an open implement order, and a new hook (`pre.concept.implement-order`) holds back a decision card or question until the build has started. The digest output names the build-now order as well. Before, a session could weigh an older "concept only" brief above the click and ask for approval a second time.
+
+### Added
+- Eval cases `implement-click-starts-build` (reworked: thread tools as bait, submission read through `digest`) and `implement-order-holds-card` (exercises the hook live).
+
+### Changed
+- **Claude Project threads:** the checklist is brought to its true state before a turn ends; a ship that stopped at a gate is reported with the gate and the ask instead of staying on "running".
+
+### Known limits
+- The hook stops the card, not a question written as a plain thread message.
+
 ## [0.416.0] — 2026-11-29
 
 ### Added
