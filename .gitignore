@@ -129,3 +129,6 @@ memory/
 # Runtime .claude/ dirs created when the plugin runs with a plugin dir as cwd
 # (e.g. `claude plugin eval` from plugins/devops) — never authored content.
 plugins/**/.claude/
+
+# MCP server lease files (hooks/lib/cache-inuse.js)
+.mcp-lease/
