@@ -37,6 +37,8 @@ const realTmp = os.tmpdir();
 const root = fs.mkdtempSync(path.join(realTmp, "vt-"));
 for (const k of ["TEMP", "TMP", "TMPDIR"]) process.env[k] = root;
 for (const k of ["CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_HOST_SESSION_ID", "CODEX_COMPANION_SESSION_ID"]) delete process.env[k];
+// The machine's real backlog report would add a 📋 point to every card a test renders: a per-file empty one.
+if (!process.env.DEVOPS_BACKLOG_REPORT) process.env.DEVOPS_BACKLOG_REPORT = path.join(root, "backlog-report.json");
 process.env.CLAUDE_PLUGIN_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "plugins", "devops");
 
 afterAll(() => {

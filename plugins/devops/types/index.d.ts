@@ -184,6 +184,8 @@ declare module 'claude-code' {
       progress: Progress
       /** The band's cleanup block expanded (per session). */
       fold: boolean
+      /** The band's backlog block expanded (per session). */
+      backlogFold: boolean
       /** A ship / released / finished card is on record: no open work until a new edit or an open plan. */
       settled: boolean
       /** The hint card's points are expanded behind its `?` (per session). */

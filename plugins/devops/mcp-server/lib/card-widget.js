@@ -178,6 +178,15 @@ export const CONCLUDE = {
  * hints (open items of kind "cleanup", ship_hygiene). Never primary, never
  * Nachbessern — a shipped card stays finished, cleanup is an extra.
  */
+/**
+ * The backlog button: the issues piled up against their 30-day mean
+ * (backlog-hint.js). Sends the do-run trigger phrase; never primary.
+ */
+export const BACKLOG = {
+  de: { label: "Backlog abarbeiten", icon: "list-check", tooltip: "Legt „Backlog abarbeiten“ ins Eingabefeld — Enter startet den Backlog-Lauf (erst eine kurze Rückfrage)." },
+  en: { label: "Run the backlog", icon: "list-check", tooltip: "Puts \"run the backlog\" into the input box — Enter starts the backlog run (one short question set first)." },
+};
+
 export const CLEANUP = {
   de: { label: "Aufräumen", icon: "trash", tooltip: "Legt die vorbereitete Antwort auf die Aufräum-Hinweise ins Eingabefeld — Enter sendet." },
   en: { label: "Clean up", icon: "trash", tooltip: "Puts the prepared answer to the cleanup hints into the input box — Enter sends." },
@@ -357,6 +366,11 @@ export function buttonsFor(buttonsKey, lang = "de", opts = {}) {
     const c = CLEANUP[lang] || CLEANUP.de;
     buttons.push({ label: c.label, icon: c.icon, prompt: tidy, tooltip: c.tooltip });
   }
+  const backlog = String((opts && opts.backlog) || "").trim();
+  if (backlog && !(opts && Array.isArray(opts.custom) && opts.custom.length)) {
+    const b = BACKLOG[lang] || BACKLOG.de;
+    buttons.push({ label: b.label, icon: b.icon, prompt: backlog, tooltip: b.tooltip });
+  }
   if (opts && opts.appStart) buttons.push(appStartButton(lang));
   const handoff = opts && opts.guideHandoff;
   if (handoff && handoff.service && !(guideStep && !(opts && opts.readOnly))) buttons.push(guideHandoffButton(handoff.service, lang));
@@ -383,7 +397,7 @@ const WRAP_LABEL_MAX = 24;
 export function wrapUpArgs(model) {
   if (!model || model.variant === "test-minimal") return {};
   const lang = model.lang === "en" ? "en" : "de";
-  const buttons = buttonsFor(model.buttonsKey, lang, { custom: model.customButtons, extra: model.extraButtons, version: model.promoteVersion, replies: model.replies, cleanup: model.cleanup, noShip: model.noShip, guideHandoff: model.guideHandoff, appStart: model.appStart, nextStep: model.nextStep, readOnly: model.readOnly, close: model.close });
+  const buttons = buttonsFor(model.buttonsKey, lang, { custom: model.customButtons, extra: model.extraButtons, version: model.promoteVersion, replies: model.replies, cleanup: model.cleanup, backlog: model.backlog, noShip: model.noShip, guideHandoff: model.guideHandoff, appStart: model.appStart, nextStep: model.nextStep, readOnly: model.readOnly, close: model.close });
   if (!buttons.length) return {};
   // The close button is the second choice beside a promotion: promote or call it done.
   const rest = buttons.filter((a) => !a.primary);
@@ -582,7 +596,7 @@ export function cardWidgetData(model, repoUrl = "") {
   const nz = (v) => (v ? v : undefined);
   const arr = (a) => (Array.isArray(a) ? a : []);
   const list = (a) => (arr(a).length ? a : undefined);
-  const buttons = buttonsFor(model.buttonsKey, lang, { custom: model.customButtons, extra: model.extraButtons, version: model.promoteVersion, replies: model.replies, cleanup: model.cleanup, noShip: model.noShip, guideHandoff: model.guideHandoff, appStart: model.appStart, nextStep: model.nextStep, readOnly: model.readOnly, close: model.close });
+  const buttons = buttonsFor(model.buttonsKey, lang, { custom: model.customButtons, extra: model.extraButtons, version: model.promoteVersion, replies: model.replies, cleanup: model.cleanup, backlog: model.backlog, noShip: model.noShip, guideHandoff: model.guideHandoff, appStart: model.appStart, nextStep: model.nextStep, readOnly: model.readOnly, close: model.close });
   const prNum = model.pipelinePr && model.pipelinePr.number;
   const b = model.budget;
   let bu;

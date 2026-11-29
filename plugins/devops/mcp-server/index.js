@@ -63,6 +63,7 @@ import { ensureDeps } from "./lib/ensure-deps.js";
 import { detectRepoMode } from "./ship/lib/repo-mode.js";
 import { correctShipVariant, renderDowngradeNote } from "./lib/variant-guard.js";
 import { dropForeignOpenItems, foreignTokensFor } from "./lib/foreign-branches.js";
+import { backlogHint } from "./lib/backlog-hint.js";
 import { dropNextStepOpenItems, dropSelfManagedNotices, refuseInScopeFindings } from "./lib/open-admission.js";
 import { hasPending, pendingWhat, renderPendingLine, hasConcept, normalizePending, normalizeConcept, CONCEPT_LABEL } from "./lib/pending.js";
 import { clampText, clampEllipsis } from "./lib/soft-limits.js";
@@ -2323,9 +2324,13 @@ function baseDecisionBlock(input, lang, key, delivery, state) {
   // The version rides on the promote buttons (card-widget.js#buttonsFor): a
   // stale click on an old card promotes THAT version and never ships edits
   // made after it (prompt.ship.detect: a named version is promotion-only).
+  // The backlog hint (cleanup's sibling): where the card offers Aufräumen, a backlog piled up against its
+  // 30-day mean (backlog-report.json, scripts/backlog-scan.js) adds a 📋 point and the "Backlog abarbeiten" button.
+  const backlog = CONCLUDE_KEYS.has(key) || key === 'released' ? backlogHint(input.cwd, lang) : null;
   return {
-    heading, context, points: iconizePoints(shown, input), buttonsKey, version: ctx.version || null, replies, noShip, guideHandoff, appStart,
+    heading, context, points: [...iconizePoints(shown, input), ...(backlog ? [pointIcon('📋', backlog.point)] : [])], buttonsKey, version: ctx.version || null, replies, noShip, guideHandoff, appStart,
     cleanup: CONCLUDE_KEYS.has(key) || key === 'released' ? cleanupReplies(input, lang) : [],
+    backlog: backlog ? backlog.prompt : '',
     nextStep: key === 'analysis' || key === 'ship-successful-kept' ? keptNextStep(input) : '',
   };
 }
@@ -2444,6 +2449,7 @@ function buildCardModel(input, lang, key, buildId, usageData, delta5h, deltaWk, 
     promoteVersion: decision.version || null,
     replies: decision.replies || [],
     cleanup: decision.cleanup || [],
+    backlog: decision.backlog || '',
     noShip: !!decision.noShip,
     guideHandoff: decision.guideHandoff || null,
     appStart: !!decision.appStart,

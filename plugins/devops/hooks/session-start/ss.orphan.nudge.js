@@ -23,6 +23,11 @@
  *   "⚠ Concept-Bericht vom 15.11. nie gelandet → abschließen?" instead of only a count.
  *   ⚠ only for unmerged or uncommitted work in the current repo. It ends in a
  *   prompt, not a slash command: auto-cleanup is not user-invocable.
+ *   Backlog (same hint, other pile): when ~/.claude/backlog-report.json
+ *   (scripts/backlog-scan.js) says this repo's open issues are clearly above
+ *   its 30-day mean, one more line: "📋 Backlog: 18 offene Issues, Ø 30 Tage
+ *   11 → „Backlog abarbeiten“". An entry older than 6 h starts backlog-scan.js
+ *   detached for this repo (one gh call pair, never in the hook itself).
  */
 
 require('../lib/plugin-guard');
@@ -222,6 +227,58 @@ function telemetryLine({ lang = 'de', file, now = Date.now(), stamp } = {}) {
     : `⚠ Hook ${bad.hook} wurde in ${rate} % der letzten ${bad.runs} Läufe abgebrochen/Timeout (überlastete Maschine oder langsamer Hook)`;
 }
 
+const BACKLOG_MAX_AGE_MS = 72 * 3_600_000;
+const BACKLOG_REFRESH_MS = 6 * 3_600_000;
+
+function backlogReportPath() {
+  return process.env.DEVOPS_BACKLOG_REPORT || path.join(os.homedir(), '.claude', 'backlog-report.json');
+}
+
+/** This repo's entry of backlog-report.json (longest path prefix), or null. */
+function backlogEntry(report, cwd) {
+  if (!report || !Array.isArray(report.repos)) return null;
+  const here = norm(cwd);
+  return report.repos
+    .filter((r) => r && r.path && (here === norm(r.path) || here.startsWith(`${norm(r.path)}/`)))
+    .sort((a, b) => norm(b.path).length - norm(a.path).length)[0] || null;
+}
+
+/**
+ * "📋 Backlog: 18 open issues, 30-day mean 11 → "run the backlog"" when the
+ * entry is due and at most 72 h old; else null.
+ * @param {{cwd:string, lang?:string, report?:object|null, now?:number}} o
+ */
+function backlogLine({ cwd, lang = 'de', report, now = Date.now() }) {
+  const e = backlogEntry(report, cwd);
+  const t = Date.parse((e && e.at) || '');
+  if (!e || !e.due || !Number.isFinite(t) || now - t > BACKLOG_MAX_AGE_MS) return null;
+  const avg = String(Math.round(e.avg30 || 0));
+  return lang === 'en'
+    ? `📋 Backlog: ${e.open} open issues, 30-day mean ${avg} → "run the backlog"`
+    : `📋 Backlog: ${e.open} offene Issues, Ø 30 Tage ${avg} → „Backlog abarbeiten“`;
+}
+
+/** Starts backlog-scan.js detached when this repo's entry is missing or older than 6 h (1 h cooldown per repo). */
+function refreshBacklogIfStale(cwd, report, now = Date.now()) {
+  if (process.env.DEVOPS_ORPHAN_NO_SPAWN) return;
+  try {
+    const e = backlogEntry(report, cwd);
+    const t = Date.parse((e && e.at) || '');
+    if (Number.isFinite(t) && now - t < BACKLOG_REFRESH_MS) return;
+    const key = norm((e && e.path) || cwd).replace(/[^a-z0-9]+/gi, '-').slice(-80);
+    const marker = path.join(os.tmpdir(), `dotclaude-backlog-scan-${key}.started`);
+    try {
+      if (now - fs.statSync(marker).mtimeMs < SPAWN_COOLDOWN_MS) return;
+    } catch { /* never started */ }
+    fs.writeFileSync(marker, String(now));
+    const pluginRoot = process.env.CLAUDE_PLUGIN_ROOT || path.resolve(__dirname, '..', '..');
+    const child = require('child_process').spawn(process.execPath, [path.join(pluginRoot, 'scripts', 'backlog-scan.js'), '--repo', cwd], {
+      detached: true, stdio: 'ignore', windowsHide: true, cwd,
+    });
+    child.unref();
+  } catch { /* the nudge is best effort */ }
+}
+
 function main() {
   let input = '';
   process.stdin.setEncoding('utf8');
@@ -238,6 +295,14 @@ function main() {
         const orphan = buildNudge({ cwd: hook.cwd || process.cwd(), lang, report });
         if (orphan) lines.push(orphan);
       } catch { /* no report or unreadable */ }
+      try {
+        const cwd = hook.cwd || process.cwd();
+        let backlog = null;
+        try { backlog = JSON.parse(fs.readFileSync(backlogReportPath(), 'utf8')); } catch { /* no scan yet */ }
+        refreshBacklogIfStale(cwd, backlog);
+        const bl = backlogLine({ cwd, lang, report: backlog });
+        if (bl) lines.push(bl);
+      } catch { /* the backlog line is optional */ }
       try {
         const tl = telemetryLine({ lang, stamp: path.join(os.tmpdir(), 'dotclaude-hook-telemetry-nudged') });
         if (tl) lines.push(tl);
@@ -258,4 +323,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { buildNudge, reportPath, telemetryLine };
+module.exports = { buildNudge, reportPath, telemetryLine, backlogLine };
