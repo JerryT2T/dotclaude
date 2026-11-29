@@ -53,7 +53,10 @@ test("after connect the server writes its per-process heartbeat and prunes a dea
     expect(seen.fileAtConnect).toBe(false);
     expect(fs.existsSync(own)).toBe(true);
     // "<pid>\n<ppid>": the parent (Claude Code) attributes the server to its session
-    expect(fs.readFileSync(own, "utf8")).toBe(`${process.pid}\n${process.ppid}`);
+    // Lines 1-2 pid / ppid; line 3 the plugin root the server runs from (pre.mcp.health reads it).
+    const lines = fs.readFileSync(own, "utf8").split("\n");
+    expect(lines.slice(0, 2)).toEqual([String(process.pid), String(process.ppid)]);
+    expect(lines[2]).toMatch(/plugins[\\/]devops$/);
     expect(fs.existsSync(processPidFile(NAME, gone, dir))).toBe(false);
     expect(fs.existsSync(flatPidFile(NAME, gone, dir))).toBe(false);
   } finally {

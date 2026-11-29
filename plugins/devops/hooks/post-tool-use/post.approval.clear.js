@@ -19,6 +19,11 @@ function main(hook) {
   return null;
 }
 
+/** True when main() is a no-op for `hook` (dispatch/idle.js): a main-agent call. */
+function idle(hook) {
+  return !hook.agent_id;
+}
+
 if (require.main === module) {
   try {
     require('../lib/hook-input').runHook(main, { event: 'PostToolUse' });
@@ -27,4 +32,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { main };
+module.exports = { main, idle };

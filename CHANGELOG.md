@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.413.2] — 2026-11-29
+
+### Fixed
+- Plugin tools no longer fail as "MCP SERVER STALE" after a mid-session plugin update: the call goes through with a one-time restart notice; it is blocked only when the running server's files are really gone. A version dir leased by a live MCP server is never pruned.
+- Stable gate: a hook dispatch median in the 500 ms bucket counts as within the 0.5 s limit.
+
+### Changed
+- Faster hook dispatch: idle hooks no longer start a worker thread, and the redirect-scope guard no longer spawns git on every `2>&1` command.
+
 ## [0.413.1] — 2026-11-29
 
 ### Fixed

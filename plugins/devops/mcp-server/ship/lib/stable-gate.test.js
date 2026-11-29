@@ -86,10 +86,15 @@ describe("latency", () => {
   const day = "2026-11-27";
   const mk = (pre, post) => () => ({ days: { [day]: { "dispatch:PreToolUse|PreToolUse|Bash": { ms: pre }, "dispatch:PostToolUse|PostToolUse|Edit": { ms: post } } } });
   test("pass: both medians fast", () => expect(checkLatency({ now: NOW, percentile, rollup: mk([9, 1, 0, 0], [9, 1, 0, 0]) }).ok).toBe(true));
-  test("fail: median in 500 bucket", () => {
+  test("pass: median in the 500 bucket is at most 0.5 s", () => {
     const r = checkLatency({ now: NOW, percentile, rollup: mk([1, 1, 8, 0], [9, 1, 0, 0]) });
-    expect(r.ok).toBe(false);
+    expect(r.ok).toBe(true);
     expect(r.detail).toContain("PreToolUse: Median ≤ 500");
+  });
+  test("fail: median above 0.5 s", () => {
+    const r = checkLatency({ now: NOW, percentile, rollup: mk([1, 1, 1, 7], [9, 1, 0, 0]) });
+    expect(r.ok).toBe(false);
+    expect(r.detail).toContain("PreToolUse: Median ≤ 1000");
   });
   test("fail: no data / old days ignored", () => {
     expect(checkLatency({ now: NOW, percentile, rollup: () => ({ days: {} }) }).ok).toBe(false);
