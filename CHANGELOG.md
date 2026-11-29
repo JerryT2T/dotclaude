@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.418.0] — 2026-11-29
+
+### Added
+- Backlog hint: when a repo's open issues are clearly above their 30-day mean (≥ +25 % and ≥ +5), the session-start nudge, the mod band above the input and the completion card suggest „Backlog abarbeiten“, like the cleanup hint. `scripts/backlog-scan.js` counts the issues in the background (`~/.claude/backlog-report.json`).
+
 ## [0.417.0] — 2026-11-29
 
 ### Fixed
