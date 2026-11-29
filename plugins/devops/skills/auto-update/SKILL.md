@@ -47,7 +47,14 @@ the clicks as chat text. Where the session runs decides how:
   session on your computer, the guide opens there."
 
 The steps the guide walks: Customize → Plugins → Manage marketplaces → dotclaude
-"…" → Check for updates. The account copy, the one cloud sessions and cloud
+"…" → switch "Sync automatically" (automatische Synchronisierung) off and on again →
+claude.ai then asks for the Claude GitHub App's access to the repository → "Grant
+access" (Zugriff gewähren). The goal is a working auto-sync, not a one-off pull:
+without that access auto-sync never follows a push (Jerry, 2026-11-29). "Check for
+updates" is only the fallback when the toggle does not pull the new version. Access
+granted and the prompt still returns → the marketplace URL names an old GitHub
+account name (renamed account: claude.ai keeps the old owner, GitHub only redirects):
+remove the marketplace and add it again under the current owner/repo. The account copy, the one cloud sessions and cloud
 threads run, syncs only there; the person keeps it, it is the only way devops
 reaches cloud sessions. Then stop; skip the steps below.
 

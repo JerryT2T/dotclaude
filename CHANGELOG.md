@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.415.1] — 2026-11-29
+
+### Fixed
+- Cloud update of the claude.ai account copy: the hint and the `/auto-update` guide now aim at a working auto-sync — switch "Sync automatically" off and on, then "Grant access" for the Claude GitHub App on the repository. "Check for updates" (a one-off pull) is only the fallback. A marketplace added under a since-renamed GitHub account is removed and added again under the current owner.
+
+## [0.415.0] — 2026-11-29
+
+### Added
+- auto-guide: the web guide's panel header links back to the Claude Code session that runs it — 💬 opens it in the desktop app, ☁ on claude.ai/code (when Remote Control bridges it).
+
 ## [0.414.0] — 2026-11-29
 
 ### Changed

@@ -779,6 +779,18 @@
         ]
       }
     ],
+    "plugins/devops/hooks/lib/cloud-update.js›STEPS›value": [
+      {
+        "ship": "#1265",
+        "by": "JerryT2T",
+        "value": "toggle auto-sync + grant access first, Check for updates as fallback (this PR's intent, same author as #1214)",
+        "decided": true,
+        "at": "2026-11-29T10:10:10.965Z",
+        "hunks": [
+          "6d811691411b"
+        ]
+      }
+    ],
     "plugins/devops/hooks/lib/project-thread.e2e.test.js›thread title head›keyword and bar": [
       {
         "ship": "claude/chat-title-emoticons-separator-b41eeb",

@@ -32,7 +32,8 @@ const SRC = fs.readFileSync(SRC_PATH, "utf8");
 // the lean form (comments and indentation stripped) — about two thirds of this.
 // Raised to 72 KB for the comment row, Claude's answer note and the header ×
 // abort confirmation (1.14.1).
-const MAX_BYTES = 72 * 1024;
+// Raised to 76 KB for the header links back to the guide's session (1.16.0).
+const MAX_BYTES = 76 * 1024;
 const MAX_LINE_LENGTH = 200;
 
 // ---- minimal fake DOM, just enough to execute the overlay source ----
@@ -225,8 +226,8 @@ describe("web-guide-overlay — shape", () => {
     expect(() => new vm.Script(SRC)).not.toThrow();
   });
 
-  test("defines VERSION 1.15.0, setStep/wait/state/destroy, and touches sessionStorage", () => {
-    expect(SRC).toMatch(/VERSION\s*=\s*["']1.15.0["']/);
+  test("defines VERSION 1.16.0, setStep/wait/state/destroy, and touches sessionStorage", () => {
+    expect(SRC).toMatch(/VERSION\s*=\s*["']1.16.0["']/);
     expect(SRC).toMatch(/defineProperty\(window, "claudeGuide"/);
     expect(SRC).toMatch(/setStep\s*:/);
     expect(SRC).toMatch(/wait\s*:/);
@@ -257,7 +258,7 @@ describe("web-guide-overlay — execution", () => {
     const result = run(sandbox);
     expect(result).toBe("injected");
     expect(sandbox.window.claudeGuide).toBeTruthy();
-    expect(sandbox.window.claudeGuide.version).toBe("1.15.0");
+    expect(sandbox.window.claudeGuide.version).toBe("1.16.0");
     expect(typeof sandbox.window.claudeGuide.setStep).toBe("function");
     expect(typeof sandbox.window.claudeGuide.wait).toBe("function");
     expect(typeof sandbox.window.claudeGuide.state).toBe("function");
@@ -274,7 +275,7 @@ describe("web-guide-overlay — execution", () => {
   test("state() reports version, stepId, collapsed, queued, url", () => {
     run(sandbox);
     const s = sandbox.window.claudeGuide.state();
-    expect(s).toMatchObject({ version: "1.15.0", stepId: null, queued: 0 });
+    expect(s).toMatchObject({ version: "1.16.0", stepId: null, queued: 0 });
     expect(s.url).toBe("https://example.test/page");
   });
 

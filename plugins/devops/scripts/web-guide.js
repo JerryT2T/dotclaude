@@ -213,6 +213,82 @@ function withToken(src, token) {
 }
 
 // Finding 6: touch (not just read) the marker on every payload call so a
+const SESSION_LINE = 'var SESSION_LINKS = "__WG_SESSION__";';
+const HOST_ID_RE = /^local_[0-9a-f-]{36}$/;
+const UUID_RE = /^[0-9a-f-]{36}$/;
+const BRIDGE_ID_RE = /^cse_([A-Za-z0-9]{10,64})$/;
+
+/**
+ * App-data folders that may hold the desktop app's `claude-code-sessions`:
+ * the one above the bundled CLI (CLAUDE_CODE_EXECPATH, covers the MSIX
+ * install), then the per-OS defaults. No disk survey beyond these.
+ */
+function appDataRoots(env) {
+  const roots = [];
+  let dir = env.CLAUDE_CODE_EXECPATH ? path.dirname(env.CLAUDE_CODE_EXECPATH) : '';
+  for (let i = 0; dir && i < 6; i++) {
+    roots.push(dir);
+    const up = path.dirname(dir);
+    if (up === dir) break;
+    dir = up;
+  }
+  if (env.APPDATA) roots.push(path.join(env.APPDATA, 'Claude'));
+  const home = env.HOME || env.USERPROFILE || os.homedir();
+  roots.push(path.join(home, 'Library', 'Application Support', 'Claude'));
+  roots.push(path.join(home, '.config', 'Claude'));
+  return roots;
+}
+
+/**
+ * The links back to the Claude Code session that runs this guide, so the
+ * overlay can show them: `app` is the desktop app's deep link (the same
+ * `claude://claude.ai/epitaxy/<local id>` the app's `get_session` reports),
+ * `web` the claude.ai/code address while the session is (or was) bridged by
+ * Remote Control — its `cse_X` bridge id is reached as `session_X`.
+ * Empty strings when unknown; never throws.
+ *
+ * @param {object} [env]
+ * @param {(file: string) => any} [readJson]
+ * @returns {{app: string, web: string}}
+ */
+function sessionLinks(env = process.env, readJson = (f) => JSON.parse(fs.readFileSync(f, 'utf8'))) {
+  const out = { app: '', web: '' };
+  const hostId = String(env.CLAUDE_CODE_HOST_SESSION_ID || '');
+  if (!HOST_ID_RE.test(hostId)) return out;
+  out.app = `claude://claude.ai/epitaxy/${hostId}`;
+  const account = String(env.CLAUDE_CODE_ACCOUNT_UUID || '');
+  const org = String(env.CLAUDE_CODE_ORGANIZATION_UUID || '');
+  if (!UUID_RE.test(account) || !UUID_RE.test(org)) return out;
+  for (const root of appDataRoots(env)) {
+    let meta;
+    try {
+      meta = readJson(path.join(root, 'claude-code-sessions', account, org, `${hostId}.json`));
+    } catch {
+      continue;
+    }
+    const ids = [];
+    if (meta && meta.remoteControlSpawn && meta.remoteControlSpawn.ccrSessionId) ids.push(meta.remoteControlSpawn.ccrSessionId);
+    if (meta && Array.isArray(meta.bridgeSessionIds)) ids.push(...meta.bridgeSessionIds.slice().reverse());
+    for (const id of ids) {
+      const m = BRIDGE_ID_RE.exec(String(id));
+      if (m) {
+        out.web = `https://claude.ai/code/session_${m[1]}`;
+        break;
+      }
+    }
+    break;
+  }
+  return out;
+}
+
+/** Bake the session links into the overlay source (placeholder → object literal). */
+function withSession(src, links) {
+  const app = links && typeof links.app === 'string' ? links.app : '';
+  const web = links && typeof links.web === 'string' ? links.web : '';
+  if (!app && !web) return src;
+  return src.replace(SESSION_LINE, `var SESSION_LINKS = ${JSON.stringify({ app, web })};`);
+}
+
 // guide running longer than the marker TTL inside one turn keeps its token
 // instead of falling back to "reinject-needed" and losing what the user typed.
 function tokenArg() {
@@ -243,7 +319,7 @@ function payloadInject(args) {
     process.exitCode = 1;
     return;
   }
-  const tokened = withToken(source, token);
+  const tokened = withSession(withToken(source, token), sessionLinks());
   process.stdout.write(raw ? tokened : leanSource(tokened));
 }
 
@@ -922,6 +998,8 @@ module.exports = {
   gitStatusOf,
   isInsideGitWorkTree,
   withToken,
+  withSession,
+  sessionLinks,
   payloadDestroy,
   payloadSleep,
   payloadStep,
