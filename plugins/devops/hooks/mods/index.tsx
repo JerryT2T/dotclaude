@@ -39,7 +39,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { AgentRow, Budget, CardView, CleanupHistory, CleanupRun, EchoState, Health, Hygiene, InfoData, InfoState, Progress, RecapState, WakeDue, RunMarker, SessionFlags, ShipView, SpikeWatch } from '../../types/index'
-import type { BatchView, CompactEnv, ConceptOffer, Locale, WorkState } from './format'
+import type { BacklogView, BatchView, CompactEnv, ConceptOffer, Locale, WorkState } from './format'
 import {
   activityOf,
   addRun,
@@ -105,6 +105,8 @@ import {
   planSummary,
   cleanupToast,
   cleanupView,
+  backlogFrom,
+  backlogRuleText,
   compactAdvised,
   elapsed,
   historyFrom,
@@ -279,6 +281,8 @@ function startTicker($: EngineInterface): void {
 // The band's cleanup block is expanded (per session; B11).
 const fold = atom({ plugin: 'devops', key: 'fold' } as const, false, { shape: 'fold-1' })
 // #1161: the band's cleanup row shows the full plan / result text (folded by default, reset on every new result).
+// The band's backlog block is expanded (per session): the trigger line and the "Backlog abarbeiten" button.
+const backlogFold = atom({ plugin: 'devops', key: 'backlogFold' } as const, false, { shape: 'backlog-fold-1' })
 const cleanupOpen = atom({ plugin: 'devops', key: 'cleanupOpen' } as const, false, { shape: 'cleanup-open-1' })
 // A ship / released / finished card is on record: no open work until a new edit or an open plan (B7).
 const settled = atom({ plugin: 'devops', key: 'settled' } as const, false, { shape: 'settled-1' })
@@ -1031,6 +1035,12 @@ async function pressLearn($: EngineInterface, _shown: CleanupRun): Promise<void>
   await $.prompt.submit({ text: learnPrompt(cause, runs), asUser: true })
 }
 
+/** The band's backlog button: folds the block and sends the do-run trigger phrase as the person's prompt. */
+async function pressBacklog($: EngineInterface, loc: Locale): Promise<void> {
+  await update($, backlogFold, () => false)
+  await $.prompt.submit({ text: tr(loc, 'backlogPrompt'), asUser: true })
+}
+
 async function startCleanup($: EngineInterface, kind: 'plan' | 'apply'): Promise<void> {
   const sh = await sharedNow($, true)
   const root = await repoRoot($)
@@ -1152,6 +1162,8 @@ type Shared = {
   loc: Locale
   sid: string
   hyg: Hygiene | null
+  /** This repo's backlog pile-up (backlog-report.json), null when not due. */
+  backlog: BacklogView | null
   marker: RunMarker | null
   threshold: number
   env: CompactEnv
@@ -1228,6 +1240,7 @@ async function sharedNow($: EngineInterface, force = false): Promise<Shared> {
     loc: localeFrom(language),
     sid: await $.session.id().catch(() => ''),
     hyg,
+    backlog: home ? backlogFrom(await readJson($, `${home}/.claude/backlog-report.json`), (hyg && hyg.repo) || cwd, now) : null,
     marker: await readMarker($),
     threshold,
     env: { pctOverride, windowCap },
@@ -2056,6 +2069,8 @@ export const register: Register = on => {
     const hintCard = isHintCard(c)
     const hidden = markerHides(sh.marker, (sh.hyg && sh.hyg.repo) || '', sh.sid, (sh.hyg && sh.hyg.reportAt) || 0, now)
     const cv = working || hidden ? null : cleanupView(sh.hyg, sh.threshold)
+    const bv = working ? null : sh.backlog
+    const bfold = bv ? await read($, backlogFold) : false
     const isSettled = await read($, settled)
     const advised = compactAdvised(ring, { concept: sh.work.concept, changes: sh.work.changes, steps: prog.steps.some(s => s.status !== 'completed'), settled: isSettled }, c)
     const idle = !w && !c
@@ -2071,7 +2086,7 @@ export const register: Register = on => {
     // A graphical surface keeps a last row only until the footer row (SessionMode) has been drawn: the word and the bars live there.
     // Usage due is a reason to keep the band only where the footer row does not carry it (terminal, or a host without SessionMode).
     const usageHere = bars.length > 0 && !(desktopSurface && footerDrawn)
-    if ((e.surface === 'terminal' || hintDrawn) && idle && run.phase === 'idle' && !cv && !usageHere &&!bt && !infoData && !optPopup && !rc && !offer && !(halt && halt.aborted) && !(ring !== null && ring >= CONTEXT_SHOW_PERCENT)) return next(e)
+    if ((e.surface === 'terminal' || hintDrawn) && idle && run.phase === 'idle' && !cv && !bv && !usageHere && !bt && !infoData && !optPopup && !rc && !offer && !(halt && halt.aborted) && !(ring !== null && ring >= CONTEXT_SHOW_PERCENT)) return next(e)
     const { Box, Button, Markdown, Text } = $.ui.resolve(e)
     // Desktop: the card's animated SVG (bars, hourglass, ring) at a fixed size; the terminal has no Svg, so glyphs.
     const desktop = e.surface !== 'terminal'
@@ -2280,6 +2295,24 @@ export const register: Register = on => {
         {detail}
       </Box>
     )
+    // The backlog block, the cleanup block's sibling: "📋 N offene Issues ▸"; expanded, the trigger and the button that
+    // sends the do-run trigger phrase as the person's prompt (the run asks its own short question set first).
+    const btoggle = () => update($, backlogFold, v => !v)
+    const backlogBtn = bv ? <Button key="backlog-run" label={tr(loc, 'backlogBtn')} onPress={() => pressBacklog($, loc)} /> : null
+    const backlogDetail = bv && bfold && (
+      <Box key="backlog-detail" flexDirection="column">
+        <Text key="backlog-rule" {...S.small}>{backlogRuleText(bv, loc)}</Text>
+        <Box key="backlog-cta" marginTop={1}>
+          {backlogBtn}
+        </Box>
+      </Box>
+    )
+    const backlogBlock = bv && (
+      <Box key="backlog" flexDirection="column" rowGap={1}>
+        <Button key="backlog-fold" plain label={`📋 ${tr(loc, 'backlogChip', { n: bv.open })} ${bfold ? '▾' : '▸'}`} onPress={btoggle} />
+        {backlogDetail}
+      </Box>
+    )
     const ringEl =
       ring === null ? null : Svg ? (
         <Box key="ring" flexDirection="row" alignItems="center" columnGap={1}>
@@ -2323,7 +2356,7 @@ export const register: Register = on => {
           {optEl}
           {infoEl}
           {runEl}
-          {(batchEl || text || cv || compactBtn || (ring !== null && ring >= CONTEXT_SHOW_PERCENT)) && (
+          {(batchEl || text || cv || bv || compactBtn || (ring !== null && ring >= CONTEXT_SHOW_PERCENT)) && (
           <Box key="idle" flexDirection="row" alignItems="center" columnGap={2}>
             {batchEl}
             {text && <Text key="idle-last" {...S.small}>{text}</Text>}
@@ -2334,6 +2367,7 @@ export const register: Register = on => {
                 <Text {...S.small} {...(advised ? { color: AMBER } : {})}>{`${Svg ? '' : '🧠 '}${ring} %`}</Text>
               </Box>
             )}
+            {bv && <Button key="backlog-fold" plain label={`📋 ${bv.open} ${bfold ? '▾' : '▸'}`} onPress={btoggle} />}
             {cv && <Button key="cleanup-fold" plain label={`🧹 ${cv.n} ${folded ? '▾' : '▸'}`} onPress={toggle} />}
             {compactBtn}
           </Box>
@@ -2343,6 +2377,14 @@ export const register: Register = on => {
               <Box flexGrow={1} />
               <Box key="cleanup-popover" flexDirection="column" width={RAIL_WIDTH} paddingX={1} borderStyle="round" borderColor={DIVIDER} backgroundColor={POPOVER_BG}>
                 {detail}
+              </Box>
+            </Box>
+          )}
+          {bv && bfold && (
+            <Box key="backlog-detail-row" flexDirection="row">
+              <Box flexGrow={1} />
+              <Box key="backlog-popover" flexDirection="column" width={RAIL_WIDTH} paddingX={1} borderStyle="round" borderColor={DIVIDER} backgroundColor={POPOVER_BG}>
+                {backlogDetail}
               </Box>
             </Box>
           )}
@@ -2468,6 +2510,7 @@ export const register: Register = on => {
           {ringEl}
           {compactBtn}
           {cleanupBlock}
+          {backlogBlock}
         </Box>
       )
     }
@@ -2502,6 +2545,7 @@ export const register: Register = on => {
               {ringEl}
               {compactBtn}
               {cleanupBlock}
+              {backlogBlock}
             </Box>
           </Box>
           {c && c.at && (

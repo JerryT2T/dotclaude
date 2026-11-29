@@ -485,8 +485,9 @@ export function cardFromResult(text: unknown): CardView | null {
       const heading = plain(d.h)
       if (!heading) return null
       const buttons: CardButton[] = (Array.isArray(d.bt) ? d.bt : [])
-        // The band's own cleanup block (Altlasten) covers the card's cleanup hints and their Aufräumen button.
-        .filter(b => b && plain(b.l) && typeof b.p === 'string' && b.p.trim() && b.i !== 'trash')
+        // The band's own cleanup block (Altlasten) covers the card's cleanup hints and their Aufräumen button,
+        // its backlog block (📋) the card's Backlog abarbeiten button.
+        .filter(b => b && plain(b.l) && typeof b.p === 'string' && b.p.trim() && b.i !== 'trash' && b.i !== 'list-check')
         .map(b => ({ label: plain(b.l), prompt: String(b.p), primary: b.pr === 1 }))
       return {
         title: plain(d.ti),
@@ -1157,6 +1158,18 @@ const TABLE = {
   conceptOpen: ['Concept {t} is still open{r}{w}. Continue?', 'Konzept {t} ist noch offen{r}{w}. Fortsetzen?', 'El concepto {t} sigue abierto{r}{w}. ¿Continuar?', 'Le concept {t} est encore ouvert{r}{w}. Continuer ?', 'O conceito {t} ainda está aberto{r}{w}. Continuar?', 'コンセプト {t} はまだ開いています{r}{w}。続けますか？', '概念 {t} 仍未完成{r}{w}。继续吗？'],
   conceptRound: [' (round {n}', ' (Runde {n}', ' (ronda {n}', ' (tour {n}', ' (rodada {n}', '（ラウンド {n}', '（第 {n} 轮'],
   conceptLast: ['last {t}', 'zuletzt {t}', 'último {t}', 'dernier {t}', 'último {t}', '最終 {t}', '最近 {t}'],
+  backlogChip: ['{n} open issues', '{n} offene Issues', '{n} issues abiertos', '{n} issues ouverts', '{n} issues abertos', '未解決の issue {n} 件', '{n} 个未关闭 issue'],
+  backlogRule: [
+    'Trigger: {n} open issues, 30-day mean {a} (+{p} %)',
+    'Auslöser: {n} offene Issues, Ø der letzten 30 Tage {a} (+{p} %)',
+    'Motivo: {n} issues abiertos, media de 30 días {a} (+{p} %)',
+    'Déclencheur : {n} issues ouverts, moyenne sur 30 jours {a} (+{p} %)',
+    'Motivo: {n} issues abertos, média de 30 dias {a} (+{p} %)',
+    '理由: 未解決 {n} 件、30日平均 {a}（+{p} %）',
+    '触发：{n} 个未关闭 issue，30 天均值 {a}（+{p} %）',
+  ],
+  backlogBtn: ['Run the backlog', 'Backlog abarbeiten', 'Procesar el backlog', 'Traiter le backlog', 'Processar o backlog', 'バックログを処理', '处理待办'],
+  backlogPrompt: ['run the backlog', 'Backlog abarbeiten', 'run the backlog', 'run the backlog', 'run the backlog', 'run the backlog', 'run the backlog'],
   conceptResume: ['Continue', 'Fortsetzen', 'Continuar', 'Continuer', 'Continuar', '続ける', '继续'],
   conceptLater: ['Later', 'Später', 'Más tarde', 'Plus tard', 'Depois', '後で', '稍后'],
   conceptClose: ['Close out', 'Abschließen', 'Cerrar', 'Clôturer', 'Encerrar', '完了する', '结束'],
@@ -1304,6 +1317,36 @@ export function cleanupView(h: Hygiene | null, threshold: number): CleanupView |
     { key: 'rowBroken' as const, n: broken },
   ].filter(r => r.n > 0)
   return { n, rows, rule: inactive > 0 ? { kind: 'inactive', n: inactive, t: threshold } : { kind: 'count', n: total, t: threshold } }
+}
+
+// --- Backlog block: the cleanup block's sibling for issues that pile up (scripts/backlog-scan.js). ---
+
+/** The report line stays this long after the scan, as the orphan report does. */
+const BACKLOG_MAX_AGE_MS = 72 * 3_600_000
+
+export type BacklogView = { open: number; avg: number; pct: number; slug: string }
+
+/**
+ * This repo's entry of ~/.claude/backlog-report.json when it is due (open issues clearly above the
+ * 30-day mean, decided by scripts/lib/backlog-metric.js) and at most 72 h old; else null. Matched by
+ * the longest path prefix, so a worktree under the main checkout finds it.
+ */
+export function backlogFrom(report: unknown, cwd: string, now: number): BacklogView | null {
+  const repos = report && typeof report === 'object' ? (report as { repos?: unknown }).repos : null
+  if (!Array.isArray(repos) || !cwd) return null
+  const here = norm(cwd)
+  const e = (repos as Array<{ path?: string; at?: string; open?: number; avg30?: number; due?: boolean; slug?: string }>)
+    .filter(r => r && r.path && (here === norm(r.path) || here.startsWith(`${norm(r.path)}/`)))
+    .sort((a, b) => norm(b.path as string).length - norm(a.path as string).length)[0]
+  const t = Date.parse((e && e.at) || '')
+  if (!e || e.due !== true || !Number.isFinite(t) || now - t > BACKLOG_MAX_AGE_MS) return null
+  const open = Number(e.open) || 0
+  const avg = Math.round(Number(e.avg30) || 0)
+  return { open, avg, pct: avg > 0 ? Math.round(((open - avg) / avg) * 100) : 100, slug: String(e.slug || '') }
+}
+
+export function backlogRuleText(v: BacklogView, loc: Locale): string {
+  return tr(loc, 'backlogRule', { n: v.open, a: v.avg, p: v.pct })
 }
 
 export function ruleText(v: CleanupView, loc: Locale): string {

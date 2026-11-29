@@ -34,6 +34,8 @@ import {
   planComplete,
   planSummary,
   cleanupView,
+  backlogFrom,
+  backlogRuleText,
   compactAdvised,
   compactThreshold,
   budgetBarAlt,
@@ -3627,4 +3629,16 @@ test('version skew: an in-place plugin update after session start toasts "restar
   await $.classic.UserPromptSubmit({ prompt: 'later' } as any)
   expect(seen.toasts.filter(t => /restart the session/.test(t)).at(-1)).toBe('devops updated 0.411.1 → 0.411.3: this band still runs 0.411.1 — restart the session')
   expect(seen.toasts.filter(t => /restart the session/.test(t))).toHaveLength(2)
+})
+
+test('backlog block: shown only for a due, fresh entry of this repo, matched by prefix', () => {
+  const NOW_B = Date.parse('2026-11-29T12:00:00Z')
+  const entry = { path: 'C:/r/app', at: '2026-11-29T08:00:00Z', open: 18, avg30: 10.6, due: true, slug: 'o/app' }
+  const v = backlogFrom({ repos: [entry] }, 'C:\\r\\app\\.claude\\worktrees\\x', NOW_B)
+  expect(v).toEqual({ open: 18, avg: 11, pct: 64, slug: 'o/app' })
+  expect(backlogRuleText(v!, 'de')).toBe('Auslöser: 18 offene Issues, Ø der letzten 30 Tage 11 (+64 %)')
+  expect(backlogFrom({ repos: [{ ...entry, due: false }] }, 'C:/r/app', NOW_B)).toBeNull()
+  expect(backlogFrom({ repos: [{ ...entry, at: '2026-11-25T08:00:00Z' }] }, 'C:/r/app', NOW_B)).toBeNull() // older than 72 h
+  expect(backlogFrom({ repos: [entry] }, 'C:/r/other', NOW_B)).toBeNull()
+  expect(backlogFrom(null, 'C:/r/app', NOW_B)).toBeNull()
 })
