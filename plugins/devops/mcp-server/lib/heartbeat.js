@@ -30,8 +30,12 @@
  */
 
 import { writeFileSync, unlinkSync, readFileSync, readdirSync, mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
+
+/** The plugin root this server runs from (its modules load lazily from here). */
+export const PLUGIN_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 const PREFIX = "dotclaude-mcp-";
 /** Twin of hooks/lib/mcp-heartbeat.js HEARTBEAT_DIR. */
@@ -102,14 +106,28 @@ export function unregister(name, pid = process.pid, dir = tmpdir()) {
   } catch { /* absent or unreadable */ }
 }
 
+/**
+ * Lease: `<root>/.mcp-lease/<pid>` tells the cache prune (hooks/lib/cache-inuse.js)
+ * that a live server still loads modules from this version dir. Best effort.
+ */
+export function writeLease(root, pid = process.pid) {
+  try {
+    mkdirSync(join(root, ".mcp-lease"), { recursive: true });
+    writeFileSync(join(root, ".mcp-lease", String(pid)), String(pid), "utf8");
+  } catch { /* the in_use markers of Claude Code still protect the dir */ }
+}
+
 /** Write this process's heartbeat files (no exit handlers). */
-export function writeHeartbeat(name, pid = process.pid, dir = tmpdir(), ppid = process.ppid) {
+export function writeHeartbeat(name, pid = process.pid, dir = tmpdir(), ppid = process.ppid, root = PLUGIN_ROOT) {
   mkdirSync(heartbeatDir(dir), { recursive: true });
   // Line 2 = the parent (the Claude Code session that spawned this server):
   // hooks match it to their own parent to tell this session's server from a
   // neighbour's. Old readers parseInt line 1 and ignore the rest.
-  writeFileSync(processPidFile(name, pid, dir), ppid > 0 ? `${pid}
-${ppid}` : String(pid), "utf8");
+  // Line 3 = the plugin root this server was started from: pre.mcp.health checks
+  // that its files still exist after a mid-session plugin update.
+  writeFileSync(processPidFile(name, pid, dir), `${pid}
+${ppid > 0 ? ppid : 0}
+${root}`, "utf8");
   try { writeFileSync(legacyPidFile(name, dir), String(pid), "utf8"); } catch { /* legacy is best-effort */ }
 }
 
@@ -123,6 +141,7 @@ ${ppid}` : String(pid), "utf8");
 export function register(name) {
   try {
     writeHeartbeat(name);
+    writeLease(PLUGIN_ROOT);
     try { pruneDead(name); } catch { /* pruning is best-effort */ }
 
     // Clean up on graceful exit

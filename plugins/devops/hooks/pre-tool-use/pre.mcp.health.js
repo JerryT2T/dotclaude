@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook pre.mcp.health
- * @version 0.5.0
+ * @version 0.6.0
  * @event PreToolUse
  * @plugin devops
  * @description Detects dead or stale MCP servers before tool calls fail cryptically.
@@ -11,8 +11,11 @@
  *
  *   1. Stale-after-update: ss.plugin.update writes ~/.claude/plugins/.mcp-stale.json
  *      when a plugin's installPath moves (real version upgrade). If that sentinel
- *      is newer than the server's PID file, the running MCP process is pointing at
- *      deleted files → block with a restart message.
+ *      is newer than the server's PID file, the running MCP process was started
+ *      from the old installPath. That dir survives the update (the cache prune
+ *      skips dirs held by `.in_use` markers or an `.mcp-lease/<pid>` of a live
+ *      server), so the call is allowed with a one-time restart notice. Block only
+ *      when the server's own files (its heartbeat names the root) are really gone.
  *
  *      This check tolerates a known false-pass: heartbeats are not scoped to a
  *      session, so a neighbour session's freshly-respawned server can make this
@@ -53,6 +56,7 @@
 require('../lib/plugin-guard');
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { heartbeatState } = require('../lib/mcp-heartbeat');
 
@@ -86,6 +90,33 @@ function recoveryLines(toolName) {
   lines.push('spawned on session init and cannot be restarted mid-conversation.');
   lines.push('Crash details, if any: <TEMP>/dotclaude-mcp-crash.log');
   return lines;
+}
+
+/** Files a running server still loads lazily from its version dir (lazy imports in handlers). */
+const SERVER_FILES = [
+  'mcp-server/index.js',
+  'mcp-server/lib/heartbeat.js',
+  'mcp-server/ship/server.js',
+  'mcp-server/ship/tools/run.js',
+  'mcp-server/ship/lib/test-results.js',
+  'mcp-server/issues/server.js',
+  'hooks/lib/ship-checkpoint.js',
+  'hooks/lib/devops-optout.js',
+];
+
+/** @returns {string[]} the SERVER_FILES missing under `root` (empty = intact) */
+function missingServerFiles(root) {
+  return SERVER_FILES.filter((rel) => !fs.existsSync(path.join(root, ...rel.split('/'))));
+}
+
+/** Tell the model once per update and session that the server runs the old version. */
+function noticeOnce(sentinel) {
+  const file = path.join(os.tmpdir(), `dotclaude-mcp-stale-notice-${Math.floor(sentinel.mtimeMs)}-${process.env.CLAUDE_PID || 'x'}`);
+  if (fs.existsSync(file)) return;
+  try { fs.writeFileSync(file, ''); } catch { /* a repeated notice is harmless */ }
+  const text = `devops plugin updated mid-session (${sentinel.upgrades}). The MCP tools keep working on the version this session started with; restart Claude Code to get the new one.`;
+  console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: text } }));
+  console.error(text);
 }
 
 function resolveServer(toolName) {
@@ -148,15 +179,25 @@ process.stdin.on('end', () => {
   // still fires once no respawned server is left live.
   if (sentinel && sentinel.affectsThisServer) {
     if (!(pidMtime >= sentinel.mtimeMs && pidMtime > 0)) {
+      // The running server keeps working from the version dir it started in (its
+      // modules load lazily from there) as long as that dir is intact — the cache
+      // prune skips dirs a live session or server holds. Block only when files
+      // the server still needs are really gone.
+      const roots = hb.liveRoots.length ? hb.liveRoots : [PLUGIN_ROOT];
+      const missing = roots.map(missingServerFiles);
+      if (missing.some((m) => m.length === 0)) {
+        noticeOnce(sentinel);
+        process.exit(0);
+      }
+      const gone = missing[0];
       const W = 60;
       const line = '─'.repeat(W);
       console.error('');
       console.error(`⚠️  MCP SERVER STALE — ${serverName}`);
       console.error(line);
       console.error(`Plugin upgraded this session: ${sentinel.upgrades}.`);
-      console.error('The running MCP process was spawned from the old');
-      console.error('installPath, which has been replaced. File reads will');
-      console.error('fail or return stale data.');
+      console.error(`The running MCP server's files are gone (${roots[0]}:`);
+      console.error(`${gone.slice(0, 3).join(', ')}${gone.length > 3 ? ', …' : ''} missing), so it cannot load them.`);
       console.error('');
       for (const l of recoveryLines(toolName)) console.error(l);
       console.error(line);

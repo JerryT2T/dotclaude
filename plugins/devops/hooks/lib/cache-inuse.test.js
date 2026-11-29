@@ -113,3 +113,17 @@ describe("prunableEntries — which version dirs a cache rebuild may delete", ()
     expect(prunableEntries(path.join(cache, "absent"), "0.137.0", isAlive)).toEqual([]);
   });
 });
+
+describe("prunableEntries — MCP server lease", () => {
+  const lease = (versionDir, pid) => {
+    fs.mkdirSync(path.join(versionDir, ".mcp-lease"), { recursive: true });
+    fs.writeFileSync(path.join(versionDir, ".mcp-lease", String(pid)), String(pid));
+  };
+
+  test("a version dir leased by a live server is skipped, a dead lease is pruned", () => {
+    lease(version("0.1.0"), LIVE);
+    lease(version("0.2.0"), DEAD);
+    version("0.3.0");
+    expect(prunableEntries(cache, "0.4.0", isAlive).sort()).toEqual(["0.2.0", "0.3.0"]);
+  });
+});
