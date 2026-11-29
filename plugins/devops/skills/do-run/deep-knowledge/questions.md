@@ -32,7 +32,11 @@ Apply to the base call, the resume and the follow-up questions alike:
   `node "{PLUGIN_ROOT}/scripts/burn-plan.js" offer --no-refresh`.
   Show the option only when it prints `"offer": true`: at the user's own
   pace this week, at least 10 % above the reserve would expire unused. It is
-  always the last option and never carries `(Recommended)`.
+  always the last option and never carries `(Recommended)`. In a Claude
+  Project thread add `--thread`: the script then prints `"offer": false`
+  (`reason: "project-thread"`) whatever the usage, and it does the same on
+  its own from the session's thread marker — see "In a Claude Project
+  thread" below.
 - **Rethink marker** — "reads stuck" means a stuck phrase from Step 1 or an
   explicit `rethink` argument; nothing else.
 - **Last choice for Q3.** Scan this conversation for the most recent answer
@@ -128,7 +132,7 @@ F6  header: "PC danach"     multiSelect: false   [only behind the resume gate be
     3. "🔴 PC ausmachen"                     — PC fährt nach Abschluss herunter; wartet auf andere laufende Sessions und fährt auch dann herunter, wenn das Nutzungslimit den Run abbricht.
     [no 5h window: options 1 and 2 become one, "🟢 PC anlassen (Recommended)" — PC bleibt an. — see "No 5h window" below]
 
-F7  header: "Burn-Resume"   multiSelect: false   [only with Budget verbrennen, never without a 5h window]
+F7  header: "Burn-Resume"   multiSelect: false   [only with Budget verbrennen, never without a 5h window, never in a Claude Project thread]
     question: "Stoppt das Limit den Burn und der Auto-Resume stößt nach dem Reset an: weiterbrennen? (Gilt nur mit »🟢 PC anlassen · ➕ Resume«.)"
     1. "Burn fortsetzen (Recommended)"     — Nach dem Reset läuft der Burn mit neu berechnetem Plan weiter.
     2. "Burn abschalten"                   — Nach dem Reset nur noch die offenen Hauptaufgaben, Standard-Tiefe; Füll-Tasks entfallen.
@@ -161,6 +165,14 @@ one line only when it matters ("Desktop bleibt frei · PC bleibt an").
   and the `sleep` preset always pass the gate — a user away overnight
   makes a limit stop foreseeable. Gated out → `🟢 PC anlassen · ➖ Resume`
   (no 5h window: `🟢 PC anlassen`).
+- **In a Claude Project thread (Q4, F7).** A thread is never asked about
+  the budget (`{PLUGIN_ROOT}/deep-knowledge/agent-proactivity-details.md`
+  § Thread): Q4 never lists "Budget verbrennen" there, and F7 is not asked.
+  Only the person's own literal `/do-run burn` starts a burn in a thread;
+  its resume policy is then `off` without a question (`--resume-auto=off`),
+  as for a run nobody attends — a limit stop is asked on the manual nudge
+  (`prompt.burn.resume`). The Q4 half is enforced by `burn-plan.js offer`
+  (#1261); the F7 half is this rule.
 - **No 5h window (F6, F7).** The newest `[budget]` line carries a
   `week N%` segment and no `window` segment — `budgetLine()` in
   `hooks/lib/budget.js` drops it exactly when the plan has no 5h limit

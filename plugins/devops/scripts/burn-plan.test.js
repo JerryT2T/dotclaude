@@ -7,7 +7,14 @@
  *   M2/M3 depth spent on review passes and filler.
  */
 import { describe, test, expect } from "vitest";
+import fs from "node:fs";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
 import bp from "./burn-plan.js";
+import projectThread from "../hooks/lib/project-thread.js";
+import sessionId from "../hooks/lib/session-id.js";
+
+const SCRIPT = path.resolve(import.meta.dirname, "burn-plan.js");
 
 const NOW = Date.parse("2026-09-25T10:00:00.000Z");
 
@@ -74,6 +81,43 @@ describe("offer — Q4 shows the option where budget would expire unused (H3)", 
   test("minutes before the reset: not offered; unknown usage: not offered", () => {
     expect(bp.offer(usage({ weeklyUsed: 20, weeklyResetMin: 30 })).offer).toBe(false);
     expect(bp.offer(usage({ cached: true })).offer).toBe(false);
+  });
+});
+
+// #1261 — a thread is never asked about the budget: the do-run router showed
+// "Budget verbrennen" in a thread because the offer had no thread condition.
+describe("offer — never in a Claude Project thread (#1261)", () => {
+  const light = () => usage({ weeklyUsed: 15, weeklyResetMin: 45 * 60 });
+
+  test("the same light week that is offered outside a thread is refused inside one", () => {
+    expect(bp.offer(light()).offer).toBe(true);
+    expect(bp.offer(light(), { thread: true })).toEqual({ offer: false, reason: "project-thread" });
+  });
+
+  test("a thread needs no usage to be told no", () => {
+    expect(bp.offer(null, { thread: true })).toEqual({ offer: false, reason: "project-thread" });
+  });
+
+  test("inThread: --thread says so; without it a session with no thread marker is none", () => {
+    expect(bp.inThread({ thread: true })).toBe(true);
+    expect(bp.inThread({ session: `vitest-burn-nothread-${process.pid}` })).toBe(false);
+  });
+
+  test("inThread: the session's sticky thread marker counts, for that session only", () => {
+    const sid = `vitest-burn-thread-${process.pid}`;
+    const file = sessionId.sessionFile(projectThread.THREAD_FLAG, sid);
+    projectThread.markThread(sid);
+    try {
+      expect(bp.inThread({ session: sid })).toBe(true);
+      expect(bp.inThread({ session: `${sid}-other` })).toBe(false);
+    } finally {
+      fs.rmSync(file, { force: true });
+    }
+  });
+
+  test("as a command: `offer --thread` prints offer false with the reason and reads no usage", () => {
+    const out = execFileSync(process.execPath, [SCRIPT, "offer", "--thread", "--no-refresh"], { encoding: "utf8", timeout: 30_000 });
+    expect(JSON.parse(out)).toEqual({ offer: false, reason: "project-thread" });
   });
 });
 

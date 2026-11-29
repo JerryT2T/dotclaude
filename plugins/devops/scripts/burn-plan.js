@@ -30,7 +30,9 @@
  *   more conservative.
  *
  * CLI (stdout: one JSON object; exit 0 unless noted):
- *   burn-plan.js offer                       [--no-refresh]
+ *   burn-plan.js offer                       [--no-refresh] [--thread] [--session=ID]
+ *                       (in a Claude Project thread, by --thread or the session's
+ *                        thread marker, the answer is always offer: false)
  *   burn-plan.js plan   --queue=<json|@file> [--lane-cap=N] [--reserve=N]
  *   burn-plan.js init   --queue=<json|@file> --slug=S --integration-branch=B
  *                       [--session=ID] [--resume-auto=continue|off]
@@ -308,7 +310,11 @@ function normalizeTask(t, i) {
  * showed it only above 80 % used — exactly where little is left and a normal
  * run uses it anyway.
  */
-function offer(usage) {
+function offer(usage, { thread = false } = {}) {
+  // A Claude Project thread is never asked about the budget (#1261): the
+  // option is not shown there, whatever the usage. Only the person's own
+  // literal `/do-run burn` starts a burn in a thread.
+  if (thread) return { offer: false, reason: 'project-thread' };
   if (!usage || !usage.ok) return { offer: false, reason: 'usage-unknown' };
   if (usage.weeklyResetMin == null) return { offer: false, reason: 'no-reset-time' };
   const hoursLeft = usage.weeklyResetMin / 60;
@@ -1560,6 +1566,20 @@ function sessionOf(opts) {
   return opts.session || process.env.CLAUDE_SESSION_ID || process.env.CLAUDE_CODE_SESSION_ID || null;
 }
 
+/**
+ * Does this call run in a Claude Project thread? `--thread` says so outright
+ * (the router passes it there); else the session's sticky thread marker, which
+ * the first wake or the first thread tool call leaves.
+ */
+function inThread(opts = {}) {
+  if (opts.thread) return true;
+  try {
+    return require('../hooks/lib/project-thread').isMarked(sessionOf(opts));
+  } catch {
+    return false;
+  }
+}
+
 function print(obj) {
   process.stdout.write(JSON.stringify(obj, null, 2) + '\n');
 }
@@ -1586,6 +1606,11 @@ function cli(argv) {
 
   switch (cmd) {
     case 'offer': {
+      // Decided before the usage is read: a thread needs no usage lookup to be told no.
+      if (inThread(opts)) {
+        print(offer(null, { thread: true }));
+        return 0;
+      }
       print(offer(readUsage(opts, PLAN_USAGE_MAX_AGE_MIN)));
       return 0;
     }
@@ -1825,7 +1850,7 @@ module.exports = {
   inspectInFlight, classifyInFlight, salvageWorktree, pruneCheck, SALVAGE_EXCLUDES, isSalvageSecret,
   protectedBranches, isProtectedBranch, sessionBranch, mayWrite, shortBranch, sameBranch,
   parseResumeAuto, parseNumberOpt, withStateLock, writeJsonAtomic, GIT_TIMEOUT_MS, GIT_MAX_BUFFER,
-  toCronExpression, cli,
+  toCronExpression, cli, inThread,
 };
 
 if (require.main === module) {
