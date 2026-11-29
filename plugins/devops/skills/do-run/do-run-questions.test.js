@@ -290,6 +290,19 @@ describe("label rules (base call and follow-up)", () => {
     expect(read("..", "..", "deep-knowledge", "plans.md")).toMatch(/only `week N%`[\s\S]*§ No 5h window/);
   });
 
+  test("in a Claude Project thread Q4 never lists Budget verbrennen and F7 is not asked (#1261)", () => {
+    const followUpQuestions = section(questions, "## Follow-up questions");
+    const block = followUpQuestions.match(/```\n([\s\S]*?)```/)[1];
+    expect(block).toMatch(/F7 {2}header: "Burn-Resume".*never in a Claude Project thread/u);
+    const gate = section(followUpQuestions, "- **In a Claude Project thread (Q4, F7).**", "- **No 5h window (F6, F7).**");
+    expect(gate).toMatch(/Q4 never lists "Budget verbrennen" there, and F7 is not asked/);
+    expect(gate).toMatch(/Only the person's own literal `\/do-run burn` starts a burn in a thread/);
+    expect(gate).toMatch(/resume policy is then `off` without a question \(`--resume-auto=off`\)/);
+    expect(gate).toMatch(/enforced by `burn-plan\.js offer`/);
+    // the option's own rule sends the thread through the script, which answers no
+    expect(questions).toMatch(/In a Claude\s+Project thread add `--thread`: the script then prints `"offer": false`\s+\(`reason: "project-thread"`\)/);
+  });
+
   test("the [budget] line drops the window segment exactly when no 5h limit applies", async () => {
     const { budgetLine } = await import("../../hooks/lib/budget.js");
     const base = { plan: "Ultra", weeklyPct: 30, cls: "free" };
