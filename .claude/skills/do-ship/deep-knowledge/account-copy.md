@@ -28,6 +28,6 @@ done
 
 Add one `userFinalTest` item, in the user's language:
 
-> `{ action: "claude.ai-Konto-Plugin (Desktop + Cloud): unter Anpassungen → Plugins → Marketplaces verwalten muss „Synchronisierter Commit“ <merge-sha> zeigen, ohne Warnungen — sonst „…“ → „Nach Updates suchen“. Danach die Desktop-App neu starten (Desktop-Kopie aktuell v<mirror>).", afterDeployment: true }`
+> `{ action: "claude.ai-Konto-Plugin (Desktop + Cloud): unter Anpassungen → Plugins → Marketplaces verwalten muss „Synchronisierter Commit“ <merge-sha> zeigen, ohne Warnungen — sonst Auto-Sync aus- und wieder einschalten und „Zugriff gewähren“ (Claude GitHub App aufs Repo) klicken, nur notfalls „…“ → „Nach Updates suchen“. Danach die Desktop-App neu starten (Desktop-Kopie aktuell v<mirror>).", afterDeployment: true }`
 
 Skip the item under the same guards as Step 8 (intermediate merge, keep-mode, failed ship).

@@ -133,6 +133,12 @@ describe("the instruction", () => {
   test("names the steps, runs inside a turn that runs anyway, never in a thread", () => {
     expect(text).toContain("Customize → Plugins → Manage marketplaces → dotclaude");
     expect(text).toContain("Check for updates");
+  });
+
+  test("aims at a working auto-sync: toggle it and grant the GitHub App access first", () => {
+    expect(text).toMatch(/switch "Sync automatically" off and on again/);
+    expect(text).toMatch(/"Grant access"/);
+    expect(text.indexOf("Grant access")).toBeLessThan(text.indexOf("Check for updates"));
     expect(text).toMatch(/as part of a turn that runs anyway/);
     expect(text).toMatch(/never a turn of its own/);
     expect(text).toMatch(/Not in a Claude Project thread/);
