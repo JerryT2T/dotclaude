@@ -154,6 +154,17 @@ function svgIn(node: any): any {
   return node && Array.isArray(node.children) ? node.children.find((c: any) => c && c.type === 'Svg') : undefined
 }
 
+/** The first Svg anywhere under `node`, depth first (`find` addresses Buttons and keyed Boxes, not image leaves). */
+function svgUnder(node: any, alt?: string): any {
+  if (!node || typeof node !== 'object') return undefined
+  if (node.type === 'Svg' && (alt === undefined || node.props?.alt === alt)) return node
+  for (const c of Array.isArray(node.children) ? node.children : []) {
+    const hit = svgUnder(c, alt)
+    if (hit) return hit
+  }
+  return undefined
+}
+
 const PANE_PROPS = {
   isFocused: false,
   bodyColumns: 60,
@@ -167,7 +178,9 @@ function pane(requestId: string, title: string) {
 }
 
 const BAND = { plugin: 'devops', component: 'AbovePrompt', props: { hasSurvey: false, isCollapsed: false, isWorking: false, view: {} } } as const
-const WORKING_BAND = { ...BAND, props: { ...BAND.props, isWorking: true } } as const
+/** The app's footer line (the dim mode labels at the right of the prompt footer): where "devops" and the usage bars live. */
+const MODE = { plugin: 'devops', component: 'SessionMode', props: { modes: [] as string[] } } as const
+const WORKING_BAND ={ ...BAND, props: { ...BAND.props, isWorking: true } } as const
 
 const CARD_TOOL = 'mcp__plugin_devops_dotclaude__render_completion_card'
 const CARD_DATA = {
@@ -1071,18 +1084,19 @@ test('B10 idle band is hidden when nothing is due', async ($, on) => {
   engine(on)
   await $.session.start({ cwd: REPO, surface: 'desktop', isInteractive: true })
   await $.session.measure({ context: { window: 200000, tokens: 20000, percent: 10 }, rateLimits: [], changed: ['context'] } as any)
-  const hint = await $.ui.mount({ ...HINT, surface: 'desktop' }) // the host drew the line under the prompt
+  const hint = await $.ui.mount({ ...MODE, surface: 'desktop' }) // the host drew the footer line
   await hint.unmount()
   const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect(await band.find({ key: 'idle' })).toBeUndefined() // no slim row: nothing is due ...
-  expect(await band.find({ key: 'devops-status-row' })).toBeDefined() // ... but the status row stays (B2 checklist 1)
+  expect(await band.find({ key: 'devops-status-row' })).toBeUndefined() // ... and no permanent last row either: the band stays away (A6)
+  expect(await band.find({ type: 'Text', text: /engine/ })).toBeDefined()
   const term = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect(await term.find({ type: 'Text', text: /engine/ })).toBeDefined() // the terminal still steps aside
   await term.unmount()
   await band.unmount()
 })
 
-test('B2: the status row is the last band row on Desktop (idle, with and without the hint line), not on the terminal; the first hint draw marks the load row', async ($, on) => {
+test('B2/A6: the band keeps a fallback status row only until the footer row was drawn; never on the terminal; the first footer draw marks the load row', async ($, on) => {
   const { seen } = engine(on)
   on('session.id', () => ({ value: 'sid-hint' }))
   await $.session.start({ cwd: REPO, surface: 'desktop', isInteractive: true })
@@ -1096,27 +1110,174 @@ test('B2: the status row is the last band row on Desktop (idle, with and without
   const term = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect(await term.find({ key: 'devops-status-row' })).toBeUndefined() // the terminal keeps its hint tail
   await term.unmount()
-  const hint = await $.ui.mount({ ...HINT, surface: 'desktop' })
+  const hint = await $.ui.mount({ ...MODE, surface: 'desktop' })
   await hint.unmount()
   await new Promise(r => setTimeout(r, 0))
   const after = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect(await after.find({ key: 'devops-status-row' })).toBeDefined() // the band row is the Desktop status either way
+  expect(await after.find({ key: 'devops-status-row' })).toBeUndefined() // the footer row owns the word now: no second "devops" in the band
+  expect(await after.find({ key: 'devops-status' })).toBeUndefined()
   await after.unmount()
   const marker = seen.writes.filter(w => /devops-mods-loaded\.json$/.test(w.path.replace(/\\/g, '/'))).at(-1)
   expect(marker && JSON.parse(marker.text).sessions.find((r: { sid: string }) => r.sid === 'sid-hint')).toMatchObject({ hint: true })
 })
 
-test('B2: the status word is green while active, grey with the reason in its overlay when not; no dot, no "active" text; a press opens the Home pane', async ($, on) => {
+test('B2/A4: the status word glows (default text colour, medium weight, no green) while active, dim with the reason in its overlay when not; no dot, no "active" text; a press opens the Home pane', async ($, on) => {
   const { seen } = engine(on, { files: LOG_FILES })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ok = await $.ui.mount({ ...BAND, surface: 'desktop' })
   const word = JSON.stringify(await ok.find({ key: 'devops-status' }))
-  expect(word).toMatch(/#7bc98f/)
+  expect(word).toMatch(/medium/)
+  expect(word).not.toMatch(/#7bc98f|dimColor|"color"/)
   expect(word).not.toMatch(/●|active/)
+  expect(JSON.stringify(await ok.find({ key: 'devops-status-row' }))).not.toMatch(/Home/)
   expect(JSON.stringify(await ok.find({ key: 'devops-status-row' }))).not.toMatch(/●/)
   await ok.press({ key: 'devops-status' })
   expect(seen.opened).toContain('devops-home')
   await ok.unmount()
+})
+
+const FABLE_LIVE = JSON.stringify({ timestamp: new Date(NOW - 60_000).toISOString(), scoped: [{ name: 'Fable', pct: 61, resetInMinutes: 1000 }] }) // Fb due: < 24 h to its reset
+const RL_5H = { kind: 'five_hour', percentUsed: 72, resetsAt: new Date(NOW + 2 * 3_600_000).toISOString() } // 5h at 72 %, 2 h left → yellow
+const RL_WK = { kind: 'seven_day', percentUsed: 83, resetsAt: new Date(NOW + 1000 * 60_000).toISOString() } // Wk due: < 24 h to its reset
+
+test('A6/A7 footer usage as numbers, one item: inline after the word as "5h 72 %" in the level colour; the line under the input stays the engine row unchanged', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: REPO, surface: 'desktop', isInteractive: true })
+  await $.session.measure({ context: { window: 200000, tokens: 20000, percent: 10 }, rateLimits: [RL_5H], changed: ['rateLimits'] } as any)
+  const mode = await $.ui.mount({ ...MODE, surface: 'desktop' })
+  const group: any = await mode.find({ key: 'devops-mode-usage' })
+  expect(group.children.length).toBe(1)
+  const text = JSON.stringify(group)
+  expect(JSON.stringify(await mode.find({ key: 'devops-mode-row' }))).not.toMatch(/flexWrap/) // the slot cuts instead of wrapping (verified 2026-11-29)
+  expect(group.props.flexShrink).toBe(0)
+  expect(text).toMatch(/5h 72 %/)
+  expect(text).not.toMatch(/[▰▱│]/) // no glyph bar
+  expect(text).not.toMatch(/ m"|\d h"|Svg/) // no reset time, no image
+  const fh: any = await mode.find({ type: 'Text', text: /^5h 72/ })
+  expect(JSON.stringify(fh)).toMatch(/#e6c36a/) // 12 points ahead → yellow
+  expect(text).not.toMatch(/Home|⏻/)
+  await mode.unmount()
+  const hint = await $.ui.mount({ ...HINT, surface: 'desktop' })
+  expect(await hint.find({ key: 'devops-hint-usage' })).toBeUndefined()
+  expect(JSON.stringify(await hint.find({ type: 'Text', text: /engine/ }))).toMatch(/engine/)
+  expect(JSON.stringify(await hint.find({ key: 'devops-hint-usage-row' }) ?? '')).not.toMatch(/Wk|5h/)
+  await hint.unmount()
+})
+
+test('A7 two usage items: the word and its mini chip leave room for one, so BOTH move as one group under the input (the slot holds about 170 px, seen 2026-11-29)', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: REPO, surface: 'desktop', isInteractive: true })
+  await $.session.measure({ context: { window: 200000, tokens: 20000, percent: 10 }, rateLimits: [RL_WK, RL_5H], changed: ['rateLimits'] } as any)
+  const mode = await $.ui.mount({ ...MODE, surface: 'desktop' })
+  expect(await mode.find({ key: 'devops-mode-usage' })).toBeUndefined()
+  expect(JSON.stringify(await mode.find({ key: 'devops-mode-row' }))).not.toMatch(/Wk |5h /)
+  await mode.unmount()
+  const hint = await $.ui.mount({ ...HINT, surface: 'desktop' })
+  const group: any = await hint.find({ key: 'devops-hint-usage' })
+  expect(group.children.length).toBe(2)
+  expect(JSON.stringify(await hint.find({ type: 'Text', text: /^Wk 83/ }))).toMatch(/dimColor/) // on pace → white → dim
+  expect(JSON.stringify(await hint.find({ type: 'Text', text: /^5h 72/ }))).toMatch(/#e6c36a/) // 12 points ahead → yellow
+  await hint.unmount()
+})
+
+test('A4 footer word: free bold bright Text while active (a Button there is always a grey chip), a mini chip after it takes the press', async ($, on) => {
+  const { seen } = engine(on, { files: LOG_FILES })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const mode = await $.ui.mount({ ...MODE, surface: 'desktop' })
+  const word: any = await mode.find({ type: 'Text', text: /^devops$/ })
+  expect(word.type).toBe('Text') // not inside a Button
+  expect(word.props.bold).toBe(true)
+  expect(word.props.color).toBe('#f3f1ee')
+  expect(JSON.stringify(word)).not.toMatch(/dimColor/)
+  const chip: any = await mode.find({ key: 'devops-status' })
+  expect(chip.type).toBe('Button')
+  expect(chip.props.label).toBe('›') // the word is not the Button's label; no "Home öffnen"
+  expect(JSON.stringify(await mode.find({ key: 'devops-mode-row' }))).not.toMatch(/absolute/) // no overlay: an absolute Box is its own chip in that line
+  await mode.press({ key: 'devops-status' })
+  expect(seen.opened).toContain('devops-home')
+  await mode.unmount()
+})
+
+test('A7 three usage items: the footer row holds the word only, the line under the input carries ALL THREE as one group (never split)', async ($, on) => {
+  engine(on, { files: { '/.claude/usage-live.json': FABLE_LIVE } })
+  await $.session.start({ cwd: REPO, surface: 'desktop', isInteractive: true })
+  await $.session.measure({ context: { window: 200000, tokens: 20000, percent: 10 }, rateLimits: [RL_WK, RL_5H], changed: ['rateLimits'] } as any)
+  const mode = await $.ui.mount({ ...MODE, surface: 'desktop' })
+  expect(await mode.find({ key: 'devops-status' })).toBeDefined()
+  expect(await mode.find({ key: 'devops-mode-usage' })).toBeUndefined()
+  expect(JSON.stringify(await mode.find({ key: 'devops-mode-row' }))).not.toMatch(/Wk |Fb |5h /)
+  await mode.unmount()
+  const hint = await $.ui.mount({ ...HINT, surface: 'desktop' })
+  const group: any = await hint.find({ key: 'devops-hint-usage' })
+  expect(group.children.length).toBe(3)
+  expect(JSON.stringify(group)).toMatch(/Wk 83 %.*Fb 61 %.*5h 72 %/)
+  expect(await hint.find({ key: 'devops-status' })).toBeUndefined() // nothing else of devops under the input
+  expect(await hint.find({ key: 'devops-optout' })).toBeUndefined()
+  expect(JSON.stringify(await hint.find({ type: 'Text', text: /engine/ }))).toMatch(/engine/)
+  await hint.unmount()
+})
+
+test('A7 a host that never raises SessionMode: PromptHint draws no usage group, the band\'s fallback row is the one place (usage exactly once)', async ($, on) => {
+  engine(on, { files: { '/.claude/usage-live.json': FABLE_LIVE } })
+  await $.session.start({ cwd: REPO, surface: 'desktop', isInteractive: true })
+  await $.session.measure({ context: { window: 200000, tokens: 20000, percent: 10 }, rateLimits: [RL_WK, RL_5H], changed: ['rateLimits'] } as any)
+  const hint = await $.ui.mount({ ...HINT, surface: 'desktop' })
+  expect(await hint.find({ key: 'devops-hint-usage' })).toBeUndefined()
+  expect(await hint.find({ key: 'devops-hint-usage-row' })).toBeUndefined()
+  await hint.unmount()
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await band.find({ key: 'devops-status-row' })).toBeDefined()
+  expect(await band.find({ key: 'bar-Fb' })).toBeDefined() // the three bars are drawn here, once
+  await band.unmount()
+})
+
+test('A6 footer drawn + usage due + nothing else: the band stays away (AbovePrompt passes to the engine)', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: REPO, surface: 'desktop', isInteractive: true })
+  await $.session.measure({ context: { window: 200000, tokens: 20000, percent: 10 }, rateLimits: [RL_WK, RL_5H], changed: ['rateLimits'] } as any)
+  const mode = await $.ui.mount({ ...MODE, surface: 'desktop' })
+  await mode.unmount()
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await band.find({ key: 'band' })).toBeUndefined() // no empty column Box
+  expect(await band.find({ type: 'Text', text: /engine/ })).toBeDefined()
+  await band.unmount()
+})
+
+test('A1/A6 nothing due: neither the footer row nor the line under the input shows usage; the word and the engine modes stay', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: REPO, surface: 'desktop', isInteractive: true })
+  await $.session.measure({ context: { window: 200000, tokens: 20000, percent: 10 }, rateLimits: [], changed: ['context'] } as any)
+  const quiet = await $.ui.mount({ ...MODE, surface: 'desktop' })
+  expect(await quiet.find({ key: 'devops-status' })).toBeDefined()
+  expect(await quiet.find({ key: 'devops-mode-usage' })).toBeUndefined()
+  expect(JSON.stringify(await quiet.find({ key: 'devops-mode-row' }))).toMatch(/engine/)
+  await quiet.unmount()
+  const hint = await $.ui.mount({ ...HINT, surface: 'desktop' })
+  expect(await hint.find({ key: 'devops-hint-usage' })).toBeUndefined()
+  expect(await hint.find({ key: 'devops-hint-usage-row' })).toBeUndefined()
+  await hint.unmount()
+})
+
+test('A2 the line under the input: Desktop draws no devops element and returns the engine row unchanged; the footer row carries the fresh benefit note', async ($, on) => {
+  const { seen } = engine(on, { files: LOG_FILES })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const hint = await $.ui.mount({ ...HINT, surface: 'desktop' })
+  expect(await hint.find({ key: 'devops-hint' })).toBeUndefined()
+  expect(await hint.find({ key: 'devops-status' })).toBeUndefined()
+  expect(await hint.find({ key: 'devops-optout' })).toBeUndefined()
+  expect(JSON.stringify(await hint.find({ type: 'Text', text: /engine/ }))).toMatch(/engine/)
+  await hint.unmount()
+  expect(seen.hints.at(-1)?.tail).toBeUndefined() // the engine's props untouched
+  // The status line is cleared only once the footer row was drawn.
+  expect(seen.status.at(-1)).toBe('🟢 active')
+})
+
+test('A1 footer row: not on the terminal, not while devops is off', async ($, on) => {
+  engine(on, { files: LOG_FILES })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const term = await $.ui.mount({ ...MODE, surface: 'terminal' })
+  expect(await term.find({ key: 'devops-mode-row' })).toBeUndefined()
+  await term.unmount()
 })
 
 test('B2: the band bar watermark keeps the largest unit only — 6 d, 19 h, 45 m, – (never "164 h")', async () => {
@@ -1847,6 +2008,81 @@ test('batch row: with no notes yet there is no Go and no list, only Off', async 
   await band.unmount()
 })
 
+const ENDED_MODE = JSON.stringify({ active: true, startedAt: '2026-11-10T11:00:00.000Z', expiresAt: '2026-11-10T19:50:00.000Z', maxNotes: 100, sessionId: 'sess-1' }) // ran out ten minutes before NOW
+
+test('A8 batch row: a collection that ended on its own stays — "Sammeln beendet · n Notizen warten" with Go and Weiter sammeln, no Off', async ($, on) => {
+  const { seen, calls } = batchEngine(on, () => WRITER_OK(1), { '/repo/.claude/batch-mode.json': ENDED_MODE })
+  await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await has(band, 'Collecting ended · 2 notes waiting')).toBeDefined()
+  expect(await has(band, '📚 Batch · ')).toBeUndefined()
+  expect((await band.find({ key: 'batch-go' }))?.props.label).toBe('Go')
+  expect((await band.find({ key: 'batch-resume' }))?.props.label).toBe('Keep collecting')
+  expect(await band.find({ key: 'batch-off' })).toBeUndefined()
+  await band.press({ key: 'batch-go' })
+  await band.unmount()
+  expect(seen.prompts).toEqual(['go']) // Go is unchanged: the execute marker
+  expect(calls).toEqual([])
+  for (const loc of LOCALES) {
+    expect(tr(loc, 'batchEnded', { n: 3 })).toMatch(/3/)
+    expect(tr(loc, 'batchEnded1')).toMatch(/1/)
+    expect(tr(loc, 'batchResume').length).toBeGreaterThan(1)
+  }
+  expect(tr('de', 'batchEnded', { n: 3 })).toBe('Sammeln beendet · 3 Notizen warten')
+  expect(tr('de', 'batchResume')).toBe('Weiter sammeln')
+})
+
+test('A8 batch row: "Weiter sammeln" re-arms through scripts/batch-on.js without a prompt; a failure leaves it as it was and says how', async ($, on) => {
+  let ok = false
+  const { seen, calls } = batchEngine(on, argv =>
+    /batch-on\.js$/.test(argv[1]) ? { value: ok ? { exitCode: 0, stdout: '{"ok":true,"notes":2}\n', stderr: '' } : { exitCode: 1, stdout: '{"ok":false,"reason":"foreign"}\n', stderr: '' } } : WRITER_OK(1),
+    { '/repo/.claude/batch-mode.json': ENDED_MODE },
+  )
+  await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await band.press({ key: 'batch-resume' })
+  expect(seen.toasts.pop()).toMatch(/Could not continue collecting/)
+  ok = true
+  await band.press({ key: 'batch-resume' })
+  await band.unmount()
+  expect(calls.map(c => c.argv[1].replace(/.*scripts\//, ''))).toEqual(['batch-on.js', 'batch-on.js'])
+  expect(JSON.parse(calls[1].stdin)).toEqual({ cwd: '/repo', sessionId: 'sess-1' })
+  expect(seen.toasts.pop()).toBe('📚 Collecting again · 2 notes so far')
+  expect(seen.prompts).toEqual([]) // no model turn
+})
+
+test('A8 batch: an ended collection is not armed — the prompt passes on, the writer is never asked', async ($, on) => {
+  const { seen, calls } = batchEngine(on, () => WRITER_OK(3), { '/repo/.claude/batch-mode.json': ENDED_MODE })
+  await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
+  const out = await $.prompt.submit({ text: 'noch eine Notiz' } as any)
+  expect(out.text).toBe('noch eine Notiz')
+  expect(calls).toEqual([])
+  expect(seen.prompts).toEqual(['noch eine Notiz'])
+})
+
+test('A8 batch: ended with no notes → no row (as before)', async ($, on) => {
+  batchEngine(on, () => WRITER_OK(1), { '/repo/.claude/batch-mode.json': ENDED_MODE, '/repo/.claude/batch.md': '# do-batch notes\n' })
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await band.find({ key: 'batch-resume' })).toBeUndefined()
+  expect(await band.find({ key: 'batch' })).toBeUndefined()
+  await band.unmount()
+})
+
+test('A9 batch hint card: after the end the heading says it ended with the live count, never the frozen "sammelt — 1 Eintrag"', async ($, on) => {
+  batchEngine(on, () => WRITER_OK(1), { '/repo/.claude/batch-mode.json': ENDED_MODE })
+  const hint = { ...CARD_DATA, ti: 'Sammelmodus aktiv', h: '👉 📚 Batch — sammelt — 1 Eintrag', pt: ['noch keine Notiz'] }
+  on('tool.call', () => ({ result: {}, text: cardText(hint) }))
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: CARD_TOOL, summary: 'x' } as any)
+  const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await has(band, 'sammelt')).toBeUndefined()
+  expect(await has(band, 'Eintrag')).toBeUndefined()
+  expect(await has(band, 'Collecting ended · 2 notes waiting')).toBeDefined() // the live count (batch.md holds 2 notes)
+  expect(await band.find({ key: 'batch-resume' })).toBeDefined()
+  await band.unmount()
+})
+
 test('batch: no collection armed → the prompt passes unchanged and the writer is never started', async ($, on) => {
   const { seen, calls } = batchEngine(on, () => WRITER_OK(1), { '/repo/.claude/batch-mode.json': JSON.stringify({ active: false }) })
   await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
@@ -1924,8 +2160,12 @@ test('batch helpers: drop reason, writer output, mode view, pre-filter', () => {
   expect(batchPreviewLine('\n  long ' + 'x'.repeat(200) + '\nsecond line')).toHaveLength(80)
   expect(batchPreviewLine('   ')).toBe('…')
   expect(batchViewFrom(BATCH_MODE, BATCH_NOTES, 'other', NOW)).toBeNull() // another session's collection
-  expect(batchViewFrom(BATCH_MODE, BATCH_NOTES, 'sess-1', Date.parse('2026-11-12T00:00:00Z'))).toBeNull() // expired
-  expect(batchViewFrom(JSON.stringify({ active: true, maxNotes: 2 }), BATCH_NOTES, '', NOW)).toBeNull() // full
+  // A8: ran out on its own with notes waiting → the view stays, marked `ended`; without notes or for another session → null.
+  expect(batchViewFrom(BATCH_MODE, BATCH_NOTES, 'sess-1', Date.parse('2026-11-12T00:00:00Z'))).toEqual({ count: 2, notes: ['first', 'second'], ended: 'expired' })
+  expect(batchViewFrom(JSON.stringify({ active: true, maxNotes: 2 }), BATCH_NOTES, '', NOW)).toEqual({ count: 2, notes: ['first', 'second'], ended: 'full' })
+  expect(batchViewFrom(BATCH_MODE, '', 'sess-1', Date.parse('2026-11-12T00:00:00Z'))).toBeNull() // ended, no notes: no row
+  expect(batchViewFrom(BATCH_MODE, BATCH_NOTES, 'other', Date.parse('2026-11-12T00:00:00Z'))).toBeNull()
+  expect(batchViewFrom(JSON.stringify({ active: false }), BATCH_NOTES, '', NOW)).toBeNull()
   expect(batchViewFrom('{bad', BATCH_NOTES, '', NOW)).toBeNull()
   expect(batchMaybeCollectable({ text: 'hello' })).toBe(true)
   expect(batchMaybeCollectable({ text: '', attachments: [{}] })).toBe(true)
@@ -2047,7 +2287,7 @@ test('status state: active unless the hooks or the MCP server are not running; t
   expect(statusText(ok, e, NOW + 90_000, 'de')).toBe('🟢 aktiv')
 })
 
-test('under the prompt: "● devops" beside the engine hint; a press opens the devops Home pane (no card in the band), its Statistik tab holds the figures; no prompt, no write', async ($, on) => {
+test('footer line: "devops" beside the engine modes; a press opens the devops Home pane (no card in the band), its Statistik tab holds the figures; no prompt, no write', async ($, on) => {
   const { seen } = engine(on, { files: LOG_FILES })
   const forks: unknown[] = []
   on('model.fork', (_: unknown, e: unknown) => {
@@ -2055,12 +2295,12 @@ test('under the prompt: "● devops" beside the engine hint; a press opens the d
     return { value: { isAnswered: false } }
   })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  expect(seen.status.at(-1)).toBe('🟢 active') // until the line under the prompt is drawn
-  const hint = await $.ui.mount({ ...HINT, surface: 'desktop' })
-  const row = await hint.find({ key: 'devops-hint' })
-  expect(JSON.stringify(row)).toMatch(/engine/) // the engine's own hint stays in the row
-  const dot = await hint.find({ key: 'devops-status' })
-  expect(JSON.stringify(dot)).toMatch(/#7bc98f/) // the green dot of the mock's chip
+  expect(seen.status.at(-1)).toBe('🟢 active') // until the footer line is drawn
+  const hint = await $.ui.mount({ ...MODE, surface: 'desktop' })
+  const row = await hint.find({ key: 'devops-mode-row' })
+  expect(JSON.stringify(row)).toMatch(/engine/) // the engine's own modes stay in the row
+  const dot = await hint.find({ type: 'Text', text: /^devops$/ })
+  expect(JSON.stringify(dot)).toMatch(/"bold":true/) // the word glows like the model name
   expect(JSON.stringify(dot)).toMatch(/devops/)
   await hint.press({ key: 'devops-status' })
   expect(seen.opened).toContain('devops-home')
@@ -2280,6 +2520,61 @@ test('home: a state tile of a session this one did not start opens through its a
   await home.unmount()
 })
 
+test('home r4 head: a drawn title without a dot, its scope and a gear to the settings; a borderless drawn switch that takes the press; filled tabs; drawn chips', async ($, on) => {
+  engine(on, { files: { ...LOG_FILES, '/.claude/orphan-report.json': ORPHAN_REPORT } })
+  on('clock.after', () => new Promise(() => undefined))
+  on('mcp.call', (_: unknown, e: { tool: string }) => {
+    if (e.tool === 'list_sessions') {
+      const rows = [{ sessionId: 'local_w1', title: '👉 ➜ ❓ Review ┃ Fremd', cwd: 'P:/Projects/demo', link: 'claude://claude.ai/epitaxy/local_w1', lastActivityAt: '2026-11-21T09:00:00Z' }]
+      return { value: { isError: false, content: [{ type: 'text', text: JSON.stringify(rows) }] } }
+    }
+    return { value: { isError: false, content: [{ type: 'text', text: 'ok' }] } }
+  })
+  await $.session.start({ cwd: 'P:/Projects/demo', surface: 'desktop', isInteractive: true })
+  const mount = () => $.ui.mount({ ...pane('devops-home', 'devops Home'), surface: 'desktop' } as any)
+  const settle = async () => { for (let j = 0; j < 400; j++) await Promise.resolve() }
+  let home = await mount()
+  await home.press({ key: 'home-tab-overview' })
+  let chip: any
+  for (let i = 0; i < 40 && !chip; i++) {
+    await home.unmount()
+    await settle()
+    home = await mount()
+    chip = await home.find({ key: 't-wait-btn' })
+  }
+  // The title is a drawing at heading size; no dot, no ⏻ glyph anywhere in the head.
+  const top = await home.find({ key: 'home-head-top' })
+  const title: any = svgUnder(top, 'devops')
+  expect(title.props.source).toContain('font-size:22px')
+  expect(title.props.source).toContain('>devops</text>')
+  expect(JSON.stringify(top)).not.toMatch(/●|○|⏻/)
+  expect(await home.find({ key: 'home-head-name' })).toBeUndefined()
+  expect(await home.find({ type: 'Text', text: /^in demo$/ })).toBeDefined()
+  // The switch: an image (green while on), no ring colours around it, and a Button with a blank label over it.
+  const sw: any = svgUnder(await home.find({ key: 'home-power-wrap' }))
+  expect(sw.props.source).toContain('#3fa35b')
+  expect(sw.props).toMatchObject({ width: 40, height: 22 })
+  expect(JSON.stringify(await home.find({ key: 'home-power-wrap' }))).not.toMatch(/#3fb950|#16301d/)
+  const power: any = await home.find({ key: 'home-power' })
+  expect(power.type).toBe('Button')
+  expect(power.props.label).toBe('\u2800'.repeat(5))
+  // Tabs are the app's own buttons, the open one filled.
+  expect((await home.find({ key: 'home-tab-overview' }) as any).props.variant).toBe('primary')
+  expect((await home.find({ key: 'home-tab-settings' }) as any).props.variant).toBeUndefined()
+  // The action chip is drawn one notch larger and pressed through its blank Button.
+  const chipImg: any = svgUnder(await home.find({ key: 't-wait-wrap' }))
+  expect(chipImg.props.source).toContain('font-size:16px')
+  expect(chipImg.props.source).toContain('1 Öffnen')
+  expect(chip.props.label).toMatch(/^\u2800+$/)
+  // The gear opens the settings tab.
+  await home.press({ key: 'home-gear' })
+  await home.unmount()
+  home = await mount()
+  expect((await home.find({ key: 'home-tab-settings' }) as any).props.variant).toBe('primary')
+  await home.press({ key: 'home-tab-overview' })
+  await home.unmount()
+})
+
 test('home: "＋ Batch" fills the prompt box with the start request (no mod start_session, no plugin prompt); a draft is kept', async ($, on) => {
   const { seen } = engine(on, { files: LOG_FILES })
   on('clock.after', () => new Promise(() => undefined))
@@ -2359,7 +2654,7 @@ test('the fallback status line goes once the line under the prompt is drawn, at 
   on('turn.start', () => ({ turnId: 't' }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   expect(seen.status.at(-1)).toBe('🟢 active')
-  const hint = await $.ui.mount({ ...HINT, surface: 'desktop' })
+  const hint = await $.ui.mount({ ...MODE, surface: 'desktop' })
   expect(await hint.find({ key: 'devops-status' })).toBeDefined()
   // Nothing changed in the plugin's state, so no other refresh would come: the turn start drops the repeat.
   await $.turn.start({ text: 'go', turnId: 't1' } as any)
@@ -2394,13 +2689,13 @@ test('last benefit: a new narrowed line after a guarded tool call reads beside t
   savingsMtime = 3
   await $.tool.call({ tool: 'Grep', pattern: 'x', path: 'src' } as any)
   expect(seen.status.at(-1)).toMatch(/^🟢 .*42 k tokens/)
-  let hint = await $.ui.mount({ ...HINT, surface: 'desktop' })
+  let hint = await $.ui.mount({ ...MODE, surface: 'desktop' })
   expect((await hint.find({ type: 'Text', text: /42 k tokens/ }))?.text).toMatch(/^(Boom: up to 42 k tokens saved, search narrowed.|Up to 42 k tokens never loaded. You are welcome.)$/)
   await hint.unmount()
   // 90 s later the next call clears it; the line under the prompt is drawn, so the plain status line is gone too.
   tick(91_000)
   await $.tool.call({ tool: 'Read', file_path: 'a.txt' } as any)
-  hint = await $.ui.mount({ ...HINT, surface: 'desktop' })
+  hint = await $.ui.mount({ ...MODE, surface: 'desktop' })
   expect(await hint.find({ type: 'Text', text: /tokens|not active/ })).toBeUndefined()
   await hint.unmount()
   expect(seen.status.at(-1)).toBeUndefined()
@@ -2412,11 +2707,11 @@ test('not active: a disconnected MCP server turns the dot red and names the reas
   on('mcp.connect', () => ({ value: { isConnected: false, reason: 'failed', message: 'The server failed to start.' } }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   expect(seen.status.at(-1)).toBe('🔴 not active · MCP server not connected')
-  const hint = await $.ui.mount({ ...HINT, surface: 'desktop' })
-  const word = JSON.stringify(await hint.find({ key: 'devops-status' }))
+  const hint = await $.ui.mount({ ...MODE, surface: 'desktop' })
+  const word = JSON.stringify(await hint.find({ type: 'Text', text: /^devops$/ }))
   expect(word).toMatch(/dimColor/) // grey word, no red dot
-  expect(word).not.toMatch(/#e07a7a|●/)
-  expect((await hint.find({ type: 'Text', text: /MCP server not connected/ }))?.text).toBe('MCP server not connected') // in the word's overlay
+  expect(word).not.toMatch(/#e07a7a|#f3f1ee|●/)
+  expect((await hint.find({ type: 'Text', text: /MCP server not connected/ }))?.text).toBe('MCP server not connected') // written after the mini chip
   await hint.unmount()
 })
 
@@ -2479,7 +2774,7 @@ test('not active: five tool calls in a row without a hook telemetry record; a fr
 test('gate off: nothing under the prompt, no /devops, the engine hint untouched', async ($, on) => {
   const { seen } = engine(on, { pin: 'stable', files: LOG_FILES })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  const hint = await $.ui.mount({ ...HINT, surface: 'desktop' })
+  const hint = await $.ui.mount({ ...MODE, surface: 'desktop' })
   expect(await hint.find({ key: 'devops-status' })).toBeUndefined()
   await hint.unmount()
   expect(seen.commands).toEqual([])
@@ -3143,51 +3438,53 @@ const OPT_SETTINGS = '/.claude/settings.local.json'
 /** The opt-out writes only (the engine reports Windows paths with backslashes; the band's own marker files are left out). */
 const optWrites = (seen: { writes: { path: string; text: string }[] }) => seen.writes.map(w => ({ ...w, path: w.path.replace(/\\/g, '/') })).filter(w => /devops-optout|settings\.local/.test(w.path))
 
-test('opt-out popup: the ⏻ beside devops offers it; "Only this session" writes the flag file of this session, toasts, closes', async ($, on) => {
+/** The Home pane's ⏻ menu: open it, pick the scope's row (the opt-out lives there, no ⏻ under the input any more). */
+async function homeMenuPick($: any, key: string): Promise<void> {
+  const mount = () => $.ui.mount({ ...pane('devops-home', 'devops Home'), surface: 'desktop' } as any)
+  let home = await mount()
+  await home.press({ key: 'home-power' })
+  await home.unmount()
+  home = await mount()
+  await home.press({ key })
+  for (let j = 0; j < 400; j++) await Promise.resolve()
+  await new Promise(r => setTimeout(r, 20))
+  await home.unmount()
+}
+
+test('A3 opt-out: no ⏻ in the footer row; the Home pane\'s menu "Diese Sitzung" writes the flag file of this session, toasts', async ($, on) => {
   const { seen } = engine(on, { files: LOG_FILES })
   on('session.id', () => ({ value: 'sid-opt' }))
   on('session.root', () => ({ value: 'P:/Projects/demo' }))
   await $.session.start({ cwd: 'P:/Projects/demo', surface: 'desktop', isInteractive: true })
+  const mode = await $.ui.mount({ ...MODE, surface: 'desktop' })
+  expect(await mode.find({ key: 'devops-optout' })).toBeUndefined()
+  expect(JSON.stringify(await mode.find({ key: 'devops-mode-row' }))).not.toMatch(/⏻/)
+  await mode.unmount()
   const hint = await $.ui.mount({ ...HINT, surface: 'desktop' })
+  expect(await hint.find({ key: 'devops-optout' })).toBeUndefined()
+  await hint.unmount()
   let band = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect(await band.find({ key: 'optout-popup' })).toBeUndefined()
   await band.unmount()
-  await hint.press({ key: 'devops-optout' })
-  band = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  const text = JSON.stringify(await band.find({ key: 'optout-popup' }))
-  expect(text).toMatch(/Only this session/)
-  expect(text).toMatch(/For this project \(permanent\)/)
-  expect(text).toMatch(/Cancel/)
-  await band.press({ key: 'optout-session' })
+  await homeMenuPick($, 'home-menu-session')
   const flag = optWrites(seen).find(w => w.path.endsWith('/.claude/devops-optout/sessions/sid-opt.json'))
   expect(flag).toBeDefined()
   expect(JSON.parse(flag!.text)).toMatchObject({ off: true, cwd: 'P:/Projects/demo' })
   expect(flag!.text.endsWith('\n')).toBe(true)
   expect(optWrites(seen).some(w => w.path.endsWith(OPT_SETTINGS))).toBe(false)
   expect(seen.toasts.some(t => /off for this session/.test(t))).toBe(true)
-  await band.unmount()
   band = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect(await band.find({ key: 'optout-popup' })).toBeUndefined() // closed after the choice
+  expect(await band.find({ key: 'optout-popup' })).toBeUndefined()
+  await band.unmount()
 })
 
-test('opt-out popup: "For this project" merges settings.local.json (keeps keys, outputStyle default) and writes the restore memo; Cancel writes nothing', async ($, on) => {
+test('opt-out via the Home menu: "Projekt" merges settings.local.json (keeps keys, outputStyle default); no style memo', async ($, on) => {
   const { seen } = engine(on, { files: { ...LOG_FILES, [OPT_SETTINGS]: JSON.stringify({ permissions: { allow: ['x'] }, outputStyle: 'Quiet', enabledPlugins: { 'other@mp': true } }) } })
   on('session.id', () => ({ value: 'sid-opt' }))
   on('session.root', () => ({ value: 'P:/Projects/demo' }))
   await $.session.start({ cwd: 'P:/Projects/demo', surface: 'desktop', isInteractive: true })
-  const hint = await $.ui.mount({ ...HINT, surface: 'desktop' })
-  await hint.press({ key: 'devops-optout' })
-  let band: any
-  band = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  await band.press({ key: 'optout-cancel' })
   expect(optWrites(seen).length).toBe(0)
-  await band.unmount()
-  band = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect(await band.find({ key: 'optout-popup' })).toBeUndefined()
-  await band.unmount()
-  await hint.press({ key: 'devops-optout' })
-  band = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  await band.press({ key: 'optout-project' })
+  await homeMenuPick($, 'home-menu-project')
   const settings = optWrites(seen).find(w => w.path.endsWith(OPT_SETTINGS))
   expect(JSON.parse(settings!.text)).toEqual({ permissions: { allow: ['x'] }, outputStyle: 'Quiet', enabledPlugins: { 'other@mp': true, 'devops@dotclaude': false } })
   expect(settings!.text).toMatch(/^\{\n {2}"/) // 2-space indent
@@ -3211,7 +3508,7 @@ test('opt-out chip: project off shows only "devops · off (project)" + switch on
   expect(all).toMatch(/switch on/)
   expect(await band.find({ key: 'card-title' })).toBeUndefined()
   expect(await band.find({ key: 'optout-popup' })).toBeUndefined()
-  const hint = await $.ui.mount({ ...HINT, surface: 'desktop' })
+  const hint = await $.ui.mount({ ...MODE, surface: 'desktop' })
   expect(await hint.find({ key: 'devops-status' })).toBeUndefined() // the green dot is gone while off
   await band.press({ key: 'optout-enable' })
   await band.unmount()
@@ -3220,6 +3517,14 @@ test('opt-out chip: project off shows only "devops · off (project)" + switch on
   expect(pop).toMatch(/Switch devops on/)
   expect(pop).toMatch(/On for this project/)
   expect(pop).not.toMatch(/On for this session/)
+  await band.press({ key: 'optout-cancel' }) // Cancel writes nothing and closes
+  expect(runs.filter(a => a.some(x => /devops-optout\.js$/.test(x))).length).toBe(0)
+  await band.unmount()
+  band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await band.find({ key: 'optout-popup' })).toBeUndefined()
+  await band.press({ key: 'optout-enable' })
+  await band.unmount()
+  band = await $.ui.mount({ ...BAND, surface: 'desktop' })
   await band.press({ key: 'optout-project' })
   expect(runs.some(a => a.some(x => /scripts[\\/]devops-optout\.js$/.test(x)) && a.includes('on') && a.includes('project') && a.includes('sid-opt'))).toBe(true)
   expect(seen.toasts.some(t => /on again/.test(t))).toBe(true)

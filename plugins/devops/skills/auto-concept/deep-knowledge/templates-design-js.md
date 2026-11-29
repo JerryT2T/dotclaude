@@ -1,4 +1,4 @@
-# Concept templates, part 14 of 54: Template: design — layout JS
+# Concept templates, part 14 of 55: Template: design — layout JS
 
 ## Layout JS — single-screen navigation + context-sensitive feedback
 

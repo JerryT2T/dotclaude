@@ -1,4 +1,4 @@
-# Concept templates, part 53 of 54: Shared systems — Etappen: implement station and the close-out of a stage report JS
+# Concept templates, part 54 of 55: Shared systems — Etappen: implement station and the close-out of a stage report JS
 
 ## Etappen — stage close-out JS
 

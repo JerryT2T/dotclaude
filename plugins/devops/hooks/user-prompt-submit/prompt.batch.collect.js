@@ -914,7 +914,7 @@ process.stdin.on('end', () => {
         // Static text — the long form of the summary. Nothing to store.
         blockPrompt(B.renderHelp({ marker, ...bounds }));
       }
-      const residue = inv?.residue || '';
+      const residue = B.stripHarnessBlocks(inv?.residue || '');
       // An image pasted with `/do-batch <text>` belongs to that note too (#490);
       // an image alone still makes a note, so it is not lost with the prompt.
       const now = Date.now();
@@ -969,7 +969,8 @@ process.stdin.on('end', () => {
   try {
     const now = Date.now();
     const copies = captureNoteImages(cwd, hook.session_id, now);
-    const noteText = [text.trim(), copies.length ? B.attachmentFileLines(copies) : ''].filter(Boolean).join('\n');
+    // The note holds only the person's text: harness <system-reminder> blocks are cut (shared rule with the mod's writer).
+    const noteText = [B.stripHarnessBlocks(text), copies.length ? B.attachmentFileLines(copies) : ''].filter(Boolean).join('\n');
     if (!noteText) {
       // AUD-C006: an image-only Desktop prompt whose image was not found in
       // time. Blocking would erase it with nothing stored — let it through

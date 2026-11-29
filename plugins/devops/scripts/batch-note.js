@@ -117,7 +117,7 @@ function fileNote(req, now = Date.now()) {
   if (!req || typeof req !== 'object') return { ok: false, reason: 'bad-request' };
   const { cwd, sessionId } = req;
   if (typeof cwd !== 'string' || !cwd || !path.isAbsolute(cwd)) return { ok: false, reason: 'bad-cwd' };
-  const text = typeof req.text === 'string' ? req.text : '';
+  const text = B.stripHarnessBlocks(typeof req.text === 'string' ? req.text : ''); // the person's own text only (shared with the classic hook)
   const attachments = Array.isArray(req.attachments) ? req.attachments : [];
   if (attachments.length > MAX_ATTACHMENTS) return { ok: false, reason: 'too-many-attachments' };
   if (!text.trim() && !attachments.length) return { ok: false, reason: 'empty' };

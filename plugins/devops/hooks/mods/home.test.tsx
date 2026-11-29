@@ -3,7 +3,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { agoText, batchPrompt, bedFrom, bedText, cleanupFrom, prereqSummary, homeModel, infoTiles, isBatchTitle, kindOf, needsConfirm, paceWord, projectOf, ringSvgSource, ringsFrom, resetText, sessionsFrom } from './home'
 import { apiCreditFrom, apiCreditLabel, barLabel, barPct, bedSvg, newestOf, offText, prereqWord, signedTokens, statModel, styleFrom, styleLabel, tourDone, TOUR_STEPS } from './home'
-import { deepLinkCommands } from './home'
+import { blankLabel, chipSvg, deepLinkCommands, gearSvg, refreshSvg, scopeText, switchSvg, textSvg } from './home'
 import { browserNote, browsersFrom, prereqRows, THREAD_REQUEST_NOTE, threadCopyFrom, threadCopyNote, threadMeaning, threadProjectLabel, threadProjectName, threadsFrom, versionAtLeast, versionFrom } from './home'
 
 const rows = [
@@ -191,6 +191,39 @@ test('home r2: the head says nothing while on; off names the level (C1)', () => 
   expect(offText({ ...on, on: false, sessionOff: true, projectOff: true }, 'dotclaude')).toBe('Aus · diese Sitzung')
   expect(offText({ ...on, on: false, globalOff: true }, 'dotclaude')).toBe('Aus · überall')
   expect([barLabel('Wk'), barLabel('Fb'), barLabel('5h')]).toEqual(['Woche', 'Fable', '5 h'])
+})
+
+test('home r4: after the title stands whose state it is — the project, or the session / every project when switched off there', () => {
+  const on = { on: true, sessionOff: false, projectOff: false, globalOff: false }
+  expect(scopeText(on, 'dotclaude')).toBe('in dotclaude')
+  expect(scopeText({ ...on, on: false, projectOff: true }, 'dotclaude')).toBe('in dotclaude')
+  expect(scopeText({ ...on, on: false, sessionOff: true, projectOff: true }, 'dotclaude')).toBe('in dieser Sitzung')
+  expect(scopeText({ ...on, on: false, globalOff: true }, 'dotclaude')).toBe('in allen Projekten')
+})
+
+test('home r4: drawn text carries its exact size; the switch, the icons and the chip are images; a blank label covers the drawing', () => {
+  const title = textSvg('devops', { px: 22, weight: 600, color: '#f3f1ee', spacing: -0.3 })
+  expect(title.source).toMatch(/^<svg /)
+  expect(title.source).toContain('font-size:22px')
+  expect(title.source).toContain('font-weight:600')
+  expect(title.source).toContain('>devops</text>')
+  expect(title.width).toBeGreaterThan(50)
+  expect(title.height).toBeGreaterThanOrEqual(26)
+  expect(textSvg('a < b & c', { px: 16, color: '#fff' }).source).toContain('a &lt; b &amp; c')
+  expect(switchSvg(true)).toContain('#3fa35b')
+  expect(switchSvg(true)).toContain('cx="29"') // knob right while on
+  expect(switchSvg(false)).toContain('cx="11"')
+  expect(switchSvg(false)).not.toContain('#3fa35b')
+  expect(switchSvg(true)).not.toMatch(/stroke=/) // no border around the control
+  expect(gearSvg('#cfcfcf')).toContain('stroke="#cfcfcf"')
+  expect(refreshSvg('#cfcfcf')).toMatch(/^<svg /)
+  const chip = chipSvg('👉 15 Öffnen')
+  expect(chip.source).toContain('font-size:16px') // one notch above a Button's own 14 px
+  expect(chip.source).toContain('👉 15 Öffnen')
+  expect(chip.height).toBe(34)
+  expect(blankLabel(40)).toBe('⠀'.repeat(5)) // five covered the 40 px switch on the real window
+  expect(blankLabel(4)).toHaveLength(2)
+  expect(blankLabel(132).trim()).toHaveLength(blankLabel(132).length) // braille blanks are no whitespace a label could lose
 })
 
 test('home r2: the bed is a stroked SVG, not the emoji; proportion bars split by share (C8, C15)', () => {
