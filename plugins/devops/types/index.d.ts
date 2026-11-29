@@ -202,6 +202,18 @@ declare module 'claude-code' {
       recap: RecapState
       /** Spike 4 / #1103: the due times of the mod's wake timers. */
       wake: WakeDue[]
+      /** The band's batch note list is expanded (per session). */
+      batchOpen: boolean
+      /** A batch button was pressed and its action is running: the row says so instead of offering the buttons again. */
+      batchPress: 'go' | 'going' | 'off' | 'resume' | null
+      /** The cleanup run's report is expanded in the band. */
+      cleanupOpen: boolean
+      /** The open concept the band offers to resume. */
+      conceptOffer: { slug: string; title: string; round: number | null; lastAt: number | null; paused: boolean } | null
+      /** A stopped turn: nothing runs any more. */
+      halted: { aborted: boolean; text: string; at: string } | null
+      /** The session's release line, kept above a later card. */
+      released: { line: string; at: string } | null
     }
   }
 }

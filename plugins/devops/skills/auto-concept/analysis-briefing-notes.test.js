@@ -5,7 +5,7 @@ import path from 'path';
 
 const dk = f => fs.readFileSync(path.join(__dirname, 'deep-knowledge', f), 'utf8');
 const JS = dk('templates-analysis-composer.md');   // the composer and note store
-const CSS = dk('templates-analysis-css.md');
+const CSS = dk('templates-analysis-css.md') + dk('templates-analysis-css-2.md');   // the styling spans two parts
 
 // renderNotes, verbatim from the template, run against a tiny DOM with its collaborators stubbed.
 const src = (() => {

@@ -9,7 +9,7 @@ import fixture from "../../scripts/build-concept-fixture.js";
 // edited in place, and attachments pasted / dropped into the composer as a floating thumbnail strip.
 
 const dk = f => fs.readFileSync(path.join(__dirname, "deep-knowledge", f), "utf8");
-const CSS = dk("templates-analysis-css.md");
+const CSS = dk("templates-analysis-css.md") + dk("templates-analysis-css-2.md");   // the styling spans two parts
 const md = readTemplates();
 const blocks = fixture.scanBlocks(md);
 const UI = blocks.find(b => /javascript|js/.test(b.info) && b.code.includes("window.conceptAnalysis = {")).code;

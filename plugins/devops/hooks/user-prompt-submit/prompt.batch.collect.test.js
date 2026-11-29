@@ -111,6 +111,25 @@ describe("mode on — collecting", () => {
     expect(readNotes(cwd)).toHaveLength(1);
   });
 
+  test("A10: the note holds only the person's text — plain and HTML-escaped <system-reminder> blocks are cut", () => {
+    expect(runHook({ prompt: "<system-reminder>\nCodebase instructions\n</system-reminder>\nmach das Band kleiner" }).blocked).toBe(true);
+    expect(runHook({ prompt: "erst das\n&lt;system-reminder>versteckt&lt;/system-reminder>\ndann das" }).blocked).toBe(true);
+    expect(readNotes(cwd).map(n => n.text)).toEqual(["mach das Band kleiner", "erst das\n\ndann das"]);
+  });
+
+  test("A10: a prompt that is empty after stripping and has no attachment is not filed and passes on", () => {
+    const r = runHook({ prompt: "<system-reminder>only harness</system-reminder>\n" });
+    expect(r.blocked).toBe(false);
+    expect(r.code).toBe(0);
+    expect(readNotes(cwd)).toEqual([]);
+  });
+
+  test("A10: attachment lines stay in the note untouched", () => {
+    const text = "siehe Bild\n[Anhang-Datei] C:/x/a.png\n<system-reminder>x</system-reminder>";
+    runHook({ prompt: text });
+    expect(readNotes(cwd).map(n => n.text)).toEqual(["siehe Bild\n[Anhang-Datei] C:/x/a.png"]);
+  });
+
   test("the prompt field name does not matter", () => {
     // Half the hooks in this repo read `prompt`, the other half
     // `user_message || message`. Reading only one yields '' and would block

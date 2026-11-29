@@ -4,7 +4,7 @@
  *
  * Layout = mock r2d1 "Budget-Kopf" (concept docs/concepts/20261127-2035-devops-home-neu, round 2). A head card: "devops"
  * with its state dot (no text while on; "Aus · …" names the off level), the band's budget bars for EVERY window the
- * account has (bandBars), and ⏻, whose menu (Diese Sitzung · Projekt · Alle Projekte · Einschalten) is an absolute
+ * account has (bandBars), and the on/off switch, whose menu (Diese Sitzung · Projekt · Alle Projekte · Einschalten) is an absolute
  * overlay that never pushes content; a press on the head or anywhere outside closes it. Tabs Übersicht · Einstellungen ·
  * Statistik, with the bed icon (arms / cancels scripts/bedtime-shutdown.js, confirm step kept) and ↻ on the right.
  * Übersicht: four neutral action chips (emoji + count + verb; 0 = dim info): 👉 opens the session waiting longest, ⏳
@@ -22,7 +22,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Budget, InfoData } from '../../types/index'
-import { bandBars, budgetBarAlt, budgetBarSvg, BUDGET_BAR_SIZE, compactTokens, infoHeadline, infoIsEmpty, infoRows } from './format'
+import { bandBars, budgetBarAlt, budgetBarSvg, CARD_FONT, compactTokens, estimateTextWidth, HOME_BAR_SIZE, infoHeadline, infoIsEmpty, infoRows } from './format'
 import { featureAllowed, homeDir } from './gate'
 import type { BudgetBar, InfoRow, Locale } from './format'
 
@@ -890,8 +890,8 @@ function pressBed($: EngineInterface, ctx: HomeCtx, cmd: 'start' | 'cancel'): vo
 const STATE_COLOR = { waiting: '#d29922', done: '#3fb950' } as const
 /** The head card's two looks (mock r2d1 `.r2-head` / `.r2-head.r2-off`). */
 const HEAD = {
-  on: { bg: '#1f2b22', border: '#2f3d33', dot: '#7ee787', ring: '#3fb950', ringBg: '#16301d' },
-  off: { bg: '#222222', border: '#3a3a3a', dot: '#9a9a9a', ring: '#6a6a6a', ringBg: '#2a2a2a' },
+  on: { bg: '#1f2b22', border: '#2f3d33', dot: '#7ee787' },
+  off: { bg: '#222222', border: '#3a3a3a', dot: '#9a9a9a' },
 } as const
 /** The ring of the element a tour step points at (`.r2-spot`). */
 const SPOT = '#f0efec'
@@ -903,6 +903,14 @@ const ICON_COLOR = '#cfcfcf'
 const TIP_WIDTH = 40
 /** C9: the pane's icons a step larger than the text glyphs they replaced. */
 const ICON = 22
+/** The icons of the tab row (bed, ↻): one notch larger than `ICON`, drawn, pressed through `pressImg`. */
+const ICON_TOP = 26
+/** The gear after the title. */
+const ICON_GEAR = 18
+/** Text above the project list, drawn one notch larger than the 14 px of a pane's body text. */
+const HEAD_PX = 16
+const TITLE_PX = 22
+const HEAD_TEXT = { on: '#f3f1ee', label: '#cfccc7', off: '#8b8a87', offDim: '#77746e' } as const
 /** Statistik: the two sides of the balance and the bar track. */
 const KEPT_COLOR = '#3fb950'
 const OWN_COLOR = '#d29922'
@@ -920,6 +928,87 @@ export function offText(o: HomeOpt, project: string): string {
   if (o.sessionOff) return 'Aus · diese Sitzung'
   if (o.globalOff) return 'Aus · überall'
   return `Aus · in ${project}`
+}
+
+/**
+ * Whose state the head shows, written small after the title: the project the pane stands in, or the session /
+ * every project when devops is switched off at that level (same precedence as `offText`).
+ */
+export function scopeText(o: HomeOpt, project: string): string {
+  if (!o.on && o.sessionOff) return 'in dieser Sitzung'
+  if (!o.on && o.globalOff) return 'in allen Projekten'
+  return `in ${project}`
+}
+
+function xmlText(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}
+
+/**
+ * One line of text as a drawn image at an exact pixel size. A pane's `Text` knows five size steps (the largest is
+ * about 20 px) and text inside a `Button` takes none of them, nor bold, dim or underline (verified on a real Desktop
+ * 2026-11-29): a heading at 22 px or a label at 16 px exists only as a drawing.
+ */
+export function textSvg(text: string, o: { px: number; color: string; weight?: number; tabular?: boolean; spacing?: number }): { source: string; width: number; height: number } {
+  const width = estimateTextWidth(text, o.px, o.tabular === true)
+  const height = Math.round(o.px * 1.3)
+  const style = `fill:${o.color};font-family:${CARD_FONT};font-size:${o.px}px;font-weight:${o.weight ?? 400};` +
+    (o.spacing ? `letter-spacing:${o.spacing}px;` : '') + (o.tabular ? 'font-variant-numeric:tabular-nums;' : '')
+  return {
+    source: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">` +
+      `<style>text{${style}}</style><text x="0" y="${Math.round(o.px * 1.02)}">${xmlText(text)}</text></svg>`,
+    width,
+    height,
+  }
+}
+
+/**
+ * An action chip above the project list ("👉 15 Öffnen") as a drawing at HEAD_PX: the app's own Button draws its
+ * text at one size only. `faint` = devops is off. Pressed through a blank Button over it (`blankLabel`).
+ */
+export function chipSvg(text: string, faint = false): { source: string; width: number; height: number } {
+  const width = estimateTextWidth(text, HEAD_PX, true) + 24
+  const height = 34
+  const style = `fill:${faint ? HEAD_TEXT.off : '#e8e6e3'};font-family:${CARD_FONT};font-size:${HEAD_PX}px;font-weight:500;font-variant-numeric:tabular-nums;`
+  return {
+    source: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">` +
+      `<style>text{${style}}</style><rect x="0" y="0" width="${width}" height="${height}" rx="8" fill="#2f2f2f"/>` +
+      `<text x="12" y="23">${xmlText(text)}</text></svg>`,
+    width,
+    height,
+  }
+}
+
+/** The on/off switch of the head (mock r4 `schalter`): a 40 × 22 pill, green with the knob right while on. */
+export function switchSvg(on: boolean): string {
+  return (
+    '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="22" viewBox="0 0 40 22">' +
+    `<rect x="0" y="0" width="40" height="22" rx="11" fill="${on ? '#3fa35b' : '#55524f'}"/>` +
+    `<circle cx="${on ? 29 : 11}" cy="11" r="9" fill="${on ? '#ffffff' : '#d9d6d1'}"/></svg>`
+  )
+}
+export const SWITCH_SIZE = { width: 40, height: 22 } as const
+
+const strokeIcon = (color: string, body: string) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`
+
+/** The settings gear after the title: a ring with eight teeth and a hub, stroked like the bed. */
+export function gearSvg(color: string): string {
+  return strokeIcon(color, '<circle cx="12" cy="12" r="6.4"/><circle cx="12" cy="12" r="2.4"/><path d="M12 2.6v3M12 18.4v3M2.6 12h3M18.4 12h3M5.4 5.4l2.1 2.1M16.5 16.5l2.1 2.1M5.4 18.6l2.1-2.1M16.5 7.5l2.1-2.1"/>')
+}
+
+/** ↻ as a stroked icon. */
+export function refreshSvg(color: string): string {
+  return strokeIcon(color, '<path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 4v5h-5"/>')
+}
+
+/**
+ * The label of the Button that lies over a drawing and takes its press: braille blanks, drawn empty yet no whitespace
+ * a label could lose, about 8 px each (five cover the 40 px switch; verified on a real Desktop 2026-11-29, where a
+ * Button of plain spaces took no press and a Button under the image took none either).
+ */
+export function blankLabel(px: number): string {
+  return '⠀'.repeat(Math.max(2, Math.round(px / 8)))
 }
 
 /** The bar's name in the head: the band's short labels spelled out. */
@@ -1029,8 +1118,8 @@ export function styleLabel(s: OutputStyle): string {
 /** D2: the five tour steps in the order of decision r2-d-tut-points; `target` names the element it rings. */
 export const TOUR_STEPS = [
   { target: 'head', title: 'Wozu devops Home?', text: 'Dein Startpunkt für devops: was auf dich wartet, wie viel Budget bleibt, und alle devops-Einstellungen an einem Ort.' },
-  { target: 'power', title: '⏻ An und aus', text: 'Schaltet devops aus: für diese Sitzung, für dieses Projekt oder für alle Projekte. Home bleibt da, ein Klick schaltet zurück.' },
-  { target: 'chips', title: 'Ein Klick springt hinein', text: 'Chips mit Rahmen und Verb handeln: 👉 öffnet die Sitzung, die am längsten wartet, ⏳ die neueste laufende. Graue Zahlen sind nur Info.' },
+  { target: 'power', title: 'An und aus', text: 'Der Schalter schaltet devops aus: für diese Sitzung, für dieses Projekt oder für alle Projekte. Home bleibt da, ein Klick schaltet zurück.' },
+  { target: 'chips', title: 'Ein Klick springt hinein', text: 'Knöpfe mit Zahl und Verb handeln: 👉 öffnet die Sitzung, die am längsten wartet, ⏳ die neueste laufende. Graue Zahlen sind nur Info.' },
   { target: 'bed', title: 'Ins Bett', text: 'Das Bett schaltet den PC aus, sobald keine Sitzung mehr arbeitet. Du bestätigst vorher, Abbrechen geht jederzeit.' },
   { target: 'batch', title: '＋ Batch sammelt Notizen', text: '＋ Batch startet pro Projekt eine Sitzung, die nur Notizen sammelt. Umgesetzt wird später in einem Rutsch.' },
 ] as const
@@ -1240,23 +1329,36 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
   // ── head card (C1, C2, C4–C6) ──
   const H = off ? HEAD.off : HEAD.on
   const bars = bandBars(ctx.budget, now)
-  const stateLine = offText(opt, hereName)
-  const closeMenu = () => { if (menuOpen) { menuOpen = false; redraw() } }
+  /**
+   * A drawing that takes a press. The engine's Button holds strings and Text only (no Box, no Svg), and its text
+   * takes no size or colour, so the image is drawn and a Button with a blank label lies over it (`blankLabel`).
+   * The Button keeps the key: a press is addressed as before.
+   */
+  const pressImg = (key: string, img: { source: string; width: number; height: number }, alt: string, onPress: () => void) => (
+    <Box position="relative" flexDirection="row" alignItems="center">
+      <Svg key={`${key}-img`} source={img.source} alt={alt} width={img.width} height={img.height} />
+      <Box position="absolute" top={0} left={0}>
+        <Button key={key} plain label={blankLabel(img.width)} onPress={onPress} />
+      </Box>
+    </Box>
+  )
+  const icon = (source: string, size: number) => ({ source, width: size, height: size })
+  const drawn = (key: string, text: string, o: Parameters<typeof textSvg>[1]) => {
+    const img = textSvg(text, o)
+    return <Svg key={key} source={img.source} alt={text} width={img.width} height={img.height} />
+  }
   const head = (
     <Box key="home-head" flexDirection="column" rowGap={1} borderStyle="round" borderColor={H.border} backgroundColor={H.bg} paddingX={2} paddingY={1} {...spot('head')}>
       <Box key="home-head-top" flexDirection="row" alignItems="center" columnGap={1}>
-        {/* The engine's Button holds strings and Text only (no Box, no Svg). */}
-        <Button key="home-head-name" plain onPress={closeMenu}>
-          <Text bold size="title">devops </Text>
-          <Text key="home-state-dot" size="title" color={H.dot}>{off ? '○' : '●'}</Text>
-          {stateLine ? <Text key="home-state" color={H.dot}>{` ${stateLine}`}</Text> : null}
-        </Button>
+        {/* The title is a drawing, not a Text: the largest Text step still reads like body text. No dot: the switch says on / off. */}
+        {drawn('home-title', 'devops', { px: TITLE_PX, weight: 600, spacing: -0.3, color: off ? HEAD_TEXT.off : HEAD_TEXT.on })}
+        <Text key="home-scope" dimColor size="footnote">{scopeText(opt, hereName)}</Text>
+        {tip('home-gear-wrap', 'Einstellungen öffnen', pressImg('home-gear', icon(gearSvg(ICON_COLOR), ICON_GEAR), 'Einstellungen', () => { tab = 'settings'; menuOpen = false; redraw() }))}
         <Box flexGrow={1} />
+        {off ? <Text key="home-state" dimColor>aus</Text> : null}
         {tip('home-power-wrap', 'devops ein- oder ausschalten', (
-          <Box borderStyle="round" borderColor={H.ring} backgroundColor={H.ringBg} paddingX={1} {...spot('power')}>
-            <Button key="home-power" plain onPress={() => { menuOpen = !menuOpen; redraw() }}>
-              <Text size="title" color={H.dot}>⏻</Text>
-            </Button>
+          <Box {...spot('power')}>
+            {pressImg('home-power', { source: switchSvg(!off), ...SWITCH_SIZE }, off ? offText(opt, hereName) : 'devops ist an', () => { menuOpen = !menuOpen; redraw() })}
           </Box>
         ), 'right')}
       </Box>
@@ -1264,9 +1366,9 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
         <Box key="home-bars" flexDirection="column" rowGap={1}>
           {bars.map(bar => (
             <Box key={`home-bar-${bar.label}`} flexDirection="row" alignItems="center" columnGap={1}>
-              <Box width={7}><Text dimColor={off}>{barLabel(bar.label)}</Text></Box>
-              <Svg source={budgetBarSvg(bar)} alt={budgetBarAlt(bar, loc)} width={BUDGET_BAR_SIZE.width} height={BUDGET_BAR_SIZE.height} isInteractive />
-              <Text tabular dimColor={off}>{bar.empty ? '–' : `${Math.round(bar.pct)} %`}</Text>
+              <Box width={8}>{drawn(`home-bar-${bar.label}-name`, barLabel(bar.label), { px: HEAD_PX, color: off ? HEAD_TEXT.offDim : HEAD_TEXT.label })}</Box>
+              <Svg source={budgetBarSvg(bar, { thick: true })} alt={budgetBarAlt(bar, loc)} width={HOME_BAR_SIZE.width} height={HOME_BAR_SIZE.height} isInteractive />
+              {drawn(`home-bar-${bar.label}-pct`, bar.empty ? '–' : `${Math.round(bar.pct)} %`, { px: HEAD_PX, tabular: true, color: off ? HEAD_TEXT.offDim : HEAD_TEXT.on })}
             </Box>
           ))}
         </Box>
@@ -1279,7 +1381,7 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
     { id: 'global' as const, label: 'Alle Projekte', isOff: opt.globalOff },
   ]
   // C4/C5: an overlay above the content (absolute, nothing moves). A Button cannot hold a Box, so no full-pane click
-  // catcher exists: the head, ⏻ again, the tabs, the bed, ↻ and every action chip close it.
+  // catcher exists: the gear, the switch again, the tabs, the bed, ↻ and every action chip close it.
   const menu = !menuOpen ? null : [
     <Box key="home-menu" position="absolute" top={4} right={1} width={30} flexDirection="column" rowGap={0} paddingX={1} paddingY={1} borderStyle="round" borderColor={POPOVER_BORDER} backgroundColor={POPOVER_BG}>
       <Text dimColor size="footnote">Ausschalten für</Text>
@@ -1295,30 +1397,26 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
   ]
 
   // ── tab row (C7, C8) ──
+  // The app's own buttons, the active one filled: a Button's text takes neither size, bold nor dim, so a plain
+  // text tab cannot show which one is open, nor set the row off from the head (chosen on the real window, 2026-11-29).
   const tabBtn = (id: typeof tab, label: string) => (
-    <Button key={`home-tab-${id}`} plain onPress={() => { tab = id; menuOpen = false; redraw() }}>
-      <Text size="heading" bold={tab === id} dimColor={tab !== id}>{label}</Text>
-    </Button>
+    <Button key={`home-tab-${id}`} variant={tab === id ? 'primary' : undefined} label={label} onPress={() => { tab = id; menuOpen = false; redraw() }} />
   )
   const bedTip = s?.bed ? 'Abbrechen: der PC bleibt an' : bedConfirm ? 'Noch einmal drücken: der PC fährt herunter, sobald keine Sitzung mehr arbeitet' : 'Ins Bett gehen: PC ausschalten, sobald keine Sitzung mehr arbeitet'
   const bedColor = s?.bed ? STATE_COLOR.waiting : bedConfirm ? SPOT : ICON_COLOR
   const tabs = (
-    <Box key="home-top" flexDirection="row" alignItems="center" columnGap={2}>
+    <Box key="home-top" flexDirection="row" alignItems="center" columnGap={1}>
       {tabBtn('overview', 'Übersicht')}
       {tabBtn('settings', 'Einstellungen')}
       {tabBtn('stats', 'Statistik')}
       <Box flexGrow={1} />
       {tip('home-bed-wrap', bedTip, (
         <Box {...spot('bed')}>
-          <Button key="home-bed-btn" plain onPress={() => { menuOpen = false; if (!bedBusy) pressBed($, ctx, s?.bed ? 'cancel' : 'start') }}>
-            <Text size="title" color={bedColor}>🛏</Text>
-          </Button>
+          {pressImg('home-bed-btn', icon(bedSvg(bedColor), ICON_TOP), 'Ins Bett', () => { menuOpen = false; if (!bedBusy) pressBed($, ctx, s?.bed ? 'cancel' : 'start') })}
         </Box>
       ), 'right')}
       {tip('home-refresh-wrap', s ? `${agoText(now - s.at)} aktualisiert` : 'Lädt …', (
-        <Button key="home-refresh" plain onPress={() => { menuOpen = false; if (tab === 'settings') { loadBrowsers($, now, true); loadStyle($, now, true); loadApiCredit($, now, true); void threadsOn($).then(on => { if (on) loadThreads($, now, true) }) } refreshHome($, ctx, true) }}>
-          <Text size="title" color={ICON_COLOR}>↻</Text>
-        </Button>
+        pressImg('home-refresh', icon(refreshSvg(ICON_COLOR), ICON_TOP), 'Aktualisieren', () => { menuOpen = false; if (tab === 'settings') { loadBrowsers($, now, true); loadStyle($, now, true); loadApiCredit($, now, true); void threadsOn($).then(on => { if (on) loadThreads($, now, true) }) } refreshHome($, ctx, true) })
       ), 'right')}
     </Box>
   )
@@ -1528,18 +1626,11 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
   const cleanBusy = busy.get(CLEANUP_KEY)
   // 🧹 cleans THIS session's repo only (the band's run), so it counts that repo, not the sum of all of them.
   const hereClean = m.projects.find(p => p.path === here)?.cleanup ?? 0
-  /** C10: one neutral style; a count with a verb is a press, a 0 is dim info. */
+  /** C10: one neutral style; a count with a verb is a press, a 0 is dim info. Drawn, one notch larger than a Button's text. */
   const chip = (key: string, emoji: string, n: number, verb: string, tipText: string, action: () => void) =>
-    n ? tip(`${key}-wrap`, tipText, (
-      <Button key={`${key}-btn`} onPress={() => { menuOpen = false; action() }}>
-        <Text size="title">{`${emoji} `}</Text>
-        <Text size="heading" bold tabular dimColor={off}>{`${n} `}</Text>
-        <Text size="heading" weight="medium" dimColor={off}>{verb}</Text>
-      </Button>
-    )) : (
-      <Box key={`${key}-info`} flexDirection="row" alignItems="center" columnGap={1} paddingX={1}>
-        <Text size="title" dimColor>{emoji}</Text>
-        <Text size="heading" dimColor tabular>0</Text>
+    n ? tip(`${key}-wrap`, tipText, pressImg(`${key}-btn`, chipSvg(`${emoji} ${n} ${verb}`, off), `${n} ${verb}`, () => { menuOpen = false; action() })) : (
+      <Box key={`${key}-info`} flexDirection="row" alignItems="center" paddingX={1}>
+        {drawn(`${key}-zero`, `${emoji} 0`, { px: HEAD_PX, tabular: true, color: HEAD_TEXT.offDim })}
       </Box>
     )
   const open1 = (x: HomeSession | undefined) => () => { if (x) pressOpen($, x) }
