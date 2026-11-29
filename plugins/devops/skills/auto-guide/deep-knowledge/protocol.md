@@ -259,7 +259,7 @@ forever — it always gets a definitive (if unobserved) resolution.
 ### State
 
 ```json
-{ "version": "1.15.0", "stepId": "3", "collapsed": false, "edgeTab": false, "queued": 0, "url": "https://…", "pendingWaiter": false, "lastDeliveredId": null, "lastDeliveredStepId": null, "sent": false, "sleeping": false, "destroyed": false }
+{ "version": "1.16.0", "stepId": "3", "collapsed": false, "edgeTab": false, "queued": 0, "url": "https://…", "pendingWaiter": false, "lastDeliveredId": null, "lastDeliveredStepId": null, "sent": false, "sleeping": false, "destroyed": false }
 ```
 
 `pendingWaiter` is `true` while a `wait()` call is currently armed (waiting
@@ -288,6 +288,18 @@ the visual chrome changes. Clicking the tab, or pressing Escape while focus
 is inside the overlay, restores the FAB/panel to whatever `collapsed` state
 they had before hiding. `edgeTab` persists in `sessionStorage["__wg"]` next
 to `collapsed`, so it survives a reload the same way.
+
+**Back to the session (1.16.0).** A guide always links its origin session, so
+the person knows which chat it belongs to. `payload inject` bakes
+`{ app, web }` into the overlay (`sessionLinks()` in `web-guide.js`): `app`
+is the desktop deep link `claude://claude.ai/epitaxy/<CLAUDE_CODE_HOST_SESSION_ID>`
+(the `link` the app's `get_session` reports), `web` is
+`https://claude.ai/code/session_<X>` when the app's session record
+(`claude-code-sessions/<account>/<org>/<host id>.json`) carries a Remote
+Control bridge id `cse_<X>`. The header shows 💬 (app) and ☁ (claude.ai/code),
+each with a tooltip; the overlay re-validates both against fixed patterns, so
+a forged value never becomes a link. Without a host id (plain CLI) there are
+no icons.
 
 Storage is page-writable and therefore untrusted: the overlay validates the
 shape of everything it restores (numbers for `pos`, the Step schema for
