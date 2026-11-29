@@ -157,9 +157,17 @@ html[data-theme="light"] .an-kind { color: var(--an-ac); }
 [data-analysis] [data-decision-mode="yesnoalt"] [data-opt]::before { display: none; }
 [data-analysis] [data-decision-mode="yesnoalt"] [data-opt-label] { display: block; font-size: 17px; }
 [data-analysis] [data-decision-mode="yesnoalt"] [data-opt].is-on { background: linear-gradient(180deg, rgba(88,166,255,.22), rgba(88,166,255,.06)); }
-.an-inl { display: none; align-items: center; gap: 8px; height: 40px; margin: 4px 4px 0; padding: 0 12px; border-radius: 10px; border: 1px dashed rgba(121,192,255,.35); }
+/* Inline text row of one option ("Anders:" …): ONE writing line, no frame. The page-wide `html :is(…)` field rule
+   out-ranks `[data-analysis] input[type=text]`, so the input and its focus ring are reset here with more weight;
+   the line itself shows focus and dictation (the bottom padding takes the second pixel, the height stays 40px). */
+.an-inl { display: none; align-items: center; gap: 8px; height: 40px; margin: 4px 4px 0; padding: 0 2px 1px; border: 0; border-bottom: 1px solid var(--an-bd2); border-radius: 0; }
 .an-inl.an-show { display: flex; }
+.an-inl:focus-within, .an-inl:has(.voice-field-listening) { padding-bottom: 0; border-bottom: 2px solid var(--an-ac); }
 .an-inl > span { font-size: 12.5px; color: var(--an-mu); white-space: nowrap; }
+html [data-analysis] .an-inl input[type=text]:not(.map-state):is(*, :focus, :focus-visible) { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; outline: none; }
+.an-inl .voice-btn { flex: none; margin: 0; }
+.an-inl .voice-btn:not(.is-listening) { min-width: 28px; width: 28px; height: 28px; padding: 0; border: 0; background: none; color: var(--an-mu2); }
+.an-inl .voice-btn:not(.is-listening):hover { color: var(--an-tx); }
 /* "Keine passt?": a quiet text link under the rows; on, the rows step back */
 .an-none { align-self: flex-start; margin: 8px 14px 6px; padding: 2px 4px; border-radius: 6px; font-size: 12.5px; color: var(--an-tx2); text-decoration: underline; text-decoration-color: var(--an-mu2); text-underline-offset: 3px; }
 .an-none:hover, .an-none:focus-visible { color: var(--an-tx); }

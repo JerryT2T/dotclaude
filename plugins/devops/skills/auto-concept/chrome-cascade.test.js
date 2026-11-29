@@ -59,6 +59,39 @@ describe("analysis chat", () => {
   });
 });
 
+describe("inline text row of an option (\"Anders:\")", () => {
+  const src = css("templates-analysis-css.md");
+  const rule = sel => (src.match(new RegExp(`^${sel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\{([^}]*)\\}`, "m")) || [])[1] || "";
+
+  test("one writing line, no frame around the row", () => {
+    const row = rule(".an-inl");
+    expect(row).toContain("border: 0;");
+    expect(row).toContain("border-bottom: 1px solid var(--an-bd2);");
+    expect(row).toContain("border-radius: 0;");
+    expect(row).not.toContain("dashed");
+    expect(row).toContain("height: 40px;");
+  });
+
+  test("the line shows focus and dictation, and the row keeps its height", () => {
+    const on = rule(".an-inl:focus-within, .an-inl:has(.voice-field-listening)");
+    expect(on).toContain("border-bottom: 2px solid var(--an-ac);");
+    expect(on).toContain("padding-bottom: 0;");
+  });
+
+  test("the input drops the page-wide field look, with more weight than the `html :is(…)` field rule", () => {
+    // html + [data-analysis] + .an-inl + input[type] + :not() + :is(:focus) out-ranks `html :is(input[type="text"]):not(.map-state):focus`.
+    const field = rule("html [data-analysis] .an-inl input[type=text]:not(.map-state):is(*, :focus, :focus-visible)");
+    for (const part of ["border: 0;", "background: none;", "box-shadow: none;", "outline: none;", "border-radius: 0;"]) expect(field).toContain(part);
+  });
+
+  test("the microphone is a bare icon there, the listening pill stays", () => {
+    const mic = rule(".an-inl .voice-btn:not(.is-listening)");
+    expect(mic).toContain("border: 0;");
+    expect(mic).toContain("background: none;");
+    expect(src).not.toMatch(/^\.an-inl \.voice-btn\.is-listening \{[^}]*border: 0/m);
+  });
+});
+
 describe("analysis view under the design chrome", () => {
   test("the backdrop runs while an analysis view is open, and the loop wakes for it", () => {
     const src = css("templates-utilities.md");
