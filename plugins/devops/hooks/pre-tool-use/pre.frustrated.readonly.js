@@ -24,6 +24,16 @@
  *   never blocks.
  */
 
+/**
+ * True when the hook would allow without a side effect for `hook` (dispatch/idle.js):
+ * the feature is off, or no analysis is armed here and the call is no arm/disarm command.
+ */
+function idle(hook) {
+  const g = require('../lib/frustrated-guard');
+  if (!g.featureOn()) return true;
+  return !g.armCommand(hook) && !g.readMarker(hook && hook.session_id);
+}
+
 if (require.main === module) {
   try {
     if (!require('../lib/features').featureAllowed('frustrated-mode')) process.exit(0);
@@ -46,3 +56,5 @@ if (require.main === module) {
     process.exit(out && out.block ? 2 : 0);
   });
 }
+
+module.exports = { idle };

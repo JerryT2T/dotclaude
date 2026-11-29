@@ -160,6 +160,19 @@ function main(hook, deps = {}) {
   };
 }
 
+/**
+ * True when main() is a no-op for `hook` (dispatch/idle.js): no concept launch in this
+ * command and no active concept store, here or at the pointed root. No writes.
+ */
+function idle(hook) {
+  if (hook && typeof hook.tool_name === 'string' && hook.tool_name.startsWith('mcp__ccd_')) return true;
+  if (launchedStatePath(hook)) return false;
+  const cwd = (hook && hook.cwd) || process.cwd();
+  if (activeStore(cwd)) return false;
+  const root = pointedRoot(sessionFile(POINTER, hook && hook.session_id));
+  return !(root && path.resolve(root) !== path.resolve(cwd) && activeStore(root));
+}
+
 if (require.main === module) runHook(main, { event: 'PostToolUse' });
 
-module.exports = { main, activeStore, waitingVersion, launchedStatePath };
+module.exports = { main, idle, activeStore, waitingVersion, launchedStatePath };

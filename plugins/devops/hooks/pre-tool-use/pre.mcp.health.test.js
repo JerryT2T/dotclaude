@@ -20,13 +20,13 @@ function project() {
   return dir;
 }
 
-function run(dir, toolName = TOOL) {
+function run(dir, toolName = TOOL, extraEnv = {}) {
   const tmp = path.join(dir, ".tmp");
   return spawnSync(process.execPath, [HOOK], {
     cwd: dir,
     input: JSON.stringify({ tool_name: toolName, session_id: "s", cwd: dir }),
     encoding: "utf8",
-    env: { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp, HOME: dir, USERPROFILE: dir },
+    env: { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp, HOME: dir, USERPROFILE: dir, ...extraEnv },
   });
 }
 
@@ -135,6 +135,9 @@ function writeSentinel(dir, mtime) {
   return file;
 }
 
+// A plugin root whose files do not exist: the old version dir was really deleted.
+const GONE = (dir) => ({ CLAUDE_PLUGIN_ROOT: path.join(dir, "no-such-version-dir") });
+
 describe("pre.mcp.health — stale-after-update sentinel", () => {
   test("a respawned server passes but the shared sentinel is not deleted, so the block reappears once no live respawn is left", () => {
     const dir = project();
@@ -156,7 +159,7 @@ describe("pre.mcp.health — stale-after-update sentinel", () => {
     // other live PID exists), the very same sentinel blocks again.
     const pid = deadPid();
     fs.writeFileSync(own, String(pid));
-    const second = run(dir);
+    const second = run(dir, TOOL, GONE(dir));
     expect(second.status).toBe(2);
     expect(second.stderr).toMatch(/MCP SERVER STALE/);
 
@@ -193,9 +196,66 @@ describe("pre.mcp.health — stale-after-update sentinel", () => {
     fs.mkdirSync(pluginsDir, { recursive: true });
     const file = path.join(pluginsDir, ".mcp-stale.json");
     fs.writeFileSync(file, JSON.stringify({}));
+    const res = run(dir, TOOL, GONE(dir));
+    expect(res.status).toBe(2);
+    expect(res.stderr).toMatch(/MCP SERVER STALE/);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe("pre.mcp.health — update under a live session", () => {
+  const FILES = [
+    "mcp-server/index.js", "mcp-server/lib/heartbeat.js", "mcp-server/ship/server.js",
+    "mcp-server/ship/tools/run.js", "mcp-server/ship/lib/test-results.js", "mcp-server/issues/server.js",
+    "hooks/lib/ship-checkpoint.js", "hooks/lib/devops-optout.js",
+  ];
+  function oldRoot(dir) {
+    const root = path.join(dir, "old-version");
+    for (const f of FILES) {
+      fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true });
+      fs.writeFileSync(path.join(root, f), "");
+    }
+    return root;
+  }
+  // The live server started before the update: its heartbeat is older than the sentinel.
+  function liveServer(dir, root) {
+    const own = path.join(dir, ".tmp", "dotclaude-mcp-heartbeats", `dotclaude-${process.pid}.pid`);
+    fs.mkdirSync(path.dirname(own), { recursive: true });
+    fs.writeFileSync(own, `${process.pid}
+${process.ppid}
+${root}`);
+    const old = new Date(Date.now() - 120_000);
+    fs.utimesSync(own, old, old);
+  }
+
+  test("old version dir intact: call allowed, restart notice shown once", () => {
+    const dir = project();
+    const root = oldRoot(dir);
+    liveServer(dir, root);
+    writeSentinel(dir, new Date(Date.now() - 60_000));
+    const env = { CLAUDE_PID: "4242" };
+    const first = run(dir, TOOL, env);
+    expect(first.status).toBe(0);
+    expect(first.stderr).toMatch(/restart Claude Code/);
+    expect(first.stdout).toMatch(/additionalContext/);
+    const second = run(dir, TOOL, env);
+    expect(second.status).toBe(0);
+    expect(second.stderr).not.toMatch(/restart Claude Code/);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("old version dir really gone: blocks and names the missing files and the recovery", () => {
+    const dir = project();
+    const root = oldRoot(dir);
+    liveServer(dir, root);
+    writeSentinel(dir, new Date(Date.now() - 60_000));
+    fs.rmSync(path.join(root, "mcp-server"), { recursive: true, force: true });
     const res = run(dir);
     expect(res.status).toBe(2);
     expect(res.stderr).toMatch(/MCP SERVER STALE/);
+    expect(res.stderr).toMatch(/files are gone/);
+    expect(res.stderr).toMatch(/--render-card <payload\.json>/);
+    expect(res.stderr).toMatch(/new Claude Code session/);
     fs.rmSync(dir, { recursive: true, force: true });
   });
 });
