@@ -64,6 +64,8 @@ import {
   batchMaybeCollectable,
   batchPreviewLine,
   batchViewFrom,
+  batchEndedLine,
+  type BudgetBar,
   budgetBarAlt,
   cardTextSvg,
   isShippedCard,
@@ -287,7 +289,7 @@ const hintsOpen = atom({ plugin: 'devops', key: 'hintsOpen' } as const, false, {
 const batchOpen = atom({ plugin: 'devops', key: 'batchOpen' } as const, false, { shape: 'batch-open-1' })
 // A batch button was pressed and its effect is not visible yet: 'go' waits for its turn, 'off' for the script.
 // 'go' = queued behind the running turn; 'going' = the merge turn runs (the mode is still armed until it retires it).
-const batchPress = atom({ plugin: 'devops', key: 'batchPress' } as const, null as 'go' | 'going' | 'off' | null, { shape: 'batch-press-2' })
+const batchPress = atom({ plugin: 'devops', key: 'batchPress' } as const, null as 'go' | 'going' | 'off' | 'resume' | null, { shape: 'batch-press-3' })
 // The last card's title and time, kept after the card is spent: the idle row's "Last:".
 const lastCard = atom({ plugin: 'devops', key: 'lastCard' } as const, null as { title: string; at: string } | null, { shape: 'last-card-1' })
 // #1157: the session's last release (ship card heading + time). A typed prompt never spends it; a later ship replaces it,
@@ -322,6 +324,8 @@ const MCP_RECHECK_MS = 5 * 60_000
 const INFO_WIDTH = 64
 // The line under the prompt was drawn on this surface: the plain status line would only repeat it.
 let hintDrawn = false
+// The footer row (SessionMode) was drawn on a graphical surface: it carries the word and the usage, the band and PromptHint rely on it.
+let footerDrawn = false
 // The plain status line was cleared after the line under the prompt appeared (a render hook cannot clear it itself).
 let statusCleared = false
 let savingsMtime = -1
@@ -498,8 +502,8 @@ function statusWordEl($: EngineInterface, c: { Box: any; Button: any; Text: any 
   return (
     <Box key={key} position="relative" flexDirection="row" alignItems="center">
       <Button key="devops-status" plain onPress={() => toggleInfo($)}>
-        {/* The word in the engine hint's look (body size), coloured by state; grey = dim. */}
-        <Text key="devops-word" size="body" {...(ok ? { color: STATUS_GREEN } : { dimColor: true })}>{'devops'}</Text>
+        {/* Active: the app's own bright text at medium weight (the look of the model name beside it), no colour; inactive: dim. */}
+        <Text key="devops-word" size="body" {...(ok ? { weight: 'medium' as const } : { dimColor: true })}>{'devops'}</Text>
       </Button>
       {!ok && reason && (
         <Box position="absolute" bottom={1} left={0} display="none" hover={{ display: 'flex' }} paddingX={1} borderStyle="round" borderColor={DIVIDER} backgroundColor={POPOVER_BG}>
@@ -508,6 +512,64 @@ function statusWordEl($: EngineInterface, c: { Box: any; Button: any; Text: any 
       )}
     </Box>
   )
+}
+
+/**
+ * One usage item of the footer (SessionMode row or the line under the input). The ONE place that decides how a bar is
+ * drawn there: only Text shows in that slot (Svg and Box-drawn bars are not drawn, verified on a real Desktop 2026-11-29),
+ * the owner chose the number form "Wk 83 %" (no bar, no reset time); the marker level is the text colour (yellow / red as
+ * on the card, white = dim).
+ */
+function footerBarEl(bar: BudgetBar, c: { Text: any }) {
+  const { Text } = c
+  const tone = bar.level === 'red' ? { color: STATUS_RED } : bar.level === 'yellow' ? { color: AMBER } : { dimColor: true }
+  return (
+    <Text key={`footer-bar-${bar.label}`} {...tone}>
+      {`${bar.label} ${Math.round(bar.pct)} %`}
+    </Text>
+  )
+}
+
+/**
+ * Up to this many relevant usage items stay inline in the SessionMode row after the word; more move, as ONE group, to the line
+ * under the input. The slot cuts what does not fit instead of wrapping and the mod cannot measure width, so the rule is fixed.
+ */
+const FOOTER_USAGE_INLINE_MAX = 2
+
+/** The usage group (never split across the two lines). */
+function footerUsageEl(bars: BudgetBar[], c: { Box: any; Text: any }, key: string) {
+  const { Box, Text } = c
+  return (
+    <Box key={key} flexDirection="row" alignItems="center" columnGap={2} flexShrink={0}>
+      {bars.map(bar => footerBarEl(bar, { Text }))}
+    </Box>
+  )
+}
+
+/** The usage items due now (bandBarsRelevant rule); the same list feeds the footer row and the line under the input. */
+async function footerBars($: EngineInterface): Promise<BudgetBar[]> {
+  const now = await $.clock.now()
+  return bandBarsRelevant(await bandBudget($, await read($, budget), now).catch(() => null), now)
+}
+
+/**
+ * The first time the word is drawn on a surface: render evidence for the load marker (#1176), and the band drops its
+ * fallback status element and the plain status line (a render hook cannot clear it itself, so a timer does).
+ */
+function noteWordDrawn($: EngineInterface): void {
+  if (hintDrawn) return
+  hintDrawn = true
+  void markHintDrawn($).catch(() => undefined)
+  try {
+    $.ui.invalidate('ui.render')
+  } catch {
+    /* the next draw drops it */
+  }
+  try {
+    $.clock.after(0, () => void refreshStatus($).catch(() => undefined))
+  } catch {
+    /* cleared at the next turn start */
+  }
 }
 
 async function toggleInfo($: EngineInterface): Promise<void> {
@@ -706,7 +768,8 @@ async function fileBatchNote(
   try {
     if (!batchMaybeCollectable(e) || (e.origin && e.origin.kind !== 'composer' && e.origin.kind !== 'bridge')) return null
     if (!(await open($))) return null
-    if (!(await batchView($, true))) return null
+    const armed = await batchView($, true)
+    if (!armed || armed.ended) return null // an ended collection is not armed: the prompt passes on
     const files = await batchAttachments($, e)
     if (!files) return null
     const sessionId = await $.session.id().catch(() => '')
@@ -782,6 +845,35 @@ async function pressBatchOff($: EngineInterface): Promise<void> {
   await update($, batchPress, () => null)
   await update($, batchOpen, () => false)
   $.ui.toast(notes === null ? tr(loc, 'toastBatchOffFailed') : tr(loc, 'toastBatchOff', { n: notes }), { timeoutMs: 6000 })
+  $.ui.invalidate('ui.render')
+}
+
+/**
+ * The ended row's "Weiter sammeln": re-arm the collection through scripts/batch-on.js (fresh window, watchdog, notes kept),
+ * no model turn. Anything but a confirmed `ok` leaves the mode as it was and says how to do it by hand.
+ */
+async function pressBatchResume($: EngineInterface): Promise<void> {
+  let first = false
+  await update($, batchPress, p => {
+    first = p === null
+    return p ?? 'resume'
+  })
+  if (!first) return
+  const loc = (await sharedNow($)).loc
+  let notes: number | null = null
+  try {
+    const cwd = sessionCwd.replace(/[\\]/g, '/').replace(/[/]+$/, '')
+    const sessionId = await $.session.id().catch(() => '')
+    const r = await $.process.run(['node', `${$.plugin.root}/scripts/batch-on.js`], { cwd, stdin: JSON.stringify({ cwd, sessionId }), timeoutMs: BATCH_WRITER_TIMEOUT_MS })
+    const line = (r.stdout || '').trim().split('\n').filter(Boolean).pop() || ''
+    const j = r.exitCode === 0 ? (JSON.parse(line) as { ok?: unknown; notes?: unknown }) : null
+    if (j && j.ok === true) notes = typeof j.notes === 'number' ? j.notes : 0
+  } catch {
+    notes = null
+  }
+  batchCache = { at: 0, view: null }
+  await update($, batchPress, () => null)
+  $.ui.toast(notes === null ? tr(loc, 'toastBatchResumeFailed') : tr(loc, 'toastBatchResume', { n: notes }), { timeoutMs: 6000 })
   $.ui.invalidate('ui.render')
 }
 
@@ -1304,6 +1396,7 @@ export const register: Register = on => {
     await refreshHygiene($)
     // Status element: what the savings log already holds is old news, the MCP server is asked once, the state goes on screen.
     hintDrawn = false
+    footerDrawn = false
     savingsMtime = -1
     await checkSavings($, await homeDir($), null).catch(() => undefined)
     await checkMcp($).catch(() => undefined)
@@ -1835,51 +1928,69 @@ export const register: Register = on => {
   //     top-right corner. The terminal has no columns: the same parts, one column.
   //   working: turning ⏳ + the running step (n/m · text) + the tool; the rail shows the ring only.
   //   idle: one slim row, "Last: {card title} · {time}" left, ring chip + 🧹 N ▸ right; hidden when nothing is due.
-  // The line under the prompt: the word "devops", green while the plugin is active, grey otherwise (the reason on
-  // hover), the last benefit next to it while it is fresh. A press opens the devops Home pane. The engine's own hint
-  // stays: its row is drawn first. Terminal: the hint keeps its live pills and gets "● devops" as its tail. Once this
-  // line is drawn, the band's status row drops its own word and keeps the bars (no second "devops").
-  on('ui.render', { component: 'PromptHint' }, async ($, e, next) => {
+  // The word "devops" lives in the app's footer line (SessionMode, beside "Fable 5.2 · Hoch · …"), not in an own line under
+  // the input: bright medium weight while the plugin is active, dim otherwise (the reason on hover), the last benefit dim
+  // after it while it is fresh, then the relevant usage as numbers (Wk / Fb / 5h by bandBarsRelevant): up to
+  // FOOTER_USAGE_INLINE_MAX items inline, more as ONE group on the line under the input (PromptHint). A press on the word opens
+  // the devops Home pane. The opt-out is the Home pane's ⏻ menu (no ⏻ here). Terminal: no footer row of ours; the PromptHint
+  // keeps its live pills and gets "● devops" as its tail.
+  on('ui.render', { component: 'SessionMode' }, async ($, e, next) => {
     if (!(await open($))) return next(e)
     if (!(await optNow($)).on) return next(e) // off: the band's chip is the only devops element
+    if (e.surface === 'terminal') return next(e)
+    const loc = (await sharedNow($)).loc
+    const state = await read($, health)
+    const now = await $.clock.now()
+    const ok = isActive(state)
+    const note = ok ? echoText((await read($, echo)).last, now, loc) : ''
+    noteWordDrawn($)
+    footerDrawn = true
+    const bars = await footerBars($)
+    const engineRow = await next(e)
+    const { Box, Button, Text } = $.ui.resolve(e)
+    // No flexWrap: the SessionMode slot cuts what does not fit instead of wrapping (verified on a real Desktop 2026-11-29).
+    return (
+      <Box key="devops-mode-row" flexDirection="row" alignItems="center" columnGap={2}>
+        <Box key="devops-mode-word" flexDirection="row" alignItems="center" columnGap={1}>
+          {statusWordEl($, { Box, Button, Text }, ok, inactiveReason(state, loc), 'devops-word-wrap')}
+          {note && <Text key="devops-note" dimColor>{note}</Text>}
+        </Box>
+        {bars.length > 0 && bars.length <= FOOTER_USAGE_INLINE_MAX && footerUsageEl(bars, { Box, Text }, 'devops-mode-usage')}
+        {engineRow}
+      </Box>
+    )
+  })
+
+  // The hint line under the prompt. Desktop: the engine's row unchanged, plus the WHOLE usage group when more than
+  // FOOTER_USAGE_INLINE_MAX items are due (the footer row then holds the word only) and nothing else of devops.
+  // Terminal: "● devops" as the hint's tail.
+  on('ui.render', { component: 'PromptHint' }, async ($, e, next) => {
+    if (e.surface !== 'terminal') {
+      if (!(await open($)) || !(await optNow($)).on) return next(e)
+      // Only once the footer row really was drawn: on a host that never raises SessionMode the band's fallback row stays the one place.
+      if (!footerDrawn) return next(e)
+      const bars = await footerBars($)
+      if (bars.length <= FOOTER_USAGE_INLINE_MAX) return next(e)
+      const engineRow = await next(e)
+      const { Box, Text } = $.ui.resolve(e)
+      return (
+        <Box key="devops-hint-usage-row" flexDirection="row" alignItems="center" columnGap={2}>
+          {engineRow}
+          {footerUsageEl(bars, { Box, Text }, 'devops-hint-usage')}
+        </Box>
+      )
+    }
+    if (!(await open($))) return next(e)
+    if (!(await optNow($)).on) return next(e)
     const loc = (await sharedNow($)).loc
     // (Not `h`: that name is the JSX factory.)
     const state = await read($, health)
     const said = echoText((await read($, echo)).last, await $.clock.now(), loc)
     const ok = isActive(state)
     const note = ok ? said : `${tr(loc, 'stInactive')} · ${inactiveReason(state, loc)}`
-    if (!hintDrawn) {
-      hintDrawn = true
-      // #1176: render evidence for the load marker, and the band drops its fallback status element.
-      void markHintDrawn($).catch(() => undefined)
-      try {
-        $.ui.invalidate('ui.render')
-      } catch {
-        /* the next draw drops it */
-      }
-      // The fallback status line would now repeat this line. Drawing may not clear it, so a timer does,
-      // and the next turn start does when no timer is to be had.
-      try {
-        $.clock.after(0, () => void refreshStatus($).catch(() => undefined))
-      } catch {
-        /* cleared at the next turn start */
-      }
-    }
-    if (e.surface === 'terminal') {
-      const tail = [e.props.tail, `${ok ? '●' : '○'} devops${note ? ` · ${note}` : ''}`].filter(Boolean).join(' · ')
-      return next({ ...e, props: { ...e.props, tail } })
-    }
-    const engineRow = await next(e)
-    const { Box, Button, Text } = $.ui.resolve(e)
-    return (
-      <Box key="devops-hint" flexDirection="row" alignItems="center" columnGap={2}>
-        {engineRow}
-        {statusWordEl($, { Box, Button, Text }, ok, inactiveReason(state, loc), 'devops-word-wrap')}
-        {/* One press from the visible devops label to the opt-out question (session or project). */}
-        <Button key="devops-optout" plain label="⏻" onPress={() => toggleOptPopup($, !optPopup)} />
-        {ok && note && <Text key="devops-note" dimColor>{note}</Text>}
-      </Box>
-    )
+    noteWordDrawn($)
+    const tail = [e.props.tail, `${ok ? '●' : '○'} devops${note ? ` · ${note}` : ''}`].filter(Boolean).join(' · ')
+    return next({ ...e, props: { ...e.props, tail } })
   })
 
   // The card's answer and its result lines never show here: they stay inline in the transcript.
@@ -1908,7 +2019,8 @@ export const register: Register = on => {
     const c0 = working ? null : await read($, card)
     const bt = await batchView($)
     // One count source: a batch hint card's heading froze "0 Einträge" at render time; the live batchView() count replaces it.
-    const liveHead = c0 && bt && isHintCard(c0) ? liveBatchHeading(c0.heading, bt.count) : null
+    // An ended collection never keeps the frozen "sammelt — 1 Eintrag": the heading says it ended, with the live count (A9).
+    const liveHead = c0 && bt && isHintCard(c0) ? (bt.ended ? batchEndedLine(loc, bt.count) : liveBatchHeading(c0.heading, bt.count)) : null
     const c = c0 && liveHead ? { ...c0, heading: liveHead } : c0
     const last = await read($, lastCard)
     // #1157: a later non-ship card keeps the session's release visible above its own heading.
@@ -1916,7 +2028,8 @@ export const register: Register = on => {
     const w = working ? workingLine(prog) : null
     const now = await $.clock.now()
     const b = await bandBudget($, await read($, budget), now)
-    const bars = budgetBars(b, now) // terminal glyph line; Desktop draws bandBars in the status row
+    const bars = budgetBars(b, now) // terminal glyph line; Desktop: the footer row (or the fallback status row)
+    const desktopSurface = e.surface !== 'terminal'
     const ring = ringPercent(b, sh.env)
     const run = await read($, cleanup)
     const folded = await read($, fold)
@@ -1937,8 +2050,10 @@ export const register: Register = on => {
     // #1150: a stopped turn is a state worth the band on its own — the user must see that nothing runs any more.
     const halt = idle ? await read($, halted) : null
     // #1161: a cleanup run in any phase but idle keeps the band up — the whole flow lives here, not in a pane.
-    // B2: on a graphical surface the band's last row (status word + usage bars) is always there while devops is on, so only the terminal steps aside.
-    if (e.surface === 'terminal' && idle && run.phase === 'idle' && !cv && !bars.length && !bt && !infoData && !optPopup && !rc && !offer && !(halt && halt.aborted) && !(ring !== null && ring >= CONTEXT_SHOW_PERCENT)) return next(e)
+    // A graphical surface keeps a last row only until the footer row (SessionMode) has been drawn: the word and the bars live there.
+    // Usage due is a reason to keep the band only where the footer row does not carry it (terminal, or a host without SessionMode).
+    const usageHere = bars.length > 0 && !(desktopSurface && footerDrawn)
+    if ((e.surface === 'terminal' || hintDrawn) && idle && run.phase === 'idle' && !cv && !usageHere &&!bt && !infoData && !optPopup && !rc && !offer && !(halt && halt.aborted) && !(ring !== null && ring >= CONTEXT_SHOW_PERCENT)) return next(e)
     const { Box, Button, Markdown, Text } = $.ui.resolve(e)
     // Desktop: the card's animated SVG (bars, hourglass, ring) at a fixed size; the terminal has no Svg, so glyphs.
     const desktop = e.surface !== 'terminal'
@@ -1973,13 +2088,20 @@ export const register: Register = on => {
     const batchEl = bt ? (
       <Box key="batch" flexDirection="column" rowGap={1}>
         <Box key="batch-row" flexDirection="row" alignItems="center" columnGap={1} flexWrap="wrap">
+          {bt.ended && !liveHead && <Text key="batch-ended" {...S.small}>{batchEndedLine(loc, bt.count)}</Text>}
           {bt.count > 0 ? (
-            <Button key="batch-fold" plain label={`${liveHead ? tr(loc, 'batchList') : tr(loc, 'bandBatch', { n: bt.count })} ${batchUp ? '▾' : '▸'}`} onPress={() => update($, batchOpen, v => !v)} />
+            <Button key="batch-fold" plain label={`${liveHead || bt.ended ? tr(loc, 'batchList') : tr(loc, 'bandBatch', { n: bt.count })} ${batchUp ? '▾' : '▸'}`} onPress={() => update($, batchOpen, v => !v)} />
           ) : liveHead ? null : (
             <Text key="batch-count" {...S.small}>{tr(loc, 'bandBatch', { n: bt.count })}</Text>
           )}
           {pressed ? (
-            <Text key="batch-pressed" {...S.small}>{tr(loc, pressed === 'go' ? 'batchQueued' : pressed === 'going' ? 'batchMerging' : 'batchStopping')}</Text>
+            <Text key="batch-pressed" {...S.small}>{tr(loc, pressed === 'go' ? 'batchQueued' : pressed === 'going' ? 'batchMerging' : pressed === 'resume' ? 'batchResuming' : 'batchStopping')}</Text>
+          ) : bt.ended ? (
+            // Ended on its own: Go stays (the notes are still to be done), "keep collecting" re-arms, no "Off" (nothing runs any more).
+            [
+              <Button key="batch-go" label={tr(loc, 'batchGo')} variant="primary" onPress={() => pressBatchGo($)} />,
+              <Button key="batch-resume" label={tr(loc, 'batchResume')} onPress={() => pressBatchResume($)} />,
+            ]
           ) : (
             [
               bt.count > 0 ? <Button key="batch-go" label={tr(loc, 'batchGo')} variant="primary" onPress={() => pressBatchGo($)} /> : null,
@@ -2155,11 +2277,12 @@ export const register: Register = on => {
     // The same native button as "Aufräumen" (round-4 review: the square amber pill read as foreign); the amber ring carries the urgency.
     const compactBtn = advised && !working ? <Button key="compact" label={tr(loc, 'compact')} onPress={() => $.session.compact()} /> : null
     const budgetEl = !bars.length || Svg ? null : <Text key="budget" dimColor>{budgetLine(b, now)}</Text>
-    // B2: the band's last row, right above the input: the status word, then Wk / Fb / 5h in the card's animated bar at half width.
-    const statusRow = !Svg ? null : (
+    // Fallback only: a host that never draws the footer row (SessionMode) keeps the status word and the relevant bars in the
+    // band's last row. Once the footer row has been drawn, the band has no permanent last row any more (the word and the
+    // bars live in the footer line, concept 20261129-0215-devops-ui-nachschaerfen A6).
+    const statusRow = !Svg || hintDrawn ? null : (
       <Box key="devops-status-row" flexDirection="row" alignItems="center" columnGap={2}>
-        {/* A host that draws the line under the prompt shows the word there already: the row keeps the bars only. */}
-        {!hintDrawn && statusWordEl($, { Box, Button, Text }, isActive(hl), inactiveReason(hl, loc), 'devops-word-wrap')}
+        {statusWordEl($, { Box, Button, Text }, isActive(hl), inactiveReason(hl, loc), 'devops-word-wrap')}
         <Box key="budget" flexDirection="row" alignItems="center" columnGap={2} flexWrap="wrap">
           {bandBarsRelevant(b, now).map(bar => (
             <Box key={`bar-${bar.label}`} flexDirection="row" alignItems="center" columnGap={1}>
