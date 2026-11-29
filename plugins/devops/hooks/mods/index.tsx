@@ -497,8 +497,22 @@ function toggleOptPopup($: EngineInterface, openIt: boolean): void {
  * The status word: "devops" itself is the state (green while active, grey while not, no dot, no "active" text).
  * The reason of an inactive state sits in a hover overlay next to the word; the press opens the devops Home pane.
  */
-function statusWordEl($: EngineInterface, c: { Box: any; Button: any; Text: any }, ok: boolean, reason: string, key: string) {
+function statusWordEl($: EngineInterface, c: { Box: any; Button: any; Text: any }, ok: boolean, reason: string, key: string, footer = false) {
   const { Box, Button, Text } = c
+  // The app's footer line (SessionMode) draws every Button as a grey chip whatever its Text says, and an absolute Box
+  // there is no overlay but a chip of its own: a pressable word cannot glow, a glowing word cannot be pressed. So the
+  // word is free Text (bold with a colour is the one bright form, medium weight stays grey) and a mini chip after it
+  // takes the press (verified on a real Desktop 2026-11-29, chosen by the owner). No hover overlay in that line: the
+  // reason of an inactive state is written after the chip, dim (the slot cuts it with an ellipsis when it is long).
+  if (footer) {
+    return (
+      <Box key={key} flexDirection="row" alignItems="center" columnGap={1}>
+        <Text key="devops-word" {...(ok ? { bold: true, color: FOOTER_WORD } : { dimColor: true })}>{'devops'}</Text>
+        <Button key="devops-status" plain label="›" onPress={() => toggleInfo($)} />
+        {!ok && reason && <Text key="devops-reason-text" dimColor size="caption">{reason}</Text>}
+      </Box>
+    )
+  }
   return (
     <Box key={key} position="relative" flexDirection="row" alignItems="center">
       <Button key="devops-status" plain onPress={() => toggleInfo($)}>
@@ -533,8 +547,12 @@ function footerBarEl(bar: BudgetBar, c: { Text: any }) {
 /**
  * Up to this many relevant usage items stay inline in the SessionMode row after the word; more move, as ONE group, to the line
  * under the input. The slot cuts what does not fit instead of wrapping and the mod cannot measure width, so the rule is fixed.
+ * One: the slot holds roughly 170 to 200 px (three short words fit, three chips of 60 px do not; seen on a real Desktop
+ * 2026-11-29), and the word with its mini chip leaves room for one "Wk 83 %".
  */
-const FOOTER_USAGE_INLINE_MAX = 2
+const FOOTER_USAGE_INLINE_MAX = 1
+/** The word in the footer line while devops is active: the bright text of the model name beside it (dark theme, as the band's other colours). */
+const FOOTER_WORD = '#f3f1ee'
 
 /** The usage group (never split across the two lines). */
 function footerUsageEl(bars: BudgetBar[], c: { Box: any; Text: any }, key: string) {
@@ -1929,10 +1947,10 @@ export const register: Register = on => {
   //   working: turning ⏳ + the running step (n/m · text) + the tool; the rail shows the ring only.
   //   idle: one slim row, "Last: {card title} · {time}" left, ring chip + 🧹 N ▸ right; hidden when nothing is due.
   // The word "devops" lives in the app's footer line (SessionMode, beside "Fable 5.2 · Hoch · …"), not in an own line under
-  // the input: bright medium weight while the plugin is active, dim otherwise (the reason on hover), the last benefit dim
+  // the input: bold and bright while the plugin is active, dim otherwise (the reason dim after it), the last benefit dim
   // after it while it is fresh, then the relevant usage as numbers (Wk / Fb / 5h by bandBarsRelevant): up to
-  // FOOTER_USAGE_INLINE_MAX items inline, more as ONE group on the line under the input (PromptHint). A press on the word opens
-  // the devops Home pane. The opt-out is the Home pane's ⏻ menu (no ⏻ here). Terminal: no footer row of ours; the PromptHint
+  // FOOTER_USAGE_INLINE_MAX items inline, more as ONE group on the line under the input (PromptHint). The mini chip "›" after
+  // the word opens the devops Home pane. The opt-out is the Home pane's switch menu (no switch here). Terminal: no footer row of ours; the PromptHint
   // keeps its live pills and gets "● devops" as its tail.
   on('ui.render', { component: 'SessionMode' }, async ($, e, next) => {
     if (!(await open($))) return next(e)
@@ -1952,7 +1970,7 @@ export const register: Register = on => {
     return (
       <Box key="devops-mode-row" flexDirection="row" alignItems="center" columnGap={2}>
         <Box key="devops-mode-word" flexDirection="row" alignItems="center" columnGap={1}>
-          {statusWordEl($, { Box, Button, Text }, ok, inactiveReason(state, loc), 'devops-word-wrap')}
+          {statusWordEl($, { Box, Button, Text }, ok, inactiveReason(state, loc), 'devops-word-wrap', true)}
           {note && <Text key="devops-note" dimColor>{note}</Text>}
         </Box>
         {bars.length > 0 && bars.length <= FOOTER_USAGE_INLINE_MAX && footerUsageEl(bars, { Box, Text }, 'devops-mode-usage')}

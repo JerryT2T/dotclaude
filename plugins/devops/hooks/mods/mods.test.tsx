@@ -154,6 +154,17 @@ function svgIn(node: any): any {
   return node && Array.isArray(node.children) ? node.children.find((c: any) => c && c.type === 'Svg') : undefined
 }
 
+/** The first Svg anywhere under `node`, depth first (`find` addresses Buttons and keyed Boxes, not image leaves). */
+function svgUnder(node: any, alt?: string): any {
+  if (!node || typeof node !== 'object') return undefined
+  if (node.type === 'Svg' && (alt === undefined || node.props?.alt === alt)) return node
+  for (const c of Array.isArray(node.children) ? node.children : []) {
+    const hit = svgUnder(c, alt)
+    if (hit) return hit
+  }
+  return undefined
+}
+
 const PANE_PROPS = {
   isFocused: false,
   bodyColumns: 60,
@@ -1129,23 +1140,20 @@ const FABLE_LIVE = JSON.stringify({ timestamp: new Date(NOW - 60_000).toISOStrin
 const RL_5H = { kind: 'five_hour', percentUsed: 72, resetsAt: new Date(NOW + 2 * 3_600_000).toISOString() } // 5h at 72 %, 2 h left → yellow
 const RL_WK = { kind: 'seven_day', percentUsed: 83, resetsAt: new Date(NOW + 1000 * 60_000).toISOString() } // Wk due: < 24 h to its reset
 
-test('A6/A7 footer usage as numbers, two items: inline after the word as "Wk 83 %" / "5h 72 %" in the level colour; the line under the input stays the engine row unchanged', async ($, on) => {
+test('A6/A7 footer usage as numbers, one item: inline after the word as "5h 72 %" in the level colour; the line under the input stays the engine row unchanged', async ($, on) => {
   engine(on)
   await $.session.start({ cwd: REPO, surface: 'desktop', isInteractive: true })
-  await $.session.measure({ context: { window: 200000, tokens: 20000, percent: 10 }, rateLimits: [RL_WK, RL_5H], changed: ['rateLimits'] } as any)
+  await $.session.measure({ context: { window: 200000, tokens: 20000, percent: 10 }, rateLimits: [RL_5H], changed: ['rateLimits'] } as any)
   const mode = await $.ui.mount({ ...MODE, surface: 'desktop' })
   const group: any = await mode.find({ key: 'devops-mode-usage' })
-  expect(group.children.length).toBe(2)
+  expect(group.children.length).toBe(1)
   const text = JSON.stringify(group)
   expect(JSON.stringify(await mode.find({ key: 'devops-mode-row' }))).not.toMatch(/flexWrap/) // the slot cuts instead of wrapping (verified 2026-11-29)
   expect(group.props.flexShrink).toBe(0)
-  expect(text).toMatch(/Wk 83 %/)
   expect(text).toMatch(/5h 72 %/)
   expect(text).not.toMatch(/[▰▱│]/) // no glyph bar
   expect(text).not.toMatch(/ m"|\d h"|Svg/) // no reset time, no image
-  const wk: any = await mode.find({ type: 'Text', text: /^Wk 83/ })
   const fh: any = await mode.find({ type: 'Text', text: /^5h 72/ })
-  expect(JSON.stringify(wk)).toMatch(/dimColor/) // on pace → white → dim
   expect(JSON.stringify(fh)).toMatch(/#e6c36a/) // 12 points ahead → yellow
   expect(text).not.toMatch(/Home|⏻/)
   await mode.unmount()
@@ -1154,6 +1162,40 @@ test('A6/A7 footer usage as numbers, two items: inline after the word as "Wk 83 
   expect(JSON.stringify(await hint.find({ type: 'Text', text: /engine/ }))).toMatch(/engine/)
   expect(JSON.stringify(await hint.find({ key: 'devops-hint-usage-row' }) ?? '')).not.toMatch(/Wk|5h/)
   await hint.unmount()
+})
+
+test('A7 two usage items: the word and its mini chip leave room for one, so BOTH move as one group under the input (the slot holds about 170 px, seen 2026-11-29)', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: REPO, surface: 'desktop', isInteractive: true })
+  await $.session.measure({ context: { window: 200000, tokens: 20000, percent: 10 }, rateLimits: [RL_WK, RL_5H], changed: ['rateLimits'] } as any)
+  const mode = await $.ui.mount({ ...MODE, surface: 'desktop' })
+  expect(await mode.find({ key: 'devops-mode-usage' })).toBeUndefined()
+  expect(JSON.stringify(await mode.find({ key: 'devops-mode-row' }))).not.toMatch(/Wk |5h /)
+  await mode.unmount()
+  const hint = await $.ui.mount({ ...HINT, surface: 'desktop' })
+  const group: any = await hint.find({ key: 'devops-hint-usage' })
+  expect(group.children.length).toBe(2)
+  expect(JSON.stringify(await hint.find({ type: 'Text', text: /^Wk 83/ }))).toMatch(/dimColor/) // on pace → white → dim
+  expect(JSON.stringify(await hint.find({ type: 'Text', text: /^5h 72/ }))).toMatch(/#e6c36a/) // 12 points ahead → yellow
+  await hint.unmount()
+})
+
+test('A4 footer word: free bold bright Text while active (a Button there is always a grey chip), a mini chip after it takes the press', async ($, on) => {
+  const { seen } = engine(on, { files: LOG_FILES })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const mode = await $.ui.mount({ ...MODE, surface: 'desktop' })
+  const word: any = await mode.find({ type: 'Text', text: /^devops$/ })
+  expect(word.type).toBe('Text') // not inside a Button
+  expect(word.props.bold).toBe(true)
+  expect(word.props.color).toBe('#f3f1ee')
+  expect(JSON.stringify(word)).not.toMatch(/dimColor/)
+  const chip: any = await mode.find({ key: 'devops-status' })
+  expect(chip.type).toBe('Button')
+  expect(chip.props.label).toBe('›') // the word is not the Button's label; no "Home öffnen"
+  expect(JSON.stringify(await mode.find({ key: 'devops-mode-row' }))).not.toMatch(/absolute/) // no overlay: an absolute Box is its own chip in that line
+  await mode.press({ key: 'devops-status' })
+  expect(seen.opened).toContain('devops-home')
+  await mode.unmount()
 })
 
 test('A7 three usage items: the footer row holds the word only, the line under the input carries ALL THREE as one group (never split)', async ($, on) => {
@@ -2257,8 +2299,8 @@ test('footer line: "devops" beside the engine modes; a press opens the devops Ho
   const hint = await $.ui.mount({ ...MODE, surface: 'desktop' })
   const row = await hint.find({ key: 'devops-mode-row' })
   expect(JSON.stringify(row)).toMatch(/engine/) // the engine's own modes stay in the row
-  const dot = await hint.find({ key: 'devops-status' })
-  expect(JSON.stringify(dot)).toMatch(/medium/) // the word glows like the model name
+  const dot = await hint.find({ type: 'Text', text: /^devops$/ })
+  expect(JSON.stringify(dot)).toMatch(/"bold":true/) // the word glows like the model name
   expect(JSON.stringify(dot)).toMatch(/devops/)
   await hint.press({ key: 'devops-status' })
   expect(seen.opened).toContain('devops-home')
@@ -2478,6 +2520,61 @@ test('home: a state tile of a session this one did not start opens through its a
   await home.unmount()
 })
 
+test('home r4 head: a drawn title without a dot, its scope and a gear to the settings; a borderless drawn switch that takes the press; filled tabs; drawn chips', async ($, on) => {
+  engine(on, { files: { ...LOG_FILES, '/.claude/orphan-report.json': ORPHAN_REPORT } })
+  on('clock.after', () => new Promise(() => undefined))
+  on('mcp.call', (_: unknown, e: { tool: string }) => {
+    if (e.tool === 'list_sessions') {
+      const rows = [{ sessionId: 'local_w1', title: '👉 ➜ ❓ Review ┃ Fremd', cwd: 'P:/Projects/demo', link: 'claude://claude.ai/epitaxy/local_w1', lastActivityAt: '2026-11-21T09:00:00Z' }]
+      return { value: { isError: false, content: [{ type: 'text', text: JSON.stringify(rows) }] } }
+    }
+    return { value: { isError: false, content: [{ type: 'text', text: 'ok' }] } }
+  })
+  await $.session.start({ cwd: 'P:/Projects/demo', surface: 'desktop', isInteractive: true })
+  const mount = () => $.ui.mount({ ...pane('devops-home', 'devops Home'), surface: 'desktop' } as any)
+  const settle = async () => { for (let j = 0; j < 400; j++) await Promise.resolve() }
+  let home = await mount()
+  await home.press({ key: 'home-tab-overview' })
+  let chip: any
+  for (let i = 0; i < 40 && !chip; i++) {
+    await home.unmount()
+    await settle()
+    home = await mount()
+    chip = await home.find({ key: 't-wait-btn' })
+  }
+  // The title is a drawing at heading size; no dot, no ⏻ glyph anywhere in the head.
+  const top = await home.find({ key: 'home-head-top' })
+  const title: any = svgUnder(top, 'devops')
+  expect(title.props.source).toContain('font-size:22px')
+  expect(title.props.source).toContain('>devops</text>')
+  expect(JSON.stringify(top)).not.toMatch(/●|○|⏻/)
+  expect(await home.find({ key: 'home-head-name' })).toBeUndefined()
+  expect(await home.find({ type: 'Text', text: /^in demo$/ })).toBeDefined()
+  // The switch: an image (green while on), no ring colours around it, and a Button with a blank label over it.
+  const sw: any = svgUnder(await home.find({ key: 'home-power-wrap' }))
+  expect(sw.props.source).toContain('#3fa35b')
+  expect(sw.props).toMatchObject({ width: 40, height: 22 })
+  expect(JSON.stringify(await home.find({ key: 'home-power-wrap' }))).not.toMatch(/#3fb950|#16301d/)
+  const power: any = await home.find({ key: 'home-power' })
+  expect(power.type).toBe('Button')
+  expect(power.props.label).toBe('\u2800'.repeat(5))
+  // Tabs are the app's own buttons, the open one filled.
+  expect((await home.find({ key: 'home-tab-overview' }) as any).props.variant).toBe('primary')
+  expect((await home.find({ key: 'home-tab-settings' }) as any).props.variant).toBeUndefined()
+  // The action chip is drawn one notch larger and pressed through its blank Button.
+  const chipImg: any = svgUnder(await home.find({ key: 't-wait-wrap' }))
+  expect(chipImg.props.source).toContain('font-size:16px')
+  expect(chipImg.props.source).toContain('1 Öffnen')
+  expect(chip.props.label).toMatch(/^\u2800+$/)
+  // The gear opens the settings tab.
+  await home.press({ key: 'home-gear' })
+  await home.unmount()
+  home = await mount()
+  expect((await home.find({ key: 'home-tab-settings' }) as any).props.variant).toBe('primary')
+  await home.press({ key: 'home-tab-overview' })
+  await home.unmount()
+})
+
 test('home: "＋ Batch" fills the prompt box with the start request (no mod start_session, no plugin prompt); a draft is kept', async ($, on) => {
   const { seen } = engine(on, { files: LOG_FILES })
   on('clock.after', () => new Promise(() => undefined))
@@ -2611,10 +2708,10 @@ test('not active: a disconnected MCP server turns the dot red and names the reas
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   expect(seen.status.at(-1)).toBe('🔴 not active · MCP server not connected')
   const hint = await $.ui.mount({ ...MODE, surface: 'desktop' })
-  const word = JSON.stringify(await hint.find({ key: 'devops-status' }))
+  const word = JSON.stringify(await hint.find({ type: 'Text', text: /^devops$/ }))
   expect(word).toMatch(/dimColor/) // grey word, no red dot
-  expect(word).not.toMatch(/#e07a7a|●/)
-  expect((await hint.find({ type: 'Text', text: /MCP server not connected/ }))?.text).toBe('MCP server not connected') // in the word's overlay
+  expect(word).not.toMatch(/#e07a7a|#f3f1ee|●/)
+  expect((await hint.find({ type: 'Text', text: /MCP server not connected/ }))?.text).toBe('MCP server not connected') // written after the mini chip
   await hint.unmount()
 })
 
