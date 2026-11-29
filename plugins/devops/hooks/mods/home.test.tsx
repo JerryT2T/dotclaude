@@ -2,7 +2,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { agoText, batchPrompt, bedFrom, bedText, cleanupFrom, prereqSummary, homeModel, infoTiles, isBatchTitle, kindOf, needsConfirm, paceWord, projectOf, ringSvgSource, ringsFrom, resetText, sessionsFrom } from './home'
-import { apiCreditFrom, apiCreditLabel, barLabel, bedSvg, newestOf, offText, prereqWord, shareSvg, statTiles, styleFrom, styleLabel, tourDone, TOUR_STEPS } from './home'
+import { apiCreditFrom, apiCreditLabel, barLabel, barPct, bedSvg, newestOf, offText, prereqWord, signedTokens, statModel, styleFrom, styleLabel, tourDone, TOUR_STEPS } from './home'
 import { deepLinkCommands } from './home'
 import { browserNote, browsersFrom, prereqRows, THREAD_REQUEST_NOTE, threadCopyFrom, threadCopyNote, threadMeaning, threadProjectLabel, threadProjectName, threadsFrom, versionAtLeast, versionFrom } from './home'
 
@@ -198,19 +198,25 @@ test('home r2: the bed is a stroked SVG, not the emoji; proportion bars split by
   expect(bed).toMatch(/^<svg /)
   expect(bed).toContain('stroke="#cfcfcf"')
   expect(bed).not.toContain('🛏')
-  expect(shareSvg(1, 3, '#a', '#b', 100)).toContain('width="25"')
-  expect(shareSvg(0, 0, '#a', '#b', 100)).not.toContain('fill="#a"')
+  expect(barPct(1, 4)).toBe(25)
+  expect(barPct(1, 1000)).toBe(2) // a non-zero side never vanishes
+  expect(barPct(0, 0)).toBe(0)
 })
 
-test('home r2: Statistik draws only what InfoData measured (C15)', () => {
-  const d = { benefit: { net7: 20_000, blocks7: 6, released7: 2, narrowed: 3, narrowedTokens: 9000, since: 1, last: null }, overhead: { ownTokens7: 4000, guardBlocks7: 0 }, api: null, ships: { branches7: 10, reused7: 4 }, version: '9.9.9', at: 1 }
-  const { hero, tiles } = statTiles(d, 'de')
-  expect(hero?.key).toBe('info-head')
-  expect(hero?.share).toEqual({ a: 6, b: 2, aLabel: '6 gehalten', bLabel: '2 freigegeben' })
-  expect(tiles.find(t => t.key === 'info-shipped')?.share).toMatchObject({ a: 4, b: 6 })
-  expect(tiles.find(t => t.key === 'info-own')?.share).toMatchObject({ a: 20_000, b: 4000 })
-  expect(statTiles({ ...d, benefit: { ...d.benefit, net7: 0 } }, 'de').hero).toBe(null)
-  expect(statTiles(null, 'de')).toEqual({ hero: null, tiles: [] })
+test('home r2: Statistik leads with one token balance, kept out minus own output, from InfoData only (C15)', () => {
+  const d = { benefit: { net7: 1_100_000, blocks7: 6, released7: 2, narrowed: 3, narrowedTokens: 9000, since: Date.UTC(2026, 10, 2), last: null }, overhead: { ownTokens7: 923_000, guardBlocks7: 5 }, api: null, ships: { branches7: 10, reused7: 4 }, version: '9.9.9', at: 1 }
+  const { balance, facts } = statModel(d, 'de')
+  expect(balance).toEqual({ kept: 1_100_000, own: 923_000, net: 177_000, blocks: 6, released: 2 })
+  expect(signedTokens(balance!.net!, 'de')).toBe('+177 k')
+  expect(signedTokens(-90_000, 'de')).toBe('−90 k')
+  expect(facts.map(f => f.key)).toEqual(['narrowed', 'guards', 'shipped'])
+  expect(facts[0]!.sub).toBe('bis zu 9 k Tokens kleiner · seit 02.11.')
+  expect(facts[2]!.sub).toBe('4 Testläufe wiederverwendet · 7 Tage')
+  // A week where the hooks cost more than the guard kept out: a negative balance, said as such.
+  expect(statModel({ ...d, benefit: { ...d.benefit, net7: 0, blocks7: 0, released7: 0 } }, 'de').balance?.net).toBe(-923_000)
+  // No hook rollup: the kept side alone, no invented net.
+  expect(statModel({ ...d, overhead: null }, 'de').balance).toMatchObject({ own: null, net: null })
+  expect(statModel(null, 'de')).toEqual({ balance: null, facts: [] })
 })
 
 test('home r2: prerequisites as keywords, output style answer, tour marker, newest session per project (C12, C16, B1, D1, D2)', () => {

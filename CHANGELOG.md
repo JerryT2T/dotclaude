@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.414.0] — 2026-11-29
+
+### Changed
+- **devops Home, Statistik tab rethought.** It leads with one token balance: what the token guard kept out of the context minus what the devops hooks wrote into it themselves, as one signed sum with two bars on the same scale. Before, "≈ 1,1 M ferngehalten" and "≈ 923 k Eigenverbrauch" stood side by side with no visible relation. Activity tiles now fill the pane width, and each basis is a visible line instead of an ⓘ tooltip the pane edge clipped.
+
 ## [0.413.2] — 2026-11-29
 
 ### Fixed
