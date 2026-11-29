@@ -115,14 +115,18 @@ describe("the hook holds the question back until the build started", () => {
 
   test("an edit that keeps size and timestamp of an already changed file counts too", () => {
     const f = path.join(dir, "src", "a.js");
+    // A whole second: every file system stores it exactly (a sub-millisecond
+    // mtime read back through utimes rounds differently on Linux).
+    const t = new Date(Math.floor(Date.now() / 1000) * 1000 - 60_000);
     fs.writeFileSync(f, "export const a = 5;\n");
+    fs.utimesSync(f, t, t);
     const before = fs.statSync(f);
     digest([sub("s3", "implement")]);
     expect(ask().block).toBeDefined();
     fs.writeFileSync(f, "export const a = 7;\n");
-    fs.utimesSync(f, before.atime, before.mtime);
+    fs.utimesSync(f, t, t);
     expect(fs.statSync(f).size).toBe(before.size);
-    expect(Math.floor(fs.statSync(f).mtimeMs)).toBe(Math.floor(before.mtimeMs));
+    expect(fs.statSync(f).mtimeMs).toBe(before.mtimeMs);
     expect(ask()).toBeNull();
   });
 
