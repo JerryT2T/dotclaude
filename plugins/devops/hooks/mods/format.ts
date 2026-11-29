@@ -398,28 +398,36 @@ export function budgetGlyphBar(pct: number, elapsedPct: number, width = BUDGET_B
 const BAR = { w: 220, h: 12, track: '#2b2d3a', fill: '#4a5384', watermark: '#7d84a8', white: '#ffffff', yellow: '#e6c36a', red: '#e07a7a' }
 
 /** The card's bar as SVG: lilac time fill with the moving sheen, usage marker, reset watermark. */
-export function budgetBarSvg(bar: BudgetBar, opts: { width?: number; compact?: boolean } = {}): string {
+export function budgetBarSvg(bar: BudgetBar, opts: { width?: number; compact?: boolean; thick?: boolean } = {}): string {
   const W = opts.width ?? BAR.w
   const mark = opts.compact ? bar.short ?? bar.watermark : bar.watermark
   const fillW = Math.round((clampPct(bar.elapsedPct) / 100) * W)
   const x = Math.min(W - 3, Math.round((clampPct(bar.pct) / 100) * W))
   const y = 6
-  const h = BAR.h + 12
+  // `thick`: the Home pane's bar, a notch taller with a larger watermark; the band keeps the card's 12 px.
+  const bh = opts.thick ? BAR_THICK_H : BAR.h
+  const rx = opts.thick ? 7 : 5
+  const h = bh + 12
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${h}" viewBox="0 0 ${W} ${h}">` +
-    `<defs><clipPath id="f"><rect x="0" y="${y}" width="${fillW}" height="${BAR.h}" rx="5"/></clipPath></defs>` +
-    `<rect x="0" y="${y}" width="${W}" height="${BAR.h}" rx="5" fill="${BAR.track}"/>` +
-    `<rect x="0" y="${y}" width="${fillW}" height="${BAR.h}" rx="5" fill="${BAR.fill}"/>` +
-    `<g clip-path="url(#f)"><rect x="-24" y="${y}" width="24" height="${BAR.h}" fill="#ffffff" fill-opacity="0.12">` +
+    `<defs><clipPath id="f"><rect x="0" y="${y}" width="${fillW}" height="${bh}" rx="${rx}"/></clipPath></defs>` +
+    `<rect x="0" y="${y}" width="${W}" height="${bh}" rx="${rx}" fill="${BAR.track}"/>` +
+    `<rect x="0" y="${y}" width="${fillW}" height="${bh}" rx="${rx}" fill="${BAR.fill}"/>` +
+    `<g clip-path="url(#f)"><rect x="-24" y="${y}" width="24" height="${bh}" fill="#ffffff" fill-opacity="0.12">` +
     `<animate attributeName="x" from="-24" to="${W}" dur="4s" repeatCount="indefinite"/></rect></g>` +
-    `<text x="${W - 6}" y="${y + 10}" text-anchor="end" font-size="11" font-family="system-ui,sans-serif" fill="${BAR.watermark}">${mark}</text>` +
+    `<text x="${W - 6}" y="${y + bh - 2 - (opts.thick ? 1 : 0)}" text-anchor="end" font-size="${opts.thick ? 12 : 11}" font-family="system-ui,sans-serif" fill="${BAR.watermark}">${mark}</text>` +
     (bar.empty ? '' : `<rect x="${x}" y="0" width="3" height="${h}" rx="2" fill="${BAR[bar.level]}"/>`) +
     `</svg>`
   )
 }
 
+const BAR_THICK_H = 16
+
 /** The bar's drawn size in CSS px: an interactive Svg sits in a frame that takes no size from the markup. */
 export const BUDGET_BAR_SIZE = { width: BAR.w, height: BAR.h + 12 } as const
+
+/** The Home pane's taller bar (`budgetBarSvg` with `thick`). */
+export const HOME_BAR_SIZE = { width: BAR.w, height: BAR_THICK_H + 12 } as const
 
 /** The half-width bar of the Desktop status row (~110 px, same height, same animation). */
 export const BAND_BAR_SIZE = { width: 110, height: BAR.h + 12 } as const
@@ -1095,6 +1103,13 @@ const TABLE = {
   toastNote: ['💾 Note #{n} saved', '💾 Notiz #{n} gespeichert', '💾 Nota #{n} guardada', '💾 Note #{n} enregistrée', '💾 Nota #{n} salva', '💾 メモ #{n} を保存しました', '💾 笔记 #{n} 已保存'],
   bandBatch: ['📚 Batch · {n}', '📚 Batch · {n}', '📚 Batch · {n}', '📚 Batch · {n}', '📚 Batch · {n}', '📚 Batch · {n}', '📚 Batch · {n}'],
   batchGo: ['Go', 'Go', 'Go', 'Go', 'Go', 'Go', 'Go'],
+  // A collection that ended on its own (expiry or note cap): the row stays with Go and "keep collecting".
+  batchEnded: ['Collecting ended · {n} notes waiting', 'Sammeln beendet · {n} Notizen warten', 'Recopilación terminada · {n} notas esperan', 'Collecte terminée · {n} notes en attente', 'Coleta encerrada · {n} notas aguardam', '収集は終了しました · メモ {n} 件が待機中', '收集已结束 · {n} 条笔记待处理'],
+  batchEnded1: ['Collecting ended · 1 note waiting', 'Sammeln beendet · 1 Notiz wartet', 'Recopilación terminada · 1 nota espera', 'Collecte terminée · 1 note en attente', 'Coleta encerrada · 1 nota aguarda', '収集は終了しました · メモ 1 件が待機中', '收集已结束 · 1 条笔记待处理'],
+  batchResuming: ['continuing …', 'setze fort …', 'continuando …', 'reprise …', 'continuando …', '再開中 …', '正在继续 …'],
+  batchResume: ['Keep collecting', 'Weiter sammeln', 'Seguir recopilando', 'Continuer à collecter', 'Continuar coletando', '収集を続ける', '继续收集'],
+  toastBatchResume: ['📚 Collecting again · {n} notes so far', '📚 Sammeln läuft wieder · {n} Notizen bisher', '📚 Recopilando de nuevo · {n} notas hasta ahora', '📚 Collecte reprise · {n} notes jusqu’ici', '📚 Coletando de novo · {n} notas até agora', '📚 収集を再開しました · ここまでメモ {n} 件', '📚 已继续收集 · 目前 {n} 条笔记'],
+  toastBatchResumeFailed: ['📚 Could not continue collecting here — type "/do-batch on"', '📚 Weiter sammeln ging hier nicht — „/do-batch on“ tippen', '📚 No se pudo seguir aquí — escribe "/do-batch on"', '📚 Impossible de continuer ici — tapez « /do-batch on »', '📚 Não foi possível continuar aqui — digite "/do-batch on"', '📚 ここでは続けられません — 「/do-batch on」と入力', '📚 无法在此继续 — 输入 “/do-batch on”'],
   batchList: ['Notes', 'Notizen', 'Notas', 'Notes', 'Notas', 'メモ', '笔记'],
   batchOff: ['Off', 'Aus', 'Apagar', 'Arrêter', 'Desligar', '終了', '关闭'],
   batchQueued: ['go queued', 'go eingereiht', 'go en cola', 'go en file', 'go na fila', 'go を予約済み', 'go 已排队'],
@@ -1703,7 +1718,13 @@ export function batchMaybeCollectable(e: { text: string; isMeta?: boolean; comma
   return !t.startsWith('/')
 }
 
-export type BatchView = { count: number; notes: string[] }
+/** `ended`: the mode is still on file but ran out (expiry or note cap) with notes waiting — the band keeps Go and offers "keep collecting". */
+export type BatchView = { count: number; notes: string[]; ended?: 'expired' | 'full' }
+
+/** The band's wording for a collection that ended on its own, with the live count. */
+export function batchEndedLine(loc: Locale, n: number): string {
+  return n === 1 ? tr(loc, 'batchEnded1') : tr(loc, 'batchEnded', { n })
+}
 
 /** Longest preview line of one note in the band's list. */
 export const BATCH_PREVIEW_CHARS = 80
@@ -1721,7 +1742,11 @@ export function batchPreviewLine(text: unknown): string {
   return line.length > BATCH_PREVIEW_CHARS ? `${line.slice(0, BATCH_PREVIEW_CHARS - 1)}…` : line
 }
 
-/** The mode file as the band reads it: armed for this session (not expired, not full, not another session's), with the note count and previews; else null. */
+/**
+ * The mode file as the band reads it: this session's collection with the note count and previews; else null.
+ * Armed → plain view. Ran out on its own (expired or full) with notes waiting → the view carries `ended`; without notes, or
+ * another session's, null.
+ */
 export function batchViewFrom(modeText: unknown, notesText: unknown, sessionId: string, now: number): BatchView | null {
   let mode: { active?: unknown; expiresAt?: unknown; maxNotes?: unknown; sessionId?: unknown } | null = null
   try {
@@ -1730,11 +1755,12 @@ export function batchViewFrom(modeText: unknown, notesText: unknown, sessionId: 
     mode = null
   }
   if (!mode || typeof mode !== 'object' || mode.active !== true) return null
-  if (typeof mode.expiresAt === 'string' && now >= Date.parse(mode.expiresAt)) return null
   if (typeof mode.sessionId === 'string' && mode.sessionId && sessionId && mode.sessionId !== sessionId) return null
   const raw = typeof notesText === 'string' ? notesText.replace(/\r\n?/g, '\n') : ''
   const count = (raw.match(/^<!--\s*\d{4}-\d{2}-\d{2}T[^\s>]*?\s*-->$/gm) || []).length
-  if (typeof mode.maxNotes === 'number' && mode.maxNotes > 0 && count >= mode.maxNotes) return null
+  const ended: 'expired' | 'full' | null =
+    typeof mode.expiresAt === 'string' && now >= Date.parse(mode.expiresAt) ? 'expired' : typeof mode.maxNotes === 'number' && mode.maxNotes > 0 && count >= mode.maxNotes ? 'full' : null
+  if (ended) return count > 0 ? { count, notes: batchNotePreviews(raw), ended } : null
   return { count, notes: batchNotePreviews(raw) }
 }
 

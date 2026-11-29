@@ -315,6 +315,18 @@ function claimMode(cwd, sessionId) {
   }
 }
 
+/**
+ * A note holds only what the person typed: every `<system-reminder>…</system-reminder>` block the harness put into the
+ * prompt text (leading or embedded, also in its HTML-escaped form `&lt;system-reminder>`) is cut out, then the text is
+ * trimmed. Shared by the mod's writer (scripts/batch-note.js) and the classic collect hook; attachment lines
+ * (`[Anhang]`, `[Anhang-Datei]`) are not touched, and the execute-marker path never calls it.
+ */
+// An unterminated <system-reminder> is left as it is: it may be the person's own text.
+const HARNESS_BLOCK =/(?:<|&lt;)system-reminder(?:>|&gt;)[\s\S]*?(?:<|&lt;)\/system-reminder(?:>|&gt;)/gi;
+function stripHarnessBlocks(text) {
+  return typeof text === 'string' ? text.replace(HARNESS_BLOCK, '').trim() : '';
+}
+
 function deactivate(cwd) {
   try { fs.unlinkSync(modePath(cwd)); } catch { /* already gone */ }
 }
@@ -1304,7 +1316,7 @@ module.exports = {
   configPath, claudeDir, notesPath, modePath, activityPath, lockPath,
   loadConfig, saveConfig,
   readMode, isModeActive, expiryReason, activate, deactivate, isForeignSession, claimMode,
-  appendNote, readNotes, countNotes, clearNotes, archiveNotes,
+  appendNote, readNotes, countNotes, clearNotes, archiveNotes, stripHarnessBlocks,
   IMAGE_MATCH_WINDOW_MS, IMAGE_LATE_MATCH_MAX_MS, assetsDir, sessionImageDirs, listImagesIn, unclaimedImages,
   claimImages, imagesNear, captureSessionImages, assignImagesToNotes, attachmentFileLines,
   IMAGE_LEAD_MS, isCertainImageGap, addNoteLines,

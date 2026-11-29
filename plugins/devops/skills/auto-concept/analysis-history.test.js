@@ -3,7 +3,7 @@ import fs from 'fs';
 import path from 'path';
 
 const dk = f => fs.readFileSync(path.join(__dirname, 'deep-knowledge', f), 'utf8');
-const CSS = dk('templates-analysis-css.md');
+const CSS = dk('templates-analysis-css.md') + dk('templates-analysis-css-2.md');   // the styling spans two parts
 const JS2 = dk('templates-analysis-js-2.md');
 // The panel-state CSS spans two parts since the journey row moved into part 4.
 const PANEL = dk('templates-panel-state-3.md') + dk('templates-panel-state-4.md');

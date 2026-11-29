@@ -1,4 +1,4 @@
-# Concept templates, part 51 of 54: Shared systems — Etappen (stages): contract, states, head name, round row, stepper tabs, start control, journey row, stage reports — markup and CSS
+# Concept templates, part 52 of 55: Shared systems — Etappen (stages): contract, states, head name, round row, stepper tabs, start control, journey row, stage reports — markup and CSS
 
 ## Etappen (stages)
 
