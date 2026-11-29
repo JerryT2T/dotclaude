@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.418.1] — 2026-11-29
+
+### Fixed
+- **do-run in a Claude Project thread (#1261):** the question set no longer offers "Budget verbrennen" there. `burn-plan.js offer` answers no in a thread, by `--thread` or the session's thread marker; the Burn-Resume question is ruled out in a thread as well. Only the person's own literal `/do-run burn` starts a burn in a thread.
+
 ## [0.418.0] — 2026-11-29
 
 ### Added
