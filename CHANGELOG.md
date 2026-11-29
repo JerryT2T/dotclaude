@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.416.0] — 2026-11-29
+
+### Added
+- **devops in the app's footer line.** The word "devops" stands in the Desktop app's own footer line, next to the model and the permission mode: bright while devops is active, dim with the reason when it is not. A mini chip `›` after it opens devops Home. One due usage value stands beside it; two or more move as one group under the input.
+- **devops Home: a real heading.** The title is drawn large and without the dot. After it stands whose state it is ("in <project>", "in dieser Sitzung", "in allen Projekten") and a gear that opens the settings tab. The power control is a drawn switch without a border, and the switch itself takes the press. The tabs are filled buttons, set off from the head.
+
+### Changed
+- devops Home: labels, percent values, bars, action chips and icons above the project list are one notch larger; the project list itself is unchanged.
+- A batch (collect mode) that ended by itself stays visible in the band with its next step while notes still wait, instead of vanishing silently.
+
+### Fixed
+- Batch notes no longer collect harness text.
+- Concept pages: the "Anders:" row of an analysis option is one writing line. The dashed frame, the input's own border with its focus ring and the boxed microphone are gone; the line turns into the accent colour while writing or dictating.
+
 ## [0.415.1] — 2026-11-29
 
 ### Fixed
