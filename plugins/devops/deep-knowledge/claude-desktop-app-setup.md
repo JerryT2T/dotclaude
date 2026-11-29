@@ -189,7 +189,7 @@ Two steps of the real sync sit outside a plugin's reach, and neither has a docum
 
 | Step | Observed behavior |
 |---|---|
-| claude.ai syncs the marketplace from GitHub | "Sync automatically" did not follow a push: 17 h lag on 2026-11-04, see anthropics/claude-code#93825. "Check for updates" is the documented manual trigger. |
+| claude.ai syncs the marketplace from GitHub | "Sync automatically" did not follow a push: 17 h lag on 2026-11-04, see anthropics/claude-code#93825. Cause found 2026-11-29: the Claude GitHub App lacked access to the repository. Toggling "Sync automatically" off and on shows "Grant access" (Zugriff gewähren); granting it is the fix. "Check for updates" is only the one-off manual trigger. |
 | The Desktop app downloads the synced version | The local copy can stay old with every indicator green, see anthropics/claude-code#90329. |
 
 Whether an app restart alone picks up an already synced version is untested.

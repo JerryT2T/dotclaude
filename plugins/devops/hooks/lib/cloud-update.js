@@ -8,7 +8,7 @@
  *
  *   The cloud copy of devops (cloud threads, cloud sessions) syncs only on
  *   claude.ai: Customize → Plugins → Manage marketplaces → dotclaude "…" →
- *   Check for updates. A hook cannot click there; a SESSION with a browser tool
+ *   "Sync automatically" off and on → "Grant access" (see STEPS). A hook cannot click there; a SESSION with a browser tool
  *   can, as part of a turn that runs anyway. This module decides WHEN a session
  *   should, makes sure only ONE does, and words what it is told to do:
  *
@@ -150,7 +150,11 @@ function planCloudUpdate({ home = os.homedir(), version, cloudVersion, threadSee
   return claim.claimed ? { start: true, reason: `claimed ${version} (cloud copy ${cloudVersion})` } : { start: false, reason: claim.reason };
 }
 
-const STEPS = 'claude.ai → Customize → Plugins → Manage marketplaces → dotclaude "…" → Check for updates';
+// The goal is a working auto-sync, not a one-off pull: toggling "Sync automatically"
+// off and on surfaces the "Grant access" prompt for the Claude GitHub App on the
+// repository, without which auto-sync never follows a push. "Check for updates"
+// is only the one-off fallback.
+const STEPS = 'claude.ai → Customize → Plugins → Manage marketplaces → dotclaude "…" → switch "Sync automatically" off and on again → click "Grant access" (Zugriff gewähren) when claude.ai asks for the Claude GitHub App on the repository; only if that does not pull the new version: "…" → Check for updates';
 
 /**
  * The context block that makes the session run the update itself.
