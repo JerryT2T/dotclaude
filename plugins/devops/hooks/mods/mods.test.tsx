@@ -2244,6 +2244,41 @@ test('home: the open pane settles (no render loop under the pointer); 🧹 runs 
   await home.unmount()
 })
 
+test('home: a state tile of a session this one did not start opens through its app deep link, no error toast', async ($, on) => {
+  const { seen } = engine(on, { files: { ...LOG_FILES, '/.claude/orphan-report.json': ORPHAN_REPORT } })
+  on('clock.after', () => new Promise(() => undefined))
+  const link = 'claude://claude.ai/epitaxy/local_w1'
+  on('mcp.call', (_: unknown, e: { tool: string }) => {
+    if (e.tool === 'list_sessions') {
+      const rows = [{ sessionId: 'local_w1', title: '👉 ➜ ❓ Review ┃ Fremd', cwd: 'P:/Projects/demo', link, lastActivityAt: '2026-11-21T09:00:00Z' }]
+      return { value: { isError: false, content: [{ type: 'text', text: JSON.stringify(rows) }] } }
+    }
+    if (e.tool === 'open_session_in') {
+      return { value: { isError: true, content: [{ type: 'text', text: 'Refused: session local_w1 was not started from this session' }] } }
+    }
+    return { value: { isError: false, content: [{ type: 'text', text: 'ok' }] } }
+  })
+  const runs: string[][] = []
+  on('process.run', (_: unknown, e: { argv: string[] }) => (runs.push(e.argv), { value: { exitCode: 0, stdout: '', stderr: '' } }))
+  await $.session.start({ cwd: 'P:/Projects/demo', surface: 'desktop', isInteractive: true })
+  let home = await $.ui.mount({ ...pane('devops-home', 'devops Home'), surface: 'desktop' } as any)
+  const settle = async () => { for (let j = 0; j < 400; j++) await Promise.resolve() }
+  let tiles: unknown
+  for (let i = 0; i < 40 && !tiles; i++) {
+    await home.unmount()
+    await settle()
+    home = await $.ui.mount({ ...pane('devops-home', 'devops Home'), surface: 'desktop' } as any)
+    tiles = await home.find({ key: 't-wait-btn' })
+  }
+  expect(tiles).toBeDefined()
+  runs.length = 0
+  await home.press({ key: 't-wait-btn' })
+  await settle()
+  expect(runs).toContainEqual(['open', link])
+  expect(seen.toasts.some(t => /lässt sich nicht öffnen/.test(t))).toBe(false)
+  await home.unmount()
+})
+
 test('home: "＋ Batch" fills the prompt box with the start request (no mod start_session, no plugin prompt); a draft is kept', async ($, on) => {
   const { seen } = engine(on, { files: LOG_FILES })
   on('clock.after', () => new Promise(() => undefined))
