@@ -149,6 +149,16 @@
         "hunks": [
           "0775118aa0e8"
         ]
+      },
+      {
+        "ship": "claude/project-thread-hx50gy",
+        "by": "Jerry",
+        "value": "122 (generated count: this ship's hook plus the one from #1254)",
+        "decided": true,
+        "at": "2026-11-29T11:07:47.919Z",
+        "hunks": [
+          "32e40215f33c"
+        ]
       }
     ],
     "README.md›hooks-summary›count": [
