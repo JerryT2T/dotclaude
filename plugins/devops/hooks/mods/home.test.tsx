@@ -3,6 +3,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { agoText, batchPrompt, bedFrom, bedText, cleanupFrom, prereqSummary, homeModel, infoTiles, isBatchTitle, kindOf, needsConfirm, paceWord, projectOf, ringSvgSource, ringsFrom, resetText, sessionsFrom } from './home'
 import { apiCreditFrom, apiCreditLabel, barLabel, barPct, bedSvg, newestOf, offText, prereqWord, signedTokens, statModel, styleFrom, styleLabel, tourDone, TOUR_STEPS } from './home'
+import { deepLinkCommands } from './home'
 import { browserNote, browsersFrom, prereqRows, THREAD_REQUEST_NOTE, threadCopyFrom, threadCopyNote, threadMeaning, threadProjectLabel, threadProjectName, threadsFrom, versionAtLeast, versionFrom } from './home'
 
 const rows = [
@@ -242,4 +243,13 @@ test('home: the API-Guthaben row reads devops-config get output; unreadable stay
   expect(apiCreditFrom('')).toBe(null)
   expect(apiCreditLabel(true)).toBe('An')
   expect(apiCreditLabel(false)).toBe('Aus')
+})
+
+test('home: a session deep link becomes the OS opener; nothing else reaches a shell', () => {
+  const link = 'claude://claude.ai/epitaxy/local_146fe439-0000-4000-8000-000000000000'
+  expect(deepLinkCommands(link, true)).toEqual([['rundll32', 'url.dll,FileProtocolHandler', link]])
+  expect(deepLinkCommands(link, false)).toEqual([['open', link], ['xdg-open', link]])
+  expect(deepLinkCommands('', true)).toEqual([])
+  expect(deepLinkCommands('https://claude.ai/x', true)).toEqual([])
+  expect(deepLinkCommands('claude://claude.ai/x & calc', true)).toEqual([])
 })
