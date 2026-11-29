@@ -131,6 +131,8 @@ A finding that lies outside the thread's own task but inside the named scope of 
 
 ## Ship
 
+**A long step does not outlive the turn.** A thread session's process ends some time after its turn, and every background command of that turn dies with it (the next wake only reports "didn't finish before the previous session ended"). So a ship, a full test run or any step of more than a few minutes is never started in the background and left: the turn stays open until the step has answered (wait on it with `Monitor` or a foreground until-loop), and its result is handled in that same turn. Observed 2026-11-28/29: one ship was started five times as "background, then end the turn"; each run was killed with the session, the checklist said "running" for hours each time, and the person asked three times how long it would take. Before a full local suite, read the machine load (`scripts/governor/cli.js status`): under pressure say so and name the wait, do not start a run that will hit the step limit.
+
 A thread on this computer ships like a Desktop session. A cloud thread ships as far as the platform allows: branch push, PR, checks and squash-merge go through REST (`mcp-server/ship/lib/github.js`, switched by `CLAUDE_CODE_REMOTE=true` or the first refused `gh pr` call); the tag the proxy refuses is handed over with the exact commands for a local clone (`tag-handoff.js`). Without the plugin a cloud thread follows `skills/do-ship/deep-knowledge/manual-ship.md` § Cloud thread.
 
 ## Backlog and cleanup
