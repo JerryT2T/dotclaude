@@ -30,6 +30,20 @@ quality or the determinism of the plugin.** Everything below follows from it.
   drawn in the session, and render evidence is recorded apart from the load
   marker (`hint: true` on the session's row). Why: the user saw no
   "● devops" for weeks while every check said the mod was loaded.
+- **A state that ends on its own keeps a visible end state** (learned
+  2026-11-29). When a mode stops by itself (expiry, a cap, a timeout) while
+  something still waits for the person, the band shows that end state with the
+  next step; it hides the row only when nothing is left to do. A frozen card
+  never keeps claiming a live state its live source no longer carries. Why: the
+  collect mode expired after 8 h, the band dropped Go / Off without a word and
+  the hint card went on saying "sammelt — 1 Eintrag" while three notes waited.
+- **Probe a slot on the real window before saying the API cannot do it**
+  (learned 2026-11-29). The typings do not say where a host draws a slot. A
+  throwaway mod under `~/.claude/dev-mods/<session>/` loads when the turn ends
+  and one question to the person settles it; delete it afterwards. Why: "a mod
+  cannot write into the app's footer line" was an unchecked assumption, the
+  person remembered otherwise, and the probe found `SessionMode` in exactly
+  that line (facts in § Decisions, Status element).
 
 ## Stages
 
