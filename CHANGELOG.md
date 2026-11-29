@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.415.0] — 2026-11-29
+
+### Added
+- auto-guide: the web guide's panel header links back to the Claude Code session that runs it — 💬 opens it in the desktop app, ☁ on claude.ai/code (when Remote Control bridges it).
+
 ## [0.414.0] — 2026-11-29
 
 ### Changed
