@@ -1,4 +1,4 @@
-# Concept templates, part 54 of 54: Shared systems — voice input (mic buttons + notes voice mode)
+# Concept templates, part 55 of 55: Shared systems — voice input (mic buttons + notes voice mode)
 
 ## Voice input
 

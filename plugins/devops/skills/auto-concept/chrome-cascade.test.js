@@ -7,6 +7,8 @@ import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const css = (name) => readFileSync(join(here, "deep-knowledge", name), "utf8");
+// The analysis styling spans two parts.
+const analysisCss = () => css("templates-analysis-css.md") + css("templates-analysis-css-2.md");
 
 describe("own note layer against mock CSS", () => {
   const src = css("templates-design-overview-css-2.md");
@@ -55,12 +57,12 @@ describe("field mic", () => {
 
 describe("analysis chat", () => {
   test("the content keeps a gap to the scrollbar", () => {
-    expect(css("templates-analysis-css.md")).toMatch(/.an-chat {[^}]*padding-inline: 8px;/);
+    expect(analysisCss()).toMatch(/.an-chat {[^}]*padding-inline: 8px;/);
   });
 });
 
 describe("inline text row of an option (\"Anders:\")", () => {
-  const src = css("templates-analysis-css.md");
+  const src = analysisCss();
   const rule = sel => (src.match(new RegExp(`^${sel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\{([^}]*)\\}`, "m")) || [])[1] || "";
 
   test("one writing line, no frame around the row", () => {
@@ -101,7 +103,7 @@ describe("analysis view under the design chrome", () => {
   });
 
   test("stages after the briefing keep the chrome's top reserve", () => {
-    const src = css("templates-analysis-css.md");
+    const src = analysisCss();
     expect(src).toMatch(/section\[data-view\]\.an-enh:not\(\.an-lite\) \{ padding-top: var\(--chrome-safe-top, 5\.75rem\); \}/);
   });
 });
