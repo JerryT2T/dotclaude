@@ -50,6 +50,13 @@ function tailHasCard(transcriptPath) {
   }
 }
 
+/** True when main() is a no-op for `hook` (dispatch/idle.js): same first three checks as main. */
+function idle(hook) {
+  if (hook.agent_id) return true;
+  if (PASS_TOOLS.test(String(hook.tool_name || ''))) return true;
+  return !tailHasCard(hook.transcript_path);
+}
+
 function pause(ms) {
   try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } catch { /* no wait */ }
 }
@@ -89,4 +96,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { main };
+module.exports = { main, idle };

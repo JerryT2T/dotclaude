@@ -293,6 +293,18 @@
         ]
       }
     ],
+    "docs/dev/mods.md›Home pane: redraws and tiles›tiles": [
+      {
+        "ship": "claude/project-thread-nrxv74",
+        "by": "Jerry",
+        "value": "row kept, extended with the deep-link fallback (same row, own edit)",
+        "decided": true,
+        "at": "2026-11-28T23:56:32.085Z",
+        "hunks": [
+          "0f0b6698807b"
+        ]
+      }
+    ],
     "docs/dev/mods.md›Home pane: redraws and tiles›＋ Batch": [
       {
         "ship": "#1211",

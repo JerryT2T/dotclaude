@@ -67,7 +67,8 @@ function readEntry(file, legacy) {
     const lines = fs.readFileSync(file, 'utf8').trim().split(/\s+/);
     const pid = parseInt(lines[0], 10);
     const ppid = parseInt(lines[1], 10);
-    return { file, pid: pid > 0 ? pid : null, ppid: ppid > 0 ? ppid : null, mtimeMs: fs.statSync(file).mtimeMs, legacy };
+    const root = lines[2] || null;
+    return { file, pid: pid > 0 ? pid : null, ppid: ppid > 0 ? ppid : null, root, mtimeMs: fs.statSync(file).mtimeMs, legacy };
   } catch { return null; /* vanished between readdir and read */ }
 }
 
@@ -124,7 +125,8 @@ function heartbeatState(serverName, opts) {
       dead.push({ file: h.file, pid: h.pid, legacy: h.legacy, mtimeMs: h.mtimeMs });
     }
   }
-  return { alive, dead, latestLiveMtimeMs, any: all.length > 0 };
+  const liveRoots = [...new Set(all.filter((h) => h.pid && isProcessAlive(h.pid) && h.root).map((h) => h.root))];
+  return { alive, dead, latestLiveMtimeMs, liveRoots, any: all.length > 0 };
 }
 
 /**

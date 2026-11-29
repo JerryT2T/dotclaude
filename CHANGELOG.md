@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.414.0] — 2026-11-29
+
+### Changed
+- **devops Home, Statistik tab rethought.** It leads with one token balance: what the token guard kept out of the context minus what the devops hooks wrote into it themselves, as one signed sum with two bars on the same scale. Before, "≈ 1,1 M ferngehalten" and "≈ 923 k Eigenverbrauch" stood side by side with no visible relation. Activity tiles now fill the pane width, and each basis is a visible line instead of an ⓘ tooltip the pane edge clipped.
+
+## [0.413.2] — 2026-11-29
+
+### Fixed
+- Plugin tools no longer fail as "MCP SERVER STALE" after a mid-session plugin update: the call goes through with a one-time restart notice; it is blocked only when the running server's files are really gone. A version dir leased by a live MCP server is never pruned.
+- Stable gate: a hook dispatch median in the 500 ms bucket counts as within the 0.5 s limit.
+
+### Changed
+- Faster hook dispatch: idle hooks no longer start a worker thread, and the redirect-scope guard no longer spawns git on every `2>&1` command.
+
+## [0.413.1] — 2026-11-29
+
+### Fixed
+- devops Home: the 👉/⏳/🟩 chips and „→ Batch“ open sessions the Home session did not start: on the app's refusal the press opens the session's app link instead of showing an error toast.
+
 ## [0.413.0] — 2026-11-28
 
 ### Added

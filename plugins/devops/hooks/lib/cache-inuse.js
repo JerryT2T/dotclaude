@@ -40,6 +40,10 @@ const { isProcessAlive } = require('./mcp-status');
 
 // Claude Code's marker directory name inside each cached plugin version dir.
 const IN_USE_DIR = '.in_use';
+// Our own lease: each MCP server writes `.mcp-lease/<pid>` into the version dir it
+// runs from (mcp-server/lib/heartbeat.js), so the dir outlives a plugin update
+// for as long as that server does, whatever Claude Code's markers say.
+const LEASE_DIR = '.mcp-lease';
 
 /**
  * Resolve the PID a marker file stands for. Prefers the marker's JSON body and
@@ -67,7 +71,11 @@ function markerPid(markerDir, name) {
  * @returns {boolean}
  */
 function isVersionDirInUse(versionDir, isAlive = isProcessAlive) {
-  const markerDir = path.join(versionDir, IN_USE_DIR);
+  return isClaimedBy(versionDir, IN_USE_DIR, isAlive) || isClaimedBy(versionDir, LEASE_DIR, isAlive);
+}
+
+function isClaimedBy(versionDir, markerName, isAlive) {
+  const markerDir = path.join(versionDir, markerName);
   let names;
   try {
     if (!fs.existsSync(markerDir)) return false; // nothing ever claimed it
@@ -105,6 +113,7 @@ function prunableEntries(pluginCache, keepVersion, isAlive = isProcessAlive) {
 
 module.exports = {
   IN_USE_DIR,
+  LEASE_DIR,
   markerPid,
   isVersionDirInUse,
   prunableEntries,

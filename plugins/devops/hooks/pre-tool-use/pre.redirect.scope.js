@@ -16,7 +16,6 @@ require('../lib/plugin-guard');
 
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
 const { parseHookInput } = require('../lib/hook-input');
 const { redirectTargets, isAllowedWritePath } = require('../lib/frustrated-guard');
 
@@ -37,9 +36,9 @@ function stripHeredocs(cmd) {
 }
 
 function toplevel(cwd) {
-  try {
-    return execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd, encoding: 'utf8', timeout: 3000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }).trim() || cwd;
-  } catch { return cwd; }
+  // A .git walk, not `git rev-parse --show-toplevel`: a checkout or worktree has a
+  // .git dir/file at its top, so the answer is the same minus a process spawn.
+  try { return require('../lib/project-root').findRepoRoot(cwd) || cwd; } catch { return cwd; }
 }
 
 function norm(p) {
