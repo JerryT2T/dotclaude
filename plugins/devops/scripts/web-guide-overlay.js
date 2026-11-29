@@ -27,13 +27,22 @@
   var nativeObjectCreate = Object.create;
   var nativeDefineProperty = Object.defineProperty;
 
-  var VERSION = "1.15.0";
+  var VERSION = "1.16.0";
   // AUD-C007: per-guide channel token, substituted by `web-guide.js payload
   // inject` (32 hex chars). setStep()/wait() must pass it and every event
   // echoes it, so a page script can neither push steps nor steal events.
   // The unsubstituted placeholder (raw source in unit tests) disables the check.
   var TOKEN = "__WG_TOKEN__";
   var TOKEN_REQUIRED = /^[0-9a-f]{32}$/.test(TOKEN);
+  // The Claude Code session this guide belongs to, baked in by `payload
+  // inject` ({ app: claude://… deep link, web: claude.ai/code URL }), so the
+  // person can always get back to the chat that started the guide. The
+  // unsubstituted placeholder (raw source) means no links.
+  var SESSION_LINKS = "__WG_SESSION__";
+  var APP_LINK_RE = /^claude:\/\/claude\.ai\/epitaxy\/local_[0-9a-f-]{36}$/;
+  var WEB_LINK_RE = /^https:\/\/claude\.ai\/code\/session_[A-Za-z0-9]{10,64}$/;
+  var sessionApp = SESSION_LINKS && APP_LINK_RE.test(SESSION_LINKS.app) ? SESSION_LINKS.app : "";
+  var sessionWeb = SESSION_LINKS && WEB_LINK_RE.test(SESSION_LINKS.web) ? SESSION_LINKS.web : "";
 
   // AUD-C007: the global is non-writable + non-configurable once defined, so
   // a page cannot replace it after injection. A same-version global is ours
@@ -296,6 +305,8 @@
     ".head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;background:#6d28d9;color:#fff;border-radius:12px 12px 0 0;cursor:grab}",
     ".collapse{background:transparent;border:1px solid rgba(255,255,255,.6);color:#fff;border-radius:6px;width:22px;height:22px;cursor:pointer;line-height:1}",
     ".collapse:disabled{opacity:.5;cursor:not-allowed}",
+    // Session links in the header: same box as » / ×, as anchors.
+    "a.collapse{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;font-size:13px;flex:none}",
     ".body{padding:12px}",
     ".t{font-weight:700;margin:0 0 6px}",
     ".x{line-height:1.4;margin:0 0 10px}",
@@ -467,6 +478,60 @@
   });
   fabButton.addEventListener("blur", hideFabTip);
   fabButton.addEventListener("pointerdown", hideFabTip);
+
+  // Same app-styled tip for the header's session links (their only visible
+  // name is an icon). One element, re-anchored per link; render() hides it.
+  var linkTip = mk("div", "tip");
+  linkTip.id = "wg-link-tip";
+  linkTip.setAttribute("role", "tooltip");
+  linkTip.hidden = true;
+  shadow.appendChild(linkTip);
+  var linkTipOpen = 0;
+  function hideLinkTip() {
+    clearTimeout(linkTipOpen);
+    linkTip.hidden = true;
+  }
+  function showLinkTip(el, text) {
+    linkTip.textContent = text;
+    linkTip.hidden = false;
+    shadow.appendChild(linkTip); // last child: paints above the panel
+    var r = el.getBoundingClientRect();
+    // Above the header first: below it the tip would cover the step text.
+    var top = r.top - linkTip.offsetHeight - 8;
+    if (top < 4) top = r.bottom + 8;
+    var left = Math.max(4, Math.min(r.left + r.width / 2 - linkTip.offsetWidth / 2, window.innerWidth - linkTip.offsetWidth - 4));
+    linkTip.style.top = Math.round(Math.max(4, top)) + "px";
+    linkTip.style.left = Math.round(left) + "px";
+    el.setAttribute("aria-describedby", "wg-link-tip");
+  }
+  function bindTip(el, text) {
+    el.addEventListener("pointerenter", function (e) {
+      if (e.pointerType === "touch") return;
+      clearTimeout(linkTipOpen);
+      linkTipOpen = setTimeout(function () { showLinkTip(el, text); }, 500);
+    });
+    el.addEventListener("pointerleave", hideLinkTip);
+    el.addEventListener("focus", function () {
+      var keyboard = true;
+      try { keyboard = el.matches(":focus-visible"); } catch { /* engine without :focus-visible */ }
+      if (keyboard) showLinkTip(el, text);
+    });
+    el.addEventListener("blur", hideLinkTip);
+    el.addEventListener("pointerdown", hideLinkTip);
+  }
+  // A header link back to the session. A claude:// link leaves the page for
+  // the OS (the desktop app opens the session); the web link opens a tab.
+  function sessionLink(href, glyph, label) {
+    var a = mk("a", "collapse", glyph);
+    a.href = href;
+    if (href.indexOf("https:") === 0) {
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+    }
+    a.setAttribute("aria-label", label);
+    bindTip(a, label);
+    return a;
+  }
 
   var panel = mk("div", "panel");
   panel.setAttribute("role", "dialog");
@@ -956,6 +1021,9 @@
     // alone a third child floated » into the middle of the header.
     headTitle.style.flex = "1";
     head.appendChild(headTitle);
+    hideLinkTip();
+    if (sessionApp) head.appendChild(sessionLink(sessionApp, "💬", "Zur Claude-Sitzung dieses Guides (Desktop-App)"));
+    if (sessionWeb) head.appendChild(sessionLink(sessionWeb, "☁", "Zur Claude-Sitzung dieses Guides (claude.ai/code)"));
     var edgeBtn = mk("button", "collapse", "»");
     edgeBtn.type = "button";
     edgeBtn.setAttribute("aria-label", "Guide ausblenden");
