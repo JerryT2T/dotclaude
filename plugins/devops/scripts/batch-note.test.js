@@ -30,6 +30,25 @@ describe('batch-note: filing', () => {
     expect(B.readNotes(cwd).map(n => n.text)).toEqual(['a note', 'second']);
   });
 
+  it('files only the person\'s text: leading and embedded <system-reminder> blocks are cut, plain and HTML-escaped', () => {
+    const plain = '<system-reminder>\nCodebase and user instructions\n</system-reminder>\nmach das Band kleiner';
+    expect(fileNote(req({ text: plain })).ok).toBe(true);
+    const escaped = 'erst das\n&lt;system-reminder>hidden &lt;b> stuff&lt;/system-reminder>\ndann das';
+    expect(fileNote(req({ text: escaped })).ok).toBe(true);
+    const two = '<system-reminder>a</system-reminder> Mitte <system-reminder>b</system-reminder>';
+    expect(fileNote(req({ text: two })).ok).toBe(true);
+    expect(B.readNotes(cwd).map(n => n.text)).toEqual(['mach das Band kleiner', 'erst das\n\ndann das', 'Mitte']);
+  });
+
+  it('a prompt that is empty after stripping and has no attachment is not filed', () => {
+    expect(fileNote(req({ text: '<system-reminder>only harness</system-reminder>\n' }))).toEqual({ ok: false, reason: 'empty' });
+    expect(B.countNotes(cwd)).toBe(0);
+    // with an attachment the note is the attachment alone
+    const r = fileNote(req({ text: '<system-reminder>x</system-reminder>', attachments: [{ mediaType: 'image/png', base64: PNG }] }));
+    expect(r).toEqual({ ok: true, n: 1, images: 1 });
+    expect(B.readNotes(cwd)[0].text).not.toMatch(/system-reminder/);
+  });
+
   it('keeps a very long prompt whole', () => {
     const text = `${'lorem ipsum '.repeat(20000)}END`;
     expect(fileNote(req({ text })).ok).toBe(true);
