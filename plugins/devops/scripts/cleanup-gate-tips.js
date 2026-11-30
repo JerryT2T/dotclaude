@@ -21,7 +21,7 @@ const { execFileSync } = require('child_process');
 
 function listTips(repo) {
   const out = execFileSync('git', ['for-each-ref', '--format=%(refname:short) %(objectname)', 'refs/heads'],
-    { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
   const tips = {};
   for (const line of out.split('\n')) {
     const i = line.lastIndexOf(' ');
@@ -32,7 +32,7 @@ function listTips(repo) {
 
 /** `{ remote: { branch: sha } }` of the remote-tracking refs (what a `push --delete` is compared with). */
 function listRemoteTips(repo) {
-  const git = (...a) => execFileSync('git', a, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  const git = (...a) => execFileSync('git', a, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
   const remotes = git('remote').split('\n').map(r => r.trim()).filter(Boolean).sort((x, y) => y.length - x.length);
   const out = {};
   for (const line of git('for-each-ref', '--format=%(refname:short) %(objectname)', 'refs/remotes').split('\n')) {
@@ -55,7 +55,7 @@ function main(argv, env = process.env) {
   const { recordPageTips } = require('../hooks/lib/cleanup-gate');
   const repo = arg('repo') || process.cwd();
   let top = null; let remoteTips = {};
-  try { top = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { /* unpinned: the gate asks */ }
+  try { top = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim(); } catch { /* unpinned: the gate asks */ }
   try { remoteTips = listRemoteTips(repo); } catch { /* local tips only */ }
   recordPageTips(session, tips, { repo: top, remoteTips, version: arg('version') });
   process.stdout.write(`${JSON.stringify({ recorded: Object.keys(tips).length })}\n`);
