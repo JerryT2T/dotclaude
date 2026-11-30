@@ -313,6 +313,18 @@
         ]
       }
     ],
+    "docs/dev/mods.md›Home pane: bedtime row›description": [
+      {
+        "ship": "claude/project-thread-y2u22s",
+        "by": "JerryT2T",
+        "value": "row rewritten for the bed chip (this ship's own deliberate update of the same row)",
+        "decided": true,
+        "at": "2026-11-30T18:20:00.580Z",
+        "hunks": [
+          "1fc9ff917c02"
+        ]
+      }
+    ],
     "docs/dev/mods.md›Home pane: redraws and tiles›tiles": [
       {
         "ship": "claude/project-thread-nrxv74",
