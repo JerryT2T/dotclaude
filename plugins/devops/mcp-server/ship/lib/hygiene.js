@@ -85,6 +85,7 @@ const { contentInBase } = require("../../../scripts/lib/content-landed.js");
 const { chainLanded: chainLandedShared, supersededByHead: supersededByHeadShared, filesInBase: filesInBaseShared } = require("../../../scripts/lib/chain-landed.js");
 const { isParked, coveringRef } = require("../../../hooks/lib/park-register.js");
 const { clearStaleLocks } = require("../../../scripts/lib/stale-git-locks.js");
+const { safeRemoveDir, findReparsePoints } = require("../../../scripts/lib/safe-remove.js");
 const { transcriptSaysThread } = require("../../../hooks/lib/project-thread.js");
 const { isAgentLeftover, pickByAgeCount } = require("../../../scripts/lib/cleanup-rule.js");
 
@@ -715,7 +716,7 @@ function ownClaudeFiles(wtPath, mainPath, entry) {
  * file that is neither regenerable build output, tooling state, nor — under
  * `.claude/` — a byte-identical copy of the main checkout's (`mainPath`).
  */
-function worktreeContentReason(wtPath, mainPath = null) {
+function worktreeContentReason(wtPath, mainPath = null, ownLinks = false) {
   let out;
   try {
     out = execFileSync("git", ["status", "--porcelain", "-z", "--untracked-files=all", "--ignored=matching"], { windowsHide: true,
@@ -728,7 +729,8 @@ function worktreeContentReason(wtPath, mainPath = null) {
   if (entries.some((e) => !e.startsWith("!! "))) return "uncommitted-changes";
   const kept = [];
   for (const e of entries.map((x) => x.slice(3).replace(/\\/g, "/"))) {
-    if (isLink(wtPath, e)) return `holds a link: ${e}`;
+    // ownLinks (orphan scan only): a node_modules junction is the plugin-data link we created; removeWorktree unlinks it as a link first (#1283)
+    if (isLink(wtPath, e) && !(ownLinks && path.posix.basename(e.replace(/\/+$/, "")) === "node_modules")) return `holds a link: ${e}`;
     if (isRegenerable(e) || isToolingState(e)) continue;
     if (e === ".claude/" || e.startsWith(".claude/")) {
       const own = ownClaudeFiles(wtPath, mainPath, e);
@@ -877,7 +879,7 @@ function keepReason(unit, ctx) {
     const held = tempHeldReason(unit, ctx.now);
     if (held) return held;
     if (!unit.detached && !landedEnough(unit, ctx)) return "not-landed";
-    return worktreeContentReason(unit.path, ctx.mainPath) || null;
+    return worktreeContentReason(unit.path, ctx.mainPath, ctx.ownLinks) || null;
   }
   if (unit.kind === "worktree") {
     if (!unit.session) return "not-a-session-worktree";
@@ -885,7 +887,7 @@ function keepReason(unit, ctx) {
     const inner = nestedCheckout(unit.path, ctx.paths, ctx.current);
     if (inner) return `holds another checkout: ${inner}`;
     if (hasLiveSession(unit.path, ctx.projectsDir) || hasMovedSession(unit.path, ctx.mainPath, ctx.projectsDir)) return "live-session";
-    const why = worktreeContentReason(unit.path, ctx.mainPath);
+    const why = worktreeContentReason(unit.path, ctx.mainPath, ctx.ownLinks);
     if (why) return why;
   }
   if (!landedEnough(unit, ctx)) return "not-landed";
@@ -1050,7 +1052,7 @@ export function classifyUnits(scan, io) {
   const ctx = {
     cwd: io.cwd, baseRef, merged, viaMerged: reachableFromMerged(io.cwd, merged, baseRef),
     projectsDir: io.projectsDir, mainPath: scan.main || null, paths: scan.paths, current: scan.current, now: io.now ?? Date.now(),
-    open,
+    open, ownLinks: io.ownLinks === true,
   };
   const removable = [];
   const keep = [];
@@ -1388,7 +1390,7 @@ function deleteRemoteTwin(name, sha, cwd) {
  * `worktree remove` (never --force) after re-checking the subject.
  * @returns {string|null|{damaged:true, reason:string}}
  */
-function removeWorktree(unit, cwd, current, timeout, projectsDir, mainPath) {
+function removeWorktree(unit, cwd, current, timeout, projectsDir, mainPath, ownLinks = false) {
   const live = listWorktrees(cwd);
   if (!live) return "worktree-list-unreadable";
   const entry = live.find((w) => normPath(w.path) === normPath(unit.path));
@@ -1404,10 +1406,15 @@ function removeWorktree(unit, cwd, current, timeout, projectsDir, mainPath) {
   const inner = nestedCheckout(unit.path, live.map((w) => normPath(w.path)), current);
   if (inner) return `holds another checkout: ${inner}`;
   if (hasLiveSession(unit.path, projectsDir) || hasMovedSession(unit.path, mainPath, projectsDir)) return "live-session";
-  const why = worktreeContentReason(unit.path, mainPath);
+  const why = worktreeContentReason(unit.path, mainPath, ownLinks);
   if (why) return why;
+  // the worktree's node_modules junctions point into shared plugin data: drop them as links
+  // first, so no delete below can follow one into the target (#1283)
+  if (ownLinks) for (const link of findReparsePoints(unit.path).filter((l) => path.basename(l) === "node_modules")) { try { fs.unlinkSync(link); } catch { /* git reports what stays */ } }
   try {
     execFileSync("git", ["worktree", "remove", unit.path], { windowsHide: true, cwd, timeout, stdio: ["pipe", "pipe", "pipe"] });
+    // git may leave the empty shell; only empty dirs go (never files)
+    if (fs.existsSync(unit.path)) safeRemoveDir(unit.path);
     return null;
   } catch (e) {
     const timedOut = e && (e.code === "ETIMEDOUT" || e.signal);
@@ -1428,7 +1435,7 @@ function removeWorktree(unit, cwd, current, timeout, projectsDir, mainPath) {
  */
 export function executeAutoClean(plan, scan, {
   cwd, budgetMs = REMOVAL_BUDGET_MS, now = Date.now, removeTimeout = REMOVE_TIMEOUT, projectsDir = defaultProjectsDir(),
-  holdPrune = false, remotes = false,
+  holdPrune = false, remotes = false, ownLinks = false,
 } = {}) {
   const removed = [];
   const skipped = [];
@@ -1459,7 +1466,7 @@ export function executeAutoClean(plan, scan, {
       }
       archived.set(u.branch, a.tag);
     }
-    const why = removeWorktree(u, cwd, scan.current, removeTimeout, projectsDir, scan.main || null);
+    const why = removeWorktree(u, cwd, scan.current, removeTimeout, projectsDir, scan.main || null, ownLinks);
     if (why && typeof why === "object") {
       damaged = true;
       skipped.push({ kind: "worktree", path: u.path, branch: u.branch, reason: why.reason, orphan: u.path });

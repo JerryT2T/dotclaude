@@ -201,18 +201,68 @@ describe("orphan-scan", () => {
     expect(fs.existsSync(stale)).toBe(false);
   });
 
-  test("the report lists worktree folders holding junctions (#1276)", async () => {
-    const root = mkRoot();
-    const r = repoIn(root, "app");
-    const target = path.join(root, "plugin-data", "node_modules");
-    fs.mkdirSync(target, { recursive: true });
-    fs.writeFileSync(path.join(target, "a.txt"), "a");
-    const wt = path.join(r, ".claude", "worktrees", "linked");
-    git(r, "worktree", "add", "-q", "-b", "linked", wt, "main");
-    fs.symlinkSync(target, path.join(wt, "node_modules"), "junction");
-    const { entry } = await scanOne(r, opts);
-    expect(entry.reparseFolders).toEqual([{ path: wt, links: [path.join(wt, "node_modules")] }]);
-    expect(fs.readFileSync(path.join(target, "a.txt"), "utf8")).toBe("a");
+  describe("junctions into plugin data (#1283)", () => {
+    const pluginData = (root) => {
+      const target = path.join(root, "plugin-data", "node_modules");
+      fs.mkdirSync(path.join(target, "pkg"), { recursive: true });
+      fs.writeFileSync(path.join(target, "pkg", "index.js"), "x");
+      fs.writeFileSync(path.join(target, "a.txt"), "a");
+      return target;
+    };
+    const intact = (target) => {
+      expect(fs.readFileSync(path.join(target, "pkg", "index.js"), "utf8")).toBe("x");
+      expect(fs.readFileSync(path.join(target, "a.txt"), "utf8")).toBe("a");
+    };
+
+    test("--clean-landed removes a landed worktree holding a junction; the target survives", async () => {
+      const root = mkRoot();
+      const r = repoIn(root, "app");
+      fs.appendFileSync(path.join(r, ".git", "info", "exclude"), "node_modules\n");
+      const target = pluginData(root);
+      const wt = path.join(r, ".claude", "worktrees", "ended");
+      git(r, "worktree", "add", "-q", "-b", "ended", wt, "main");
+      const old = new Date(Date.now() - 5 * DAY);
+      for (const f of ["index", "HEAD", path.join("logs", "HEAD")]) {
+        try { fs.utimesSync(path.join(r, ".git", "worktrees", "ended", f), old, old); } catch { /* optional */ }
+      }
+      fs.symlinkSync(target, path.join(wt, "node_modules"), "junction");
+      const done = await cleanLanded(r, { apply: true, now: Date.now() + 5 * DAY, ...opts });
+      expect(done.skipped).toEqual([]);
+      expect(done.removed.filter((x) => x.kind === "worktree").map((x) => path.basename(x.path))).toEqual(["ended"]);
+      expect(fs.existsSync(wt)).toBe(false);
+      intact(target);
+    });
+
+    test("--clean-landed removes an unregistered shell holding only junctions; the target survives", async () => {
+      const root = mkRoot();
+      const r = repoIn(root, "app");
+      const target = pluginData(root);
+      const shell = path.join(r, ".claude", "worktrees", "ghost");
+      fs.mkdirSync(path.join(shell, "mcp-server"), { recursive: true });
+      fs.symlinkSync(target, path.join(shell, "mcp-server", "node_modules"), "junction");
+      const later = Date.now() + 5 * DAY;
+      const dry = await cleanLanded(r, { apply: false, now: later, ...opts });
+      expect(dry.would).toEqual([{ kind: "worktree-shell", path: shell }]);
+      expect(fs.existsSync(shell)).toBe(true);
+      const done = await cleanLanded(r, { apply: true, now: later, ...opts });
+      expect(done.removed).toEqual([expect.objectContaining({ kind: "worktree-shell", path: shell, links: 1 })]);
+      expect(fs.existsSync(shell)).toBe(false);
+      intact(target);
+    });
+
+    test("--clean-landed never removes a shell that holds a real file", async () => {
+      const root = mkRoot();
+      const r = repoIn(root, "app");
+      const target = pluginData(root);
+      const shell = path.join(r, ".claude", "worktrees", "ghost");
+      fs.mkdirSync(shell, { recursive: true });
+      fs.writeFileSync(path.join(shell, "notes.txt"), "mine");
+      fs.symlinkSync(target, path.join(shell, "node_modules"), "junction");
+      const done = await cleanLanded(r, { apply: true, now: Date.now() + 5 * DAY, ...opts });
+      expect(done.removed).toEqual([]);
+      expect(fs.existsSync(path.join(shell, "notes.txt"))).toBe(true);
+      intact(target);
+    });
   });
 
   test("--clean-landed dry-run keeps an old-branch worktree with recent index or file activity", async () => {
