@@ -405,11 +405,11 @@ export function bedFrom(state: unknown, now: number): HomeBed | null {
 }
 
 export function bedText(b: HomeBed, now: number): string {
-  if (b.phase === 'shutdown') return `🛏 PC fährt in ${Math.max(0, Math.round((b.shutdownAt - now) / 1000))} s herunter`
-  if (b.phase === 'person') return '🛏 Alles fertig – PC fährt herunter, sobald du 5 min weg bist'
-  if (b.phase === 'busy-job') return `🛏 Wartet auf ${b.note || 'einen laufenden Job'}`
-  if (!b.names.length) return '🛏 Keine Sitzung arbeitet mehr – PC fährt in wenigen Minuten herunter'
-  return `🛏 PC fährt herunter, sobald fertig: ${b.names.join(' · ')}${b.more ? ` (+${b.more})` : ''}`
+  if (b.phase === 'shutdown') return `PC fährt in ${Math.max(0, Math.round((b.shutdownAt - now) / 1000))} s herunter`
+  if (b.phase === 'person') return 'Alles fertig – PC fährt herunter, sobald du 5 min weg bist'
+  if (b.phase === 'busy-job') return `Wartet auf ${b.note || 'einen laufenden Job'}`
+  if (!b.names.length) return 'Keine Sitzung arbeitet mehr – PC fährt in wenigen Minuten herunter'
+  return `PC fährt herunter, sobald fertig: ${b.names.join(' · ')}${b.more ? ` (+${b.more})` : ''}`
 }
 
 export function agoText(ms: number): string {
@@ -482,7 +482,8 @@ let threadsSaving = ''
 let threadsPick = '' // the value being written, for its ⏳
 let threadsGate: Promise<boolean> | null = null
 let bedConfirm = false
-let bedBusy = false
+/** The script call under way: its command, for the row that names it. */
+let bedBusy: '' | 'start' | 'cancel' = ''
 
 async function readJson($: EngineInterface, path: string): Promise<unknown> {
   try {
@@ -869,7 +870,7 @@ function pressBed($: EngineInterface, ctx: HomeCtx, cmd: 'start' | 'cancel'): vo
     return
   }
   bedConfirm = false
-  bedBusy = true
+  bedBusy = cmd
   $.ui.invalidate('ui.render')
   void (async () => {
     try {
@@ -882,7 +883,7 @@ function pressBed($: EngineInterface, ctx: HomeCtx, cmd: 'start' | 'cancel'): vo
     } catch (err) {
       $.ui.toast(`🛏 ${cmd === 'start' ? 'Start' : 'Abbrechen'} fehlgeschlagen: ${err instanceof Error ? err.message : 'unbekannt'}`, { timeoutMs: 8000 })
     }
-    bedBusy = false
+    bedBusy = ''
     $.ui.invalidate('ui.render')
   })()
 }
@@ -900,7 +901,12 @@ const POPOVER_BORDER = '#3a3a3a'
 const GROUP_BG = '#242424'
 const GROUP_BORDER = '#2f2f2f'
 const ICON_COLOR = '#cfcfcf'
+/** The bed while its script call runs: dimmed, so a press there visibly does nothing yet. */
+const BED_BUSY_COLOR = '#6e6e6e'
 const TIP_WIDTH = 40
+/** An upward tip (the tab row's): narrower, so it stays inside a narrow pane; its bottom edge clears the 26 px icon. */
+const TIP_UP_WIDTH = 32
+const TIP_UP_GAP = 2
 /** C9: the pane's icons a step larger than the text glyphs they replaced. */
 const ICON = 22
 /** The icons of the tab row (bed, ↻): one notch larger than `ICON`, drawn, pressed through `pressImg`. */
@@ -1303,11 +1309,16 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
   const spot = (t: string) => (step && step.target === t ? { borderStyle: 'round', borderColor: SPOT } : {})
 
   /** R1: the app-styled hover tooltip (the band's pattern), never a native title. */
-  const tip = (key: string, text: string, child: any, side: 'left' | 'right' = 'left') => (
+  /**
+   * An absolute Box paints over the siblings BEFORE it only, so a tip that opens downwards lies under everything drawn
+   * after its row. `up` opens it above the anchor instead, over the head card, which is drawn first: the tab row's tips
+   * (bed, ↻) use it, as the chips and project rows below would cover them (2026-11-30).
+   */
+  const tip = (key: string, text: string, child: any, side: 'left' | 'right' = 'left', up = false) => (
     <Box key={key} position="relative" flexDirection="row" alignItems="center">
       {child}
       {/* Unkeyed: the engine scopes hover to the nearest keyed Box, which must stay visible. */}
-      <Box position="absolute" top={1} {...(side === 'right' ? { right: 0 } : { left: 0 })} width={TIP_WIDTH} display="none" hover={{ display: 'flex' }} paddingX={1} borderStyle="round" borderColor={POPOVER_BORDER} backgroundColor={POPOVER_BG}>
+      <Box position="absolute" {...(up ? { bottom: TIP_UP_GAP } : { top: 1 })} {...(side === 'right' ? { right: 0 } : { left: 0 })} width={up ? TIP_UP_WIDTH : TIP_WIDTH} display="none" hover={{ display: 'flex' }} paddingX={1} borderStyle="round" borderColor={POPOVER_BORDER} backgroundColor={POPOVER_BG}>
         <Text size="caption">{text}</Text>
       </Box>
     </Box>
@@ -1402,8 +1413,25 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
   const tabBtn = (id: typeof tab, label: string) => (
     <Button key={`home-tab-${id}`} variant={tab === id ? 'primary' : undefined} label={label} onPress={() => { tab = id; menuOpen = false; redraw() }} />
   )
-  const bedTip = s?.bed ? 'Abbrechen: der PC bleibt an' : bedConfirm ? 'Noch einmal drücken: der PC fährt herunter, sobald keine Sitzung mehr arbeitet' : 'Ins Bett gehen: PC ausschalten, sobald keine Sitzung mehr arbeitet'
-  const bedColor = s?.bed ? STATE_COLOR.waiting : bedConfirm ? SPOT : ICON_COLOR
+  // One bed icon, four states, each answered by the row under the tabs on every tab (the press never looks lost):
+  // idle grey · asked white with "Ja, ins Bett" · busy dim with what runs · armed amber with what it waits for.
+  const bedTip = bedBusy ? 'Einen Moment …'
+    : s?.bed ? 'Abbrechen: der PC bleibt an'
+      : bedConfirm ? 'Noch einmal drücken, um zu bestätigen'
+        : 'Ins Bett: PC ausschalten, sobald keine Sitzung mehr arbeitet'
+  const bedColor = bedBusy ? BED_BUSY_COLOR : s?.bed ? STATE_COLOR.waiting : bedConfirm ? SPOT : ICON_COLOR
+  const bedLine = (key: string, color: string, text: string, textColor: string | undefined, action: any) => (
+    <Box key="home-bed" flexDirection="row" alignItems="center" columnGap={1}>
+      <Svg source={bedSvg(color)} alt="Ins Bett" width={ICON} height={ICON} />
+      <Text key={key} color={textColor} dimColor={!textColor && !action}>{text}</Text>
+      <Box flexGrow={1} />
+      {action}
+    </Box>
+  )
+  const bedRow = bedBusy ? bedLine('home-bed-text', BED_BUSY_COLOR, bedBusy === 'start' ? 'Wird eingeschaltet …' : 'Wird abgebrochen …', undefined, null)
+    : s?.bed ? bedLine('home-bed-text', STATE_COLOR.waiting, bedText(s.bed, now), STATE_COLOR.waiting, <Button key="home-bed-cancel" label="Abbrechen" onPress={() => pressBed($, ctx, 'cancel')} />)
+      : bedConfirm ? bedLine('home-bed-text', SPOT, 'Sicher? Der PC fährt herunter, sobald keine Sitzung mehr arbeitet.', SPOT, <Button key="home-bed-yes" variant="primary" label="Ja, ins Bett" onPress={() => pressBed($, ctx, 'start')} />)
+        : null
   const tabs = (
     <Box key="home-top" flexDirection="row" alignItems="center" columnGap={1}>
       {tabBtn('overview', 'Übersicht')}
@@ -1414,16 +1442,17 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
         <Box {...spot('bed')}>
           {pressImg('home-bed-btn', icon(bedSvg(bedColor), ICON_TOP), 'Ins Bett', () => { menuOpen = false; if (!bedBusy) pressBed($, ctx, s?.bed ? 'cancel' : 'start') })}
         </Box>
-      ), 'right')}
+      ), 'right', true)}
       {tip('home-refresh-wrap', s ? `${agoText(now - s.at)} aktualisiert` : 'Lädt …', (
         pressImg('home-refresh', icon(refreshSvg(ICON_COLOR), ICON_TOP), 'Aktualisieren', () => { menuOpen = false; if (tab === 'settings') { loadBrowsers($, now, true); loadStyle($, now, true); loadApiCredit($, now, true); void threadsOn($).then(on => { if (on) loadThreads($, now, true) }) } refreshHome($, ctx, true) })
-      ), 'right')}
+      ), 'right', true)}
     </Box>
   )
   const frame = (...children: any[]) => (
     <Box flexDirection="column" rowGap={1} position="relative">
       {head}
       {tabs}
+      {bedRow}
       {children}
       {menu}
     </Box>
@@ -1644,22 +1673,6 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
       {chip('t-clean', '🧹', hereClean, cleanVerb, `Räumt erledigte Branches und Worktrees in ${hereName} auf`, () => pressCleanup($, ctx))}
     </Box>
   )
-  const bedRow = bedBusy ? <Text key="home-bed-text" dimColor>🛏 ⏳ …</Text>
-    : s.bed ? (
-      <Box key="home-bed" flexDirection="row" alignItems="center" columnGap={1}>
-        <Svg source={bedSvg(STATE_COLOR.waiting)} alt="Ins Bett" width={ICON} height={ICON} />
-        <Text key="home-bed-text" color={STATE_COLOR.waiting}>{bedText(s.bed, now)}</Text>
-        <Box flexGrow={1} />
-        <Button key="home-bed-cancel" label="Abbrechen" onPress={() => pressBed($, ctx, 'cancel')} />
-      </Box>
-    ) : bedConfirm ? (
-      <Box key="home-bed" flexDirection="row" alignItems="center" columnGap={1}>
-        <Svg source={bedSvg(SPOT)} alt="Ins Bett" width={ICON} height={ICON} />
-        <Text key="home-bed-text">Sicher? PC fährt dann herunter, sobald keine Sitzung mehr arbeitet.</Text>
-        <Box flexGrow={1} />
-        <Button key="home-bed-yes" variant="primary" label="Ja, ins Bett" onPress={() => pressBed($, ctx, 'start')} />
-      </Box>
-    ) : null
   const pchip = (key: string, emoji: string, n: number, tipText: string, action: (() => void) | null) =>
     !n ? null : action ? tip(`${key}-wrap`, tipText, <Button key={key} onPress={action}><Text size="title">{`${emoji} `}</Text><Text size="heading" tabular>{String(n)}</Text></Button>) : <Text key={key} dimColor>{`${emoji} ${n}`}</Text>
   const projects = (
@@ -1709,7 +1722,6 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
   return frame(
     s.error ? <Text key="home-error" color="#f85149">{s.error}</Text> : null,
     acts,
-    bedRow,
     projects,
     scrim,
     tour,

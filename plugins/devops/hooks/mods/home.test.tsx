@@ -168,9 +168,9 @@ test('home: the bedtime row shows only a watcher that is really armed', () => {
   const waiting = { phase: 'waiting', updatedAt: now - 30_000, active: [{ name: 'A' }, { name: 'B' }, { name: 'C' }, { name: 'D' }, { name: '' }], note: '', shutdownAt: 0 }
   const bed = bedFrom(waiting, now)
   expect(bed).toEqual({ phase: 'waiting', names: ['A', 'B', 'C'], more: 1, note: '', shutdownAt: 0 })
-  expect(bedText(bed!, now)).toBe('🛏 PC fährt herunter, sobald fertig: A · B · C (+1)')
-  expect(bedText(bedFrom({ ...waiting, active: [] }, now)!, now)).toBe('🛏 Keine Sitzung arbeitet mehr – PC fährt in wenigen Minuten herunter')
-  expect(bedText(bedFrom({ ...waiting, phase: 'busy-job', note: 'ffmpeg.exe' }, now)!, now)).toBe('🛏 Wartet auf ffmpeg.exe')
+  expect(bedText(bed!, now)).toBe('PC fährt herunter, sobald fertig: A · B · C (+1)')
+  expect(bedText(bedFrom({ ...waiting, active: [] }, now)!, now)).toBe('Keine Sitzung arbeitet mehr – PC fährt in wenigen Minuten herunter')
+  expect(bedText(bedFrom({ ...waiting, phase: 'busy-job', note: 'ffmpeg.exe' }, now)!, now)).toBe('Wartet auf ffmpeg.exe')
   expect(bedText(bedFrom({ ...waiting, phase: 'person' }, now)!, now)).toContain('sobald du 5 min weg bist')
   expect(bedFrom({ ...waiting, active: [{ name: 'Ein sehr langer Sitzungstitel, der die Zeile sprengt' }] }, now)!.names).toEqual(['Ein sehr langer Sitzung…'])
   // a watcher that stopped updating its state, a final phase, a shutdown already past, no file
@@ -179,7 +179,7 @@ test('home: the bedtime row shows only a watcher that is really armed', () => {
   expect(bedFrom({ ...waiting, phase: 'expired' }, now)).toBe(null)
   expect(bedFrom({ phase: 'shutdown', shutdownAt: now - 1, active: [] }, now)).toBe(null)
   expect(bedFrom(null, now)).toBe(null)
-  expect(bedText(bedFrom({ phase: 'shutdown', shutdownAt: now + 42_000, active: [] }, now)!, now)).toBe('🛏 PC fährt in 42 s herunter')
+  expect(bedText(bedFrom({ phase: 'shutdown', shutdownAt: now + 42_000, active: [] }, now)!, now)).toBe('PC fährt in 42 s herunter')
 })
 
 // Round 2 (concept 20261127-2035-devops-home-neu, mock r2d1).
