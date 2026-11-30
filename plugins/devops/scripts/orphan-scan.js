@@ -49,6 +49,7 @@ const { pathToFileURL } = require('url');
 
 const parkRegister = require('../hooks/lib/park-register');
 const { clearStaleLocks } = require('./lib/stale-git-locks');
+const { safeRemoveDir, findReparsePoints } = require('./lib/safe-remove');
 const { isAgentLeftover, pickByAgeCount } = require('./lib/cleanup-rule');
 
 const FETCH_TIMEOUT = 60_000;
@@ -138,7 +139,7 @@ async function scanOne(repo, opts = {}) {
   if (self) scan.units = scan.units.filter((u) => !(u.kind === 'worktree' && hy.normPath(u.path) === hy.normPath(self)));
   const projectsDir = opts.projectsDir === undefined ? hy.defaultProjectsDir() : opts.projectsDir;
   const deadline = (opts.clock || Date.now)() + (opts.budgetMs ?? REPO_BUDGET_MS);
-  const cls = hy.classifyUnits(scan, { cwd: repo, projectsDir, fetchMerged: opts.fetchMerged, fetchOpen: opts.fetchOpen, deadline, clock: opts.clock });
+  const cls = hy.classifyUnits(scan, { ownLinks: true, cwd: repo, projectsDir, fetchMerged: opts.fetchMerged, fetchOpen: opts.fetchOpen, deadline, clock: opts.clock });
 
   const parked = [];
   for (const p of parkRegister.listParked(repo, now)) {
@@ -175,6 +176,8 @@ async function scanOne(repo, opts = {}) {
       parked,
       stashes: parkRegister.listStashes(repo, now).length,
       landedLeftovers: cls.removable.length,
+      // worktree folders still holding junctions/symlinks (into plugin data): never "empty", never recursed into
+      reparseFolders: reparseFolders(repo),
       mainOnLanded: cls.mainOnLanded[0] ? cls.mainOnLanded[0].branch : null,
       landedOutside: cls.landedOutside.length,
       // Claude Projects thread work: its own group, never counted as orphaned
@@ -243,12 +246,70 @@ function worktreeTreeActivityMs(wtPath, now) {
   return last;
 }
 
+/** Top-level folders of `<repo>/.claude/worktrees/` that hold reparse points, with those links. */
+function reparseFolders(repo) {
+  const base = path.join(repo, '.claude', 'worktrees');
+  let names;
+  try { names = fs.readdirSync(base); } catch { return []; }
+  const out = [];
+  for (const n of names) {
+    const p = path.join(base, n);
+    try { if (!fs.lstatSync(p).isDirectory()) continue; } catch { continue; }
+    const links = findReparsePoints(p);
+    if (links.length) out.push({ path: p, links });
+  }
+  return out;
+}
+
+const normP = (x) => path.resolve(x).split(path.sep).join('/').toLowerCase();
+
+/** Registered worktree paths of the repo (normalised), or null when git cannot say. */
+function registeredWorktrees(repo) {
+  const out = gitOut(['worktree', 'list', '--porcelain'], repo);
+  if (out === null) return null;
+  return new Set(out.split('\n').filter((l) => l.startsWith('worktree ')).map((l) => normP(l.slice(9).trim())));
+}
+
+function onlyLinksAndDirs(dir) {
+  let names;
+  try { names = fs.readdirSync(dir); } catch { return false; }
+  return names.every((n) => {
+    try {
+      const p = path.join(dir, n);
+      const st = fs.lstatSync(p);
+      return st.isSymbolicLink() || (st.isDirectory() && onlyLinksAndDirs(p));
+    } catch { return false; }
+  });
+}
+
+/**
+ * Unregistered `.claude/worktrees/*` folders left behind once git removed a worktree, holding only
+ * junctions/symlinks and empty directories (no file, so no work to lose; landed work went through
+ * `git worktree remove`). Idle for CLEAN_MIN_IDLE_MS. Removal is `safeRemoveDir`: links unlinked,
+ * never recursed into, files never deleted.
+ */
+function sweepLinkShells(repo, { apply, now }) {
+  const reg = registeredWorktrees(repo);
+  const removed = [];
+  const would = [];
+  if (!reg) return { removed, would };
+  for (const f of reparseFolders(repo)) {
+    if (reg.has(normP(f.path)) || !onlyLinksAndDirs(f.path)) continue;
+    if (now - worktreeTreeActivityMs(f.path, now) < CLEAN_MIN_IDLE_MS) continue;
+    if (!apply) { would.push({ kind: 'worktree-shell', path: f.path }); continue; }
+    const r = safeRemoveDir(f.path);
+    if (r.removed) removed.push({ kind: 'worktree-shell', path: f.path, links: r.links.length, trigger: 'orphan-scan' });
+  }
+  return { removed, would };
+}
+
 /** Dry-run or apply the safe removal of landed leftovers in one repo. */
 async function cleanLanded(repo, { apply, now = Date.now(), projectsDir, fetch: doFetch, fetchMerged, fetchOpen, settings } = {}) {
   const hy = await loadHygiene();
   const r = await scanOne(repo, { fetch: doFetch, now, projectsDir, fetchMerged, fetchOpen });
   if (!r) return { repo, removed: [], skipped: [], would: [] };
   const remove = [];
+  let shells = { removed: [], would: [] };
   // sub-agent leftovers obey the shared age/count rule (newest stay for inspection), ranked among ALL
   // removable leftovers exactly as ship_hygiene's planAutoClean ranks them, so both pick the same
   // agent leftovers; the rest of the landed class keeps the idle-day gate below
@@ -267,11 +328,16 @@ async function cleanLanded(repo, { apply, now = Date.now(), projectsDir, fetch: 
     remove.push({ ...u, trigger: 'orphan-scan', ...(keepBranch ? { keepBranch: true } : {}) });
   }
   const would = remove.map((u) => (u.kind === 'worktree' ? { kind: 'worktree', path: u.path, branch: u.branch } : { kind: 'branch', name: u.branch }));
-  if (!apply) return { repo, removed: [], skipped: [], would };
+  if (!apply) {
+    shells = sweepLinkShells(repo, { apply: false, now });
+    return { repo, removed: [], skipped: [], would: [...would, ...shells.would] };
+  }
   const done = hy.executeAutoClean({ remove }, r.scan, {
-    cwd: repo, projectsDir: projectsDir === undefined ? hy.defaultProjectsDir() : projectsDir, remotes: false,
+    cwd: repo, projectsDir: projectsDir === undefined ? hy.defaultProjectsDir() : projectsDir, remotes: false, ownLinks: true,
   });
-  return { repo, removed: done.removed, skipped: done.skipped, would };
+  // after the removals: a folder git left behind with only links in it goes too
+  shells = sweepLinkShells(repo, { apply: true, now });
+  return { repo, removed: [...done.removed, ...shells.removed], skipped: done.skipped, would };
 }
 
 function writeReport(file, report) {
@@ -343,4 +409,4 @@ if (require.main === module) {
   main(process.argv.slice(2)).then((c) => process.exit(c), () => process.exit(0));
 }
 
-module.exports = { conceptPageOf, cleanupRule, isProtectedBranch, findRepos, mainCheckoutOf, scanOne, cleanLanded, parseArgs, defaultReportPath };
+module.exports = { reparseFolders, conceptPageOf, cleanupRule, isProtectedBranch, findRepos, mainCheckoutOf, scanOne, cleanLanded, parseArgs, defaultReportPath };

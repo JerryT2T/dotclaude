@@ -1661,6 +1661,38 @@ function redFindings(input) {
 }
 
 /**
+ * A `ship-foreign` open item (#1263) as `{ repo, pr, owner, dependabot }`, or null. A Dependabot PR is
+ * flagged by the item or recognised from its text, so it never joins "Alle shippen".
+ */
+function shipForeignOf(it) {
+  if (!it || it.kind !== 'ship-foreign' || !it.repo || !it.pr) return null;
+  const dependabot = it.dependabot === true || /dependabot/i.test(String(it.text || ''));
+  return { repo: String(it.repo).trim(), pr: String(it.pr).replace(/^#/, '').trim(), owner: String(it.ownerSession || '').trim(), dependabot };
+}
+
+/**
+ * The open items the drop guards 0b-0f must not touch: a well-formed ship-foreign item (repo + pr) that is
+ * not an in-scope finding. Anything else, including a malformed ship-foreign item, goes through the guards.
+ */
+function heldShipForeign(open) {
+  return Array.isArray(open) ? open.filter(it => it && typeof it === 'object' && shipForeignOf(it) && it.finding !== 'in-scope') : [];
+}
+
+/** The urgent claude.ai-copy gap (3+ minor versions) of this machine, or null; never throws. */
+function cloudGapOf() {
+  try {
+    return cjsRequire(join(PLUGIN_ROOT, 'hooks', 'lib', 'desktop-copy.js')).urgentCloudGap({ pluginRoot: PLUGIN_ROOT });
+  } catch {
+    return null;
+  }
+}
+
+/** The ship buttons' items of the card (card-widget.js#shipForeignButtons), in card order. */
+function shipForeignItems(input) {
+  return normalizeOpenItems(input.open).filter(it => it.ship).map(it => it.ship);
+}
+
+/**
  * `open` entries as `{ text, reply }`. A string is a point without a prepared
  * answer; `{ text, reply }` carries the answer the user gives when they want
  * the point tackled ("Ja, die Änderung bitte auch dort machen.").
@@ -1668,9 +1700,9 @@ function redFindings(input) {
 function normalizeOpenItems(items) {
   if (!Array.isArray(items)) return [];
   return items.map(it => {
-    if (typeof it === 'string') return { text: it.trim(), reply: '', cleanup: false };
-    if (it && typeof it === 'object') return { text: String(it.text || '').trim(), reply: String(it.reply || '').trim(), cleanup: it.kind === 'cleanup' };
-    return { text: '', reply: '', cleanup: false };
+    if (typeof it === 'string') return { text: it.trim(), reply: '', cleanup: false, ship: null };
+    if (it && typeof it === 'object') return { text: String(it.text || '').trim(), reply: String(it.reply || '').trim(), cleanup: it.kind === 'cleanup', ship: shipForeignOf(it) };
+    return { text: '', reply: '', cleanup: false, ship: null };
   }).filter(it => it.text);
 }
 
@@ -1695,7 +1727,7 @@ const OPEN_REPLY_FALLBACK = {
 function openReplies(input, lang) {
   const F = OPEN_REPLY_FALLBACK[lang] || OPEN_REPLY_FALLBACK.de;
   // Cleanup hints (kind "cleanup") are no rework: their replies ride on Aufräumen (cleanupReplies).
-  return normalizeOpenItems(input.open).filter(it => !isPromotionPoint(it) && !it.cleanup).map(it => {
+  return normalizeOpenItems(input.open).filter(it => !isPromotionPoint(it) && !it.cleanup && !it.ship).map(it => {
     if (it.reply) return it.reply;
     const text = it.text.replace(/\s+$/, '');
     return /\?$/.test(text) ? F.question(text) : F.point(text.replace(/[.!]$/, ''));
@@ -1760,9 +1792,10 @@ function openPointIcon(s) {
 /** Display only: icon the open points among the shown lines (heading and cap count stay plain). */
 function iconizePoints(points, input) {
   const items = normalizeOpenItems(input.open);
-  const open = new Set(items.filter(it => !it.cleanup).map(it => it.text));
+  const open = new Set(items.filter(it => !it.cleanup && !it.ship).map(it => it.text));
   const cleanup = new Set(items.filter(it => it.cleanup).map(it => it.text));
-  return points.map(p => (cleanup.has(p) ? pointIcon('🧹', p) : open.has(p) ? openPointIcon(p) : p));
+  const ship = new Set(items.filter(it => it.ship).map(it => it.text));
+  return points.map(p => (ship.has(p) ? pointIcon('🚀', p) : cleanup.has(p) ? pointIcon('🧹', p) : open.has(p) ? openPointIcon(p) : p));
 }
 
 /** Max characters of one card point's text (#3 d-limit): two lines at the band's width. */
@@ -1968,7 +2001,7 @@ function openQuestionOf(input) {
   // #1117: only a real question (ends in `?`) or an unmet own requirement blocks
   // the ship; statements and `partial` rows are follow-up points.
   const waits = validation.filter(v => v && typeof v === 'object' && v.waitsOn === 'user' && v.status === 'unmet');
-  const question = open.find(o => /[?？]["')\]*_`]*\s*$/.test(String(o.text || '').trim()));
+  const question = open.filter(o => !o.ship).find(o => /[?？]["')\]*_`]*\s*$/.test(String(o.text || '').trim()));
   if (!question && !waits.length) return null;
   return { first: question ? question.text : '', waits };
 }
@@ -2327,9 +2360,14 @@ function baseDecisionBlock(input, lang, key, delivery, state) {
   // The backlog hint (cleanup's sibling): where the card offers Aufräumen, a backlog piled up against its
   // 30-day mean (backlog-report.json, scripts/backlog-scan.js) adds a 📋 point and the "Backlog abarbeiten" button.
   const backlog = CONCLUDE_KEYS.has(key) || key === 'released' ? backlogHint(input.cwd, lang) : null;
+  const cloudGap = (CONCLUDE_KEYS.has(key) || key === 'released') && input._cloudGap ? input._cloudGap : null;
+  const cloudPoint = cloudGap ? (lang === 'en'
+    ? `Cloud copy ${cloudGap.cloud} is ${cloudGap.gap >= 1000 ? 'far' : cloudGap.gap + ' versions'} behind — update cloud`
+    : `Cloud-Kopie ${cloudGap.cloud} liegt ${cloudGap.gap >= 1000 ? 'weit' : cloudGap.gap + ' Versionen'} zurück — Cloud updaten`) : '';
   return {
-    heading, context, points: [...iconizePoints(shown, input), ...(backlog ? [pointIcon('📋', backlog.point)] : [])], buttonsKey, version: ctx.version || null, replies, noShip, guideHandoff, appStart,
+    heading, context, points: [...iconizePoints(shown, input), ...(backlog ? [pointIcon('📋', backlog.point)] : []), ...(cloudPoint ? [pointIcon('⬆️', cloudPoint)] : [])], buttonsKey, cloudUpdate: !!cloudGap, version: ctx.version || null, replies, noShip, guideHandoff, appStart,
     cleanup: CONCLUDE_KEYS.has(key) || key === 'released' ? cleanupReplies(input, lang) : [],
+    shipForeign: CONCLUDE_KEYS.has(key) || key === 'released' ? shipForeignItems(input) : [],
     backlog: backlog ? backlog.prompt : '',
     nextStep: key === 'analysis' || key === 'ship-successful-kept' ? keptNextStep(input) : '',
   };
@@ -2449,6 +2487,8 @@ function buildCardModel(input, lang, key, buildId, usageData, delta5h, deltaWk, 
     promoteVersion: decision.version || null,
     replies: decision.replies || [],
     cleanup: decision.cleanup || [],
+    shipForeign: decision.shipForeign || [],
+    cloudUpdate: !!decision.cloudUpdate,
     backlog: decision.backlog || '',
     noShip: !!decision.noShip,
     guideHandoff: decision.guideHandoff || null,
@@ -3011,6 +3051,11 @@ function buildCompletionCard(params) {
     }
   }
 
+  // 0a2. ship-foreign items (#1263) name other sessions' PRs on purpose: the drop guards 0b-0d would
+  //      strip them (other branch, "ship" wording), so they sit out and come back before the fetch below.
+  const shipForeignHeld = heldShipForeign(params.open);
+  if (shipForeignHeld.length) params.open = params.open.filter(it => !shipForeignHeld.includes(it));
+
   // 0b. A branch checked out in another worktree belongs to the session there,
   //     which ships it itself — an open point about it is a false alarm while
   //     the user ships that very branch in parallel (lib/foreign-branches.js).
@@ -3084,6 +3129,8 @@ function buildCompletionCard(params) {
     }
   }
 
+  if (shipForeignHeld.length) params.open = [...(Array.isArray(params.open) ? params.open : []), ...shipForeignHeld];
+
   // 1. Fetch fresh usage data
   const usageResult = refreshUsage({ swr: true });
   const usageData = usageResult.success ? usageResult.data : null;
@@ -3112,6 +3159,11 @@ function buildCompletionCard(params) {
 
   // 3d. This server process older than the installed plugin: one info line.
   params._staleServerLine = hasBody(params.variant) ? staleServerLine(params.lang || 'de') : null;
+
+  // 3e. #1264: the claude.ai copy 3+ minor versions behind: the card names the update as its next step
+  //     while the gap holds (hooks/lib/desktop-copy.js#urgentCloudGap). Reads the local install, so the
+  //     no-usage test mode skips it.
+  params._cloudGap = hasBody(params.variant) && process.env.DEVOPS_COMPLETION_NO_USAGE !== '1' ? cloudGapOf() : null;
 
   // 4. Render the full card, and stash the same structured model + repoUrl on
   //    `params` so ctaActionsNote (the Desktop widget) can reuse it without a
@@ -3590,9 +3642,13 @@ server.registerTool(
           z.string(),
           z.object({
             text: z.string().describe("The open point as the card shows it."),
-            kind: z.enum(["cleanup"]).optional().describe("'cleanup' = a branch / worktree hygiene hint (ship_hygiene's risk / open / openItems carry it; pass them through unchanged): shown with 🧹, not 👉, its reply rides on the card's Aufräumen button, never on Nachbessern, and it never turns a finished card into a your-turn card."),
+            kind: z.enum(["cleanup", "ship-foreign"]).optional().describe("'ship-foreign' = unshipped work of ANOTHER session or repo (an open PR found by auto-cleanup or an audit; also set repo + pr, ownerSession when list_sessions names the session that built it, dependabot for a Dependabot PR): shown with 🚀, the card draws a Shippen button for it (1-2 items one button each, from 3 one 'Alle shippen'), never Nachbessern. A click goes to the owning session (list_sessions / send_message 'ship'); without an owner it goes onto the ship queue after the user confirms on the card. Dependabot PRs are never part of 'Alle shippen' and never ship unattended. 'cleanup' = a branch / worktree hygiene hint (ship_hygiene's risk / open / openItems carry it; pass them through unchanged): shown with 🧹, not 👉, its reply rides on the card's Aufräumen button, never on Nachbessern, and it never turns a finished card into a your-turn card."),
             finding: z.enum(["in-scope", "out-of-scope"]).optional().describe("Set on a review/QA finding. 'in-scope' = a defect in this diff's own topic: refused on ship-successful (fix it or block the ship). 'out-of-scope' = outside the diff's topic or requirement: may be an open point."),
             reply: z.string().optional().describe("The user's answer if they want this point tackled, written as the user ('Ja, die Änderung bitte auch in X machen.'). For either-or name your recommendation."),
+            repo: z.string().optional().describe("With kind 'ship-foreign': the repo the PR lives in (name or owner/name)."),
+            pr: z.union([z.string(), z.number()]).transform(String).optional().describe("With kind 'ship-foreign': the PR number."),
+            ownerSession: z.string().optional().describe("With kind 'ship-foreign': the session id (list_sessions) that owns the PR's branch; omit when none does."),
+            dependabot: z.boolean().optional().describe("With kind 'ship-foreign': a Dependabot PR (never shipped unattended, never part of 'Alle shippen'). Also detected from the text."),
             guide: z.enum(["web"]).optional().describe("'web' = this point is a manual step on a website the user wants walked through (log in, upload, API key, portal setting): the card shows 'Web-Guide starten' for it, whatever the wording."),
             service: z.string().optional().describe("With guide: the site or service the guide opens (e.g. 'Discord Developer Portal'). Optional; read from text/reply otherwise."),
           }),
@@ -3761,7 +3817,7 @@ export {
   renderBar, renderUsageLine, formatResetShort, renderUsageMeter, renderUsageMeterForCard, classifyBudget, deltasOf, computeDelta, fiveHourView, usagePlanId,
   buildBudgetModel, renderBudgetLineMd, sanitizeSessionId, buildResultLines, buildEvidencePosts, renderPipelineLine, buildChannelLadder, renderChannelLadderMd,
   ctaInput, resolveCardKey, sessionArchiveNote, buildDecisionBlock, buildCardModel, sessionFileCandidates, readSessionFlagRaw,
-  openQuestionOf, localShipInstruction, renderExpiredNote, formatLastReading, cardHead, outcomeTitlePrefix, HEADINGS,
+  openQuestionOf, localShipInstruction, heldShipForeign, renderExpiredNote, formatLastReading, cardHead, outcomeTitlePrefix, HEADINGS,
 };
 
 // --- Tool groups: ship pipeline + issue matching ---

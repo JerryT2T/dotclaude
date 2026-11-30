@@ -171,25 +171,46 @@ function installConceptArtifact(win, opts) {
     }
     return commentsPromise;
   }
+  // Resolves true only when the comment was handed to the session. Anything
+  // else (capability off, no anchor, a throwing API) is "no wake confirmed".
   function wakeClaude(data) {
     try {
       return getComments().then(function (c) {
-        if (!c || typeof c.canSendToClaude !== 'function' || typeof c.sendToClaude !== 'function') return;
+        if (!c || typeof c.canSendToClaude !== 'function' || typeof c.sendToClaude !== 'function') return false;
         return Promise.resolve(c.canSendToClaude()).then(function (state) {
-          if (state !== 'available') return;
+          if (state !== 'available') return false;
           var action = String((data && data.action) || 'submit');
           var round = data && data.iteration != null ? ' of round ' + data.iteration : '';
           var text = 'Concept page submitted: action "' + action + '"' + round + '. Read the decisions from the artifact store (submissions) and continue.';
           // anchorFor resolves a Promise (runtime contract comments.d.ts); the
           // target needs a real anchor, so no anchor means no wake.
-          if (typeof c.anchorFor !== 'function' || !doc || !doc.body) return;
+          if (typeof c.anchorFor !== 'function' || !doc || !doc.body) return false;
           return Promise.resolve(c.anchorFor(doc.body)).then(function (anchor) {
-            if (!anchor) return;
-            return c.sendToClaude({ anchor: anchor, text: text });
+            if (!anchor) return false;
+            return Promise.resolve(c.sendToClaude({ anchor: anchor, text: text })).then(function () { return true; });
           });
         });
-      }).catch(function () { /* the wake is best effort */ });
-    } catch (e) { return Promise.resolve(); }
+      }).catch(function () { return false; /* the wake is best effort */ });
+    } catch (e) { return Promise.resolve(false); }
+  }
+  // No wake confirmed after a stored submit: the page says what to do instead
+  // of letting the person wait on a session that was never told (#1257).
+  var NO_WAKE_HINT = 'Kommt keine Reaktion, schreib im Thread „abgeschickt“';
+  function showNoWakeHint() {
+    try {
+      if (!doc || !doc.body || typeof doc.createElement !== 'function' || typeof doc.body.appendChild !== 'function') return;
+      var el = typeof doc.getElementById === 'function' ? doc.getElementById('devops-no-wake-hint') : null;
+      if (!el) {
+        el = doc.createElement('div');
+        el.id = 'devops-no-wake-hint';
+        el.setAttribute('role', 'status');
+        el.style.cssText = 'position:fixed;left:50%;bottom:16px;transform:translateX(-50%);max-width:min(92vw,520px);padding:10px 14px;'
+          + 'border-radius:var(--radius,8px);background:var(--panel-bg,#1f2430);color:var(--text-color,#e8ecf4);'
+          + 'border:1px solid var(--border-color,#3a4256);font:14px/1.4 system-ui,sans-serif;z-index:2147483000;box-shadow:0 4px 18px rgba(0,0,0,.35)';
+        doc.body.appendChild(el);
+      }
+      el.textContent = NO_WAKE_HINT;
+    } catch (e) { /* display only */ }
   }
   function reply(status, body) {
     return new Response(JSON.stringify(body), { status: status, headers: { 'Content-Type': 'application/json' } });
@@ -244,7 +265,7 @@ function installConceptArtifact(win, opts) {
           data._tab = LOAD;
           if (by) data._by = by;
           return serial(SUBS + '/' + id, function () { return once(function () { return ref.set(data); }); })
-            .then(function () { wakeClaude(data); return reply(200, { durable: true }); });
+            .then(function () { wakeClaude(data).then(function (ok) { if (!ok) showNoWakeHint(); }); return reply(200, { durable: true }); });
         });
       }).catch(function (e) { return reply(507, { durable: false, reason: codeOf(e) }); });
     });

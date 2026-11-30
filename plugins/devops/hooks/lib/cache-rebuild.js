@@ -39,6 +39,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { prunableEntries, isVersionDirInUse } = require('./cache-inuse');
+const { safeRemoveDir } = require('../../scripts/lib/safe-remove.js');
 
 /** How long the deferred child waits before touching the cache. */
 const DEFER_DELAY_MS = 60_000;
@@ -193,7 +194,7 @@ function syncNodeModules(src, dst, { depsChanged = false } = {}) {
     if (fs.existsSync(d)) {
       if (!depsChanged) continue; // reuse — nothing to do
       try {
-        fs.rmSync(d, { recursive: true, force: true });
+        if (!safeRemoveDir(d, { files: true }).removed) throw new Error('node_modules not fully removed');
         report.dropped.push(rel);
       } catch {
         continue; // still in use — leave it; ss.mcp.deps heals next session
@@ -254,7 +255,7 @@ function rebuildCache(opts) {
   // CLAUDE_PLUGIN_ROOT of that session's MCP servers.
   for (const entry of prunableEntries(pluginCache, version)) {
     try {
-      fs.rmSync(path.join(pluginCache, entry), { recursive: true, force: true });
+      safeRemoveDir(path.join(pluginCache, entry), { files: true });
     } catch { /* claimed by something we cannot see — leave it for Claude's sweeper */ }
   }
 

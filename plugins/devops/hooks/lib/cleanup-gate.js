@@ -77,6 +77,8 @@ function readState(sessionId, { tmpRoot, nowMs = Date.now() } = {}) {
   if (nowMs - s.armedAt > ARM_TTL_MS) return null;
   if (!Array.isArray(s.dryRun)) s.dryRun = [];
   if (!Array.isArray(s.unmerged)) s.unmerged = [];
+  if (!Array.isArray(s.pageConfirmed)) s.pageConfirmed = [];
+  if (!s.pageTips || typeof s.pageTips !== 'object' || Array.isArray(s.pageTips)) s.pageTips = {};
   return s;
 }
 
@@ -89,6 +91,94 @@ function writeState(sessionId, state, { tmpRoot } = {}) {
 /** A fresh arm: every confirmation of an earlier run is dropped. */
 function arm(sessionId, { tmpRoot, nowMs = Date.now() } = {}) {
   return writeState(sessionId, { armedAt: nowMs, dryRun: [], unmerged: [] }, { tmpRoot });
+}
+
+// ── concept-page confirmation (#1273) ──────────────────────────────────────
+//
+// "Entfernen" on the cleanup concept page is the delete confirmation. The
+// bridge (concept-watch.js, on a submission) writes it HERE, into this tmp
+// state keyed by session id — never into a file under .claude/concepts, which
+// the model can write. The branch tips seen when the page was built are stored
+// next to it; a delete whose branch tip has moved since asks again.
+
+/**
+ * Remember the branch tips of the page being built: { branch: sha }, the repo
+ * toplevel they belong to, and optionally the remote tips { remote: { branch: sha } }.
+ * Arms the gate when it is not armed yet. The FIRST write per page version wins:
+ * a later run cannot re-pin a newer tip under a confirmation the user already
+ * gave. A different `version` (a rebuilt page) starts a fresh set.
+ */
+function recordPageTips(sessionId, tips, { tmpRoot, nowMs = Date.now(), repo = null, remoteTips = null, version = null } = {}) {
+  const state = readState(sessionId, { tmpRoot, nowMs }) || { armedAt: nowMs, dryRun: [], unmerged: [], pageConfirmed: [], pageTips: {} };
+  const hasVersion = version !== null && version !== undefined;
+  if (hasVersion && state.pageVersion !== undefined && String(state.pageVersion) !== String(version)) {
+    state.pageTips = {}; state.pageRemoteTips = {}; state.pageRepo = null; state.pageConfirmed = [];
+  }
+  if (hasVersion) state.pageVersion = String(version);
+  state.pageTips = state.pageTips || {};
+  state.pageRemoteTips = state.pageRemoteTips || {};
+  const isSha = (v) => typeof v === 'string' && /^[0-9a-f]{7,64}$/i.test(v);
+  for (const [name, sha] of Object.entries(tips && typeof tips === 'object' ? tips : {})) {
+    if (typeof name === 'string' && name && isSha(sha) && !(name in state.pageTips)) state.pageTips[name] = sha;
+  }
+  for (const [remote, byBranch] of Object.entries(remoteTips && typeof remoteTips === 'object' ? remoteTips : {})) {
+    if (!remote || !byBranch || typeof byBranch !== 'object') continue;
+    const slot = state.pageRemoteTips[remote] = state.pageRemoteTips[remote] || {};
+    for (const [name, sha] of Object.entries(byBranch)) if (name && isSha(sha) && !(name in slot)) slot[name] = sha;
+  }
+  if (typeof repo === 'string' && repo && !state.pageRepo) state.pageRepo = repo;
+  return writeState(sessionId, state, { tmpRoot });
+}
+
+/**
+ * Fold a submitted cleanup-page payload into the state: every `Entfernen`
+ * decision of kind branch / session-worktree becomes a confirmation for its
+ * branch (exact) and its worktree path, pinned to the repo and the tip stored
+ * when the page was built. The confirmations are REBUILT from this payload, so
+ * a flip to Behalten revokes and a repeated wake adds no duplicates. Needs an
+ * armed gate; returns the number of confirmations.
+ */
+function confirmFromPage(sessionId, payload, { tmpRoot, nowMs = Date.now() } = {}) {
+  const state = readState(sessionId, { tmpRoot, nowMs });
+  if (!state || !payload || !Array.isArray(payload.decisions)) return 0;
+  const pageTips = state.pageTips || {};
+  const remoteTipsOf = (branch) => {
+    const out = {};
+    for (const [remote, byBranch] of Object.entries(state.pageRemoteTips || {})) if (byBranch && byBranch[branch]) out[remote] = byBranch[branch];
+    return out;
+  };
+  const confirmed = [];
+  for (const d of payload.decisions) {
+    if (!d || d.choice !== 'Entfernen' || (d.kind !== 'branch' && d.kind !== 'session-worktree')) continue;
+    const branch = typeof d.branch === 'string' ? stripRefsHeads(d.branch) : '';
+    const tip = branch ? pageTips[branch] || null : null;
+    const base = { at: nowMs, exact: true, tip, repo: state.pageRepo || null, remoteTips: branch ? remoteTipsOf(branch) : {} };
+    if (branch) confirmed.push({ ...base, scope: branch, branch });
+    if (d.kind === 'session-worktree' && typeof d.path === 'string' && d.path) confirmed.push({ ...base, scope: d.path, branch: branch || null });
+  }
+  state.pageConfirmed = confirmed;
+  return writeState(sessionId, state, { tmpRoot }) ? confirmed.length : 0;
+}
+
+/**
+ * Page confirmations that still hold for the delete `d` (git runs in d.dir):
+ * same repo toplevel as the page, and the branch has not moved since the page
+ * was built (no stored tip / repo -> no confirmation). A remote delete also
+ * passes on the stored REMOTE tip, even when the local branch is already gone.
+ */
+function livePageConfirms(state, git, d = null) {
+  const rev = (ref) => (ref && git ? git(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]) : null);
+  const top = git ? git(['rev-parse', '--show-toplevel']) : null;
+  return (state.pageConfirmed || []).filter(c => {
+    if (!c.repo || !top || normPath(String(top).trim()) !== normPath(c.repo)) return false;
+    if (d && d.kind === 'remote' && c.remoteTips && c.remoteTips[d.remote]) {
+      const r = rev(`refs/remotes/${d.remote}/${d.target}`);
+      if (r && String(r).trim() === c.remoteTips[d.remote]) return true;
+    }
+    if (!c.tip) return false;
+    const now = rev(c.branch ? `refs/heads/${c.branch}` : null);
+    return !!now && String(now).trim() === c.tip;
+  });
 }
 
 /** `devops:auto-cleanup` / `auto-cleanup` (any namespace) → true. */
@@ -821,9 +911,11 @@ function decide({ command, cwd, state, gitFor, mergedHeads, budgetMs = CHAIN_BUD
   // The autonomous class passes on its own live proof; everything else needs the yes below.
   const gated = deletes.filter(d => !isAutonomous(d, gitFor(d.dir)));
   if (!gated.length) return null;
-  const dryScopes = state.dryRun.map(a => a.scope);
+  const pageFor = (d) => livePageConfirms(state, gitFor(d.dir), d);
+  const dryScopesFor = (d) => state.dryRun.concat(pageFor(d)).map(a => a.scope);
+  const dryScopes = gated.flatMap(dryScopesFor);
   const mainRootOf = (d) => ((listWorktrees(gitFor(d.dir)) || [])[0] || {}).path || null;
-  const missing = gated.filter(d => !dryScopes.some(s => d.kind === 'worktree' || d.kind === 'dir'
+  const missing = gated.filter(d => !dryScopesFor(d).some(s => d.kind === 'worktree' || d.kind === 'dir'
     ? namesWorktree(s, d.target, d.dir, mainRootOf(d))
     : namesBranch(s, d.target)));
   if (missing.length) {
@@ -836,7 +928,7 @@ function decide({ command, cwd, state, gitFor, mergedHeads, budgetMs = CHAIN_BUD
   const headCache = new Map();
   const deadline = Date.now() + budgetMs;
   const notLanded = gated.filter(d => d.kind !== 'worktree' && d.kind !== 'dir'
-    && !state.unmerged.some(a => (a.exact ? a.scope === d.target : namesBranch(a.scope, d.target)))
+    && !state.unmerged.concat(pageFor(d)).some(a => (a.exact ? a.scope === d.target : namesBranch(a.scope, d.target)))
     && !hasLanded(gitFor(d.dir), d, { cwd: d.dir, mergedHeads, cache: headCache, deadline }));
   if (notLanded.length) {
     const names = [...new Set(notLanded.map(d => d.target))];
@@ -853,6 +945,7 @@ function decide({ command, cwd, state, gitFor, mergedHeads, budgetMs = CHAIN_BUD
 module.exports = {
   ARM_TTL_MS,
   statePath, readState, writeState, arm, isCleanupSkill,
+  recordPageTips, confirmFromPage, livePageConfirms,
   isYesAnswer, questionScope, recordAnswers,
   recordThreadPost, confirmThreadPrompt, principalMessage, unmergedNamesOf,
   segments, fromMsys, parseDeletes, defaultBase, hasLanded,

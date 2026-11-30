@@ -4,20 +4,20 @@
     "SessionStart": [
       {
         "hooks": [
-          { "type": "command", "command": "command -v node >/dev/null 2>&1 || { echo '{\"systemMessage\":\"devops inactive: node/git missing\"}'; exit 0; }; node \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch/dispatch.js\" SessionStart", "timeout": 25 }
+          { "type": "command", "command": "command -v node >/dev/null 2>&1 || { echo '{\"systemMessage\":\"devops inactive: node/git missing\"}'; exit 0; }; [ -f \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch/dispatch.js\" ] || { [ -n \"${CLAUDE_PLUGIN_ROOT}\" ] && [ -d \"$(dirname \"${CLAUDE_PLUGIN_ROOT}\")\" ] && { echo '{\"systemMessage\":\"devops was updated — restart the session\"}'; exit 0; }; }; node \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch/dispatch.js\" SessionStart", "timeout": 25 }
         ]
       }
     ],
     "PreToolUse": [
       {
         "hooks": [
-          { "type": "command", "command": "command -v node >/dev/null 2>&1 || { echo '{\"systemMessage\":\"devops inactive: node/git missing\"}'; exit 0; }; node \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch/dispatch.js\" PreToolUse || { rc=$?; [ \"$rc\" != 2 ] && [ -n \"$DEVOPS_GUARD_FAIL_OPEN\" ] && exit 0; exit $rc; }", "timeout": 65, "onFailure": "block" }
+          { "type": "command", "command": "command -v node >/dev/null 2>&1 || { echo '{\"systemMessage\":\"devops inactive: node/git missing\"}'; exit 0; }; [ -f \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch/dispatch.js\" ] || { [ -n \"${CLAUDE_PLUGIN_ROOT}\" ] && [ -d \"$(dirname \"${CLAUDE_PLUGIN_ROOT}\")\" ] && { echo '{\"systemMessage\":\"devops was updated — restart the session\"}'; exit 0; }; }; node \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch/dispatch.js\" PreToolUse || { rc=$?; [ \"$rc\" != 2 ] && [ -n \"$DEVOPS_GUARD_FAIL_OPEN\" ] && exit 0; exit $rc; }", "timeout": 65, "onFailure": "block" }
         ],
         "matcher": "Bash|Bash|PowerShell|mcp__.*__ship_promote|Bash|PowerShell|Write|Bash|PowerShell|mcp__.*github.*__(issue_write|create_issue|update_issue)|Edit|Write|NotebookEdit|Edit|Write|NotebookEdit|MultiEdit|Bash|PowerShell|Workflow|mcp__.*(ship|github|issue).*|Write|Edit|mcp__plugin_devops_.*|AskUserQuestion|ExitPlanMode|AskUserQuestion|mcp__.*__request_decision|Agent|Skill|Agent|^(?!(?:Read|Glob|Grep)$|mcp__ccd_)|Edit|Write|NotebookEdit|Bash|PowerShell|Skill|mcp__plugin_devops_dotclaude__ship_release|mcp__plugin_devops_dotclaude__ship_run|mcp__plugin_devops_dotclaude__render_completion_card|mcp__.*__merge_pull_request|Bash|PowerShell|Write|Edit|MultiEdit"
       },
       {
         "hooks": [
-          { "type": "command", "command": "command -v node >/dev/null 2>&1 || { echo '{\"systemMessage\":\"devops inactive: node/git missing\"}'; exit 0; }; node \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch/dispatch.js\" PreToolUse --fast", "timeout": 15 }
+          { "type": "command", "command": "command -v node >/dev/null 2>&1 || { echo '{\"systemMessage\":\"devops inactive: node/git missing\"}'; exit 0; }; [ -f \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch/dispatch.js\" ] || { [ -n \"${CLAUDE_PLUGIN_ROOT}\" ] && [ -d \"$(dirname \"${CLAUDE_PLUGIN_ROOT}\")\" ] && { echo '{\"systemMessage\":\"devops was updated — restart the session\"}'; exit 0; }; }; node \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch/dispatch.js\" PreToolUse --fast", "timeout": 15 }
         ],
         "matcher": "Read|Glob|Grep|mcp__ccd_session_mgmt__archive_session|mcp__ccd_session_mgmt__set_session_title|mcp__hearthbot__rename_thread|mcp__ccd_session__start_session|Read|Glob|Grep|mcp__ccd_.*"
       }
@@ -25,7 +25,7 @@
     "SubagentStop": [
       {
         "hooks": [
-          { "type": "command", "command": "command -v node >/dev/null 2>&1 || { echo '{\"systemMessage\":\"devops inactive: node/git missing\"}'; exit 0; }; node \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch/dispatch.js\" SubagentStop", "timeout": 35 }
+          { "type": "command", "command": "command -v node >/dev/null 2>&1 || { echo '{\"systemMessage\":\"devops inactive: node/git missing\"}'; exit 0; }; [ -f \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch/dispatch.js\" ] || { [ -n \"${CLAUDE_PLUGIN_ROOT}\" ] && [ -d \"$(dirname \"${CLAUDE_PLUGIN_ROOT}\")\" ] && { echo '{\"systemMessage\":\"devops was updated — restart the session\"}'; exit 0; }; }; node \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch/dispatch.js\" SubagentStop", "timeout": 35 }
         ]
       }
     ],
@@ -40,20 +40,20 @@
     "SubagentStart": [
       {
         "hooks": [
-          { "type": "command", "command": "command -v node >/dev/null 2>&1 || { echo '{\"systemMessage\":\"devops inactive: node/git missing\"}'; exit 0; }; node \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch/dispatch.js\" SubagentStart", "timeout": 15 }
+          { "type": "command", "command": "command -v node >/dev/null 2>&1 || { echo '{\"systemMessage\":\"devops inactive: node/git missing\"}'; exit 0; }; [ -f \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch/dispatch.js\" ] || { [ -n \"${CLAUDE_PLUGIN_ROOT}\" ] && [ -d \"$(dirname \"${CLAUDE_PLUGIN_ROOT}\")\" ] && { echo '{\"systemMessage\":\"devops was updated — restart the session\"}'; exit 0; }; }; node \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch/dispatch.js\" SubagentStart", "timeout": 15 }
         ]
       }
     ],
     "PostToolUse": [
       {
         "hooks": [
-          { "type": "command", "command": "command -v node >/dev/null 2>&1 || { echo '{\"systemMessage\":\"devops inactive: node/git missing\"}'; exit 0; }; node \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch/dispatch.js\" PostToolUse", "timeout": 65 }
+          { "type": "command", "command": "command -v node >/dev/null 2>&1 || { echo '{\"systemMessage\":\"devops inactive: node/git missing\"}'; exit 0; }; [ -f \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch/dispatch.js\" ] || { [ -n \"${CLAUDE_PLUGIN_ROOT}\" ] && [ -d \"$(dirname \"${CLAUDE_PLUGIN_ROOT}\")\" ] && { echo '{\"systemMessage\":\"devops was updated — restart the session\"}'; exit 0; }; }; node \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch/dispatch.js\" PostToolUse", "timeout": 65 }
         ],
         "matcher": "^(?!(?:Read|Glob|Grep)$|mcp__ccd_)|Write|Edit|NotebookEdit|Write|Edit|Edit|Write|AskUserQuestion|Skill|Agent|Edit|Write|NotebookEdit|Bash|PowerShell|mcp__plugin_devops_dotclaude__ship_release|mcp__plugin_devops_dotclaude__ship_run|mcp__plugin_devops_dotclaude__render_completion_card|mcp__.*__merge_pull_request|AskUserQuestion|ExitPlanMode|Skill|AskUserQuestion|mcp__hearthbot__post_message|Skill|Skill|Bash|PowerShell|Bash|PowerShell|EnterWorktree|mcp__scheduled-tasks__(create|update)_scheduled_task|RemoteTrigger"
       },
       {
         "hooks": [
-          { "type": "command", "command": "command -v node >/dev/null 2>&1 || { echo '{\"systemMessage\":\"devops inactive: node/git missing\"}'; exit 0; }; node \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch/dispatch.js\" PostToolUse --fast", "timeout": 15 }
+          { "type": "command", "command": "command -v node >/dev/null 2>&1 || { echo '{\"systemMessage\":\"devops inactive: node/git missing\"}'; exit 0; }; [ -f \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch/dispatch.js\" ] || { [ -n \"${CLAUDE_PLUGIN_ROOT}\" ] && [ -d \"$(dirname \"${CLAUDE_PLUGIN_ROOT}\")\" ] && { echo '{\"systemMessage\":\"devops was updated — restart the session\"}'; exit 0; }; }; node \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch/dispatch.js\" PostToolUse --fast", "timeout": 15 }
         ],
         "matcher": "Read|Glob|Grep|mcp__ccd_.*|mcp__ccd_session__start_session"
       }
@@ -61,13 +61,13 @@
     "PostToolUseFailure": [
       {
         "hooks": [
-          { "type": "command", "command": "command -v node >/dev/null 2>&1 || { echo '{\"systemMessage\":\"devops inactive: node/git missing\"}'; exit 0; }; node \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch/dispatch.js\" PostToolUseFailure", "timeout": 10 }
+          { "type": "command", "command": "command -v node >/dev/null 2>&1 || { echo '{\"systemMessage\":\"devops inactive: node/git missing\"}'; exit 0; }; [ -f \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch/dispatch.js\" ] || { [ -n \"${CLAUDE_PLUGIN_ROOT}\" ] && [ -d \"$(dirname \"${CLAUDE_PLUGIN_ROOT}\")\" ] && { echo '{\"systemMessage\":\"devops was updated — restart the session\"}'; exit 0; }; }; node \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch/dispatch.js\" PostToolUseFailure", "timeout": 10 }
         ],
         "matcher": "Bash|PowerShell|^(?!(?:Read|Glob|Grep)$|mcp__ccd_)"
       },
       {
         "hooks": [
-          { "type": "command", "command": "command -v node >/dev/null 2>&1 || { echo '{\"systemMessage\":\"devops inactive: node/git missing\"}'; exit 0; }; node \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch/dispatch.js\" PostToolUseFailure --fast", "timeout": 15 }
+          { "type": "command", "command": "command -v node >/dev/null 2>&1 || { echo '{\"systemMessage\":\"devops inactive: node/git missing\"}'; exit 0; }; [ -f \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch/dispatch.js\" ] || { [ -n \"${CLAUDE_PLUGIN_ROOT}\" ] && [ -d \"$(dirname \"${CLAUDE_PLUGIN_ROOT}\")\" ] && { echo '{\"systemMessage\":\"devops was updated — restart the session\"}'; exit 0; }; }; node \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch/dispatch.js\" PostToolUseFailure --fast", "timeout": 15 }
         ],
         "matcher": "mcp__ccd_session_mgmt__archive_session|Read|Glob|Grep|mcp__ccd_.*"
       }
@@ -75,14 +75,14 @@
     "Stop": [
       {
         "hooks": [
-          { "type": "command", "command": "command -v node >/dev/null 2>&1 || { echo '{\"systemMessage\":\"devops inactive: node/git missing\"}'; exit 0; }; node \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch/dispatch.js\" Stop", "timeout": 65 }
+          { "type": "command", "command": "command -v node >/dev/null 2>&1 || { echo '{\"systemMessage\":\"devops inactive: node/git missing\"}'; exit 0; }; [ -f \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch/dispatch.js\" ] || { [ -n \"${CLAUDE_PLUGIN_ROOT}\" ] && [ -d \"$(dirname \"${CLAUDE_PLUGIN_ROOT}\")\" ] && { echo '{\"systemMessage\":\"devops was updated — restart the session\"}'; exit 0; }; }; node \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch/dispatch.js\" Stop", "timeout": 65 }
         ]
       }
     ],
     "UserPromptSubmit": [
       {
         "hooks": [
-          { "type": "command", "command": "command -v node >/dev/null 2>&1 || { echo '{\"systemMessage\":\"devops inactive: node/git missing\"}'; exit 0; }; node \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch/dispatch.js\" UserPromptSubmit", "timeout": 65 }
+          { "type": "command", "command": "command -v node >/dev/null 2>&1 || { echo '{\"systemMessage\":\"devops inactive: node/git missing\"}'; exit 0; }; [ -f \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch/dispatch.js\" ] || { [ -n \"${CLAUDE_PLUGIN_ROOT}\" ] && [ -d \"$(dirname \"${CLAUDE_PLUGIN_ROOT}\")\" ] && { echo '{\"systemMessage\":\"devops was updated — restart the session\"}'; exit 0; }; }; node \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch/dispatch.js\" UserPromptSubmit", "timeout": 65 }
         ]
       }
     ]

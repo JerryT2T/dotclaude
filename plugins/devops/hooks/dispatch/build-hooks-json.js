@@ -40,8 +40,19 @@ function failOpen(command) {
   return `command -v node >/dev/null 2>&1 || { echo '{"systemMessage":"${NODE_MISSING_MSG}"}'; exit 0; }; ${command}`;
 }
 
+/**
+ * #1268: a mid-session plugin update deletes the plugin dir a running session
+ * still points at. Without dispatch.js the hook says so and exits 0, so it can
+ * never block a tool call (not even on a guarded lane) - but only when $CLAUDE_PLUGIN_ROOT is set and its
+ * parent directory exists. An empty or wrong root is a broken install: the guarded lane blocks as before.
+ */
+const UPDATED_MSG = 'devops was updated — restart the session';
+function dispatchGone() {
+  return `[ -f "\${CLAUDE_PLUGIN_ROOT}/hooks/dispatch/dispatch.js" ] || { [ -n "\${CLAUDE_PLUGIN_ROOT}" ] && [ -d "$(dirname "\${CLAUDE_PLUGIN_ROOT}")" ] && { echo '{"systemMessage":"${UPDATED_MSG}"}'; exit 0; }; }; `;
+}
+
 function dispatcherCommand(event, fast = false) {
-  return failOpen(`node "\${CLAUDE_PLUGIN_ROOT}/hooks/dispatch/dispatch.js" ${event}${fast ? ' --fast' : ''}`);
+  return failOpen(`${dispatchGone()}node "\${CLAUDE_PLUGIN_ROOT}/hooks/dispatch/dispatch.js" ${event}${fast ? ' --fast' : ''}`);
 }
 
 /**
@@ -52,7 +63,7 @@ function dispatcherCommand(event, fast = false) {
  * dispatcher: the shell then turns every such code into 0.
  */
 function guardedCommand(event) {
-  return failOpen(`node "\${CLAUDE_PLUGIN_ROOT}/hooks/dispatch/dispatch.js" ${event} || { rc=$?; [ "$rc" != 2 ] && [ -n "$DEVOPS_GUARD_FAIL_OPEN" ] && exit 0; exit $rc; }`);
+  return failOpen(`${dispatchGone()}node "\${CLAUDE_PLUGIN_ROOT}/hooks/dispatch/dispatch.js" ${event} || { rc=$?; [ "$rc" != 2 ] && [ -n "$DEVOPS_GUARD_FAIL_OPEN" ] && exit 0; exit $rc; }`);
 }
 
 /** One dispatcher entry: the union of its modules' matchers, budget + headroom. */

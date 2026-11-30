@@ -621,3 +621,112 @@ describe("hooks end to end — post arms and records, pre refuses", () => {
     expect(bash("S5", "git branch -D feat/unmerged").status).toBe(0);
   });
 });
+
+describe("concept-page confirmation — the bridge writes the gate's tmp state (#1273)", () => {
+  let w;
+  let tmp;
+  beforeAll(() => {
+    w = scaffold();
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cleanup-gate-page-"));
+  }, 120_000);
+  afterAll(() => {
+    for (const d of [w && w.dir, tmp]) { try { fs.rmSync(d, { recursive: true, force: true }); } catch { /* best effort */ } }
+  });
+
+  const decide = (sid, command) => gate.decide({ command, cwd: w.repo, state: gate.readState(sid, { tmpRoot: tmp }), gitFor });
+  const submit = () => ({
+    decisions: [{ id: "br-feat-ambig", kind: "branch", branch: "feat/ambig", ort: "lokal", choice: "Entfernen" }],
+  });
+  const tipOf = (b) => git(w.repo, "rev-parse", b);
+  const top = () => git(w.repo, "rev-parse", "--show-toplevel");
+  const moveTip = (b, sha) => git(w.repo, "update-ref", `refs/heads/${b}`, sha);
+
+  test("a page 'Entfernen' lets the delete through without any chat question, unlanded branch included", () => {
+    gate.arm("P1", { tmpRoot: tmp });
+    expect(decide("P1", "git branch -D feat/ambig").block).toBeTruthy();
+    gate.recordPageTips("P1", { "feat/ambig": tipOf("feat/ambig") }, { tmpRoot: tmp, repo: top() });
+    expect(gate.confirmFromPage("P1", submit(), { tmpRoot: tmp })).toBe(1);
+    expect(decide("P1", "git branch -D feat/ambig")).toBeNull();
+    // a branch the page did not decide stays refused
+    expect(decide("P1", "git branch -D feat/unmerged").block).toBeTruthy();
+  });
+
+  test("a 'Behalten' decision and an unarmed session confirm nothing", () => {
+    gate.arm("P2", { tmpRoot: tmp });
+    expect(gate.confirmFromPage("P2", { decisions: [{ kind: "branch", branch: "feat/ambig", choice: "Behalten" }] }, { tmpRoot: tmp })).toBe(0);
+    expect(gate.confirmFromPage("NOPE", submit(), { tmpRoot: tmp })).toBe(0);
+  });
+
+  test("a file under .claude/concepts is no confirmation - only the tmp state counts", () => {
+    gate.arm("P3", { tmpRoot: tmp });
+    const dir = path.join(w.repo, ".claude", "concepts");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "cleanup-decisions.json"), JSON.stringify(submit()));
+    expect(decide("P3", "git branch -D feat/ambig").block).toBeTruthy();
+  });
+
+  test("a confirmation without a stored tip, or with a moved tip, asks again", () => {
+    gate.arm("P4", { tmpRoot: tmp });
+    gate.confirmFromPage("P4", submit(), { tmpRoot: tmp }); // page built without recording tips
+    expect(decide("P4", "git branch -D feat/ambig").block).toBeTruthy();
+
+    gate.arm("P5", { tmpRoot: tmp });
+    const before = tipOf("feat/ambig");
+    gate.recordPageTips("P5", { "feat/ambig": before }, { tmpRoot: tmp, repo: top() });
+    gate.confirmFromPage("P5", submit(), { tmpRoot: tmp });
+    expect(decide("P5", "git branch -D feat/ambig")).toBeNull();
+    moveTip("feat/ambig", tipOf("feat/unmerged")); // the tip moved (still unlanded)
+    expect(decide("P5", "git branch -D feat/ambig").block).toMatch(/feat\/ambig/);
+    moveTip("feat/ambig", before);
+  });
+  test("a confirmation from repo A does not pass a delete run in repo B (#1273 review)", () => {
+    gate.arm("P6", { tmpRoot: tmp });
+    gate.recordPageTips("P6", { "feat/ambig": tipOf("feat/ambig") }, { tmpRoot: tmp, repo: top() });
+    gate.confirmFromPage("P6", submit(), { tmpRoot: tmp });
+    expect(decide("P6", "git branch -D feat/ambig")).toBeNull();
+    const other = scaffold();
+    try {
+      const state = gate.readState("P6", { tmpRoot: tmp });
+      expect(gate.decide({ command: `git -C ${other.repo} branch -D feat/ambig`, cwd: w.repo, state, gitFor }).block).toBeTruthy();
+    } finally { fs.rmSync(other.dir, { recursive: true, force: true }); }
+  });
+
+  test("a remote delete passes on the stored remote tip, even with the local branch gone", () => {
+    gate.arm("P7", { tmpRoot: tmp });
+    const tip = tipOf("feat/ambig");
+    gate.recordPageTips("P7", { "feat/ambig": tip }, { tmpRoot: tmp, repo: top(), remoteTips: { origin: { "feat/ambig": tip } } });
+    gate.confirmFromPage("P7", submit(), { tmpRoot: tmp });
+    git(w.repo, "update-ref", "-d", "refs/heads/feat/ambig");
+    try {
+      expect(decide("P7", "git push origin --delete feat/ambig")).toBeNull();
+      // a remote branch that moved since the page was built asks again
+      git(w.repo, "update-ref", "refs/remotes/origin/feat/ambig", tipOf("feat/unmerged"));
+      expect(decide("P7", "git push origin --delete feat/ambig").block).toBeTruthy();
+    } finally {
+      git(w.repo, "update-ref", "refs/heads/feat/ambig", tip);
+      git(w.repo, "update-ref", "refs/remotes/origin/feat/ambig", tip);
+    }
+  });
+
+  test("a later payload rebuilds the confirmations: Behalten revokes, repeats add no duplicates", () => {
+    gate.arm("P8", { tmpRoot: tmp });
+    gate.recordPageTips("P8", { "feat/ambig": tipOf("feat/ambig") }, { tmpRoot: tmp, repo: top() });
+    gate.confirmFromPage("P8", submit(), { tmpRoot: tmp });
+    gate.confirmFromPage("P8", submit(), { tmpRoot: tmp });
+    expect(gate.readState("P8", { tmpRoot: tmp }).pageConfirmed).toHaveLength(1);
+    expect(gate.confirmFromPage("P8", { decisions: [{ kind: "branch", branch: "feat/ambig", choice: "Behalten" }] }, { tmpRoot: tmp })).toBe(0);
+    expect(gate.readState("P8", { tmpRoot: tmp }).pageConfirmed).toHaveLength(0);
+    expect(decide("P8", "git branch -D feat/ambig").block).toBeTruthy();
+  });
+
+  test("the first tip write per page version wins; a later write cannot re-pin a newer tip", () => {
+    gate.arm("P9", { tmpRoot: tmp });
+    const before = tipOf("feat/ambig");
+    gate.recordPageTips("P9", { "feat/ambig": before }, { tmpRoot: tmp, repo: top() });
+    gate.recordPageTips("P9", { "feat/ambig": tipOf("feat/unmerged") }, { tmpRoot: tmp, repo: top() });
+    expect(gate.readState("P9", { tmpRoot: tmp }).pageTips["feat/ambig"]).toBe(before);
+    gate.recordPageTips("P9", { "feat/ambig": tipOf("feat/unmerged") }, { tmpRoot: tmp, repo: top(), version: 2 });
+    gate.recordPageTips("P9", { "feat/ambig": tipOf("feat/unmerged") }, { tmpRoot: tmp, repo: top(), version: 3 });
+    expect(gate.readState("P9", { tmpRoot: tmp }).pageTips["feat/ambig"]).toBe(tipOf("feat/unmerged"));
+  });
+});

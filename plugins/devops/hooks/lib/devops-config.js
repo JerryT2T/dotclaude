@@ -129,6 +129,12 @@ const SCHEMA = Object.freeze({
       doc: 'Desktop app: archive the session right after the card of a successful, merged ship (never with keep or pending work).',
     }),
   }),
+  learn: Object.freeze({
+    crossRepoRoute: Object.freeze({
+      type: 'enum', values: Object.freeze(['ask', 'issue', 'session']), default: 'ask',
+      doc: 'A /do-learn rule that belongs in another repo with recent activity: "ask" (default) = ask where it goes, "issue" = file the issue there without asking, "session" = ask (new session / hand-off). Within one session the first answer is reused.',
+    }),
+  }),
   apiCredit: Object.freeze({
     enabled: Object.freeze({
       type: 'boolean', default: false, globalOnly: true,

@@ -233,6 +233,31 @@ describe("a guarded lane answers Claude Code's onFailure block only with exit 0 
     expect(entry.command).toMatch(/dispatch\.js" PreToolUse \|\| \{ rc=\$\?; \[ "\$rc" != 2 \] && \[ -n "\$DEVOPS_GUARD_FAIL_OPEN" \] && exit 0; exit \$rc; \}$/);
   });
 
+  // The wrapper is a POSIX sh command; a process without sh on its PATH (the ship harness
+  // under the Desktop app) cannot run it, so these two cases skip there instead of failing.
+  const hasSh = require("node:child_process").spawnSync("sh", ["-c", "exit 0"]).status === 0;
+
+  test.runIf(hasSh)("a plugin dir deleted mid-session (no dispatch.js): exit 0 with the restart message, never a block (#1268)", () => {
+    // Covers the generated command text only; Claude Code may refuse the missing plugin dir before any shell runs.
+    const empty = fs.mkdtempSync(path.join(os.tmpdir(), "gone-"));
+    try {
+      for (const cmd of [guardedCommand("PreToolUse"), build(manifest()).hooks.PostToolUse[0].hooks[0].command]) {
+        const r = require("node:child_process").spawnSync("sh", ["-c", cmd], { env: { ...process.env, CLAUDE_PLUGIN_ROOT: empty }, encoding: "utf8" });
+        expect(r.status).toBe(0);
+        expect(JSON.parse(r.stdout).systemMessage).toBe("devops was updated — restart the session");
+      }
+    } finally { fs.rmSync(empty, { recursive: true, force: true }); }
+  });
+
+  test.runIf(hasSh)("an empty or wrong CLAUDE_PLUGIN_ROOT keeps the old behaviour: the guarded lane still fails (#1268)", () => {
+    const cmd = guardedCommand("PreToolUse");
+    for (const root of ["", "/no-such-parent-dir-xyz/plugin"]) {
+      const r = require("node:child_process").spawnSync("sh", ["-c", cmd], { env: { ...process.env, CLAUDE_PLUGIN_ROOT: root }, encoding: "utf8" });
+      expect(r.status).not.toBe(0);
+      expect(r.stdout).not.toContain("restart the session");
+    }
+  });
+
   test("the lane is guarded exactly when a module of its main roster is a fail-closed guard", () => {
     expect(guardedLane([{ name: "a" }, { name: "g", onFailure: "block" }])).toBe(true);
     expect(guardedLane([{ name: "a" }])).toBe(false);

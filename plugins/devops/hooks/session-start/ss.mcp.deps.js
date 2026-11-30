@@ -19,7 +19,7 @@
  */
 
 import { execSync } from "node:child_process";
-import { readFileSync, writeFileSync, mkdirSync, existsSync, unlinkSync, rmSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, existsSync, unlinkSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
@@ -28,6 +28,7 @@ import { acquireInstallLock, hasAllDeps, linkHealthy, linkTargets, relinkTargets
 
 const require = createRequire(import.meta.url);
 const { runOnce, releaseOnce } = require("../lib/run-once.js");
+const { safeRemoveDir } = require("../../scripts/lib/safe-remove.js");
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = process.env.CLAUDE_PLUGIN_ROOT || resolve(__dirname, "../..");
@@ -96,7 +97,12 @@ if (needsInstall()) {
     // npm trusts node_modules/.package-lock.json and skips a package whose
     // directory exists, so a truncated install would survive `npm install`.
     if (existsSync(DATA_MODULES) && !hasAllDeps(DATA_MODULES)) {
-      rmSync(DATA_MODULES, { recursive: true, force: true });
+      if (!safeRemoveDir(DATA_MODULES, { files: true }).removed) {
+        console.error("[dotclaude] Could not remove the broken node_modules — not installing over it.");
+        releaseLock();
+        releaseOnce("ss-mcp-deps", null);
+        process.exit(0);
+      }
     }
     writeFileSync(CACHED_PKG, readFileSync(SOURCE_PKG, "utf8"));
 

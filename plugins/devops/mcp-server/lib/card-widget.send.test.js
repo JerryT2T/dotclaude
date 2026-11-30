@@ -36,9 +36,9 @@ const ACTIVATION_MS = 5000;
 const HOST_LOCK_MS = 5250;
 
 /** Mount the widget against a host with the Code-tab rules. */
-function mount({ lang = "de", composer = "", lastHostInputAgo = Infinity, drop = () => false } = {}) {
+function mount({ lang = "de", composer = "", lastHostInputAgo = Infinity, drop = () => false, over = {} } = {}) {
   const host = { composer, now: 0, clickAt: -Infinity, hostInputAt: -lastHostInputAgo, posted: [], prefills: 0 };
-  const dom = new JSDOM(`<body>${cardWidgetHtml(model({ lang }), "")}</body>`, {
+  const dom = new JSDOM(`<body>${cardWidgetHtml(model({ lang, ...over }), "")}</body>`, {
     runScripts: "dangerously",
     beforeParse(window) {
       // The widget's timers run on vitest's fake clock.
@@ -227,5 +227,26 @@ describe("card widget buttons — Code-tab host", () => {
     w.click(w.buttons[0]);
     await w.advance(SEND_RETRY_WINDOW_MS + 2000);
     expect(w.state(w.buttons[0])).toBe("Not taken, clear the input box and click again");
+  });
+});
+
+describe("ship-foreign buttons (#1263)", () => {
+  test("an ownerless PR only prefills the confirmation prompt: nothing is sent until the user presses Enter", async () => {
+    const w = mount({ over: { shipForeign: [{ repo: "wows-companion", pr: "11", owner: "", dependabot: false }] } });
+    const b = w.buttons.find((x) => x.textContent.includes("Shippen wows-companion#11"));
+    expect(b).toBeTruthy();
+    w.click(b);
+    await w.advance(200);
+    expect(w.host.composer).toMatch(/Auslieferungs-Queue.*Enter/);
+    expect(w.host.prefills).toBe(1);
+    await w.advance(8000);
+    expect(w.host.posted).toHaveLength(1);
+  });
+
+  test("an owned PR prefills the routing prompt naming the owning session", async () => {
+    const w = mount({ over: { shipForeign: [{ repo: "dotclaude", pr: "1249", owner: "local_abc", dependabot: false }] } });
+    w.click(w.buttons.find((x) => x.textContent.includes("dotclaude#1249")));
+    await w.advance(200);
+    expect(w.host.composer).toMatch(/local_abc.*list_sessions.*send_message/);
   });
 });

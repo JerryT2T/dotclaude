@@ -9,12 +9,14 @@
  * and waits up to ~25 s. Node builtins only; never writes to stdout (it is the
  * JSON-RPC wire).
  */
-import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, rmdirSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmdirSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+const { safeRemoveDir } = createRequire(import.meta.url)("../../scripts/lib/safe-remove.js");
 /** mcp-server/ of the plugin this file belongs to. */
 export const MCP_ROOT = resolve(HERE, "..");
 
@@ -57,7 +59,7 @@ export function relinkTargets(dataModules, targets = linkTargets()) {
       if (stat) {
         if (hasAllDeps(target)) continue;
         if (stat.isSymbolicLink()) unlinkSync(target);
-        else if (stat.isDirectory()) rmSync(target, { recursive: true, force: true });
+        else if (stat.isDirectory()) safeRemoveDir(target, { files: true });
       }
       symlinkSync(dataModules, target, "junction");
     } catch {
@@ -90,7 +92,9 @@ function tryInstall(pluginData, mcpRoot) {
   if (!release) return;
   try {
     const dataModules = join(pluginData, "node_modules");
-    if (existsSync(dataModules) && !hasAllDeps(dataModules)) rmSync(dataModules, { recursive: true, force: true });
+    if (existsSync(dataModules) && !hasAllDeps(dataModules) && !safeRemoveDir(dataModules, { files: true }).removed) {
+      release(); return; // locked file left a truncated node_modules: never install over it
+    }
     writeFileSync(join(pluginData, "package.json"), readFileSync(join(mcpRoot, "package.json"), "utf8"));
   } catch { release(); return; }
   const child = execFile("npm", ["install", "--omit=dev", "--no-fund", "--no-audit"],

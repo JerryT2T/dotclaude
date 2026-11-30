@@ -169,12 +169,27 @@ function parseArgs(argv) {
     i++;
     // `--dead-after 300` and `--deadAfter 300` are the same option.
     const name = key.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
-    if (name === 'mode' || name === 'state' || name === 'owner') out[name] = raw;
+    if (name === 'mode' || name === 'state' || name === 'owner' || name === 'gateSession') out[name] = raw;
     // hasOwn, not `in` — `in` walks the prototype chain, so `--toString 5`
     // would set junk on the options object.
     else if (Object.prototype.hasOwnProperty.call(DEFAULTS, name) || name === 'port') out[name] = Number(raw);
   }
   return out;
+}
+
+/**
+ * #1273: a cleanup concept page's "Entfernen" is the delete confirmation. The bridge side (this waker, on the
+ * submission it wakes for) copies it into the cleanup gate's tmp state, keyed by the session — never into a file the
+ * model could write. Any failure leaves the gate closed, which only means the chat asks.
+ */
+async function relayCleanupDecisions(opts, io) {
+  try {
+    const r = await io.request(opts.port, '/decisions', 'GET', opts.timeout);
+    if (!r || !r.ok) return;
+    const payload = JSON.parse(r.body);
+    if (!payload || payload.submitted !== true || !Array.isArray(payload.decisions)) return;
+    (io.gateConfirm || require('../hooks/lib/cleanup-gate').confirmFromPage)(opts.gateSession, payload);
+  } catch { /* the gate stays closed */ }
 }
 
 function validate(opts) {
@@ -575,6 +590,7 @@ async function run(opts, deps = {}) {
         const pending = !!body.pending && !held;
         if (!pending && siblingSeen(body.prev_waker, 'younger')) return emit('DUPLICATE_WAKER');
         if (pending) {
+          if (opts.gateSession) await relayCleanupDecisions(opts, io);
           const version = Number.isInteger(body.version) ? ` version=${body.version}` : '';
           const action = typeof body.action === 'string' && /^[a-z-]+$/.test(body.action) ? ` action=${body.action}` : '';
           if (Number.isInteger(body.version)) { wokeVersion = body.version; beat(); }
@@ -643,7 +659,7 @@ if (require.main === module) {
   const err = validate(opts);
   if (err) {
     process.stderr.write(`concept-watch: ${err}\n`);
-    process.stderr.write('usage: concept-watch.js --mode pulse|watch --port <n> --state <abs path> [--owner <token>] [--owner-pid <n>] [--interval 20] [--grace 60] [--liveness 900] [--hold-version <n>]\n');
+    process.stderr.write('usage: concept-watch.js --mode pulse|watch --port <n> --state <abs path> [--owner <token>] [--owner-pid <n>] [--interval 20] [--grace 60] [--liveness 900] [--hold-version <n>] [--gate-session <id>]\n');
     process.exit(2);
   }
   // A crash must still announce itself as a reason line, not as a stack trace:

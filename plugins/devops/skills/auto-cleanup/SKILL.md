@@ -135,9 +135,14 @@ earlier, so a tip that moved since then fails the proof:
 - **Refused:** everything else — any directory delete, any worktree that still
   has a directory, the default branch, a target the gate cannot name literally
   (`$b`, a glob, `xargs`), any branch the proof cannot answer.
-- **Decided on the concept page:** an ambiguous item is deleted only after the
-  user chose "Entfernen" for it on the page. The page submit is not a tool the
-  gate can see, so relay exactly those decisions once: one `AskUserQuestion`,
+- **Decided on the concept page:** "Entfernen" on the page IS the delete
+  confirmation — no second chat question. The concept bridge writes it into the
+  gate's own tmp state (keyed by session id, never a file under
+  `.claude/concepts`): launch the page's waker with `--gate-session <session id>`
+  and, when the page is built, run `node "{PLUGIN_ROOT}/scripts/cleanup-gate-tips.js"
+  --repo <repo>` to store the branch tips. A branch whose tip moved after the
+  page was built (or a different repo) is asked again; the first tip write wins (relay it as below). Without the bridge relay
+  (waker not started that way) relay the decisions once: one `AskUserQuestion`,
   header `Dry-Run`, the question names every branch and worktree the page
   decided to delete by full name (never `x-{a,b}`), options `Ja, ausführen` /
   `Abbrechen`. An unlanded branch additionally needs its own multiSelect
@@ -413,6 +418,8 @@ the concept page"), `lang`, `session_id`, `changes` (counts per action) and
 item removed autonomously (name, kind, proof — branch, remote, worktree entry)
 and what went to the concept page (decided / still open). Each `/do-ship` in
 the queue rendered its own card already; this final card is the aggregate.
+Open PRs this run did not ship go into `open[]` as `kind: "ship-foreign"` items
+(`deep-knowledge/open-prs.md` § On the completion card), never as plain text.
 Output the markdown VERBATIM as the LAST thing in the response.
 
 ## Rules

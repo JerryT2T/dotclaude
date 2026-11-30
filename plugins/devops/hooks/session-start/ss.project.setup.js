@@ -232,7 +232,11 @@ function versionTag(pluginRoot = path.resolve(__dirname, '..', '..')) {
  */
 function versionLine({ pluginRoot = path.resolve(__dirname, '..', '..'), home = os.homedir(), lang = 'de' } = {}) {
   const line = versionNotice({ pluginRoot, home, lang });
-  return line ? `[ss.version.notice] Show the user this line verbatim in your first reply, once (the reply it names starts the auto-guide skill, never a click list in chat):\n${line}` : null;
+  // #1264: a gap of 3+ minor versions is urgent — shown at every session start (no once-per-day dedupe
+  // here), and the completion card carries the update as its next step while the gap holds.
+  const urgent = line && require('../lib/desktop-copy').urgentCloudGap({ pluginRoot, home });
+  if (urgent) return `[ss.version.notice] URGENT — the claude.ai copy trails by ${urgent.gap >= 1000 ? 'a major version' : urgent.gap + ' minor versions'}. Show the user this line verbatim in your first reply (every session until the gap is under 3; the reply it names starts the auto-guide skill, never a click list in chat); the completion card names the update as its next step:\n${line}`;
+  return line ?`[ss.version.notice] Show the user this line verbatim in your first reply, once (the reply it names starts the auto-guide skill, never a click list in chat):\n${line}` : null;
 }
 
 /**

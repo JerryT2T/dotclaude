@@ -674,6 +674,8 @@ async function pressCardButton($: EngineInterface, prompt: string): Promise<void
  * Server unreachable (terminal, older app) → the request goes out as the person's prompt instead.
  */
 async function pressArchive($: EngineInterface, loc: Locale): Promise<void> {
+  // Probe BEFORE archiving: once archived the session may be torn down and get_session on it fails.
+  const parent = await probeParentOfSelf($)
   let res: Awaited<ReturnType<EngineInterface['mcp']['call']>> | null = null
   try {
     res = await $.mcp.call('ccd_session_mgmt', 'archive_session', { session_id: 'self', reason: 'devops band: Archive pressed' })
@@ -682,7 +684,47 @@ async function pressArchive($: EngineInterface, loc: Locale): Promise<void> {
     return
   }
   const why = archiveRefusal(res)
-  if (why) $.ui.toast(tr(loc, 'archiveRefused', { why }), { timeoutMs: 8000 })
+  if (why) {
+    $.ui.toast(tr(loc, 'archiveRefused', { why }), { timeoutMs: 8000 })
+    return
+  }
+  if (parent) await notifyParentOfArchive($, parent)
+}
+
+/** A title (or id) as one safe line for the note: no `<`, `>` and no line breaks, so it cannot close or fake the tag. */
+function noteSafe(v: string): string {
+  return v.replace(/[<>]/g, '').replace(/[\r\n\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim()
+}
+
+/**
+ * #1272: the parent session and the display name of THIS session, read through get_session before the archive. Null on
+ * any miss or error (no parent, older app): the note is a courtesy and stays silent.
+ */
+async function probeParentOfSelf($: EngineInterface): Promise<{ parent: string; name: string } | null> {
+  try {
+    const res = await $.mcp.call('ccd_session_mgmt', 'get_session', { session_id: 'self' })
+    if (res.isError) return null
+    const text = res.content.map(b => (b && typeof b === 'object' && 'text' in b ? String((b as { text: unknown }).text) : '')).join('')
+    const info = JSON.parse(text) as { sessionId?: unknown; title?: unknown; parentSessionId?: unknown }
+    const parent = typeof info.parentSessionId === 'string' ? info.parentSessionId.trim() : ''
+    if (!parent) return null
+    const name = [info.sessionId, info.title].filter((v): v is string => typeof v === 'string').map(noteSafe).filter(Boolean).join(' ')
+    return { parent, name }
+  } catch {
+    return null
+  }
+}
+
+/** #1272: after a SUCCESSFUL archive the parent gets a `<side-sessions-event>` note; a send failure stays silent. */
+async function notifyParentOfArchive($: EngineInterface, p: { parent: string; name: string }): Promise<void> {
+  try {
+    await $.mcp.call('ccd_session_mgmt', 'send_message', {
+      session_id: p.parent,
+      message: `<side-sessions-event>Side session archived: ${p.name || 'unnamed'} (devops band: Archive pressed)</side-sessions-event>`,
+    })
+  } catch {
+    /* no send_message, older app: the note is a courtesy */
+  }
 }
 
 /**
