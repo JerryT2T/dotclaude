@@ -936,6 +936,9 @@ const GROUP_BG = '#242424'
 const GROUP_BORDER = '#2f2f2f'
 const ICON_COLOR = '#cfcfcf'
 const TIP_WIDTH = 40
+/** An upward tip (the tab row's): narrower, so it stays inside a narrow pane; its bottom edge clears the bed chip. */
+const TIP_UP_WIDTH = 32
+const TIP_UP_GAP = 2
 /** C9: the pane's icons a step larger than the text glyphs they replaced. */
 const ICON = 22
 /** The icons of the tab row (bed, ↻): one notch larger than `ICON`, drawn, pressed through `pressImg`. */
@@ -1360,12 +1363,17 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
   /** The tour's ring on the element its step explains. */
   const spot = (t: string) => (step && step.target === t ? { borderStyle: 'round', borderColor: SPOT } : {})
 
-  /** R1: the app-styled hover tooltip (the band's pattern), never a native title. */
-  const tip = (key: string, text: string, child: any, side: 'left' | 'right' = 'left') => (
+  /**
+   * R1: the app-styled hover tooltip (the band's pattern), never a native title.
+   * An absolute Box paints over the siblings BEFORE it only, so a tip that opens downwards lies under everything drawn
+   * after its row. `up` opens it above the anchor instead, over the head card, which is drawn first: the tab row's tips
+   * (bed, ↻) use it, as the bed row, chips and project rows below covered them (2026-11-30).
+   */
+  const tip = (key: string, text: string, child: any, side: 'left' | 'right' = 'left', up = false) => (
     <Box key={key} position="relative" flexDirection="row" alignItems="center">
       {child}
       {/* Unkeyed: the engine scopes hover to the nearest keyed Box, which must stay visible. */}
-      <Box position="absolute" top={1} {...(side === 'right' ? { right: 0 } : { left: 0 })} width={TIP_WIDTH} display="none" hover={{ display: 'flex' }} paddingX={1} borderStyle="round" borderColor={POPOVER_BORDER} backgroundColor={POPOVER_BG}>
+      <Box position="absolute" {...(up ? { bottom: TIP_UP_GAP } : { top: 1 })} {...(side === 'right' ? { right: 0 } : { left: 0 })} width={up ? TIP_UP_WIDTH : TIP_WIDTH} display="none" hover={{ display: 'flex' }} paddingX={1} borderStyle="round" borderColor={POPOVER_BORDER} backgroundColor={POPOVER_BG}>
         <Text size="caption">{text}</Text>
       </Box>
     </Box>
@@ -1484,10 +1492,10 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
         <Box {...spot('bed')}>
           {pressImg('home-bed-btn', bedChipSvg(bedCtl.label, bedCtl.tone), bedCtl.label, () => { menuOpen = false; pressBedChip($, ctx, armed) })}
         </Box>
-      ), 'right')}
+      ), 'right', true)}
       {tip('home-refresh-wrap', s ? `${agoText(now - s.at)} aktualisiert` : 'Lädt …', (
         pressImg('home-refresh', icon(refreshSvg(ICON_COLOR), ICON_TOP), 'Aktualisieren', () => { menuOpen = false; if (tab === 'settings') { loadBrowsers($, now, true); loadStyle($, now, true); loadApiCredit($, now, true); void threadsOn($).then(on => { if (on) loadThreads($, now, true) }) } refreshHome($, ctx, true) })
-      ), 'right')}
+      ), 'right', true)}
     </Box>
   )
   const frame = (...children: any[]) => (
