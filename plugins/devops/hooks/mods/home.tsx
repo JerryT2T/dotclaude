@@ -6,7 +6,8 @@
  * with its state dot (no text while on; "Aus · …" names the off level), the band's budget bars for EVERY window the
  * account has (bandBars), and the on/off switch, whose menu (Diese Sitzung · Projekt · Alle Projekte · Einschalten) is an absolute
  * overlay that never pushes content; a press on the head or anywhere outside closes it. Tabs Übersicht · Einstellungen ·
- * Statistik, with the bed icon (arms / cancels scripts/bedtime-shutdown.js, confirm step kept) and ↻ on the right.
+ * Statistik, with the bed chip (icon + a word naming what a press does: "Ins Bett" opens a confirm row, "Abbrechen"
+ * cancels scripts/bedtime-shutdown.js; see bedControl) and ↻ on the right. The bed row shows under the tabs on every tab.
  * Übersicht: four neutral action chips (emoji + count + verb; 0 = dim info): 👉 opens the session waiting longest, ⏳
  * the newest running one, 🟩 archives the finished ones (confirm; falls back to opening the oldest), 🧹 the band's
  * branch cleanup of THIS repo; then Projekte, each state chip opening that project's newest session of the state, and
@@ -482,7 +483,10 @@ let threadsSaving = ''
 let threadsPick = '' // the value being written, for its ⏳
 let threadsGate: Promise<boolean> | null = null
 let bedConfirm = false
-let bedBusy = false
+/** Which bedtime-shutdown.js call is running ('' = none). */
+let bedBusy: '' | 'start' | 'cancel' = ''
+/** Bumped on every open of the confirm row, so an older auto-close timer cannot close a newer row. */
+let bedAsk = 0
 
 async function readJson($: EngineInterface, path: string): Promise<unknown> {
   try {
@@ -849,27 +853,44 @@ function pressOpen($: EngineInterface, s: HomeSession): void {
   })()
 }
 
+/** How long the confirm row stays open without an answer. */
+const BED_ASK_MS = 20_000
+
 /**
- * The bedtime row. Arming asks once (it ends in a power-off), then starts the detached watcher; the same script
- * cancels it, a shutdown already counting down included. The watcher's own first look fills the row at once.
+ * The bed chip's press. Idle: opens the confirm row (arming ends in a power-off, so it is asked once, in words, with
+ * Ja / Nein); open: closes it again; armed: cancels; while a call runs: nothing.
  */
-function pressBed($: EngineInterface, ctx: HomeCtx, cmd: 'start' | 'cancel'): void {
+function pressBedChip($: EngineInterface, ctx: HomeCtx, armed: boolean): void {
   if (bedBusy) return
-  if (cmd === 'start' && !bedConfirm) {
-    bedConfirm = true
-    $.ui.invalidate('ui.render')
-    try {
-      $.clock.after(8000, () => {
-        bedConfirm = false
-        $.ui.invalidate('ui.render')
-      })
-    } catch {
-      /* the next press answers it */
-    }
-    return
+  if (armed) return runBed($, ctx, 'cancel')
+  bedConfirm = !bedConfirm
+  $.ui.invalidate('ui.render')
+  if (!bedConfirm) return
+  const mine = ++bedAsk
+  try {
+    $.clock.after(BED_ASK_MS, () => {
+      if (mine !== bedAsk || !bedConfirm) return
+      bedConfirm = false
+      $.ui.invalidate('ui.render')
+    })
+  } catch {
+    /* the Nein button closes it */
   }
+}
+
+function closeBedAsk($: EngineInterface): void {
   bedConfirm = false
-  bedBusy = true
+  $.ui.invalidate('ui.render')
+}
+
+/**
+ * Starts the detached watcher or cancels it (a shutdown already counting down included) through the same script.
+ * The watcher's own first look fills the row at once.
+ */
+function runBed($: EngineInterface, ctx: HomeCtx, cmd: 'start' | 'cancel'): void {
+  if (bedBusy) return
+  bedConfirm = false
+  bedBusy = cmd
   $.ui.invalidate('ui.render')
   void (async () => {
     try {
@@ -882,9 +903,23 @@ function pressBed($: EngineInterface, ctx: HomeCtx, cmd: 'start' | 'cancel'): vo
     } catch (err) {
       $.ui.toast(`🛏 ${cmd === 'start' ? 'Start' : 'Abbrechen'} fehlgeschlagen: ${err instanceof Error ? err.message : 'unbekannt'}`, { timeoutMs: 8000 })
     }
-    bedBusy = false
+    bedBusy = ''
     $.ui.invalidate('ui.render')
   })()
+}
+
+export type BedTone = 'idle' | 'ask' | 'busy' | 'armed'
+
+/**
+ * What the bed chip says and does, one word per state, so no state is told by an icon colour alone:
+ * "Ins Bett" (opens / closes the confirm row), "Startet …" / "Bricht ab …" (a call runs), "Abbrechen" (armed).
+ */
+export function bedControl(o: { armed: boolean; confirm: boolean; busy: '' | 'start' | 'cancel' }): { label: string; tone: BedTone; tip: string } {
+  if (o.busy === 'start') return { label: 'Startet …', tone: 'busy', tip: 'Ins-Bett-Modus wird gestartet' }
+  if (o.busy === 'cancel') return { label: 'Bricht ab …', tone: 'busy', tip: 'Ins-Bett-Modus wird abgebrochen' }
+  if (o.armed) return { label: 'Abbrechen', tone: 'armed', tip: 'Ins-Bett-Modus läuft. Klick bricht ab, der PC bleibt an' }
+  if (o.confirm) return { label: 'Ins Bett', tone: 'ask', tip: 'Unten mit „Ja, ins Bett“ bestätigen. Klick hier schließt die Frage' }
+  return { label: 'Ins Bett', tone: 'idle', tip: 'PC ausschalten, sobald keine Sitzung mehr arbeitet. Du bestätigst vorher' }
 }
 
 const STATE_COLOR = { waiting: '#d29922', done: '#3fb950' } as const
@@ -1025,6 +1060,29 @@ export function bedSvg(color: string): string {
 }
 
 /**
+ * The bed control of the tab row as one chip: the bed icon and the word of `bedControl`, chip-sized (the 26 px bare
+ * icon took a press only on a sliver of itself, since its blank Button was three braille blanks wide). `ask` rings it,
+ * `armed` draws it amber, `busy` dims it.
+ */
+export function bedChipSvg(label: string, tone: BedTone): { source: string; width: number; height: number } {
+  const ink = tone === 'armed' ? STATE_COLOR.waiting : tone === 'busy' ? HEAD_TEXT.off : '#e8e6e3'
+  const width = 12 + 20 + 8 + estimateTextWidth(label, HEAD_PX, false) + 14
+  const height = 34
+  const ring = tone === 'ask' ? `stroke="${SPOT}" stroke-width="1.5"` : tone === 'armed' ? `stroke="${STATE_COLOR.waiting}" stroke-width="1"` : 'stroke="none"'
+  const style = `fill:${ink};font-family:${CARD_FONT};font-size:${HEAD_PX}px;font-weight:500;`
+  return {
+    source: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">` +
+      `<rect x="0.75" y="0.75" width="${width - 1.5}" height="${height - 1.5}" rx="8" fill="#2f2f2f" ${ring}/>` +
+      `<svg x="12" y="7" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="${ink}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` +
+      '<path d="M3 5v14"/><path d="M3 15h18v4"/><path d="M21 15v-2.5a2.5 2.5 0 0 0-2.5-2.5H11v5"/><circle cx="7" cy="12" r="1.8"/></svg>' +
+      // The colour as a per-element style, not a `<style>` sheet: a sheet would reach sibling drawings on a surface that inlines them.
+      `<text x="40" y="23" style="${style}">${xmlText(label)}</text></svg>`,
+    width,
+    height,
+  }
+}
+
+/**
  * The token balance of the last 7 days, the one sum the Statistik tab leads with: what the token guard kept out of
  * the context (`kept`, an estimate: blocked minus released) against what the devops hooks wrote into it themselves
  * (`own`, measured: characters ÷ 4; null when the hook telemetry has no rollup). `net` = kept − own, or null without
@@ -1120,7 +1178,7 @@ export const TOUR_STEPS = [
   { target: 'head', title: 'Wozu devops Home?', text: 'Dein Startpunkt für devops: was auf dich wartet, wie viel Budget bleibt, und alle devops-Einstellungen an einem Ort.' },
   { target: 'power', title: 'An und aus', text: 'Der Schalter schaltet devops aus: für diese Sitzung, für dieses Projekt oder für alle Projekte. Home bleibt da, ein Klick schaltet zurück.' },
   { target: 'chips', title: 'Ein Klick springt hinein', text: 'Knöpfe mit Zahl und Verb handeln: 👉 öffnet die Sitzung, die am längsten wartet, ⏳ die neueste laufende. Graue Zahlen sind nur Info.' },
-  { target: 'bed', title: 'Ins Bett', text: 'Das Bett schaltet den PC aus, sobald keine Sitzung mehr arbeitet. Du bestätigst vorher, Abbrechen geht jederzeit.' },
+  { target: 'bed', title: 'Ins Bett', text: '„Ins Bett“ schaltet den PC aus, sobald keine Sitzung mehr arbeitet. Du bestätigst vorher mit „Ja, ins Bett“; solange er wartet, heißt der Knopf „Abbrechen“.' },
   { target: 'batch', title: '＋ Batch sammelt Notizen', text: '＋ Batch startet pro Projekt eine Sitzung, die nur Notizen sammelt. Umgesetzt wird später in einem Rutsch.' },
 ] as const
 export const TOUR_FILE = '/.claude/devops-home-tour.json'
@@ -1402,17 +1460,29 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
   const tabBtn = (id: typeof tab, label: string) => (
     <Button key={`home-tab-${id}`} variant={tab === id ? 'primary' : undefined} label={label} onPress={() => { tab = id; menuOpen = false; redraw() }} />
   )
-  const bedTip = s?.bed ? 'Abbrechen: der PC bleibt an' : bedConfirm ? 'Noch einmal drücken: der PC fährt herunter, sobald keine Sitzung mehr arbeitet' : 'Ins Bett gehen: PC ausschalten, sobald keine Sitzung mehr arbeitet'
-  const bedColor = s?.bed ? STATE_COLOR.waiting : bedConfirm ? SPOT : ICON_COLOR
+  const armed = !!s?.bed
+  const bedCtl = bedControl({ armed, confirm: bedConfirm, busy: bedBusy })
+  // The row under the tabs, on every tab: the confirm question with Ja / Nein, a running call in words, or whom the
+  // armed watcher still waits for (cancelled by the chip, which then reads "Abbrechen").
+  const bedRow = bedBusy ? <Text key="home-bed-text" dimColor>{bedBusy === 'start' ? 'Ins-Bett-Modus wird gestartet …' : 'Ins-Bett-Modus wird abgebrochen …'}</Text>
+    : s?.bed ? <Text key="home-bed-text" color={STATE_COLOR.waiting}>{bedText(s.bed, now)}</Text>
+    : bedConfirm ? (
+      <Box key="home-bed" flexDirection="row" flexWrap="wrap" alignItems="center" columnGap={1} rowGap={1}>
+        <Text key="home-bed-text">PC herunterfahren, sobald keine Sitzung mehr arbeitet?</Text>
+        <Box flexGrow={1} />
+        <Button key="home-bed-no" label="Nein" onPress={() => closeBedAsk($)} />
+        <Button key="home-bed-yes" variant="primary" label="Ja, ins Bett" onPress={() => runBed($, ctx, 'start')} />
+      </Box>
+    ) : null
   const tabs = (
     <Box key="home-top" flexDirection="row" alignItems="center" columnGap={1}>
       {tabBtn('overview', 'Übersicht')}
       {tabBtn('settings', 'Einstellungen')}
       {tabBtn('stats', 'Statistik')}
       <Box flexGrow={1} />
-      {tip('home-bed-wrap', bedTip, (
+      {tip('home-bed-wrap', bedCtl.tip, (
         <Box {...spot('bed')}>
-          {pressImg('home-bed-btn', icon(bedSvg(bedColor), ICON_TOP), 'Ins Bett', () => { menuOpen = false; if (!bedBusy) pressBed($, ctx, s?.bed ? 'cancel' : 'start') })}
+          {pressImg('home-bed-btn', bedChipSvg(bedCtl.label, bedCtl.tone), bedCtl.label, () => { menuOpen = false; pressBedChip($, ctx, armed) })}
         </Box>
       ), 'right')}
       {tip('home-refresh-wrap', s ? `${agoText(now - s.at)} aktualisiert` : 'Lädt …', (
@@ -1424,6 +1494,7 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
     <Box flexDirection="column" rowGap={1} position="relative">
       {head}
       {tabs}
+      {bedRow}
       {children}
       {menu}
     </Box>
@@ -1644,22 +1715,6 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
       {chip('t-clean', '🧹', hereClean, cleanVerb, `Räumt erledigte Branches und Worktrees in ${hereName} auf`, () => pressCleanup($, ctx))}
     </Box>
   )
-  const bedRow = bedBusy ? <Text key="home-bed-text" dimColor>🛏 ⏳ …</Text>
-    : s.bed ? (
-      <Box key="home-bed" flexDirection="row" alignItems="center" columnGap={1}>
-        <Svg source={bedSvg(STATE_COLOR.waiting)} alt="Ins Bett" width={ICON} height={ICON} />
-        <Text key="home-bed-text" color={STATE_COLOR.waiting}>{bedText(s.bed, now)}</Text>
-        <Box flexGrow={1} />
-        <Button key="home-bed-cancel" label="Abbrechen" onPress={() => pressBed($, ctx, 'cancel')} />
-      </Box>
-    ) : bedConfirm ? (
-      <Box key="home-bed" flexDirection="row" alignItems="center" columnGap={1}>
-        <Svg source={bedSvg(SPOT)} alt="Ins Bett" width={ICON} height={ICON} />
-        <Text key="home-bed-text">Sicher? PC fährt dann herunter, sobald keine Sitzung mehr arbeitet.</Text>
-        <Box flexGrow={1} />
-        <Button key="home-bed-yes" variant="primary" label="Ja, ins Bett" onPress={() => pressBed($, ctx, 'start')} />
-      </Box>
-    ) : null
   const pchip = (key: string, emoji: string, n: number, tipText: string, action: (() => void) | null) =>
     !n ? null : action ? tip(`${key}-wrap`, tipText, <Button key={key} onPress={action}><Text size="title">{`${emoji} `}</Text><Text size="heading" tabular>{String(n)}</Text></Button>) : <Text key={key} dimColor>{`${emoji} ${n}`}</Text>
   const projects = (
@@ -1709,7 +1764,6 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
   return frame(
     s.error ? <Text key="home-error" color="#f85149">{s.error}</Text> : null,
     acts,
-    bedRow,
     projects,
     scrim,
     tour,
