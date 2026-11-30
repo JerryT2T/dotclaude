@@ -140,7 +140,11 @@ the text, it does not survey the disk. Recipe (uses
 always implemented right here, also in a read-only session; a read-only
 session is no reason to drop a rule. Another repo with Claude or user activity in the last hour (check:
 `node "{PLUGIN_ROOT}/scripts/recent-projects.js" --within-min 60 --match <name>`)
-→ AskUserQuestion: **new session there / hand-off prompt** vs **issue**.
+→ the config default `learn.crossRepoRoute` decides (`node "{PLUGIN_ROOT}/scripts/devops-config.js" get learn.crossRepoRoute`):
+`issue` → file the issue silently; `ask` / `session` (default `ask`) →
+AskUserQuestion: **new session there / hand-off prompt** vs **issue**. Within one
+session the first answer (asked or configured) is reused for every later
+cross-repo learn — no second question.
 Any other repo → always an issue. Recipe: `deep-knowledge/routing-details.md`.
 Every issue of B / D hands `/auto-issue` a body with the `**Beweis**` block (Kind:
 `Regressionstest` or `Eval-Case` · Trigger verbatim · Pass criterion), and the issue

@@ -202,6 +202,14 @@ the committed ship extension (`deployParity:` block in the project's
 |---|---|---|
 | `archiveAfterShip` | `true` | Desktop app: right after the card of a successful ship (`ship-successful` / `released`, merged) the session archives itself (a Claude Projects thread is resolved instead, under the same conditions). Never for any other card, with an explicit keep (`--keep`, follow-up signals), pending agents/tasks/workflows, open points or user tests on the card, a dirty work tree, or while an autonomous run or ship queue still works. `false` → the session stays in the sidebar. |
 
+### `learn` — where a cross-repo /do-learn rule goes
+
+| Key | Default | Meaning |
+|---|---|---|
+| `crossRepoRoute` | `ask` | A learned rule that belongs in another repo with Claude or user activity in the last hour: `ask` asks (new session / hand-off prompt vs issue); `issue` files the issue there without asking; `session` also asks. Within one session the first answer is reused for later cross-repo learns. Repos without recent activity always get an issue. |
+
+"Cross-Repo-Learns immer als Issue" → `learn.crossRepoRoute issue --global`.
+
 ### `apiCredit` — read-only side work on the plan's monthly API credit (opt-in)
 
 | Key | Default | Meaning |

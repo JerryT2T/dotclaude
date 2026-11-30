@@ -42,4 +42,18 @@ describe("devops-config CLI — wrong-typed hand edits are named, never silent",
       fs.rmSync(proj, { recursive: true, force: true });
     }
   });
+  test("learn.crossRepoRoute: a bad hand-edited word is reported, a valid one is not", () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "dc-home-"));
+    const proj = fs.mkdtempSync(path.join(os.tmpdir(), "dc-proj-"));
+    try {
+      fs.mkdirSync(path.join(proj, ".claude"));
+      fs.writeFileSync(path.join(proj, ".claude", "devops-config.json"), JSON.stringify({ learn: { crossRepoRoute: "always" } }));
+      expect(invalidEntries(proj, { home })[0]).toMatchObject({ key: "learn.crossRepoRoute", raw: "always", fix: null });
+      fs.writeFileSync(path.join(proj, ".claude", "devops-config.json"), JSON.stringify({ learn: { crossRepoRoute: "issue" } }));
+      expect(invalidEntries(proj, { home })).toEqual([]);
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+      fs.rmSync(proj, { recursive: true, force: true });
+    }
+  });
 });

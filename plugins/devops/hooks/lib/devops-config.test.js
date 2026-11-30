@@ -132,6 +132,13 @@ describe("devops-config — parse, set, unset", () => {
     expect(() => cfg.parseValue("sessionEnd.autosave", "force")).toThrow(/one of push, local, off/);
   });
 
+  test("learn.crossRepoRoute is an enum: default ask, valid words parse, others throw", () => {
+    expect(cfg.load(os.tmpdir(), { home: os.tmpdir() }).values.learn.crossRepoRoute).toBe("ask");
+    expect(cfg.parseValue("learn.crossRepoRoute", " Issue ")).toBe("issue");
+    expect(cfg.parseValue("learn.crossRepoRoute", "session")).toBe("session");
+    expect(() => cfg.parseValue("learn.crossRepoRoute", "always")).toThrow(/one of ask, issue, session/);
+  });
+
   test("an unknown key is rejected and the valid keys are named", () => {
     expect(() => cfg.parseValue("cleanup.treshold", "5")).toThrow(/cleanup\.nudgeThreshold/);
     expect(() => cfg.parseValue("cleanup", "5")).toThrow(/unknown setting/);
