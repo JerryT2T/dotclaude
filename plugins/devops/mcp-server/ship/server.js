@@ -31,6 +31,7 @@
  */
 
 import { fileURLToPath } from "node:url";
+import { existsSync } from "node:fs";
 import { runChild } from "../lib/run-child.js";
 import { createProgressReporter, progressLineParser } from "./lib/progress.js";
 
@@ -111,6 +112,15 @@ function parseResult(stdout) {
  */
 export async function runShipTool(name, params, opts = {}) {
   const cli = opts.cliPath || SHIP_CLI;
+  // #1268: a mid-session plugin update deletes the version this server runs from.
+  if (!existsSync(cli)) {
+    return text({
+      error: true,
+      message: `${name} cannot run: the devops plugin directory this session started from is gone ` +
+        "(the plugin was updated or removed mid-session). Restart the session; the ship checkpoint " +
+        "(.claude/.ship-checkpoint.json) still names the step to resume.",
+    }, true);
+  }
   const timeoutMs = opts.timeoutMs || Number(process.env.DOTCLAUDE_SHIP_TIMEOUT_MS) || SHIP_TIMEOUTS_MS[name] || 10 * MIN;
   const r = await runChild(process.execPath, [cli, name, "-"], {
     input: JSON.stringify(params || {}),
