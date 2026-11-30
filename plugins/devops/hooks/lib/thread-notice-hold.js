@@ -1,7 +1,7 @@
 'use strict';
 /**
  * @module thread-notice-hold
- * @version 0.1.0
+ * @version 0.2.0
  * @plugin devops
  * @description Session-start notices for the Desktop user never reach a Claude
  *   Projects thread. At SessionStart a session is not yet known to be a thread
@@ -10,7 +10,8 @@
  *   file instead of the model's context. The next UserPromptSubmit decides:
  *   a typed prompt releases the held pieces unchanged and in order (a Desktop
  *   session shows what it always showed, one hook event later), a whole wake
- *   envelope or a marked thread clears them and releases nothing.
+ *   envelope, a marked thread or a prompt that opens with a relay tag (any
+ *   attributes: the spawn note) clears them and releases nothing.
  *
  *   A notice is a piece of module output that tells the model to show the user
  *   something verbatim: /show the user this … verbatim/ (en) and
@@ -138,9 +139,12 @@ function releaseOnPrompt(hook) {
     const held = sid ? read(sid) : null;
     if (!held || !held.pieces.length) return '';
     const P = require('./project-thread');
-    P.isThread(hook, { deep: true }); // a whole wake envelope marks the session
+    P.isThread(hook, { deep: true }); // a whole wake envelope or spawn note marks the session
     write(sid, []);
-    return P.isMarked(sid) ? '' : held.pieces.join('\n\n');
+    if (P.isMarked(sid)) return '';
+    // A prompt that opens with a relay tag is a coordinator note whatever its attributes: no Desktop notice (#1260).
+    const raw = typeof hook.prompt_raw === 'string' ? hook.prompt_raw : hook.prompt;
+    return P.opensWithRelayTag(raw) ? '' : held.pieces.join('\n\n');
   } catch { return ''; }
 }
 

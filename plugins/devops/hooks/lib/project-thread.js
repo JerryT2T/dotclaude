@@ -87,6 +87,16 @@ function isRelayPrompt(prompt) {
   return typeof prompt === 'string' && RELAY_PATTERN.test(envelopeOf(prompt));
 }
 
+/**
+ * The prompt opens with ANY relay-family tag, whatever its attributes (#1260). Looser than
+ * isRelayPrompt / isWholeRelay on purpose: it only decides what NOT to say (a Desktop notice
+ * held at SessionStart stays unsaid), never what a session may do.
+ */
+const RELAY_TAG_OPEN = /^\s*<(?:relay|coordinator-relay|project_claude_message)\b/;
+function opensWithRelayTag(prompt) {
+  return typeof prompt === 'string' && RELAY_TAG_OPEN.test(envelopeOf(prompt));
+}
+
 function isHearthbotTool(toolName) {
   return typeof toolName === 'string' && toolName.startsWith(HEARTHBOT_PREFIX);
 }
@@ -554,6 +564,7 @@ module.exports = {
   isWakePrompt,
   projectId,
   isRelayPrompt,
+  opensWithRelayTag,
   ORIGINS,
   classifyPrompt,
   normalizePromptInput,
