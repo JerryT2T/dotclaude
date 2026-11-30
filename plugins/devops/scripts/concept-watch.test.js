@@ -997,3 +997,45 @@ describe("run — owner liveness (#1246)", () => {
     expect(parseArgs(["--mode", "pulse", "--owner-pid", "77"]).ownerPid).toBe(77);
   });
 });
+
+describe("run — waker relays a cleanup page to the gate (#1273)", () => {
+  function gateHarness(responses, gateConfirm) {
+    const reasons = [];
+    const p = run({ mode: "watch", port: 8883, state: "/fake/concept-active.json", ...DEFAULTS, gateSession: "S-1" }, {
+      exists: () => true, sleep: async () => {}, now: () => 1_000_000,
+      readBeat: () => ({ ts: 1_000_000, woke_version: null }), writeBeat: () => {},
+      checkState: () => "ok",
+      request: async (_port, reqPath) => responses[reqPath.replace(/\?.*$/, "")] ?? { ok: false, body: "" },
+      gateConfirm,
+      emit: (r) => { reasons.push(r); return r; },
+    });
+    return p.then(() => reasons);
+  }
+
+  test("a submission hands the decisions to the gate for the named session before the wake", async () => {
+    const seen = [];
+    const reasons = await gateHarness({
+      "/pending": { ok: true, body: '{"pending": true, "version": 2}' },
+      "/decisions": { ok: true, body: '{"submitted": true, "decisions": [{"kind": "branch", "branch": "feat/x", "choice": "Entfernen"}]}' },
+    }, (sid, payload) => seen.push([sid, payload.decisions[0].branch]));
+    expect(reasons).toEqual(["PENDING_SUBMISSION"]);
+    expect(seen).toEqual([["S-1", "feat/x"]]);
+  });
+
+  test("a payload without submitted:true is never relayed (an open page confirms nothing)", async () => {
+    const seen = [];
+    await gateHarness({
+      "/pending": { ok: true, body: '{"pending": true, "version": 2}' },
+      "/decisions": { ok: true, body: '{"submitted": false, "decisions": [{"kind": "branch", "branch": "feat/x", "choice": "Entfernen"}]}' },
+    }, (sid, payload) => seen.push(sid));
+    expect(seen).toEqual([]);
+  });
+
+  test("a failing /decisions or gate never blocks the wake", async () => {
+    const reasons = await gateHarness({
+      "/pending": { ok: true, body: '{"pending": true, "version": 2}' },
+      "/decisions": { ok: true, body: '{"decisions": []}' },
+    }, () => { throw new Error("boom"); });
+    expect(reasons).toEqual(["PENDING_SUBMISSION"]);
+  });
+});
