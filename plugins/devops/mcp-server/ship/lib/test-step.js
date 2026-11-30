@@ -340,6 +340,23 @@ export function relatedCommand(files, { exists = existsSync, cwd = "." } = {}) {
  * @param {(f: string) => boolean} [p.exists]
  * @returns {{scope: "related"|"full", fullSuiteVia: "ci"|"local", reason: string, cmd?: string, files?: string[], empty?: boolean}}
  */
+/**
+ * An explicit testCmd that is not the detected full-suite script is a NARROWED
+ * run (#1277): it never counts as the full suite. It runs as given and is
+ * reported `related` / `fullSuiteVia: "ci"`, so ship_release waits for the PR's
+ * `suite` check — or, with no CI suite (or its quota out), finds no recorded
+ * full local green and answers `full-suite-required`. Never recorded, never reused.
+ */
+export function decideNarrowedScope({ testCmd, ciSuite = null, workflowPresent, githubOrigin, quotaExhausted } = {}) {
+  const ci = ciSuite !== false && (ciSuite === true || (workflowPresent && githubOrigin)) && !quotaExhausted;
+  return {
+    scope: "related", fullSuiteVia: "ci", narrowed: true, cmd: testCmd,
+    reason: ci
+      ? `explicit testCmd is narrower than the full suite — ran as given; the full suite is the CI \`${CI_SUITE_JOB}\` check`
+      : "explicit testCmd is narrower than the full suite and no CI full-suite check can run — ship_release needs a green full local suite on this tree (run ship_build without testCmd)",
+  };
+}
+
 export function decideTestScope({ ciSuite = null, workflowPresent, githubOrigin, quotaExhausted, changed, cwd = ".", exists } = {}) {
   const full = (reason) => ({ scope: "full", fullSuiteVia: "local", reason });
   if (ciSuite === false) return full("ciSuite=false — full suite runs locally");

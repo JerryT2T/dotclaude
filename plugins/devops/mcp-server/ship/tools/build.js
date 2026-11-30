@@ -13,10 +13,10 @@ import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { compareVersions } from "../lib/channels.js";
 import { killTree } from "../../lib/run-child.js";
-import { findGreen, recordResult, treeKey, usualDurationMs } from "../lib/test-results.js";
+import { findGreen, normalizeCmd, recordResult, treeKey, usualDurationMs } from "../lib/test-results.js";
 import { quotaKey, readRecord } from "../lib/ci-quota.js";
 import {
-  ciSuiteWorkflowPresent, changedVsBase, decideTestScope, hasGithubOrigin,
+  ciSuiteWorkflowPresent, changedVsBase, decideNarrowedScope, decideTestScope, hasGithubOrigin,
   MAX_LOCK_EXTENSION_MS, buildLoad, buildPreRunWarning, classifyFailure, createLockWatch, isEnvCleanupFailure, parseFailingTests, parseLockWait, readLockHolder, sampleCpu,
 } from "../lib/test-step.js";
 
@@ -124,7 +124,7 @@ export const schema = z.object({
   stepTimeoutSec: z.number().int().min(30).max(3600).default(DEFAULT_STEP_TIMEOUT_SEC).describe("Per-step limit (build, lint, test) in seconds. Default 300. A step stopped by it fails with failure: 'timeout' and the result names the limit (timeoutHit) — a harness stop, not a red test."),
   buildIdOnly: z.boolean().default(false).describe("Skip build, only compute build-ID"),
   reuseGreen: z.boolean().default(true).describe("Skip the test step when a green run of the same testCmd on the identical tree (git tree hash) is recorded and younger than 24 h — the result then carries testsReused. false = always run."),
-  ciSuite: z.boolean().nullable().default(null).describe("Does a CI check run the FULL suite on the PR (job `suite`)? null = detect (.github/workflows declares job `suite` + github.com origin). true = assume it, false = never. With a CI suite and no known-exhausted Actions quota, the test step runs only the tests related to the diff (result: testScope \"related\", fullSuiteVia \"ci\"); otherwise the full suite runs locally and is recorded (testScope \"full\", fullSuiteVia \"local\"). An explicit testCmd always runs as given."),
+  ciSuite: z.boolean().nullable().default(null).describe("Does a CI check run the FULL suite on the PR (job `suite`)? null = detect (.github/workflows declares job `suite` + github.com origin). true = assume it, false = never. With a CI suite and no known-exhausted Actions quota, the test step runs only the tests related to the diff (result: testScope \"related\", fullSuiteVia \"ci\"); otherwise the full suite runs locally and is recorded (testScope \"full\", fullSuiteVia \"local\"). An explicit testCmd always runs as given: equal to the detected test script it is the full local suite; any other command is narrowed (testScope \"related\", fullSuiteVia \"ci\", never recorded or reused), so ship_release waits for the CI `suite` check or needs a green full local suite."),
   cwd: z.string().describe("Working directory of the target repo (required — must be passed by the caller)"),
 });
 
@@ -498,16 +498,23 @@ export async function handler(params, ctx = {}) {
 
   // Tests
   if (testCmd) {
-    // Related-only locally needs the auto-detected command: an explicit testCmd runs as given.
-    const planScope = params.testCmd != null ? null : () => decideTestScope({
+    // Related-only locally needs the auto-detected command. An explicit testCmd runs as
+    // given: equal to the detected script — or with no detected script, the repo's own
+    // test command — it IS the full suite; any other command is a narrowed run that
+    // never counts as the full suite (#1277).
+    const ciInputs = () => ({
       ciSuite: params.ciSuite ?? null,
       workflowPresent: ciSuiteWorkflowPresent(cwd),
       githubOrigin: hasGithubOrigin(cwd),
       quotaExhausted: ciQuotaExhausted(cwd),
-      changed: changedVsBase(cwd),
-      cwd,
     });
-    const { step: testResult, extra } = await testStep(testCmd, cwd, limitSec, params.reuseGreen, planScope, { progress });
+    const narrowed = params.testCmd != null && !!detected.test && normalizeCmd(params.testCmd) !== normalizeCmd(detected.test);
+    const planScope = params.testCmd == null
+      ? () => decideTestScope({ ...ciInputs(), changed: changedVsBase(cwd), cwd })
+      : narrowed ? () => decideNarrowedScope({ testCmd, ...ciInputs() }) : null;
+    // A narrowed run never reuses a recorded green: it is no full-suite proof either way.
+    const reuseGreen = narrowed ? false : params.reuseGreen;
+    const { step: testResult, extra } = await testStep(testCmd, cwd, limitSec, reuseGreen, planScope, { progress });
     testExtra = extra;
     steps.push(testResult);
     if (!testResult.success) {
