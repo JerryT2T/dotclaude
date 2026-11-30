@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.419.0] — 2026-11-30
+
+### Added
+- Project-thread completion cards say whether the thread gets resolved or why it stays open, instead of offering to archive (#1253)
+- Session and thread titles refuse a status or activity icon inside the topic part (#1269)
+
+### Fixed
+- Rebases no longer ask merge decisions about generated count markers or the generated hooks.json (#1278)
+- An explicit test command narrower than the full suite no longer counts as the full suite: the merge waits for the CI suite check (#1277)
+- Deleting a non-default remote branch from a main checkout works again when origin/HEAD is unset (#1275)
+- Version and session notices no longer leak into Projects thread posts started by a coordinator relay (#1260)
+- A long-running local Projects thread stays detected past the first 256 KB of its transcript, read incrementally (#1259)
+
 ## [0.418.3] — 2026-11-30
 
 ### Fixed
