@@ -70,6 +70,10 @@ const VERDICTS = Object.freeze(['unseen-lost', 'moved', 'same-aspect-candidate',
 const DECISION_VERDICTS = Object.freeze(['same-aspect-candidate', 'overlap-candidate']);
 
 const LOCK_FILE_RE = /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml)$/;
+/** Files a generator rewrites on every build: a re-generation is not a loss (#1278). */
+const GENERATED_FILE_RE = /(^|\/)plugins\/devops\/hooks\/hooks\.json$/;
+/** `<!--devops:count:K-->N<!--/devops:count:K-->` — gen-readme-sections.mjs rewrites N on every build. */
+const COUNT_MARKER_RE = /(<!--devops:count:([^>]+?)-->)[\s\S]*?(<!--\/devops:count:\2-->)/g;
 const VERSION_LINE_RE = /\*\*Version:|badge\/version-|img\.shields\.io\/[^\s)]*version/i;
 const TRIVIAL_RE = /^[\s{}()[\];,.:'"`<>/*#|=+-]*$/;
 
@@ -85,7 +89,9 @@ function git(args, cwd, trim = true) {
   }
 }
 
-const normalizeLine = (l) => String(l).replace(/\s+/g, ' ').trim();
+// A generated count between its markers is blanked, so a recount on either side
+// never reads as a lost or resurrected line (#1278).
+const normalizeLine = (l) => String(l).replace(COUNT_MARKER_RE, '$1$3').replace(/\s+/g, ' ').trim();
 const isTrivialLine = (n) => n.length < 3 || TRIVIAL_RE.test(n);
 const ignoredLine = (file, n) => (/\.json$/.test(file) && /^"version"\s*:/.test(n)) || VERSION_LINE_RE.test(n);
 const significant = (file, lines) => lines.map(normalizeLine).filter((n) => !isTrivialLine(n) && !ignoredLine(file, n));
@@ -241,7 +247,10 @@ function checkSurvival({ cwd, anchor, upstream, candidate = 'HEAD', own = null }
     if (a === u) return base;
     const diff = git(['diff', '--no-color', '--no-ext-diff', '-U0', '-M', a, u], cwd, false);
     if (diff === null) return { ok: false, reason: 'diff-failed' };
-    const files = parseDiff(diff).filter((f) => !LOCK_FILE_RE.test(f.newPath || f.oldPath || ''));
+    const files = parseDiff(diff).filter((f) => {
+      const p = f.newPath || f.oldPath || '';
+      return !LOCK_FILE_RE.test(p) && !GENERATED_FILE_RE.test(p);
+    });
     const read = makeReader(cwd);
     const renames = renameMap(cwd, u, c);
 

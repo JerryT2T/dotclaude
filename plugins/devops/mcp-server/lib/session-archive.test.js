@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
-import { ARCHIVE_FLAG_PREFIX, archiveDecision, archiveInstruction, resolveDecision, resolveInstruction, writeArchiveFlag } from "./session-archive.js";
+import { ARCHIVE_FLAG_PREFIX, archiveDecision, archiveInstruction, resolveDecision, resolveInstruction, threadStatus, writeArchiveFlag } from "./session-archive.js";
 import { hasPending, hasConcept } from "./pending.js";
 
 // #632: only a merged ship card in the Desktop app archives its session.
@@ -221,5 +221,36 @@ describe("session-archive — the thread counterpart", () => {
     const text = resolveInstruction(resolveDecision(shipped({ variant: "analysis" }), deps()));
     expect(text).toContain("only when the work has ended");
     expect(text).toContain("never call archive_session");
+  });
+});
+
+// #1253: a thread card names the thread's fate where the Desktop card offers archiving.
+describe("session-archive — threadStatus", () => {
+  test("nothing owed: the thread is resolved, de and en", () => {
+    const d = resolveDecision(shipped(), deps({ desktop: false }));
+    expect(threadStatus(d, "de")).toBe("Thread wird erledigt");
+    expect(threadStatus(d, "en")).toBe("Thread will be resolved");
+  });
+
+  test.each([
+    [{ open: ["x"] }, "Thread bleibt offen, weil: offene Punkte bleiben", "Thread stays open because: open points remain"],
+    [{ userTest: ["click it"] }, "Thread bleibt offen, weil: ein Test von dir aussteht", "Thread stays open because: a test of yours is still owed"],
+    [{ state: { pushed: true, merged: false } }, "Thread bleibt offen, weil: der Branch noch nicht gemergt ist", "Thread stays open because: the branch is not merged yet"],
+  ])("%j: an open point is named", (over, de, en) => {
+    const d = resolveDecision(shipped(over), deps());
+    expect(threadStatus(d, "de")).toBe(de);
+    expect(threadStatus(d, "en")).toBe(en);
+  });
+
+  test("a hold names itself, an unknown reason is passed through, a non-ship card and no decision say nothing", () => {
+    expect(threadStatus({ resolve: false, reason: "hold:ship-run" }, "en")).toBe("Thread stays open because: a hold is active (ship-run)");
+    expect(threadStatus({ resolve: false, reason: "odd" }, "de")).toBe("Thread bleibt offen, weil: odd");
+    expect(threadStatus(resolveDecision(shipped({ variant: "analysis" }), deps()), "de")).toBe("");
+    expect(threadStatus(null)).toBe("");
+  });
+
+  test("the resolve instruction never offers archiving and points to the card's status line", () => {
+    expect(resolveInstruction({ resolve: false, reason: "open" })).toContain("status line says why");
+    expect(resolveInstruction({ resolve: true, reason: "" })).toContain("Thread wird erledigt");
   });
 });

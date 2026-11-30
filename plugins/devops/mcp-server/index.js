@@ -75,7 +75,7 @@ import { canMinimize, cardDataBlock, conceptOpenButton, cardWidgetInstruction, i
 import { bandCarriesCard, writeBandCard } from "./lib/band-marker.js";
 import { detectLaunchPath } from "./lib/launch-path.js";
 import { linkedPlan, linkedKeepTokens } from "./lib/linked-sessions.js";
-import { archiveDecision, archiveInstruction, resolveDecision, resolveInstruction, writeArchiveFlag } from "./lib/session-archive.js";
+import { archiveDecision, archiveInstruction, resolveDecision, resolveInstruction, threadStatus, writeArchiveFlag } from "./lib/session-archive.js";
 import { readToolCallCount, resolveSessionFile } from "./lib/tool-call-count.js";
 import { answerHtml, normalizeAnswer } from "./lib/answer-markdown.js";
 import {
@@ -2459,6 +2459,8 @@ function buildCardModel(input, lang, key, buildId, usageData, delta5h, deltaWk, 
     extraButtons: decision.extraButtons || null,
     // Beside every promote offer: archive the session, or resolve it in a Claude Projects thread (card-widget.js closeButton).
     close: input._threadCard ? 'resolve' : 'archive',
+    // #1253: a thread card never offers archiving — it says what happens to the thread instead.
+    threadStatus: input._threadCard ? threadStatus(resolveDecision(input, archiveDeps(input)), lang) : '',
     readOnly: input.readOnly === true,
     // #757: the answer to the user's question, drawn above the card body.
     answerHtml: answerHtml(input.answer),

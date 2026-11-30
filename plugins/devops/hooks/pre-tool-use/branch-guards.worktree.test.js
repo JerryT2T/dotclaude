@@ -1,7 +1,7 @@
 import { describe, test, expect, beforeAll, afterAll } from "vitest";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync, realpathSync } from "node:fs";
-import { join, dirname } from "node:path";
+import { join, dirname, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
@@ -299,6 +299,39 @@ describe("pre.main.guard", () => {
   ])("main checkout: %j stays blocked", (command) => rootOnMain(() => {
     expect(cmdOnMain(command).status).toBe(2);
   }), TIMEOUT);
+
+  // #1275: refs/remotes/origin/HEAD unset (remote added without a HEAD fetch) → ls-remote fallback.
+  describe("origin/HEAD unset", () => {
+    const unset = (fn) => rootOnMain(() => {
+      git(["remote", "set-head", "origin", "-d"], mainDir);
+      try { return fn(); } finally { git(["remote", "set-head", "origin", "main"], mainDir); }
+    });
+    test.each([
+      "git push origin --delete refs/heads/fix/x",
+      "git push origin --delete x",
+      `cd "${"MAINDIR"}" && git push origin --delete refs/heads/x`,
+      `git -C "${"MAINDIR"}" push origin --delete x`,
+    ])("passes: %j", (command) => unset(() => {
+      expect(cmdOnMain(command.replace("MAINDIR", mainDir.split(sep).join("/"))).status).toBe(0);
+    }), TIMEOUT);
+    test.each([
+      "git push origin main",
+      "git push origin --delete main",
+      "git push origin --delete refs/heads/master",
+    ])("stays blocked: %j", (command) => unset(() => {
+      expect(cmdOnMain(command).status).toBe(2);
+    }), TIMEOUT);
+    test("nothing resolves (dead remote, no init.defaultBranch) → fail closed", () => unset(() => {
+      const empty = join(root, "empty.gitconfig");
+      writeFileSync(empty, "");
+      git(["remote", "add", "dead", join(root, "no-such.git")], mainDir);
+      try {
+        const r = run(MAIN, { tool_name: "Bash", cwd: mainDir, tool_input: { command: "git push dead --delete x" } },
+          { GIT_CONFIG_GLOBAL: empty, GIT_CONFIG_NOSYSTEM: "1" });
+        expect(r.status).toBe(2);
+      } finally { git(["remote", "remove", "dead"], mainDir); }
+    }), TIMEOUT);
+  });
 
   test("PowerShell keeps the plain block (its argument parsing differs)", () => rootOnMain(() => {
     const r = run(MAIN, { tool_name: "PowerShell", cwd: mainDir, tool_input: { command: "git push origin --delete feat/x" } });

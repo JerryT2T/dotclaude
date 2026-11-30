@@ -33,6 +33,7 @@ vi.mock("../lib/test-results.js", () => ({
   findGreen: vi.fn(() => null),
   recordResult: vi.fn(() => null),
   usualDurationMs: vi.fn(() => null),
+  normalizeCmd: (c) => String(c || "").trim().replace(/\s+/g, " ").replace(/^npm (?:t|test)(?=$| )/, "npm run test"),
 }));
 
 // Real parsers; only the machine probes are stubbed (no 500 ms CPU sample, no live lock file).
@@ -561,6 +562,44 @@ describe("ship_build — red full run under load: the failing files run again", 
     const res = await handler({ cwd: CWD, ciSuite: false, testCmd: "npm run test" });
     expect(res.success).toBe(false);
     expect(reruns()).toEqual([]);
+  });
+});
+
+describe("ship_build — an explicit narrower testCmd is never the full suite (#1277)", () => {
+  const NARROW = "npx vitest run plugins/a.test.js";
+  function setup() {
+    existsSync.mockImplementation((p) => norm(p) === PLUGIN_ROOT || norm(p).endsWith("package.json"));
+    readFileSync.mockImplementation(() => JSON.stringify({ scripts: { test: "vitest run" } }));
+    treeKey.mockImplementation(() => ({ treeHash: "t1" }));
+    findGreen.mockImplementation(() => null);
+    spawn.mockImplementation(() => proc({ status: 0, stdout: "ok", stderr: "" }));
+  }
+
+  test("with a CI suite: related scope, fullSuiteVia ci, ran as given, nothing recorded or reused", async () => {
+    setup();
+    findGreen.mockImplementation(() => ({ treeHash: "t1", testCmd: NARROW, passed: true, at: "x", source: "agent" }));
+    const res = await handler({ cwd: CWD, ciSuite: true, testCmd: NARROW });
+    expect(res.success).toBe(true);
+    expect(res).toMatchObject({ testScope: "related", fullSuiteVia: "ci" });
+    expect(res.testScopeReason).toMatch(/CI `suite` check/);
+    expect(res.testsReused).toBeUndefined();
+    expect(spawn.mock.calls.some((c) => String(c[0]).includes(NARROW))).toBe(true);
+    expect(recordResult).not.toHaveBeenCalled();
+  });
+
+  test("without a CI suite: still fullSuiteVia ci, so ship_release needs a recorded full local green", async () => {
+    setup();
+    const res = await handler({ cwd: CWD, ciSuite: false, testCmd: NARROW });
+    expect(res).toMatchObject({ testScope: "related", fullSuiteVia: "ci" });
+    expect(res.testScopeReason).toMatch(/no CI full-suite check/);
+    expect(recordResult).not.toHaveBeenCalled();
+  });
+
+  test("an explicit testCmd equal to the detected script stays the full local suite", async () => {
+    setup();
+    const res = await handler({ cwd: CWD, ciSuite: true, testCmd: "npm test" });
+    expect(res).toMatchObject({ testScope: "full", fullSuiteVia: "local" });
+    expect(recordResult).toHaveBeenCalledTimes(1);
   });
 });
 

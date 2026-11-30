@@ -152,6 +152,26 @@ describe('checkSurvival — deletions, renames, versions', () => {
     expect(r.lost).toEqual([]);
   });
 
+  test('generated counts and hooks.json are not losses, a hand-written line still is (#1278)', () => {
+    const readme = (n, extra = '') => `# Plugin\n<!--devops:count:hooks-->${n}<!--/devops:count:hooks--> hooks ·\n${extra}Intro text stays.\n`;
+    const hooks = (n) => `{\n  "count": ${n}\n}\n`;
+    const anchor = setup({ 'README.md': readme(120), 'plugins/devops/hooks/hooks.json': hooks(120) });
+    commit('main', { 'README.md': readme(121, 'Upstream wrote this line.\n'), 'plugins/devops/hooks/hooks.json': hooks(121) }, 'feat: one more hook');
+    const own = commit('feat', { 'README.md': readme(122), 'plugins/devops/hooks/hooks.json': hooks(122) }, 'feat: regenerate');
+    const cand = takeOurs();
+    const r = S.checkSurvival({ cwd: repo, anchor, upstream: 'main', candidate: cand, own });
+    expect(r.ok).toBe(true);
+    expect(r.lost).toHaveLength(1);
+    expect(r.lost[0]).toMatchObject({ file: 'README.md', missing: ['Upstream wrote this line.'], resurrected: [] });
+    expect(r.lost.some((h) => h.file.endsWith('hooks.json'))).toBe(false);
+  });
+
+  test('normalizeLine blanks a count between its markers only', () => {
+    expect(S.normalizeLine('a <!--devops:count:x-->12<!--/devops:count:x--> b'))
+      .toBe(S.normalizeLine('a <!--devops:count:x-->99<!--/devops:count:x--> b'));
+    expect(S.normalizeLine('a 12 b')).not.toBe(S.normalizeLine('a 99 b'));
+  });
+
   test('hunk ids are stable across line shifts and differ by content', () => {
     const h = { oldStart: 3, added: ['  x = 1;'], removed: ['x = 0;'] };
     expect(S.hunkId('a.js', h)).toBe(S.hunkId('a.js', { ...h, oldStart: 40, added: ['x = 1;'] }));

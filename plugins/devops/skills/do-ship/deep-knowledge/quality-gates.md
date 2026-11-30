@@ -53,8 +53,12 @@ jobs + the aggregate `suite`) or a local full run recorded for that tree.
   build is not enough: the merge needs `findFullGreen(cwd, { treeHash })` for HEAD's tree
   (lib/test-results.js); without a record, run the full suite locally first.
 
-An explicit `build.testCmd` always runs as given: it disables the related-tests scope and forces the
-full suite locally. Leave `testCmd` unset to take the auto-detected test script.
+An explicit `build.testCmd` always runs as given and disables the related-tests scope. Equal to the
+auto-detected test script it is the full local suite. Any other command (a few paths, a filter) is
+**narrowed** (#1277): `testScope: "related"`, `fullSuiteVia: "ci"`, never recorded or reused as a
+green — so `ship_release` waits for the PR's `suite` check, or with no CI suite needs a recorded
+green full local suite on HEAD's tree (else `full-suite-required`). Leave `testCmd` unset to take
+the auto-detected test script.
 
 Details and result fields: [build-reuse.md](build-reuse.md) § Test scope.
 

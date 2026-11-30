@@ -123,6 +123,32 @@ describe("change A: feature on (alpha)", () => {
     expect(ctx(await promptSubmit(sid, "typed later"))).toBe("prompt-hook context");
   });
 
+  // #1260: every real spawn-relay shape and a wake release no `[ss.*]` marker; a typed prompt still does.
+  const note = (t) => `<note>${t}</note>`;
+  const RELAYS = {
+    spawn: `<relay from="coordinator" session="session_01TEST" current-time="2026-11-21T21:52:05Z" reason="spawn">\n  ${note("Rename the folders.")}\n</relay>`,
+    "session before from": `<relay session="session_01TEST" from="coordinator" reason="spawn">\n  ${note("Rename.")}\n</relay>`,
+    "project_claude_message": `<project_claude_message session="session_01T" thread_id="cmsg_01T">\n<relay from="coordinator" session="session_01T">${note("Go.")}</relay>\n</project_claude_message>`,
+    "coordinator-relay": `<coordinator-relay>\n<relay from="coordinator" reason="spawn">${note("Go.")}</relay>\n</coordinator-relay>`,
+    "relay without session id": `<relay from="coordinator" reason="spawn">\n  ${note("Go.")}\n</relay>`,
+    "relay with an upload in front": `@"C:/tmp/image.png" <relay from="coordinator" session="session_01TEST" reason="spawn">${note("Look.")}</relay>`,
+  };
+  test.each(Object.entries(RELAYS))("no notice reaches a thread that starts with a %s", async (name, relay) => {
+    const sid = "hold-r-" + name.split(" ").join("");
+    await sessionStart(sid);
+    const first = ctx(await promptSubmit(sid, relay));
+    expect(first).not.toMatch(/\[ss\.|show the user this|verbatim/i);
+    expect(first).toBe("prompt-hook context");
+    expect(ctx(await promptSubmit(sid, wake("and then", "chan_X")))).toBe("prompt-hook context");
+  });
+
+  test("a typed Desktop session still gets its notices (a wake quoted mid-sentence is no wake)", async () => {
+    const sid = "hold-r-typed";
+    await sessionStart(sid);
+    const first = ctx(await promptSubmit(sid, "why does " + wake("x") + " show up?"));
+    expect(first).toContain(VERSION);
+  });
+
   test("a SessionStart inside a marked thread (resume, compact) drops the notices", async () => {
     const sid = "hold-a4";
     require("./project-thread.js").normalizePromptInput({ session_id: sid, prompt: wake("x") });

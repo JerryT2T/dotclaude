@@ -479,7 +479,7 @@ process.stdin.on('end', () => {
       const budget = readBudget({ sessionId });
       budget.refreshing = maybeRefreshUsage(budget, { pluginRoot, unattended });
       let inThread = false;
-      try { inThread = require('../lib/project-thread').threadMode(hook) === 'on'; } catch { /* Desktop output */ }
+      try { inThread = require('../lib/project-thread').threadMode(hook, { deep: true }) === 'on'; } catch { /* Desktop output */ }
       budgetSuffix = unattended ? unattendedSuffix(budget) : nudgeSuffix(budget, { thread: inThread });
       if (budget.announce) {
         const line = budgetLine(budget);
