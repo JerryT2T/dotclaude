@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.420.0] — 2026-12-01
+
+### Added
+- Completion card: `ship-foreign` open items with Ship buttons for unshipped work of other sessions or repos; "Alle shippen" from three items, Dependabot never unattended (#1263)
+- do-learn: `learn.crossRepoRoute` default (ask | issue | session) and reuse of the session's first answer (#1274)
+- auto-cleanup: a concept-page "Entfernen" counts as the delete confirmation, pinned to the branch tip and repo (#1273)
+- Side sessions archived from the band notify their parent session (#1272)
+
+### Fixed
+- A mid-session plugin update no longer blocks every tool call: the hook wrapper fails open with a restart message (#1268)
+- MCP server attribution matches by session id first, ancestor walk as fallback (#1262)
+- Worktree and plugin-data folders are deleted without following junctions; the orphan scan removes link-only shells of ended worktrees (#1276, #1283)
+- The claude.ai copy notice turns urgent from a 3-minor gap and becomes the card's next step (#1264)
+- Artifact concept read-back polls every 30 min while open instead of stopping after a day; the page hints when no wake was confirmed (#1257)
+
 ## [0.419.0] — 2026-11-30
 
 ### Added
