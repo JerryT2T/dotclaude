@@ -120,6 +120,57 @@ describe("project-thread — detection and mode", () => {
     expect(pt.isThread({ session_id: sid("deep-quoted"), transcript_path: quoted }, { deep: true })).toBe(false);
   });
 
+  // #1259: the first thread entry of a long session lies past the 256 KB head window.
+  test("deep: a projectsUserTurn entry past 256 KB is found, a short transcript is unchanged", () => {
+    const filler = { type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "é".repeat(2000) }] } };
+    const pad = Array.from({ length: 300 }, () => filler); // ~1.2 MB of two-byte characters
+    const late = transcriptFile("late", [
+      { type: "user", message: { role: "user", content: "typed first prompt" } }, ...pad,
+      { type: "user", projectsUserTurn: true, message: { role: "user", content: wake("x") } },
+    ]);
+    expect(fs.statSync(late).size).toBeGreaterThan(256 * 1024);
+    expect(pt.transcriptSaysThread(late)).toBe(false); // the old head window
+    expect(pt.transcriptSaysThread(late, 64 * 1024 * 1024)).toBe(true);
+    const id = sid("late");
+    expect(pt.isThread({ session_id: id, transcript_path: late }, { deep: true })).toBe(true);
+    expect(pt.isMarked(id)).toBe(true);
+    const lateQuoted = transcriptFile("late-quoted", [...pad, { type: "user", message: { role: "user", content: "quote \"projectsUserTurn\":true" } }]);
+    expect(pt.isThread({ session_id: sid("late-q"), transcript_path: lateQuoted }, { deep: true })).toBe(false);
+    const short = transcriptFile("short", [{ type: "user", projectsUserTurn: true, message: { role: "user", content: wake("x") } }]);
+    expect(pt.transcriptSaysThread(short)).toBe(true);
+  });
+
+  test("deep: a spawn relay as the transcript's first prompt counts, a later one or a typed one does not", () => {
+    const meta = (text) => ({ type: "user", isMeta: true, message: { role: "user", content: text } });
+    const first = transcriptFile("relay-first", [
+      { type: "user", message: { role: "user", content: "<system-reminder>ctx</system-reminder>" } }, meta(RELAY),
+    ]);
+    expect(pt.transcriptSaysThread(first)).toBe(true);
+    const later = transcriptFile("relay-later", [{ type: "user", message: { role: "user", content: "typed first" } }, meta(RELAY)]);
+    expect(pt.transcriptSaysThread(later)).toBe(false);
+    const pasted = transcriptFile("relay-pasted", [{ type: "user", message: { role: "user", content: "what is this? " + RELAY } }]);
+    expect(pt.transcriptSaysThread(pasted)).toBe(false);
+    expect(pt.isThread({ session_id: sid("relay-first"), transcript_path: first }, { deep: true })).toBe(true);
+  });
+
+  test("deep: a negative scan resumes after the lines it read, and still finds an appended thread entry", () => {
+    const lines = [{ type: "user", message: { role: "user", content: "typed first" } }, { type: "assistant", message: { role: "assistant", content: "ok" } }];
+    const file = transcriptFile("resume", lines);
+    const first = pt.scanTranscript(file, 64 * 1024 * 1024);
+    expect(first).toMatchObject({ thread: false, offset: fs.statSync(file).size, firstPrompt: false });
+    const again = pt.scanTranscript(file, 64 * 1024 * 1024, first);
+    expect(again).toMatchObject({ thread: false, offset: first.offset }); // nothing new: nothing read
+    fs.appendFileSync(file, JSON.stringify({ type: "user", projectsUserTurn: true, message: { role: "user", content: wake("x") } }) + "\n");
+    expect(pt.scanTranscript(file, 64 * 1024 * 1024, first).thread).toBe(true);
+    // A shorter file than the stored offset is a new transcript: scanned from the start.
+    expect(pt.scanTranscript(file, 64 * 1024 * 1024, { offset: 10 ** 9, firstPrompt: false }).offset).toBe(0);
+    const id = sid("resume");
+    const plain = transcriptFile("resume-plain", lines);
+    expect(pt.isThread({ session_id: id, transcript_path: plain }, { deep: true })).toBe(false);
+    fs.appendFileSync(plain, JSON.stringify({ type: "user", projectsUserTurn: true, message: { role: "user", content: wake("x") } }) + "\n");
+    expect(pt.isThread({ session_id: id, transcript_path: plain }, { deep: true })).toBe(true);
+  });
+
   test("mode: off outside a thread, quiet without the feature, on with it", () => {
     expect(pt.threadMode({ session_id: sid("plain"), prompt: "hello" }, ALPHA)).toBe("off");
     expect(pt.threadMode({ session_id: sid("alpha"), prompt: wake("x") }, ALPHA)).toBe("on");

@@ -1308,7 +1308,7 @@ function main(hook) {
   if (toolName.endsWith('__render_completion_card')) return null;
 
   // A hearthbot call marks the session as a Claude Projects thread (lib/project-thread.js).
-  const threadMode = projectThread.threadMode(hook);
+  const threadMode = projectThread.threadMode(hook, { deep: true });
   const { lines, cardContract } = completionCardLines(hook, toolName, isCodeEdit, editCount, scheduledTask, firstOfTurn, threadMode);
   appendIssueStatusInstruction(hook, lines, cardContract);
   return contextOf(lines);

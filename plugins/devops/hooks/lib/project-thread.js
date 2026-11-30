@@ -61,6 +61,9 @@ const WHOLE_RELAY = [
 /** Transcript bytes read for the fallbacks below. */
 const HEAD_BYTES = 256 * 1024;
 const TAIL_BYTES = 8 * 1024 * 1024;
+/** How far `isThread({deep})` reads a transcript for its thread evidence, and the size of one read. */
+const SCAN_BYTES = 256 * 1024 * 1024;
+const SCAN_CHUNK_BYTES = 4 * 1024 * 1024;
 
 /** The uploads in front of an envelope, '' when there are none. */
 function attachmentsOf(prompt) {
@@ -386,29 +389,105 @@ function isMarked(sessionId) {
 }
 
 /**
- * True when the transcript's opening holds a user entry Claude Code itself
- * flagged as a project turn (`projectsUserTurn: true`). Parsed, never a text
- * match: a session that only quotes a thread transcript must not count.
+ * True when the transcript holds a user entry Claude Code itself flagged as a
+ * project turn (`projectsUserTurn: true`), or opens with a spawn relay (the bare
+ * coordinator note a local thread starts with, which carries no flag). Parsed,
+ * never a text match: a session that only quotes a thread transcript must not
+ * count. Reads the file in chunks, line by line: a substring check per line,
+ * JSON.parse only on a hit — the first thread entry of a long session can lie
+ * far past the opening (#1259). `maxBytes` bounds how much is read.
  */
 function transcriptSaysThread(transcriptPath, maxBytes = HEAD_BYTES) {
-  if (!transcriptPath) return false;
+  return scanTranscript(transcriptPath, maxBytes).thread;
+}
+
+/**
+ * The scan behind transcriptSaysThread, resumable: `from` is where an earlier
+ * negative scan stopped (a line boundary) and whether it still waited for the
+ * first prompt. Returns `{ thread, offset, firstPrompt }` — `offset` is the
+ * end of the last whole line read, so the next scan reads only what was added.
+ */
+function scanTranscript(transcriptPath, maxBytes = HEAD_BYTES, from = null) {
+  const start = from && Number.isFinite(from.offset) && from.offset > 0 ? from.offset : 0;
+  const none = { thread: false, offset: start, firstPrompt: from ? from.firstPrompt !== false : true };
+  if (!transcriptPath) return none;
   let fd;
   try {
     fd = fs.openSync(transcriptPath, 'r');
-    const buf = Buffer.alloc(Math.min(fs.fstatSync(fd).size, maxBytes));
-    fs.readSync(fd, buf, 0, buf.length, 0);
-    for (const line of buf.toString('utf8').split('\n')) {
-      if (!line.includes('"projectsUserTurn":true')) continue;
-      let entry;
-      try { entry = JSON.parse(line); } catch { continue; }
-      if (entry && entry.type === 'user' && entry.projectsUserTurn === true) return true;
+    const total = fs.fstatSync(fd).size;
+    if (total < start) return { thread: false, offset: 0, firstPrompt: true }; // a new or rewritten file: rescan
+    const size = Math.min(total, start + maxBytes);
+    const chunk = Buffer.alloc(Math.max(1, Math.min(size - start, SCAN_CHUNK_BYTES)));
+    let firstPrompt = none.firstPrompt; // the first real user entry may be the spawn relay
+    let carry = Buffer.alloc(0);
+    let lineEnd = start;
+    const verdict = (line) => {
+      if (firstPrompt && line.includes('"type":"user"') && line.includes('<relay')) {
+        let entry;
+        try { entry = JSON.parse(line); } catch { entry = null; }
+        const text = entry && entry.type === 'user' ? entryText(entry) : '';
+        if (text.trim() && !HARNESS_ENTRY.test(text)) {
+          firstPrompt = false;
+          if (isWholeRelay(text)) return true;
+        }
+      } else if (firstPrompt && line.includes('"type":"user"')) {
+        let entry;
+        try { entry = JSON.parse(line); } catch { entry = null; }
+        const text = entry && entry.type === 'user' ? entryText(entry) : '';
+        if (text.trim() && !HARNESS_ENTRY.test(text)) firstPrompt = false;
+      }
+      if (!line.includes('"projectsUserTurn":true')) return false;
+      try {
+        const entry = JSON.parse(line);
+        return !!(entry && entry.type === 'user' && entry.projectsUserTurn === true);
+      } catch { return false; }
+    };
+    for (let pos = start; pos < size;) {
+      const n = fs.readSync(fd, chunk, 0, Math.min(chunk.length, size - pos), pos);
+      if (n <= 0) break;
+      pos += n;
+      // Split on bytes: a multi-byte character cut by the chunk edge stays in the carry.
+      let data = Buffer.concat([carry, chunk.subarray(0, n)]);
+      let nl;
+      while ((nl = data.indexOf(10)) !== -1) {
+        if (verdict(data.subarray(0, nl).toString('utf8'))) return { thread: true, offset: lineEnd, firstPrompt };
+        lineEnd += nl + 1;
+        data = data.subarray(nl + 1);
+      }
+      carry = Buffer.from(data);
     }
-    return false;
+    // A trailing line without its newline may still be written: judge it, but resume before it.
+    if (carry.length > 0 && verdict(carry.toString('utf8'))) return { thread: true, offset: lineEnd, firstPrompt };
+    return { thread: false, offset: lineEnd, firstPrompt };
   } catch {
-    return false;
+    return none;
   } finally {
     if (fd !== undefined) try { fs.closeSync(fd); } catch { /* ignore */ }
   }
+}
+
+/** Where the last negative deep scan of this session stopped: `{ path, offset, firstPrompt }`. */
+const SCAN_STATE = 'dotclaude-devops-thread-scan';
+
+/**
+ * The deep transcript check, incremental: a session that is no thread is asked
+ * on every tool call, so each call reads only the lines added since the last
+ * negative scan instead of the whole transcript again (#1259 harden).
+ */
+function deepScan(hook) {
+  const transcriptPath = hook.transcript_path;
+  if (!transcriptPath) return false;
+  let from = null;
+  try {
+    const st = readSessionFile(SCAN_STATE, hook.session_id, { exact: true });
+    const prev = st && JSON.parse(st.content);
+    if (prev && prev.path === transcriptPath) from = prev;
+  } catch { /* no or unreadable state: full scan */ }
+  const r = scanTranscript(transcriptPath, SCAN_BYTES, from);
+  if (!r.thread && hook.session_id) {
+    try { writeSessionFile(sessionFile(SCAN_STATE, hook.session_id), JSON.stringify({ path: transcriptPath, offset: r.offset, firstPrompt: r.firstPrompt })); } catch { /* best effort */ }
+  }
+  return r.thread;
 }
 
 /**
@@ -425,7 +504,7 @@ function isThread(hook, { deep = false } = {}) {
   const raw = typeof hook.prompt_raw === 'string' ? hook.prompt_raw : hook.prompt; // the dispatcher unwraps `prompt`
   // Only a prompt that is one envelope start to end (what the runtime sends): a paste with the user's own words is none.
   const wake = isWholeWake(raw);
-  const other = isHearthbotTool(hook.tool_name) || (deep && transcriptSaysThread(hook.transcript_path));
+  const other = isHearthbotTool(hook.tool_name) || (deep && deepScan(hook));
   // A local thread the coordinator spawned opens with the bare spawn note, the wake comes later.
   const relay = isWholeRelay(raw);
   if (other || relay || wake) markThread(hook.session_id);
@@ -555,6 +634,7 @@ module.exports = {
   openChecklistSteps,
   FEATURE,
   THREAD_FLAG,
+  scanTranscript,
   HEARTHBOT_PREFIX,
   RENAME_TOOL,
   POST_TOOL,
