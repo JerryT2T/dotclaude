@@ -27,9 +27,9 @@
  *   Allowed on main: deleting remote branches that are not the default
  *   branch (`git push <remote> --delete|-d <ref>...`, `git push <remote>
  *   :<ref>`) — it writes neither local nor remote main. Protected
- *   (case-insensitive): main, master and the branch refs/remotes/<remote>/HEAD
- *   points to for every remote named; a remote without a known HEAD blocks
- *   (fail closed). Every push in the command must be such a pure delete (no
+ *   (case-insensitive): main, master and the default branch of every remote
+ *   named (refs/remotes/<remote>/HEAD, else `git ls-remote --symref` with a
+ *   3 s timeout, else init.defaultBranch); none resolves → block (fail closed). Every push in the command must be such a pure delete (no
  *   --force/--mirror/--all/--prune, plain ref names only); any other write
  *   command chained in (`&& git commit`) still blocks. Bash only: a
  *   PowerShell command keeps the plain block.
@@ -59,11 +59,11 @@
 // A lib that fails to load (half-written during a plugin update, version skew)
 // makes this hook a silent no-op instead of a hook error on every Bash call
 // (AUD-028).
-let gitOut, hasNoCommits, isFirstCommitOnly, insideSafe, sentinelActive, isLinkedWorktree, gitCommonDir, samePath, isFastForwardOfMain, branchFix, foreignFix, threadWorktreeFor, ownWorktreeDecided, BYPASS, gitCommandRe, matchesGitCommand, gitSegments, unattributedGitWrite, WORD_END, remoteDeleteTargets;
+let gitOut, gitRun, hasNoCommits, isFirstCommitOnly, insideSafe, sentinelActive, isLinkedWorktree, gitCommonDir, samePath, isFastForwardOfMain, branchFix, foreignFix, threadWorktreeFor, ownWorktreeDecided, BYPASS, gitCommandRe, matchesGitCommand, gitSegments, unattributedGitWrite, WORD_END, remoteDeleteTargets;
 try {
   require('../lib/plugin-guard');
   ({ gitCommandRe, matchesGitCommand, gitSegments, unattributedGitWrite, isFastForwardOfMain, WORD_END, remoteDeleteTargets } = require('../lib/ship-guard-match'));
-  ({ gitOut } = require('../lib/git-timeout'));
+  ({ gitOut, gitRun } = require('../lib/git-timeout'));
   ({ hasNoCommits, isFirstCommitOnly } = require('../lib/empty-repo'));
   ({ insideSafe } = require('../lib/thread-rights'));
   ({ isActive: sentinelActive } = require('../lib/ship-sentinel'));
@@ -119,6 +119,26 @@ function isGitRepo(cwd) {
  */
 function hasRemote(cwd) {
   return gitOut(cwd, ['remote', 'get-url', 'origin']) !== null;
+}
+
+const LS_REMOTE_TIMEOUT_MS = 3000;
+
+/**
+ * The default branch of `remote`: refs/remotes/<remote>/HEAD, else (it is unset
+ * when the remote was added without a fetch of its HEAD, #1275) the HEAD symref
+ * a short `git ls-remote --symref` reports, else init.defaultBranch. null when
+ * nothing resolves — the caller then fails closed.
+ */
+function defaultBranchOf(cwd, remote) {
+  if (gitOut(cwd, ['remote', 'get-url', remote]) === null) return null; // not a configured remote
+  const head = gitOut(cwd, ['symbolic-ref', '--quiet', '--short', `refs/remotes/${remote}/HEAD`]);
+  if (head && head.startsWith(`${remote}/`)) return head.slice(remote.length + 1);
+  try {
+    const out = gitRun(cwd, ['ls-remote', '--symref', remote, 'HEAD'], LS_REMOTE_TIMEOUT_MS);
+    const m = /^ref:\s+refs\/heads\/(\S+)\s+HEAD\s*$/m.exec(out);
+    if (m) return m[1];
+  } catch { /* offline, timeout, unknown remote → next fallback */ }
+  return gitOut(cwd, ['config', '--get', 'init.defaultBranch']);
 }
 
 let inputData = '';
@@ -226,9 +246,9 @@ function checkDir(hook, tool, cmd, cwd, otherWrite) {
       const protectedRefs = new Set(['main', 'master']);
       let known = true;
       for (const remote of t.remotes) {
-        const head = gitOut(cwd, ['symbolic-ref', '--quiet', '--short', `refs/remotes/${remote}/HEAD`]);
-        if (!head || !head.startsWith(`${remote}/`)) { known = false; break; }
-        protectedRefs.add(head.slice(remote.length + 1).toLowerCase());
+        const def = defaultBranchOf(cwd, remote);
+        if (!def) { known = false; break; }
+        protectedRefs.add(def.toLowerCase());
       }
       if (known && !t.refs.some(r => protectedRefs.has(r.toLowerCase()))) return;
     }
