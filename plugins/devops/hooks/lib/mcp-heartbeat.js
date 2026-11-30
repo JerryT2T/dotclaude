@@ -64,11 +64,12 @@ function matchesPidFile(fileName, head) {
 
 function readEntry(file, legacy) {
   try {
-    const lines = fs.readFileSync(file, 'utf8').trim().split(/\s+/);
+    const lines = fs.readFileSync(file, 'utf8').trim().split(/\r?\n/).map((l) => l.trim());
     const pid = parseInt(lines[0], 10);
     const ppid = parseInt(lines[1], 10);
     const root = lines[2] || null;
-    return { file, pid: pid > 0 ? pid : null, ppid: ppid > 0 ? ppid : null, root, mtimeMs: fs.statSync(file).mtimeMs, legacy };
+    const sessionId = lines[3] || null;
+    return { file, pid: pid > 0 ? pid : null, ppid: ppid > 0 ? ppid : null, root, sessionId, mtimeMs: fs.statSync(file).mtimeMs, legacy };
   } catch { return null; /* vanished between readdir and read */ }
 }
 
@@ -190,6 +191,15 @@ function completionMcpDown(serverName = SERVER_NAME, opts = {}) {
  */
 function sessionLiveness(serverName, opts = {}) {
   const own = opts.ppid === undefined ? parseInt(process.env.CLAUDE_PID, 10) : opts.ppid;
+  const sid = (opts.sessionId === undefined ? process.env.CLAUDE_CODE_SESSION_ID || process.env.CLAUDE_SESSION_ID : opts.sessionId) || '';
+  // #1262: a server that recorded this session's id IS this session's server,
+  // whatever its parent chain looks like (project threads, Remote Control).
+  if (sid) {
+    const byId = heartbeats(serverName).filter((h) => h.sessionId === sid && h.pid && isProcessAlive(h.pid));
+    if (byId.length) {
+      return { alive: true, verdict: 'own', own: own > 1 ? own : null, by: 'session-id', servers: byId.map((h) => ({ pid: h.pid, ppid: h.ppid })) };
+    }
+  }
   if (!(own > 1)) {
     const alive = isMcpServerAlive(serverName);
     return { alive, verdict: alive ? 'machine-wide' : 'none', own: null, servers: [] };
@@ -199,7 +209,7 @@ function sessionLiveness(serverName, opts = {}) {
   // same server as its per-process entry, not an unattributable one.
   const perProcess = new Set(all.filter((h) => !h.legacy).map((h) => h.pid));
   const live = all.filter((h) => !(h.legacy && perProcess.has(h.pid)));
-  const servers = live.map((h) => ({ pid: h.pid, ppid: h.ppid }));
+  const servers = live.map((h) => ({ pid: h.pid, ppid: h.ppid, sessionId: h.sessionId || undefined }));
   if (live.length === 0) return { alive: false, verdict: 'none', own, servers };
   if (live.some((h) => h.ppid === own)) return { alive: true, verdict: 'own', own, servers };
   if (live.some((h) => !h.ppid)) return { alive: true, verdict: 'unattributed', own, servers };
@@ -214,6 +224,32 @@ function livenessLogFile() {
 const LIVENESS_LOG_MAX_LINES = 200;
 
 /**
+ * The parent chain of a process (`pid>ppid>...`, at most 8 hops), for the
+ * foreign-only evidence only. Best-effort: [] when the lookup is unavailable.
+ * @param {number|null} pid
+ * @returns {number[]}
+ */
+function ancestorChain(pid) {
+  const chain = [];
+  if (process.env.VITEST && !process.env.DEVOPS_TEST_ANCESTORS) return chain; // no process spawns in unit tests
+  try {
+    const { execFileSync } = require('child_process');
+    let cur = pid;
+    for (let i = 0; i < 8 && cur > 1 && !chain.includes(cur); i++) {
+      chain.push(cur);
+      const out = process.platform === 'win32'
+        ? execFileSync('powershell', ['-NoProfile', '-Command', `(Get-CimInstance Win32_Process -Filter 'ProcessId=${cur}').ParentProcessId`], { encoding: 'utf8', timeout: 3000, windowsHide: true })
+        : execFileSync('ps', ['-o', 'ppid=', '-p', String(cur)], { encoding: 'utf8', timeout: 2000 });
+      cur = parseInt(out, 10);
+    }
+  } catch { /* partial chain is still evidence */ }
+  return chain;
+}
+
+/** The same foreign-only picture is not re-probed (ancestor chains cost PowerShell calls) within this window. */
+const FOREIGN_REPROBE_MS = 10 * 60 * 1000;
+
+/**
  * Record a `foreign-only` verdict: CLAUDE_PID next to every live server's
  * parent, plus what tells a project thread or cloud session apart. The line is
  * the evidence a later check needs to decide whether the per-session match
@@ -221,9 +257,11 @@ const LIVENESS_LOG_MAX_LINES = 200;
  * A picture identical to the last recorded one is not written again.
  * Best-effort: a failed write never reaches the hook.
  */
-function traceForeignOnly(serverName, detail) {
+function traceForeignOnly(serverName, detail, chainOf = ancestorChain) {
   try {
-    const signature = `server=${serverName} own=${detail.own} servers=${detail.servers.map((s) => `${s.pid}:${s.ppid}`).sort().join(',')}`;
+    const sid = process.env.CLAUDE_CODE_SESSION_ID || process.env.CLAUDE_SESSION_ID || '';
+    const sids = detail.servers.map((s) => `${s.pid}=${s.sessionId || '-'}`).join(',');
+    const base = `server=${serverName} own=${detail.own} servers=${detail.servers.map((s) => `${s.pid}:${s.ppid}`).sort().join(',')} sid=${sid || '-'} serverSids=${sids}`;
     const kind = [
       process.env.CLAUDE_CODE_ENTRYPOINT ? `entrypoint=${process.env.CLAUDE_CODE_ENTRYPOINT}` : '',
       process.env.CLAUDE_CODE_REMOTE ? 'remote=1' : '',
@@ -233,6 +271,12 @@ function traceForeignOnly(serverName, detail) {
     let lines = [];
     try { lines = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean); } catch { /* first record */ }
     const last = lines[lines.length - 1] || '';
+    // Cheap check first: the same picture recorded within the re-probe window needs no chain probe
+    // (up to 8 PowerShell calls per chain on Windows, on every foreign-only verdict of the hook path).
+    const lastAt = Date.parse(last.split(' ')[0]);
+    if (last.includes(` foreign-only ${base} chains=`) && Number.isFinite(lastAt) && Date.now() - lastAt < FOREIGN_REPROBE_MS) return;
+    const chains = [`own:${chainOf(detail.own).join('>')}`, ...detail.servers.map((s) => `${s.pid}:${chainOf(s.pid).join('>')}`)].join(' ');
+    const signature = `${base} chains=${chains}`;
     if (last.includes(signature)) return;
     lines.push(`${new Date().toISOString()} foreign-only ${signature}${kind ? ` ${kind}` : ''}`);
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -246,5 +290,5 @@ const SERVER_NAME = 'dotclaude';
 module.exports = {
   PREFIX, HEARTBEAT_DIR, SERVER_NAME, pidFileFor, processPidFileFor, isProcessAlive,
   heartbeats, heartbeatState, isMcpServerAlive, isMcpServerAliveForSession,
-  sessionLiveness, tracedSessionLiveness, completionMcpDown, livenessLogFile,
+  sessionLiveness, tracedSessionLiveness, completionMcpDown, livenessLogFile, ancestorChain, traceForeignOnly,
 };

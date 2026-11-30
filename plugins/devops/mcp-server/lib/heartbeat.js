@@ -118,16 +118,19 @@ export function writeLease(root, pid = process.pid) {
 }
 
 /** Write this process's heartbeat files (no exit handlers). */
-export function writeHeartbeat(name, pid = process.pid, dir = tmpdir(), ppid = process.ppid, root = PLUGIN_ROOT) {
+export function writeHeartbeat(name, pid = process.pid, dir = tmpdir(), ppid = process.ppid, root = PLUGIN_ROOT, sessionId = process.env.CLAUDE_CODE_SESSION_ID || process.env.CLAUDE_SESSION_ID || "") {
   mkdirSync(heartbeatDir(dir), { recursive: true });
   // Line 2 = the parent (the Claude Code session that spawned this server):
   // hooks match it to their own parent to tell this session's server from a
   // neighbour's. Old readers parseInt line 1 and ignore the rest.
   // Line 3 = the plugin root this server was started from: pre.mcp.health checks
   // that its files still exist after a mid-session plugin update.
+  // Line 4 = the session id from the server's env (empty when none): hooks
+  // match a server to their session by it first, the parent check is the fallback.
   writeFileSync(processPidFile(name, pid, dir), `${pid}
 ${ppid > 0 ? ppid : 0}
-${root}`, "utf8");
+${root}
+${String(sessionId).replace(/\s/g, "")}`, "utf8");
   try { writeFileSync(legacyPidFile(name, dir), String(pid), "utf8"); } catch { /* legacy is best-effort */ }
 }
 
