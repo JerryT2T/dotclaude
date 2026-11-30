@@ -91,6 +91,34 @@ describe("pre.title.topic", () => {
     expect(run([prompt("go"), title(SOLO + "Fix")], SOLO + LONG, { tool_name: "Bash" }).status).toBe(0);
   });
 
+  // #1269: a status/activity icon inside the topic is refused every time, on both tools.
+  const RENAME = "mcp__hearthbot__rename_thread";
+  test.each([
+    ["⏳ ➜ 🤖 👉 Topic"],
+    ["⏳ ➜ 🤖 Fix ⏳ login"],
+    ["👉 ➜ 🚀 Ship 🧪 it"],
+  ])("an icon in the topic is refused: %s", (t) => {
+    const r = run([prompt("go"), title(SOLO + "Fix login")], t);
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain("only in the head");
+    // refused again on the repeat: no once-per-topic memory
+    const again = run([prompt("go"), title(SOLO + "Fix login"), result("u0", r.stderr)], t);
+    expect(again.status).toBe(2);
+    expect(run([prompt("go")], t, { tool_name: RENAME }).status).toBe(2);
+  });
+
+  test("clean heads pass on both tools", () => {
+    for (const t of ["⏳ ➜ 🤖 Topic", "👉 ➜ 🚀 Topic"]) {
+      expect(run([prompt("go"), title(SOLO + "Fix login")], t).status).toBe(0);
+      expect(run([prompt("go")], t, { tool_name: RENAME }).status).toBe(0);
+    }
+  });
+
+  test("rename_thread: no length check (no transcript title to compare), a plain title passes", () => {
+    expect(run([prompt("go")], SOLO + LONG, { tool_name: RENAME }).status).toBe(0);
+    expect(run([prompt("go")], "Plain 🤖 title", { tool_name: RENAME }).status).toBe(0);
+  });
+
   test("main() returns the block for a refused call and null otherwise", () => {
     const transcript = path.join(dir, "m.jsonl");
     fs.writeFileSync(transcript, [prompt("go"), title(SOLO + "Fix")].join("\n") + "\n");

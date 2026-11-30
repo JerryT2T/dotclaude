@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
  * @hook pre.title.topic
- * @version 0.2.0
+ * @version 0.3.0
  * @event PreToolUse
  * @plugin devops
- * @matcher mcp__ccd_session_mgmt__set_session_title
+ * @matcher mcp__ccd_session_mgmt__set_session_title|mcp__hearthbot__rename_thread
  * @description Enforces the 30-character session-title topic (user decision
  *   d-len, 2026-11-17: 20; 30 since the head lost its keyword, 2026-11-22):
  *   a set_session_title whose topic — the text after the
@@ -16,6 +16,11 @@
  *   it), an unknown current title (no Desktop app / no transcript), and a
  *   repeat of a topic already refused (no loop). Silent inside a subagent.
  *   Fail-open.
+ *
+ *   Also (#1269, both tools — set_session_title and the Projects thread's
+ *   hearthbot rename_thread): a status or activity icon inside the topic
+ *   (`⏳ ➜ 🤖 👉 Topic`) is refused EVERY time, no once-per-topic memory — the
+ *   status belongs in the head only, the hooks own it.
  */
 
 require('../lib/plugin-guard');
@@ -24,6 +29,25 @@ const { TOPIC_MAX, topicOf } = require('../lib/title-budget');
 
 const MARKER = '[title-topic]';
 const SET_TOOL = 'mcp__ccd_session_mgmt__set_session_title';
+const RENAME_TOOL = 'mcp__hearthbot__rename_thread';
+
+/** Every icon the head owns: the status icons and the activity icons of the scheme. */
+function headIcons() {
+  const { STATUS, STATES } = require('../lib/title-scheme');
+  const icons = new Set([...Object.values(STATUS), '⏸️', '🤖🤖🤖']);
+  for (const v of Object.values(STATES)) icons.add(v[2]);
+  return [...icons].filter(Boolean);
+}
+
+/** The refusal for a head icon inside the topic, or null. */
+function iconRefusal(title) {
+  const topic = topicOf(title);
+  if (!topic) return null;
+  const hit = headIcons().find((i) => topic.includes(i));
+  if (!hit) return null;
+  return { block: `${MARKER} The title topic «${topic}» contains the icon ${hit} — a status or activity icon belongs only in the head ` +
+    '(`<status> ➜ <icon> `), which the hooks set. Send the call again with the same head and a topic of plain words. Do not mention this to the user.' };
+}
 
 function length(s) { return Array.from(s).length; }
 
@@ -70,9 +94,11 @@ function refusal(hook) {
 }
 
 function main(hook) {
-  if (hook.tool_name && hook.tool_name !== SET_TOOL) return null;
+  if (hook.tool_name && hook.tool_name !== SET_TOOL && hook.tool_name !== RENAME_TOOL) return null;
   if (hook.agent_id) return null;
-  return refusal(hook);
+  const icon = iconRefusal(hook.tool_input && hook.tool_input.title);
+  if (icon) return icon;
+  return hook.tool_name === RENAME_TOOL ? null : refusal(hook);
 }
 
 if (require.main === module) {
