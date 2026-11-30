@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.418.3] — 2026-11-30
+
+### Fixed
+- **devops Home, tab-row tooltips:** the tooltips of the bed chip and ↻ open above the tab row now, over the head card, instead of under the bed row, the action chips and the project rows that covered them; they are narrower so they stay inside a narrow pane.
+
 ## [0.418.2] — 2026-11-30
 
 ### Fixed
