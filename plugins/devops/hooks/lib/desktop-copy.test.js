@@ -5,7 +5,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const { isRpmCopy, desktopCopyLag, localInstall, cloudVersion, channelLag, mirrorToRpm, versionNotice } = require("./desktop-copy");
+const { isRpmCopy, desktopCopyLag, localInstall, cloudVersion, channelLag, mirrorToRpm, versionNotice, urgentCloudGap, minorGap } = require("./desktop-copy");
 
 function writePlugin(dir, name, version) {
   fs.mkdirSync(path.join(dir, ".claude-plugin"), { recursive: true });
@@ -164,16 +164,38 @@ describe("desktop-copy", () => {
     });
 
     test("Desktop before the mirror, Desktop after it, and the CLI each get their line", () => {
-      install("0.334.1");
+      install("0.328.0");
       expect(versionNotice({ pluginRoot: rpmRoot, home }))
-        .toBe("ℹ devops: lokal 0.334.1 (alpha), Desktop zieht ab der nächsten Session nach · Cloud 0.326.0 updaten → „Cloud updaten“");
+        .toBe("ℹ devops: lokal 0.328.0 (alpha), Desktop zieht ab der nächsten Session nach · Cloud 0.326.0 updaten → „Cloud updaten“");
       mirror();
       expect(versionNotice({ pluginRoot: rpmRoot, home }))
-        .toBe("ℹ devops: lokal 0.334.1 (alpha) · Cloud 0.326.0 updaten (Desktop nutzt schon lokal), unkritisch → „Cloud updaten“");
+        .toBe("ℹ devops: lokal 0.328.0 (alpha) · Cloud 0.326.0 updaten (Desktop nutzt schon lokal), unkritisch → „Cloud updaten“");
       expect(versionNotice({ pluginRoot: cache, home }))
-        .toBe("ℹ devops: lokal 0.334.1 (alpha) · Cloud 0.326.0 updaten, unkritisch → „Cloud updaten“");
+        .toBe("ℹ devops: lokal 0.328.0 (alpha) · Cloud 0.326.0 updaten, unkritisch → „Cloud updaten“");
       expect(versionNotice({ pluginRoot: cache, home, lang: "en" }))
-        .toBe('ℹ devops: local 0.334.1 (alpha) · update Cloud 0.326.0, not urgent → "update cloud"');
+        .toBe('ℹ devops: local 0.328.0 (alpha) · update Cloud 0.326.0, not urgent → "update cloud"');
+    });
+
+    test("#1264: a gap of 3 minor versions is urgent, 2 is not (any thread state)", () => {
+      install("0.329.0");
+      mirror();
+      expect(versionNotice({ pluginRoot: cache, home, threadSeen: false }))
+        .toBe("ℹ devops: lokal 0.329.0 (alpha) · Cloud 0.326.0 hinkt 3 Versionen hinterher — dringend: Cloud-Threads laufen ohne die letzten Fixes → „Cloud updaten“");
+      expect(versionNotice({ pluginRoot: cache, home, lang: "en", threadSeen: true }))
+        .toBe('ℹ devops: local 0.329.0 (alpha) · Cloud 0.326.0 is 3 versions behind — urgent: cloud threads run without the latest fixes → "update cloud"');
+      expect(urgentCloudGap({ pluginRoot: cache, home })).toEqual({ gap: 3, local: "0.329.0", cloud: "0.326.0" });
+      install("0.328.9");
+      expect(versionNotice({ pluginRoot: cache, home, threadSeen: false })).toMatch(/unkritisch/);
+      expect(versionNotice({ pluginRoot: cache, home, threadSeen: true })).toMatch(/nicht unkritisch/);
+      expect(urgentCloudGap({ pluginRoot: cache, home })).toBeNull();
+    });
+
+    test("#1264: a patch-only lag never counts as a gap; a major step is always urgent", () => {
+      expect(minorGap("0.326.9", "0.326.0")).toBe(0);
+      expect(minorGap("0.329.0", "0.326.0")).toBe(3);
+      expect(minorGap("0.326.0", "0.329.0")).toBe(0);
+      expect(minorGap("1.0.0", "0.326.0")).toBeGreaterThanOrEqual(3);
+      expect(minorGap("garbage", "0.326.0")).toBe(0);
     });
 
     test("channelLag compares the install with the channel it is pinned to", () => {

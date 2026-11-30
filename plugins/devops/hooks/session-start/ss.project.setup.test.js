@@ -203,6 +203,15 @@ describe("catalog shadow warning", () => {
     expect(w).toContain("ℹ devops: lokal 0.339.1 (alpha), Desktop zieht ab der nächsten Session nach · Cloud 0.326.0 updaten → „Cloud updaten“");
   });
 
+  test("#1264: a gap of 3+ minor versions makes the line URGENT and names the card's next step", () => {
+    const home = homeWith({ "devops@dotclaude": [user("0.339.1", "2026-11-01T15:00:00Z", { channel: "alpha" })] });
+    const root = catalogRoot("0.326.0");
+    fs.writeFileSync(path.join(path.dirname(root), "manifest.json"), JSON.stringify({ plugins: [{ id: path.basename(root), name: "devops", marketplaceName: "dotclaude", updatedAt: "x" }] }));
+    const w = versionLine({ pluginRoot: root, home });
+    // 13 minors behind, Desktop already caught up? here it is the "catches up" branch: still flagged urgent
+    expect(w).toMatch(/URGENT.*13 minor versions.*every session.*completion card names the update as its next step/s);
+  });
+
   test("silent for a plain Claude Code install or a missing registry", () => {
     const home = homeWith({ "devops@dotclaude": [user("0.339.1", "2026-11-01T15:00:00Z")] });
     expect(versionLine({ pluginRoot: path.join(home, ".claude", "plugins", "cache", "dotclaude", "devops", "0.339.1"), home })).toBeNull();

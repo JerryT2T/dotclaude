@@ -1678,6 +1678,15 @@ function heldShipForeign(open) {
   return Array.isArray(open) ? open.filter(it => it && typeof it === 'object' && shipForeignOf(it) && it.finding !== 'in-scope') : [];
 }
 
+/** The urgent claude.ai-copy gap (3+ minor versions) of this machine, or null; never throws. */
+function cloudGapOf() {
+  try {
+    return cjsRequire(join(PLUGIN_ROOT, 'hooks', 'lib', 'desktop-copy.js')).urgentCloudGap({ pluginRoot: PLUGIN_ROOT });
+  } catch {
+    return null;
+  }
+}
+
 /** The ship buttons' items of the card (card-widget.js#shipForeignButtons), in card order. */
 function shipForeignItems(input) {
   return normalizeOpenItems(input.open).filter(it => it.ship).map(it => it.ship);
@@ -2351,8 +2360,12 @@ function baseDecisionBlock(input, lang, key, delivery, state) {
   // The backlog hint (cleanup's sibling): where the card offers Aufräumen, a backlog piled up against its
   // 30-day mean (backlog-report.json, scripts/backlog-scan.js) adds a 📋 point and the "Backlog abarbeiten" button.
   const backlog = CONCLUDE_KEYS.has(key) || key === 'released' ? backlogHint(input.cwd, lang) : null;
+  const cloudGap = (CONCLUDE_KEYS.has(key) || key === 'released') && input._cloudGap ? input._cloudGap : null;
+  const cloudPoint = cloudGap ? (lang === 'en'
+    ? `Cloud copy ${cloudGap.cloud} is ${cloudGap.gap >= 1000 ? 'far' : cloudGap.gap + ' versions'} behind — update cloud`
+    : `Cloud-Kopie ${cloudGap.cloud} liegt ${cloudGap.gap >= 1000 ? 'weit' : cloudGap.gap + ' Versionen'} zurück — Cloud updaten`) : '';
   return {
-    heading, context, points: [...iconizePoints(shown, input), ...(backlog ? [pointIcon('📋', backlog.point)] : [])], buttonsKey, version: ctx.version || null, replies, noShip, guideHandoff, appStart,
+    heading, context, points: [...iconizePoints(shown, input), ...(backlog ? [pointIcon('📋', backlog.point)] : []), ...(cloudPoint ? [pointIcon('⬆️', cloudPoint)] : [])], buttonsKey, cloudUpdate: !!cloudGap, version: ctx.version || null, replies, noShip, guideHandoff, appStart,
     cleanup: CONCLUDE_KEYS.has(key) || key === 'released' ? cleanupReplies(input, lang) : [],
     shipForeign: CONCLUDE_KEYS.has(key) || key === 'released' ? shipForeignItems(input) : [],
     backlog: backlog ? backlog.prompt : '',
@@ -2475,6 +2488,7 @@ function buildCardModel(input, lang, key, buildId, usageData, delta5h, deltaWk, 
     replies: decision.replies || [],
     cleanup: decision.cleanup || [],
     shipForeign: decision.shipForeign || [],
+    cloudUpdate: !!decision.cloudUpdate,
     backlog: decision.backlog || '',
     noShip: !!decision.noShip,
     guideHandoff: decision.guideHandoff || null,
@@ -3145,6 +3159,11 @@ function buildCompletionCard(params) {
 
   // 3d. This server process older than the installed plugin: one info line.
   params._staleServerLine = hasBody(params.variant) ? staleServerLine(params.lang || 'de') : null;
+
+  // 3e. #1264: the claude.ai copy 3+ minor versions behind: the card names the update as its next step
+  //     while the gap holds (hooks/lib/desktop-copy.js#urgentCloudGap). Reads the local install, so the
+  //     no-usage test mode skips it.
+  params._cloudGap = hasBody(params.variant) && process.env.DEVOPS_COMPLETION_NO_USAGE !== '1' ? cloudGapOf() : null;
 
   // 4. Render the full card, and stash the same structured model + repoUrl on
   //    `params` so ctaActionsNote (the Desktop widget) can reuse it without a

@@ -251,6 +251,12 @@ export const BACKLOG = {
   en: { label: "Run the backlog", icon: "list-check", tooltip: "Puts \"run the backlog\" into the input box — Enter starts the backlog run (one short question set first)." },
 };
 
+/** The cloud-update button (#1264): the router phrase of devops update / the cloud guide (hooks/lib/desktop-copy.js CLOUD_PROMPT). */
+export const CLOUD_UPDATE = {
+  de: { label: "Cloud updaten", icon: "refresh", prompt: "Cloud updaten", tooltip: "Die claude.ai-Kopie liegt 3 oder mehr Versionen zurück — startet den Cloud-Update-Guide." },
+  en: { label: "Update cloud", icon: "refresh", prompt: "update cloud", tooltip: "The claude.ai copy is 3 or more versions behind — starts the cloud update guide." },
+};
+
 export const CLEANUP = {
   de: { label: "Aufräumen", icon: "trash", tooltip: "Legt die vorbereitete Antwort auf die Aufräum-Hinweise ins Eingabefeld — Enter sendet." },
   en: { label: "Clean up", icon: "trash", tooltip: "Puts the prepared answer to the cleanup hints into the input box — Enter sends." },
@@ -436,6 +442,11 @@ export function buttonsFor(buttonsKey, lang = "de", opts = {}) {
     const b = BACKLOG[lang] || BACKLOG.de;
     buttons.push({ label: b.label, icon: b.icon, prompt: backlog, tooltip: b.tooltip });
   }
+  // #1264: the claude.ai copy trails by 3+ minor versions: the update is the card's next step.
+  if (opts && opts.cloudUpdate && !(Array.isArray(opts.custom) && opts.custom.length)) {
+    const c = CLOUD_UPDATE[lang] || CLOUD_UPDATE.de;
+    buttons.push({ label: c.label, icon: c.icon, prompt: c.prompt, tooltip: c.tooltip });
+  }
   if (opts && opts.appStart) buttons.push(appStartButton(lang));
   const handoff = opts && opts.guideHandoff;
   if (handoff && handoff.service && !(guideStep && !(opts && opts.readOnly))) buttons.push(guideHandoffButton(handoff.service, lang));
@@ -462,7 +473,7 @@ const WRAP_LABEL_MAX = 24;
 export function wrapUpArgs(model) {
   if (!model || model.variant === "test-minimal") return {};
   const lang = model.lang === "en" ? "en" : "de";
-  const buttons = buttonsFor(model.buttonsKey, lang, { custom: model.customButtons, extra: model.extraButtons, version: model.promoteVersion, replies: model.replies, cleanup: model.cleanup, shipForeign: model.shipForeign, backlog: model.backlog, noShip: model.noShip, guideHandoff: model.guideHandoff, appStart: model.appStart, nextStep: model.nextStep, readOnly: model.readOnly, close: model.close });
+  const buttons = buttonsFor(model.buttonsKey, lang, { custom: model.customButtons, extra: model.extraButtons, version: model.promoteVersion, replies: model.replies, cleanup: model.cleanup, shipForeign: model.shipForeign, cloudUpdate: model.cloudUpdate, backlog: model.backlog, noShip: model.noShip, guideHandoff: model.guideHandoff, appStart: model.appStart, nextStep: model.nextStep, readOnly: model.readOnly, close: model.close });
   if (!buttons.length) return {};
   // The close button is the second choice beside a promotion: promote or call it done.
   const rest = buttons.filter((a) => !a.primary);
@@ -661,7 +672,7 @@ export function cardWidgetData(model, repoUrl = "") {
   const nz = (v) => (v ? v : undefined);
   const arr = (a) => (Array.isArray(a) ? a : []);
   const list = (a) => (arr(a).length ? a : undefined);
-  const buttons = buttonsFor(model.buttonsKey, lang, { custom: model.customButtons, extra: model.extraButtons, version: model.promoteVersion, replies: model.replies, cleanup: model.cleanup, shipForeign: model.shipForeign, backlog: model.backlog, noShip: model.noShip, guideHandoff: model.guideHandoff, appStart: model.appStart, nextStep: model.nextStep, readOnly: model.readOnly, close: model.close });
+  const buttons = buttonsFor(model.buttonsKey, lang, { custom: model.customButtons, extra: model.extraButtons, version: model.promoteVersion, replies: model.replies, cleanup: model.cleanup, shipForeign: model.shipForeign, cloudUpdate: model.cloudUpdate, backlog: model.backlog, noShip: model.noShip, guideHandoff: model.guideHandoff, appStart: model.appStart, nextStep: model.nextStep, readOnly: model.readOnly, close: model.close });
   const prNum = model.pipelinePr && model.pipelinePr.number;
   const b = model.budget;
   let bu;

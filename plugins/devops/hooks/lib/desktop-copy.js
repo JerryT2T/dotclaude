@@ -278,6 +278,34 @@ function channelLag({ home = os.homedir(), remoteTags }) {
 
 const CLOUD_PROMPT = { de: 'Cloud updaten', en: 'update cloud' };
 
+/** From this many minor versions behind, the account copy lags urgently (#1264). */
+const URGENT_CLOUD_GAP = 3;
+
+/**
+ * How many minor versions the account copy trails the local install (a major
+ * step counts as far behind), or 0 when it is current, ahead or unknown.
+ * @returns {number}
+ */
+function minorGap(local, cloud) {
+  const a = /^(\d+)\.(\d+)/.exec(String(local || ''));
+  const b = /^(\d+)\.(\d+)/.exec(String(cloud || ''));
+  if (!a || !b || compareVersions(cloud, local) >= 0) return 0;
+  return a[1] === b[1] ? Number(a[2]) - Number(b[2]) : 1000;
+}
+
+/**
+ * The urgent gap of the account copy, or null: `{ gap, local, cloud }` once it trails by
+ * URGENT_CLOUD_GAP minor versions or more. The completion card names the update as its next
+ * step for as long as this returns a value (mcp-server/index.js#buildDecisionBlock).
+ */
+function urgentCloudGap({ pluginRoot, home = os.homedir() }) {
+  const inst = localInstall(home);
+  if (!inst) return null;
+  const cloud = cloudVersion({ pluginRoot, home });
+  const gap = cloud ? minorGap(inst.version, cloud) : 0;
+  return gap >= URGENT_CLOUD_GAP ? { gap, local: inst.version, cloud } : null;
+}
+
 /**
  * The one version line of a CLI or Desktop session, or null when the local
  * install and the account copy agree. Always lokal first, then Cloud. It claims
@@ -302,6 +330,15 @@ function versionNotice({ pluginRoot, home = os.homedir(), lang = 'de', threadSee
       : `ℹ devops: ${local}, Desktop zieht ab der nächsten Session nach · Cloud ${cloud} updaten ${arrow}`;
   }
   const note = desktop ? (en ? ' (Desktop already runs local)' : ' (Desktop nutzt schon lokal)') : '';
+  // #1264: three or more minor versions behind is urgent whatever ran here: the notice then
+  // shows at every session start (ss.project.setup#versionLine) and the card names the update.
+  const gap = minorGap(inst.version, cloud);
+  if (gap >= URGENT_CLOUD_GAP) {
+    const n = gap >= 1000 ? '' : ` ${gap}`;
+    return en
+      ? `ℹ devops: ${local} · Cloud ${cloud} is${n ? n + ' versions' : ' far'} behind${note} — urgent: cloud threads run without the latest fixes ${arrow}`
+      : `ℹ devops: ${local} · Cloud ${cloud} hinkt${n ? n + ' Versionen' : ' weit'} hinterher${note} — dringend: Cloud-Threads laufen ohne die letzten Fixes ${arrow}`;
+  }
   // A Claude Project thread ran on this machine: cloud threads run the account
   // copy, so its lag is no longer harmless.
   if (threadSeen) {
@@ -314,4 +351,4 @@ function versionNotice({ pluginRoot, home = os.homedir(), lang = 'de', threadSee
     : `ℹ devops: ${local} · Cloud ${cloud} updaten${note}, unkritisch ${arrow}`;
 }
 
-module.exports = { isRpmCopy, desktopCopyLag, remoteCopyLag, localInstall, cloudVersion, channelLag, mirrorToRpm, versionNotice, CLOUD_PROMPT };
+module.exports = { isRpmCopy, desktopCopyLag, remoteCopyLag, localInstall, cloudVersion, channelLag, mirrorToRpm, versionNotice, urgentCloudGap, minorGap, URGENT_CLOUD_GAP, CLOUD_PROMPT };
