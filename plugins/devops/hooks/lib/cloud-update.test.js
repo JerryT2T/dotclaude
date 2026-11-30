@@ -105,7 +105,7 @@ describe("claim: one updater at a time, once per version", () => {
 describe("planCloudUpdate", () => {
   test("no thread marker: the lag is only mentioned, nothing is started or claimed", () => {
     const home = mk("cu-home-");
-    expect(cu.planCloudUpdate({ home, version: "0.400.0", cloudVersion: "0.390.0", threadSeen: false, now: T0 }))
+    expect(cu.planCloudUpdate({ home, version: "0.400.0", cloudVersion: "0.398.0", threadSeen: false, now: T0 }))
       .toMatchObject({ start: false, reason: expect.stringMatching(/harmless/) });
     expect(cu.readState(home).attempts).toEqual({});
   });
@@ -115,20 +115,20 @@ describe("planCloudUpdate", () => {
     fs.mkdirSync(path.join(home, ".claude"), { recursive: true });
     fs.writeFileSync(path.join(home, ".claude", "devops-config.json"), JSON.stringify({ cloud: { autoUpdate: false } }));
     expect(cu.switchOn(home)).toBe(false);
-    expect(cu.planCloudUpdate({ home, version: "0.400.0", cloudVersion: "0.390.0", threadSeen: true, now: T0 }).start).toBe(false);
+    expect(cu.planCloudUpdate({ home, version: "0.400.0", cloudVersion: "0.398.0", threadSeen: true, now: T0 }).start).toBe(false);
     expect(cu.readState(home).attempts).toEqual({});
   });
 
   test("default on: a thread marker and a lag start the update, once", () => {
     const home = mk("cu-home-");
     expect(cu.switchOn(home)).toBe(true);
-    expect(cu.planCloudUpdate({ home, version: "0.400.0", cloudVersion: "0.390.0", threadSeen: true, now: T0 }).start).toBe(true);
-    expect(cu.planCloudUpdate({ home, version: "0.400.0", cloudVersion: "0.390.0", threadSeen: true, now: T0 + 1000 }).start).toBe(false);
+    expect(cu.planCloudUpdate({ home, version: "0.400.0", cloudVersion: "0.398.0", threadSeen: true, now: T0 }).start).toBe(true);
+    expect(cu.planCloudUpdate({ home, version: "0.400.0", cloudVersion: "0.398.0", threadSeen: true, now: T0 + 1000 }).start).toBe(false);
   });
 });
 
 describe("the instruction", () => {
-  const text = cu.updateInstruction({ version: "0.400.0", cloudVersion: "0.390.0", script: "C:\\p\\scripts\\cloud-update.js", lang: "en" });
+  const text = cu.updateInstruction({ version: "0.400.0", cloudVersion: "0.398.0", script: "C:\\p\\scripts\\cloud-update.js", lang: "en" });
 
   test("names the steps, runs inside a turn that runs anyway, never in a thread", () => {
     expect(text).toContain("Customize → Plugins → Manage marketplaces → dotclaude");
@@ -166,27 +166,28 @@ describe("the notice: with a thread marker the lag is no longer 'unkritisch'", (
     fs.mkdirSync(path.join(cache, ".claude-plugin"), { recursive: true });
     fs.writeFileSync(path.join(cache, ".claude-plugin", "plugin.json"), JSON.stringify({ name: "devops", version: "0.400.0" }));
     fs.writeFileSync(path.join(plugins, "installed_plugins.json"), JSON.stringify({ plugins: { "devops@dotclaude": [{ scope: "user", version: "0.400.0", installPath: cache, lastUpdated: "2026-11-20T00:00:00Z" }] } }));
-    // a recorded cloud version older than the install (what a mirrored Desktop leaves)
+    // a recorded cloud version older than the install (what a mirrored Desktop leaves);
+    // a gap of 2 minors, below the urgent threshold of 3 (#1264)
     const rpm = path.join(mk("cu-rpm-"), "rpm", "o", "u", "plugin_x");
     fs.mkdirSync(path.join(rpm, ".claude-plugin"), { recursive: true });
-    fs.writeFileSync(path.join(rpm, ".claude-plugin", "plugin.json"), JSON.stringify({ name: "devops", version: "0.390.0" }));
+    fs.writeFileSync(path.join(rpm, ".claude-plugin", "plugin.json"), JSON.stringify({ name: "devops", version: "0.398.0" }));
     fs.writeFileSync(path.join(path.dirname(rpm), "manifest.json"), JSON.stringify({ plugins: [{ id: "plugin_x", name: "devops", marketplaceName: "dotclaude", updatedAt: "u1" }] }));
-    fs.writeFileSync(path.join(plugins, ".desktop-mirror.json"), JSON.stringify({ rpmRoot: rpm, updatedAt: "u1", cloudVersion: "0.390.0", mirrored: "0.400.0" }));
+    fs.writeFileSync(path.join(plugins, ".desktop-mirror.json"), JSON.stringify({ rpmRoot: rpm, updatedAt: "u1", cloudVersion: "0.398.0", mirrored: "0.400.0" }));
     if (marker) ts.recordThreadSeen({ home, force: true, now: T0 });
     return { home, cache, rpm };
   }
 
   test("without a marker the wording stays as it was", () => {
     const { home, cache } = setup({ marker: false });
-    expect(versionNotice({ pluginRoot: cache, home })).toBe("ℹ devops: lokal 0.400.0 · Cloud 0.390.0 updaten, unkritisch → „Cloud updaten“");
+    expect(versionNotice({ pluginRoot: cache, home })).toBe("ℹ devops: lokal 0.400.0 · Cloud 0.398.0 updaten, unkritisch → „Cloud updaten“");
   });
 
   test("with a marker 'unkritisch' is gone in both languages, the prompt stays", () => {
     const { home, cache } = setup({ marker: true });
     const de = versionNotice({ pluginRoot: cache, home });
-    expect(de).toBe("ℹ devops: lokal 0.400.0 · Cloud 0.390.0 hinkt hinterher — Cloud-Threads laufen damit, nicht unkritisch → „Cloud updaten“");
+    expect(de).toBe("ℹ devops: lokal 0.400.0 · Cloud 0.398.0 hinkt hinterher — Cloud-Threads laufen damit, nicht unkritisch → „Cloud updaten“");
     const en = versionNotice({ pluginRoot: cache, home, lang: "en" });
-    expect(en).toBe('ℹ devops: local 0.400.0 · Cloud 0.390.0 is behind — cloud threads run it, so it matters → "update cloud"');
+    expect(en).toBe('ℹ devops: local 0.400.0 · Cloud 0.398.0 is behind — cloud threads run it, so it matters → "update cloud"');
     expect(en).not.toMatch(/not urgent/);
   });
 
