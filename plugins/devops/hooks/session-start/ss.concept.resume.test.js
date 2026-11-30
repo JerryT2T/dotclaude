@@ -11,6 +11,7 @@ import {
   buildCronBody,
   buildBackgroundTasks,
   buildResumeInstructions,
+  buildArtifactHints,
 } from "./ss.concept.resume.js";
 import { isSilent as isSilentTurn } from "../user-prompt-submit/prompt.flow.silent-turn.js";
 
@@ -284,5 +285,27 @@ describe("owner token (#417)", () => {
     expect(isValidState({ ...STATE, owner: "" })).toBe(false);
     expect(isValidState({ ...STATE, owner: 'a"b' })).toBe(false);
     expect(isValidState({ ...STATE, owner: 42 })).toBe(false);
+  });
+});
+
+describe("buildArtifactHints - the read-back check re-arms while the page is open (#1257)", () => {
+  const rec = (open) => ({ open, url: "https://claude.ai/artifact/abc123def", updated_at: new Date().toISOString(), processed: [] });
+  function root(r) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "artifact-hint-"));
+    fs.mkdirSync(path.join(dir, ".claude", "concepts", "x"), { recursive: true });
+    fs.writeFileSync(path.join(dir, ".claude", "concepts", "x", "artifact.json"), JSON.stringify(r));
+    return dir;
+  }
+
+  test("an open page's hint names the 30-min cap and no stop; a closed page gets none", () => {
+    const open = root(rec(true));
+    const closed = root(rec(false));
+    try {
+      expect(buildArtifactHints(open)).toMatch(/capped at 30 min, no stop while the page is open/);
+      expect(buildArtifactHints(closed)).toBe("");
+    } finally {
+      fs.rmSync(open, { recursive: true, force: true });
+      fs.rmSync(closed, { recursive: true, force: true });
+    }
   });
 });

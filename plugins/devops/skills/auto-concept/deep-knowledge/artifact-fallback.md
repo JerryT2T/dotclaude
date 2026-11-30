@@ -136,10 +136,14 @@ in this order of preference:
 - **A check while the session lives:** after posting the link, arm one
   read-back check — `send_later` where the thread has it, else `CronCreate`
   (session-scoped). Start at 20 minutes and double the gap each time nothing
-  came (20, 40, 80 min …); after a day without an answer stop and leave the
-  thread's last post saying what it waits for. A check that finds nothing ends
-  its turn without a reply (`no_reply_needed` in a thread). A restarted
-  session re-arms it from the session-start hint.
+  came (20, 40 min), capped at 30 minutes — never a longer gap, and no stop
+  while the page is open (the record's `open` flag, cleared by the close-out).
+  A check that finds nothing ends its turn without a reply (`no_reply_needed`
+  in a thread). A restarted session re-arms it from the session-start hint, on
+  every session start while the page is open.
+- **No wake confirmed:** when the page's submit finds no wake path (capability
+  off, no anchor, a refused send) it says on the page: „Kommt keine Reaktion,
+  schreib im Thread ‚abgeschickt'". That message is the pickup then.
 - **A later session:** the record (step 4) and the session-start hint. The
   submissions wait in the store with no expiry of their own.
 

@@ -54,6 +54,7 @@ function makeStorage(init = {}) {
 /** One viewer: a fake window around the real wrapper. */
 function viewer(store, { user = "u1", local = {}, pageVersion = "v1", elements = [], db, comments = null, build = "", served = null } = {}) {
   const calls = [];
+  const notes = [];
   const realFetch = (input, init) => {
     calls.push({ input, init });
     if (served && input === "https://a.claude.ai/x.html") return Promise.resolve(new Response(served(), { status: 200 }));
@@ -63,7 +64,9 @@ function viewer(store, { user = "u1", local = {}, pageVersion = "v1", elements =
   const handlers = {};
   const document = {
     documentElement: { dataset: { pageVersion } },
-    body: {},
+    body: { appendChild: (n) => notes.push(n) },
+    createElement: () => ({ setAttribute() {}, style: {} }),
+    getElementById: (id) => notes.find((n) => n.id === id) || null,
     activeElement: null,
     querySelector: (sel) => elements.find((e) => sel.includes(e.match)) || null,
     addEventListener: (t, fn) => { (handlers[t] = handlers[t] || []).push(fn); },
@@ -89,7 +92,7 @@ function viewer(store, { user = "u1", local = {}, pageVersion = "v1", elements =
     return post("/draft", { slug: "x", page_version: pageVersion, iteration: "1", state: blob, cleared });
   };
   const blur = () => (handlers.focusout || []).forEach((fn) => fn());
-  return { win, api, calls, ls, post, get, draft, document, blur, local: () => JSON.parse(ls.getItem("concept-state-x") || "{}") };
+  return { win, api, calls, notes, ls, post, get, draft, document, blur, local: () => JSON.parse(ls.getItem("concept-state-x") || "{}") };
 }
 
 describe("wrap — engine bytes unchanged", () => {
@@ -170,6 +173,18 @@ describe("submissions — nothing is overwritten, nothing is acked unstored", ()
       expect(arg.anchor).toBe("anchor-1");
       expect(arg.text).toMatch(/iterate/);
       expect(arg.text).toMatch(/round 3/);
+    });
+
+    test("#1257: no confirmed wake puts the thread hint on the page; a confirmed wake does not", async () => {
+      const ok = await submit(mockComments());
+      expect(ok.a.notes).toHaveLength(0);
+      for (const state of ["unavailable", "session_device_bound", null]) {
+        const { a } = await submit(mockComments(state));
+        expect(a.notes).toHaveLength(1);
+        expect(a.notes[0].textContent).toBe("Kommt keine Reaktion, schreib im Thread „abgeschickt“");
+      }
+      const boom = await submit(mockComments("available", { sendToClaude: vi.fn(async () => { throw new Error("boom"); }) }));
+      expect(boom.a.notes).toHaveLength(1);
     });
 
     test("a refused write (507) wakes nobody", async () => {
