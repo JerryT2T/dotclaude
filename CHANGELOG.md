@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.418.2] — 2026-11-30
+
+### Fixed
+- devops Home: the bed control is a chip with a word for each state (Ins Bett, Startet …, Abbrechen) instead of a small icon that took a press only on a sliver; the confirm question asks with Nein / Ja, ins Bett and shows on every tab.
+
 ## [0.418.1] — 2026-11-29
 
 ### Fixed
