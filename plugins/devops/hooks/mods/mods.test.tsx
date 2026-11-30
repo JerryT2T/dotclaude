@@ -2397,7 +2397,7 @@ test('/devops toggles the devops Home pane with a one-line answer; the terminal 
   await hint.unmount()
 })
 
-test('home: the bed asks once, then starts the shutdown watcher and shows whom it waits for; "Abbrechen" stops it', async ($, on) => {
+test('home: the bed chip "Ins Bett" asks in a row with Ja / Nein, then starts the shutdown watcher and shows whom it waits for; the chip reads "Abbrechen" and stops it', async ($, on) => {
   const { seen } = engine(on, { files: LOG_FILES })
   on('clock.after', () => new Promise(() => undefined)) // the confirm's own timeout never fires here
   const calls: string[] = []
@@ -2423,20 +2423,24 @@ test('home: the bed asks once, then starts the shutdown watcher and shows whom i
     }
     return hit
   }
-  await home.press({ key: 'home-tab-overview' })
-  expect(await shows(/Ins Bett: PC ausschalten/)).toBeDefined()
+  await home.press({ key: 'home-tab-settings' }) // the row and the chip work on every tab
+  expect(await shows(/Du bestätigst vorher/)).toBeDefined()
   await home.press({ key: 'home-bed-btn' })
-  expect(await shows(/Sicher\? Der PC fährt herunter/)).toBeDefined()
-  expect(calls).toEqual([]) // the first press only asks
-  // The question answers the press on every tab, not only on Übersicht (2026-11-30: the press looked lost).
-  await home.press({ key: 'home-tab-settings' })
-  expect(await shows(/Sicher\? Der PC fährt herunter/)).toBeDefined()
-  await home.press({ key: 'home-tab-overview' })
+  expect(await shows(/PC herunterfahren, sobald keine Sitzung mehr arbeitet\?/)).toBeDefined()
+  expect(calls).toEqual([]) // the chip only asks
+  await home.press({ key: 'home-bed-btn' }) // a second press on the chip closes the question again
+  expect(await home.find({ text: /PC herunterfahren, sobald/ })).toBeUndefined()
   await home.press({ key: 'home-bed-btn' })
+  await home.press({ key: 'home-bed-no' })
+  expect(await home.find({ text: /PC herunterfahren, sobald/ })).toBeUndefined()
+  expect(calls).toEqual([])
+  await home.press({ key: 'home-bed-btn' })
+  await home.press({ key: 'home-bed-yes' })
   expect(await shows(/PC fährt herunter, sobald fertig: Karten/)).toBeDefined()
   expect(calls).toEqual(['start'])
+  expect(await home.find({ text: /Ins-Bett-Modus läuft/ })).toBeDefined() // the chip's tooltip names what its press does
   await home.press({ key: 'home-bed-btn' }) // now "Abbrechen"
-  expect(await shows(/Ins Bett: PC ausschalten/)).toBeDefined()
+  expect(await shows(/Du bestätigst vorher/)).toBeDefined()
   expect(calls).toEqual(['start', 'cancel'])
   expect(seen.toasts.at(-1)).toMatch(/der PC bleibt an/)
   await home.unmount()

@@ -2,7 +2,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { agoText, batchPrompt, bedFrom, bedText, cleanupFrom, prereqSummary, homeModel, infoTiles, isBatchTitle, kindOf, needsConfirm, paceWord, projectOf, ringSvgSource, ringsFrom, resetText, sessionsFrom } from './home'
-import { apiCreditFrom, apiCreditLabel, barLabel, barPct, bedSvg, newestOf, offText, prereqWord, signedTokens, statModel, styleFrom, styleLabel, tourDone, TOUR_STEPS } from './home'
+import { apiCreditFrom, apiCreditLabel, barLabel, barPct, bedChipSvg, bedControl, bedSvg, newestOf, offText, prereqWord, signedTokens, statModel, styleFrom, styleLabel, tourDone, TOUR_STEPS } from './home'
 import { blankLabel, chipSvg, deepLinkCommands, gearSvg, refreshSvg, scopeText, switchSvg, textSvg } from './home'
 import { browserNote, browsersFrom, prereqRows, THREAD_REQUEST_NOTE, threadCopyFrom, threadCopyNote, threadMeaning, threadProjectLabel, threadProjectName, threadsFrom, versionAtLeast, versionFrom } from './home'
 
@@ -168,9 +168,9 @@ test('home: the bedtime row shows only a watcher that is really armed', () => {
   const waiting = { phase: 'waiting', updatedAt: now - 30_000, active: [{ name: 'A' }, { name: 'B' }, { name: 'C' }, { name: 'D' }, { name: '' }], note: '', shutdownAt: 0 }
   const bed = bedFrom(waiting, now)
   expect(bed).toEqual({ phase: 'waiting', names: ['A', 'B', 'C'], more: 1, note: '', shutdownAt: 0 })
-  expect(bedText(bed!, now)).toBe('PC fährt herunter, sobald fertig: A · B · C (+1)')
-  expect(bedText(bedFrom({ ...waiting, active: [] }, now)!, now)).toBe('Keine Sitzung arbeitet mehr – PC fährt in wenigen Minuten herunter')
-  expect(bedText(bedFrom({ ...waiting, phase: 'busy-job', note: 'ffmpeg.exe' }, now)!, now)).toBe('Wartet auf ffmpeg.exe')
+  expect(bedText(bed!, now)).toBe('🛏 PC fährt herunter, sobald fertig: A · B · C (+1)')
+  expect(bedText(bedFrom({ ...waiting, active: [] }, now)!, now)).toBe('🛏 Keine Sitzung arbeitet mehr – PC fährt in wenigen Minuten herunter')
+  expect(bedText(bedFrom({ ...waiting, phase: 'busy-job', note: 'ffmpeg.exe' }, now)!, now)).toBe('🛏 Wartet auf ffmpeg.exe')
   expect(bedText(bedFrom({ ...waiting, phase: 'person' }, now)!, now)).toContain('sobald du 5 min weg bist')
   expect(bedFrom({ ...waiting, active: [{ name: 'Ein sehr langer Sitzungstitel, der die Zeile sprengt' }] }, now)!.names).toEqual(['Ein sehr langer Sitzung…'])
   // a watcher that stopped updating its state, a final phase, a shutdown already past, no file
@@ -179,7 +179,7 @@ test('home: the bedtime row shows only a watcher that is really armed', () => {
   expect(bedFrom({ ...waiting, phase: 'expired' }, now)).toBe(null)
   expect(bedFrom({ phase: 'shutdown', shutdownAt: now - 1, active: [] }, now)).toBe(null)
   expect(bedFrom(null, now)).toBe(null)
-  expect(bedText(bedFrom({ phase: 'shutdown', shutdownAt: now + 42_000, active: [] }, now)!, now)).toBe('PC fährt in 42 s herunter')
+  expect(bedText(bedFrom({ phase: 'shutdown', shutdownAt: now + 42_000, active: [] }, now)!, now)).toBe('🛏 PC fährt in 42 s herunter')
 })
 
 // Round 2 (concept 20261127-2035-devops-home-neu, mock r2d1).
@@ -234,6 +234,25 @@ test('home r2: the bed is a stroked SVG, not the emoji; proportion bars split by
   expect(barPct(1, 4)).toBe(25)
   expect(barPct(1, 1000)).toBe(2) // a non-zero side never vanishes
   expect(barPct(0, 0)).toBe(0)
+})
+
+test('home: the bed chip names its next action in words and is wide enough to take a press', () => {
+  expect(bedControl({ armed: false, confirm: false, busy: '' })).toMatchObject({ label: 'Ins Bett', tone: 'idle' })
+  expect(bedControl({ armed: false, confirm: true, busy: '' })).toMatchObject({ label: 'Ins Bett', tone: 'ask' })
+  expect(bedControl({ armed: false, confirm: false, busy: 'start' })).toMatchObject({ label: 'Startet …', tone: 'busy' })
+  expect(bedControl({ armed: true, confirm: false, busy: 'cancel' })).toMatchObject({ label: 'Bricht ab …', tone: 'busy' })
+  expect(bedControl({ armed: true, confirm: false, busy: '' })).toMatchObject({ label: 'Abbrechen', tone: 'armed' })
+  for (const o of [{ armed: false, confirm: false }, { armed: true, confirm: false }, { armed: false, confirm: true }]) {
+    const c = bedControl({ ...o, busy: '' })
+    expect(c.tip).not.toBe(c.label)
+    expect(c.label).not.toContain('⏳')
+  }
+  const chip = bedChipSvg('Ins Bett', 'idle')
+  expect(chip.width).toBeGreaterThanOrEqual(90) // the old bare icon was 26 px, its blank Button about 24
+  expect(chip.height).toBe(34)
+  expect(chip.source).toContain('Ins Bett')
+  expect(bedChipSvg('Abbrechen', 'armed').source).toContain('#d29922')
+  expect(bedChipSvg('Ins Bett', 'ask').source).toContain('stroke="#f0efec"')
 })
 
 test('home r2: Statistik leads with one token balance, kept out minus own output, from InfoData only (C15)', () => {
