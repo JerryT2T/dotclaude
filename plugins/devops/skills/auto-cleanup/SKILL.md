@@ -418,6 +418,8 @@ the concept page"), `lang`, `session_id`, `changes` (counts per action) and
 item removed autonomously (name, kind, proof — branch, remote, worktree entry)
 and what went to the concept page (decided / still open). Each `/do-ship` in
 the queue rendered its own card already; this final card is the aggregate.
+Open PRs this run did not ship go into `open[]` as `kind: "ship-foreign"` items
+(`deep-knowledge/open-prs.md` § On the completion card), never as plain text.
 Output the markdown VERBATIM as the LAST thing in the response.
 
 ## Rules

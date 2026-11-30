@@ -179,6 +179,70 @@ export const CONCLUDE = {
  * Nachbessern — a shipped card stays finished, cleanup is an extra.
  */
 /**
+ * Ship buttons for work this session did not build (open items of kind "ship-foreign", #1263).
+ * Each item is `{ repo, pr, owner?, dependabot? }`. With 1-2 plain items each gets its own button, from 3 on
+ * one "Alle shippen" covers them. Dependabot PRs are never part of "Alle shippen" and never ship unattended:
+ * they keep their own button, and so does an item with no owning session; both prefill a prompt the user
+ * confirms with Enter (the confirmation on the card). An item with an owner is routed to that session
+ * (list_sessions to check it, send_message "ship"), the rest goes to the ship queue.
+ */
+export const SHIP_FOREIGN = {
+  de: {
+    one: "Shippen",
+    all: "Alle shippen",
+    depLabel: "Dependabot shippen",
+    icon: "rocket",
+    owned: (t, o) => `Liefere ${t} aus: Die Session ${o} besitzt den Branch. Prüfe sie per list_sessions und schick ihr per send_message die vier Buchstaben s-h-i-p zusammengeschrieben. Ist sie nicht mehr da, frag mich, bevor du etwas anderes startest.`,
+    queue: (t) => `Liefere ${t} aus: Keine Session besitzt den Branch. Reihe ihn in die Auslieferungs-Queue ein (eine Session pro Repo, [devops:handoff]) — ich bestätige das mit Enter.`,
+    dep: (t) => `Liefere den Dependabot-PR ${t} aus: nur diesen einen, nie unbeaufsichtigt. Reihe ihn in die Auslieferungs-Queue ein (eine Session pro Repo, [devops:handoff]) — ich bestätige das mit Enter.`,
+    allIntro: "Liefere diese PRs aus, jeden an seine Session bzw. in die Auslieferungs-Queue (Dependabot ist nicht dabei):",
+    tipOwned: (t, o) => `Schickt „ship“ an die Session ${o}, die ${t} gebaut hat — Enter sendet.`,
+    tipQueue: (t) => `Keine Session besitzt ${t} — Enter bestätigt, dann landet er in der Ship-Queue.`,
+    tipDep: (t) => `Dependabot-PR ${t} — shippt nie unbeaufsichtigt; Enter bestätigt, dann landet er in der Ship-Queue.`,
+    tipAll: (n) => `${n} fremde PRs, jeder an seine Session oder in die Ship-Queue — Enter sendet.`,
+  },
+  en: {
+    one: "Ship",
+    all: "Ship all",
+    depLabel: "Ship Dependabot",
+    icon: "rocket",
+    owned: (t, o) => `Deliver ${t}: session ${o} owns the branch. Check it with list_sessions and send it the four letters s-h-i-p written together via send_message. If it is gone, ask me before starting anything else.`,
+    queue: (t) => `Deliver ${t}: no session owns the branch. Queue it on the delivery queue (one session per repo, [devops:handoff]) — I confirm with Enter.`,
+    dep: (t) => `Deliver the Dependabot PR ${t}: just this one, never unattended. Queue it on the delivery queue (one session per repo, [devops:handoff]) — I confirm with Enter.`,
+    allIntro: "Deliver these PRs, each to its session or onto the delivery queue (Dependabot is not included):",
+    tipOwned: (t, o) => `Sends "ship" to session ${o}, which built ${t} — Enter sends.`,
+    tipQueue: (t) => `No session owns ${t} — Enter confirms, then it goes onto the ship queue.`,
+    tipDep: (t) => `Dependabot PR ${t} — never ships unattended; Enter confirms, then it goes onto the ship queue.`,
+    tipAll: (n) => `${n} foreign PRs, each to its session or onto the ship queue — Enter sends.`,
+  },
+};
+
+/** @returns {Array<{label:string,icon:string,prompt:string,tooltip:string}>} */
+export function shipForeignButtons(items, lang = "de") {
+  const list = (Array.isArray(items) ? items : []).filter((i) => i && i.repo && i.pr);
+  if (!list.length) return [];
+  const T = SHIP_FOREIGN[lang] || SHIP_FOREIGN.de;
+  const target = (i) => `${i.repo}#${i.pr}`;
+  const plain = list.filter((i) => !i.dependabot);
+  const deps = list.filter((i) => i.dependabot);
+  const out = [];
+  const one = (i) => {
+    const t = target(i);
+    const owned = i.owner ? String(i.owner) : "";
+    return { label: `${T.one} ${t}`.slice(0, 40), icon: T.icon, prompt: owned ? T.owned(t, owned) : T.queue(t), tooltip: owned ? T.tipOwned(t, owned) : T.tipQueue(t) };
+  };
+  if (plain.length >= 3) {
+    const lines = plain.map((i) => `- ${i.owner ? T.owned(target(i), String(i.owner)) : T.queue(target(i))}`);
+    out.push({ label: T.all, icon: T.icon, prompt: `${T.allIntro}\n\n${lines.join("\n")}`, tooltip: T.tipAll(plain.length) });
+  } else {
+    for (const i of plain) out.push(one(i));
+  }
+  // Dependabot never rides on "Alle shippen"; at most two get their own button, the rest stays a card line.
+  for (const i of deps.slice(0, 2)) out.push({ label: `${T.depLabel} ${target(i)}`.slice(0, 40), icon: T.icon, prompt: T.dep(target(i)), tooltip: T.tipDep(target(i)) });
+  return out;
+}
+
+/**
  * The backlog button: the issues piled up against their 30-day mean
  * (backlog-hint.js). Sends the do-run trigger phrase; never primary.
  */
@@ -366,6 +430,7 @@ export function buttonsFor(buttonsKey, lang = "de", opts = {}) {
     const c = CLEANUP[lang] || CLEANUP.de;
     buttons.push({ label: c.label, icon: c.icon, prompt: tidy, tooltip: c.tooltip });
   }
+  if (!(opts && Array.isArray(opts.custom) && opts.custom.length)) buttons.push(...shipForeignButtons(opts && opts.shipForeign, lang));
   const backlog = String((opts && opts.backlog) || "").trim();
   if (backlog && !(opts && Array.isArray(opts.custom) && opts.custom.length)) {
     const b = BACKLOG[lang] || BACKLOG.de;
@@ -397,7 +462,7 @@ const WRAP_LABEL_MAX = 24;
 export function wrapUpArgs(model) {
   if (!model || model.variant === "test-minimal") return {};
   const lang = model.lang === "en" ? "en" : "de";
-  const buttons = buttonsFor(model.buttonsKey, lang, { custom: model.customButtons, extra: model.extraButtons, version: model.promoteVersion, replies: model.replies, cleanup: model.cleanup, backlog: model.backlog, noShip: model.noShip, guideHandoff: model.guideHandoff, appStart: model.appStart, nextStep: model.nextStep, readOnly: model.readOnly, close: model.close });
+  const buttons = buttonsFor(model.buttonsKey, lang, { custom: model.customButtons, extra: model.extraButtons, version: model.promoteVersion, replies: model.replies, cleanup: model.cleanup, shipForeign: model.shipForeign, backlog: model.backlog, noShip: model.noShip, guideHandoff: model.guideHandoff, appStart: model.appStart, nextStep: model.nextStep, readOnly: model.readOnly, close: model.close });
   if (!buttons.length) return {};
   // The close button is the second choice beside a promotion: promote or call it done.
   const rest = buttons.filter((a) => !a.primary);
@@ -596,7 +661,7 @@ export function cardWidgetData(model, repoUrl = "") {
   const nz = (v) => (v ? v : undefined);
   const arr = (a) => (Array.isArray(a) ? a : []);
   const list = (a) => (arr(a).length ? a : undefined);
-  const buttons = buttonsFor(model.buttonsKey, lang, { custom: model.customButtons, extra: model.extraButtons, version: model.promoteVersion, replies: model.replies, cleanup: model.cleanup, backlog: model.backlog, noShip: model.noShip, guideHandoff: model.guideHandoff, appStart: model.appStart, nextStep: model.nextStep, readOnly: model.readOnly, close: model.close });
+  const buttons = buttonsFor(model.buttonsKey, lang, { custom: model.customButtons, extra: model.extraButtons, version: model.promoteVersion, replies: model.replies, cleanup: model.cleanup, shipForeign: model.shipForeign, backlog: model.backlog, noShip: model.noShip, guideHandoff: model.guideHandoff, appStart: model.appStart, nextStep: model.nextStep, readOnly: model.readOnly, close: model.close });
   const prNum = model.pipelinePr && model.pipelinePr.number;
   const b = model.budget;
   let bu;

@@ -22,6 +22,7 @@ import {
   APP_START_BUTTON,
   wrapUpArgs,
   closeButton,
+  shipForeignButtons,
 } from "./card-widget.js";
 
 const desktop = { CLAUDE_CODE_ENTRYPOINT: "claude-desktop" };
@@ -1129,5 +1130,48 @@ describe("wrapUpArgs", () => {
     expect(a.actions[0]).toEqual({ label: "Fix" });
     expect(a.ask.length).toBeLessThanOrEqual(100);
     expect(a.ask.endsWith("?")).toBe(true);
+  });
+});
+
+describe("shipForeignButtons (#1263)", () => {
+  const pr = (n, over = {}) => ({ repo: "r", pr: String(n), owner: "", dependabot: false, ...over });
+  test("1-2 items: one button each, an owned one routes to its session", () => {
+    const b = shipForeignButtons([pr(1, { owner: "local_x" }), pr(2)], "de");
+    expect(b.map((x) => x.label)).toEqual(["Shippen r#1", "Shippen r#2"]);
+    expect(b[0].prompt).toMatch(/local_x.*list_sessions.*send_message/);
+    expect(b[1].prompt).toMatch(/Auslieferungs-Queue.*Enter/);
+  });
+  test("3+ items: one 'Alle shippen' button, Dependabot never inside it", () => {
+    const b = shipForeignButtons([pr(1), pr(2), pr(3), pr(4, { dependabot: true })], "de");
+    expect(b.map((x) => x.label)).toEqual(["Alle shippen", "Dependabot shippen r#4"]);
+    expect(b[0].prompt).not.toMatch(/r#4/);
+    expect(b[0].prompt).toMatch(/r#1[\s\S]*r#2[\s\S]*r#3/);
+    expect(b[1].prompt).toMatch(/nie unbeaufsichtigt/);
+  });
+  test("Dependabot items count toward neither the 3-item threshold nor the plain buttons", () => {
+    const b = shipForeignButtons([pr(1), pr(2), pr(3, { dependabot: true }), pr(4, { dependabot: true })], "en");
+    expect(b.map((x) => x.label)).toEqual(["Ship r#1", "Ship r#2", "Ship Dependabot r#3", "Ship Dependabot r#4"]);
+  });
+  test("no generated prompt reads as a ship order for this session (parseShipRequest)", async () => {
+    const mod = await import("../../hooks/lib/ship-intent.js");
+    const parseShipRequest = (mod.default || mod).parseShipRequest;
+    for (const lang of ["de", "en"]) {
+      for (const repo of ["r", "some-long-repo-name"]) {
+        const p = (n, over = {}) => ({ repo, pr: String(n), owner: "", dependabot: false, ...over });
+        const sets = [
+          [p(1, { owner: "local_x" })], [p(1)], [p(1, { dependabot: true })],
+          [p(1), p(2), p(3, { owner: "local_y" }), p(4, { dependabot: true })],
+        ];
+        for (const items of sets) {
+          for (const b of shipForeignButtons(items, lang)) {
+            expect(parseShipRequest(b.prompt).ship, `${lang} ${b.label}`).toBe(false);
+          }
+        }
+      }
+    }
+  });
+  test("buttonsFor appends them; nothing without items", () => {
+    expect(buttonsFor("ready", "de", { shipForeign: [pr(1)] }).some((x) => x.label === "Shippen r#1")).toBe(true);
+    expect(buttonsFor("ready", "de", {}).some((x) => /shippen r#/i.test(x.label))).toBe(false);
   });
 });

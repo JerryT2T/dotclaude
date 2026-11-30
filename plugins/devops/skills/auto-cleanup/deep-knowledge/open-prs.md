@@ -42,3 +42,25 @@ the user opts into the rest consciously. A PR is never both a delete and a
 ship candidate: a head branch with an open PR is an ambiguous item whose
 decision is `Shippen` / `Behalten` (no delete option); if the user ships it,
 `/do-ship` removes the branch itself.
+
+## On the completion card
+
+Every open PR of the inventory that this run did not ship (decision `Behalten`,
+or never decided) goes into the final `render_completion_card` call as an
+`open[]` item — across all repos the run looked at, not only the current one:
+
+```json
+{ "kind": "ship-foreign", "repo": "wows-companion", "pr": 11,
+  "ownerSession": "<sessionId or omitted>", "dependabot": false,
+  "text": "wows-companion#11 — bereit, ungeshippt" }
+```
+
+- `ownerSession` = the `sessionId` the inventory matched for `quelle: session`
+  (`list_sessions`); omit it when there is none (`lokal` / `nur-remote` / no match).
+- `dependabot: true` for a Dependabot-authored PR (also detected from the text).
+- `fremd` PRs (not the viewer's) are not offered: no item.
+- Never a `reply` on these items and never plain `open` text for an unshipped PR:
+  the card owns the buttons (1-2 items one "Shippen" each, from 3 one "Alle
+  shippen"; Dependabot never inside it). A click goes to the owning session
+  (`list_sessions` / `send_message` "ship"); with no owner the card asks for the
+  user's confirmation, then the PR goes on the ship queue (Step 10b).
