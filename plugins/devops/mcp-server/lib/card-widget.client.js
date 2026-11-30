@@ -24,7 +24,7 @@
  *   [{g glyph, x text, tp tooltip, w warn}] · pl pipeline · pr {n, h href}
  *   · rc run contract · ov skill-override line · ld ladder · bu budget {x expired note, ch context
  *   health, bars [{lb, p, e, lv, wm, tp}]} · h heading · cx context · pt
- *   points · bt buttons [{l, i icon, p prompt, tp, pr primary}] · tx texts
+ *   points · ts thread status line (Claude Projects thread card) · bt buttons [{l, i icon, p prompt, tp, pr primary}] · tx texts
  *   {sent, failed, sk skipped, open {pre, tip, sent}}
  *
  * @version 1.2.0
@@ -280,6 +280,7 @@
       Array.isArray(d.pt) && d.pt.length
         ? '<div class="card-points" style="margin:2px 0 8px">' + d.pt.map(function (p) { return glyphLineHtml("card-point", warnMarks(linkify(p, d.tx))); }).join("") + "</div>"
         : "",
+      d.ts ? '<div class="card-thread-status" style="font-size:13px;color:' + COLOR.dim + ';padding:2px 0 6px">' + esc(d.ts) + "</div>" : "",
       buttonsRowHtml(d.bt),
       "</div>",
     ].filter(Boolean).join("\n  ");

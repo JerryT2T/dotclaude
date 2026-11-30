@@ -8,6 +8,7 @@ import {
   buttonsFor,
   conclusionPrompt,
   cardWidgetHtml,
+  cardWidgetData,
   runContractLineHtml,
   cardWidgetInstruction,
   cardWidgetTemplate,
@@ -1075,6 +1076,22 @@ describe("wrapUpArgs", () => {
     const a = wrapUpArgs(baseModel({ variant: "ship-successful", key: "ship-successful", buttonsKey: "ship-successful", promoteVersion: "0.379.0", heading: "👉 🚀 Released Alpha — v0.379.0 — nach Beta?" }));
     expect(a.actions.map((x) => x.label)).toEqual(["promote beta 0.379.0", "promote stable 0.379.0"]);
     expect(a.ask).toBe("v0.379.0 — nach Beta?");
+  });
+
+  test("#1253: a thread card draws its status line in the CTA area, other cards do not", () => {
+    const thread = baseModel({ threadStatus: "Thread bleibt offen, weil: offene Punkte bleiben", close: "resolve" });
+    const html = cardWidgetHtml(thread, "");
+    expect(html).toContain("card-thread-status");
+    expect(html).toContain("Thread bleibt offen, weil: offene Punkte bleiben");
+    expect(html.indexOf("card-thread-status")).toBeGreaterThan(html.indexOf("card-box"));
+    expect(cardWidgetData(thread, "").ts).toBe("Thread bleibt offen, weil: offene Punkte bleiben");
+    const desk = cardWidgetHtml(baseModel({ close: "archive" }), "");
+    expect(desk).not.toContain("card-thread-status");
+    expect(cardWidgetData(baseModel(), "").ts).toBeUndefined();
+    const ship = { variant: "ship-successful", key: "ship-successful", buttonsKey: "ship-successful", promoteVersion: "0.411.1" };
+    expect(buttonsFor("ship-successful", "de", { version: "0.411.1", close: "resolve" }).at(-1).label).toBe("Thread lösen");
+    expect(cardWidgetHtml(baseModel({ ...ship, threadStatus: "Thread wird erledigt", close: "resolve" }), "")).toContain("Thread lösen");
+    expect(JSON.stringify(buttonsFor("ship-successful", "de", { version: "0.411.1", close: "resolve" }))).not.toMatch(/Archiv/);
   });
 
   test("2026-11-27: every promote offer also offers to close the session — archive, or resolve in a project thread", () => {

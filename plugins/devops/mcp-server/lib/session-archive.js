@@ -112,13 +112,56 @@ export function resolveInstruction({ resolve, reason }) {
     "Project thread: a thread is resolved, not archived — never call archive_session, never offer archiving. ";
   const call = "mcp__hearthbot__set_thread_resolved {resolved:true}";
   if (resolve) {
-    return head + `This work is shipped and nothing is open: after the card and its status line make ONE more call, ${call}. ` +
+    return head + `This work is shipped and nothing is open: the card shows the thread status line ("Thread wird erledigt"); after the card and its status line make ONE more call, ${call}. ` +
       "Skip it when the person asked to keep the thread open, or when a step of the task is still owed (by anyone).";
   }
   if (reason === "variant") {
     return head + `After the card: ${call} only when the work has ended and nobody owes a next step (a review, an answer, a ship, a merge). Otherwise leave the thread open.`;
   }
-  return head + `Leave the thread open after this card (${reason}).`;
+  return head + `Leave the thread open after this card (${reason}) — the card's status line says why; do not add a second one.`;
+}
+
+/** Why a thread stays open, per `archiveDecision` reason, as the continuation of "bleibt offen, weil: " / "stays open because: ". */
+const THREAD_WAITS = {
+  "not-merged": { de: "der Branch noch nicht gemergt ist", en: "the branch is not merged yet" },
+  "not-pushed": { de: "der Stand noch nicht gepusht ist", en: "the work is not pushed yet" },
+  kept: { de: "der Worktree bewusst behalten wird", en: "the worktree is deliberately kept" },
+  pending: { de: "Hintergrundarbeit noch läuft", en: "background work is still running" },
+  linked: { de: "eine verknüpfte Session noch läuft oder wartet", en: "a linked session is still running or waiting" },
+  open: { de: "offene Punkte bleiben", en: "open points remain" },
+  "user-test": { de: "ein Test von dir aussteht", en: "a test of yours is still owed" },
+  deploy: { de: "ein Deploy oder Deploy-Check aussteht", en: "a deploy or deploy check is still owed" },
+  "user-validation": { de: "deine Bestätigung aussteht", en: "your confirmation is still owed" },
+  concept: { de: "eine Concept-Seite offen ist", en: "a concept page is still open" },
+  "concept-closeout": { de: "der Abschluss der Concept-Seite aussteht", en: "the concept close-out is still owed" },
+  batch: { de: "ein Batch noch läuft", en: "a batch is still running" },
+  "no-cwd": { de: "kein Arbeitsordner bekannt ist", en: "no working folder is known" },
+  "switched-off": { de: "das automatische Abschließen ausgeschaltet ist", en: "automatic closing is switched off" },
+  "dirty-tree": { de: "ungesicherte Änderungen im Arbeitsordner liegen", en: "there are uncommitted changes in the working folder" },
+};
+
+/**
+ * The status line a Claude Projects thread card shows where the Desktop card offers archiving
+ * (#1253): "Thread wird erledigt" when nothing is owed, "Thread bleibt offen, weil: <point>"
+ * otherwise. '' when the card alone cannot tell — a card that is no finished ship (`variant`):
+ * the model resolves such a thread only when the work has ended, and a line here would promise
+ * more than the card knows.
+ *
+ * @param {{ resolve: boolean, reason: string }} decision `resolveDecision` of the card
+ * @param {'de'|'en'} [lang]
+ * @returns {string}
+ */
+export function threadStatus(decision, lang = "de") {
+  if (!decision) return "";
+  const l = lang === "en" ? "en" : "de";
+  if (decision.resolve) return l === "en" ? "Thread will be resolved" : "Thread wird erledigt";
+  const reason = String(decision.reason || "");
+  if (!reason || reason === "variant") return "";
+  const hold = reason.startsWith("hold:") ? reason.slice(5) : "";
+  const why = hold
+    ? (l === "en" ? `a hold is active (${hold})` : `ein Halt aktiv ist (${hold})`)
+    : (THREAD_WAITS[reason] || {})[l] || reason;
+  return (l === "en" ? "Thread stays open because: " : "Thread bleibt offen, weil: ") + why;
 }
 
 /** A validation requirement (unmet / partial) that waits on the user. */

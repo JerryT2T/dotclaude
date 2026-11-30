@@ -644,6 +644,7 @@ export function cardWidgetData(model, repoUrl = "") {
     pt: list(model.points),
     bt: list(buttons.map((a) => ({ l: a.label, i: a.icon, p: a.prompt, tp: nz(a.tooltip), pr: a.primary ? 1 : undefined }))),
     sl,
+    ts: nz(model.threadStatus),
     tx,
   };
 }
