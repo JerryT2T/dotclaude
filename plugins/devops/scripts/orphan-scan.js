@@ -49,6 +49,7 @@ const { pathToFileURL } = require('url');
 
 const parkRegister = require('../hooks/lib/park-register');
 const { clearStaleLocks } = require('./lib/stale-git-locks');
+const { findReparsePoints } = require('./lib/safe-remove');
 const { isAgentLeftover, pickByAgeCount } = require('./lib/cleanup-rule');
 
 const FETCH_TIMEOUT = 60_000;
@@ -175,6 +176,8 @@ async function scanOne(repo, opts = {}) {
       parked,
       stashes: parkRegister.listStashes(repo, now).length,
       landedLeftovers: cls.removable.length,
+      // worktree folders still holding junctions/symlinks (into plugin data): never "empty", never recursed into
+      reparseFolders: reparseFolders(repo),
       mainOnLanded: cls.mainOnLanded[0] ? cls.mainOnLanded[0].branch : null,
       landedOutside: cls.landedOutside.length,
       // Claude Projects thread work: its own group, never counted as orphaned
@@ -241,6 +244,21 @@ function worktreeTreeActivityMs(wtPath, now) {
     try { last = Math.max(last, fs.lstatSync(path.join(wtPath, n)).mtimeMs); } catch { /* vanished */ }
   }
   return last;
+}
+
+/** Top-level folders of `<repo>/.claude/worktrees/` that hold reparse points, with those links. */
+function reparseFolders(repo) {
+  const base = path.join(repo, '.claude', 'worktrees');
+  let names;
+  try { names = fs.readdirSync(base); } catch { return []; }
+  const out = [];
+  for (const n of names) {
+    const p = path.join(base, n);
+    try { if (!fs.lstatSync(p).isDirectory()) continue; } catch { continue; }
+    const links = findReparsePoints(p);
+    if (links.length) out.push({ path: p, links });
+  }
+  return out;
 }
 
 /** Dry-run or apply the safe removal of landed leftovers in one repo. */
@@ -343,4 +361,4 @@ if (require.main === module) {
   main(process.argv.slice(2)).then((c) => process.exit(c), () => process.exit(0));
 }
 
-module.exports = { conceptPageOf, cleanupRule, isProtectedBranch, findRepos, mainCheckoutOf, scanOne, cleanLanded, parseArgs, defaultReportPath };
+module.exports = { reparseFolders, conceptPageOf, cleanupRule, isProtectedBranch, findRepos, mainCheckoutOf, scanOne, cleanLanded, parseArgs, defaultReportPath };

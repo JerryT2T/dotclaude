@@ -201,6 +201,20 @@ describe("orphan-scan", () => {
     expect(fs.existsSync(stale)).toBe(false);
   });
 
+  test("the report lists worktree folders holding junctions (#1276)", async () => {
+    const root = mkRoot();
+    const r = repoIn(root, "app");
+    const target = path.join(root, "plugin-data", "node_modules");
+    fs.mkdirSync(target, { recursive: true });
+    fs.writeFileSync(path.join(target, "a.txt"), "a");
+    const wt = path.join(r, ".claude", "worktrees", "linked");
+    git(r, "worktree", "add", "-q", "-b", "linked", wt, "main");
+    fs.symlinkSync(target, path.join(wt, "node_modules"), "junction");
+    const { entry } = await scanOne(r, opts);
+    expect(entry.reparseFolders).toEqual([{ path: wt, links: [path.join(wt, "node_modules")] }]);
+    expect(fs.readFileSync(path.join(target, "a.txt"), "utf8")).toBe("a");
+  });
+
   test("--clean-landed dry-run keeps an old-branch worktree with recent index or file activity", async () => {
     const root = mkRoot();
     const r = repoIn(root, "app");
