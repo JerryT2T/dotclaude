@@ -3,7 +3,7 @@
  * Every number shown comes from the arguments (engine events or files the
  * plugin's scripts already write), never from memory.
  */
-import type { AgentRow, Benefit, Budget, CardButton, CardView, CleanupHistory, Echo, Health, Hygiene, InfoData, Overhead, PlanStep, Progress, RunMarker, ShipView } from '../../types/index'
+import type { AgentRow, Benefit, Budget, CardButton, CardView, CleanupHistory, Echo, Health, Hygiene, InfoData, Overhead, PlanStep, Progress, RunMarker, Ships, ShipView, TokenShare } from '../../types/index'
 
 export const LONG_RUN_MS = 120_000
 
@@ -1859,17 +1859,49 @@ export function overheadFrom(daily: unknown, now: number): Overhead | null {
   const from = new Date(now - WEEK_MS + 86_400_000).toISOString().slice(0, 10)
   let chars = 0
   let blocks = 0
+  const blocksBy: Record<string, number> = {}
   for (const [day, hooks] of Object.entries(days as Record<string, unknown>)) {
     if (day < from || !hooks || typeof hooks !== 'object') continue
     for (const [key, v] of Object.entries(hooks as Record<string, { chars?: unknown; out?: { block?: unknown } }>)) {
       // The dispatcher's own rows repeat what its modules already counted.
       if (key.startsWith('dispatch:') || !v) continue
       chars += numberOf(v.chars)
-      blocks += numberOf(v.out && v.out.block)
+      const n = numberOf(v.out && v.out.block)
+      blocks += n
+      if (n > 0) {
+        const hook = key.split('|')[0] || key
+        blocksBy[hook] = (blocksBy[hook] || 0) + n
+      }
     }
   }
   // Characters are measured; ÷ 4 is the report's own conversion (hook-telemetry-report.js).
-  return { ownTokens7: Math.round(chars / 4), guardBlocks7: blocks }
+  return { ownTokens7: Math.round(chars / 4), guardBlocks7: blocks, blocksBy }
+}
+
+/**
+ * The token log (alpha `token-log`), last 7 days: what the hooks handed the model against what the main thread
+ * spent. Null without a Stop row that carries usage: no denominator, no share.
+ */
+export function tokenShareFrom(rows: ReadonlyArray<Record<string, unknown>>, now: number): TokenShare | null {
+  let ctx = 0
+  let fresh = 0
+  let read = 0
+  let out = 0
+  let from = Infinity
+  for (const row of rows) {
+    const at = timeOf(row)
+    if (!Number.isFinite(at) || now - at >= WEEK_MS) continue
+    if (at < from) from = at
+    ctx += Math.max(0, numberOf(row.ctx))
+    const u = row.usage && typeof row.usage === 'object' ? (row.usage as Record<string, unknown>) : null
+    if (u) {
+      fresh += Math.max(0, numberOf(u.input)) + Math.max(0, numberOf(u.cacheWrite))
+      read += Math.max(0, numberOf(u.cacheRead))
+      out += Math.max(0, numberOf(u.output))
+    }
+  }
+  if (!(fresh > 0)) return null
+  return { ctx: Math.round(ctx / 4), fresh, read, out, from }
 }
 
 /** Side runs that went to the API credit instead of the plan, last 7 days (rc 0 only). */
@@ -1885,17 +1917,26 @@ export function apiFrom(rows: ReadonlyArray<Record<string, unknown>>, now: numbe
   return { usd7, runs7 }
 }
 
-/** Branches a ship released (distinct repo + branch) and full test runs it reused, last 7 days. */
-export function shipsFrom(rows: ReadonlyArray<Record<string, unknown>>, now: number): { branches7: number; reused7: number } {
+/**
+ * Branches a ship released (distinct repo + branch) and their repos, full test runs it reused, and builds that
+ * stopped a ship (build, lint or tests red), last 7 days.
+ */
+export function shipsFrom(rows: ReadonlyArray<Record<string, unknown>>, now: number): Ships {
   const shipped = new Set<string>()
+  const repos = new Set<string>()
   let reused7 = 0
+  let stopped7 = 0
   for (const row of rows) {
     const at = timeOf(row)
     if (!Number.isFinite(at) || now - at >= WEEK_MS) continue
-    if (row.tool === 'ship_release' && row.outcome === 'success') shipped.add(`${String(row.repo)}|${String(row.branch)}`)
+    if (row.tool === 'ship_release' && row.outcome === 'success') {
+      shipped.add(`${String(row.repo)}|${String(row.branch)}`)
+      repos.add(String(row.repo))
+    }
     if (row.tool === 'ship_build' && row.testsReused === true) reused7++
+    if (row.tool === 'ship_build' && row.outcome === 'blocked') stopped7++
   }
-  return { branches7: shipped.size, reused7 }
+  return { branches7: shipped.size, reused7, repos7: repos.size, stopped7 }
 }
 
 const COMMA_LOCALES: readonly Locale[] = ['de', 'es', 'fr', 'pt']
