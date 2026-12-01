@@ -1,6 +1,6 @@
 /**
  * @module guide-handoff
- * @version 0.6.2
+ * @version 0.7.0
  * @description Detection + pending-hint state for stop.guide.handoff —
  *   decides whether the turn's own final answer hands the user a manual,
  *   click-through job on an external website/dashboard instead of invoking
@@ -51,6 +51,7 @@
  */
 
 const { CARD_MARKER } = require('./card-guard');
+const { readSessionFile, sessionFile, writeSessionFile } = require('./session-id');
 const { skillInvokedThisTurn } = require('./skill-invocations');
 const { PENDING_PREFIX, writePendingHandoff, consumePendingHandoff, buildPendingHint } = require('./guide-pending');
 
@@ -335,6 +336,41 @@ function hasArrowChain(text) {
   return !!m && m.length >= 2;
 }
 
+/** The user-action marker of a "Was nun?" line (Quiet output style). */
+const ACTION_LINE_RE = /👉\s*([^\n]+)/gu;
+
+/** #1288: verbs of a dashboard step that is no setup ("das Zyklusende
+ *  prüfen", "auf Pro upgraden", "check the billing cycle"). */
+const CHECK_VERB_RE = new RegExp(wordAlt([
+  String.raw`prüfen`, String.raw`prüfe`, String.raw`nachsehen`, String.raw`nachschauen`,
+  String.raw`schau`, String.raw`checken`, String.raw`check`, String.raw`verify`,
+  String.raw`upgraden`, String.raw`upgrade`, String.raw`buchen`, String.raw`kündigen`,
+  String.raw`bestätigen`, String.raw`bestätige`, String.raw`confirm`,
+].join('|')), 'iu');
+
+/**
+ * #1288: a 👉 line is by definition the user's own step. One that names a
+ * known web service AND carries a UI path (one `→` is enough here), a UI verb
+ * or a check/upgrade verb hands the user a dashboard click-through ("👉 In
+ * Supabase unter Org → Billing das Zyklusende prüfen"). Local work (a path,
+ * `npx`, a file) and an offer question stay out.
+ * @param {string} text
+ * @returns {{service:string}|null}
+ */
+function hasActionLineHandoff(text) {
+  if (typeof text !== 'string' || !text.includes('👉')) return null;
+  for (const m of text.matchAll(ACTION_LINE_RE)) {
+    const line = m[1];
+    if (SELF_PERFORMED_RE.test(line) || isOfferQuestion(line) || LOCAL_TARGET_RE.test(line)) continue;
+    const service = matchService(line);
+    if (!service || !service.named) continue;
+    if (line.includes('→') || IMPERATIVE_RE.test(line) || CHECK_VERB_RE.test(line) || SETUP_VERB_RE.test(line)) {
+      return { service: service.name };
+    }
+  }
+  return null;
+}
+
 /**
  * Decide whether the turn's last assistant text hands the user a manual web
  * step. Returns `{ service }` when it does, else null.
@@ -347,7 +383,7 @@ function detectWebHandoff(lastAssistantText) {
   if (service && (hasNumberedUiSteps(body) || (service.named && hasArrowChain(body)))) {
     return { service: service.name };
   }
-  return hasHandoffSentence(body);
+  return hasHandoffSentence(body) || hasActionLineHandoff(body);
 }
 
 /**
@@ -553,6 +589,46 @@ function setupStepHandoff(text) {
   return service ? { service: service.name } : null;
 }
 
+/** Services this session was already told to guide (stop.guide.handoff and
+ *  pre.thread.guide share it: once per service per session). */
+const HANDLED_PREFIX = 'dotclaude-devops-guide-handoff-services';
+
+function readHandledServices(sessionId) {
+  const result = readSessionFile(HANDLED_PREFIX, sessionId, { exact: true });
+  if (!result) return [];
+  try {
+    const parsed = JSON.parse(result.content);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeHandledServices(sessionId, services) {
+  try {
+    writeSessionFile(sessionFile(HANDLED_PREFIX, sessionId), JSON.stringify(services));
+  } catch {}
+}
+
+/**
+ * #1288: the instruction for a web hand-off in a Claude Projects thread reply
+ * (pre.thread.guide denies the post with it, stop.guide.handoff blocks with it).
+ * @param {string} service
+ */
+function threadGuideReason(service) {
+  return [
+    '[guide-handoff] Manual web hand-off in a Claude Projects thread reply —',
+    `the reply hands the person a click-through for ${service} as prose.`,
+    '',
+    'Start the devops `auto-guide` skill for it now instead (the person is not asked',
+    'first), then post the reply again without the click-through. When Claude in Chrome',
+    'is not connected, put ONE line in the reply in its place: the extension is not',
+    'reachable, and the fix (open Chrome with the extension signed in, then answer',
+    '"Guide starten"). If a guided walkthrough clearly does not apply (the person asked',
+    'for a written list), say so in that line. This fires once per service per session.',
+  ].join('\n');
+}
+
 /** Skill input naming auto-guide or its pre-PR-2 name web-guide. */
 const GUIDE_SKILL_RE = /(?:web|auto)[-_]?guide/i;
 
@@ -586,11 +662,16 @@ module.exports = {
   hasNumberedUiSteps,
   hasArrowChain,
   hasHandoffSentence,
+  hasActionLineHandoff,
   detectWebHandoff,
   detectCardHandoff,
   setupStepHandoff,
   replyHandoff,
   webGuideInvokedThisTurn,
+  HANDLED_PREFIX,
+  readHandledServices,
+  writeHandledServices,
+  threadGuideReason,
   writePendingHandoff,
   consumePendingHandoff,
   buildPendingHint,
