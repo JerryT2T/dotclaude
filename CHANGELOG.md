@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.420.1] — 2026-12-01
+
+### Fixed
+- devops Home: every hover tip (ⓘ in Einstellungen, gear, switch, bed, ↻, chips) is drawn inside its row, never wider than the pane and opening upwards, so it is no longer clipped at the pane's left edge or covered by the rows below.
+
 ## [0.420.0] — 2026-12-01
 
 ### Added
