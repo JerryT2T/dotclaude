@@ -208,15 +208,31 @@ function claim(opts, now = Date.now()) {
     if (e.code !== 'EEXIST') return { ok: false, reason: 'lock unwritable', error: e.message };
   }
   const held = readLock(opts.page, opts.root);
-  const age = held ? now - Date.parse(held.at || '') : Infinity;
-  if (held && held.session !== String(opts.session) && Number.isFinite(age) && age < CLAIM_TTL_MS) {
-    return { ok: false, claimedBy: held.session, since: held.at, reason: 'another session is picking this concept up' };
+  const refused = (h) => ({ ok: false, claimedBy: h.session, since: h.at, reason: 'another session is picking this concept up' });
+  if (held && held.session === String(opts.session)) {
+    // Ours: refreshing it races nobody.
+    const tmp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, body);
+    fs.renameSync(tmp, file);
+    return { ok: true, claimed: true, file };
   }
-  // Ours already, or stale / unreadable: take it over.
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, body);
-  fs.renameSync(tmp, file);
-  return { ok: true, claimed: true, file, ...(held && held.session !== String(opts.session) ? { tookOverFrom: held.session } : {}) };
+  const age = held ? now - Date.parse(held.at || '') : Infinity;
+  if (held && Number.isFinite(age) && age < CLAIM_TTL_MS) return refused(held);
+  // Stale or unreadable: move it aside (only one rename of the same source
+  // can succeed), then create anew with `wx` — two sessions taking over at
+  // once never both get the claim.
+  try { fs.renameSync(file, `${file}.stale.${process.pid}.${now}`); } catch { /* someone else moved it */ }
+  try {
+    fs.writeFileSync(file, body, { flag: 'wx' });
+  } catch (e) {
+    if (e.code !== 'EEXIST') return { ok: false, reason: 'lock unwritable', error: e.message };
+    const winner = readLock(opts.page, opts.root);
+    return winner ? refused(winner) : { ok: false, reason: 'claim raced, try again' };
+  }
+  for (const n of fs.readdirSync(path.dirname(file))) {
+    if (n.startsWith('pickup.lock.stale.')) { try { fs.unlinkSync(path.join(path.dirname(file), n)); } catch { /* gone */ } }
+  }
+  return { ok: true, claimed: true, file, ...(held ? { tookOverFrom: held.session } : {}) };
 }
 
 /** Release the claim — only this session's, or any when no session is named. */
@@ -282,7 +298,9 @@ function mark(opts) {
   if (order && (set.has(order.id) || set.has(order.doc_id))) delete rec.implement_order;
   const file = writeRecord(opts.page, opts.root, rec);
   // The pickup is over: the next submission may go to any owning session.
-  release(opts);
+  // Only this session's own claim; a mark without --session leaves another
+  // session's claim alone (it ages out after CLAIM_TTL_MS).
+  if (opts.session) release(opts);
   // The db half follows from a fresh listing: digest's ops.unacked carries
   // the writes with the versions ArtifactData requires (if_version).
   return { ok: true, file, processed: ids, next: 'list "submissions" again, digest, send ops.unacked as one ArtifactData batch' };

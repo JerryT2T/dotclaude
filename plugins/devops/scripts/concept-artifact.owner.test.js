@@ -78,6 +78,22 @@ describe("artifact concept ownership (#1284)", () => {
     } finally { fs.rmSync(other, { recursive: true, force: true }); }
   });
 
+  test("two sessions taking over a stale claim at once: only one wins", () => {
+    const now = Date.now();
+    claim({ page: PAGE, root, session: "dead" }, now);
+    const t = now + CLAIM_TTL_MS + 1000;
+    const a = claim({ page: PAGE, root, session: "a" }, t);
+    const b = claim({ page: PAGE, root, session: "b" }, t);
+    expect([a.ok, b.ok]).toEqual([true, false]);
+    expect(b.claimedBy).toBe("a");
+  });
+
+  test("a mark without --session leaves another session's claim alone", () => {
+    digest("session-a");
+    run({ cmd: "mark", page: PAGE, ids: "s1", root });
+    expect(fs.existsSync(lockPath(PAGE, root))).toBe(true);
+  });
+
   test("release only frees this session's claim", () => {
     claim({ page: PAGE, root, session: "a" });
     expect(release({ page: PAGE, root, session: "b" })).toBe(false);
