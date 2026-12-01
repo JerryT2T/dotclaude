@@ -59,6 +59,7 @@ import {
   overheadFrom,
   parseJsonl,
   shipsFrom,
+  tokenShareFrom,
   statusText,
   isInactiveUnmerged,
   lastLine,
@@ -2214,12 +2215,20 @@ const SHIP_ROWS = [
   JSON.stringify({ ts: iso(NOW - DAY), repo: 'r', branch: 'b', tool: 'ship_release', outcome: 'success' }),
   JSON.stringify({ ts: iso(NOW - DAY), repo: 'r', branch: 'c', tool: 'ship_release', outcome: 'error' }),
   JSON.stringify({ ts: iso(NOW - DAY), repo: 'r', branch: 'a', tool: 'ship_build', outcome: 'success', testsReused: true }),
+  JSON.stringify({ ts: iso(NOW - DAY), repo: 'r', branch: 'c', tool: 'ship_build', outcome: 'blocked' }),
+].join('\n')
+const TOKEN_ROWS = [
+  JSON.stringify({ ts: iso(NOW - 9 * DAY), event: 'SessionStart', ctx: 99999 }), // older than a week
+  JSON.stringify({ ts: iso(NOW - 2 * DAY), event: 'SessionStart', ctx: 800 }),
+  JSON.stringify({ ts: iso(NOW - DAY), event: 'PostToolUse', ctx: 400, tool: 'Edit', result: 9000 }),
+  JSON.stringify({ ts: iso(NOW - DAY + 10), event: 'Stop', ctx: 0, usage: { calls: 3, input: 10, cacheRead: 50000, cacheWrite: 2000, output: 400 } }),
 ].join('\n')
 const LOG_FILES = {
   '/.claude/devops-savings.jsonl': SAVINGS,
   '/.claude/devops-hook-telemetry-daily.json': DAILY,
   '/.claude/api-credit-usage.jsonl': API_ROWS,
   '/.claude/ship-timings.jsonl': SHIP_ROWS,
+  '/.claude/devops-token-log.jsonl': TOKEN_ROWS,
   '/.claude-plugin/plugin.json': JSON.stringify({ name: 'devops', version: '9.9.9' }),
 }
 const HINT = { plugin: 'devops', component: 'PromptHint', props: { isDraft: false, isWorking: false, hint: '? for shortcuts' } } as const
@@ -2232,10 +2241,13 @@ test('status figures: net of released blocks, measured narrowing, own consumptio
   expect(benefitFrom(parseJsonl(guardRow('released', 10000, NOW - DAY)), NOW).net7).toBe(0)
   expect(benefitFrom([], NOW)).toMatchObject({ net7: 0, since: null, last: null })
   // The rollup: 7 UTC days, the dispatcher's own rows left out, characters ÷ 4.
-  expect(overheadFrom(JSON.parse(DAILY), NOW)).toEqual({ ownTokens7: 2000, guardBlocks7: 2 })
+  expect(overheadFrom(JSON.parse(DAILY), NOW)).toEqual({ ownTokens7: 2000, guardBlocks7: 2, blocksBy: { 'pre.tokens.guard': 2 } })
   expect(overheadFrom(null, NOW)).toBeNull()
   expect(apiFrom(parseJsonl(API_ROWS), NOW)).toEqual({ usd7: 1.5, runs7: 1 })
-  expect(shipsFrom(parseJsonl(SHIP_ROWS), NOW)).toEqual({ branches7: 2, reused7: 1 })
+  expect(shipsFrom(parseJsonl(SHIP_ROWS), NOW)).toEqual({ branches7: 2, reused7: 1, repos7: 1, stopped7: 1 })
+  // The token log: hook text that reached the model against the main thread's usage, 7 days; no usage → no share.
+  expect(tokenShareFrom(parseJsonl(TOKEN_ROWS), NOW)).toEqual({ ctx: 300, fresh: 2010, read: 50000, out: 400, from: NOW - 2 * DAY })
+  expect(tokenShareFrom(parseJsonl(JSON.stringify({ ts: iso(NOW - DAY), event: 'SessionStart', ctx: 800 })), NOW)).toBeNull()
   expect(compactTokens(541200, 'de')).toBe('541 k')
   expect(compactTokens(4967765, 'de')).toBe('5,0 M')
   expect(compactTokens(4967765, 'en')).toBe('5.0 M')
@@ -2313,15 +2325,19 @@ test('footer line: "devops" beside the engine modes; a press opens the devops Ho
   let home = await $.ui.mount({ ...pane('devops-home', 'devops Home'), surface: 'desktop' } as any)
   await home.press({ key: 'home-tab-stats' })
   let text = ''
-  for (let i = 0; i < 40 && !/≈ 20 k/.test(text); i++) {
+  for (let i = 0; i < 40 && !/Auslieferungen ohne Handarbeit/.test(text); i++) {
     await home.unmount()
     for (let j = 0; j < 200; j++) await Promise.resolve()
     home = await $.ui.mount({ ...pane('devops-home', 'devops Home'), surface: 'desktop' } as any)
-    text = JSON.stringify((await home.find({ type: 'Text', text: /≈ 20 k/ })) ?? '')
+    text = JSON.stringify((await home.find({ type: 'Text', text: /Auslieferungen ohne Handarbeit/ })) ?? '')
   }
-  expect(text).toMatch(/≈ 20 k/) // the kept-out side of the token balance
-  expect(await home.find({ key: 'home-stat-balance' })).toBeDefined()
-  expect(await home.find({ type: 'Text', text: /Suchen eingegrenzt/ })).toBeDefined()
+  expect(text).toMatch(/Auslieferungen ohne Handarbeit/) // the benefit first, in words
+  expect(await home.find({ key: 'home-stat-wins' })).toBeDefined()
+  expect(await home.find({ type: 'Text', text: /^≈ 12 %$/ })).toBeDefined() // the cost as a weighted share of the token log
+  expect(await home.find({ key: 'home-stat-detail' })).toBeUndefined() // the detail waits behind „mehr“
+  await home.press({ key: 'home-stat-more' })
+  expect(await home.find({ type: 'Text', text: /^Token-Schutz: 3 breite Suchen/ })).toBeDefined()
+  expect(await home.find({ type: 'Text', text: /Suchen eingegrenzt|ferngehalten/ })).toBeUndefined()
   expect(await home.find({ type: 'Text', text: /devops 9.9.9/ })).toBeDefined()
   // The ⏻ in the head owns on/off now (C17): no switch row in any tab.
   expect(await home.find({ key: 'home-devops-switch' })).toBeUndefined()

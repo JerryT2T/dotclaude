@@ -131,7 +131,14 @@ export type Benefit = {
 }
 
 /** The hook-telemetry rollup of the last 7 days: the hooks' own output in tokens (chars ÷ 4) and guard blocks. */
-export type Overhead = { ownTokens7: number; guardBlocks7: number }
+export type Overhead = { ownTokens7: number; guardBlocks7: number; blocksBy: Record<string, number> }
+
+/**
+ * ~/.claude/devops-token-log.jsonl (alpha `token-log`), last 7 days: `ctx` = tokens the devops hooks handed the
+ * model (chars ÷ 4, the context-reaching part only), and the main thread's API usage over the same window:
+ * `fresh` = new context (input + cache writes), `read` = cache reads, `out` = output. `from` = the oldest row used.
+ */
+export type TokenShare = { ctx: number; fresh: number; read: number; out: number; from: number }
 
 /**
  * Whether the plugin's hooks run and its MCP server is connected. `misses` = tool calls in a row without a
@@ -146,12 +153,19 @@ export type Echo = LastBenefit & { shownAt: number }
 /** The benefit line's state: the newest log event already accounted for, and the one on screen. */
 export type EchoState = { seenAt: number; last: Echo | null }
 
+/**
+ * ship-timings.jsonl, last 7 days: distinct branches a ship released and their repos, full test runs a build
+ * reused, and builds that stopped a ship (build, lint or tests red: `ship_build` outcome `blocked`).
+ */
+export type Ships = { branches7: number; reused7: number; repos7?: number; stopped7?: number }
+
 /** Everything the info card shows, read from the local logs once when it opens. */
 export type InfoData = {
   benefit: Benefit
   overhead: Overhead | null
   api: { usd7: number; runs7: number } | null
-  ships: { branches7: number; reused7: number } | null
+  ships: Ships | null
+  tokens?: TokenShare | null
   version: string
   at: number
 }
