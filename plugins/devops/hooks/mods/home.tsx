@@ -22,7 +22,7 @@
  */
 import type { EngineInterface } from 'claude-code'
 
-import type { Budget, InfoData } from '../../types/index'
+import type { Budget, InfoData, TokenShare } from '../../types/index'
 import { bandBars, budgetBarAlt, budgetBarSvg, CARD_FONT, compactTokens, estimateTextWidth, HOME_BAR_SIZE, infoHeadline, infoIsEmpty, infoRows } from './format'
 import { featureAllowed, homeDir } from './gate'
 import type { BudgetBar, InfoRow, Locale } from './format'
@@ -949,12 +949,6 @@ const ICON_GEAR = 18
 const HEAD_PX = 16
 const TITLE_PX = 22
 const HEAD_TEXT = { on: '#f3f1ee', label: '#cfccc7', off: '#8b8a87', offDim: '#77746e' } as const
-/** Statistik: the two sides of the balance and the bar track. */
-const KEPT_COLOR = '#3fb950'
-const OWN_COLOR = '#d29922'
-const TRACK_COLOR = '#2f2f2f'
-const BAR_LABEL_W = 16
-const BAR_VALUE_W = 9
 
 // ── pure (round 2) ───────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -1086,62 +1080,116 @@ export function bedChipSvg(label: string, tone: BedTone): { source: string; widt
 }
 
 /**
- * The token balance of the last 7 days, the one sum the Statistik tab leads with: what the token guard kept out of
- * the context (`kept`, an estimate: blocked minus released) against what the devops hooks wrote into it themselves
- * (`own`, measured: characters ÷ 4; null when the hook telemetry has no rollup). `net` = kept − own, or null without
- * `own`. The two were shown as unrelated numbers before (a hero of ≈ 1,1 M beside a tile of ≈ 923 k): they are the
- * two sides of one balance, so the tab draws them as such.
+ * The Statistik tab, reworked again (2026-12-01). The former token balance ("kept out − own output") was
+ * arithmetically right but its kept side was no estimate: a blocked broad Grep/Glob logs the guard's THRESHOLD as
+ * its cost, a placeholder, and the Grep/Glob tools cap their own output far below it. So the tab no longer nets a
+ * guessed saving against a measured cost. It leads with what devops did (each tile a measured count with the
+ * benefit in words) and states the cost as devops' share of the real token use, weighted by price.
  */
-export type StatBalance = { kept: number; own: number | null; net: number | null; blocks: number; released: number }
-/** One measured activity of the week: big value, label, and its basis as a visible line (no hover needed). */
+/** One measured benefit of the week: big value, what it gave, and its basis as a visible line. */
 export type StatFact = { key: string; value: string; label: string; sub: string }
+/**
+ * What devops costs. `own` = tokens of hook text that reached the model (token log) or, without it, the hook
+ * output of the telemetry rollup. `pct` = price-weighted share of the main thread's token use, `ctxPct` = share of
+ * the new context; both null without the token log. `blocks` = broad searches the token guard held back.
+ */
+export type StatCost = { own: number; pct: number | null; ctxPct: number | null; fresh: number | null; from: number | null; blocks: number }
 
-/** "+0,2 M" / "−90 k" / "0": a signed token amount, the sign always written. */
-export function signedTokens(n: number, loc: Locale): string {
-  if (Math.round(n) === 0) return '0'
-  return `${n > 0 ? '+' : '−'}${compactTokens(Math.abs(n), loc)}`
+/**
+ * Price weights relative to plain input (Anthropic API list prices; the subscription limits weigh alike): cache
+ * writes 1,25×, cache reads 0,1×, output 5×.
+ */
+export const PRICE = { write: 1.25, read: 0.1, out: 5 } as const
+
+/**
+ * devops' share of the token use. Its text is input: it enters the context once (a cache write) and is read on
+ * every later call (cache reads), like any other context, so its share of the input side equals its share of the
+ * new context; output never comes from devops. Weighting therefore only shrinks the context share by the output part.
+ */
+export function costShare(t: TokenShare): { ctxPct: number; pct: number } {
+  const ctxShare = Math.min(1, t.ctx / t.fresh)
+  const inSide = PRICE.write * t.fresh + PRICE.read * t.read
+  const total = inSide + PRICE.out * t.out
+  return { ctxPct: ctxShare * 100, pct: total > 0 ? (ctxShare * inSide * 100) / total : 0 }
 }
 
-/** A bar's share of the larger side, in whole percent; a non-zero value never vanishes below 2 %. */
-export function barPct(v: number, max: number): number {
-  if (!(v > 0) || !(max > 0)) return 0
-  return Math.max(2, Math.min(100, Math.round((v / max) * 100)))
+/** "4,3" below 10, "12" above: a share without false precision. */
+export function pctText(p: number): string {
+  return p < 10 ? p.toFixed(1).replace('.', ',') : String(Math.round(p))
 }
+
+/** Guards whose blocks protect the repo, and those that protect the machine; the rest are process nudges. */
+export const GIT_GUARDS = ['pre.main.guard', 'pre.merge.guard', 'pre.ship.guard', 'pre.cleanup.gate'] as const
+export const LOAD_GUARDS = ['pre.governor.gate', 'pre.waitloop.guard'] as const
 
 function dayMonthDe(t: number): string {
   const d = new Date(t)
   return `${String(d.getUTCDate()).padStart(2, '0')}.${String(d.getUTCMonth() + 1).padStart(2, '0')}.`
 }
 
-/**
- * C15, reworked (2026-11-29): the Statistik tab from InfoData only, nothing drawn that was not measured. `balance`
- * whenever either side has data; `facts` = the week's activity, each with its basis spelled out.
- */
-export function statModel(d: InfoData | null, loc: Locale): { balance: StatBalance | null; facts: StatFact[] } {
-  if (!d || infoIsEmpty(d)) return { balance: null, facts: [] }
-  const b = d.benefit
-  const own = d.overhead ? d.overhead.ownTokens7 : null
-  const balance: StatBalance | null = b.blocks7 + b.released7 > 0 || b.net7 > 0 || (own !== null && own > 0)
-    ? { kept: b.net7, own, net: own === null ? null : b.net7 - own, blocks: b.blocks7, released: b.released7 }
-    : null
-  const facts: StatFact[] = []
-  if (b.narrowed > 0) {
-    facts.push({ key: 'narrowed', value: String(b.narrowed), label: 'Suchen eingegrenzt', sub: `bis zu ${compactTokens(b.narrowedTokens, loc)} Tokens kleiner${b.since === null ? '' : ` · seit ${dayMonthDe(b.since)}`}` })
+function sumOf(by: Record<string, number> | undefined, keys: readonly string[]): number {
+  return by ? keys.reduce((n, k) => n + (by[k] || 0), 0) : 0
+}
+
+/** The Statistik tab from InfoData only: nothing drawn that was not measured. */
+export function statModel(d: InfoData | null): { wins: StatFact[]; cost: StatCost | null } {
+  if (!d || infoIsEmpty(d)) return { wins: [], cost: null }
+  const wins: StatFact[] = []
+  const sh = d.ships
+  if (sh && sh.branches7 > 0) {
+    const repos = sh.repos7 || 0
+    wins.push({
+      key: 'shipped',
+      value: String(sh.branches7),
+      label: sh.branches7 === 1 ? 'Auslieferung ohne Handarbeit' : 'Auslieferungen ohne Handarbeit',
+      sub: `Build, Tests, Changelog, Version, Release und Aufräumen in einem Lauf${repos > 1 ? ` · ${repos} Projekte` : ''}`,
+    })
   }
-  if (d.overhead && d.overhead.guardBlocks7 > 0) {
-    facts.push({ key: 'guards', value: String(d.overhead.guardBlocks7), label: 'Eingriffe der Schutz-Hooks', sub: 'Aufrufe angehalten · 7 Tage' })
+  if (sh && (sh.stopped7 || 0) > 0) {
+    wins.push({ key: 'stopped', value: String(sh.stopped7), label: 'Rote Builds aufgehalten', sub: 'Build, Lint oder Tests schlugen fehl: nichts davon ging raus' })
   }
-  if (d.ships && d.ships.branches7 > 0) {
-    const r = d.ships.reused7
-    facts.push({ key: 'shipped', value: String(d.ships.branches7), label: d.ships.branches7 === 1 ? 'Branch ausgeliefert' : 'Branches ausgeliefert', sub: r > 0 ? `${r} ${r === 1 ? 'Testlauf' : 'Testläufe'} wiederverwendet · 7 Tage` : 'jeder mit eigenem Testlauf · 7 Tage' })
+  if (sh && sh.reused7 > 0) {
+    wins.push({ key: 'reused', value: String(sh.reused7), label: sh.reused7 === 1 ? 'Testlauf gespart' : 'Testläufe gespart', sub: 'der Stand war schon grün getestet' })
+  }
+  const by = d.overhead ? d.overhead.blocksBy : undefined
+  const git = sumOf(by, GIT_GUARDS)
+  if (git > 0) {
+    wins.push({ key: 'git', value: String(git), label: git === 1 ? 'Riskanter Git-Schritt abgefangen' : 'Riskante Git-Schritte abgefangen', sub: 'Commit auf main, Merge am Ship vorbei, Löschen ohne Bestätigung' })
+  }
+  const load = sumOf(by, LOAD_GUARDS)
+  if (load > 0) {
+    wins.push({ key: 'load', value: String(load), label: 'PC vor Überlast geschützt', sub: 'schwere Läufe warteten auf freie Leistung, Endlosschleifen gestoppt' })
   }
   if (d.api && d.api.runs7 > 0) {
     const usd = d.api.usd7.toFixed(2).replace('.', ',')
-    facts.push({ key: 'api', value: `${usd} $`, label: 'API-Guthaben statt Abo', sub: `${d.api.runs7} ${d.api.runs7 === 1 ? 'Nebenlauf' : 'Nebenläufe'} · 7 Tage` })
+    wins.push({ key: 'api', value: `${usd} $`, label: 'Nebenarbeit aufs API-Guthaben', sub: `${d.api.runs7} ${d.api.runs7 === 1 ? 'Lauf' : 'Läufe'}, die dein Abo-Limit nicht belasteten` })
   }
-  return { balance, facts }
+  const t = d.tokens || null
+  let cost: StatCost | null = null
+  if (t) {
+    const s = costShare(t)
+    cost = { own: t.ctx, pct: s.pct, ctxPct: s.ctxPct, fresh: t.fresh, from: t.from, blocks: d.benefit.blocks7 }
+  } else if (d.overhead) {
+    cost = { own: d.overhead.ownTokens7, pct: null, ctxPct: null, fresh: null, from: null, blocks: d.benefit.blocks7 }
+  }
+  return { wins, cost }
 }
 
+/** The cost card's detail behind „mehr“: each line one basis, plain. */
+export function costDetail(c: StatCost, loc: Locale): string[] {
+  const lines: string[] = []
+  if (c.pct !== null && c.fresh !== null && c.ctxPct !== null) {
+    lines.push(`Gemessen${c.from !== null ? ` seit ${dayMonthDe(c.from)}` : ''}: ≈ ${compactTokens(c.own, loc)} Tokens devops-Text von ≈ ${compactTokens(c.fresh, loc)} neuem Kontext (${pctText(c.ctxPct)} %).`)
+    lines.push('Gewichtet wie Abo und API: Cache-Lesen 0,1×, Cache-Schreiben 1,25×, Ausgabe 5×. devops-Text ist Eingabe und wird wie jeder Kontext meist aus dem Cache gelesen; die Ausgabe stammt nie von devops.')
+    lines.push('Eher zu hoch: Hook-Text in Nebenagenten zählt mit, deren Verbrauch nicht.')
+  } else {
+    lines.push('Hook-Ausgabe der letzten 7 Tage, Zeichen ÷ 4. Den Anteil am Verbrauch misst erst das Token-Log (Alpha).')
+  }
+  if (c.blocks > 0) {
+    lines.push(`Token-Schutz: ${c.blocks} breite ${c.blocks === 1 ? 'Suche' : 'Suchen'} angehalten. Wie viel das sparte, lässt sich nicht messen; es zählt hier nicht mit.`)
+  }
+  return lines
+}
 /** C16: one keyword per prerequisite; the full sentence (the path) sits behind its ⓘ. */
 const PREREQ_WORD: Record<string, string> = { project: 'Projekt-Umgebung', rc: 'Remote Control', awake: 'Wach halten', trusted: 'Trusted devices aus' }
 export function prereqWord(r: Prereq, version: string): string {
@@ -1511,69 +1559,54 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
   const version = s.info ? s.info.version : ''
   const foot = version ? <Text key="home-version" dimColor size="footnote">{`devops ${version}`}</Text> : null
 
-  // ── Statistik (C15) ──
+  // ── Statistik (C15, reworked 2026-12-01) ──
   if (tab === 'stats') {
     // Every basis is a visible line, not a hover tooltip: the ⓘ overlays were clipped at the pane's edge.
-    const { balance, facts } = statModel(s.info, loc)
-    const bar = (key: string, label: string, v: number, max: number, color: string, value: string) => (
-      <Box key={key} flexDirection="row" alignItems="center" columnGap={1}>
-        <Box width={BAR_LABEL_W}><Text>{label}</Text></Box>
-        <Box flexGrow={1} height={1} backgroundColor={TRACK_COLOR} flexDirection="row">
-          {barPct(v, max) > 0 ? <Box width={`${barPct(v, max)}%`} height={1} backgroundColor={color} /> : null}
+    const { wins, cost } = statModel(s.info)
+    const more = shown.has('stat-more')
+    const winsCard = wins.length ? (
+      <Box key="home-stat-wins" flexDirection="column" rowGap={1} borderStyle="round" borderColor={HEAD.on.border} backgroundColor={HEAD.on.bg} paddingX={2} paddingY={1}>
+        <Box flexDirection="row" alignItems="center">
+          <Text bold>Was devops dir abgenommen hat</Text>
+          <Box flexGrow={1} />
+          <Text dimColor size="footnote">letzte 7 Tage</Text>
         </Box>
-        <Box width={BAR_VALUE_W} justifyContent="flex-end"><Text tabular>{value}</Text></Box>
+        <Box key="home-stat-grid" flexDirection="row" flexWrap="wrap" columnGap={1} rowGap={1}>
+          {wins.map(f => (
+            <Box key={`tile-${f.key}`} flexDirection="column" flexGrow={1} minWidth={20} borderStyle="round" borderColor={GROUP_BORDER} backgroundColor={GROUP_BG} paddingX={1} paddingY={1}>
+              <Text bold size="heading" tabular color={HEAD.on.dot}>{f.value}</Text>
+              <Text>{f.label}</Text>
+              {f.sub ? <Text dimColor size="footnote">{f.sub}</Text> : null}
+            </Box>
+          ))}
+        </Box>
       </Box>
-    )
-    const balanceCard = (bl: StatBalance) => {
-      const max = Math.max(bl.kept, bl.own ?? 0)
-      const plus = bl.net !== null && bl.net >= 0
-      const big = bl.net === null ? `≈ ${compactTokens(bl.kept, loc)}` : `≈ ${signedTokens(bl.net, loc)}`
-      const caption = bl.net === null
-        ? 'Tokens aus deinem Kontext ferngehalten (Eigenverbrauch der Hooks nicht gemessen)'
-        : plus
-          ? 'Tokens weniger in deinem Kontext, nach Abzug dessen, was devops selbst hineinschreibt'
-          : 'Tokens mehr in deinem Kontext: die Hooks schrieben mehr hinein, als der Token-Schutz fernhielt'
-      const keptWhy = bl.blocks + bl.released > 0
-        ? `Ferngehalten: ${bl.blocks} große Such- und Leseaufrufe angehalten${bl.released > 0 ? `, ${bl.released} liefen beim zweiten Versuch doch und sind abgezogen` : ''}. Geschätzt.`
-        : 'Ferngehalten: diese Woche nichts angehalten.'
-      return (
-        <Box key="home-stat-balance" flexDirection="column" rowGap={1} borderStyle="round" borderColor={plus ? HEAD.on.border : GROUP_BORDER} backgroundColor={plus ? HEAD.on.bg : GROUP_BG} paddingX={2} paddingY={1}>
-          <Box flexDirection="row" alignItems="center">
-            <Text bold>Token-Bilanz</Text>
-            <Box flexGrow={1} />
-            <Text dimColor size="footnote">letzte 7 Tage</Text>
-          </Box>
-          <Box flexDirection="column">
-            <Text key="home-stat-net" bold size="title" tabular color={bl.net === null || plus ? HEAD.on.dot : OWN_COLOR}>{big}</Text>
-            <Text dimColor>{caption}</Text>
-          </Box>
-          <Box flexDirection="column" rowGap={1}>
-            {bar('home-stat-kept', 'Ferngehalten', bl.kept, max, KEPT_COLOR, `≈ ${compactTokens(bl.kept, loc)}`)}
-            {bl.own !== null ? bar('home-stat-own', '− Eigenverbrauch', bl.own, max, OWN_COLOR, `≈ ${compactTokens(bl.own, loc)}`) : null}
-          </Box>
-          <Box flexDirection="column">
-            <Text dimColor size="footnote">{keptWhy}</Text>
-            {bl.own !== null ? <Text dimColor size="footnote">Eigenverbrauch: Text, den die devops-Hooks selbst in den Kontext schreiben (Hinweise, Regeln). Gemessen, Zeichen ÷ 4.</Text> : null}
-          </Box>
+    ) : null
+    const costCard = cost ? (
+      <Box key="home-stat-cost" flexDirection="column" rowGap={1} borderStyle="round" borderColor={GROUP_BORDER} backgroundColor={GROUP_BG} paddingX={2} paddingY={1}>
+        <Box flexDirection="row" alignItems="center">
+          <Text bold>Was es kostet</Text>
+          <Box flexGrow={1} />
+          <Button key="home-stat-more" plain onPress={() => toggle('stat-more')}>
+            <Text dimColor size="footnote">{more ? 'weniger ⌄' : 'mehr ›'}</Text>
+          </Button>
         </Box>
-      )
-    }
-    return frame(
-      <Box key="home-stats" flexDirection="column" rowGap={1}>
-        {balance ? balanceCard(balance) : null}
-        {!balance && !facts.length ? <Text key="home-info-empty" dimColor>Noch keine devops-Messwerte.</Text> : null}
-        {facts.length ? <Text key="home-stat-act" dimColor size="footnote">AKTIVITÄT</Text> : null}
-        {facts.length ? (
-          <Box key="home-stat-grid" flexDirection="row" flexWrap="wrap" columnGap={1} rowGap={1}>
-            {facts.map(f => (
-              <Box key={`tile-${f.key}`} flexDirection="column" flexGrow={1} minWidth={20} borderStyle="round" borderColor={GROUP_BORDER} backgroundColor={GROUP_BG} paddingX={1} paddingY={1}>
-                <Text bold size="heading" tabular>{f.value}</Text>
-                <Text>{f.label}</Text>
-                {f.sub ? <Text dimColor size="footnote">{f.sub}</Text> : null}
-              </Box>
-            ))}
+        <Box flexDirection="column">
+          <Text key="home-stat-share" bold size="title" tabular>{cost.pct !== null ? `≈ ${pctText(cost.pct)} %` : `≈ ${compactTokens(cost.own, loc)}`}</Text>
+          <Text dimColor>{cost.pct !== null ? 'deines Token-Verbrauchs, nach Preis gewichtet' : 'Tokens Hook-Text in 7 Tagen'}</Text>
+        </Box>
+        {more ? (
+          <Box key="home-stat-detail" flexDirection="column">
+            {costDetail(cost, loc).map((l, i) => <Text key={`home-stat-detail-${i}`} dimColor size="footnote">{l}</Text>)}
           </Box>
         ) : null}
+      </Box>
+    ) : null
+    return frame(
+      <Box key="home-stats" flexDirection="column" rowGap={1}>
+        {winsCard}
+        {costCard}
+        {!winsCard && !costCard ? <Text key="home-info-empty" dimColor>Noch keine devops-Messwerte.</Text> : null}
         {foot}
       </Box>,
     )

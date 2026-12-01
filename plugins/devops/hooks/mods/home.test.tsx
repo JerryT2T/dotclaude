@@ -2,7 +2,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { agoText, batchPrompt, bedFrom, bedText, cleanupFrom, prereqSummary, homeModel, infoTiles, isBatchTitle, kindOf, needsConfirm, paceWord, projectOf, ringSvgSource, ringsFrom, resetText, sessionsFrom } from './home'
-import { apiCreditFrom, apiCreditLabel, barLabel, barPct, bedChipSvg, bedControl, bedSvg, newestOf, offText, prereqWord, signedTokens, statModel, styleFrom, styleLabel, tourDone, TOUR_STEPS } from './home'
+import { apiCreditFrom, apiCreditLabel, barLabel, bedChipSvg, bedControl, bedSvg, costDetail, costShare, newestOf, offText, pctText, prereqWord, statModel, styleFrom, styleLabel, tourDone, TOUR_STEPS } from './home'
 import { blankLabel, chipSvg, deepLinkCommands, gearSvg, refreshSvg, scopeText, switchSvg, textSvg } from './home'
 import { browserNote, browsersFrom, prereqRows, THREAD_REQUEST_NOTE, threadCopyFrom, threadCopyNote, threadMeaning, threadProjectLabel, threadProjectName, threadsFrom, versionAtLeast, versionFrom } from './home'
 
@@ -226,14 +226,11 @@ test('home r4: drawn text carries its exact size; the switch, the icons and the 
   expect(blankLabel(132).trim()).toHaveLength(blankLabel(132).length) // braille blanks are no whitespace a label could lose
 })
 
-test('home r2: the bed is a stroked SVG, not the emoji; proportion bars split by share (C8, C15)', () => {
+test('home r2: the bed is a stroked SVG, not the emoji (C8)', () => {
   const bed = bedSvg('#cfcfcf')
   expect(bed).toMatch(/^<svg /)
   expect(bed).toContain('stroke="#cfcfcf"')
   expect(bed).not.toContain('🛏')
-  expect(barPct(1, 4)).toBe(25)
-  expect(barPct(1, 1000)).toBe(2) // a non-zero side never vanishes
-  expect(barPct(0, 0)).toBe(0)
 })
 
 test('home: the bed chip names its next action in words and is wide enough to take a press', () => {
@@ -255,20 +252,44 @@ test('home: the bed chip names its next action in words and is wide enough to ta
   expect(bedChipSvg('Ins Bett', 'ask').source).toContain('stroke="#f0efec"')
 })
 
-test('home r2: Statistik leads with one token balance, kept out minus own output, from InfoData only (C15)', () => {
-  const d = { benefit: { net7: 1_100_000, blocks7: 6, released7: 2, narrowed: 3, narrowedTokens: 9000, since: Date.UTC(2026, 10, 2), last: null }, overhead: { ownTokens7: 923_000, guardBlocks7: 5 }, api: null, ships: { branches7: 10, reused7: 4 }, version: '9.9.9', at: 1 }
-  const { balance, facts } = statModel(d, 'de')
-  expect(balance).toEqual({ kept: 1_100_000, own: 923_000, net: 177_000, blocks: 6, released: 2 })
-  expect(signedTokens(balance!.net!, 'de')).toBe('+177 k')
-  expect(signedTokens(-90_000, 'de')).toBe('−90 k')
-  expect(facts.map(f => f.key)).toEqual(['narrowed', 'guards', 'shipped'])
-  expect(facts[0]!.sub).toBe('bis zu 9 k Tokens kleiner · seit 02.11.')
-  expect(facts[2]!.sub).toBe('4 Testläufe wiederverwendet · 7 Tage')
-  // A week where the hooks cost more than the guard kept out: a negative balance, said as such.
-  expect(statModel({ ...d, benefit: { ...d.benefit, net7: 0, blocks7: 0, released7: 0 } }, 'de').balance?.net).toBe(-923_000)
-  // No hook rollup: the kept side alone, no invented net.
-  expect(statModel({ ...d, overhead: null }, 'de').balance).toMatchObject({ own: null, net: null })
-  expect(statModel(null, 'de')).toEqual({ balance: null, facts: [] })
+test('home: Statistik leads with what devops did, measured, and states its cost as a weighted share (C15, 2026-12-01)', () => {
+  const d = {
+    benefit: { net7: 1_100_000, blocks7: 6, released7: 2, narrowed: 3, narrowedTokens: 9000, since: Date.UTC(2026, 10, 2), last: null },
+    overhead: { ownTokens7: 923_000, guardBlocks7: 300, blocksBy: { 'pre.main.guard': 2, 'pre.ship.guard': 3, 'pre.governor.gate': 240, 'stop.flow.guard': 30 } },
+    api: { usd7: 1.5, runs7: 2 },
+    ships: { branches7: 10, reused7: 4, repos7: 3, stopped7: 5 },
+    tokens: { ctx: 300_000, fresh: 6_000_000, read: 380_000_000, out: 1_000_000, from: Date.UTC(2026, 10, 29) },
+    version: '9.9.9',
+    at: 1,
+  }
+  const { wins, cost } = statModel(d)
+  expect(wins.map(f => f.key)).toEqual(['shipped', 'stopped', 'reused', 'git', 'load', 'api'])
+  // The ship tile names the value, not the bare act: branches can be shipped without the plugin too.
+  expect(wins[0]).toMatchObject({ value: '10', label: 'Auslieferungen ohne Handarbeit' })
+  expect(wins[0]!.sub).toContain('Changelog')
+  expect(wins[0]!.sub).toContain('3 Projekte')
+  expect(wins[3]!.value).toBe('5') // main + ship guard; process nudges (stop.flow.guard) are no benefit
+  expect(wins[4]!.value).toBe('240')
+  // No guessed token saving anywhere: the kept-out estimate is a placeholder for broad searches.
+  expect(JSON.stringify(wins)).not.toMatch(/Tokens/)
+  // Context share 5 %; weighting by price only takes the output part off it.
+  const s = costShare(d.tokens)
+  expect(s.ctxPct).toBeCloseTo(5, 5)
+  const inSide = 1.25 * 6_000_000 + 0.1 * 380_000_000
+  expect(s.pct).toBeCloseTo((5 * inSide) / (inSide + 5 * 1_000_000), 5)
+  expect(cost).toMatchObject({ own: 300_000, fresh: 6_000_000, blocks: 6 })
+  expect(pctText(cost!.pct!)).toBe('4,5')
+  expect(pctText(12.4)).toBe('12')
+  const detail = costDetail(cost!, 'de')
+  expect(detail[0]).toBe('Gemessen seit 29.11.: ≈ 300 k Tokens devops-Text von ≈ 6,0 M neuem Kontext (5,0 %).')
+  expect(detail.at(-1)).toMatch(/^Token-Schutz: 6 breite Suchen angehalten./)
+  // Without the token log: the hook output in tokens, no invented share.
+  const old = statModel({ ...d, tokens: null }).cost
+  expect(old).toMatchObject({ own: 923_000, pct: null })
+  expect(costDetail(old!, 'de')[0]).toMatch(/Token-Log/)
+  // Nothing shipped, nothing blocked: no tiles at all, not zeros.
+  expect(statModel({ ...d, ships: { branches7: 0, reused7: 0 }, overhead: null, api: null }).wins).toEqual([])
+  expect(statModel(null)).toEqual({ wins: [], cost: null })
 })
 
 test('home r2: prerequisites as keywords, output style answer, tour marker, newest session per project (C12, C16, B1, D1, D2)', () => {

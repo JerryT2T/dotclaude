@@ -133,6 +133,7 @@ import {
   overheadFrom,
   parseJsonl,
   shipsFrom,
+  tokenShareFrom,
   STATUS_GREEN,
   STATUS_RED,
   statusText,
@@ -321,6 +322,7 @@ const API_LOG = '/.claude/api-credit-usage.jsonl'
 const SHIP_LOG = '/.claude/ship-timings.jsonl'
 const TELEMETRY_LOG = '/.claude/devops-hook-telemetry.jsonl'
 const TELEMETRY_DAILY = '/.claude/devops-hook-telemetry-daily.json'
+const TOKEN_LOG = '/.claude/devops-token-log.jsonl'
 /** The plugin's own MCP server, by its key in .mcp.json. */
 const MCP_SERVER = 'dotclaude'
 /** A green dot is re-checked against the MCP server this often (at a turn's start); a red one after every tool call. */
@@ -449,12 +451,14 @@ async function loadInfo($: EngineInterface): Promise<InfoData> {
   const api = await readText($, `${home}${API_LOG}`)
   const ships = await readText($, `${home}${SHIP_LOG}`)
   const daily = await readJson($, `${home}${TELEMETRY_DAILY}`)
+  const tokenLog = await readText($, `${home}${TOKEN_LOG}`)
   const manifest = (await readJson($, `${String($.plugin.root || '').replace(/[\\]/g, '/')}/.claude-plugin/plugin.json`)) as { version?: unknown } | null
   return {
     benefit: benefitFrom(parseJsonl(savings), now),
     overhead: overheadFrom(daily, now),
     api: api === null ? null : apiFrom(parseJsonl(api), now),
     ships: ships === null ? null : shipsFrom(parseJsonl(ships), now),
+    tokens: tokenLog === null ? null : tokenShareFrom(parseJsonl(tokenLog), now),
     version: manifest && typeof manifest.version === 'string' ? manifest.version : '',
     at: now,
   }
