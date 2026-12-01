@@ -935,10 +935,15 @@ const POPOVER_BORDER = '#3a3a3a'
 const GROUP_BG = '#242424'
 const GROUP_BORDER = '#2f2f2f'
 const ICON_COLOR = '#cfcfcf'
-const TIP_WIDTH = 40
-/** An upward tip (the tab row's): narrower, so it stays inside a narrow pane; its bottom edge clears the bed chip. */
-const TIP_UP_WIDTH = 32
-const TIP_UP_GAP = 2
+/**
+ * The hover group linking a tip's anchor to its card, from the anchor's key. Keys can hold paths (long, any
+ * character) and a scope takes 1–64 characters, so the key is hashed, not cut: a cut would merge two projects' tips.
+ */
+export function tipScope(key: string): string {
+  let h = 5381
+  for (const c of key) h = ((h * 33) ^ c.codePointAt(0)!) >>> 0
+  return `home-tip-${h.toString(36)}`
+}
 /** C9: the pane's icons a step larger than the text glyphs they replaced. */
 const ICON = 22
 /** The icons of the tab row (bed, ↻): one notch larger than `ICON`, drawn, pressed through `pressImg`. */
@@ -1412,23 +1417,35 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
   const spot = (t: string) => (step && step.target === t ? { borderStyle: 'round', borderColor: SPOT } : {})
 
   /**
-   * R1: the app-styled hover tooltip (the band's pattern), never a native title.
-   * An absolute Box paints over the siblings BEFORE it only, so a tip that opens downwards lies under everything drawn
-   * after its row. `up` opens it above the anchor instead, over the head card, which is drawn first: the tab row's tips
-   * (bed, ↻) use it, as the bed row, chips and project rows below covered them (2026-11-30).
+   * R1: the app-styled hover tooltip (the band's pattern), never a native title. Split in two, linked by a hover
+   * scope: `tip` wraps the anchor, `tipCard` is drawn by the ROW that holds it, as that row's last child.
+   *
+   * Why (2026-12-01, all tips at once): the card used to hang off the anchor itself, `width` 40, right-aligned to an
+   * ⓘ that sits next to a short word, so it ran out of the pane's left edge and was clipped; and opening downwards it
+   * lay under every row drawn after it (an absolute Box paints over what is drawn BEFORE it only). The engine cannot
+   * measure, so no runtime flip exists. Instead:
+   * - horizontally the card is placed in the row, which spans the pane, by `left: 0` or `right: 0` and no width: it
+   *   is never wider than the row and wraps inside it;
+   * - vertically it hangs off a zero-height rail at the row's top edge (`up`) or bottom edge, so it touches the row
+   *   whatever the row's height. `up` is the default: everything above was drawn first and lies under the card. Only
+   *   the head's own row opens downwards (above it is the pane's top) and stays within the head card.
    */
-  const tip = (key: string, text: string, child: any, side: 'left' | 'right' = 'left', up = false) => (
-    <Box key={key} position="relative" flexDirection="row" alignItems="center">
+  const tip = (key: string, child: any) => (
+    <Box key={key} position="relative" flexDirection="row" alignItems="center" hover={{ scope: tipScope(key) }}>
       {child}
-      {/* Unkeyed: the engine scopes hover to the nearest keyed Box, which must stay visible. */}
-      <Box position="absolute" {...(up ? { bottom: TIP_UP_GAP } : { top: 1 })} {...(side === 'right' ? { right: 0 } : { left: 0 })} width={up ? TIP_UP_WIDTH : TIP_WIDTH} display="none" hover={{ display: 'flex' }} paddingX={1} borderStyle="round" borderColor={POPOVER_BORDER} backgroundColor={POPOVER_BG}>
+    </Box>
+  )
+  const tipCard = (key: string, text: string, o: { down?: boolean; right?: boolean } = {}) => (
+    <Box position="absolute" left={0} right={0} height={0} {...(o.down ? { bottom: 0 } : { top: 0 })}>
+      <Box position="absolute" {...(o.down ? { top: 0 } : { bottom: 0 })} {...(o.right ? { right: 0 } : { left: 0 })} display="none" hover={{ scope: tipScope(key), display: 'flex' }} paddingX={1} borderStyle="round" borderColor={POPOVER_BORDER} backgroundColor={POPOVER_BG}>
         <Text size="caption">{text}</Text>
       </Box>
     </Box>
   )
-  /** ⓘ: the detail on hover, and on a press (the touch path) as a footnote via `iNote`. */
-  const iBtn = (id: string, text: string) =>
-    tip(`home-i-${id}-wrap`, text, <Button key={`home-i-${id}`} plain label="ⓘ" onPress={() => { openInfo = openInfo === id ? '' : id; redraw() }} />, 'right')
+  /** ⓘ: the detail on hover (its card via `iCard`, in the ⓘ's row), and on a press (the touch path) as a footnote via `iNote`. */
+  const iBtn = (id: string) =>
+    tip(`home-i-${id}-wrap`, <Button key={`home-i-${id}`} plain label="ⓘ" onPress={() => { openInfo = openInfo === id ? '' : id; redraw() }} />)
+  const iCard = (id: string, text: string) => tipCard(`home-i-${id}-wrap`, text)
   const iNote = (id: string, text: string) => (openInfo === id ? <Text key={`home-i-${id}-note`} dimColor size="footnote">{text}</Text> : null)
   const toggle = (id: string) => { if (shown.has(id)) shown.delete(id); else shown.add(id); redraw() }
   /** A one-of-several choice as a row of buttons: every option visible, the chosen one filled and ticked. */
@@ -1463,18 +1480,20 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
   }
   const head = (
     <Box key="home-head" flexDirection="column" rowGap={1} borderStyle="round" borderColor={H.border} backgroundColor={H.bg} paddingX={2} paddingY={1} {...spot('head')}>
-      <Box key="home-head-top" flexDirection="row" alignItems="center" columnGap={1}>
+      <Box key="home-head-top" position="relative" flexDirection="row" alignItems="center" columnGap={1}>
         {/* The title is a drawing, not a Text: the largest Text step still reads like body text. No dot: the switch says on / off. */}
         {drawn('home-title', 'devops', { px: TITLE_PX, weight: 600, spacing: -0.3, color: off ? HEAD_TEXT.off : HEAD_TEXT.on })}
         <Text key="home-scope" dimColor size="footnote">{scopeText(opt, hereName)}</Text>
-        {tip('home-gear-wrap', 'Einstellungen öffnen', pressImg('home-gear', icon(gearSvg(ICON_COLOR), ICON_GEAR), 'Einstellungen', () => { tab = 'settings'; menuOpen = false; redraw() }))}
+        {tip('home-gear-wrap', pressImg('home-gear', icon(gearSvg(ICON_COLOR), ICON_GEAR), 'Einstellungen', () => { tab = 'settings'; menuOpen = false; redraw() }))}
         <Box flexGrow={1} />
         {off ? <Text key="home-state" dimColor>aus</Text> : null}
-        {tip('home-power-wrap', 'devops ein- oder ausschalten', (
+        {tip('home-power-wrap', (
           <Box {...spot('power')}>
             {pressImg('home-power', { source: switchSvg(!off), ...SWITCH_SIZE }, off ? offText(opt, hereName) : 'devops ist an', () => { menuOpen = !menuOpen; redraw() })}
           </Box>
-        ), 'right')}
+        ))}
+        {tipCard('home-gear-wrap', 'Einstellungen öffnen', { down: true })}
+        {tipCard('home-power-wrap', 'devops ein- oder ausschalten', { down: true, right: true })}
       </Box>
       {bars.length > 0 ? (
         <Box key="home-bars" flexDirection="column" rowGap={1}>
@@ -1531,19 +1550,21 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
       </Box>
     ) : null
   const tabs = (
-    <Box key="home-top" flexDirection="row" alignItems="center" columnGap={1}>
+    <Box key="home-top" position="relative" flexDirection="row" alignItems="center" columnGap={1}>
       {tabBtn('overview', 'Übersicht')}
       {tabBtn('settings', 'Einstellungen')}
       {tabBtn('stats', 'Statistik')}
       <Box flexGrow={1} />
-      {tip('home-bed-wrap', bedCtl.tip, (
+      {tip('home-bed-wrap', (
         <Box {...spot('bed')}>
           {pressImg('home-bed-btn', bedChipSvg(bedCtl.label, bedCtl.tone), bedCtl.label, () => { menuOpen = false; pressBedChip($, ctx, armed) })}
         </Box>
-      ), 'right', true)}
-      {tip('home-refresh-wrap', s ? `${agoText(now - s.at)} aktualisiert` : 'Lädt …', (
+      ))}
+      {tip('home-refresh-wrap', (
         pressImg('home-refresh', icon(refreshSvg(ICON_COLOR), ICON_TOP), 'Aktualisieren', () => { menuOpen = false; if (tab === 'settings') { loadBrowsers($, now, true); loadStyle($, now, true); loadApiCredit($, now, true); void threadsOn($).then(on => { if (on) loadThreads($, now, true) }) } refreshHome($, ctx, true) })
-      ), 'right', true)}
+      ))}
+      {tipCard('home-bed-wrap', bedCtl.tip, { right: true })}
+      {tipCard('home-refresh-wrap', s ? `${agoText(now - s.at)} aktualisiert` : 'Lädt …', { right: true })}
     </Box>
   )
   const frame = (...children: any[]) => (
@@ -1630,13 +1651,14 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
     )
     /** One list row: label left, value right; the value with › is the press that opens the choice below. */
     const row = (id: string, label: string, value: string, info?: { id: string; text: string }) => (
-      <Box key={`home-row-${id}-line`} flexDirection="row" alignItems="center" columnGap={1}>
+      <Box key={`home-row-${id}-line`} position="relative" flexDirection="row" alignItems="center" columnGap={1}>
         <Text size="heading">{label}</Text>
-        {info ? iBtn(info.id, info.text) : null}
+        {info ? iBtn(info.id) : null}
         <Box flexGrow={1} />
         <Button key={`home-row-${id}`} plain onPress={() => toggle(id)}>
           <Text size="heading" dimColor>{`${value} ${shown.has(id) ? '⌄' : '›'}`}</Text>
         </Button>
+        {info ? iCard(info.id, info.text) : null}
       </Box>
     )
     const general = group(
@@ -1707,18 +1729,22 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
           <Box key="home-prereq" flexDirection="column" rowGap={0} paddingLeft={2}>
             {pre.map(r => (
               <Box key={`home-prereq-${r.key}`} flexDirection="column">
-                <Box flexDirection="row" alignItems="center" columnGap={1}>
+                <Box position="relative" flexDirection="row" alignItems="center" columnGap={1}>
                   <Text dimColor={r.state === 'check'} color={r.state === 'bad' ? STATE_COLOR.waiting : r.state === 'ok' ? STATE_COLOR.done : undefined}>{`${r.state === 'ok' ? '✓' : r.state === 'bad' ? '✗' : '○'} ${prereqWord(r, threadsVersion)}`}</Text>
-                  {iBtn(`prereq-${r.key}`, r.text)}
+                  {iBtn(`prereq-${r.key}`)}
+                  <Box flexGrow={1} />
+                  {iCard(`prereq-${r.key}`, r.text)}
                 </Box>
                 {iNote(`prereq-${r.key}`, r.text)}
               </Box>
             ))}
           </Box>
         ) : null,
-        <Box key="home-threads-copy-line" flexDirection="row" alignItems="center" columnGap={1}>
+        <Box key="home-threads-copy-line" position="relative" flexDirection="row" alignItems="center" columnGap={1}>
           <Button key="home-threads-copy" plain label="⧉ Block für Projektanweisungen kopieren" onPress={() => copyThreadBlock($)} />
-          {iBtn('copy', COPY_BLOCK_NOTE)}
+          {iBtn('copy')}
+          <Box flexGrow={1} />
+          {iCard('copy', COPY_BLOCK_NOTE)}
         </Box>,
         iNote('copy', COPY_BLOCK_NOTE),
       )
@@ -1739,8 +1765,8 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
   // 🧹 cleans THIS session's repo only (the band's run), so it counts that repo, not the sum of all of them.
   const hereClean = m.projects.find(p => p.path === here)?.cleanup ?? 0
   /** C10: one neutral style; a count with a verb is a press, a 0 is dim info. Drawn, one notch larger than a Button's text. */
-  const chip = (key: string, emoji: string, n: number, verb: string, tipText: string, action: () => void) =>
-    n ? tip(`${key}-wrap`, tipText, pressImg(`${key}-btn`, chipSvg(`${emoji} ${n} ${verb}`, off), `${n} ${verb}`, () => { menuOpen = false; action() })) : (
+  const chip = (key: string, emoji: string, n: number, verb: string, action: () => void) =>
+    n ? tip(`${key}-wrap`, pressImg(`${key}-btn`, chipSvg(`${emoji} ${n} ${verb}`, off), `${n} ${verb}`, () => { menuOpen = false; action() })) : (
       <Box key={`${key}-info`} flexDirection="row" alignItems="center" paddingX={1}>
         {drawn(`${key}-zero`, `${emoji} 0`, { px: HEAD_PX, tabular: true, color: HEAD_TEXT.offDim })}
       </Box>
@@ -1748,34 +1774,48 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
   const open1 = (x: HomeSession | undefined) => () => { if (x) pressOpen($, x) }
   const doneVerb = archiving ? '⏳ archiviert …' : archiveConfirm ? `Sicher? ${m.done.length} archivieren` : 'Archivieren'
   const cleanVerb = cleanBusy === 'starting' ? 'startet …' : cleanBusy === 'started' ? 'Plan läuft' : 'Aufräumen'
+  const actTips: [string, number, string][] = [
+    ['t-wait', m.waiting.length, 'Öffnet die Sitzung, die am längsten wartet'],
+    ['t-run', m.running.length, 'Öffnet die zuletzt gestartete laufende Sitzung'],
+    ['t-done', m.done.length, 'Archiviert die fertigen Sitzungen'],
+    ['t-clean', hereClean, `Räumt erledigte Branches und Worktrees in ${hereName} auf`],
+  ]
   const acts = (
-    <Box key="home-acts" flexDirection="row" flexWrap="wrap" alignItems="center" columnGap={1} rowGap={1} {...spot('chips')}>
-      {chip('t-wait', '👉', m.waiting.length, 'Öffnen', 'Öffnet die Sitzung, die am längsten wartet', open1(m.waiting[0]))}
-      {chip('t-run', '⏳', m.running.length, 'Öffnen', 'Öffnet die zuletzt gestartete laufende Sitzung', open1(m.running[0]))}
-      {chip('t-done', '🟩', m.done.length, doneVerb, 'Archiviert die fertigen Sitzungen', () => pressArchive($, ctx, m.done))}
-      {chip('t-clean', '🧹', hereClean, cleanVerb, `Räumt erledigte Branches und Worktrees in ${hereName} auf`, () => pressCleanup($, ctx))}
+    <Box key="home-acts" position="relative" flexDirection="row" flexWrap="wrap" alignItems="center" columnGap={1} rowGap={1} {...spot('chips')}>
+      {chip('t-wait', '👉', m.waiting.length, 'Öffnen', open1(m.waiting[0]))}
+      {chip('t-run', '⏳', m.running.length, 'Öffnen', open1(m.running[0]))}
+      {chip('t-done', '🟩', m.done.length, doneVerb, () => pressArchive($, ctx, m.done))}
+      {chip('t-clean', '🧹', hereClean, cleanVerb, () => pressCleanup($, ctx))}
+      {actTips.map(([key, n, text]) => (n ? tipCard(`${key}-wrap`, text) : null))}
     </Box>
   )
-  const pchip = (key: string, emoji: string, n: number, tipText: string, action: (() => void) | null) =>
-    !n ? null : action ? tip(`${key}-wrap`, tipText, <Button key={key} onPress={action}><Text size="title">{`${emoji} `}</Text><Text size="heading" tabular>{String(n)}</Text></Button>) : <Text key={key} dimColor>{`${emoji} ${n}`}</Text>
+  const pchip = (key: string, emoji: string, n: number, action: (() => void) | null) =>
+    !n ? null : action ? tip(`${key}-wrap`, <Button key={key} onPress={action}><Text size="title">{`${emoji} `}</Text><Text size="heading" tabular>{String(n)}</Text></Button>) : <Text key={key} dimColor>{`${emoji} ${n}`}</Text>
+  /** The card of a `pchip`, drawn by its project row; only for a chip that is a press (the others carry no tip). */
+  const pcard = (key: string, n: number, text: string, action: (() => void) | null) => (n && action ? tipCard(`${key}-wrap`, text) : null)
   const projects = (
     <Box key="home-projects" flexDirection="column" rowGap={1} {...spot('batch')}>
       <Text dimColor size="footnote">PROJEKTE</Text>
       {m.projects.length === 0 ? <Text key="home-projects-empty" dimColor>Keine Sitzungen gefunden.</Text> : null}
       {m.projects.map(p => {
         const b = busy.get(p.path)
+        const pTips: [string, number, string, (() => void) | null][] = [
+          [`pc-wait-${p.path}`, p.waiting, 'Neueste wartende Sitzung öffnen', open1(newestOf(m.waiting, p.path))],
+          [`pc-run-${p.path}`, p.running, 'Neueste laufende Sitzung öffnen', open1(newestOf(m.running, p.path))],
+          [`pc-done-${p.path}`, p.done, 'Neueste fertige Sitzung öffnen', open1(newestOf(m.done, p.path))],
+          [`pc-clean-${p.path}`, p.cleanup, `Aufräumen in ${p.name} starten`, p.path === here ? () => pressCleanup($, ctx) : null],
+        ]
+        const emoji = ['👉', '⏳', '🟩', '🧹'] as const
         return (
-          <Box key={`p-${p.path}`} flexDirection="row" alignItems="center" columnGap={1}>
+          <Box key={`p-${p.path}`} position="relative" flexDirection="row" alignItems="center" columnGap={1}>
             <Text dimColor={off}>{p.name}</Text>
-            {pchip(`pc-wait-${p.path}`, '👉', p.waiting, 'Neueste wartende Sitzung öffnen', open1(newestOf(m.waiting, p.path)))}
-            {pchip(`pc-run-${p.path}`, '⏳', p.running, 'Neueste laufende Sitzung öffnen', open1(newestOf(m.running, p.path)))}
-            {pchip(`pc-done-${p.path}`, '🟩', p.done, 'Neueste fertige Sitzung öffnen', open1(newestOf(m.done, p.path)))}
-            {pchip(`pc-clean-${p.path}`, '🧹', p.cleanup, `Aufräumen in ${p.name} starten`, p.path === here ? () => pressCleanup($, ctx) : null)}
+            {pTips.map(([key, n, , action], i) => pchip(key, emoji[i]!, n, action))}
             <Box flexGrow={1} />
             {b === 'starting' ? <Text key={`pb-${p.path}`} dimColor>⏳ …</Text>
               : b === 'started' ? <Text key={`pb-${p.path}`} color={STATE_COLOR.done}>↵ Enter drücken</Text>
               : p.batch ? <Button key={`pb-${p.path}`} plain label="→ Batch" onPress={() => pressOpen($, p.batch as HomeSession)} />
               : <Button key={`pb-${p.path}`} variant="primary" label={confirmFor === p.path ? `Woche ${s.rings[0]?.pct ?? ''} % – trotzdem?` : '＋ Batch'} onPress={() => pressBatch($, p)} />}
+            {pTips.map(([key, n, text, action]) => pcard(key, n, text, action))}
           </Box>
         )
       })}
