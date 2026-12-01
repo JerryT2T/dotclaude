@@ -50,7 +50,7 @@ Index of the concept engine reference: the three templates (decision, design, fr
 | 42 | [templates-heartbeat.md](templates-heartbeat.md) | 597 | Claude Connection Heartbeat (HTTP Bridge) |
 | 43 | [templates-rounds.md](templates-rounds.md) | 447 | Iteration Tabs |
 | 44 | [templates-final-report.md](templates-final-report.md) | 513 | Final Report Panel · Design System |
-| 45 | [templates-final-report-review.md](templates-final-report-review.md) | 120 | Final Report Panel (continued) · The review switch — "Umsetzung prüfen" · The review round |
+| 45 | [templates-final-report-review.md](templates-final-report-review.md) | 120 | Final Report Panel (continued) · The review button — "Abweichungen vom Konzept zeigen" · The review round |
 | 46 | [templates-analysis.md](templates-analysis.md) | 293 | Template: analysis (Full + Lite) · Markup contract · Decision modes · Payload · collectModeDecision · Display palette |
 | 47 | [templates-analysis-css.md](templates-analysis-css.md) | 305 | Template: analysis — Styling CSS (Full + Lite) |
 | 48 | [templates-analysis-css-2.md](templates-analysis-css-2.md) | 325 | Template: analysis — Styling CSS (Full + Lite) (continued): briefing, closing, topic page, palette |

@@ -107,6 +107,16 @@ section[data-final-report] .fr-try {
   text-decoration: none;
 }
 section[data-final-report] .fr-try:focus-visible { outline: 2px solid var(--text-color, #c9d1d9); outline-offset: 3px; }
+/* "Abweichungen vom Konzept zeigen" (templates-final-report-review.md § The review button):
+   the quiet sibling of .fr-try, on its own line under it. */
+section[data-final-report] .fr-review {
+  display: flex; align-items: center; gap: 0.4rem; margin-top: 0.45rem; padding: 0.3rem 0.85rem;
+  border-radius: 999px; border: 1px solid var(--border-color, #30363d); background: transparent;
+  color: var(--text-color, #c9d1d9); font: inherit; font-size: 0.8rem; cursor: pointer;
+}
+section[data-final-report] .fr-review:hover { border-color: var(--accent-color, #58a6ff); }
+section[data-final-report] .fr-review:focus-visible { outline: 2px solid var(--accent-color, #58a6ff); outline-offset: 3px; }
+section[data-final-report][data-closed] .fr-review, body.concept-submitted section[data-final-report] .fr-review { display: none; }
 /* How to sign in on the try-it origin (#933) — one line under the button. */
 section[data-final-report] .fr-try-auth { margin: 0.4rem 0 0; font-size: 0.78rem; color: color-mix(in srgb, var(--text-color, #c9d1d9) 72%, transparent); }
 /* Vorher / Nachher share one place; the switch sits under the image. */

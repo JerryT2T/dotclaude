@@ -82,9 +82,9 @@ describe("calm view — status messages, tips and corner chrome go too", () => {
     expect(css).toMatch(/prefers-reduced-motion: reduce\) \{\s*body\.anno-hidden #design-quick[^}]*\.recovered-notes-strip[^{}]*\{ transition: none; \}/);
   });
 
-  test("the review pill, LIVE chip, past-round bar and its veil join the calm rule", () => {
+  test("the LIVE chip, past-round bar and its veil join the calm rule", () => {
     const rule = css.match(/body\.anno-hidden #design-quick,[^{]*\{[^}]*\}/)[0];
-    for (const sel of [".review-switch", ".fidelity-chip", ".frozen-bar", "#content-dimmer"]) {
+    for (const sel of [".fidelity-chip", ".frozen-bar", "#content-dimmer"]) {
       expect(rule).toContain("body.anno-hidden " + sel);
     }
     expect(css).toMatch(/prefers-reduced-motion: reduce\) \{\s*body\.anno-hidden #design-quick[^}]*#content-dimmer \{ transition: none; \}/);

@@ -343,8 +343,7 @@ body.anno-hidden .upin-layer .upin:not([data-upin-fresh]), body.anno-hidden .des
    It takes every other engine-owned bit of chrome along too — the bottom
    status messages and tips (.jr-toast, .submitted-toast, .hk-nudge, the
    .upin-hint / .dpin-hint pin hints) and the corner indicators
-   (.screen-indicator, .recovered-notes-strip), the review pill beside the
-   eye (.review-switch), the LIVE chip (.fidelity-chip), the past-round bar
+   (.screen-indicator, .recovered-notes-strip), the LIVE chip (.fidelity-chip), the past-round bar
    (.frozen-bar) and its veil (#content-dimmer, still armed underneath) — so
    the design itself is all that is left. An OPEN notes dock goes too: the eye
    closes it and opens it again on the way back (calmDock(), § Panel Chrome —
@@ -357,7 +356,7 @@ body.anno-hidden .panel-fab, body.anno-hidden .feedback-fab,
 body.anno-hidden .jr-toast, body.anno-hidden .submitted-toast,
 body.anno-hidden .hk-nudge, body.anno-hidden .upin-hint,
 body.anno-hidden .dpin-hint, body.anno-hidden .screen-indicator,
-body.anno-hidden .recovered-notes-strip, body.anno-hidden .review-switch,
+body.anno-hidden .recovered-notes-strip,
 body.anno-hidden .fidelity-chip, body.anno-hidden .frozen-bar,
 body.anno-hidden #content-dimmer {
   opacity: 0 !important; visibility: hidden; pointer-events: none;
@@ -369,7 +368,7 @@ body.anno-hidden #content-dimmer {
   body.anno-hidden .jr-toast, body.anno-hidden .submitted-toast,
   body.anno-hidden .hk-nudge, body.anno-hidden .upin-hint,
   body.anno-hidden .dpin-hint, body.anno-hidden .screen-indicator,
-  body.anno-hidden .recovered-notes-strip, body.anno-hidden .review-switch,
+  body.anno-hidden .recovered-notes-strip,
   body.anno-hidden .fidelity-chip, body.anno-hidden .frozen-bar,
   body.anno-hidden #content-dimmer { transition: none; }
 }

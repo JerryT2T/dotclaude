@@ -198,7 +198,9 @@ report surface; jargon, file paths and numbers only in the 🛠 fold. Top → bo
 3. **`.fr-main`, two columns.** Left `.fr-results`: "Was kam raus" (`.fr-wins`, the
    top three functional results, each with its own glyph disc and one bold key
    phrase, at most 90 characters each) and the "▶ Selbst ausprobieren" button
-   `.fr-try` (local / preview / live URL; after a ship "▶ Live-Version öffnen").
+   `.fr-try` (local / preview / live URL; after a ship "▶ Live-Version öffnen"),
+   under it the quiet button "Abweichungen vom Konzept zeigen" (`#review-btn`,
+   `templates-final-report-review.md` § The review button).
    Right `.fr-ba`: Vorher and Nachher share ONE place with a switch under it
    (`initBeforeAfter()`), the caption stands under the image, a click opens it full
    size. Nothing visual changed → a short `.fr-flow` there instead. **Login-gated
@@ -298,6 +300,7 @@ sheet beside them. After the close-out the body shows what became of each Fund
       <p class="fr-try-auth">🔑 Testkonto aus <code>docs/test-accounts.md</code></p>
       <!-- No sign-in works on that origin → no link, only the note:
       <p class="fr-try-auth">🔑 OAuth erlaubt nur localhost:4200, der Server läuft auf :4201</p> -->
+      <button type="button" id="review-btn" class="fr-review" data-tip="{{final.review_tip}}">{{final.review}}</button>
     </div>
     <div class="fr-ba" data-label-before="{{final.before}}" data-label-after="{{final.after}}">
       <figure class="fr-shot"><img src="{date}-{slug}/shots/before.png" alt=""><figcaption>Login mit Session-Cookie</figcaption></figure>
