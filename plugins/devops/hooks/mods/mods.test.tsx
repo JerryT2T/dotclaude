@@ -2576,6 +2576,30 @@ test('home r4 head: a drawn title without a dot, its scope and a gear to the set
   expect(chipImg.props.source).toContain('font-size:16px')
   expect(chipImg.props.source).toContain('1 Öffnen')
   expect(chip.props.label).toMatch(/^\u2800+$/)
+  // 2026-12-01 tips: the card is drawn by the anchor's ROW (never by the anchor, which clipped it at the pane's edge),
+  // linked to the anchor by one hover scope, with no fixed width; the tab row's and the chips' open upwards.
+  const boxes = (n: any, out: any[] = []): any[] => {
+    if (!n || typeof n !== 'object') return out
+    if (n.type === 'Box') out.push(n)
+    for (const c of [].concat(n.children ?? [], n.props?.children ?? [])) boxes(c, out)
+    return out
+  }
+  const cardOf = (row: any, text: string) => boxes(row).find(b => b.props?.display === 'none' && JSON.stringify(b).includes(text))
+  for (const [rowKey, buttonKey, text, up] of [
+    ['home-head-top', 'home-power', 'devops ein- oder ausschalten', false],
+    ['home-top', 'home-bed-btn', 'PC ausschalten', true],
+    ['home-acts', 't-wait-btn', '\u00d6ffnet die Sitzung', true],
+  ] as const) {
+    const row: any = await home.find({ key: rowKey })
+    const card: any = cardOf(row, text)
+    expect(card, rowKey).toBeDefined()
+    expect(card.hover).toEqual({ scope: expect.stringMatching(/^home-tip-/), display: 'flex' }) // the engine accepted the scoped reveal
+    const anchor = boxes(row).find(b => b !== card && b.hover?.scope === card.hover.scope)
+    expect(JSON.stringify(anchor)).toContain(buttonKey)
+    expect(JSON.stringify(anchor)).not.toContain(text)
+    expect(card.props.width).toBeUndefined()
+    expect(card.props[up ? 'bottom' : 'top']).toBe(0)
+  }
   // The gear opens the settings tab.
   await home.press({ key: 'home-gear' })
   await home.unmount()
