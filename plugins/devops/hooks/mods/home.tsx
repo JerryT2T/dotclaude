@@ -954,6 +954,12 @@ const ICON_GEAR = 18
 const HEAD_PX = 16
 const TITLE_PX = 22
 const HEAD_TEXT = { on: '#f3f1ee', label: '#cfccc7', off: '#8b8a87', offDim: '#77746e' } as const
+/** Statistik: the two sides of the circa balance and the bar track. */
+const KEPT_COLOR = '#3fb950'
+const OWN_COLOR = '#d29922'
+const TRACK_COLOR = '#2f2f2f'
+const BAR_LABEL_W = 16
+const BAR_VALUE_W = 9
 
 // ── pure (round 2) ───────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -1088,8 +1094,9 @@ export function bedChipSvg(label: string, tone: BedTone): { source: string; widt
  * The Statistik tab, reworked again (2026-12-01). The former token balance ("kept out − own output") was
  * arithmetically right but its kept side was no estimate: a blocked broad Grep/Glob logs the guard's THRESHOLD as
  * its cost, a placeholder, and the Grep/Glob tools cap their own output far below it. So the tab no longer nets a
- * guessed saving against a measured cost. It leads with what devops did (each tile a measured count with the
- * benefit in words) and states the cost as devops' share of the real token use, weighted by price.
+ * placeholder saving against a measured cost. It leads with what devops did (each tile a measured count with the
+ * benefit in words) and states the cost as devops' share of the real token use, weighted by price. The balance is
+ * back as a circa line in the cost card: each broad search capped at what Grep/Glob can return (SEARCH_CAP_TOKENS).
  */
 /** One measured benefit of the week: big value, what it gave, and its basis as a visible line. */
 export type StatFact = { key: string; value: string; label: string; sub: string }
@@ -1098,7 +1105,24 @@ export type StatFact = { key: string; value: string; label: string; sub: string 
  * output of the telemetry rollup. `pct` = price-weighted share of the main thread's token use, `ctxPct` = share of
  * the new context; both null without the token log. `blocks` = broad searches the token guard held back.
  */
-export type StatCost = { own: number; pct: number | null; ctxPct: number | null; fresh: number | null; from: number | null; blocks: number }
+export type StatCost = { own: number; pct: number | null; ctxPct: number | null; fresh: number | null; from: number | null; blocks: number; balance: StatBalance | null }
+/**
+ * The circa token balance of 7 days: `kept` = what the token guard held back, each broad search capped at what the
+ * tool can return (an upper bound); `own` = the hooks' output of the same 7 days (telemetry rollup); net = kept − own.
+ */
+export type StatBalance = { kept: number; own: number; net: number }
+
+/** "+0,2 M" / "−0,7 M" / "0": a signed token amount, the sign always written. */
+export function signedTokens(n: number, loc: Locale): string {
+  if (Math.round(n) === 0) return '0'
+  return `${n > 0 ? '+' : '−'}${compactTokens(Math.abs(n), loc)}`
+}
+
+/** A bar's share of the larger side, in whole percent; a non-zero value never vanishes below 2 %. */
+export function barPct(v: number, max: number): number {
+  if (!(v > 0) || !(max > 0)) return 0
+  return Math.max(2, Math.min(100, Math.round((v / max) * 100)))
+}
 
 /**
  * Price weights relative to plain input (Anthropic API list prices; the subscription limits weigh alike): cache
@@ -1170,12 +1194,17 @@ export function statModel(d: InfoData | null): { wins: StatFact[]; cost: StatCos
     wins.push({ key: 'api', value: `${usd} $`, label: 'Nebenarbeit aufs API-Guthaben', sub: `${d.api.runs7} ${d.api.runs7 === 1 ? 'Lauf' : 'Läufe'}, die dein Abo-Limit nicht belasteten` })
   }
   const t = d.tokens || null
+  const b = d.benefit
+  const kept = b.kept7 ?? b.net7
+  const balance: StatBalance | null = d.overhead && (b.blocks7 + b.released7 > 0 || kept > 0)
+    ? { kept, own: d.overhead.ownTokens7, net: kept - d.overhead.ownTokens7 }
+    : null
   let cost: StatCost | null = null
   if (t) {
     const s = costShare(t)
-    cost = { own: t.ctx, pct: s.pct, ctxPct: s.ctxPct, fresh: t.fresh, from: t.from, blocks: d.benefit.blocks7 }
+    cost = { own: t.ctx, pct: s.pct, ctxPct: s.ctxPct, fresh: t.fresh, from: t.from, blocks: b.blocks7, balance }
   } else if (d.overhead) {
-    cost = { own: d.overhead.ownTokens7, pct: null, ctxPct: null, fresh: null, from: null, blocks: d.benefit.blocks7 }
+    cost = { own: d.overhead.ownTokens7, pct: null, ctxPct: null, fresh: null, from: null, blocks: b.blocks7, balance }
   }
   return { wins, cost }
 }
@@ -1190,8 +1219,9 @@ export function costDetail(c: StatCost, loc: Locale): string[] {
   } else {
     lines.push('Hook-Ausgabe der letzten 7 Tage, Zeichen ÷ 4. Den Anteil am Verbrauch misst erst das Token-Log (Alpha).')
   }
-  if (c.blocks > 0) {
-    lines.push(`Token-Schutz: ${c.blocks} breite ${c.blocks === 1 ? 'Suche' : 'Suchen'} angehalten. Wie viel das sparte, lässt sich nicht messen; es zählt hier nicht mit.`)
+  if (c.balance) {
+    lines.push(`Ferngehalten ≈ ${compactTokens(c.balance.kept, loc)}: ${c.blocks} große ${c.blocks === 1 ? 'Suche' : 'Suchen und Lesezugriffe'} angehalten, jede mit dem Maximum gerechnet, das Grep (250 Zeilen) oder Glob (100 Dateien) liefern kann. Zirka, eher zu hoch.`)
+    lines.push(`Eigenverbrauch ≈ ${compactTokens(c.balance.own, loc)}: alles, was die Hooks in 7 Tagen ausgaben, Zeichen ÷ 4.`)
   }
   return lines
 }
@@ -1585,6 +1615,15 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
     // Every basis is a visible line, not a hover tooltip: the ⓘ overlays were clipped at the pane's edge.
     const { wins, cost } = statModel(s.info)
     const more = shown.has('stat-more')
+    const bar = (key: string, label: string, v: number, max: number, color: string, value: string) => (
+      <Box key={key} flexDirection="row" alignItems="center" columnGap={1}>
+        <Box width={BAR_LABEL_W}><Text>{label}</Text></Box>
+        <Box flexGrow={1} height={1} backgroundColor={TRACK_COLOR} flexDirection="row">
+          {barPct(v, max) > 0 ? <Box width={`${barPct(v, max)}%`} height={1} backgroundColor={color} /> : null}
+        </Box>
+        <Box width={BAR_VALUE_W} justifyContent="flex-end"><Text tabular>{value}</Text></Box>
+      </Box>
+    )
     const winsCard = wins.length ? (
       <Box key="home-stat-wins" flexDirection="column" rowGap={1} borderStyle="round" borderColor={HEAD.on.border} backgroundColor={HEAD.on.bg} paddingX={2} paddingY={1}>
         <Box flexDirection="row" alignItems="center">
@@ -1616,6 +1655,19 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
           <Text key="home-stat-share" bold size="title" tabular>{cost.pct !== null ? `≈ ${pctText(cost.pct)} %` : `≈ ${compactTokens(cost.own, loc)}`}</Text>
           <Text dimColor>{cost.pct !== null ? 'deines Token-Verbrauchs, nach Preis gewichtet' : 'Tokens Hook-Text in 7 Tagen'}</Text>
         </Box>
+        {cost.balance ? (
+          <Box key="home-stat-balance" flexDirection="row" alignItems="center" columnGap={1}>
+            <Text>Token-Bilanz</Text>
+            <Text key="home-stat-net" bold tabular color={cost.balance.net >= 0 ? HEAD.on.dot : OWN_COLOR}>{`≈ ${signedTokens(cost.balance.net, loc)}`}</Text>
+            <Text dimColor size="footnote">zirka · Ferngehalten − Eigenverbrauch</Text>
+          </Box>
+        ) : null}
+        {more && cost.balance ? (
+          <Box key="home-stat-bars" flexDirection="column" rowGap={1}>
+            {bar('home-stat-kept', 'Ferngehalten', cost.balance.kept, Math.max(cost.balance.kept, cost.balance.own), KEPT_COLOR, `≈ ${compactTokens(cost.balance.kept, loc)}`)}
+            {bar('home-stat-own', '− Eigenverbrauch', cost.balance.own, Math.max(cost.balance.kept, cost.balance.own), OWN_COLOR, `≈ ${compactTokens(cost.balance.own, loc)}`)}
+          </Box>
+        ) : null}
         {more ? (
           <Box key="home-stat-detail" flexDirection="column">
             {costDetail(cost, loc).map((l, i) => <Text key={`home-stat-detail-${i}`} dimColor size="footnote">{l}</Text>)}
