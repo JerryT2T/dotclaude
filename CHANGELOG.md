@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.422.1] — 2026-12-01
+
+### Fixed
+- Claude Projects thread replies that hand the person a web click-through (e.g. "👉 In Supabase unter Org → Billing … prüfen") are now held back before posting: Claude starts auto-guide instead, or says in one line that the Chrome extension is not connected (#1288).
+
 ## [0.422.0] — 2026-12-01
 
 ### Changed
