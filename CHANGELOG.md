@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.423.0] — 2026-12-01
+
+### Added
+- Artifact concept pages keep their owner across restarts: the project folder and concept slug own the concept, and an atomic pickup claim makes exactly one session in that folder process a submission; a session in another folder never does (#1284).
+
 ## [0.422.1] — 2026-12-01
 
 ### Fixed

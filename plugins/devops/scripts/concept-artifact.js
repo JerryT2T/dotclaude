@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @script concept-artifact
- * @version 0.2.0
+ * @version 0.3.0
  * @plugin devops
  * @description The artifact copy of a concept page (#589) — the no-bridge path
  *   of `/auto-concept`, and the default in a Claude Projects thread. The
@@ -27,11 +27,15 @@
  *         build the copy → { ok, source, out, capabilities, icon, readBack }
  *     concept-artifact.js record --page <page.html> --url <artifact url> [--root <dir>]
  *         after the first publish: remember the artifact for this concept
- *     concept-artifact.js digest --page <page.html> --submissions <file> [--drafts <file>] [--root <dir>]
+ *     concept-artifact.js digest --page <page.html> --submissions <file> [--drafts <file>] [--session <id>] [--root <dir>]
  *         the ArtifactData listings saved to files → what to process, who
- *         sent what, notes typed after the last submit, and the ack writes
- *     concept-artifact.js mark --page <page.html> --ids <id,id> [--root <dir>]
- *         after processing: record those submissions as done
+ *         sent what, notes typed after the last submit, and the ack writes;
+ *         with --session it first takes the pickup claim (#1284) and hands
+ *         back nothing to process while another session holds it
+ *     concept-artifact.js claim --page <page.html> --session <id> [--root <dir>]
+ *         take the pickup claim alone (one owning session per submission)
+ *     concept-artifact.js mark --page <page.html> --ids <id,id> [--session <id>] [--root <dir>]
+ *         after processing: record those submissions as done, release the claim
  *     concept-artifact.js close --page <page.html> [--root <dir>]
  *         the concept is closed: no more session-start hints
  *   Prints one JSON object on stdout. Exit 2 on bad arguments.
@@ -107,7 +111,7 @@ function defaultOut(src) {
 }
 
 function parseArgs(argv) {
-  const opts = { cmd: 'build', artifact: null, out: null, page: null, url: null, submissions: null, drafts: null, ids: null, root: null };
+  const opts = { cmd: 'build', artifact: null, out: null, page: null, url: null, submissions: null, drafts: null, ids: null, root: null, session: null };
   let i = 0;
   if (argv[0] && !argv[0].startsWith('--')) { opts.cmd = argv[0]; i = 1; }
   for (; i < argv.length; i++) {
@@ -121,6 +125,7 @@ function parseArgs(argv) {
     else if (k === '--drafts') { opts.drafts = v || null; i++; }
     else if (k === '--ids') { opts.ids = v || null; i++; }
     else if (k === '--root') { opts.root = v || null; i++; }
+    else if (k === '--session') { opts.session = v || null; i++; }
   }
   return opts;
 }
@@ -151,6 +156,93 @@ function writeRecord(pagePath, root, rec) {
 
 const URL_RE = /^https:\/\/claude\.ai\/(code\/)?artifact\/[A-Za-z0-9-]{6,}\/?$/;
 
+// --- ownership across restarts (#1284) --------------------------------------
+//
+// The owner of an artifact concept is its project folder plus its slug, not a
+// session: the record lives in that folder, so every session working there
+// (the original one, its successor after a restart, a resumed one) owns it.
+// A session in another folder never does. Exactly one of the owners picks a
+// submission up: `claim` takes `.claude/concepts/<slug>/pickup.lock`
+// atomically, `mark` (or the lock aging past CLAIM_TTL_MS) releases it.
+
+/** A pickup claim older than this belongs to a session that died mid-pickup. */
+const CLAIM_TTL_MS = 10 * 60 * 1000;
+const SESSION_RE = /^[A-Za-z0-9._:-]{1,80}$/;
+
+/** One spelling per folder: absolute, forward slashes, case-folded on Windows. */
+function rootKey(root) {
+  const abs = path.resolve(root || process.cwd()).replace(/\\/g, '/').replace(/\/+$/, '');
+  return process.platform === 'win32' ? abs.toLowerCase() : abs;
+}
+
+function lockPath(pagePath, root) {
+  return path.join(path.dirname(recordPath(pagePath, root)), 'pickup.lock');
+}
+
+function readLock(pagePath, root) {
+  try { return JSON.parse(fs.readFileSync(lockPath(pagePath, root), 'utf8')); } catch { return null; }
+}
+
+/** The record names another folder as owner: this session must leave it alone. */
+function foreignOwner(rec, root) {
+  return !!(rec && rec.owner && rec.owner.root && rec.owner.root !== rootKey(root));
+}
+
+/**
+ * Take the pickup claim for this session. Refused while another session holds
+ * a fresh claim, or when the record belongs to another folder.
+ * @returns {{ok:boolean, claimed?:boolean, foreign?:boolean, claimedBy?:string, since?:string, reason?:string}}
+ */
+function claim(opts, now = Date.now()) {
+  if (!opts.page || !opts.session) return { ok: false, reason: 'claim needs --page and --session' };
+  if (!SESSION_RE.test(String(opts.session))) return { ok: false, reason: 'not a session id' };
+  const rec = readRecord(opts.page, opts.root);
+  if (foreignOwner(rec, opts.root)) return { ok: false, foreign: true, owner: rec.owner.root, reason: 'this concept belongs to another project folder' };
+  const file = lockPath(opts.page, opts.root);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const body = JSON.stringify({ session: String(opts.session), at: new Date(now).toISOString() });
+  try {
+    fs.writeFileSync(file, body, { flag: 'wx' });
+    return { ok: true, claimed: true, file };
+  } catch (e) {
+    if (e.code !== 'EEXIST') return { ok: false, reason: 'lock unwritable', error: e.message };
+  }
+  const held = readLock(opts.page, opts.root);
+  const refused = (h) => ({ ok: false, claimedBy: h.session, since: h.at, reason: 'another session is picking this concept up' });
+  if (held && held.session === String(opts.session)) {
+    // Ours: refreshing it races nobody.
+    const tmp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, body);
+    fs.renameSync(tmp, file);
+    return { ok: true, claimed: true, file };
+  }
+  const age = held ? now - Date.parse(held.at || '') : Infinity;
+  if (held && Number.isFinite(age) && age < CLAIM_TTL_MS) return refused(held);
+  // Stale or unreadable: move it aside (only one rename of the same source
+  // can succeed), then create anew with `wx` — two sessions taking over at
+  // once never both get the claim.
+  try { fs.renameSync(file, `${file}.stale.${process.pid}.${now}`); } catch { /* someone else moved it */ }
+  try {
+    fs.writeFileSync(file, body, { flag: 'wx' });
+  } catch (e) {
+    if (e.code !== 'EEXIST') return { ok: false, reason: 'lock unwritable', error: e.message };
+    const winner = readLock(opts.page, opts.root);
+    return winner ? refused(winner) : { ok: false, reason: 'claim raced, try again' };
+  }
+  for (const n of fs.readdirSync(path.dirname(file))) {
+    if (n.startsWith('pickup.lock.stale.')) { try { fs.unlinkSync(path.join(path.dirname(file), n)); } catch { /* gone */ } }
+  }
+  return { ok: true, claimed: true, file, ...(held ? { tookOverFrom: held.session } : {}) };
+}
+
+/** Release the claim — only this session's, or any when no session is named. */
+function release(opts) {
+  const held = readLock(opts.page, opts.root);
+  if (!held && !fs.existsSync(lockPath(opts.page, opts.root))) return false;
+  if (opts.session && held && held.session !== String(opts.session)) return false;
+  try { fs.unlinkSync(lockPath(opts.page, opts.root)); return true; } catch { return false; }
+}
+
 function record(opts) {
   if (!opts.page || !opts.url) return { ok: false, reason: 'record needs --page and --url' };
   if (!URL_RE.test(opts.url)) return { ok: false, reason: 'not a claude.ai artifact url' };
@@ -160,6 +252,8 @@ function record(opts) {
     slug: slugOf(opts.page),
     page: String(opts.page).replace(/\\/g, '/').replace(/\.artifact\.html$/, '.html'),
     url: opts.url,
+    // #1284: the folder owns the concept, whichever session runs there.
+    owner: { root: rootKey(opts.root), slug: slugOf(opts.page) },
     recorded_at: prev.recorded_at || now,
     updated_at: now,
     open: true,
@@ -203,6 +297,10 @@ function mark(opts) {
   const order = rec.implement_order;
   if (order && (set.has(order.id) || set.has(order.doc_id))) delete rec.implement_order;
   const file = writeRecord(opts.page, opts.root, rec);
+  // The pickup is over: the next submission may go to any owning session.
+  // Only this session's own claim; a mark without --session leaves another
+  // session's claim alone (it ages out after CLAIM_TTL_MS).
+  if (opts.session) release(opts);
   // The db half follows from a fresh listing: digest's ops.unacked carries
   // the writes with the versions ArtifactData requires (if_version).
   return { ok: true, file, processed: ids, next: 'list "submissions" again, digest, send ops.unacked as one ArtifactData batch' };
@@ -215,6 +313,7 @@ function close(opts) {
   rec.open = false;
   rec.closed_at = new Date().toISOString();
   delete rec.implement_order;
+  release({ page: opts.page, root: opts.root });
   return { ok: true, file: writeRecord(opts.page, opts.root, rec) };
 }
 
@@ -362,6 +461,26 @@ function digest(opts) {
     drafts = readJsonFile(opts.drafts);
   } catch (e) { return { ok: false, reason: 'unreadable', error: e.message }; }
   const rec = readRecord(opts.page, opts.root);
+  // #1284: with --session, exactly one owning session processes a submission.
+  if (opts.session) {
+    const c = claim(opts);
+    if (!c.ok) {
+      return {
+        ok: true,
+        count: { stored: 0, open: 0, process: 0 },
+        process: [],
+        ops: { pickup: [], unacked: [] },
+        markIds: '',
+        held: c,
+        next: c.foreign
+          ? 'This concept belongs to another project folder: do not read, ack or process its submissions here.'
+          : `Session ${c.claimedBy} is picking this concept up (since ${c.since}): process nothing, ack nothing; check again at the next read-back.`,
+        record: rec ? rec.url : null,
+      };
+    }
+  } else if (foreignOwner(rec, opts.root)) {
+    return { ok: false, foreign: true, reason: 'this concept belongs to another project folder' };
+  }
   const out = digestDocs({ submissions: subs, drafts, processed: (rec && rec.processed) || [] });
   if (out.implement) recordImplementOrder(opts, rec, out);
   return { ...out, record: rec ? rec.url : null };
@@ -423,12 +542,14 @@ function run(opts) {
     case 'digest': return digest(opts);
     case 'mark': return mark(opts);
     case 'close': return close(opts);
+    case 'claim': return claim(opts);
     default: return { ok: false, reason: `unknown command ${opts.cmd}` };
   }
 }
 
 module.exports = {
   wrap, stripWrapper, wrapperBlock, wrapperJs, protocolHint, pluginVersion, PROTOCOL, run, parseArgs, parseDocs, digestDocs, slugOf, recordPath, readRecord,
+  claim, release, rootKey, lockPath, CLAIM_TTL_MS,
   START, END, WRAPPER_JS, CAPABILITIES, URL_RE,
 };
 
