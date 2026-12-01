@@ -122,6 +122,8 @@ export type LastBenefit = { kind: 'narrowed' | 'delegated'; tokens: number; at: 
  */
 export type Benefit = {
   net7: number
+  /** net7 with each broad Grep/Glob block capped at what the tool can return (SEARCH_CAP_TOKENS): the circa saving. */
+  kept7?: number
   blocks7: number
   released7: number
   narrowed: number

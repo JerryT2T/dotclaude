@@ -1827,7 +1827,9 @@ function numberOf(v: unknown): number {
 export function benefitFrom(rows: ReadonlyArray<Record<string, unknown>>, now: number): Benefit {
   let blocked = 0
   let released = 0
-  const b: Benefit = { net7: 0, blocks7: 0, released7: 0, narrowed: 0, narrowedTokens: 0, since: null, last: null }
+  let blockedCapped = 0
+  let releasedCapped = 0
+  const b: Benefit = { net7: 0, kept7: 0, blocks7: 0, released7: 0, narrowed: 0, narrowedTokens: 0, since: null, last: null }
   for (const row of rows) {
     const at = timeOf(row)
     if (!Number.isFinite(at)) continue
@@ -1836,9 +1838,11 @@ export function benefitFrom(rows: ReadonlyArray<Record<string, unknown>>, now: n
     const recent = now - at < WEEK_MS
     if (row.source === 'token-guard' && row.op === 'blocked' && recent) {
       blocked += tokens
+      blockedCapped += cappedEstimate(row, tokens)
       b.blocks7++
     } else if (row.source === 'token-guard' && row.op === 'released' && recent) {
       released += tokens
+      releasedCapped += cappedEstimate(row, tokens)
       b.released7++
     } else if (row.source === 'token-guard' && row.op === 'narrowed') {
       b.narrowed++
@@ -1849,7 +1853,20 @@ export function benefitFrom(rows: ReadonlyArray<Record<string, unknown>>, now: n
     }
   }
   b.net7 = Math.max(0, blocked - released)
+  b.kept7 = Math.max(0, blockedCapped - releasedCapped)
   return b
+}
+
+/**
+ * The most a Grep or Glob call can put into the context, in tokens: Grep stops at 250 lines (its default
+ * head_limit; ~30 tokens a line), Glob at 100 paths (~20 tokens each). A blocked broad search logs the guard's
+ * threshold as its cost, a placeholder; capped at what the tool can return, it becomes an upper-bound estimate.
+ */
+export const SEARCH_CAP_TOKENS: Readonly<Record<string, number>> = { Grep: 7500, Glob: 2000 }
+
+function cappedEstimate(row: Record<string, unknown>, tokens: number): number {
+  const cap = typeof row.tool === 'string' ? SEARCH_CAP_TOKENS[row.tool] : undefined
+  return cap === undefined ? tokens : Math.min(tokens, cap)
 }
 
 /** What the plugin itself cost and how often a guard stepped in, last 7 UTC days of the hook-telemetry rollup. */
