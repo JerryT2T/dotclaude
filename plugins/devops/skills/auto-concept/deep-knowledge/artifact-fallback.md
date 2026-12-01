@@ -56,8 +56,14 @@ the session stops halfway.
    (no versions needed, and it keeps the large draft bodies out of the
    conversation).
 2. ```bash
-   node "{PLUGIN_ROOT}/scripts/concept-artifact.js" digest --page docs/concepts/<file>.html --submissions <subs file> --drafts <drafts dir>
+   node "{PLUGIN_ROOT}/scripts/concept-artifact.js" digest --page docs/concepts/<file>.html --submissions <subs file> --drafts <drafts dir> --session <this session's id>
    ```
+   `--session` takes the pickup claim (#1284): the concept belongs to its
+   project folder and slug, so any session working in that folder owns it
+   (also the successor after a restart), but exactly one picks a submission
+   up. `held` in the result → another session holds the claim, or the record
+   belongs to another folder: process and ack nothing, follow its `next`. A
+   claim of a session that died mid-pickup goes stale after 10 minutes.
    Empty `process` → nothing new; say so in one line (a page published
    before this layout stored its one payload at
    `ArtifactData { action: "get", collection: "concept", doc_id: "decisions" }`:
@@ -91,8 +97,9 @@ the session stops halfway.
      disappears.
 5. **Done:** publish the next round (redeploy, step 3), then
    ```bash
-   node "{PLUGIN_ROOT}/scripts/concept-artifact.js" mark --page docs/concepts/<file>.html --ids <digest markIds>
+   node "{PLUGIN_ROOT}/scripts/concept-artifact.js" mark --page docs/concepts/<file>.html --ids <digest markIds> --session <this session's id>
    ```
+   (`mark` also releases the pickup claim.)
    then list `submissions` again (step 1), digest, and send `ops.unacked` as
    one `ArtifactData` `batch`: every processed submission gets
    `_processed_at`, the waiting panels are released, and every open view
