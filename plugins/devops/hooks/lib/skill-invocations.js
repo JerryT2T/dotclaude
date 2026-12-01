@@ -241,8 +241,9 @@ function lastUserPromptText(transcriptContent) {
  * @param {string} transcriptContent raw JSONL
  * @returns {string[]}
  */
-function turnAssistantTexts(transcriptContent) {
+function turnAssistantTexts(transcriptContent, opts = {}) {
   if (typeof transcriptContent !== 'string' || !transcriptContent) return [];
+  const withReplies = !!(opts && opts.threadReplies);
   const out = [];
   const lines = transcriptContent.split('\n');
   for (let i = lines.length - 1; i >= 0; i--) {
@@ -259,9 +260,32 @@ function turnAssistantTexts(transcriptContent) {
       .filter(b => b && b.type === 'text' && typeof b.text === 'string')
       .map(b => b.text)
       .join('');
+    // #1288: in a Claude Projects thread the person reads only what the
+    // hearthbot tools post, so their text is the turn's answer, too. Kept in
+    // block order after the entry's own text (blocks of one entry are rare).
+    const replies = withReplies ? content.map(threadReplyText).filter(Boolean) : [];
+    for (const r of replies.reverse()) out.push(r);
     if (text) out.push(text);
   }
   return out.reverse();
+}
+
+/** hearthbot tools whose `text` the person reads in a Claude Projects thread. */
+const THREAD_REPLY_TOOL_RE = /(?:^|__)hearthbot__(?:post_message|post_widget|edit_message)$/;
+
+/**
+ * The person-visible text of one assistant content block when it is a
+ * Claude Projects thread reply (hearthbot post_message / post_widget /
+ * edit_message), else ''. A widget contributes its one-sentence `text`, not
+ * its code.
+ * @param {unknown} block
+ * @returns {string}
+ */
+function threadReplyText(block) {
+  if (!block || block.type !== 'tool_use' || !THREAD_REPLY_TOOL_RE.test(String(block.name || ''))) return '';
+  const input = block.input;
+  if (!input || typeof input !== 'object') return '';
+  return typeof input.text === 'string' ? input.text : '';
 }
 
 module.exports = {
@@ -278,4 +302,5 @@ module.exports = {
   skillInvokedThisTurn,
   lastUserPromptText,
   turnAssistantTexts,
+  threadReplyText,
 };
