@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.422.0] — 2026-12-01
+
+### Changed
+- devops Home › Statistik: the token balance is back as a circa line in the cost card (kept out − own output, 7 days). Each broad Grep/Glob block now counts at most what the tool can return (250 lines / 100 paths) instead of the guard's threshold, so the kept side is an honest upper bound; bars and basis behind „mehr“.
+
 ## [0.421.0] — 2026-12-01
 
 ### Changed
