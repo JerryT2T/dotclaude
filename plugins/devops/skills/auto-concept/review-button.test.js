@@ -52,6 +52,9 @@ function boot({ withButton = false, closed = false, fetchOk = true } = {}) {
     return { ok: true, json: async () => ({ durable: true }) };
   };
   w.eval(REVIEW_JS);
+  // jsdom may still be "loading" here, so the block waited for DOMContentLoaded;
+  // wiring is idempotent, run it now.
+  w.eval("wireReviewButton()");
   return w;
 }
 
