@@ -2,7 +2,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { agoText, batchPrompt, bedFrom, bedText, cleanupFrom, prereqSummary, homeModel, infoTiles, isBatchTitle, kindOf, needsConfirm, paceWord, projectOf, ringSvgSource, ringsFrom, resetText, sessionsFrom } from './home'
-import { apiCreditFrom, apiCreditLabel, barLabel, bedChipSvg, bedControl, bedSvg, costDetail, costShare, newestOf, offText, pctText, prereqWord, statModel, styleFrom, styleLabel, tourDone, TOUR_STEPS } from './home'
+import { apiCreditFrom, apiCreditLabel, barLabel, barPct, bedChipSvg, bedControl, bedSvg, costDetail, costShare, newestOf, offText, pctText, prereqWord, signedTokens, statModel, styleFrom, styleLabel, tourDone, TOUR_STEPS } from './home'
 import { blankLabel, chipSvg, deepLinkCommands, gearSvg, refreshSvg, scopeText, switchSvg, textSvg } from './home'
 import { browserNote, browsersFrom, prereqRows, THREAD_REQUEST_NOTE, threadCopyFrom, threadCopyNote, threadMeaning, threadProjectLabel, threadProjectName, threadsFrom, versionAtLeast, versionFrom } from './home'
 
@@ -254,7 +254,7 @@ test('home: the bed chip names its next action in words and is wide enough to ta
 
 test('home: Statistik leads with what devops did, measured, and states its cost as a weighted share (C15, 2026-12-01)', () => {
   const d = {
-    benefit: { net7: 1_100_000, blocks7: 6, released7: 2, narrowed: 3, narrowedTokens: 9000, since: Date.UTC(2026, 10, 2), last: null },
+    benefit: { net7: 1_100_000, kept7: 200_000, blocks7: 6, released7: 2, narrowed: 3, narrowedTokens: 9000, since: Date.UTC(2026, 10, 2), last: null },
     overhead: { ownTokens7: 923_000, guardBlocks7: 300, blocksBy: { 'pre.main.guard': 2, 'pre.ship.guard': 3, 'pre.governor.gate': 240, 'stop.flow.guard': 30 } },
     api: { usd7: 1.5, runs7: 2 },
     ships: { branches7: 10, reused7: 4, repos7: 3, stopped7: 5 },
@@ -282,7 +282,16 @@ test('home: Statistik leads with what devops did, measured, and states its cost 
   expect(pctText(12.4)).toBe('12')
   const detail = costDetail(cost!, 'de')
   expect(detail[0]).toBe('Gemessen seit 29.11.: ≈ 300 k Tokens devops-Text von ≈ 6,0 M neuem Kontext (5,0 %).')
-  expect(detail.at(-1)).toMatch(/^Token-Schutz: 6 breite Suchen angehalten./)
+  expect(detail.at(-2)).toMatch(/^Ferngehalten ≈ 200 k: 6 große Suchen und Lesezugriffe angehalten/)
+  expect(detail.at(-1)).toBe('Eigenverbrauch ≈ 923 k: alles, was die Hooks in 7 Tagen ausgaben, Zeichen ÷ 4.')
+  // The circa balance: capped saving minus the week's hook output, said as negative when it is.
+  expect(cost!.balance).toEqual({ kept: 200_000, own: 923_000, net: -723_000 })
+  expect(signedTokens(cost!.balance!.net, 'de')).toBe('−723 k')
+  expect(signedTokens(177_000, 'de')).toBe('+177 k')
+  expect(barPct(1, 4)).toBe(25)
+  expect(barPct(1, 1000)).toBe(2) // a non-zero side never vanishes
+  // No hook rollup: no balance, no invented net.
+  expect(statModel({ ...d, overhead: null }).cost?.balance ?? null).toBeNull()
   // Without the token log: the hook output in tokens, no invented share.
   const old = statModel({ ...d, tokens: null }).cost
   expect(old).toMatchObject({ own: 923_000, pct: null })
