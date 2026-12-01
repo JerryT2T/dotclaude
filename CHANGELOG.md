@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.421.0] — 2026-12-01
+
+### Changed
+- devops Home › Statistik: leads with what devops did for you in the last 7 days (releases without manual steps, red builds stopped, risky git steps caught, PC overload prevented, API side runs), each a measured count. The token balance is gone: its kept-out side used the token guard's threshold as a placeholder cost for broad searches.
+- The cost is now devops' share of your real token use from the token log, weighted by price (cache reads 0.1×, writes 1.25×, output 5×); the detail sits behind „mehr“.
+
 ## [0.420.0] — 2026-12-01
 
 ### Added
