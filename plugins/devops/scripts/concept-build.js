@@ -548,6 +548,7 @@ function tabLabel(attrs, n) {
   if (own) return esc(own);
   if (hasAttr(attrs, 'data-final-report')) return '{{iteration.final_tab}}';
   if (hasAttr(attrs, 'data-reality-check')) return '{{iteration.reality_tab}}';
+  if (hasAttr(attrs, 'data-review')) return '{{iteration.review_tab}}';
   return `{{iteration.tab}} ${n}`;
 }
 

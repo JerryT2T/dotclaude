@@ -1,6 +1,8 @@
 import { describe, test, expect } from "vitest";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
 import { readSkill } from "./skill-source.js";
@@ -9,6 +11,7 @@ import { readSkill } from "./skill-source.js";
 // round it opens. These contracts live in prose and reference code Claude
 // copies, so only a test keeps them true.
 
+const cb = createRequire(import.meta.url)("../../scripts/concept-build.js");
 const DK = path.join(path.dirname(fileURLToPath(import.meta.url)), "deep-knowledge");
 const read = (f) => fs.readFileSync(path.join(DK, f), "utf8");
 const fr = read("templates-final-report.md") + read("templates-final-report-review.md");
@@ -121,6 +124,36 @@ describe("review button", () => {
     w.document.getElementById("review-btn").click();
     await tick();
     expect(JSON.parse(w.__stored["k-pending"]).action).toBe("review");
+  });
+
+  test("a frozen closing page (after the review round) gets no button", () => {
+    const dom = new JSDOM(
+      `<!doctype html><body><section data-iteration="2" data-final-report data-baked>
+         <div class="fr-results"><a class="fr-try" href="#">try</a></div></section></body>`,
+      { runScripts: "outside-only", url: "https://concept.test/" },
+    );
+    dom.window.eval(REVIEW_JS);
+    dom.window.eval("wireReviewButton()");
+    expect(dom.window.document.getElementById("review-btn")).toBeNull();
+    expect(css).toMatch(/section\[data-final-report\]:is\(\[data-closed\], \[data-baked\]\) \.fr-review/);
+  });
+
+  test("the review round's tab reads Umsetzung, not Runde N", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "review-tab-"));
+    try {
+      const dir = path.join(root, "docs", "concepts", "20261201-1700-r");
+      cb.init(dir, { title: "T", locale: "de" });
+      const r = (n, html) => fs.writeFileSync(path.join(dir, "rounds", String(n).padStart(2, "0") + ".html"), html);
+      r(1, '<section data-iteration="1" data-iteration-template="free" data-baked><h2>A</h2></section>');
+      r(2, '<section data-iteration="2" data-iteration-template="free" data-final-report data-baked><h2>B</h2></section>');
+      r(3, '<section data-iteration="3" data-iteration-template="free" data-review data-review-from="2"><h2>Umsetzung</h2></section>');
+      const out = cb.build(dir, { home: path.join(root, "home") });
+      expect(out.problems).toEqual([]);
+      const tab = new JSDOM(out.html).window.document.querySelector('.iteration-tab[data-iteration="3"]');
+      expect(tab.textContent.trim()).toBe("Umsetzung");
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 
   test("the bridge reloads after a review submission", () => {

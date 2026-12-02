@@ -221,8 +221,7 @@ describe("concept-build — assemble", () => {
     expect(bad.problems.join("\n")).toMatch(/final-report round must be the last/);
     write(dir, 3, '<section data-iteration="3" data-iteration-template="decision" data-review data-review-from="2"><h2>Umsetzung</h2></section>');
     const review = cb.build(dir, { home });
-    expect(review.problems.join("\n")).not.toMatch(/final-report round must be the last/);
-  });
+    expect(review.problems.join("\n")).not.toMatch(/final-report round must be the last/);  });
 
   describe("review round gate (R1-R3)", () => {
     const report = '<section data-iteration="2" data-iteration-template="free" data-final-report data-baked><h2>Report</h2></section>';

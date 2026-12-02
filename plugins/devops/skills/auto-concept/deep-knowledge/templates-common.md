@@ -145,6 +145,7 @@ must see their own language. The locale hint is authoritative.
 | `iteration.active_suffix`      | · active                       | · aktiv |
 | `iteration.final_tab`          | Final report                   | Abschlussbericht |
 | `iteration.reality_tab`        | Reality check                  | Realitäts-Check |
+| `iteration.review_tab`         | Implementation                 | Umsetzung |
 | `nav.sections`                 | Sections                       | Abschnitte |
 | `stage.tabs`                   | Stages                         | Etappen |
 | `stage.label`                  | Stage                          | Etappe |

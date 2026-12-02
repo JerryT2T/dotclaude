@@ -116,7 +116,7 @@ section[data-final-report] .fr-review {
 }
 section[data-final-report] .fr-review:hover { border-color: var(--accent-color, #58a6ff); }
 section[data-final-report] .fr-review:focus-visible { outline: 2px solid var(--accent-color, #58a6ff); outline-offset: 3px; }
-section[data-final-report][data-closed] .fr-review, body.concept-submitted section[data-final-report] .fr-review { display: none; }
+section[data-final-report]:is([data-closed], [data-baked]) .fr-review, body.concept-submitted section[data-final-report] .fr-review { display: none; }
 /* How to sign in on the try-it origin (#933) — one line under the button. */
 section[data-final-report] .fr-try-auth { margin: 0.4rem 0 0; font-size: 0.78rem; color: color-mix(in srgb, var(--text-color, #c9d1d9) 72%, transparent); }
 /* Vorher / Nachher share one place; the switch sits under the image. */

@@ -404,8 +404,10 @@
 // The review round needs no way back of its own: the round tabs reach the
 // closing page.
 function wireReviewButton() {
-  const fr = document.querySelector('section[data-final-report]');
-  if (!fr || fr.hasAttribute('data-closed')) return;
+  // Only the live closing page: a frozen one (baked after a review round or a
+  // later Etappe) and a closed one have nothing left to review from.
+  const fr = document.querySelector('section[data-final-report]:not([data-baked]):not([data-closed])');
+  if (!fr) return;
   // Authored in the report body; a hand-written report without it gets it here,
   // under the try-it button (or at the end of the results column).
   let btn = fr.querySelector('#review-btn');

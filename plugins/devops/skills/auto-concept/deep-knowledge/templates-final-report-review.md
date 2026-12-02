@@ -16,7 +16,8 @@ round tabs lead back to the closing page.
   `.fr-results` directly under "▶ Selbst ausprobieren" (and its `.fr-try-auth`
   line): trying the build and checking it against the concept belong together.
   A quiet outline button next to the filled try-it button, its own line. No
-  floating chrome, no pulse. Hidden on a closed report (`data-closed`) and while
+  floating chrome, no pulse. Hidden on a closed or frozen report (`data-closed`,
+  `data-baked`: after the review round the old closing page is history) and while
   a submission runs (`body.concept-submitted`). A report written without it gets
   it from `wireReviewButton()` (§ Panel chrome JS).
 - **Label says the result**, not the act: "Abweichungen vom Konzept zeigen"
