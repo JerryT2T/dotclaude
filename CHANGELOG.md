@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.423.0] — 2026-12-01
+
+### Added
+- Artifact concept pages keep their owner across restarts: the project folder and concept slug own the concept, and an atomic pickup claim makes exactly one session in that folder process a submission; a session in another folder never does (#1284).
+
+## [0.422.1] — 2026-12-01
+
+### Fixed
+- Claude Projects thread replies that hand the person a web click-through (e.g. "👉 In Supabase unter Org → Billing … prüfen") are now held back before posting: Claude starts auto-guide instead, or says in one line that the Chrome extension is not connected (#1288).
+
+## [0.422.0] — 2026-12-01
+
+### Changed
+- devops Home › Statistik: the token balance is back as a circa line in the cost card (kept out − own output, 7 days). Each broad Grep/Glob block now counts at most what the tool can return (250 lines / 100 paths) instead of the guard's threshold, so the kept side is an honest upper bound; bars and basis behind „mehr“.
+
 ## [0.421.0] — 2026-12-01
 
 ### Changed

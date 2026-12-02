@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook stop.guide.handoff
- * @version 0.5.0
+ * @version 0.6.0
  * @event Stop
  * @plugin devops
  * @description Offer the auto-guide skill when Claude's own answer hands the user a manual click-through on an external website.
@@ -29,6 +29,16 @@
  *     - no card in the last message → block with the guide offer
  *       (stop.flow.guard blocks the same stop for the missing card, so the
  *       continuation carries both).
+ *   #1288: in a Claude Projects thread the person reads only what the
+ *   hearthbot tools post, so the scanned turn text also holds the `text` of
+ *   every post_message / post_widget / edit_message call of the turn
+ *   (skill-invocations.turnAssistantTexts `threadReplies`), and a 👉 action
+ *   line naming a known service with one `→` or a check verb counts
+ *   (guide-handoff.hasActionLineHandoff). In a thread the stop is always
+ *   blocked (a thread may post after its card; a hint on the next prompt
+ *   would be the extra round-trip the issue reports), and the reason asks
+ *   for the auto-guide start or, when Claude in Chrome is unreachable, the
+ *   one-line blocker in the same reply.
  *   Never acts when: stop_hook_active (loop guard), the turn is silent /
  *   machine-driven (session flag OR the turn's opening prompt in the
  *   transcript — the flag alone races stop.flow.guard deleting it), the
@@ -40,35 +50,17 @@
 
 require('../lib/plugin-guard');
 
-const { readSessionFile, sessionFile, writeSessionFile } = require('../lib/session-id');
+const { readSessionFile } = require('../lib/session-id');
 const { parseHookInput } = require('../lib/hook-input');
 const { safeReadTranscript, deliveredCardText, TRANSCRIPT_TAIL_BYTES } = require('../lib/card-guard');
 const {
   detectWebHandoff, webGuideInvokedThisTurn, containsCompletionCard, writePendingHandoff, stripCompletionCard,
+  readHandledServices, writeHandledServices, threadGuideReason,
 } = require('../lib/guide-handoff');
 const { lastUserPromptText, turnAssistantTexts } = require('../lib/skill-invocations');
 const { isMachinePrompt } = require('../lib/batch-state');
 const { isSilent, isMachineTurn, isScheduledTask } = require('../user-prompt-submit/prompt.flow.silent-turn');
 const { isGuideActive } = require('../../scripts/guide-active-state');
-
-const FLAG_PREFIX = 'dotclaude-devops-guide-handoff-services';
-
-function readHandledServices(sessionId) {
-  const result = readSessionFile(FLAG_PREFIX, sessionId, { exact: true });
-  if (!result) return [];
-  try {
-    const parsed = JSON.parse(result.content);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeHandledServices(sessionId, services) {
-  try {
-    writeSessionFile(sessionFile(FLAG_PREFIX, sessionId), JSON.stringify(services));
-  } catch {}
-}
 
 /** Turn opened by a cron / loop / scheduled task / notification — nobody to guide. */
 function isMachineDrivenTurn(transcript) {
@@ -77,7 +69,8 @@ function isMachineDrivenTurn(transcript) {
   return isSilent(prompt) || isMachinePrompt(prompt) || isMachineTurn(prompt) || isScheduledTask(prompt);
 }
 
-function buildReason(service) {
+function buildReason(service, thread = false) {
+  if (thread) return threadGuideReason(service);
   return [
     '[stop.guide.handoff] Manual web hand-off detected — this reads like a text',
     `click-through for ${service} instead of a live-guided step.`,
@@ -111,7 +104,10 @@ function main(inputData) {
   if (!transcript) return;
   if (isMachineDrivenTurn(transcript)) return;
 
-  const turnText = turnAssistantTexts(transcript).map(stripCompletionCard).join('\n');
+  const assistantTexts = turnAssistantTexts(transcript);
+  const withReplies = turnAssistantTexts(transcript, { threadReplies: true });
+  const thread = withReplies.length > assistantTexts.length;
+  const turnText = withReplies.map(stripCompletionCard).join('\n');
   if (!turnText.trim()) return;
 
   const detection = detectWebHandoff(turnText);
@@ -124,14 +120,14 @@ function main(inputData) {
   if (handled.includes(detection.service)) return;
   writeHandledServices(sessionId, [...handled, detection.service]);
 
-  if (containsCompletionCard(lastText)) {
+  if (!thread && containsCompletionCard(lastText)) {
     writePendingHandoff(sessionId, detection.service);
     return;
   }
 
   process.stdout.write(JSON.stringify({
     decision: 'block',
-    reason: buildReason(detection.service),
+    reason: buildReason(detection.service, thread),
   }));
 }
 

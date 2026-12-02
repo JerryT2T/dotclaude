@@ -2235,7 +2235,7 @@ const HINT = { plugin: 'devops', component: 'PromptHint', props: { isDraft: fals
 
 test('status figures: net of released blocks, measured narrowing, own consumption, credit, ships (pure)', () => {
   const b = benefitFrom(parseJsonl(SAVINGS), NOW)
-  expect(b).toMatchObject({ net7: 20000, blocks7: 3, released7: 1, narrowed: 1, narrowedTokens: 78000, since: NOW - 30 * DAY })
+  expect(b).toMatchObject({ net7: 20000, kept7: 15000, blocks7: 3, released7: 1, narrowed: 1, narrowedTokens: 78000, since: NOW - 30 * DAY })
   expect(b.last).toEqual({ kind: 'narrowed', tokens: 78000, at: NOW - DAY + 500 })
   // More released than blocked inside the window (the block fell out of it): never a negative saving.
   expect(benefitFrom(parseJsonl(guardRow('released', 10000, NOW - DAY)), NOW).net7).toBe(0)
@@ -2336,8 +2336,11 @@ test('footer line: "devops" beside the engine modes; a press opens the devops Ho
   expect(await home.find({ type: 'Text', text: /^≈ 12 %$/ })).toBeDefined() // the cost as a weighted share of the token log
   expect(await home.find({ key: 'home-stat-detail' })).toBeUndefined() // the detail waits behind „mehr“
   await home.press({ key: 'home-stat-more' })
-  expect(await home.find({ type: 'Text', text: /^Token-Schutz: 3 breite Suchen/ })).toBeDefined()
-  expect(await home.find({ type: 'Text', text: /Suchen eingegrenzt|ferngehalten/ })).toBeUndefined()
+  expect(await home.find({ key: 'home-stat-balance' })).toBeDefined() // the circa balance stays, in the cost card
+  expect(await home.find({ type: 'Text', text: /^≈ +13 k$/ })).toBeDefined() // 3 Grep blocks capped at 7,5 k − 1 released − 2 k own
+  expect(await home.find({ key: 'home-stat-kept' })).toBeDefined()
+  expect(await home.find({ type: 'Text', text: /^Ferngehalten ≈ 15 k: 3 große Suchen/ })).toBeDefined()
+  expect(await home.find({ type: 'Text', text: /Suchen eingegrenzt/ })).toBeUndefined()
   expect(await home.find({ type: 'Text', text: /devops 9.9.9/ })).toBeDefined()
   // The ⏻ in the head owns on/off now (C17): no switch row in any tab.
   expect(await home.find({ key: 'home-devops-switch' })).toBeUndefined()
