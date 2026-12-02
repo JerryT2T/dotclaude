@@ -1,84 +1,41 @@
-# Concept templates, part 45 of 55: Shared systems — final report panel, the review switch
+# Concept templates, part 45 of 55: Shared systems — final report panel, the review button
 
 ## Final Report Panel (continued)
 
-### The review switch — "Umsetzung prüfen"
+### The review button — "Abweichungen vom Konzept zeigen"
 
 Why: after a large concept the user iterated in rounds, pressed implement and
 only got the closing page. What the build really looks like — and whether it
-matches what the last round decided — was never shown. The switch next to the eye
-(top-left) turns the closing page back into a normal concept: **a new round
-"Umsetzung"** in the SAME concept, with the same controls (annotate, iterate,
-implement), showing the finished build on an example. The switch is on the closing
-page and on the review round (there it reads "Zur Abschlussseite"), so the user
-can always go back. Switching ships nothing and closes nothing.
+matches what the last round decided — was never shown. The button turns the
+closing page back into a normal concept: **a new round "Umsetzung"** in the SAME
+concept, with the same controls (annotate, iterate, implement), showing the
+finished build on an example. Pressing it ships nothing and closes nothing; the
+round tabs lead back to the closing page.
 
-- **Placement.** `#review-switch` is a fixed pill beside `#anno-toggle` (same
-  top, one eye-width plus a gap to the right). Pages without the eye (every
-  template but design) put it in the eye's own slot; below 1200 px it shrinks
-  to the eye's footprint (dot only, label in the tooltip) so it never covers the
-  heading. Visible while `body.viewing-final`
-  or while the active round carries `data-review`; hidden otherwise and while
-  `body.fin-on` (the Fertig-Seite replaces the page, so the switch goes with it).
-  Wiring: `wireReviewSwitch()` (§ Panel chrome JS).
-- **Pulse until the first click** (`d-rev-blink`). `.review-switch[data-pulse]`
-  animates a ring in `--accent-color`; the first click removes `data-pulse` and
-  stores the fact in `sessionStorage` (`review-switch-seen`), so a reload does not
-  restart it. `prefers-reduced-motion: reduce` replaces the animation by a static
-  accent ring (no movement, no fade). Calm state: the same pill, no ring.
-- **Click on the closing page** posts one `review` submission (`submitReview()`,
-  same transport as `submitRefine()`: `/decisions`, `submission_id`, queued copy
-  on failure). Payload: `action: "review"`, `iteration` (the final report's round),
-  plus the comments / pins the user already made. Claude authors the review round
-  (`step5-update-page.md` § Review round); the bridge reloads the page into it.
-  Click on the review round: `showIteration()` to the final report's round
-  (`data-review-from`), no submission.
-- **Tooltips** through `data-tip` (never `title`); keyboard: a real `<button>`,
-  Enter / Space, visible focus ring.
+- **Placement.** `#review-btn` (`.fr-review`) sits in the report body, in
+  `.fr-results` directly under "▶ Selbst ausprobieren" (and its `.fr-try-auth`
+  line): trying the build and checking it against the concept belong together.
+  A quiet outline button next to the filled try-it button, its own line. No
+  floating chrome, no pulse. Hidden on a closed or frozen report (`data-closed`,
+  `data-baked`: after the review round the old closing page is history) and while
+  a submission runs (`body.concept-submitted`). A report written without it gets
+  it from `wireReviewButton()` (§ Panel chrome JS).
+- **Label says the result**, not the act: "Abweichungen vom Konzept zeigen"
+  (`{{final.review}}`); the tooltip (`data-tip`, never `title`) says what the
+  round contains.
+- **Click** posts one `review` submission (`submitReview()`, the same transport
+  and bookkeeping as `submitRefine()`: `/decisions`, `submission_id`, durable ack,
+  dimmer, `_submittedAt` / `_submittedAction`, queued copy under the shared
+  pending key on failure, sheet frozen meanwhile). Payload: `action: "review"`,
+  `iteration` (the final report's round), plus the comments / pins the user
+  already made. Claude authors the review round (`step5-update-page.md`
+  § Review round); the bridge reloads the page into it.
 
 ```html
-<button type="button" id="review-switch" class="review-switch" hidden data-pulse
-        data-tip="Das fertige Ergebnis noch einmal als normales Concept ansehen: Abweichungen vom letzten Konzept sind als Auto-Notizen markiert."
-        data-label-open="Umsetzung prüfen" data-label-back="Zur Abschlussseite"
-        data-tip-open="Das fertige Ergebnis noch einmal als normales Concept ansehen: Abweichungen vom letzten Konzept sind als Auto-Notizen markiert, du kannst weiter iterieren und umsetzen lassen."
-        data-tip-back="Zurück zur Abschlussseite (Shippen / Abschließen)">
-  <span class="review-switch-dot" aria-hidden="true"></span>
-  <span class="review-switch-label">Umsetzung prüfen</span>
-</button>
+<button type="button" id="review-btn" class="fr-review" data-tip="{{final.review_tip}}">{{final.review}}</button>
 ```
 
-```css
-.review-switch {
-  position: fixed; top: 3.75rem; left: calc(1rem + var(--anno-pin-size, 28px) + .5rem); z-index: 96;
-  box-sizing: border-box; height: var(--anno-pin-size, 28px); max-width: calc(100vw - 6rem);
-  display: inline-flex; align-items: center; gap: .4rem; padding: 0 .75rem;
-  border-radius: 999px; border: 2px solid var(--accent-color, #58a6ff);
-  background: var(--panel-bg, #161b22); color: var(--accent-color, #58a6ff);
-  font-weight: 600; font-size: .8125rem; line-height: 1; white-space: nowrap; cursor: pointer;
-  box-shadow: 0 2px 8px rgba(0,0,0,.35);
-}
-.review-switch[hidden], body.fin-on .review-switch { display: none; }
-.review-switch:focus-visible { outline: 2px solid var(--accent-color, #58a6ff); outline-offset: 2px; }
-.review-switch-dot { width: .5rem; height: .5rem; border-radius: 50%; background: currentColor; flex: none; }
-.review-switch-label { overflow: hidden; text-overflow: ellipsis; }
-.review-switch[data-pulse] { animation: review-pulse 1.4s ease-in-out infinite; }
-@keyframes review-pulse {
-  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent-color, #58a6ff) 70%, transparent), 0 2px 8px rgba(0,0,0,.35); }
-  50% { box-shadow: 0 0 0 .6rem color-mix(in srgb, var(--accent-color, #58a6ff) 0%, transparent), 0 2px 8px rgba(0,0,0,.35); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .review-switch[data-pulse] { animation: none; box-shadow: 0 0 0 .25rem color-mix(in srgb, var(--accent-color, #58a6ff) 45%, transparent); }
-}
-body.panel-open .review-switch { opacity: 0; pointer-events: none; }
-/* No eye outside design pages: the switch takes the eye's own slot. */
-html:not([data-template="design"]) .review-switch { left: 1rem; }
-/* Narrow viewports: the pill shrinks to the eye's footprint (dot only, label in
-   the data-tip), so it stays in the left gutter and never covers the heading. */
-@media (max-width: 1200px) {
-  .review-switch { width: var(--anno-pin-size, 28px); padding: 0; justify-content: center; }
-  .review-switch-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-}
-```
+CSS: `templates-panel-state-3.md` (`section[data-final-report] .fr-review`).
 
 #### The review round — what Claude authors
 

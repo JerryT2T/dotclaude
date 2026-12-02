@@ -548,6 +548,7 @@ function tabLabel(attrs, n) {
   if (own) return esc(own);
   if (hasAttr(attrs, 'data-final-report')) return '{{iteration.final_tab}}';
   if (hasAttr(attrs, 'data-reality-check')) return '{{iteration.reality_tab}}';
+  if (hasAttr(attrs, 'data-review')) return '{{iteration.review_tab}}';
   return `{{iteration.tab}} ${n}`;
 }
 
@@ -637,7 +638,7 @@ function assemble({ page, head, fragments, slug = 'concept', md = readTemplates(
     perStage.add(st);
   }
   if (plainReports.length > 1) problems.push('more than one data-final-report round');
-  // A review round ("Umsetzung prüfen" on the closing page) is the one round allowed after the final report.
+  // A review round ("Abweichungen vom Konzept zeigen" on the closing page) is the one round allowed after the final report.
   for (const r of plainReports) {
     if (live && r !== live && !hasAttr(live.attrs, 'data-review')) { problems.push('a final-report round must be the last round'); break; }
   }

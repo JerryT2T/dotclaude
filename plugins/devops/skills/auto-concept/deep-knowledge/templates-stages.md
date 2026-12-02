@@ -129,7 +129,7 @@ Only with Etappen:
 ### Stage reports
 
 A stage final report (`data-final-report data-stage="X"`) is a normal final
-report (Funde, Tests, Hand-offs, Nachbessern, review switch) and a normal
+report (Funde, Tests, Hand-offs, Nachbessern, review button) and a normal
 round tab. Followed by rounds of other Etappen it is a frozen round like any
 other: read-only, reachable from the round tabs and from its Etappe's pane.
 Its close-out sheet, while it is the LIVE round, adds the block "Offene

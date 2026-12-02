@@ -394,81 +394,88 @@
   else later();
 })();
 
-// --- Review switch ("Umsetzung prüfen", templates-final-report-review.md § The review switch) ---
-// A pill beside the eye. On the closing page it asks Claude for a review round
-// (one `review` submission); on the review round it goes back to the closing
-// page. It pulses until the first click (sessionStorage remembers it), the
-// reduced-motion fallback is pure CSS. Visibility follows the active round, not
-// the connection, so it survives reloads.
-function wireReviewSwitch() {
-  // The button is part of the page skeleton; when a hand-written page lacks it, it is created
-  // here (same markup as § The review switch) so the closing page never loses the entry.
-  let btn = document.getElementById('review-switch');
-  if (!btn && document.querySelector('section[data-final-report], section[data-review]')) {
+// --- Review button ("Abweichungen zeigen", templates-final-report-review.md § The review button) ---
+// A secondary button in the report's own "Was kam raus" column, right under
+// "▶ Selbst ausprobieren": trying the build opens the app, this one shows the
+// build as a concept round with every deviation from the last concept marked.
+// One `review` submission, with the same submit bookkeeping as submitRefine()
+// (dimmer, _submittedAt / _submittedAction, durable ack, the shared pending
+// key), so the page shows that Claude is working and reloads into the round.
+// The review round needs no way back of its own: the round tabs reach the
+// closing page.
+function wireReviewButton() {
+  // Only the live closing page: a frozen one (baked after a review round or a
+  // later Etappe) and a closed one have nothing left to review from.
+  const fr = document.querySelector('section[data-final-report]:not([data-baked]):not([data-closed])');
+  if (!fr) return;
+  // Authored in the report body; a hand-written report without it gets it here,
+  // under the try-it button (or at the end of the results column).
+  let btn = fr.querySelector('#review-btn');
+  if (!btn) {
+    const host = fr.querySelector('.fr-results');
+    if (!host) return;
     btn = document.createElement('button');
-    btn.type = 'button'; btn.id = 'review-switch'; btn.className = 'review-switch'; btn.hidden = true;
-    btn.setAttribute('data-pulse', '');
-    btn.dataset.labelOpen = 'Umsetzung prüfen'; btn.dataset.labelBack = 'Zur Abschlussseite';
-    btn.dataset.tipOpen = 'Das fertige Ergebnis noch einmal als normales Concept ansehen: Abweichungen vom letzten Konzept sind als Auto-Notizen markiert, du kannst weiter iterieren und umsetzen lassen.';
-    btn.dataset.tipBack = 'Zurück zur Abschlussseite (Shippen / Abschließen)';
-    btn.innerHTML = '<span class="review-switch-dot" aria-hidden="true"></span><span class="review-switch-label">Umsetzung prüfen</span>';
-    document.body.appendChild(btn);
+    btn.type = 'button'; btn.id = 'review-btn'; btn.className = 'fr-review';
+    btn.dataset.tip = '{{final.review_tip}}';
+    btn.textContent = '{{final.review}}';
+    const after = host.querySelector('.fr-try-auth') || host.querySelector('.fr-try');
+    if (after) after.after(btn); else host.appendChild(btn);
   }
-  if (!btn || btn.dataset.wired === 'true') return;
+  if (btn.dataset.wired === 'true') return;
   btn.dataset.wired = 'true';
-  let seen = false;
-  try { seen = sessionStorage.getItem('review-switch-seen') === '1'; } catch (e) { /* storage blocked: pulse each load */ }
-  if (seen) btn.removeAttribute('data-pulse');
-  const onReview = () => {
-    const s = document.querySelector('section[data-iteration].active') || document.querySelector('section[data-iteration]:not([hidden])');
-    return !!(s && s.hasAttribute('data-review'));
-  };
-  const sync = () => {
-    const fin = document.body.classList.contains('viewing-final');
-    const rev = !fin && onReview();
-    btn.hidden = !(fin || rev);
-    const label = btn.querySelector('.review-switch-label');
-    const mode = rev ? 'back' : 'open';
-    if (label) label.textContent = btn.dataset['label' + (rev ? 'Back' : 'Open')] || label.textContent;
-    btn.dataset.tip = btn.dataset['tip' + (rev ? 'Back' : 'Open')] || btn.dataset.tip || '';
-    btn.dataset.mode = mode;
-  };
-  btn.addEventListener('click', () => {
-    btn.removeAttribute('data-pulse');
-    try { sessionStorage.setItem('review-switch-seen', '1'); } catch (e) { /* ignore */ }
-    if (btn.dataset.mode === 'back') {
-      const fr = document.querySelector('section[data-final-report]');
-      const target = (document.querySelector('section[data-review]') || {}).dataset;
-      const n = (target && target.reviewFrom) || (fr && fr.dataset.iteration);
-      if (n != null && typeof showIteration === 'function') showIteration(Number(n));
-      return;
-    }
-    submitReview();
-  });
-  async function submitReview() {
-    const active = document.querySelector('section[data-final-report]');
-    if (!active) return;
-    const data = typeof collectDecisions === 'function' ? collectDecisions('review') : {};
-    const payload = Object.assign({}, data, {
-      submitted: true,
-      action: 'review',
-      submission_id: typeof newSubmissionId === 'function' ? newSubmissionId() : String(Date.now()),
-      iteration: active.dataset.iteration
-    });
-    document.getElementById('concept-decisions')?.replaceChildren(document.createTextNode(JSON.stringify(payload)));
-    document.body.classList.add('concept-submitted', 'content-dimmed');
-    try {
-      const res = await fetch('/decisions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-      if (res.ok) return;
-    } catch (e) { /* queued below */ }
-    if (typeof _guardedSetItem === 'function') _guardedSetItem('concept-pending-review', JSON.stringify(payload));
-  }
-  ['iteration:changed', 'view:changed', 'screen:changed'].forEach(ev => document.addEventListener(ev, sync));
-  new MutationObserver(sync).observe(document.body, { attributes: true, attributeFilter: ['class'] });
-  sync();
+  btn.addEventListener('click', submitReview);
 }
-if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wireReviewSwitch);
-else wireReviewSwitch();
+
+async function submitReview() {
+  const active = typeof finalReportSection === 'function' ? finalReportSection() : document.querySelector('section[data-final-report]');
+  const sheet = document.getElementById('closeout-sheet');
+  // One click, one submission: a second click while the first runs would be a
+  // new submission_id and a new bridge version over the same pending slot.
+  if (!active || (sheet && sheet.dataset.frozen === 'true') || document.body.classList.contains('concept-submitted')) return;
+  const btn = document.getElementById('review-btn');
+  if (btn) btn.disabled = true;
+  const data = typeof collectDecisions === 'function' ? collectDecisions('review') : {};
+  const pins = (typeof window.documentPinsPayload === 'function') ? window.documentPinsPayload(active) : [];
+  const payload = Object.assign({}, data, {
+    submitted: true,
+    action: 'review',
+    submission_id: typeof newSubmissionId === 'function' ? newSubmissionId() : String(Date.now()),
+    iteration: active.dataset.iteration,
+    userPins: pins
+  });
+  if (sheet && typeof setCloseoutFrozen === 'function') setCloseoutFrozen(true);
+  document.getElementById('concept-decisions')?.replaceChildren(document.createTextNode(JSON.stringify(payload)));
+  document.body.classList.add('concept-submitted', 'content-dimmed');
+  if (typeof showContentDimmer === 'function') showContentDimmer();
+  _submittedAt = Date.now();
+  _submittedReloadCounter = _bootReloadCounter;
+  _submittedAction = 'review';
+  let durable = false;
+  let transportFailed = false;
+  try {
+    const res = await fetch('/decisions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    const body = res.ok ? await res.json().catch(() => ({})) : {};
+    durable = res.ok && body.durable !== false;
+  } catch (e) {
+    transportFailed = true;
+  }
+  if (durable) return;
+  _guardedSetItem(STORAGE_KEY + '-pending', JSON.stringify(payload));
+  if (transportFailed) {
+    if (typeof showSubmitWarning === 'function') showSubmitWarning('{{panel.submit_queued_offline}}');
+    return;
+  }
+  if (typeof restoreCloseoutToReady === 'function') restoreCloseoutToReady();
+  if (btn) btn.disabled = false;
+  document.body.classList.remove('concept-submitted', 'content-dimmed');
+  if (typeof hideContentDimmer === 'function') hideContentDimmer();
+  _submittedAt = 0;
+  _submittedReloadCounter = null;
+  _submittedAction = null;
+  if (typeof showSubmitWarning === 'function') showSubmitWarning('{{panel.submit_not_durable}}');
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wireReviewButton);
+else wireReviewButton();
 ```
 
 ```css

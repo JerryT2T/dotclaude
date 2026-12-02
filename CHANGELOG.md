@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.423.1] — 2026-12-02
+
+### Fixed
+- Concept closing page: the review entry is now a quiet button "Abweichungen vom Konzept zeigen" under "Selbst ausprobieren" instead of a floating pill, and its click reliably opens the review round (one submission, progress shown, offline resend, no question back).
+- The review round's tab reads "Umsetzung"; the frozen closing page after it hides the button.
+
 ## [0.423.0] — 2026-12-01
 
 ### Added

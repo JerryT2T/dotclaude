@@ -145,6 +145,7 @@ must see their own language. The locale hint is authoritative.
 | `iteration.active_suffix`      | · active                       | · aktiv |
 | `iteration.final_tab`          | Final report                   | Abschlussbericht |
 | `iteration.reality_tab`        | Reality check                  | Realitäts-Check |
+| `iteration.review_tab`         | Implementation                 | Umsetzung |
 | `nav.sections`                 | Sections                       | Abschnitte |
 | `stage.tabs`                   | Stages                         | Etappen |
 | `stage.label`                  | Stage                          | Etappe |
@@ -201,6 +202,8 @@ must see their own language. The locale hint is authoritative.
 | `final.after`                  | After                          | Nachher |
 | `final.try_it`                 | Try it yourself                | Selbst ausprobieren |
 | `final.open_live`              | Open the live version          | Live-Version öffnen |
+| `final.review`                 | Show deviations from the concept | Abweichungen vom Konzept zeigen |
+| `final.review_tip`             | Shows the build as a concept round: every deviation from what was decided is marked, extras come as keep / revert decisions. | Zeigt den Build als Konzept-Runde: jede Abweichung vom Entschiedenen ist markiert, Zusätze kommen als Behalten / Zurückbauen. |
 | `final.banner_done`            | Closed                         | Abgeschlossen |
 | `final.banner_live`            | live as {version}              | live als {version} |
 | `final.funde_fold`             | findings on the way            | Funde unterwegs |

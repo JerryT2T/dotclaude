@@ -22,11 +22,18 @@ round FRAGMENT (`rounds/NN.html`), never the built page; the build keeps every
 check the user already answered.
 See `deep-knowledge/reality-check.md` § The forced round.
 
-## Review round — the switch `Umsetzung prüfen`
+## Review round — the button `Abweichungen vom Konzept zeigen`
 
-Authoring procedure for `action: "review"` (sent from the closing page's switch,
-`templates-final-report-review.md` § The review switch). No code is written and nothing
+Authoring procedure for `action: "review"` (sent from the closing page's button,
+`templates-final-report-review.md` § The review button). No code is written and nothing
 ships: it is an `iterate`-like branch that appends ONE regular round.
+
+**The click is the whole request.** A review payload without comments or pins is
+the normal case, never a question: author the round at once. Several `review`
+versions in a row are one request (author one round). A `review` that arrives
+while Claude is busy with something else waits in the bridge slot; read it right
+after that work, and if the slot now holds a newer `finalize` or `refine`, that one
+wins and the review is dropped, said in one line.
 
 1. **Checkpoint** `review:start`, then freeze the previous round as for any append
    (`bake`, step 1–2 of Final-report append). The closing page stays in the build;
