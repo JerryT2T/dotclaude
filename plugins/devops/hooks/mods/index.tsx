@@ -555,10 +555,18 @@ function footerBarEl(bar: BudgetBar, c: { Text: any }) {
 /**
  * Up to this many relevant usage items stay inline in the SessionMode row after the word; more move, as ONE group, to the line
  * under the input. The slot cuts what does not fit instead of wrapping and the mod cannot measure width, so the rule is fixed.
- * One: the slot holds roughly 170 to 200 px (three short words fit, three chips of 60 px do not; seen on a real Desktop
- * 2026-11-29), and the word with its mini chip leaves room for one "Wk 83 %".
+ * Two: the slot holds roughly 170 to 200 px (three short words fit, three chips of 60 px do not; seen on a real Desktop
+ * 2026-11-29). "devops" with its mini chip plus "Wk 76 %" and "Fb 100 %" are three short words at the tight gap (about 175 px;
+ * every two-item pair is at most 16 characters), the owner asked for them in that row (2026-12-03). A fresh benefit note or an
+ * engine mode label already takes that room: then the group moves under the input (footerUsageInline).
  */
-const FOOTER_USAGE_INLINE_MAX = 1
+const FOOTER_USAGE_INLINE_MAX = 2
+/** The engine's mode labels the SessionMode row drew last (focus, memory paused): the PromptHint hook reads them for the same decision. */
+let footerModes = 0
+/** Whether the usage group sits in the footer row (true) or on the line under the input (false). One rule for both hooks. */
+function footerUsageInline(count: number, note: string, modes: number): boolean {
+  return count > 0 && count <= FOOTER_USAGE_INLINE_MAX && !note && modes === 0
+}
 /** The word in the footer line while devops is active: the bright text of the model name beside it (dark theme, as the band's other colours). */
 const FOOTER_WORD = '#f3f1ee'
 
@@ -566,7 +574,7 @@ const FOOTER_WORD = '#f3f1ee'
 function footerUsageEl(bars: BudgetBar[], c: { Box: any; Text: any }, key: string) {
   const { Box, Text } = c
   return (
-    <Box key={key} flexDirection="row" alignItems="center" columnGap={2} flexShrink={0}>
+    <Box key={key} flexDirection="row" alignItems="center" columnGap={1} flexShrink={0}>
       {bars.map(bar => footerBarEl(bar, { Text }))}
     </Box>
   )
@@ -1476,6 +1484,7 @@ export const register: Register = on => {
     // Status element: what the savings log already holds is old news, the MCP server is asked once, the state goes on screen.
     hintDrawn = false
     footerDrawn = false
+    footerModes = 0
     savingsMtime = -1
     await checkSavings($, await homeDir($), null).catch(() => undefined)
     await checkMcp($).catch(() => undefined)
@@ -2017,7 +2026,7 @@ export const register: Register = on => {
   // The word "devops" lives in the app's footer line (SessionMode, beside "Fable 5.2 · Hoch · …"), not in an own line under
   // the input: bold and bright while the plugin is active, dim otherwise (the reason dim after it), the last benefit dim
   // after it while it is fresh, then the relevant usage as numbers (Wk / Fb / 5h by bandBarsRelevant): up to
-  // FOOTER_USAGE_INLINE_MAX items inline, more as ONE group on the line under the input (PromptHint). The mini chip "›" after
+  // FOOTER_USAGE_INLINE_MAX items inline (footerUsageInline), more as ONE group on the line under the input (PromptHint). The mini chip "›" after
   // the word opens the devops Home pane. The opt-out is the Home pane's switch menu (no switch here). Terminal: no footer row of ours; the PromptHint
   // keeps its live pills and gets "● devops" as its tail.
   on('ui.render', { component: 'SessionMode' }, async ($, e, next) => {
@@ -2031,24 +2040,27 @@ export const register: Register = on => {
     const note = ok ? echoText((await read($, echo)).last, now, loc) : ''
     noteWordDrawn($)
     footerDrawn = true
+    footerModes = (e.props.modes ?? []).length
     const bars = await footerBars($)
+    const inline = footerUsageInline(bars.length, note, footerModes)
     const engineRow = await next(e)
     const { Box, Button, Text } = $.ui.resolve(e)
     // No flexWrap: the SessionMode slot cuts what does not fit instead of wrapping (verified on a real Desktop 2026-11-29).
     return (
-      <Box key="devops-mode-row" flexDirection="row" alignItems="center" columnGap={2}>
+      <Box key="devops-mode-row" flexDirection="row" alignItems="center" columnGap={inline ? 1 : 2}>
         <Box key="devops-mode-word" flexDirection="row" alignItems="center" columnGap={1}>
           {statusWordEl($, { Box, Button, Text }, ok, inactiveReason(state, loc), 'devops-word-wrap', true)}
           {note && <Text key="devops-note" dimColor>{note}</Text>}
         </Box>
-        {bars.length > 0 && bars.length <= FOOTER_USAGE_INLINE_MAX && footerUsageEl(bars, { Box, Text }, 'devops-mode-usage')}
+        {inline && footerUsageEl(bars, { Box, Text }, 'devops-mode-usage')}
         {engineRow}
       </Box>
     )
   })
 
-  // The hint line under the prompt. Desktop: the engine's row unchanged, plus the WHOLE usage group when more than
-  // FOOTER_USAGE_INLINE_MAX items are due (the footer row then holds the word only) and nothing else of devops.
+  // The hint line under the prompt. Desktop: the engine's row unchanged, plus the WHOLE usage group when it does not stay
+  // in the footer row (footerUsageInline: more than FOOTER_USAGE_INLINE_MAX items, a fresh note or an engine mode label)
+  // and nothing else of devops.
   // Terminal: "● devops" as the hint's tail.
   on('ui.render', { component: 'PromptHint' }, async ($, e, next) => {
     if (e.surface !== 'terminal') {
@@ -2056,7 +2068,10 @@ export const register: Register = on => {
       // Only once the footer row really was drawn: on a host that never raises SessionMode the band's fallback row stays the one place.
       if (!footerDrawn) return next(e)
       const bars = await footerBars($)
-      if (bars.length <= FOOTER_USAGE_INLINE_MAX) return next(e)
+      if (bars.length === 0) return next(e)
+      const ok = isActive(await read($, health))
+      const note = ok ? echoText((await read($, echo)).last, await $.clock.now(), (await sharedNow($)).loc) : ''
+      if (footerUsageInline(bars.length, note, footerModes)) return next(e)
       const engineRow = await next(e)
       const { Box, Text } = $.ui.resolve(e)
       return (
