@@ -2436,7 +2436,7 @@ test('/devops toggles the devops Home pane with a one-line answer; the terminal 
   await hint.unmount()
 })
 
-test('home: the bed chip "Ins Bett" asks in a row with Ja / Nein, then starts the shutdown watcher and shows whom it waits for; the chip reads "Abbrechen" and stops it', async ($, on) => {
+test('home: the bed chip "Ins Bett" asks in a banner with Ja / Nein, then starts the shutdown watcher; an amber banner shows whom it waits for and its "Abbrechen" stops it', async ($, on) => {
   const { seen } = engine(on, { files: LOG_FILES })
   on('clock.after', () => new Promise(() => undefined)) // the confirm's own timeout never fires here
   const calls: string[] = []
@@ -2477,8 +2477,11 @@ test('home: the bed chip "Ins Bett" asks in a row with Ja / Nein, then starts th
   await home.press({ key: 'home-bed-yes' })
   expect(await shows(/PC fährt herunter, sobald fertig: Karten/)).toBeDefined()
   expect(calls).toEqual(['start'])
-  expect(await home.find({ text: /Ins-Bett-Modus läuft/ })).toBeDefined() // the chip's tooltip names what its press does
-  await home.press({ key: 'home-bed-btn' }) // now "Abbrechen"
+  expect(await home.find({ text: /Ins-Bett-Modus läuft/ })).toBeDefined() // the amber banner says the mode is on
+  // While armed the chip gives way to the banner: one control per state, the banner's own "Abbrechen".
+  expect(await home.find({ key: 'home-bed-btn' })).toBeUndefined()
+  expect(((await home.find({ key: 'home-bed-cancel' })) as any).props.label).toBe('Abbrechen')
+  await home.press({ key: 'home-bed-cancel' })
   expect(await shows(/Du bestätigst vorher/)).toBeDefined()
   expect(calls).toEqual(['start', 'cancel'])
   expect(seen.toasts.at(-1)).toMatch(/der PC bleibt an/)
@@ -2621,13 +2624,20 @@ test('home r4 head: a drawn title without a dot, its scope and a gear to the set
   expect(powerTree).toMatch(/"hover":\{"scope":"home-tip-[a-z0-9]+","backgroundColor":"transparent"\}/)
   expect(powerTree).toMatch(/"display":"none"\},"hover":\{"scope":"home-tip-[a-z0-9]+","display":"flex"\}/)
   expect(powerTree).toContain('#4cb468') // the switch drawn brighter, revealed on hover
+  // The blank Button sits in a Box that never shrinks: squeezed to the drawing, the native button cut its label with a
+  // visible "…" on every drawn chip (2026-12-03); kept whole, the clip around it cuts it without a mark.
+  expect(powerTree).toContain('"flexShrink":0')
   // Tabs are the app's own buttons, the open one filled.
   expect((await home.find({ key: 'home-tab-overview' }) as any).props.variant).toBe('primary')
   expect((await home.find({ key: 'home-tab-settings' }) as any).props.variant).toBeUndefined()
   // The action chip is drawn one notch larger and pressed through its blank Button.
   const chipImg: any = svgUnder(await home.find({ key: 't-wait-wrap' }))
   expect(chipImg.props.source).toContain('font-size:16px')
-  expect(chipImg.props.source).toContain('1 Öffnen')
+  expect(chipImg.props.source).toContain('👉 1 wartet') // the count says what it counts; the press is in its tip
+  // Two sections, each head naming what it counts.
+  for (const [key, alt] of [['home-sessions', 'SITZUNGEN'], ['home-sessions', '· alle Projekte'], ['home-projects', 'PROJEKTE'], ['home-projects', '· je Projekt']] as const) {
+    expect(svgUnder(await home.find({ key }), alt)).toBeDefined()
+  }
   expect(chip.props.label).toMatch(/^\u2800+$/)
   // 2026-12-01 tips: the card is drawn by the anchor's ROW (never by the anchor, which clipped it at the pane's edge),
   // linked to the anchor by one hover scope, with no fixed width; the tab row's and the chips' open upwards.
