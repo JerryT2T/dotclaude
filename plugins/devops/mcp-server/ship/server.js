@@ -33,7 +33,25 @@
 import { fileURLToPath } from "node:url";
 import { existsSync } from "node:fs";
 import { runChild } from "../lib/run-child.js";
+import { ensureDeps } from "../lib/ensure-deps.js";
 import { createProgressReporter, progressLineParser } from "./lib/progress.js";
+
+/** A child that died on a missing package: the node_modules link was gone when it started. */
+export function missingPackage(stderr) {
+  return /ERR_MODULE_NOT_FOUND/.test(String(stderr || "")) && /Cannot find package/.test(String(stderr || ""));
+}
+
+/**
+ * Relinks node_modules before a child starts. The claude.ai account copy is synced in place from `main`
+ * (Desktop mirror under Claude-Data/…/rpm): that sync drops the node_modules link while this server keeps
+ * running, so every fresh child (ship/cli.js imports zod) failed with ERR_MODULE_NOT_FOUND until the next
+ * session start relinked it. Never exits the server: a relink that fails leaves the child's own error.
+ */
+async function relinkDeps(opts) {
+  try {
+    await (opts.ensureDeps || ensureDeps)({ timeoutMs: opts.depsTimeoutMs ?? 15_000, exit: () => {} });
+  } catch { /* the child reports what is missing */ }
+}
 
 export const SHIP_CLI = fileURLToPath(new URL("./cli.js", import.meta.url));
 
@@ -122,7 +140,8 @@ export async function runShipTool(name, params, opts = {}) {
     }, true);
   }
   const timeoutMs = opts.timeoutMs || Number(process.env.DOTCLAUDE_SHIP_TIMEOUT_MS) || SHIP_TIMEOUTS_MS[name] || 10 * MIN;
-  const r = await runChild(process.execPath, [cli, name, "-"], {
+  const run = opts.runChild || runChild;
+  const start = () => run(process.execPath, [cli, name, "-"], {
     input: JSON.stringify(params || {}),
     cwd: process.cwd(),
     // The CLI skips its .ship-cli-last.json write on this path: that file is the
@@ -131,6 +150,14 @@ export async function runShipTool(name, params, opts = {}) {
     timeoutMs,
     onStderr: opts.onProgress ? progressLineParser(opts.onProgress) : undefined,
   });
+  await relinkDeps(opts);
+  let r = await start();
+  // The link can also vanish between the check and the child's imports (a sync mid-call): relink and run once more.
+  // A child that dies on a missing package ran none of its handler, so the retry repeats no step.
+  if (!r.timedOut && !r.error && r.code !== 0 && missingPackage(r.stderr)) {
+    await relinkDeps(opts);
+    r = await start();
+  }
   if (r.timedOut) {
     return text({
       error: true,
