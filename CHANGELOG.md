@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.424.0] — 2026-12-03
+
+### Changed
+- Desktop footer: up to two usage values ("Wk 76 % Fb 100 %") now stay in the row with "devops" and the model name instead of moving to their own line under the input. Three values, a fresh savings note or an app mode label still move the group under the input, so nothing gets cut off.
+
 ## [0.423.3] — 2026-12-03
 
 ### Fixed

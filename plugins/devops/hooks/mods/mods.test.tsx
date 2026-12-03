@@ -1167,19 +1167,34 @@ test('A6/A7 footer usage as numbers, one item: inline after the word as "5h 72 %
   await hint.unmount()
 })
 
-test('A7 two usage items: the word and its mini chip leave room for one, so BOTH move as one group under the input (the slot holds about 170 px, seen 2026-11-29)', async ($, on) => {
+test('A7 two usage items: both stay inline in the footer row after the word at the tight gap; the line under the input stays the engine row (owner, 2026-12-03)', async ($, on) => {
   engine(on)
   await $.session.start({ cwd: REPO, surface: 'desktop', isInteractive: true })
   await $.session.measure({ context: { window: 200000, tokens: 20000, percent: 10 }, rateLimits: [RL_WK, RL_5H], changed: ['rateLimits'] } as any)
   const mode = await $.ui.mount({ ...MODE, surface: 'desktop' })
+  const group: any = await mode.find({ key: 'devops-mode-usage' })
+  expect(group.children.length).toBe(2)
+  expect(group.props.columnGap).toBe(1)
+  expect((await mode.find({ key: 'devops-mode-row' }) as any).props.columnGap).toBe(1)
+  expect(JSON.stringify(await mode.find({ type: 'Text', text: /^Wk 83/ }))).toMatch(/dimColor/) // on pace → white → dim
+  expect(JSON.stringify(await mode.find({ type: 'Text', text: /^5h 72/ }))).toMatch(/#e6c36a/) // 12 points ahead → yellow
+  await mode.unmount()
+  const hint = await $.ui.mount({ ...HINT, surface: 'desktop' })
+  expect(await hint.find({ key: 'devops-hint-usage' })).toBeUndefined()
+  expect(await hint.find({ key: 'devops-hint-usage-row' })).toBeUndefined()
+  await hint.unmount()
+})
+
+test('A7 an engine mode label takes the room: two usage items move as one group under the input', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: REPO, surface: 'desktop', isInteractive: true })
+  await $.session.measure({ context: { window: 200000, tokens: 20000, percent: 10 }, rateLimits: [RL_WK, RL_5H], changed: ['rateLimits'] } as any)
+  const mode = await $.ui.mount({ ...MODE, props: { modes: ['focus'] }, surface: 'desktop' })
   expect(await mode.find({ key: 'devops-mode-usage' })).toBeUndefined()
-  expect(JSON.stringify(await mode.find({ key: 'devops-mode-row' }))).not.toMatch(/Wk |5h /)
   await mode.unmount()
   const hint = await $.ui.mount({ ...HINT, surface: 'desktop' })
   const group: any = await hint.find({ key: 'devops-hint-usage' })
   expect(group.children.length).toBe(2)
-  expect(JSON.stringify(await hint.find({ type: 'Text', text: /^Wk 83/ }))).toMatch(/dimColor/) // on pace → white → dim
-  expect(JSON.stringify(await hint.find({ type: 'Text', text: /^5h 72/ }))).toMatch(/#e6c36a/) // 12 points ahead → yellow
   await hint.unmount()
 })
 
