@@ -621,7 +621,8 @@ async function homeCtx($: EngineInterface): Promise<HomeCtx> {
       const off: OptScope[] = scope ? [scope] : [...(cur.sessionOff ? ['session' as const] : []), ...(cur.projectOff ? ['project' as const] : []), ...(cur.globalOff ? ['global' as const] : [])]
       for (const sc of off.length ? off : ['session' as const]) await pressOpt($, 'on', sc)
     },
-    startCleanup: () => startCleanup($, 'plan'),
+    // Home's Aufräumen runs straight through: the plan applies without the Apply confirmation.
+    startCleanup: () => startCleanup($, 'plan', true),
   }
 }
 
@@ -1087,7 +1088,7 @@ async function pressBacklog($: EngineInterface, loc: Locale): Promise<void> {
   await $.prompt.submit({ text: tr(loc, 'backlogPrompt'), asUser: true })
 }
 
-async function startCleanup($: EngineInterface, kind: 'plan' | 'apply'): Promise<void> {
+async function startCleanup($: EngineInterface, kind: 'plan' | 'apply', auto = false): Promise<void> {
   const sh = await sharedNow($, true)
   const root = await repoRoot($)
   const repo = (sh.hyg && sh.hyg.repo) || root
@@ -1114,6 +1115,7 @@ async function startCleanup($: EngineInterface, kind: 'plan' | 'apply'): Promise
       report: kind === 'plan' ? '' : s.report,
       at: 0,
       causes: kind === 'plan' ? { ...((sh.hyg && sh.hyg.causes) || {}) } : s.causes,
+      ...(kind === 'plan' && auto ? { auto: true } : {}),
     }
   })
   if (!go) return
@@ -1774,7 +1776,10 @@ export const register: Register = on => {
         // #1160: a planning answer without the `## Plan` heading (an interim "waiting …" line) is no plan — it
         // fails instead of offering Apply, so a deletion is only ever offered for a real, reviewable plan.
         const noPlan = run.phase === 'planning' && !!answer && !planComplete(answer)
-        const phase = e.isAborted || !answer || noPlan ? 'failed' : run.phase === 'planning' ? 'planned' : 'done'
+        const planned = e.isAborted || !answer || noPlan ? 'failed' : run.phase === 'planning' ? 'planned' : 'done'
+        // A Home run (auto) skips the Apply confirmation: a plan with actions applies at once, one without ends here.
+        const autoApply = planned === 'planned' && run.auto === true && planSummary(answer).actions > 0
+        const phase = planned === 'planned' && run.auto === true && !autoApply ? 'done' : planned
         const now = await $.clock.now()
         const loc = (await sharedNow($)).loc
         // B14: a finished run feeds the history; the same unmerged cause in two runs makes the pane offer `devops learn`.
@@ -1788,6 +1793,10 @@ export const register: Register = on => {
           ...(offer ? { learn: offer.cause, learnRuns: offer.runs } : {}),
         }))
         if (phase !== 'planned') await endRun($)
+        if (autoApply) {
+          await startCleanup($, 'apply')
+          return result
+        }
         $.ui.toast(cleanupToast(phase, loc), { timeoutMs: 8000 })
         if (offer) $.ui.toast(tr(loc, 'toastLearn'), { timeoutMs: 10000 })
         // #1161: the result lands in the band's cleanup row; no pane opens on its own.
