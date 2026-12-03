@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.423.2] — 2026-12-03
+
+### Fixed
+- devops Home: „Aufräumen“ no longer stops at „Plan fertig“ and asks to apply; the finished plan runs at once (a plan without actions ends as done). The band's own cleanup button keeps its review step, and decision items are still never applied without approval.
+
 ## [0.423.1] — 2026-12-02
 
 ### Fixed
