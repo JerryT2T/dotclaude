@@ -409,3 +409,40 @@ describe("bump already on the branch (#1191)", () => {
     expect(h.names()).toContain("ship_version_bump");
   });
 });
+
+describe("ship_run — a build step the time limit stopped", () => {
+  const timedOut = (limitSec) => ({ success: false, steps: [{ step: "test", success: false }], failedAt: "test", timeoutHit: { step: "test", limitSec } });
+
+  test("is retried with a doubled limit and the ship goes on when it passes", async () => {
+    let n = 0;
+    const h = harness({ ship_build: (p) => (++n === 1 ? timedOut(p.stepTimeoutSec || 300) : ok.ship_build()) });
+    const res = await handler(P(), h.deps);
+    expect(res.ok).toBe(true);
+    const builds = h.calls.filter((c) => c[0] === "ship_build");
+    expect(builds).toHaveLength(2);
+    expect(builds[1][1].stepTimeoutSec).toBe(600);
+    expect(res.buildTimeoutRetries).toEqual([{ step: "test", fromSec: 300, toSec: 600 }]);
+  });
+
+  test("escalates 300 → 600 → 1200 and then reports build-red with the timeout", async () => {
+    const h = harness({ ship_build: (p) => timedOut(p.stepTimeoutSec || 300) });
+    const res = await handler(P(), h.deps);
+    expect(res.needs).toBe("build-red");
+    expect(h.calls.filter((c) => c[0] === "ship_build").map((c) => c[1].stepTimeoutSec)).toEqual([undefined, 600, 1200]);
+    expect(res.detail.timeoutHit.limitSec).toBe(1200);
+  });
+
+  test("never goes past the cap", async () => {
+    const h = harness({ ship_build: (p) => timedOut(p.stepTimeoutSec || 300) });
+    const res = await handler(P({ build: { stepTimeoutSec: 3600 } }), h.deps);
+    expect(res.needs).toBe("build-red");
+    expect(h.calls.filter((c) => c[0] === "ship_build")).toHaveLength(1);
+  });
+
+  test("a red test is not retried", async () => {
+    const h = harness({ ship_build: () => ({ success: false, steps: [{ step: "test", success: false }], failedAt: "test" }) });
+    const res = await handler(P(), h.deps);
+    expect(res.needs).toBe("build-red");
+    expect(h.calls.filter((c) => c[0] === "ship_build")).toHaveLength(1);
+  });
+});

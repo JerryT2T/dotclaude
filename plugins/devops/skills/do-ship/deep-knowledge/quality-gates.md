@@ -67,7 +67,11 @@ Details and result fields: [build-reuse.md](build-reuse.md) § Test scope.
 `ship_build` stops each step (build, lint, test) after `stepTimeoutSec`
 (default **300 s**, 30–3600; the full local fallback of `ship_run` always gets 3600). A stopped step fails with `failure: "timeout"`
 and the result carries `timeoutHit: { step, limitSec, note }` — a harness stop,
-not a red test. Re-run with a higher `stepTimeoutSec`, or run the full suite
+not a red test. `ship_run` retries such a step on its own, twice, the limit
+doubling each time (300 → 600 → 1200 s, cap 3600; `buildTimeoutRetries` and a
+warning name each retry): a loaded machine is waited out, never ended as
+`build-red`. Only when the retries also time out does `build-red` carry
+`timeoutHit` — then re-run once with `stepTimeoutSec: 3600`, or run the full suite
 separately and pass a narrower `testCmd`; name the limit on the card. The limit
 clock does not run while the test step waits on the machine-wide suite lock
 (extended by the measured wait, max 35 min); `ship_run` reports progress every 30 s.

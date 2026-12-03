@@ -51,6 +51,10 @@ const validationItems = z.preprocess(
   })).optional(),
 );
 
+/** A timed-out build step is retried this often, the limit doubling each time up to the cap (the schema's max). */
+export const BUILD_TIMEOUT_RETRIES = 2;
+export const BUILD_TIMEOUT_CAP_SEC = 3600;
+
 export const NEEDS = [
   "preflight-failed", "uncommitted-work", "conflict", "rebase-required", "validation-gaps", "build-red", "codex-judgment",
   "bump-required", "major-bump", "bump-mismatch", "full-suite-required", "checks-failed", "release-failed", "tool-error", "land-refused",
@@ -290,6 +294,22 @@ export async function handler(params, injected = {}) {
       throw e;
     }
   };
+  // A build step the time limit stopped is a harness stop, not a red test (often a loaded machine): retry it with a
+  // doubled limit before the ship ends as build-red, instead of handing the restart to the caller.
+  const buildCall = async (p) => {
+    let q = p;
+    let b = await call("ship_build", q);
+    for (let tries = 0; b && !b.success && b.timeoutHit && tries < BUILD_TIMEOUT_RETRIES; tries++) {
+      const cur = b.timeoutHit.limitSec || q.stepTimeoutSec || 300;
+      if (cur >= BUILD_TIMEOUT_CAP_SEC) break;
+      const next = Math.min(cur * 2, BUILD_TIMEOUT_CAP_SEC);
+      out.warnings.push(`${b.timeoutHit.step} stopped at the ${cur} s step limit — retried with ${next} s`);
+      (out.buildTimeoutRetries = out.buildTimeoutRetries || []).push({ step: b.timeoutHit.step, fromSec: cur, toSec: next });
+      q = { ...q, stepTimeoutSec: next };
+      b = await call("ship_build", q);
+    }
+    return b;
+  };
   const run = { ...((deps.checkpoint.open(cwd) || {}).run || {}) };
   const saveRun = (patch) => {
     Object.assign(run, patch);
@@ -398,14 +418,14 @@ export async function handler(params, injected = {}) {
       if (landed) {
         out.stagesSkipped.push("ship_build");
       } else {
-        let b = await call("ship_build", buildParams);
+        let b = await buildCall(buildParams);
         if (!b.success) return needs("build-red", { steps: (b.steps || []).filter((s) => s && !s.success), timeoutHit: b.timeoutHit || null });
         // Early-push draft PR: its first check runs may already show the minutes are out.
         if (b.fullSuiteVia === "ci" && pre.earlyPushed) {
           const p2 = deps.probe(cwd, { force: true, branch: pre.branch });
           out.ciQuotaRecheck = p2;
           if (p2.status === "exhausted") {
-            b = await call("ship_build", buildParams); // the recorded block makes it the full local suite
+            b = await buildCall(buildParams); // the recorded block makes it the full local suite
             out.switchedToFullSuite = true;
             if (!b.success) return needs("build-red", { steps: (b.steps || []).filter((s) => s && !s.success), timeoutHit: b.timeoutHit || null });
           }
@@ -475,7 +495,7 @@ export async function handler(params, injected = {}) {
       const blocked = contentGate("resume", pre.base, pre.branch);
       if (blocked) return blocked;
       if ((await deps.treeHash(cwd)) !== run.buildTree) {
-        const b = await call("ship_build", buildParams);
+        const b = await buildCall(buildParams);
         if (!b.success) return needs("build-red", { steps: (b.steps || []).filter((s) => s && !s.success), afterMergeDecisions: true });
         saveRun({ buildTree: await deps.treeHash(cwd), build: { ...(run.build || {}), steps: b.steps || [], testScope: b.testScope || null, fullSuiteVia: b.fullSuiteVia || null } });
       }
@@ -508,7 +528,7 @@ export async function handler(params, injected = {}) {
         if (rel.reason === "full-suite-required") {
           if (rebuilt) return needs("full-suite-required", { error: rel.error, prLeftOpen: rel.prLeftOpen || null });
           // Full local suite on this tree. It takes 30+ min on a busy machine: a shorter limit only wastes the run.
-          const b = await call("ship_build", { ...buildParams, ciSuite: false, testCmd: null, stepTimeoutSec: Math.max(buildParams.stepTimeoutSec || 0, 3600) });
+          const b = await buildCall({ ...buildParams, ciSuite: false, testCmd: null, stepTimeoutSec: Math.max(buildParams.stepTimeoutSec || 0, 3600) });
           if (!b.success) return needs("build-red", { steps: (b.steps || []).filter((s) => s && !s.success), fullSuite: true });
           saveRun({ build: { ...(run.build || {}), steps: b.steps || [], testScope: b.testScope || "full", fullSuiteVia: "local" } });
           rebuilt = true;
@@ -527,7 +547,7 @@ export async function handler(params, injected = {}) {
             const blocked = contentGate("after-integration", pre.base, pre.branch, { prLeftOpen: rel.prLeftOpen || null });
             if (blocked) return blocked;
           }
-          const b = await call("ship_build", buildParams); // retest the rebased tree
+          const b = await buildCall(buildParams); // retest the rebased tree
           if (!b.success) return needs("build-red", { steps: (b.steps || []).filter((s) => s && !s.success), afterRebase: true });
           saveRun({ build: { ...(run.build || {}), steps: b.steps || [], testScope: b.testScope || null, fullSuiteVia: b.fullSuiteVia || null } });
           out.purposeRecheck = !!rel.baseAdvancedDuringChecks; // the model re-runs the Step 1d full check
