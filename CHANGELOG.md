@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.424.2] — 2026-12-04
+
+### Fixed
+- Ship tools: the MCP server relinks its node_modules before each ship child and retries once on a missing package, so `ship_run` no longer fails with `Cannot find package 'zod'` after the claude.ai account copy was synced mid-session.
+
 ## [0.424.1] — 2026-12-03
 
 ### Fixed
