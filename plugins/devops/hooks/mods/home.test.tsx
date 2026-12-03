@@ -288,9 +288,9 @@ test('home: Statistik leads with what devops did, measured, and states its cost 
   expect(JSON.stringify(wins)).not.toMatch(/Tokens/)
   // Context share 5 %; weighting by price only takes the output part off it.
   const s = costShare(d.tokens)
-  expect(s.ctxPct).toBeCloseTo(5, 5)
+  expect(Math.abs(s.ctxPct - 5)).toBeLessThan(1e-5) // the engine's expect has no toBeCloseTo
   const inSide = 1.25 * 6_000_000 + 0.1 * 380_000_000
-  expect(s.pct).toBeCloseTo((5 * inSide) / (inSide + 5 * 1_000_000), 5)
+  expect(Math.abs(s.pct - (5 * inSide) / (inSide + 5 * 1_000_000))).toBeLessThan(1e-5)
   expect(cost).toMatchObject({ own: 300_000, fresh: 6_000_000, blocks: 6 })
   expect(pctText(cost!.pct!)).toBe('4,5')
   expect(pctText(12.4)).toBe('12')
