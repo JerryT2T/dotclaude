@@ -354,6 +354,23 @@
         ]
       }
     ],
+    "docs/dev/mods.md›Status element›FOOTER_USAGE_INLINE_MAX": [
+      {
+        "ship": "#1270",
+        "by": "Jerry",
+        "value": "FOOTER_USAGE_INLINE_MAX = 1"
+      },
+      {
+        "ship": "claude/project-thread-9nphom",
+        "by": "Jerry",
+        "value": "FOOTER_USAGE_INLINE_MAX = 2 (owner request 2026-12-03)",
+        "decided": true,
+        "at": "2026-12-03T21:10:05.277Z",
+        "hunks": [
+          "51cbc4cf0a29"
+        ]
+      }
+    ],
     "lanes.json›lanes›generated": [
       {
         "ship": "claude/project-thread-iv58su",
