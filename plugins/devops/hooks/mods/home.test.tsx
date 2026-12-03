@@ -252,6 +252,20 @@ test('home: the bed chip names its next action in words and is wide enough to ta
   expect(bedChipSvg('Ins Bett', 'ask').source).toContain('stroke="#f0efec"')
 })
 
+test('home: a drawn control lights in its own shape on hover, the same size, only brighter', () => {
+  for (const [rest, lit] of [
+    [chipSvg('🧹 3 Aufräumen'), chipSvg('🧹 3 Aufräumen', false, true)],
+    [bedChipSvg('Ins Bett', 'ask'), bedChipSvg('Ins Bett', 'ask', true)],
+  ] as const) {
+    expect(lit.width).toBe(rest.width)
+    expect(lit.height).toBe(rest.height)
+    expect(lit.source).not.toBe(rest.source)
+    expect(lit.source.replace(/fill="#[0-9a-f]{6}"/g, '')).toBe(rest.source.replace(/fill="#[0-9a-f]{6}"/g, '')) // only the fill changes
+  }
+  expect(switchSvg(true, true)).not.toBe(switchSvg(true))
+  expect(switchSvg(true, true)).toContain('cx="29"')
+})
+
 test('home: Statistik leads with what devops did, measured, and states its cost as a weighted share (C15, 2026-12-01)', () => {
   const d = {
     benefit: { net7: 1_100_000, kept7: 200_000, blocks7: 6, released7: 2, narrowed: 3, narrowedTokens: 9000, since: Date.UTC(2026, 10, 2), last: null },
