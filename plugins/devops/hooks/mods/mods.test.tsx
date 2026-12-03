@@ -2467,7 +2467,10 @@ test('home: the bed chip "Ins Bett" asks in a row with Ja / Nein, then starts th
 })
 
 test('home: the open pane settles (no render loop under the pointer); 🧹 runs the band cleanup, a state tile opens its session in the app', async ($, on) => {
-  const { seen } = engine(on, { files: { ...LOG_FILES, '/.claude/orphan-report.json': ORPHAN_REPORT } })
+  const { seen } = engine(on, {
+    files: { ...LOG_FILES, '/.claude/orphan-report.json': ORPHAN_REPORT },
+    agents: [{ id: 'c1', description: 'Branch cleanup plan', type: 'general-purpose', status: 'running' }, { id: 'c2', description: 'Branch cleanup apply', type: 'general-purpose', status: 'running' }],
+  })
   on('clock.after', () => new Promise(() => undefined)) // the refresh tick never fires here
   let redraws = 0
   on('ui.invalidate', () => (redraws++, { value: undefined }))
@@ -2481,7 +2484,8 @@ test('home: the open pane settles (no render loop under the pointer); 🧹 runs 
     return { value: { isError: false, content: [{ type: 'text', text: 'ok' }] } }
   })
   const spawns: string[] = []
-  on('agent.spawn', (_: unknown, e: { description: string }) => (spawns.push(e.description), { model: 'claude-opus', agentId: 'c1' }))
+  on('agent.spawn', (_: unknown, e: { description: string }) => (spawns.push(e.description), { model: 'claude-opus', agentId: `c${spawns.length}` }))
+  on('turn.complete', (_: unknown, e: { answer: string }) => ({ text: e.answer }))
   await $.session.start({ cwd: 'P:/Projects/demo', surface: 'desktop', isInteractive: true })
   let home = await $.ui.mount({ ...pane('devops-home', 'devops Home'), surface: 'desktop' } as any)
   const settle = async () => { for (let j = 0; j < 400; j++) await Promise.resolve() }
@@ -2511,6 +2515,11 @@ test('home: the open pane settles (no render loop under the pointer); 🧹 runs 
   expect(spawns).toEqual(['Branch cleanup plan'])
   expect(mcp.some(c => c.tool === 'start_session')).toBe(false)
   expect(seen.prompts).toEqual([])
+  // Home's Aufräumen runs straight through: the finished plan applies with no Apply confirmation.
+  await $.turn.complete({ answer: '## Plan\n1. git branch -d x', durationMs: 1, isAborted: false, turnId: 't1', agentId: 'c1', reason: 'end' } as any)
+  await settle()
+
+  expect(spawns).toEqual(['Branch cleanup plan', 'Branch cleanup apply'])
   await home.unmount()
 })
 

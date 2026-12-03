@@ -77,6 +77,8 @@ export type CleanupRun = {
   /** The cause a finished run offers `devops learn` for; set once, when the repeat rule holds. */
   learn?: string
   learnRuns?: number
+  /** Started from Home: a finished plan applies at once, without the Apply confirmation. */
+  auto?: boolean
 }
 
 /** Once-per-session flags: SessionStart notices toasted, Agents pane opened by itself. */
