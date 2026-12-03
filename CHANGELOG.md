@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.424.1] — 2026-12-03
+
+### Fixed
+- Branch cleanup: the apply subagent started by Home's Aufräumen and the band's Apply button is no longer refused by the ship-delegate gate; its brief names an Integrieren ship as a hand-over instead of a do-ship call.
+
 ## [0.424.0] — 2026-12-03
 
 ### Changed

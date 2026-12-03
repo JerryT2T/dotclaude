@@ -186,3 +186,14 @@ describe("card data instead of a card for the concept finalize ship (#712)", () 
     expect(out).not.toContain("cardData");
   });
 });
+
+// The mod band's cleanup apply runs as a plugin subagent through the same Agent gate: its brief must never read
+// as a bare ship invocation, or every Apply (and the Home cleanup's auto-apply) is refused before it starts.
+describe("ship-delegate — cleanup apply brief", () => {
+  test("the apply brief passes the bare-ship gate", async () => {
+    const { bareShipSpawn } = await import("./ship-delegate.js");
+    const { cleanupApplyPrompt } = await import("../mods/format.ts");
+    const brief = cleanupApplyPrompt("P:/r", "P:/r/.claude/worktrees/me", "## Plan\n1. git branch -d x");
+    expect(bareShipSpawn(brief)).toBe(false);
+  });
+});

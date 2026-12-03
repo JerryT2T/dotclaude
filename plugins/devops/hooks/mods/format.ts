@@ -825,11 +825,14 @@ export function cleanupApplyPrompt(root: string, cwd: string, plan: string): str
     'Items under "Braucht deine Entscheidung" and "Unlanded branches" are NOT approved: skip them, unless the plan text marks',
     'one with an explicit choice line (`Entscheidung: <branch> → Integrieren` or `→ Neu umsetzen`); only such an item acts.',
     'Integrieren: re-run git merge-tree --write-tree against the default branch first. Conflicts now → skip with',
-    '"Konflikte mit main: <paths>" and suggest Neu umsetzen. Clean → hand over to the ship queue',
-    '(Skill("devops:do-ship", args: "--cwd=<path> --keep --queued"), per the auto-cleanup execution.md § Integrieren).',
+    '"Konflikte mit main: <paths>" and suggest Neu umsetzen. Clean → you do not ship it yourself: end your answer with',
+    'the ship hand-over for the main session (skill devops:do-ship, args "--cwd=<path> --keep --queued", per the',
+    'auto-cleanup execution.md § Integrieren), one line per branch, marked as handed over.',
     'Neu umsetzen: file one issue (Skill("devops:auto-issue")) with the intention, date and spec; the branch is kept.',
-    'If you cannot call Skill(), do not improvise a merge: end your answer with the exact do-ship / auto-issue commands',
+    'If you cannot call Skill(), do not improvise: end your answer with the exact auto-issue commands',
     'for the main session to run, one per branch, and mark those lines as handed over.',
+    // The apply runs as a plugin subagent: an Agent prompt that invokes the ship skill without `--delegated`
+    // is refused by pre.ship.delegate (#892), so the brief names the ship as a hand-over, never as a call.
     'Answer in German markdown, no preamble: one line per action, ✓ done or ⏭ skipped with the reason.',
     '',
     'APPROVED PLAN:',

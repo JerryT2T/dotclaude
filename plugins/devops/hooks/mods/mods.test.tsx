@@ -718,7 +718,11 @@ test('#1173: the plan brief runs the content triage; the apply brief acts only o
   const apply = cleanupApplyPrompt('P:/r', 'P:/r/.claude/worktrees/me', 'PLAN X')
   expect(apply).toMatch(/NOT approved: skip them, unless the plan text marks/)
   expect(apply).toMatch(/Konflikte mit main: <paths>/)
-  expect(apply).toMatch(/devops:do-ship", args: "--cwd=<path> --keep --queued"/)
+  expect(apply).toMatch(/devops:do-ship, args "--cwd=<path> --keep --queued"/)
+  expect(apply).toMatch(/you do not ship it yourself/)
+  // pre.ship.delegate refuses an Agent prompt that invokes the ship skill: the apply never spawned (Home cleanup bug).
+  expect(apply).not.toMatch(/Skill\(\s*["']?(?:devops:)?do-ship/i)
+  expect(apply).not.toMatch(/(?:^|[\s"'`(])\/(?:devops:)?do-ship\b/m)
   expect(apply).toMatch(/devops:auto-issue/)
   expect(apply).toMatch(/branch is kept/)
   expect(apply).toMatch(/cannot call Skill\(\)/)
