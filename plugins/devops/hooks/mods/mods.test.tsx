@@ -2303,6 +2303,7 @@ test('status state: active unless the hooks or the MCP server are not running; t
 
 test('footer line: "devops" beside the engine modes; a press opens the devops Home pane (no card in the band), its Statistik tab holds the figures; no prompt, no write', async ($, on) => {
   const { seen } = engine(on, { files: LOG_FILES })
+  on('clock.after', () => new Promise(() => undefined)) // the refresh tick never fires here
   const forks: unknown[] = []
   on('model.fork', (_: unknown, e: unknown) => {
     forks.push(e)
@@ -2337,7 +2338,7 @@ test('footer line: "devops" beside the engine modes; a press opens the devops Ho
   expect(await home.find({ key: 'home-stat-detail' })).toBeUndefined() // the detail waits behind „mehr“
   await home.press({ key: 'home-stat-more' })
   expect(await home.find({ key: 'home-stat-balance' })).toBeDefined() // the circa balance stays, in the cost card
-  expect(await home.find({ type: 'Text', text: /^≈ +13 k$/ })).toBeDefined() // 3 Grep blocks capped at 7,5 k − 1 released − 2 k own
+  expect(await home.find({ type: 'Text', text: /^≈ \+13 k$/ })).toBeDefined() // 3 Grep blocks capped at 7,5 k − 1 released − 2 k own
   expect(await home.find({ key: 'home-stat-kept' })).toBeDefined()
   expect(await home.find({ type: 'Text', text: /^Ferngehalten ≈ 15 k: 3 große Suchen/ })).toBeDefined()
   expect(await home.find({ type: 'Text', text: /Suchen eingegrenzt/ })).toBeUndefined()
