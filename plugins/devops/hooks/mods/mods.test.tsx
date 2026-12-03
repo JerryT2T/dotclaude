@@ -2586,7 +2586,12 @@ test('home r4 head: a drawn title without a dot, its scope and a gear to the set
   expect(JSON.stringify(await home.find({ key: 'home-power-wrap' }))).not.toMatch(/#3fb950|#16301d/)
   const power: any = await home.find({ key: 'home-power' })
   expect(power.type).toBe('Button')
-  expect(power.props.label).toBe('\u2800'.repeat(5))
+  // A label over-filling the drawing (cut at its edges); its own hover fill off, the drawing lights in its own shape.
+  expect(power.props.label).toBe('\u2800'.repeat(7))
+  const powerTree = JSON.stringify(await home.find({ key: 'home-power-wrap' }))
+  expect(powerTree).toMatch(/"hover":\{"scope":"home-tip-[a-z0-9]+","backgroundColor":"transparent"\}/)
+  expect(powerTree).toMatch(/"display":"none"\},"hover":\{"scope":"home-tip-[a-z0-9]+","display":"flex"\}/)
+  expect(powerTree).toContain('#4cb468') // the switch drawn brighter, revealed on hover
   // Tabs are the app's own buttons, the open one filled.
   expect((await home.find({ key: 'home-tab-overview' }) as any).props.variant).toBe('primary')
   expect((await home.find({ key: 'home-tab-settings' }) as any).props.variant).toBeUndefined()
