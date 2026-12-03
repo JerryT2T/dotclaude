@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.423.3] — 2026-12-03
+
+### Fixed
+- devops Home: hovering a drawn button (the "Öffnen" / "Archivieren" / "Aufräumen" chips, the bed chip, the gear, ↻ and the on/off switch) now brightens exactly that button in its own shape; before, an offset, differently shaped strip lit up. The click area matches the button too.
+
 ## [0.423.2] — 2026-12-03
 
 ### Fixed

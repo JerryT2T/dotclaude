@@ -935,6 +935,11 @@ const POPOVER_BORDER = '#3a3a3a'
 const GROUP_BG = '#242424'
 const GROUP_BORDER = '#2f2f2f'
 const ICON_COLOR = '#cfcfcf'
+/** A drawn icon under the pointer: brighter, in its own outline (`pressImg`). */
+export const ICON_LIT = '#ffffff'
+/** The fill of a drawn chip, and that fill under the pointer: the hover lights the chip's own rounded shape. */
+const CHIP_BG = '#2f2f2f'
+const CHIP_BG_LIT = '#3d3d3d'
 /**
  * The hover group linking a tip's anchor to its card, from the anchor's key. Keys can hold paths (long, any
  * character) and a scope takes 1–64 characters, so the key is hashed, not cut: a cut would merge two projects' tips.
@@ -1007,26 +1012,27 @@ export function textSvg(text: string, o: { px: number; color: string; weight?: n
 
 /**
  * An action chip above the project list ("👉 15 Öffnen") as a drawing at HEAD_PX: the app's own Button draws its
- * text at one size only. `faint` = devops is off. Pressed through a blank Button over it (`blankLabel`).
+ * text at one size only. `faint` = devops is off, `lit` = its hover state. Pressed through a blank Button over it (`blankLabel`).
  */
-export function chipSvg(text: string, faint = false): { source: string; width: number; height: number } {
+export function chipSvg(text: string, faint = false, lit = false): { source: string; width: number; height: number } {
   const width = estimateTextWidth(text, HEAD_PX, true) + 24
   const height = 34
   const style = `fill:${faint ? HEAD_TEXT.off : '#e8e6e3'};font-family:${CARD_FONT};font-size:${HEAD_PX}px;font-weight:500;font-variant-numeric:tabular-nums;`
   return {
     source: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">` +
-      `<style>text{${style}}</style><rect x="0" y="0" width="${width}" height="${height}" rx="8" fill="#2f2f2f"/>` +
+      `<style>text{${style}}</style><rect x="0" y="0" width="${width}" height="${height}" rx="8" fill="${lit ? CHIP_BG_LIT : CHIP_BG}"/>` +
       `<text x="12" y="23">${xmlText(text)}</text></svg>`,
     width,
     height,
   }
 }
 
-/** The on/off switch of the head (mock r4 `schalter`): a 40 × 22 pill, green with the knob right while on. */
-export function switchSvg(on: boolean): string {
+/** The on/off switch of the head (mock r4 `schalter`): a 40 × 22 pill, green with the knob right while on; `lit` = hovered. */
+export function switchSvg(on: boolean, lit = false): string {
+  const track = on ? (lit ? '#4cb468' : '#3fa35b') : (lit ? '#65625e' : '#55524f')
   return (
     '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="22" viewBox="0 0 40 22">' +
-    `<rect x="0" y="0" width="40" height="22" rx="11" fill="${on ? '#3fa35b' : '#55524f'}"/>` +
+    `<rect x="0" y="0" width="40" height="22" rx="11" fill="${track}"/>` +
     `<circle cx="${on ? 29 : 11}" cy="11" r="9" fill="${on ? '#ffffff' : '#d9d6d1'}"/></svg>`
   )
 }
@@ -1070,9 +1076,9 @@ export function bedSvg(color: string): string {
 /**
  * The bed control of the tab row as one chip: the bed icon and the word of `bedControl`, chip-sized (the 26 px bare
  * icon took a press only on a sliver of itself, since its blank Button was three braille blanks wide). `ask` rings it,
- * `armed` draws it amber, `busy` dims it.
+ * `armed` draws it amber, `busy` dims it. `lit` = its hover state.
  */
-export function bedChipSvg(label: string, tone: BedTone): { source: string; width: number; height: number } {
+export function bedChipSvg(label: string, tone: BedTone, lit = false): { source: string; width: number; height: number } {
   const ink = tone === 'armed' ? STATE_COLOR.waiting : tone === 'busy' ? HEAD_TEXT.off : '#e8e6e3'
   const width = 12 + 20 + 8 + estimateTextWidth(label, HEAD_PX, false) + 14
   const height = 34
@@ -1080,7 +1086,7 @@ export function bedChipSvg(label: string, tone: BedTone): { source: string; widt
   const style = `fill:${ink};font-family:${CARD_FONT};font-size:${HEAD_PX}px;font-weight:500;`
   return {
     source: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">` +
-      `<rect x="0.75" y="0.75" width="${width - 1.5}" height="${height - 1.5}" rx="8" fill="#2f2f2f" ${ring}/>` +
+      `<rect x="0.75" y="0.75" width="${width - 1.5}" height="${height - 1.5}" rx="8" fill="${lit ? CHIP_BG_LIT : CHIP_BG}" ${ring}/>` +
       `<svg x="12" y="7" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="${ink}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` +
       '<path d="M3 5v14"/><path d="M3 15h18v4"/><path d="M21 15v-2.5a2.5 2.5 0 0 0-2.5-2.5H11v5"/><circle cx="7" cy="12" r="1.8"/></svg>' +
       // The colour as a per-element style, not a `<style>` sheet: a sheet would reach sibling drawings on a surface that inlines them.
@@ -1494,15 +1500,27 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
    * A drawing that takes a press. The engine's Button holds strings and Text only (no Box, no Svg), and its text
    * takes no size or colour, so the image is drawn and a Button with a blank label lies over it (`blankLabel`).
    * The Button keeps the key: a press is addressed as before.
+   *
+   * The hover is the drawing's own: `lit`, the same shape drawn brighter, is revealed over it while the pointer is
+   * on it. The blank Button's own hover fill (a plain Button's ghost fill: one line tall, its own padding and radius,
+   * pinned top-left) lit a box offset from and shaped unlike the drawing, so it is turned transparent, and the
+   * Button is stretched to the drawing's height and cut at its edges, which makes the press area the drawing too.
    */
-  const pressImg = (key: string, img: { source: string; width: number; height: number }, alt: string, onPress: () => void) => (
-    <Box position="relative" flexDirection="row" alignItems="center">
-      <Svg key={`${key}-img`} source={img.source} alt={alt} width={img.width} height={img.height} />
-      <Box position="absolute" top={0} left={0}>
-        <Button key={key} plain label={blankLabel(img.width)} onPress={onPress} />
+  type Img = { source: string; width: number; height: number }
+  const pressImg = (key: string, img: Img, lit: Img, alt: string, onPress: () => void) => {
+    const scope = tipScope(`press:${key}`)
+    return (
+      <Box position="relative" flexDirection="row" alignItems="center" hover={{ scope }}>
+        <Svg key={`${key}-img`} source={img.source} alt={alt} width={img.width} height={img.height} />
+        <Box position="absolute" top={0} left={0} display="none" hover={{ scope, display: 'flex' }}>
+          <Svg key={`${key}-lit`} source={lit.source} alt={alt} width={lit.width} height={lit.height} />
+        </Box>
+        <Box position="absolute" top={0} left={0} right={0} bottom={0} overflow="hidden" flexDirection="row" alignItems="stretch">
+          <Button key={key} plain label={blankLabel(img.width + 16)} hover={{ scope, backgroundColor: 'transparent' }} onPress={onPress} />
+        </Box>
       </Box>
-    </Box>
-  )
+    )
+  }
   const icon = (source: string, size: number) => ({ source, width: size, height: size })
   const drawn = (key: string, text: string, o: Parameters<typeof textSvg>[1]) => {
     const img = textSvg(text, o)
@@ -1514,12 +1532,12 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
         {/* The title is a drawing, not a Text: the largest Text step still reads like body text. No dot: the switch says on / off. */}
         {drawn('home-title', 'devops', { px: TITLE_PX, weight: 600, spacing: -0.3, color: off ? HEAD_TEXT.off : HEAD_TEXT.on })}
         <Text key="home-scope" dimColor size="footnote">{scopeText(opt, hereName)}</Text>
-        {tip('home-gear-wrap', pressImg('home-gear', icon(gearSvg(ICON_COLOR), ICON_GEAR), 'Einstellungen', () => { tab = 'settings'; menuOpen = false; redraw() }))}
+        {tip('home-gear-wrap', pressImg('home-gear', icon(gearSvg(ICON_COLOR), ICON_GEAR), icon(gearSvg(ICON_LIT), ICON_GEAR), 'Einstellungen', () => { tab = 'settings'; menuOpen = false; redraw() }))}
         <Box flexGrow={1} />
         {off ? <Text key="home-state" dimColor>aus</Text> : null}
         {tip('home-power-wrap', (
           <Box {...spot('power')}>
-            {pressImg('home-power', { source: switchSvg(!off), ...SWITCH_SIZE }, off ? offText(opt, hereName) : 'devops ist an', () => { menuOpen = !menuOpen; redraw() })}
+            {pressImg('home-power', { source: switchSvg(!off), ...SWITCH_SIZE }, { source: switchSvg(!off, true), ...SWITCH_SIZE }, off ? offText(opt, hereName) : 'devops ist an', () => { menuOpen = !menuOpen; redraw() })}
           </Box>
         ))}
         {tipCard('home-gear-wrap', 'Einstellungen öffnen', { down: true })}
@@ -1587,11 +1605,11 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
       <Box flexGrow={1} />
       {tip('home-bed-wrap', (
         <Box {...spot('bed')}>
-          {pressImg('home-bed-btn', bedChipSvg(bedCtl.label, bedCtl.tone), bedCtl.label, () => { menuOpen = false; pressBedChip($, ctx, armed) })}
+          {pressImg('home-bed-btn', bedChipSvg(bedCtl.label, bedCtl.tone), bedChipSvg(bedCtl.label, bedCtl.tone, true), bedCtl.label, () => { menuOpen = false; pressBedChip($, ctx, armed) })}
         </Box>
       ))}
       {tip('home-refresh-wrap', (
-        pressImg('home-refresh', icon(refreshSvg(ICON_COLOR), ICON_TOP), 'Aktualisieren', () => { menuOpen = false; if (tab === 'settings') { loadBrowsers($, now, true); loadStyle($, now, true); loadApiCredit($, now, true); void threadsOn($).then(on => { if (on) loadThreads($, now, true) }) } refreshHome($, ctx, true) })
+        pressImg('home-refresh', icon(refreshSvg(ICON_COLOR), ICON_TOP), icon(refreshSvg(ICON_LIT), ICON_TOP), 'Aktualisieren', () => { menuOpen = false; if (tab === 'settings') { loadBrowsers($, now, true); loadStyle($, now, true); loadApiCredit($, now, true); void threadsOn($).then(on => { if (on) loadThreads($, now, true) }) } refreshHome($, ctx, true) })
       ))}
       {tipCard('home-bed-wrap', bedCtl.tip, { right: true })}
       {tipCard('home-refresh-wrap', s ? `${agoText(now - s.at)} aktualisiert` : 'Lädt …', { right: true })}
@@ -1818,7 +1836,7 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
   const hereClean = m.projects.find(p => p.path === here)?.cleanup ?? 0
   /** C10: one neutral style; a count with a verb is a press, a 0 is dim info. Drawn, one notch larger than a Button's text. */
   const chip = (key: string, emoji: string, n: number, verb: string, action: () => void) =>
-    n ? tip(`${key}-wrap`, pressImg(`${key}-btn`, chipSvg(`${emoji} ${n} ${verb}`, off), `${n} ${verb}`, () => { menuOpen = false; action() })) : (
+    n ? tip(`${key}-wrap`, pressImg(`${key}-btn`, chipSvg(`${emoji} ${n} ${verb}`, off), chipSvg(`${emoji} ${n} ${verb}`, off, true), `${n} ${verb}`, () => { menuOpen = false; action() })) : (
       <Box key={`${key}-info`} flexDirection="row" alignItems="center" paddingX={1}>
         {drawn(`${key}-zero`, `${emoji} 0`, { px: HEAD_PX, tabular: true, color: HEAD_TEXT.offDim })}
       </Box>
