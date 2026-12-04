@@ -1147,7 +1147,7 @@ const FABLE_LIVE = JSON.stringify({ timestamp: new Date(NOW - 60_000).toISOStrin
 const RL_5H = { kind: 'five_hour', percentUsed: 72, resetsAt: new Date(NOW + 2 * 3_600_000).toISOString() } // 5h at 72 %, 2 h left → yellow
 const RL_WK = { kind: 'seven_day', percentUsed: 83, resetsAt: new Date(NOW + 1000 * 60_000).toISOString() } // Wk due: < 24 h to its reset
 
-test('A6/A7 footer usage as numbers, one item: inline after the word as "5h 72 %" in the level colour; the line under the input stays the engine row unchanged', async ($, on) => {
+test('A6/A7 footer usage as numbers, one item: inline after the word as "5h 72%" in the level colour; the line under the input stays the engine row unchanged', async ($, on) => {
   engine(on)
   await $.session.start({ cwd: REPO, surface: 'desktop', isInteractive: true })
   await $.session.measure({ context: { window: 200000, tokens: 20000, percent: 10 }, rateLimits: [RL_5H], changed: ['rateLimits'] } as any)
@@ -1157,7 +1157,7 @@ test('A6/A7 footer usage as numbers, one item: inline after the word as "5h 72 %
   const text = JSON.stringify(group)
   expect(JSON.stringify(await mode.find({ key: 'devops-mode-row' }))).not.toMatch(/flexWrap/) // the slot cuts instead of wrapping (verified 2026-11-29)
   expect(group.props.flexShrink).toBe(0)
-  expect(text).toMatch(/5h 72 %/)
+  expect(text).toMatch(/5h 72%/) // no space before % (2026-12-04): the slot cut "Fb 100 %" to "Fb 100…"
   expect(text).not.toMatch(/[▰▱│]/) // no glyph bar
   expect(text).not.toMatch(/ m"|\d h"|Svg/) // no reset time, no image
   const fh: any = await mode.find({ type: 'Text', text: /^5h 72/ })
@@ -1180,6 +1180,9 @@ test('A7 two usage items: both stay inline in the footer row after the word at t
   expect(group.children.length).toBe(2)
   expect(group.props.columnGap).toBe(1)
   expect((await mode.find({ key: 'devops-mode-row' }) as any).props.columnGap).toBe(1)
+  // None of our parts gives up width in the slot (2026-12-04: "Fb 100 %" was cut to "Fb 100…" with room left in the row).
+  expect((await mode.find({ key: 'devops-mode-row' }) as any).props.flexShrink).toBe(0)
+  expect((await mode.find({ key: 'devops-mode-word' }) as any).props.flexShrink).toBe(0)
   expect(JSON.stringify(await mode.find({ type: 'Text', text: /^Wk 83/ }))).toMatch(/dimColor/) // on pace → white → dim
   expect(JSON.stringify(await mode.find({ type: 'Text', text: /^5h 72/ }))).toMatch(/#e6c36a/) // 12 points ahead → yellow
   await mode.unmount()
@@ -1232,7 +1235,7 @@ test('A7 three usage items: the footer row holds the word only, the line under t
   const hint = await $.ui.mount({ ...HINT, surface: 'desktop' })
   const group: any = await hint.find({ key: 'devops-hint-usage' })
   expect(group.children.length).toBe(3)
-  expect(JSON.stringify(group)).toMatch(/Wk 83 %.*Fb 61 %.*5h 72 %/)
+  expect(JSON.stringify(group)).toMatch(/Wk 83%.*Fb 61%.*5h 72%/)
   expect(await hint.find({ key: 'devops-status' })).toBeUndefined() // nothing else of devops under the input
   expect(await hint.find({ key: 'devops-optout' })).toBeUndefined()
   expect(JSON.stringify(await hint.find({ type: 'Text', text: /engine/ }))).toMatch(/engine/)

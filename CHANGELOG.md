@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.424.3] — 2026-12-04
+
+### Fixed
+- Footer usage items ("Wk 79%  Fb 100%") are no longer cut with an ellipsis in the Desktop composer row: narrower number form and no shrinking of the devops parts.
+
 ## [0.424.2] — 2026-12-04
 
 ### Fixed
