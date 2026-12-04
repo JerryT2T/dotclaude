@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.426.0] — 2026-12-05
+
+### Fixed
+- devops Home: session counts (waiting, running, per project) follow the live session state instead of stale title glyphs.
+
+### Added
+- devops Home: a 🧹 chip in "Sitzungen · alle Projekte" puts a cleanup request for every repo with open items into the prompt box.
+
 ## [0.425.0] — 2026-12-04
 
 ### Added
