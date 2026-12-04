@@ -948,6 +948,10 @@
     });
     section.addEventListener('keydown', e => {
       if (e.key === 'Escape') {
+        const q = e.target;   // R4a: Escape clears the search first; a second Escape goes on
+        if (q instanceof HTMLInputElement && q.classList.contains('map-search') && q.value) {
+          q.value = ''; refreshPalette(model, q.closest('.map-schema'), itemStats(section, model)); e.stopPropagation(); return;
+        }
         if (model.armed) { setArmed(section, model, null); e.stopPropagation(); }
         return;
       }
