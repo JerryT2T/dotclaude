@@ -371,6 +371,23 @@
         ]
       }
     ],
+    "docs/dev/mods.md›Status element›usage format and verification note": [
+      {
+        "ship": "#1302",
+        "by": "Jerry",
+        "value": "Wk 83 %; Unverified on a real Desktop"
+      },
+      {
+        "ship": "claude/project-thread-cjd046",
+        "by": "Jerry",
+        "value": "Wk 83% without space; 'Seen on a real Desktop 2026-12-04' replaces 'Unverified'",
+        "decided": true,
+        "at": "2026-12-04T16:28:16.439Z",
+        "hunks": [
+          "74fea7928695"
+        ]
+      }
+    ],
     "lanes.json›lanes›generated": [
       {
         "ship": "claude/project-thread-iv58su",
