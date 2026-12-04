@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.424.5] — 2026-12-04
+
+### Fixed
+- Ship: a build step the step time limit stopped is retried twice with a doubled limit (up to 3600 s) instead of ending the ship as build-red; a failing test is not retried.
+
+### Changed
+- Ship: the local test step runs only the test files beside the diff when every changed source file has one, instead of walking the import graph with `vitest related` (which stays the fallback).
+- CI: the full suite runs in 8 shards instead of 4.
+
 ## [0.424.4] — 2026-12-04
 
 ### Fixed
