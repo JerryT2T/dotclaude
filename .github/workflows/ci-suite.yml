@@ -6,7 +6,7 @@ name: Full suite
 #
 # Required-check names (keep stable, release looks for them):
 #   "suite"                  aggregate over all shards - the one to require
-#   "suite (shard N/4)"      one per shard
+#   "suite (shard N/8)"      one per shard
 #
 # When GitHub Actions minutes are exhausted these jobs never start (or fail with
 # an account-limit annotation). That is NOT a pass: ship_build/ship_release then
@@ -58,7 +58,7 @@ jobs:
         run: node .github/scripts/release-only-gate.js
 
   shards:
-    name: suite (shard ${{ matrix.shard }}/4)
+    name: suite (shard ${{ matrix.shard }}/8)
     needs: gate
     # A failed gate job never blocks the suite: only an explicit skip=true does.
     if: ${{ !cancelled() && needs.gate.outputs.skip != 'true' }}
@@ -67,7 +67,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -95,7 +95,7 @@ jobs:
         env:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
-        run: npx vitest run --shard=${{ matrix.shard }}/4
+        run: npx vitest run --shard=${{ matrix.shard }}/8
 
       # Engine tests of hooks/mods (claude plugin test); skips with a message
       # when the runner has no `claude` CLI. One shard is enough.

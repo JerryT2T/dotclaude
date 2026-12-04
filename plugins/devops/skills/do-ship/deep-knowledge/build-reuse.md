@@ -64,11 +64,14 @@ command never matches `findGreen`. A changed file no test imports (hooks, JSON, 
 ## Test scope: related locally, full suite in CI (M6)
 
 When the repo has a CI check that runs the FULL suite (`.github/workflows/*.yml` declares a job
-`suite` — dotclaude: `ci-suite.yml`, 4 shards + aggregate — and `origin` is on github.com, or
+`suite` — dotclaude: `ci-suite.yml`, 8 shards + aggregate — and `origin` is on github.com, or
 `ciSuite: true`) and the account's Actions quota is not recorded as exhausted
 (`ci-quota.js readRecord(quotaKey(cwd))`), ship_build runs lint + only the tests related to the
-diff vs the merge-base: `npx vitest related <changed JS/TS files + sibling .test files> --run
---passWithNoTests`. Non-JS files are not testable locally (the CI suite covers them); a docs-only
+diff vs the merge-base. When every changed source file has its own test beside it
+(`<stem>.test.<ext>` or `<stem>.<topic>.test.<ext>` in its directory), only those run:
+`npx vitest run <changed test files + those tests> --passWithNoTests` — no import-graph walk, so a
+widely imported module does not drag in every suite that reaches it (the CI suite runs those).
+Otherwise `npx vitest related <changed JS/TS files + sibling .test files> --run --passWithNoTests`. Non-JS files are not testable locally (the CI suite covers them); a docs-only
 diff skips the local test step. Result:
 
 ```
