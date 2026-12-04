@@ -374,7 +374,7 @@
     };
     ed.addEventListener('keydown', e => {
       if (e.isComposing) return;
-      if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey) { e.preventDefault(); e.stopPropagation(); finish(true); }
+      if (e.key === 'Enter' && !e.shiftKey && !e.altKey) { e.preventDefault(); e.stopPropagation(); finish(true); }
       else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); }
     });
     ed.addEventListener('blur', () => finish(true));

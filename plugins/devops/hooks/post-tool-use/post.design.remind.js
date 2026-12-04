@@ -38,7 +38,7 @@ const RULES = [
   { id: 'R2a', text: "dropdowns styled with the app's tokens, not native" },
   { id: 'R2b', text: 'uniform item structure within a menu' },
   { id: 'R3', text: 'same component type -> same spacing tokens as siblings' },
-  { id: 'R4a', text: 'every flow keyboard-operable: focusable, sensible focus order, Esc closes, Enter confirms, arrows in lists/menus, app-styled focus ring' },
+  { id: 'R4a', text: 'every flow keyboard-operable with the standard keys: Ctrl/Cmd+Enter submits a textarea (Enter = line break), Enter submits a single-line form and confirms a dialog, Esc closes dialogs/menus/popovers (one layer, focus back to trigger) and clears search, Space toggles, arrows + Home/End inside lists/menus/tabs, Tab in visual order, dialog traps focus, native Ctrl+Z/C/V/A never intercepted; app-styled focus ring' },
   { id: 'R4b', text: 'hotkeys only on essential elements (nav, primary action, stepper, variant/option choice as 1-9) - key from the word (first letter, word-part start) where possible, never reserved combos or bare keys firing in text fields; hint as app-styled <kbd> revealed like an Info tooltip, aria-keyshortcuts, ? sheet; hotkey.display: inline marks the key in the word instead' },
   { id: 'R5', text: 'scrollbars styled once, globally, from tokens (scrollbar-color/-width, ::-webkit-scrollbar fallback, color-scheme per theme); no local divergence' },
   { id: 'R6', text: 'platform matrix: design, UX and function checked on Windows + Linux desktop, Android + iOS tablet, Android + iOS phone; no hover/right-click/shortcut-only action without a touch path, no 100vh, safe-area insets, fonts with generic fallback' },

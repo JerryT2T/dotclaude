@@ -156,16 +156,39 @@ check; `disable: R4` switches off both.
 
 #### 4a · Keyboard operability — every element
 
+- **Standard keys — expected everywhere, no hint needed** (`Ctrl` = `⌘` on
+  macOS / iPadOS):
+
+  | Where | Key | Does |
+  |---|---|---|
+  | Single-line field in a form | `Enter` | submits the form (the primary action) |
+  | Multi-line field (`textarea`, editor) | `Ctrl`+`Enter` | submits; `Enter` inserts a line break. A chat composer may send on `Enter` (`Shift`+`Enter` breaks the line) — `Ctrl`+`Enter` still sends |
+  | Dialog, modal, sheet | `Enter` · `Escape` | `Enter` confirms (the primary button), unless a multi-line field or a button has focus · `Escape` cancels and closes |
+  | Popover, menu, dropdown, tooltip, inline edit | `Escape` | closes or cancels, one layer at a time, focus back to the trigger |
+  | Search / filter field | `Escape` | clears the field; a second `Escape` leaves it |
+  | Button, checkbox, switch | `Space` (button also `Enter`) | activates / toggles |
+  | List, menu, listbox, tabs, radio group | `↑` `↓` / `←` `→` · `Home` `End` | moves within the group; the group is one `Tab` stop |
+  | Whole page | `Tab` / `Shift`+`Tab` | follows the visual reading order |
+  | Opened dialog | — | focus moves into it (first field, else the primary button), stays trapped inside, returns to the trigger on close |
+  | Text field | `Ctrl`+`Z`/`Y`, `C`/`X`/`V`, `A` | the native editing keys — never intercepted |
+
 - **Static:** a new or changed interactive element that a keyboard cannot
   reach or operate — a click handler on a non-focusable element without
   `tabindex` and key handling, a positive `tabindex`, `outline: none`
-  without an app-styled `:focus-visible` replacement (R0).
+  without an app-styled `:focus-visible` replacement (R0); a `textarea`
+  whose form or view has a submit action but no `Ctrl`/`⌘`+`Enter` handler;
+  a custom dialog / popover / menu without an `Escape` handler (a native
+  `<dialog>` opened with `showModal()` counts as handled); a single-line
+  input outside a `<form>` whose action button has no `Enter` handler; a
+  `keydown` handler that calls `preventDefault()` on the native editing keys
+  inside a text field.
 - **Runtime:** a tab-walk + accessibility snapshot completes every changed
-  flow without a mouse — sensible focus order, Escape closes, Enter
-  confirms, arrow keys move within lists and menus, a visible app-styled
-  focus ring. The goal is an app that is fully keyboard operable wherever
-  the platform allows.
-- **Fix policy:** report-only.
+  flow without a mouse — the standard keys above behave as listed, a
+  visible app-styled focus ring. The goal is an app that is fully keyboard
+  operable wherever the platform allows.
+- **Fix policy:** a missing `Ctrl`/`⌘`+`Enter` submit or `Escape` close
+  that calls the existing submit / close function is mechanical (fixed);
+  everything else is report-only.
 
 #### 4b · Hotkeys — essential elements only
 

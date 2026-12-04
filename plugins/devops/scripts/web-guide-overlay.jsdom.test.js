@@ -220,6 +220,20 @@ describe("AUD-C036: panel keys work, page hotkeys stay blind", () => {
     expect(a.w.__seen).toEqual([]);
   });
 
+  test("Ctrl+Enter in the help textarea sends it; plain Enter keeps a line break", () => {
+    const a = page();
+    a.api().setStep(STEP, TOKEN);
+    btn(a, "Ich komme nicht weiter").click();
+    const ta = a.shadow().querySelector("textarea.f");
+    ta.focus();
+    expect(key(a, ta, "Enter").defaultPrevented).toBe(false);
+    expect(a.api().state().queued).toBe(0);
+    const ev = new a.w.KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, composed: true, cancelable: true });
+    ta.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(true);
+    expect(a.api().state().queued).toBe(1);
+  });
+
   test("Escape inside the panel collapses it", () => {
     const a = page();
     a.api().setStep(STEP, TOKEN);
