@@ -9,8 +9,9 @@
  * Statistik, with the bed chip (icon + "Ins Bett", which opens a confirm banner; see bedControl) and ↻ on the right.
  * While scripts/bedtime-shutdown.js is armed the chip gives way to an amber banner under the tabs, on every tab: whom
  * it waits for, and its own "Abbrechen". Übersicht has two sections, each head naming what it counts (2026-12-03):
- * SITZUNGEN · alle Projekte, three chips with count and state word (0 = dim info): 👉 opens the session waiting
- * longest, ⏳ the newest running one, 🟩 archives the finished ones (confirm; falls back to opening the oldest); and
+ * SITZUNGEN · alle Projekte, chips with count and state word (0 = dim info), counted from the live sidebar mark (see
+ * sessionKind): 👉 opens the session waiting longest, ⏳ the newest running one, 🟩 archives the finished ones (confirm;
+ * falls back to opening the oldest), 🧹 puts the cleanup request for every repo with open items into the prompt box; and
  * PROJEKTE · je Projekt, one row per project (this session's first, the only one whose 🧹 runs the band's branch
  * cleanup), each state chip opening that project's newest session of the state, and "＋ Batch" (fills the prompt box,
  * see batchPrompt) or "→ Batch". Einstellungen is a grouped list under the same section heads (label left, value
@@ -41,7 +42,8 @@ const BED_NAME_MAX = 24
 
 // ── pure ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-export type HomeSession = { id: string; title: string; project: string; link: string; running: boolean; archived: boolean; at: string }
+/** `state` = the sidebar mark list_sessions reports (needs_input, failed, working, unread, idle); '' when the app cannot say. */
+export type HomeSession = { id: string; title: string; project: string; link: string; running: boolean; archived: boolean; at: string; state: string }
 export type HomeKind = 'waiting' | 'running' | 'done' | 'other'
 export type HomeProject = { path: string; name: string; waiting: number; running: number; done: number; cleanup: number; batch: HomeSession | null; last: string }
 export type HomeRing = { label: string; pct: number; elapsed: number | null }
@@ -52,6 +54,8 @@ export type HomeModel = {
   running: HomeSession[]
   done: HomeSession[]
   cleanup: number
+  /** Open hygiene items per repo root (orphan-report.json), the base of the all-projects cleanup request. */
+  cleanupBy: Record<string, number>
   projects: HomeProject[]
 }
 
@@ -73,6 +77,22 @@ export function kindOf(title: string): HomeKind {
   if (/^(👉|❓|🟥|🔴)/u.test(t)) return 'waiting'
   if (/^⏳/u.test(t)) return 'running'
   if (/^🟩/u.test(t)) return 'done'
+  return 'other'
+}
+
+/**
+ * A session's state for the counts. The live sidebar mark decides when the app reports one: a title keeps its last glyph
+ * after the turn ended or the process stopped, so days-old 👉 / ⏳ titles counted as waiting and running (2026-12-05).
+ * needs_input / failed wait, working runs; a turn that ended unread with a 👉 head still waits until it is read; any other
+ * idle or unread session counts only as done (🟩) or not at all. Without a mark the title glyph stays the fallback.
+ */
+export function sessionKind(s: HomeSession): HomeKind {
+  const k = kindOf(s.title)
+  if (!s.state) return s.running && k === 'other' ? 'running' : k
+  if (s.state === 'needs_input' || s.state === 'failed') return 'waiting'
+  if (s.state === 'working' || s.running) return 'running'
+  if (k === 'done') return 'done'
+  if (k === 'waiting' && s.state === 'unread') return 'waiting'
   return 'other'
 }
 
@@ -104,6 +124,7 @@ export function sessionsFrom(text: string): HomeSession[] {
       running: r.isRunning === true,
       archived: r.isArchived === true,
       at: String(r.lastActivityAt || ''),
+      state: typeof r.state === 'string' ? r.state : '',
     }))
     .filter(s => s.id)
 }
@@ -175,9 +196,9 @@ const byAtAsc = (a: HomeSession, b: HomeSession) => (a.at < b.at ? -1 : a.at > b
  */
 export function homeModel(sessions: HomeSession[], cleanup: Record<string, number>, batches: Record<string, string>): HomeModel {
   const live = sessions.filter(s => !s.archived)
-  const waiting = live.filter(s => kindOf(s.title) === 'waiting').sort(byAtAsc)
-  const running = live.filter(s => kindOf(s.title) === 'running').sort(byAtAsc).reverse()
-  const done = live.filter(s => kindOf(s.title) === 'done').sort(byAtAsc)
+  const waiting = live.filter(s => sessionKind(s) === 'waiting').sort(byAtAsc)
+  const running = live.filter(s => sessionKind(s) === 'running').sort(byAtAsc).reverse()
+  const done = live.filter(s => sessionKind(s) === 'done').sort(byAtAsc)
   const map = new Map<string, HomeProject>()
   for (const s of live) {
     if (!s.project) continue
@@ -186,7 +207,7 @@ export function homeModel(sessions: HomeSession[], cleanup: Record<string, numbe
       p = { path: s.project, name: nameOf(s.project), waiting: 0, running: 0, done: 0, cleanup: cleanup[s.project] || 0, batch: null, last: '' }
       map.set(s.project, p)
     }
-    const k = kindOf(s.title)
+    const k = sessionKind(s)
     if (k === 'waiting') p.waiting++
     else if (k === 'running') p.running++
     else if (k === 'done') p.done++
@@ -202,7 +223,7 @@ export function homeModel(sessions: HomeSession[], cleanup: Record<string, numbe
   }
   const projects = [...map.values()].sort((a, b) => b.waiting - a.waiting || (b.last > a.last ? 1 : b.last < a.last ? -1 : 0))
   const total = Object.values(cleanup).reduce((n, v) => n + v, 0)
-  return { waiting, running, done, cleanup: total, projects }
+  return { waiting, running, done, cleanup: total, cleanupBy: cleanup, projects }
 }
 
 /** "＋ Batch" asks once before it spends budget past this mark. */
@@ -224,6 +245,24 @@ export function batchPrompt(p: { name: string; path: string }): string {
     `start_session: initiation user_asked, context fresh, cwd \`${p.path}\`, title „Batch ${p.name}“, prompt \`/do-batch\`, ` +
     'background „Started from the devops Home pane by the person pressing its ＋ Batch button; the new session only collects notes with /do-batch.“ ' +
     'Danach nur eine Zeile, dass sie läuft.'
+  )
+}
+
+/**
+ * "🧹 aufräumen" in SITZUNGEN · alle Projekte: the band's own run cleans only this session's repo, so the machine-wide
+ * cleanup goes into the prompt box as a request for Claude (the same route as ＋ Batch): every repo of the report with
+ * open items, the most first, each through the devops auto-cleanup flow.
+ */
+export function cleanupAllPrompt(cleanup: Record<string, number>): string {
+  const list = Object.entries(cleanup)
+    .filter(([, n]) => n > 0)
+    .sort((a, b) => b[1] - a[1])
+    .map(([p, n]) => `\`${p}\` (${n})`)
+    .join(', ')
+  return (
+    `🧹 Branches und Worktrees aller Projekte aufräumen: ${list}. ` +
+    'Für jedes Repo nacheinander den devops auto-cleanup ausführen (Belegtes selbst entfernen, Unklares auf eine gemeinsame Entscheidungsseite). ' +
+    'Danach eine Zeile je Repo mit dem Ergebnis.'
   )
 }
 
@@ -465,6 +504,7 @@ let apiCreditSaving = ''
 let openInfo = ''
 let confirmFor = ''
 const CLEANUP_KEY = '__cleanup__'
+const CLEANUP_ALL_KEY = '__cleanup_all__'
 const busy = new Map<string, 'starting' | 'started' | 'failed'>()
 let paneOpen = false
 let browsers: BrowserState | null = null
@@ -784,6 +824,33 @@ function pressBatch($: EngineInterface, p: HomeProject): void {
   })()
 }
 
+/** "🧹 N aufräumen" (alle Projekte): the request goes into the prompt box like ＋ Batch; a draft is never overwritten. */
+function pressCleanupAll($: EngineInterface, cleanup: Record<string, number>): void {
+  if (busy.get(CLEANUP_ALL_KEY) === 'starting') return
+  busy.set(CLEANUP_ALL_KEY, 'starting')
+  $.ui.invalidate('ui.render')
+  void (async () => {
+    const text = cleanupAllPrompt(cleanup)
+    try {
+      const box = await $.prompt.read().catch(() => null)
+      const draft = box && typeof box.text === 'string' ? box.text.trim() : ''
+      if (draft && draft !== text) throw new Error('draft')
+      const r = await $.prompt.fill({ text })
+      if (!r.isFilled) throw new Error(r.refusal || 'refused')
+      holdBusy($, CLEANUP_ALL_KEY, 'started', 30_000)
+      $.ui.toast('Enter drücken: Claude räumt alle Projekte auf', { timeoutMs: 8000 })
+    } catch (err) {
+      holdBusy($, CLEANUP_ALL_KEY, 'failed', 8000)
+      const why = err instanceof Error ? err.message : ''
+      $.ui.toast(
+        why === 'draft'
+          ? 'In der Eingabe steht schon Text. Leere sie oder schick sie ab, dann noch einmal 🧹.'
+          : 'Eingabe nicht erreichbar. Schreib Claude: „Räume die Branches aller Projekte auf“.',
+        { timeoutMs: 10_000 },
+      )
+    }
+  })()
+}
 
 function pressCleanup($: EngineInterface, ctx: HomeCtx): void {
   if (busy.get(CLEANUP_KEY) === 'starting') return
@@ -1281,7 +1348,7 @@ export function styleLabel(s: OutputStyle): string {
 export const TOUR_STEPS = [
   { target: 'head', title: 'Wozu devops Home?', text: 'Dein Startpunkt für devops: was auf dich wartet, wie viel Budget bleibt, und alle devops-Einstellungen an einem Ort.' },
   { target: 'power', title: 'An und aus', text: 'Der Schalter schaltet devops aus: für diese Sitzung, für dieses Projekt oder für alle Projekte. Home bleibt da, ein Klick schaltet zurück.' },
-  { target: 'chips', title: 'Ein Klick springt hinein', text: '„Sitzungen“ zählt über alle Projekte: 👉 öffnet die Sitzung, die am längsten wartet, ⏳ die neueste laufende, 🟩 archiviert die fertigen. Graue Zahlen sind nur Info.' },
+  { target: 'chips', title: 'Ein Klick springt hinein', text: '„Sitzungen“ zählt über alle Projekte: 👉 öffnet die Sitzung, die am längsten wartet, ⏳ die neueste laufende, 🟩 archiviert die fertigen, 🧹 räumt alle Projekte auf. Graue Zahlen sind nur Info.' },
   { target: 'bed', title: 'Ins Bett', text: '„Ins Bett“ schaltet den PC aus, sobald keine Sitzung mehr arbeitet. Du bestätigst vorher mit „Ja, ins Bett“; solange er wartet, zeigt ein Kasten unter den Tabs, worauf, mit „Abbrechen“.' },
   { target: 'batch', title: 'Je Projekt', text: '„Projekte“ zeigt jedes Projekt einzeln, deins zuerst mit 🧹 zum Aufräumen. ＋ Batch startet dort eine Sitzung, die nur Notizen sammelt; umgesetzt wird später in einem Rutsch.' },
 ] as const
@@ -1893,17 +1960,22 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
   const nW = m.waiting.length
   const nR = m.running.length
   const nD = m.done.length
+  const nC = m.cleanup
   const doneText = archiving ? `🟩 ${nD} archivieren …` : archiveConfirm ? `🟩 Sicher? ${nD} archivieren` : `🟩 ${nD} fertig`
   const sumTips: [string, number, string][] = [
     ['t-wait', nW, 'Öffnet die Sitzung, die am längsten wartet'],
     ['t-run', nR, 'Öffnet die zuletzt gestartete laufende Sitzung'],
     ['t-done', nD, 'Archiviert alle fertigen Sitzungen, nach einer Rückfrage'],
+    ['t-clean-all', nC, 'Schreibt den Aufräum-Auftrag für alle Projekte in die Eingabe; Enter startet ihn'],
   ]
+  const cleanAllBusy = busy.get(CLEANUP_ALL_KEY)
+  const cleanAllText = cleanAllBusy === 'started' ? '🧹 Enter drücken' : `🧹 ${nC} aufräumen`
   const sessions = section('home-sessions', 'Sitzungen', 'alle Projekte', [
     <Box key="home-acts" position="relative" flexDirection="row" flexWrap="wrap" alignItems="center" columnGap={1} rowGap={1} {...spot('chips')}>
       {chip('t-wait', `👉 ${nW} ${plural(nW, 'wartet', 'warten')}`, nW ? open1(m.waiting[0]) : null)}
       {chip('t-run', `⏳ ${nR} ${plural(nR, 'läuft', 'laufen')}`, nR ? open1(m.running[0]) : null)}
       {chip('t-done', doneText, nD ? () => pressArchive($, ctx, m.done) : null)}
+      {chip('t-clean-all', cleanAllText, nC ? () => pressCleanupAll($, m.cleanupBy) : null)}
       {sumTips.map(([key, n, text]) => (n ? tipCard(`${key}-wrap`, text) : null))}
     </Box>,
   ])

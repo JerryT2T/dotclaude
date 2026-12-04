@@ -1,7 +1,7 @@
 // devops Home pane (concept docs/concepts/20261121-1400-devops-home): the pure model behind the pane.
 import { expect, test } from 'claude-code/testing'
 
-import { agoText, batchPrompt, bedFrom, bedText, cleanupFrom, prereqSummary, homeModel, infoTiles, isBatchTitle, kindOf, needsConfirm, paceWord, projectOf, ringSvgSource, ringsFrom, resetText, sessionsFrom } from './home'
+import { agoText, batchPrompt, bedFrom, cleanupAllPrompt, sessionKind, bedText, cleanupFrom, prereqSummary, homeModel, infoTiles, isBatchTitle, kindOf, needsConfirm, paceWord, projectOf, ringSvgSource, ringsFrom, resetText, sessionsFrom } from './home'
 import { apiCreditFrom, apiCreditLabel, barLabel, barPct, bedChipSvg, bedControl, bedSvg, costDetail, costShare, newestOf, offText, pctText, prereqWord, signedTokens, statModel, styleFrom, styleLabel, tourDone, TOUR_STEPS } from './home'
 import { blankLabel, chipSvg, deepLinkCommands, gearSvg, refreshSvg, scopeText, switchSvg, textSvg } from './home'
 import { browserNote, browsersFrom, prereqRows, THREAD_REQUEST_NOTE, threadCopyFrom, threadCopyNote, threadMeaning, threadProjectLabel, threadProjectName, threadsFrom, versionAtLeast, versionFrom } from './home'
@@ -353,4 +353,32 @@ test('home: a session deep link becomes the OS opener; nothing else reaches a sh
   expect(deepLinkCommands('', true)).toEqual([])
   expect(deepLinkCommands('https://claude.ai/x', true)).toEqual([])
   expect(deepLinkCommands('claude://claude.ai/x & calc', true)).toEqual([])
+})
+
+test('home: the live sidebar mark decides the counts; stale 👉 / ⏳ titles of idle sessions count nowhere (2026-12-05)', () => {
+  const live = [
+    { sessionId: 'l1', title: '👉 ➜ 🚀 A', cwd: 'P:\\Projects\\p', state: 'needs_input', lastActivityAt: '2026-12-04T22:00:00Z' },
+    { sessionId: 'l2', title: '⏳ ➜ 🧭 B', cwd: 'P:\\Projects\\p', state: 'working', lastActivityAt: '2026-12-04T23:00:00Z' },
+    { sessionId: 'l3', title: '👉 ➜ ⚡ stale ask', cwd: 'P:\\Projects\\p', state: 'idle', lastActivityAt: '2026-11-29T10:00:00Z' },
+    { sessionId: 'l4', title: '⏳ ➜ 🚀 stale run', cwd: 'P:\\Projects\\p', state: 'idle', lastActivityAt: '2026-11-28T10:00:00Z' },
+    { sessionId: 'l5', title: '🔴 ➜ 🧭 stale', cwd: 'P:\\Projects\\q', state: 'idle', lastActivityAt: '2026-11-24T10:00:00Z' },
+    { sessionId: 'l6', title: '👉 ➜ ❓ fresh ask', cwd: 'P:\\Projects\\q', state: 'unread', lastActivityAt: '2026-12-04T21:00:00Z' },
+    { sessionId: 'l7', title: 'Plain topic', cwd: 'P:\\Projects\\q', state: 'failed', lastActivityAt: '2026-12-04T20:00:00Z' },
+    { sessionId: 'l8', title: '🟩 ➜ 🚀 Released', cwd: 'P:\\Projects\\q', state: 'unread', lastActivityAt: '2026-12-04T19:00:00Z' },
+  ]
+  const m = homeModel(sessionsFrom(JSON.stringify(live)), { 'P:/Projects/p': 5, 'P:/Projects/q': 2 }, {})
+  expect(m.waiting.map(s => s.id)).toEqual(['l7', 'l6', 'l1'])
+  expect(m.running.map(s => s.id)).toEqual(['l2'])
+  expect(m.done.map(s => s.id)).toEqual(['l8'])
+  expect(m.projects.map(p => [p.name, p.waiting, p.running])).toEqual([['q', 2, 0], ['p', 1, 1]])
+  // no mark (the window cannot say): the title glyph stays the fallback
+  expect(sessionKind({ id: 'x', title: '👉 ➜ ❓ X', project: '', link: '', running: false, archived: false, at: '', state: '' })).toBe('waiting')
+})
+
+test('home: the all-projects 🧹 request lists every repo with open items, the most first', () => {
+  const t = cleanupAllPrompt({ 'P:/Projects/a': 0, 'P:/Projects/b': 2, 'P:/Projects/c': 5 })
+  expect(t).toMatch(/^🧹 Branches und Worktrees aller Projekte aufräumen: `P:\/Projects\/c` \(5\), `P:\/Projects\/b` \(2\)\./)
+  expect(t).not.toContain('Projects/a')
+  expect(t).toContain('auto-cleanup')
+  expect(homeModel([], { 'P:/Projects/b': 2 }, {}).cleanupBy).toEqual({ 'P:/Projects/b': 2 })
 })
