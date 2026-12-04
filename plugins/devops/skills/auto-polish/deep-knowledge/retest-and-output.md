@@ -19,7 +19,7 @@ string: hover, focus and open each element and stop every animation at its
 peak frame — nothing (shadow, ring, scaled card, edge popover) clipped — what emulation cannot show goes to `userFinalTest`
 with the target named. Findings follow the same score/approval
 rules as every other polish item; R0/R1/R4a/R4b/R5/R7 stay report-only (R0 token
-swaps excepted). Without a browser tool: list them once as skipped in
+swaps and R4a Ctrl/⌘+Enter / Escape wiring excepted). Without a browser tool: list them once as skipped in
 Step 12.
 
 1. **Wait** for the background qa agent. Capture screenshots/snapshot

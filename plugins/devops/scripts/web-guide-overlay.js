@@ -114,7 +114,7 @@
   // expand, edge-tab toggle, Escape) — render() always rebuilds the DOM, so
   // typed/ticked values live here instead of in the (destroyed) elements.
   var savedValues = {}, savedChecklist = [], savedHelpText = "", savedCommentText = "";
-  var commentSubmit = null, confirmBtns = [], headCloseBtn = null;
+  var commentSubmit = null, helpSubmit = null, confirmBtns = [], headCloseBtn = null;
 
   function isNum(n) {
     return typeof n === "number" && isFinite(n);
@@ -866,6 +866,7 @@
       savedHelpText = "";
     });
     wrap.appendChild(sendBtn);
+    helpSubmit = { input: textarea, btn: sendBtn }; // R4a: Ctrl/Cmd+Enter sends the multi-line help text
     container.appendChild(wrap);
     if (opts.focus) {
       try {
@@ -966,6 +967,7 @@
     waitLabelEl = null;
     enterSubmit = null;
     commentSubmit = null;
+    helpSubmit = null;
     confirmBtns = [];
     if (collapsed || edgeTab) abortConfirm = false;
     clearHeartbeat();
@@ -1426,6 +1428,9 @@
     } else if (e.key === "Enter" && commentSubmit && shadow.activeElement === commentSubmit.input) {
       if (typeof e.preventDefault === "function") e.preventDefault();
       if (!commentSubmit.btn.disabled) commentSubmit.btn.click();
+    } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && helpSubmit && shadow.activeElement === helpSubmit.input) {
+      if (typeof e.preventDefault === "function") e.preventDefault();
+      if (!helpSubmit.btn.disabled) helpSubmit.btn.click();
     } else if (e.key === "Enter" && enterSubmit && shadow.activeElement === enterSubmit.input) {
       if (typeof e.preventDefault === "function") e.preventDefault();
       if (!enterSubmit.btn.disabled) enterSubmit.btn.click();

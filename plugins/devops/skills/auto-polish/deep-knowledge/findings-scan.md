@@ -71,6 +71,6 @@ Spawn parallel `devops:scout` agents (single message, multiple Agent calls):
    list pre-existing violations, marked as such. R0, R1, R4a, R4b, R5 and R7 are
    **report-only** (R0: only a literal → token swap is mechanical; R1: a fix
    may only reuse an existing label's text, through the app's tooltip
-   component; R4a: focus handling is structure; R4b: the key choice is design; R5: thumb/track colours are
+   component; R4a: focus handling is structure — except a missing Ctrl/⌘+Enter submit or Escape close that calls the existing submit / close function, which is mechanical; R4b: the key choice is design; R5: thumb/track colours are
    design; R7: wording is product language). A more recent project convention from merged
    PRs beats a generic rule — say so in the finding instead of reporting it.
