@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.425.0] — 2026-12-04
+
+### Added
+- UI rule R4a now lists the standard keys every app must honour: Ctrl/⌘+Enter submits multi-line fields, Enter submits single-line forms and confirms dialogs, Escape closes one layer or clears a search, Space, arrows + Home/End, Tab order, dialog focus trap, native editing keys untouched. The ship and polish passes check the common misses.
+
+### Fixed
+- Auto-guide: the "Ich komme nicht weiter" help text sends on Ctrl/⌘+Enter.
+- Concept pages: an analysis note's inline edit saves on Ctrl/⌘+Enter; the mapping palette search clears on Escape.
+
 ## [0.424.5] — 2026-12-04
 
 ### Fixed
