@@ -146,6 +146,14 @@ like any outcome, and `ss.concept.resume` relaunches the bridge. The scan runs d
 of that session, not with its start. Nothing runs before a session is started, and an
 interrupted session asks nothing by itself: it waits for the user's next prompt.
 
+**Counting sessions reads the live state, not the title (2026-12-05).** A title keeps
+its last glyph after the turn ended, the process stopped or the person read it — F5
+repairs only ⏳, and only on the next start. Anything that counts or lists sessions by
+state (the devops Home chips, a "which need me" answer) takes the state from
+`list_sessions` `state` (`needs_input` / `failed` wait, `working` runs) and uses the
+glyph only where the app reports no state (`sessionKind` in `hooks/mods/home.tsx`).
+Counting glyphs showed "13 warten, 3 laufen" while 1 session waited and 1 ran.
+
 **Dev servers are not pending work (#964).** A background command that never exits
 by design — `ng serve`, `npm start` / `npm run dev` / `npm run serve` (also pnpm,
 yarn, bun), `vite`, `next dev`, `python -m http.server`, and an `until …` loop
