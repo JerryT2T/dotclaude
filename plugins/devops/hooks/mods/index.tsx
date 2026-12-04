@@ -539,15 +539,16 @@ function statusWordEl($: EngineInterface, c: { Box: any; Button: any; Text: any 
 /**
  * One usage item of the footer (SessionMode row or the line under the input). The ONE place that decides how a bar is
  * drawn there: only Text shows in that slot (Svg and Box-drawn bars are not drawn, verified on a real Desktop 2026-11-29),
- * the owner chose the number form "Wk 83 %" (no bar, no reset time); the marker level is the text colour (yellow / red as
- * on the card, white = dim).
+ * the owner chose the number form "Wk 83%" (no bar, no reset time); the marker level is the text colour (yellow / red as
+ * on the card, white = dim). No space before "%": the Desktop slot cut "Fb 100 %" to "Fb 100…" with two items inline
+ * (owner, 2026-12-04); the slot's width is the app's, the mod can only stop its own parts from shrinking and stay narrow.
  */
 function footerBarEl(bar: BudgetBar, c: { Text: any }) {
   const { Text } = c
   const tone = bar.level === 'red' ? { color: STATUS_RED } : bar.level === 'yellow' ? { color: AMBER } : { dimColor: true }
   return (
     <Text key={`footer-bar-${bar.label}`} {...tone}>
-      {`${bar.label} ${Math.round(bar.pct)} %`}
+      {`${bar.label} ${Math.round(bar.pct)}%`}
     </Text>
   )
 }
@@ -556,7 +557,7 @@ function footerBarEl(bar: BudgetBar, c: { Text: any }) {
  * Up to this many relevant usage items stay inline in the SessionMode row after the word; more move, as ONE group, to the line
  * under the input. The slot cuts what does not fit instead of wrapping and the mod cannot measure width, so the rule is fixed.
  * Two: the slot holds roughly 170 to 200 px (three short words fit, three chips of 60 px do not; seen on a real Desktop
- * 2026-11-29). "devops" with its mini chip plus "Wk 76 %" and "Fb 100 %" are three short words at the tight gap (about 175 px;
+ * 2026-11-29). "devops" with its mini chip plus "Wk 76%" and "Fb 100%" are three short words at the tight gap (about 175 px;
  * every two-item pair is at most 16 characters), the owner asked for them in that row (2026-12-03). A fresh benefit note or an
  * engine mode label already takes that room: then the group moves under the input (footerUsageInline).
  */
@@ -2046,9 +2047,10 @@ export const register: Register = on => {
     const engineRow = await next(e)
     const { Box, Button, Text } = $.ui.resolve(e)
     // No flexWrap: the SessionMode slot cuts what does not fit instead of wrapping (verified on a real Desktop 2026-11-29).
+    // flexShrink 0 on the row and the word: none of our parts gives up width, so a slot that has room shows the text whole.
     return (
-      <Box key="devops-mode-row" flexDirection="row" alignItems="center" columnGap={inline ? 1 : 2}>
-        <Box key="devops-mode-word" flexDirection="row" alignItems="center" columnGap={1}>
+      <Box key="devops-mode-row" flexDirection="row" alignItems="center" columnGap={inline ? 1 : 2} flexShrink={0}>
+        <Box key="devops-mode-word" flexDirection="row" alignItems="center" columnGap={1} flexShrink={0}>
           {statusWordEl($, { Box, Button, Text }, ok, inactiveReason(state, loc), 'devops-word-wrap', true)}
           {note && <Text key="devops-note" dimColor>{note}</Text>}
         </Box>
