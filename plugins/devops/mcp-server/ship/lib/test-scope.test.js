@@ -17,14 +17,37 @@ function tmp() {
 }
 
 const exists = () => true;
-const base = { workflowPresent: true, githubOrigin: true, quotaExhausted: false, exists };
+const list = () => [];
+const base = { workflowPresent: true, githubOrigin: true, quotaExhausted: false, exists, list };
 
 describe("decideTestScope", () => {
-  test("CI suite + quota ok + plain source diff -> related, full suite via ci", () => {
+  test("CI suite + quota ok + source with its own test -> only the tests beside the diff, full suite via ci", () => {
     const d = decideTestScope({ ...base, changed: { files: ["plugins/a/x.js"], deleted: [] } });
     expect(d.scope).toBe("related");
     expect(d.fullSuiteVia).toBe("ci");
-    expect(d.cmd).toBe("npx vitest related plugins/a/x.js plugins/a/x.test.js --run --passWithNoTests");
+    expect(d.cmd).toBe("npx vitest run plugins/a/x.test.js --passWithNoTests");
+  });
+
+  test("a source file without a test beside it -> vitest related walks the import graph", () => {
+    const have = new Set(["plugins/a/x.js", "plugins/a/x.test.js", "plugins/b/y.js"]);
+    const ex = (p) => have.has(p.replace(/\\/g, "/").replace(/^\.\//, ""));
+    const d = decideTestScope({ ...base, exists: ex, changed: { files: ["plugins/a/x.js", "plugins/b/y.js"], deleted: [] } });
+    expect(d.cmd).toBe("npx vitest related plugins/a/x.js plugins/b/y.js plugins/a/x.test.js --run --passWithNoTests");
+  });
+
+  test("topic tests (<stem>.<topic>.test.js) count as the source's own tests", () => {
+    // ship/server.js: `vitest related` pulled ~20 process-spawning hook suites through mcp-server/index.js (7.5 min under load).
+    const have = new Set(["ship/server.js", "ship/server.relink.test.js", "ship/server.gone.test.js"]);
+    const ex = (p) => have.has(p.replace(/\\/g, "/").replace(/^\.\//, ""));
+    const ls = () => ["server.js", "server.relink.test.js", "server.gone.test.js", "serverless.test.js", "cli.js"];
+    const d = decideTestScope({ ...base, exists: ex, list: ls, changed: { files: ["ship/server.js"], deleted: [] } });
+    expect(d.cmd).toBe("npx vitest run ship/server.relink.test.js ship/server.gone.test.js --passWithNoTests");
+    expect(d.files).toHaveLength(2);
+  });
+
+  test("a changed test file alone runs as itself", () => {
+    const d = decideTestScope({ ...base, changed: { files: ["a/z.test.js"], deleted: [] } });
+    expect(d.cmd).toBe("npx vitest run a/z.test.js --passWithNoTests");
   });
 
   test("quota exhausted -> full, local", () => {

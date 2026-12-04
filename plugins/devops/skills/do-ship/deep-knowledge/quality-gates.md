@@ -36,11 +36,12 @@ session → skip. Log: `Tests skipped — already passed on build <hash>`.
 ### Full suite: CI check first, local fallback on quota exhaustion
 
 Hard invariant: **never merge without one full green suite on the exact tree** —
-either the CI `suite` check (`.github/workflows/ci-suite.yml`: 4 `suite (shard N/4)`
+either the CI `suite` check (`.github/workflows/ci-suite.yml`: 8 `suite (shard N/8)`
 jobs + the aggregate `suite`) or a local full run recorded for that tree.
 
 - CI suite declared + Actions quota not exhausted: `ship_build` runs lint + only the
-  tests related to the diff and returns `testScope: "related"`, `fullSuiteVia: "ci"`;
+  tests beside the diff (its own `<stem>[.<topic>].test` files; `vitest related` when a changed
+  source file has none) and returns `testScope: "related"`, `fullSuiteVia: "ci"`;
   the PR's `suite` check is the full-suite gate.
   `ship_release` then waits for the `suite` check, including its registration right after a
   draft goes ready (grace `DEVOPS_SHIP_SUITE_REGISTER_GRACE_MS`, default 600s, within

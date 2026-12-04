@@ -320,6 +320,37 @@ export function relatedCommand(files, { exists = existsSync, cwd = "." } = {}) {
   return { cmd: `npx vitest related ${list.map(quoteArg).join(" ")} --run --passWithNoTests`, files: list };
 }
 
+const isTestFile = (f) => /\.test\.[cm]?[jt]sx?$/.test(f);
+
+/**
+ * The tests that sit right beside the diff: every changed test file, plus for
+ * each changed source file `<stem>.test.<ext>` and `<stem>.<topic>.test.<ext>`
+ * in its own directory. `covered` is false when a changed source file has no
+ * such test — then only the import graph (`vitest related`) can find its tests.
+ * Why: `vitest related` on a widely imported module (ship/server.js is reached
+ * from mcp-server/index.js) pulled in ~20 hook suites that spawn processes and
+ * ran 7.5 min under load (2026-12-03), while the CI `suite` check runs them all
+ * anyway before the merge.
+ */
+export function directTests(files, { exists = existsSync, list = readdirSync, cwd = "." } = {}) {
+  const js = (files || []).filter((f) => /\.[cm]?[jt]sx?$/.test(f));
+  const tests = new Set(js.filter((f) => isTestFile(f) && exists(join(cwd, f))));
+  let covered = true;
+  for (const f of js.filter((x) => !isTestFile(x))) {
+    const m = /^(.*\/)?([^/]+)\.([cm]?[jt]sx?)$/.exec(f.replace(/\\/g, "/"));
+    if (!m) { covered = false; continue; }
+    const [, dir = "", stem] = m;
+    let names = [];
+    try { names = list(join(cwd, dir || ".")).map(String); } catch { /* gone dir */ }
+    const own = names.filter((n) => n.startsWith(`${stem}.`) && isTestFile(n)).map((n) => `${dir}${n}`);
+    const sib = f.replace(/\.([cm]?[jt]sx?)$/, ".test.$1");
+    if (exists(join(cwd, sib))) own.push(sib.replace(/\\/g, "/"));
+    if (own.length === 0) covered = false;
+    for (const t of own) tests.add(t);
+  }
+  return { covered, files: [...tests] };
+}
+
 /**
  * Where the full suite runs for this ship, and what ship_build runs locally.
  *
@@ -357,7 +388,7 @@ export function decideNarrowedScope({ testCmd, ciSuite = null, workflowPresent, 
   };
 }
 
-export function decideTestScope({ ciSuite = null, workflowPresent, githubOrigin, quotaExhausted, changed, cwd = ".", exists } = {}) {
+export function decideTestScope({ ciSuite = null, workflowPresent, githubOrigin, quotaExhausted, changed, cwd = ".", exists, list } = {}) {
   const full = (reason) => ({ scope: "full", fullSuiteVia: "local", reason });
   if (ciSuite === false) return full("ciSuite=false — full suite runs locally");
   if (ciSuite !== true && !(workflowPresent && githubOrigin)) {
@@ -374,6 +405,17 @@ export function decideTestScope({ ciSuite = null, workflowPresent, githubOrigin,
     return { scope: "related", fullSuiteVia: "ci", empty: true, files: [], reason: "no JS/TS file changed — nothing to run locally, the CI full-suite check is the gate" };
   }
   if (rel.cmd.length > MAX_RELATED_CMD) return full("too many changed files for one related run — full suite runs locally");
+  // Every changed source file has its own test beside it: run exactly those, skip the import-graph walk.
+  const direct = directTests(changed.files, { cwd, ...(exists ? { exists } : {}), ...(list ? { list } : {}) });
+  if (direct.covered && direct.files.length > 0) {
+    const cmd = `npx vitest run ${direct.files.map(quoteArg).join(" ")} --passWithNoTests`;
+    if (cmd.length <= MAX_RELATED_CMD) {
+      return {
+        scope: "related", fullSuiteVia: "ci", cmd, files: direct.files,
+        reason: `lint + ${direct.files.length} test file(s) beside the diff locally; the full suite is the CI \`${CI_SUITE_JOB}\` check`,
+      };
+    }
+  }
   return {
     scope: "related", fullSuiteVia: "ci", cmd: rel.cmd, files: rel.files,
     reason: `lint + ${rel.files.length} related file(s) locally; the full suite is the CI \`${CI_SUITE_JOB}\` check`,
