@@ -323,6 +323,16 @@
         "hunks": [
           "1fc9ff917c02"
         ]
+      },
+      {
+        "ship": "claude/project-thread-2vgsa3",
+        "by": "Claude for Jerry",
+        "value": "row kept, prefixed with the 2026-12-03 banner + sections note",
+        "decided": true,
+        "at": "2026-12-04T20:47:24.919Z",
+        "hunks": [
+          "4d83d47b2b10"
+        ]
       }
     ],
     "docs/dev/mods.md›Home pane: redraws and tiles›tiles": [
@@ -354,6 +364,18 @@
         ]
       }
     ],
+    "docs/dev/mods.md›Pressable drawing row›description": [
+      {
+        "ship": "claude/project-thread-2vgsa3",
+        "by": "Claude for Jerry",
+        "value": "row kept, extended with the 2026-12-03 flexShrink note",
+        "decided": true,
+        "at": "2026-12-04T20:47:24.919Z",
+        "hunks": [
+          "8d586972b031"
+        ]
+      }
+    ],
     "docs/dev/mods.md›Status element›FOOTER_USAGE_INLINE_MAX": [
       {
         "ship": "#1270",
@@ -368,6 +390,23 @@
         "at": "2026-12-03T21:10:05.277Z",
         "hunks": [
           "51cbc4cf0a29"
+        ]
+      }
+    ],
+    "docs/dev/mods.md›Status element›usage format and verification note": [
+      {
+        "ship": "#1302",
+        "by": "Jerry",
+        "value": "Wk 83 %; Unverified on a real Desktop"
+      },
+      {
+        "ship": "claude/project-thread-cjd046",
+        "by": "Jerry",
+        "value": "Wk 83% without space; 'Seen on a real Desktop 2026-12-04' replaces 'Unverified'",
+        "decided": true,
+        "at": "2026-12-04T16:28:16.439Z",
+        "hunks": [
+          "74fea7928695"
         ]
       }
     ],

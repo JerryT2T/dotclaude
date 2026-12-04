@@ -221,6 +221,11 @@ test('home r4: drawn text carries its exact size; the switch, the icons and the 
   expect(chip.source).toContain('font-size:16px') // one notch above a Button's own 14 px
   expect(chip.source).toContain('👉 15 Öffnen')
   expect(chip.height).toBe(34)
+  // A project row's chip: one step smaller (14 px, 28 px tall), same look.
+  const small = chipSvg('👉 2', false, false, 'sm')
+  expect(small.source).toContain('font-size:14px')
+  expect(small.height).toBe(28)
+  expect(small.width).toBeLessThan(chipSvg('👉 2').width)
   expect(blankLabel(40)).toBe('⠀'.repeat(5)) // five covered the 40 px switch on the real window
   expect(blankLabel(4)).toHaveLength(2)
   expect(blankLabel(132).trim()).toHaveLength(blankLabel(132).length) // braille blanks are no whitespace a label could lose

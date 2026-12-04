@@ -6,12 +6,14 @@
  * with its state dot (no text while on; "Aus · …" names the off level), the band's budget bars for EVERY window the
  * account has (bandBars), and the on/off switch, whose menu (Diese Sitzung · Projekt · Alle Projekte · Einschalten) is an absolute
  * overlay that never pushes content; a press on the head or anywhere outside closes it. Tabs Übersicht · Einstellungen ·
- * Statistik, with the bed chip (icon + a word naming what a press does: "Ins Bett" opens a confirm row, "Abbrechen"
- * cancels scripts/bedtime-shutdown.js; see bedControl) and ↻ on the right. The bed row shows under the tabs on every tab.
- * Übersicht: four neutral action chips (emoji + count + verb; 0 = dim info): 👉 opens the session waiting longest, ⏳
- * the newest running one, 🟩 archives the finished ones (confirm; falls back to opening the oldest), 🧹 the band's
- * branch cleanup of THIS repo; then Projekte, each state chip opening that project's newest session of the state, and
- * "＋ Batch" (fills the prompt box, see batchPrompt) or "→ Batch". Einstellungen is a grouped list (label left, value
+ * Statistik, with the bed chip (icon + "Ins Bett", which opens a confirm banner; see bedControl) and ↻ on the right.
+ * While scripts/bedtime-shutdown.js is armed the chip gives way to an amber banner under the tabs, on every tab: whom
+ * it waits for, and its own "Abbrechen". Übersicht has two sections, each head naming what it counts (2026-12-03):
+ * SITZUNGEN · alle Projekte, three chips with count and state word (0 = dim info): 👉 opens the session waiting
+ * longest, ⏳ the newest running one, 🟩 archives the finished ones (confirm; falls back to opening the oldest); and
+ * PROJEKTE · je Projekt, one row per project (this session's first, the only one whose 🧹 runs the band's branch
+ * cleanup), each state chip opening that project's newest session of the state, and "＋ Batch" (fills the prompt box,
+ * see batchPrompt) or "→ Batch". Einstellungen is a grouped list under the same section heads (label left, value
  * right, › opens the choice): Allgemein (Browser, Ausgabestil = scripts/output-style.js, user level), Claude-Projekte
  * behind the `project-threads` feature (Threads starten, Ausnahmen, Voraussetzungen as keywords with ⓘ, the copy
  * button for the project-instructions block), Hilfe (restart the tour). Statistik leads with the token
@@ -957,7 +959,14 @@ const ICON_TOP = 26
 const ICON_GEAR = 18
 /** Text above the project list, drawn one notch larger than the 14 px of a pane's body text. */
 const HEAD_PX = 16
+/** A project row's name and chips: the list's one text size, a step below the summary chips. */
+const ROW_PX = 14
+/** Section heads ("SITZUNGEN", "PROJEKTE", "ALLGEMEIN" …): small caps, one look on every tab. */
+const SECTION_PX = 12
+const SECTION_COLOR = '#9a978f'
 const TITLE_PX = 22
+/** The armed bed banner (amber, the waiting state's colour family). */
+const BED_BANNER = { bg: '#2b2416', border: '#5c4a1e' } as const
 const HEAD_TEXT = { on: '#f3f1ee', label: '#cfccc7', off: '#8b8a87', offDim: '#77746e' } as const
 /** Statistik: the two sides of the circa balance and the bar track. */
 const KEPT_COLOR = '#3fb950'
@@ -1014,14 +1023,17 @@ export function textSvg(text: string, o: { px: number; color: string; weight?: n
  * An action chip above the project list ("👉 15 Öffnen") as a drawing at HEAD_PX: the app's own Button draws its
  * text at one size only. `faint` = devops is off, `lit` = its hover state. Pressed through a blank Button over it (`blankLabel`).
  */
-export function chipSvg(text: string, faint = false, lit = false): { source: string; width: number; height: number } {
-  const width = estimateTextWidth(text, HEAD_PX, true) + 24
-  const height = 34
-  const style = `fill:${faint ? HEAD_TEXT.off : '#e8e6e3'};font-family:${CARD_FONT};font-size:${HEAD_PX}px;font-weight:500;font-variant-numeric:tabular-nums;`
+export function chipSvg(text: string, faint = false, lit = false, size: 'md' | 'sm' = 'md'): { source: string; width: number; height: number } {
+  // `sm`: the chips of a project row, one step below the summary chips (14 px text, 28 px tall).
+  const px = size === 'sm' ? ROW_PX : HEAD_PX
+  const pad = size === 'sm' ? 10 : 12
+  const width = estimateTextWidth(text, px, true) + 2 * pad
+  const height = size === 'sm' ? 28 : 34
+  const style = `fill:${faint ? HEAD_TEXT.off : '#e8e6e3'};font-family:${CARD_FONT};font-size:${px}px;font-weight:500;font-variant-numeric:tabular-nums;`
   return {
     source: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">` +
-      `<style>text{${style}}</style><rect x="0" y="0" width="${width}" height="${height}" rx="8" fill="${lit ? CHIP_BG_LIT : CHIP_BG}"/>` +
-      `<text x="12" y="23">${xmlText(text)}</text></svg>`,
+      `<style>text{${style}}</style><rect x="0" y="0" width="${width}" height="${height}" rx="${size === 'sm' ? 7 : 8}" fill="${lit ? CHIP_BG_LIT : CHIP_BG}"/>` +
+      `<text x="${pad}" y="${Math.round(height / 2 + px * 0.36)}">${xmlText(text)}</text></svg>`,
     width,
     height,
   }
@@ -1269,9 +1281,9 @@ export function styleLabel(s: OutputStyle): string {
 export const TOUR_STEPS = [
   { target: 'head', title: 'Wozu devops Home?', text: 'Dein Startpunkt für devops: was auf dich wartet, wie viel Budget bleibt, und alle devops-Einstellungen an einem Ort.' },
   { target: 'power', title: 'An und aus', text: 'Der Schalter schaltet devops aus: für diese Sitzung, für dieses Projekt oder für alle Projekte. Home bleibt da, ein Klick schaltet zurück.' },
-  { target: 'chips', title: 'Ein Klick springt hinein', text: 'Knöpfe mit Zahl und Verb handeln: 👉 öffnet die Sitzung, die am längsten wartet, ⏳ die neueste laufende. Graue Zahlen sind nur Info.' },
-  { target: 'bed', title: 'Ins Bett', text: '„Ins Bett“ schaltet den PC aus, sobald keine Sitzung mehr arbeitet. Du bestätigst vorher mit „Ja, ins Bett“; solange er wartet, heißt der Knopf „Abbrechen“.' },
-  { target: 'batch', title: '＋ Batch sammelt Notizen', text: '＋ Batch startet pro Projekt eine Sitzung, die nur Notizen sammelt. Umgesetzt wird später in einem Rutsch.' },
+  { target: 'chips', title: 'Ein Klick springt hinein', text: '„Sitzungen“ zählt über alle Projekte: 👉 öffnet die Sitzung, die am längsten wartet, ⏳ die neueste laufende, 🟩 archiviert die fertigen. Graue Zahlen sind nur Info.' },
+  { target: 'bed', title: 'Ins Bett', text: '„Ins Bett“ schaltet den PC aus, sobald keine Sitzung mehr arbeitet. Du bestätigst vorher mit „Ja, ins Bett“; solange er wartet, zeigt ein Kasten unter den Tabs, worauf, mit „Abbrechen“.' },
+  { target: 'batch', title: 'Je Projekt', text: '„Projekte“ zeigt jedes Projekt einzeln, deins zuerst mit 🧹 zum Aufräumen. ＋ Batch startet dort eine Sitzung, die nur Notizen sammelt; umgesetzt wird später in einem Rutsch.' },
 ] as const
 export const TOUR_FILE = '/.claude/devops-home-tour.json'
 
@@ -1516,7 +1528,12 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
           <Svg key={`${key}-lit`} source={lit.source} alt={alt} width={lit.width} height={lit.height} />
         </Box>
         <Box position="absolute" top={0} left={0} right={0} bottom={0} overflow="hidden" flexDirection="row" alignItems="stretch">
-          <Button key={key} plain label={blankLabel(img.width + 16)} hover={{ scope, backgroundColor: 'transparent' }} onPress={onPress} />
+          {/* The Button must not shrink to the drawing: a native button squeezed below its label's width cuts the
+              label with a visible "…", which sat on every drawn chip ("14 Öffnen …", "Abbrechen …", 2026-12-03).
+              Kept at its own width it overfills, and the clip above cuts it without a mark. */}
+          <Box flexShrink={0} flexDirection="row" alignItems="stretch">
+            <Button key={key} plain label={blankLabel(img.width + 16)} hover={{ scope, backgroundColor: 'transparent' }} onPress={onPress} />
+          </Box>
         </Box>
       </Box>
     )
@@ -1526,6 +1543,23 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
     const img = textSvg(text, o)
     return <Svg key={key} source={img.source} alt={text} width={img.width} height={img.height} />
   }
+  /**
+   * A section's head, one look on every tab: its name in small caps and, after it, what it refers to ("alle
+   * Projekte", "je Projekt"), so no block leaves open whether it counts globally or for one project.
+   */
+  const sectionHead = (key: string, title: string, note?: string) => (
+    <Box key={`${key}-head`} flexDirection="row" alignItems="center" columnGap={1}>
+      {drawn(`${key}-title`, title.toUpperCase(), { px: SECTION_PX, weight: 600, spacing: 0.8, color: SECTION_COLOR })}
+      {note ? drawn(`${key}-note`, `· ${note}`, { px: SECTION_PX, color: HEAD_TEXT.offDim }) : null}
+    </Box>
+  )
+  /** A section: its head, then one card holding its rows (the Einstellungen groups and the Übersicht blocks alike). */
+  const section = (key: string, title: string, note: string | undefined, rows: any[], extra: Record<string, unknown> = {}) => (
+    <Box key={key} flexDirection="column" rowGap={0}>
+      {sectionHead(key, title, note)}
+      <Box flexDirection="column" rowGap={1} borderStyle="round" borderColor={GROUP_BORDER} backgroundColor={GROUP_BG} paddingX={1} paddingY={1} {...extra}>{rows}</Box>
+    </Box>
+  )
   const head = (
     <Box key="home-head" flexDirection="column" rowGap={1} borderStyle="round" borderColor={H.border} backgroundColor={H.bg} paddingX={2} paddingY={1} {...spot('head')}>
       <Box key="home-head-top" position="relative" flexDirection="row" alignItems="center" columnGap={1}>
@@ -1585,25 +1619,38 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
   )
   const armed = !!s?.bed
   const bedCtl = bedControl({ armed, confirm: bedConfirm, busy: bedBusy })
-  // The row under the tabs, on every tab: the confirm question with Ja / Nein, a running call in words, or whom the
-  // armed watcher still waits for (cancelled by the chip, which then reads "Abbrechen").
-  const bedRow = bedBusy ? <Text key="home-bed-text" dimColor>{bedBusy === 'start' ? 'Ins-Bett-Modus wird gestartet …' : 'Ins-Bett-Modus wird abgebrochen …'}</Text>
-    : s?.bed ? <Text key="home-bed-text" color={STATE_COLOR.waiting}>{bedText(s.bed, now)}</Text>
-    : bedConfirm ? (
-      <Box key="home-bed" flexDirection="row" flexWrap="wrap" alignItems="center" columnGap={1} rowGap={1}>
-        <Text key="home-bed-text">PC herunterfahren, sobald keine Sitzung mehr arbeitet?</Text>
-        <Box flexGrow={1} />
-        <Button key="home-bed-no" label="Nein" onPress={() => closeBedAsk($)} />
-        <Button key="home-bed-yes" variant="primary" label="Ja, ins Bett" onPress={() => runBed($, ctx, 'start')} />
-      </Box>
-    ) : null
+  // The banner under the tabs, on every tab: the confirm question with Nein / Ja, a running call in words, or, while
+  // armed, an amber card saying whom the watcher still waits for, with its own "Abbrechen". The tab row then shows no
+  // bed chip: one control per state, never the chip and the line telling the same thing twice (2026-12-03).
+  const bedIcon = (color: string) => <Svg key="home-bed-icon" source={bedSvg(color)} alt="" width={20} height={20} />
+  const banner = (look: { bg: string; border: string }, ...children: any[]) => (
+    <Box key="home-bed" flexDirection="row" flexWrap="wrap" alignItems="center" columnGap={1} rowGap={1} borderStyle="round" borderColor={look.border} backgroundColor={look.bg} paddingX={1} paddingY={1}>
+      {children}
+    </Box>
+  )
+  const neutral = { bg: GROUP_BG, border: GROUP_BORDER }
+  const bedRow = bedBusy && !s?.bed ? banner(neutral, bedIcon(HEAD_TEXT.off), <Text key="home-bed-text" dimColor>{bedBusy === 'start' ? 'Ins-Bett-Modus wird gestartet …' : 'Ins-Bett-Modus wird abgebrochen …'}</Text>)
+    : s?.bed ? banner(BED_BANNER,
+      bedIcon(STATE_COLOR.waiting),
+      <Box key="home-bed-words" flexDirection="column" flexGrow={1} flexShrink={1}>
+        <Text key="home-bed-title" bold color={STATE_COLOR.waiting}>{bedBusy === 'cancel' ? 'Ins-Bett-Modus wird abgebrochen …' : 'Ins-Bett-Modus läuft'}</Text>
+        <Text key="home-bed-text" dimColor>{bedText(s.bed, now).replace(/^🛏\s*/u, '')}</Text>
+      </Box>,
+      bedBusy ? null : <Button key="home-bed-cancel" label="Abbrechen" onPress={() => { menuOpen = false; runBed($, ctx, 'cancel') }} />)
+    : bedConfirm ? banner(neutral,
+      bedIcon('#e8e6e3'),
+      <Text key="home-bed-text">PC herunterfahren, sobald keine Sitzung mehr arbeitet?</Text>,
+      <Box key="home-bed-gap" flexGrow={1} />,
+      <Button key="home-bed-no" label="Nein" onPress={() => closeBedAsk($)} />,
+      <Button key="home-bed-yes" variant="primary" label="Ja, ins Bett" onPress={() => runBed($, ctx, 'start')} />)
+    : null
   const tabs = (
     <Box key="home-top" position="relative" flexDirection="row" alignItems="center" columnGap={1}>
       {tabBtn('overview', 'Übersicht')}
       {tabBtn('settings', 'Einstellungen')}
       {tabBtn('stats', 'Statistik')}
       <Box flexGrow={1} />
-      {tip('home-bed-wrap', (
+      {armed ? null : tip('home-bed-wrap', (
         <Box {...spot('bed')}>
           {pressImg('home-bed-btn', bedChipSvg(bedCtl.label, bedCtl.tone), bedChipSvg(bedCtl.label, bedCtl.tone, true), bedCtl.label, () => { menuOpen = false; pressBedChip($, ctx, armed) })}
         </Box>
@@ -1611,7 +1658,7 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
       {tip('home-refresh-wrap', (
         pressImg('home-refresh', icon(refreshSvg(ICON_COLOR), ICON_TOP), icon(refreshSvg(ICON_LIT), ICON_TOP), 'Aktualisieren', () => { menuOpen = false; if (tab === 'settings') { loadBrowsers($, now, true); loadStyle($, now, true); loadApiCredit($, now, true); void threadsOn($).then(on => { if (on) loadThreads($, now, true) }) } refreshHome($, ctx, true) })
       ))}
-      {tipCard('home-bed-wrap', bedCtl.tip, { right: true })}
+      {armed ? null : tipCard('home-bed-wrap', bedCtl.tip, { right: true })}
       {tipCard('home-refresh-wrap', s ? `${agoText(now - s.at)} aktualisiert` : 'Lädt …', { right: true })}
     </Box>
   )
@@ -1713,12 +1760,7 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
     const threadsShown = await threadsOn($)
     if (threadsShown) loadThreads($, now)
     const th = threadsShown ? threads : null
-    const group = (key: string, title: string, ...rows: any[]) => (
-      <Box key={key} flexDirection="column" rowGap={0}>
-        <Text dimColor size="body">{title.toUpperCase()}</Text>
-        <Box flexDirection="column" rowGap={1} borderStyle="round" borderColor={GROUP_BORDER} backgroundColor={GROUP_BG} paddingX={1} paddingY={1}>{rows}</Box>
-      </Box>
-    )
+    const group = (key: string, title: string, ...rows: any[]) => section(key, title, undefined, rows)
     /** One list row: label left, value right; the value with › is the press that opens the choice below. */
     const row = (id: string, label: string, value: string, info?: { id: string; text: string }) => (
       <Box key={`home-row-${id}-line`} position="relative" flexDirection="row" alignItems="center" columnGap={1}>
@@ -1829,67 +1871,74 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
     return frame(general, projects, help, foot)
   }
 
-  // ── Übersicht (C10–C12, D1/D2) ──
+  // ── Übersicht (C10–C12, D1/D2; regrouped 2026-12-03) ──
+  // Two sections, each naming what it counts: SITZUNGEN · alle Projekte (three summary chips) and PROJEKTE · je
+  // Projekt (one row per project, this session's project first and the only one whose 🧹 is a press). One text size
+  // per level: 16 px summary chips, 14 px project rows, 12 px section heads.
   const m = s.model
   const cleanBusy = busy.get(CLEANUP_KEY)
-  // 🧹 cleans THIS session's repo only (the band's run), so it counts that repo, not the sum of all of them.
-  const hereClean = m.projects.find(p => p.path === here)?.cleanup ?? 0
-  /** C10: one neutral style; a count with a verb is a press, a 0 is dim info. Drawn, one notch larger than a Button's text. */
-  const chip = (key: string, emoji: string, n: number, verb: string, action: () => void) =>
-    n ? tip(`${key}-wrap`, pressImg(`${key}-btn`, chipSvg(`${emoji} ${n} ${verb}`, off), chipSvg(`${emoji} ${n} ${verb}`, off, true), `${n} ${verb}`, () => { menuOpen = false; action() })) : (
-      <Box key={`${key}-info`} flexDirection="row" alignItems="center" paddingX={1}>
-        {drawn(`${key}-zero`, `${emoji} 0`, { px: HEAD_PX, tabular: true, color: HEAD_TEXT.offDim })}
-      </Box>
-    )
-  const open1 = (x: HomeSession | undefined) => () => { if (x) pressOpen($, x) }
-  const doneVerb = archiving ? '⏳ archiviert …' : archiveConfirm ? `Sicher? ${m.done.length} archivieren` : 'Archivieren'
-  const cleanVerb = cleanBusy === 'starting' ? 'startet …' : cleanBusy === 'started' ? 'Plan läuft' : 'Aufräumen'
-  const actTips: [string, number, string][] = [
-    ['t-wait', m.waiting.length, 'Öffnet die Sitzung, die am längsten wartet'],
-    ['t-run', m.running.length, 'Öffnet die zuletzt gestartete laufende Sitzung'],
-    ['t-done', m.done.length, 'Archiviert die fertigen Sitzungen'],
-    ['t-clean', hereClean, `Räumt erledigte Branches und Worktrees in ${hereName} auf`],
-  ]
-  const acts = (
-    <Box key="home-acts" position="relative" flexDirection="row" flexWrap="wrap" alignItems="center" columnGap={1} rowGap={1} {...spot('chips')}>
-      {chip('t-wait', '👉', m.waiting.length, 'Öffnen', open1(m.waiting[0]))}
-      {chip('t-run', '⏳', m.running.length, 'Öffnen', open1(m.running[0]))}
-      {chip('t-done', '🟩', m.done.length, doneVerb, () => pressArchive($, ctx, m.done))}
-      {chip('t-clean', '🧹', hereClean, cleanVerb, () => pressCleanup($, ctx))}
-      {actTips.map(([key, n, text]) => (n ? tipCard(`${key}-wrap`, text) : null))}
+  const plural = (n: number, one: string, many: string) => (n === 1 ? one : many)
+  /** A count that leads nowhere (0, or another project's cleanup): the same words, drawn dim, no chip behind them. */
+  const infoChip = (key: string, text: string, size: 'md' | 'sm') => (
+    <Box key={`${key}-info`} flexDirection="row" alignItems="center" paddingX={1}>
+      {drawn(`${key}-zero`, text, { px: size === 'sm' ? ROW_PX : HEAD_PX, tabular: true, color: HEAD_TEXT.offDim })}
     </Box>
   )
-  const pchip = (key: string, emoji: string, n: number, action: (() => void) | null) =>
-    !n ? null : action ? tip(`${key}-wrap`, <Button key={key} onPress={action}><Text size="title">{`${emoji} `}</Text><Text size="heading" tabular>{String(n)}</Text></Button>) : <Text key={key} dimColor>{`${emoji} ${n}`}</Text>
-  /** The card of a `pchip`, drawn by its project row; only for a chip that is a press (the others carry no tip). */
-  const pcard = (key: string, n: number, text: string, action: (() => void) | null) => (n && action ? tipCard(`${key}-wrap`, text) : null)
-  const projects = (
-    <Box key="home-projects" flexDirection="column" rowGap={1} {...spot('batch')}>
-      <Text dimColor size="footnote">PROJEKTE</Text>
-      {m.projects.length === 0 ? <Text key="home-projects-empty" dimColor>Keine Sitzungen gefunden.</Text> : null}
-      {m.projects.map(p => {
-        const b = busy.get(p.path)
-        const pTips: [string, number, string, (() => void) | null][] = [
-          [`pc-wait-${p.path}`, p.waiting, 'Neueste wartende Sitzung öffnen', open1(newestOf(m.waiting, p.path))],
-          [`pc-run-${p.path}`, p.running, 'Neueste laufende Sitzung öffnen', open1(newestOf(m.running, p.path))],
-          [`pc-done-${p.path}`, p.done, 'Neueste fertige Sitzung öffnen', open1(newestOf(m.done, p.path))],
-          [`pc-clean-${p.path}`, p.cleanup, `Aufräumen in ${p.name} starten`, p.path === here ? () => pressCleanup($, ctx) : null],
-        ]
-        const emoji = ['👉', '⏳', '🟩', '🧹'] as const
-        return (
-          <Box key={`p-${p.path}`} position="relative" flexDirection="row" alignItems="center" columnGap={1}>
-            <Text dimColor={off}>{p.name}</Text>
-            {pTips.map(([key, n, , action], i) => pchip(key, emoji[i]!, n, action))}
-            <Box flexGrow={1} />
-            {b === 'starting' ? <Text key={`pb-${p.path}`} dimColor>⏳ …</Text>
-              : b === 'started' ? <Text key={`pb-${p.path}`} color={STATE_COLOR.done}>↵ Enter drücken</Text>
-              : p.batch ? <Button key={`pb-${p.path}`} plain label="→ Batch" onPress={() => pressOpen($, p.batch as HomeSession)} />
-              : <Button key={`pb-${p.path}`} variant="primary" label={confirmFor === p.path ? `Woche ${s.rings[0]?.pct ?? ''} % – trotzdem?` : '＋ Batch'} onPress={() => pressBatch($, p)} />}
-            {pTips.map(([key, n, text, action]) => pcard(key, n, text, action))}
-          </Box>
-        )
-      })}
-    </Box>
+  /** C10: a count with its state word; a drawn chip that takes the press, or dim info without an action. */
+  const chip = (key: string, text: string, action: (() => void) | null, size: 'md' | 'sm' = 'md') =>
+    action
+      ? tip(`${key}-wrap`, pressImg(`${key}-btn`, chipSvg(text, off, false, size), chipSvg(text, off, true, size), text, () => { menuOpen = false; action() }))
+      : infoChip(key, text, size)
+  const open1 = (x: HomeSession | undefined) => (x ? () => pressOpen($, x) : null)
+  const nW = m.waiting.length
+  const nR = m.running.length
+  const nD = m.done.length
+  const doneText = archiving ? `🟩 ${nD} archivieren …` : archiveConfirm ? `🟩 Sicher? ${nD} archivieren` : `🟩 ${nD} fertig`
+  const sumTips: [string, number, string][] = [
+    ['t-wait', nW, 'Öffnet die Sitzung, die am längsten wartet'],
+    ['t-run', nR, 'Öffnet die zuletzt gestartete laufende Sitzung'],
+    ['t-done', nD, 'Archiviert alle fertigen Sitzungen, nach einer Rückfrage'],
+  ]
+  const sessions = section('home-sessions', 'Sitzungen', 'alle Projekte', [
+    <Box key="home-acts" position="relative" flexDirection="row" flexWrap="wrap" alignItems="center" columnGap={1} rowGap={1} {...spot('chips')}>
+      {chip('t-wait', `👉 ${nW} ${plural(nW, 'wartet', 'warten')}`, nW ? open1(m.waiting[0]) : null)}
+      {chip('t-run', `⏳ ${nR} ${plural(nR, 'läuft', 'laufen')}`, nR ? open1(m.running[0]) : null)}
+      {chip('t-done', doneText, nD ? () => pressArchive($, ctx, m.done) : null)}
+      {sumTips.map(([key, n, text]) => (n ? tipCard(`${key}-wrap`, text) : null))}
+    </Box>,
+  ])
+
+  // This session's project first: its row carries the cleanup press (the band's run cleans THIS repo only).
+  const ordered = [...m.projects.filter(p => p.path === here), ...m.projects.filter(p => p.path !== here)]
+  const projectRow = (p: HomeProject) => {
+    const b = busy.get(p.path)
+    const isHere = p.path === here
+    const cleanText = isHere && cleanBusy === 'starting' ? '🧹 startet …' : isHere && cleanBusy === 'started' ? '🧹 Plan läuft' : isHere ? `🧹 ${p.cleanup} aufräumen` : `🧹 ${p.cleanup}`
+    // [key, count, chip text, tip, press]; a 0 is left out of a row, it would only repeat the summary's dim zeros.
+    const parts: [string, number, string, string, (() => void) | null][] = [
+      [`pc-wait-${p.path}`, p.waiting, `👉 ${p.waiting}`, 'Neueste wartende Sitzung öffnen', open1(newestOf(m.waiting, p.path))],
+      [`pc-run-${p.path}`, p.running, `⏳ ${p.running}`, 'Neueste laufende Sitzung öffnen', open1(newestOf(m.running, p.path))],
+      [`pc-done-${p.path}`, p.done, `🟩 ${p.done}`, 'Neueste fertige Sitzung öffnen', open1(newestOf(m.done, p.path))],
+      [isHere ? 't-clean' : `pc-clean-${p.path}`, p.cleanup, cleanText, `Räumt erledigte Branches und Worktrees in ${p.name} auf`, isHere ? () => pressCleanup($, ctx) : null],
+    ]
+    return (
+      <Box key={`p-${p.path}`} position="relative" flexDirection="row" flexWrap="wrap" alignItems="center" columnGap={1} rowGap={1}>
+        {drawn(`p-${p.path}-name`, p.name, { px: ROW_PX, weight: isHere ? 600 : 500, color: off ? HEAD_TEXT.off : HEAD_TEXT.on })}
+        {isHere ? drawn(`p-${p.path}-here`, 'hier', { px: SECTION_PX, color: HEAD_TEXT.offDim }) : null}
+        {parts.map(([key, n, text, , action]) => (n ? chip(key, text, action, 'sm') : null))}
+        <Box flexGrow={1} />
+        {b === 'starting' ? <Text key={`pb-${p.path}`} dimColor>⏳ …</Text>
+          : b === 'started' ? <Text key={`pb-${p.path}`} color={STATE_COLOR.done}>↵ Enter drücken</Text>
+          : p.batch ? <Button key={`pb-${p.path}`} label="→ Batch" onPress={() => pressOpen($, p.batch as HomeSession)} />
+          : <Button key={`pb-${p.path}`} variant="primary" label={confirmFor === p.path ? `Woche ${s.rings[0]?.pct ?? ''} % – trotzdem?` : '＋ Batch'} onPress={() => pressBatch($, p)} />}
+        {parts.map(([key, n, , text, action]) => (n && action ? tipCard(`${key}-wrap`, text) : null))}
+      </Box>
+    )
+  }
+  const projects = section(
+    'home-projects', 'Projekte', 'je Projekt',
+    m.projects.length === 0 ? [<Text key="home-projects-empty" dimColor>Keine Sitzungen gefunden.</Text>] : ordered.map(projectRow),
+    spot('batch'),
   )
   const last = tourStep === TOUR_STEPS.length - 1
   // oq-scrim: `Color` admits any string ("a raw color, a name or hex"), so an 8-digit hex carries alpha on a surface that
@@ -1914,7 +1963,7 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
   )
   return frame(
     s.error ? <Text key="home-error" color="#f85149">{s.error}</Text> : null,
-    acts,
+    sessions,
     projects,
     scrim,
     tour,

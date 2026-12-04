@@ -1147,7 +1147,7 @@ const FABLE_LIVE = JSON.stringify({ timestamp: new Date(NOW - 60_000).toISOStrin
 const RL_5H = { kind: 'five_hour', percentUsed: 72, resetsAt: new Date(NOW + 2 * 3_600_000).toISOString() } // 5h at 72 %, 2 h left → yellow
 const RL_WK = { kind: 'seven_day', percentUsed: 83, resetsAt: new Date(NOW + 1000 * 60_000).toISOString() } // Wk due: < 24 h to its reset
 
-test('A6/A7 footer usage as numbers, one item: inline after the word as "5h 72 %" in the level colour; the line under the input stays the engine row unchanged', async ($, on) => {
+test('A6/A7 footer usage as numbers, one item: inline after the word as "5h 72%" in the level colour; the line under the input stays the engine row unchanged', async ($, on) => {
   engine(on)
   await $.session.start({ cwd: REPO, surface: 'desktop', isInteractive: true })
   await $.session.measure({ context: { window: 200000, tokens: 20000, percent: 10 }, rateLimits: [RL_5H], changed: ['rateLimits'] } as any)
@@ -1157,7 +1157,7 @@ test('A6/A7 footer usage as numbers, one item: inline after the word as "5h 72 %
   const text = JSON.stringify(group)
   expect(JSON.stringify(await mode.find({ key: 'devops-mode-row' }))).not.toMatch(/flexWrap/) // the slot cuts instead of wrapping (verified 2026-11-29)
   expect(group.props.flexShrink).toBe(0)
-  expect(text).toMatch(/5h 72 %/)
+  expect(text).toMatch(/5h 72%/) // no space before % (2026-12-04): the slot cut "Fb 100 %" to "Fb 100…"
   expect(text).not.toMatch(/[▰▱│]/) // no glyph bar
   expect(text).not.toMatch(/ m"|\d h"|Svg/) // no reset time, no image
   const fh: any = await mode.find({ type: 'Text', text: /^5h 72/ })
@@ -1180,6 +1180,9 @@ test('A7 two usage items: both stay inline in the footer row after the word at t
   expect(group.children.length).toBe(2)
   expect(group.props.columnGap).toBe(1)
   expect((await mode.find({ key: 'devops-mode-row' }) as any).props.columnGap).toBe(1)
+  // None of our parts gives up width in the slot (2026-12-04: "Fb 100 %" was cut to "Fb 100…" with room left in the row).
+  expect((await mode.find({ key: 'devops-mode-row' }) as any).props.flexShrink).toBe(0)
+  expect((await mode.find({ key: 'devops-mode-word' }) as any).props.flexShrink).toBe(0)
   expect(JSON.stringify(await mode.find({ type: 'Text', text: /^Wk 83/ }))).toMatch(/dimColor/) // on pace → white → dim
   expect(JSON.stringify(await mode.find({ type: 'Text', text: /^5h 72/ }))).toMatch(/#e6c36a/) // 12 points ahead → yellow
   await mode.unmount()
@@ -1232,7 +1235,7 @@ test('A7 three usage items: the footer row holds the word only, the line under t
   const hint = await $.ui.mount({ ...HINT, surface: 'desktop' })
   const group: any = await hint.find({ key: 'devops-hint-usage' })
   expect(group.children.length).toBe(3)
-  expect(JSON.stringify(group)).toMatch(/Wk 83 %.*Fb 61 %.*5h 72 %/)
+  expect(JSON.stringify(group)).toMatch(/Wk 83%.*Fb 61%.*5h 72%/)
   expect(await hint.find({ key: 'devops-status' })).toBeUndefined() // nothing else of devops under the input
   expect(await hint.find({ key: 'devops-optout' })).toBeUndefined()
   expect(JSON.stringify(await hint.find({ type: 'Text', text: /engine/ }))).toMatch(/engine/)
@@ -2436,7 +2439,7 @@ test('/devops toggles the devops Home pane with a one-line answer; the terminal 
   await hint.unmount()
 })
 
-test('home: the bed chip "Ins Bett" asks in a row with Ja / Nein, then starts the shutdown watcher and shows whom it waits for; the chip reads "Abbrechen" and stops it', async ($, on) => {
+test('home: the bed chip "Ins Bett" asks in a banner with Ja / Nein, then starts the shutdown watcher; an amber banner shows whom it waits for and its "Abbrechen" stops it', async ($, on) => {
   const { seen } = engine(on, { files: LOG_FILES })
   on('clock.after', () => new Promise(() => undefined)) // the confirm's own timeout never fires here
   const calls: string[] = []
@@ -2477,8 +2480,11 @@ test('home: the bed chip "Ins Bett" asks in a row with Ja / Nein, then starts th
   await home.press({ key: 'home-bed-yes' })
   expect(await shows(/PC fährt herunter, sobald fertig: Karten/)).toBeDefined()
   expect(calls).toEqual(['start'])
-  expect(await home.find({ text: /Ins-Bett-Modus läuft/ })).toBeDefined() // the chip's tooltip names what its press does
-  await home.press({ key: 'home-bed-btn' }) // now "Abbrechen"
+  expect(await home.find({ text: /Ins-Bett-Modus läuft/ })).toBeDefined() // the amber banner says the mode is on
+  // While armed the chip gives way to the banner: one control per state, the banner's own "Abbrechen".
+  expect(await home.find({ key: 'home-bed-btn' })).toBeUndefined()
+  expect(((await home.find({ key: 'home-bed-cancel' })) as any).props.label).toBe('Abbrechen')
+  await home.press({ key: 'home-bed-cancel' })
   expect(await shows(/Du bestätigst vorher/)).toBeDefined()
   expect(calls).toEqual(['start', 'cancel'])
   expect(seen.toasts.at(-1)).toMatch(/der PC bleibt an/)
@@ -2621,13 +2627,20 @@ test('home r4 head: a drawn title without a dot, its scope and a gear to the set
   expect(powerTree).toMatch(/"hover":\{"scope":"home-tip-[a-z0-9]+","backgroundColor":"transparent"\}/)
   expect(powerTree).toMatch(/"display":"none"\},"hover":\{"scope":"home-tip-[a-z0-9]+","display":"flex"\}/)
   expect(powerTree).toContain('#4cb468') // the switch drawn brighter, revealed on hover
+  // The blank Button sits in a Box that never shrinks: squeezed to the drawing, the native button cut its label with a
+  // visible "…" on every drawn chip (2026-12-03); kept whole, the clip around it cuts it without a mark.
+  expect(powerTree).toContain('"flexShrink":0')
   // Tabs are the app's own buttons, the open one filled.
   expect((await home.find({ key: 'home-tab-overview' }) as any).props.variant).toBe('primary')
   expect((await home.find({ key: 'home-tab-settings' }) as any).props.variant).toBeUndefined()
   // The action chip is drawn one notch larger and pressed through its blank Button.
   const chipImg: any = svgUnder(await home.find({ key: 't-wait-wrap' }))
   expect(chipImg.props.source).toContain('font-size:16px')
-  expect(chipImg.props.source).toContain('1 Öffnen')
+  expect(chipImg.props.source).toContain('👉 1 wartet') // the count says what it counts; the press is in its tip
+  // Two sections, each head naming what it counts.
+  for (const [key, alt] of [['home-sessions', 'SITZUNGEN'], ['home-sessions', '· alle Projekte'], ['home-projects', 'PROJEKTE'], ['home-projects', '· je Projekt']] as const) {
+    expect(svgUnder(await home.find({ key }), alt)).toBeDefined()
+  }
   expect(chip.props.label).toMatch(/^\u2800+$/)
   // 2026-12-01 tips: the card is drawn by the anchor's ROW (never by the anchor, which clipped it at the pane's edge),
   // linked to the anchor by one hover scope, with no fixed width; the tab row's and the chips' open upwards.

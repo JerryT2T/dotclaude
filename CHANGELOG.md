@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.424.4] — 2026-12-04
+
+### Fixed
+- devops Home: drawn chips no longer show a stray "…" (the blank click button over them no longer shrinks).
+- devops Home: an armed "Ins Bett" is one amber banner under the tabs with its own "Abbrechen" instead of a cut-off chip and a loose line.
+
+### Changed
+- devops Home Übersicht: two sections whose heads name their scope ("Sitzungen · alle Projekte", "Projekte · je Projekt"), count chips name their state, this project's row comes first with the cleanup press, one text size per level.
+
+## [0.424.3] — 2026-12-04
+
+### Fixed
+- Footer usage items ("Wk 79%  Fb 100%") are no longer cut with an ellipsis in the Desktop composer row: narrower number form and no shrinking of the devops parts.
+
 ## [0.424.2] — 2026-12-04
 
 ### Fixed
