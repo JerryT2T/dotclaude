@@ -777,6 +777,33 @@ print(json.dumps([a,b,m._finished]))`);
   });
 });
 
+describe.skipIf(!PY)("concept-server owner-gone mark (#1295)", () => {
+  test("POST /owner-gone reports the pending submission without stamping picked-up; /heartbeat says owner_gone until the next pulse", async () => {
+    const proc = startServer();
+    try {
+      await waitReady();
+      const url = (p) => `http://127.0.0.1:${PORT}${p}`;
+      const sub = await fetch(url("/decisions"), {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ submitted: true, action: "implement", submission_id: `owner-gone-${Date.now()}`, decisions: [], comments: [] }),
+      });
+      expect(sub.ok).toBe(true);
+      const { version } = await sub.json();
+      expect((await (await fetch(url("/heartbeat"))).json()).owner_gone).toBe(false);
+      const gone = await (await fetch(url("/owner-gone"), { method: "POST" })).json();
+      expect(gone).toMatchObject({ ok: true, pending: true, version, action: "implement" });
+      // Nobody picked it up: the page must not advance to "Claude verarbeitet".
+      expect((await (await fetch(url("/decisions"))).json())._picked_up_at).toBeFalsy();
+      expect((await (await fetch(url("/heartbeat"))).json()).owner_gone).toBe(true);
+      // A resumed session's pulser clears it.
+      await fetch(url("/heartbeat?pulser=500-5"), { method: "POST" });
+      expect((await (await fetch(url("/heartbeat"))).json()).owner_gone).toBe(false);
+    } finally {
+      await stopServer(proc);
+    }
+  });
+});
+
 describe.skipIf(!PY)("concept-server never replaces an unprocessed close-out (#1289)", () => {
   test("a review after a pending finalize is refused 409 and /decisions still holds the finalize; supersedes and a re-posted finalize pass", async () => {
     const port = PORT + 43;
