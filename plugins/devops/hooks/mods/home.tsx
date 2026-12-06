@@ -249,22 +249,38 @@ export function batchPrompt(p: { name: string; path: string }): string {
 }
 
 /**
- * "🧹 aufräumen" in SITZUNGEN · alle Projekte: the band's own run cleans only this session's repo, so the machine-wide
- * cleanup goes into the prompt box as a request for Claude (the same route as ＋ Batch): every repo of the report with
- * open items, the most first, each through the devops auto-cleanup flow.
+ * "🧹 aufräumen" in SITZUNGEN · alle Projekte: the brief of the background subagent the press spawns ($.agent.spawn,
+ * like the band's own cleanup). No prompt box and no side session: the Desktop app starts a session only on a turn the
+ * person typed (see batchPrompt), and a filled box made the person press Enter for work that needs no question. The
+ * subagent removes only what provably landed, repo by repo (the most open items first), and lists the rest; its answer
+ * reaches this session as the task notification, where Claude puts the open decisions in front of the person.
  */
-export function cleanupAllPrompt(cleanup: Record<string, number>): string {
+export function cleanupAllPrompt(cleanup: Record<string, number>, cwd: string): string {
   const list = Object.entries(cleanup)
     .filter(([, n]) => n > 0)
     .sort((a, b) => b[1] - a[1])
-    .map(([p, n]) => `\`${p}\` (${n})`)
-    .join(', ')
-  return (
-    `🧹 Branches und Worktrees aller Projekte aufräumen: ${list}. ` +
-    'Für jedes Repo nacheinander den devops auto-cleanup ausführen (Belegtes selbst entfernen, Unklares auf eine gemeinsame Entscheidungsseite). ' +
-    'Danach eine Zeile je Repo mit dem Ergebnis.'
-  )
+    .map(([p, n]) => `- ${p} (${n} open items)`)
+  return [
+    'You clean up branches and worktrees of these git repositories, one after another, in this order:',
+    ...list,
+    'Per repo, remove ONLY what provably landed: a local branch or worktree whose work is in the default branch (merged,',
+    'or the same tree / patch-equal per git cherry) and that has no uncommitted or unpushed changes; a local branch whose',
+    'upstream is gone AND whose commits are in the default branch; a worktree entry whose directory no longer exists',
+    '(git worktree prune). Use git branch -d (never -D), git worktree remove (never --force), git worktree prune.',
+    'Never touch: the worktree ' + (cwd || '(this session)') + ' (this session), a worktree another running Claude session uses',
+    '(its folder has a recent .claude/ session marker or is the cwd of a running claude process), the default branch, a',
+    'branch with an open pull request, any stash, any remote branch. Never discard uncommitted changes, never push, never',
+    'commit, never change a file. Run every command in the foreground: never run_in_background, never poll.',
+    'Everything that is not provably landed stays and goes into the report with its evidence (unmerged commits,',
+    'uncommitted files, open PR) and one recommendation: Integrieren, Neu umsetzen, Entfernen or Behalten.',
+    'Answer in German markdown, no preamble:',
+    '## Aufgeräumt — one line per repo: what was removed (or "nichts Belegtes").',
+    '## Braucht deine Entscheidung — one list item per kept item: repo, branch/worktree, evidence, recommendation.',
+    'If nothing needs a decision, say so in one line under that heading.',
+  ].join('\n')
 }
+
+export const CLEANUP_ALL_DESC = 'Branch cleanup (all projects)'
 
 /** The info card's figures as tiles; no token gain → measured facts take the headline's place. */
 export function infoTiles(d: InfoData | null, loc: Locale): { tiles: InfoRow[]; noGain: boolean } {
@@ -470,6 +486,8 @@ export type HomeCtx = {
   budget: Budget | null
   /** The repo root of this session: the cleanup session starts there. */
   root: string
+  /** This session's folder: the all-projects cleanup never touches it. */
+  cwd: string
   loadInfo: () => Promise<InfoData>
   /** ⏻ menu: switch one level off or on; `on` without a level lifts every level that is off. */
   switchOpt: (mode: 'off' | 'on', scope?: 'session' | 'project' | 'global') => Promise<void>
@@ -506,6 +524,8 @@ let confirmFor = ''
 const CLEANUP_KEY = '__cleanup__'
 const CLEANUP_ALL_KEY = '__cleanup_all__'
 const busy = new Map<string, 'starting' | 'started' | 'failed'>()
+/** The all-projects cleanup subagent while it runs ('' = none). */
+let cleanAllAgent = ''
 let paneOpen = false
 let browsers: BrowserState | null = null
 let browsersAt = 0
@@ -722,6 +742,7 @@ export function refreshHome($: EngineInterface, ctx: HomeCtx, force = false): vo
   void (async () => {
     let loaded = false
     try {
+      await cleanAllCheck($).catch(() => undefined)
       const now = await $.clock.now()
       if (force || !snap || now - snap.at >= STALE_MS) {
         loaded = true
@@ -824,32 +845,48 @@ function pressBatch($: EngineInterface, p: HomeProject): void {
   })()
 }
 
-/** "🧹 N aufräumen" (alle Projekte): the request goes into the prompt box like ＋ Batch; a draft is never overwritten. */
-function pressCleanupAll($: EngineInterface, cleanup: Record<string, number>): void {
-  if (busy.get(CLEANUP_ALL_KEY) === 'starting') return
+/**
+ * "🧹 N aufräumen" (alle Projekte): one press starts the cleanup at once as a background subagent (cleanupAllPrompt),
+ * no prompt box, no Enter. The chip reads "räumt auf …" and takes no press until the subagent ends (cleanAllCheck).
+ */
+function pressCleanupAll($: EngineInterface, ctx: HomeCtx, cleanup: Record<string, number>): void {
+  if (busy.has(CLEANUP_ALL_KEY) && busy.get(CLEANUP_ALL_KEY) !== 'failed') return
   busy.set(CLEANUP_ALL_KEY, 'starting')
   $.ui.invalidate('ui.render')
   void (async () => {
-    const text = cleanupAllPrompt(cleanup)
     try {
-      const box = await $.prompt.read().catch(() => null)
-      const draft = box && typeof box.text === 'string' ? box.text.trim() : ''
-      if (draft && draft !== text) throw new Error('draft')
-      const r = await $.prompt.fill({ text })
-      if (!r.isFilled) throw new Error(r.refusal || 'refused')
-      holdBusy($, CLEANUP_ALL_KEY, 'started', 30_000)
-      $.ui.toast('Enter drücken: Claude räumt alle Projekte auf', { timeoutMs: 8000 })
+      const r = await $.agent.spawn({
+        prompt: cleanupAllPrompt(cleanup, ctx.cwd),
+        description: CLEANUP_ALL_DESC,
+        subagentType: 'general-purpose',
+        model: 'opus',
+      })
+      if (r.deny !== undefined) throw new Error(String(r.deny))
+      let id = r.agentId
+      if (!id) {
+        const listed = (await $.agent.list()).filter(a => a.description === CLEANUP_ALL_DESC)
+        id = listed.length ? listed[listed.length - 1].id : undefined
+      }
+      if (!id) throw new Error('kein Agent gestartet')
+      cleanAllAgent = id
+      busy.set(CLEANUP_ALL_KEY, 'started')
+      $.ui.invalidate('ui.render')
+      $.ui.toast('🧹 Aufräumen aller Projekte läuft im Hintergrund – das Ergebnis kommt in den Chat', { timeoutMs: 6000 })
     } catch (err) {
       holdBusy($, CLEANUP_ALL_KEY, 'failed', 8000)
-      const why = err instanceof Error ? err.message : ''
-      $.ui.toast(
-        why === 'draft'
-          ? 'In der Eingabe steht schon Text. Leere sie oder schick sie ab, dann noch einmal 🧹.'
-          : 'Eingabe nicht erreichbar. Schreib Claude: „Räume die Branches aller Projekte auf“.',
-        { timeoutMs: 10_000 },
-      )
+      $.ui.toast(`🧹 Aufräumen nicht gestartet: ${err instanceof Error ? err.message : 'unbekannt'}`, { timeoutMs: 10_000 })
     }
   })()
+}
+
+/** Gives the all-projects 🧹 back once its subagent is no longer running (checked on every refresh of the pane). */
+async function cleanAllCheck($: EngineInterface): Promise<void> {
+  if (!cleanAllAgent || busy.get(CLEANUP_ALL_KEY) !== 'started') return
+  const a = (await $.agent.list().catch(() => [])).find(x => x.id === cleanAllAgent)
+  if (a && a.status === 'running') return
+  cleanAllAgent = ''
+  busy.delete(CLEANUP_ALL_KEY)
+  $.ui.invalidate('ui.render')
 }
 
 function pressCleanup($: EngineInterface, ctx: HomeCtx): void {
@@ -1187,13 +1224,29 @@ export function bedChipSvg(label: string, tone: BedTone, lit = false): { source:
 export type StatFact = { key: string; value: string; label: string; sub: string }
 /**
  * What devops costs. `own` = tokens of hook text that reached the model (token log) or, without it, the hook
- * output of the telemetry rollup. `pct` = price-weighted share of the main thread's token use, `ctxPct` = share of
- * the new context; both null without the token log. `blocks` = broad searches the token guard held back.
+ * output of the telemetry rollup. `pct` = price-weighted share of the whole token use (main thread and
+ * subagents), `mainPct` = the same for the main thread alone, `ctxPct` = share of the new context, `fresh` = that
+ * new context; `netPct` = (kept out − own) as a weighted share, negative when devops costs more than it keeps
+ * out. All null without the token log. `subShare` = the subagents' part of the use (null without their usage),
+ * `skipped` = hook text of sessions without a measured use. `blocks` = searches and reads the token guard held back.
  */
-export type StatCost = { own: number; pct: number | null; ctxPct: number | null; fresh: number | null; from: number | null; blocks: number; balance: StatBalance | null }
+export type StatCost = {
+  own: number
+  pct: number | null
+  mainPct: number | null
+  ctxPct: number | null
+  netPct: number | null
+  subShare: number | null
+  skipped: number
+  fresh: number | null
+  from: number | null
+  blocks: number
+  balance: StatBalance | null
+}
 /**
- * The circa token balance of 7 days: `kept` = what the token guard held back, each broad search capped at what the
- * tool can return (an upper bound); `own` = the hooks' output of the same 7 days (telemetry rollup); net = kept − own.
+ * The circa token balance of 7 days: `kept` = what the token guard held back (a held-back broad search at its
+ * measured average result, a read at its size); `own` = the hook text of the same 7 days (token log, else the
+ * telemetry rollup's whole hook output); net = kept − own.
  */
 export type StatBalance = { kept: number; own: number; net: number }
 
@@ -1219,12 +1272,36 @@ export const PRICE = { write: 1.25, read: 0.1, out: 5 } as const
  * devops' share of the token use. Its text is input: it enters the context once (a cache write) and is read on
  * every later call (cache reads), like any other context, so its share of the input side equals its share of the
  * new context; output never comes from devops. Weighting therefore only shrinks the context share by the output part.
+ * Main thread and subagents are weighed apart, each hook text against its own side's new context, and summed over
+ * the whole use. `kept` (tokens the guard kept out of the main context) gives the net: (kept − own) ÷ use, signed.
  */
-export function costShare(t: TokenShare): { ctxPct: number; pct: number } {
-  const ctxShare = Math.min(1, t.ctx / t.fresh)
-  const inSide = PRICE.write * t.fresh + PRICE.read * t.read
-  const total = inSide + PRICE.out * t.out
-  return { ctxPct: ctxShare * 100, pct: total > 0 ? (ctxShare * inSide * 100) / total : 0 }
+export function costShare(t: TokenShare, kept = 0): { ctxPct: number; pct: number; mainPct: number; netPct: number; subShare: number | null } {
+  const mainCtx = t.mainCtx ?? t.ctx
+  const subCtx = t.subCtx ?? 0
+  const subFresh = t.subFresh ?? 0
+  const mainIn = PRICE.write * t.fresh + PRICE.read * t.read
+  const mainTotal = mainIn + PRICE.out * t.out
+  const subIn = PRICE.write * subFresh + PRICE.read * (t.subRead ?? 0)
+  const subTotal = subFresh > 0 ? subIn + PRICE.out * (t.subOut ?? 0) : 0
+  const total = mainTotal + subTotal
+  const mainOwn = Math.min(1, mainCtx / t.fresh) * mainIn
+  const own = mainOwn + (subFresh > 0 ? Math.min(1, subCtx / subFresh) * subIn : 0)
+  const keptW = Math.min(1, Math.max(0, kept) / t.fresh) * mainIn
+  const of = (v: number, base: number) => (base > 0 ? (v * 100) / base : 0)
+  return {
+    ctxPct: of(mainCtx + subCtx, t.fresh + subFresh),
+    pct: of(own, total),
+    mainPct: of(mainOwn, mainTotal),
+    netPct: of(keptW - own, total),
+    subShare: subFresh > 0 ? of(subTotal, total) : null,
+  }
+}
+
+/** "−1,1" / "+0,4" / "0": a signed share, the sign always written. */
+export function signedPct(p: number): string {
+  const a = Math.abs(p)
+  if (a < 0.05) return '0'
+  return `${p > 0 ? '+' : '−'}${pctText(a)}`
 }
 
 /** "4,3" below 10, "12" above: a share without false precision. */
@@ -1281,15 +1358,20 @@ export function statModel(d: InfoData | null): { wins: StatFact[]; cost: StatCos
   const t = d.tokens || null
   const b = d.benefit
   const kept = b.kept7 ?? b.net7
-  const balance: StatBalance | null = d.overhead && (b.blocks7 + b.released7 > 0 || kept > 0)
-    ? { kept, own: d.overhead.ownTokens7, net: kept - d.overhead.ownTokens7 }
+  // Own use: the hook text that reached the model (token log); the telemetry rollup only without it.
+  const own = t ? t.ctx : d.overhead ? d.overhead.ownTokens7 : null
+  const balance: StatBalance | null = own !== null && (t || d.overhead) && (b.blocks7 + b.released7 > 0 || kept > 0)
+    ? { kept, own, net: kept - own }
     : null
   let cost: StatCost | null = null
   if (t) {
-    const s = costShare(t)
-    cost = { own: t.ctx, pct: s.pct, ctxPct: s.ctxPct, fresh: t.fresh, from: t.from, blocks: b.blocks7, balance }
+    const s = costShare(t, kept)
+    cost = {
+      own: t.ctx, pct: s.pct, mainPct: s.mainPct, ctxPct: s.ctxPct, netPct: s.netPct, subShare: s.subShare, skipped: t.skipped ?? 0,
+      fresh: t.fresh + (t.subFresh ?? 0), from: t.from, blocks: b.blocks7, balance,
+    }
   } else if (d.overhead) {
-    cost = { own: d.overhead.ownTokens7, pct: null, ctxPct: null, fresh: null, from: null, blocks: b.blocks7, balance }
+    cost = { own: d.overhead.ownTokens7, pct: null, mainPct: null, ctxPct: null, netPct: null, subShare: null, skipped: 0, fresh: null, from: null, blocks: b.blocks7, balance }
   }
   return { wins, cost }
 }
@@ -1299,14 +1381,21 @@ export function costDetail(c: StatCost, loc: Locale): string[] {
   const lines: string[] = []
   if (c.pct !== null && c.fresh !== null && c.ctxPct !== null) {
     lines.push(`Gemessen${c.from !== null ? ` seit ${dayMonthDe(c.from)}` : ''}: ≈ ${compactTokens(c.own, loc)} Tokens devops-Text von ≈ ${compactTokens(c.fresh, loc)} neuem Kontext (${pctText(c.ctxPct)} %).`)
+    if (c.subShare !== null && c.mainPct !== null) {
+      lines.push(`Subagenten sind ${pctText(c.subShare)} % deines Verbrauchs und zählen mit; im Hauptthread allein ${pctText(c.mainPct)} %.`)
+    } else {
+      lines.push('Eher zu hoch: Hook-Text in Subagenten zählt mit, deren Verbrauch noch nicht (erst ab Token-Log 0.2.0 gemessen).')
+    }
     lines.push('Gewichtet wie Abo und API: Cache-Lesen 0,1×, Cache-Schreiben 1,25×, Ausgabe 5×. devops-Text ist Eingabe und wird wie jeder Kontext meist aus dem Cache gelesen; die Ausgabe stammt nie von devops.')
-    lines.push('Eher zu hoch: Hook-Text in Nebenagenten zählt mit, deren Verbrauch nicht.')
+    if (c.skipped > 0) lines.push(`Ausgelassen: ≈ ${compactTokens(c.skipped, loc)} Tokens Hook-Text aus Sitzungen, deren Verbrauch nicht gemessen wurde.`)
   } else {
     lines.push('Hook-Ausgabe der letzten 7 Tage, Zeichen ÷ 4. Den Anteil am Verbrauch misst erst das Token-Log (Alpha).')
   }
   if (c.balance) {
-    lines.push(`Ferngehalten ≈ ${compactTokens(c.balance.kept, loc)}: ${c.blocks} große ${c.blocks === 1 ? 'Suche' : 'Suchen und Lesezugriffe'} angehalten, jede mit dem Maximum gerechnet, das Grep (250 Zeilen) oder Glob (100 Dateien) liefern kann. Zirka, eher zu hoch.`)
-    lines.push(`Eigenverbrauch ≈ ${compactTokens(c.balance.own, loc)}: alles, was die Hooks in 7 Tagen ausgaben, Zeichen ÷ 4.`)
+    lines.push(`Ferngehalten ≈ ${compactTokens(c.balance.kept, loc)}: ${c.blocks} ${c.blocks === 1 ? 'Suche oder Lesezugriff' : 'Suchen und Lesezugriffe'} angehalten; eine große Suche zählt mit dem gemessenen Ø ihres Ergebnisses, ein Lesezugriff mit seiner Größe.`)
+    lines.push(c.pct !== null
+      ? `Eigenverbrauch ≈ ${compactTokens(c.balance.own, loc)}: der devops-Text, der in 7 Tagen ins Modell ging.`
+      : `Eigenverbrauch ≈ ${compactTokens(c.balance.own, loc)}: alles, was die Hooks in 7 Tagen ausgaben, Zeichen ÷ 4.`)
   }
   return lines
 }
@@ -1787,7 +1876,13 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
           <Text key="home-stat-share" bold size="title" tabular>{cost.pct !== null ? `≈ ${pctText(cost.pct)} %` : `≈ ${compactTokens(cost.own, loc)}`}</Text>
           <Text dimColor>{cost.pct !== null ? 'deines Token-Verbrauchs, nach Preis gewichtet' : 'Tokens Hook-Text in 7 Tagen'}</Text>
         </Box>
-        {cost.balance ? (
+        {cost.netPct !== null && cost.balance ? (
+          <Box key="home-stat-netpct" flexDirection="row" alignItems="center" columnGap={1}>
+            <Text>Netto</Text>
+            <Text key="home-stat-net" bold tabular color={cost.netPct >= 0 ? HEAD.on.dot : OWN_COLOR}>{`≈ ${signedPct(cost.netPct)} %`}</Text>
+            <Text dimColor size="footnote">Ferngehalten − Eigenverbrauch</Text>
+          </Box>
+        ) : cost.balance ? (
           <Box key="home-stat-balance" flexDirection="row" alignItems="center" columnGap={1}>
             <Text>Token-Bilanz</Text>
             <Text key="home-stat-net" bold tabular color={cost.balance.net >= 0 ? HEAD.on.dot : OWN_COLOR}>{`≈ ${signedTokens(cost.balance.net, loc)}`}</Text>
@@ -1966,17 +2061,18 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
     ['t-wait', nW, 'Öffnet die Sitzung, die am längsten wartet'],
     ['t-run', nR, 'Öffnet die zuletzt gestartete laufende Sitzung'],
     ['t-done', nD, 'Archiviert alle fertigen Sitzungen, nach einer Rückfrage'],
-    ['t-clean-all', nC, 'Schreibt den Aufräum-Auftrag für alle Projekte in die Eingabe; Enter startet ihn'],
+    ['t-clean-all', nC, 'Räumt Belegtes in allen Projekten im Hintergrund auf; Unklares kommt als Liste in den Chat'],
   ]
   const cleanAllBusy = busy.get(CLEANUP_ALL_KEY)
-  const cleanAllText = cleanAllBusy === 'started' ? '🧹 Enter drücken' : `🧹 ${nC} aufräumen`
+  const cleanAllRuns = cleanAllBusy === 'starting' || cleanAllBusy === 'started'
+  const cleanAllText = cleanAllRuns ? '🧹 räumt auf …' : `🧹 ${nC} aufräumen`
   const sessions = section('home-sessions', 'Sitzungen', 'alle Projekte', [
     <Box key="home-acts" position="relative" flexDirection="row" flexWrap="wrap" alignItems="center" columnGap={1} rowGap={1} {...spot('chips')}>
       {chip('t-wait', `👉 ${nW} ${plural(nW, 'wartet', 'warten')}`, nW ? open1(m.waiting[0]) : null)}
       {chip('t-run', `⏳ ${nR} ${plural(nR, 'läuft', 'laufen')}`, nR ? open1(m.running[0]) : null)}
       {chip('t-done', doneText, nD ? () => pressArchive($, ctx, m.done) : null)}
-      {chip('t-clean-all', cleanAllText, nC ? () => pressCleanupAll($, m.cleanupBy) : null)}
-      {sumTips.map(([key, n, text]) => (n ? tipCard(`${key}-wrap`, text) : null))}
+      {chip('t-clean-all', cleanAllText, nC && !cleanAllRuns ? () => pressCleanupAll($, ctx, m.cleanupBy) : null)}
+      {sumTips.map(([key, n, text]) => (n && !(key === 't-clean-all' && cleanAllRuns) ? tipCard(`${key}-wrap`, text) : null))}
     </Box>,
   ])
 

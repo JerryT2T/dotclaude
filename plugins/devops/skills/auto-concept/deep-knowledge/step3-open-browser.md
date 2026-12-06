@@ -60,6 +60,14 @@ and show the pane; that is the user's tab. Running the command below as well ope
 twice. The command is for the non-fast path only. A repeated `verify` on the
 same bridge run opens nothing and answers `already_open: true`.
 
+**Must not take focus → `--minimized` (#1293).** A session that must never pull the
+user out of the foreground (a running fullscreen game, a presentation, a project rule
+that says so) still opens the page at once: `verify --state <file> --minimized` (and
+`open-url --url <u> --minimized`) opens it without activation (Windows `start "" /min`,
+macOS `open -g`). A project that always wants this sets `CONCEPT_OPEN_MINIMIZED=1`.
+Never hold the page back or set `CONCEPT_OPEN_NO_BROWSER=1` for this; tell the user in
+one line that the page waits in the taskbar.
+
 The **only** correct invocation is the OS `start`/`open` shell command
 that hands the URL to the user's default Edge window, which then opens
 a new tab. The exact command per platform:

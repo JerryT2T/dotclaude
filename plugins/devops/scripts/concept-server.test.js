@@ -776,3 +776,75 @@ print(json.dumps([a,b,m._finished]))`);
     expect(out).toEqual([false, true, null]);
   });
 });
+
+describe.skipIf(!PY)("concept-server owner-gone mark (#1295)", () => {
+  test("POST /owner-gone reports the pending submission without stamping picked-up; /heartbeat says owner_gone until the next pulse", async () => {
+    const proc = startServer();
+    try {
+      await waitReady();
+      const url = (p) => `http://127.0.0.1:${PORT}${p}`;
+      const sub = await fetch(url("/decisions"), {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ submitted: true, action: "implement", submission_id: `owner-gone-${Date.now()}`, decisions: [], comments: [] }),
+      });
+      expect(sub.ok).toBe(true);
+      const { version } = await sub.json();
+      expect((await (await fetch(url("/heartbeat"))).json()).owner_gone).toBe(false);
+      const gone = await (await fetch(url("/owner-gone"), { method: "POST" })).json();
+      expect(gone).toMatchObject({ ok: true, pending: true, version, action: "implement" });
+      // Nobody picked it up: the page must not advance to "Claude verarbeitet".
+      expect((await (await fetch(url("/decisions"))).json())._picked_up_at).toBeFalsy();
+      expect((await (await fetch(url("/heartbeat"))).json()).owner_gone).toBe(true);
+      // A resumed session's pulser clears it.
+      await fetch(url("/heartbeat?pulser=500-5"), { method: "POST" });
+      expect((await (await fetch(url("/heartbeat"))).json()).owner_gone).toBe(false);
+    } finally {
+      await stopServer(proc);
+    }
+  });
+});
+
+describe.skipIf(!PY)("concept-server never replaces an unprocessed close-out (#1289)", () => {
+  test("a review after a pending finalize is refused 409 and /decisions still holds the finalize; supersedes and a re-posted finalize pass", async () => {
+    const port = PORT + 43;
+    const url = (p) => `http://127.0.0.1:${port}${p}`;
+    const proc = spawn(PY, [SERVER, String(port), "--store", storeFor(port)], { stdio: ["ignore", "pipe", "pipe"] });
+    const post = (o) => fetch(url("/decisions"), {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ submitted: true, decisions: [], comments: [], submission_id: `s-${Math.random()}`, ...o }),
+    });
+    try {
+      const deadline = Date.now() + 10000;
+      while (Date.now() < deadline) {
+        try { if ((await fetch(url("/reload"))).ok) break; } catch { /* not up yet */ }
+        await new Promise(r => setTimeout(r, 150));
+      }
+      const fin = await (await post({ action: "finalize", iteration: "8", stage: "B", final: false })).json();
+      expect(fin.version).toBe(1);
+      // The journal's v9..v13: five review clicks from the switch of round 6.
+      for (let i = 0; i < 5; i++) {
+        const r = await post({ action: "review", iteration: "6" });
+        expect(r.status).toBe(409);
+        expect(await r.json()).toMatchObject({ ok: false, reason: "finalize_in_flight", pending_version: 1, pending_action: "finalize" });
+      }
+      for (const action of ["iterate", "implement", "refine"]) expect((await post({ action })).status).toBe(409);
+      const cur = await (await fetch(url("/decisions"))).json();
+      expect(cur).toMatchObject({ submitted: true, action: "finalize", iteration: "8", _version: 1 });
+      const pend = await (await fetch(url("/pending"))).json();
+      expect(pend).toMatchObject({ pending: true, version: 1, action: "finalize" });
+      // A wrong supersedes is still refused; the right one is the explicit, documented override.
+      expect((await post({ action: "review", supersedes: 7 })).status).toBe(409);
+      expect((await post({ action: "review", supersedes: true })).status).toBe(409);
+      // A finalize over a finalize (re-post of the same close-out) stays allowed.
+      expect((await (await post({ action: "finalize", iteration: "8" })).json()).version).toBe(2);
+      expect((await (await post({ action: "review", iteration: "8", supersedes: 2 })).json()).version).toBe(3);
+      // After the close-out is processed (/reset) anything goes again.
+      await post({ action: "finalize", supersedes: 3 });
+      const reset = await fetch(url("/reset"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ version: 4 }) });
+      expect(reset.ok).toBe(true);
+      expect((await post({ action: "review" })).status).toBe(200);
+    } finally {
+      await stopServer(proc);
+    }
+  }, 30000);
+});

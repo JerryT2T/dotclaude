@@ -2257,7 +2257,7 @@ const HINT = { plugin: 'devops', component: 'PromptHint', props: { isDraft: fals
 
 test('status figures: net of released blocks, measured narrowing, own consumption, credit, ships (pure)', () => {
   const b = benefitFrom(parseJsonl(SAVINGS), NOW)
-  expect(b).toMatchObject({ net7: 20000, kept7: 15000, blocks7: 3, released7: 1, narrowed: 1, narrowedTokens: 78000, since: NOW - 30 * DAY })
+  expect(b).toMatchObject({ net7: 20000, kept7: 400, blocks7: 3, released7: 1, narrowed: 1, narrowedTokens: 78000, since: NOW - 30 * DAY })
   expect(b.last).toEqual({ kind: 'narrowed', tokens: 78000, at: NOW - DAY + 500 })
   // More released than blocked inside the window (the block fell out of it): never a negative saving.
   expect(benefitFrom(parseJsonl(guardRow('released', 10000, NOW - DAY)), NOW).net7).toBe(0)
@@ -2268,7 +2268,19 @@ test('status figures: net of released blocks, measured narrowing, own consumptio
   expect(apiFrom(parseJsonl(API_ROWS), NOW)).toEqual({ usd7: 1.5, runs7: 1 })
   expect(shipsFrom(parseJsonl(SHIP_ROWS), NOW)).toEqual({ branches7: 2, reused7: 1, repos7: 1, stopped7: 1 })
   // The token log: hook text that reached the model against the main thread's usage, 7 days; no usage → no share.
-  expect(tokenShareFrom(parseJsonl(TOKEN_ROWS), NOW)).toEqual({ ctx: 300, fresh: 2010, read: 50000, out: 400, from: NOW - 2 * DAY })
+  expect(tokenShareFrom(parseJsonl(TOKEN_ROWS), NOW)).toEqual({
+    ctx: 300, mainCtx: 300, subCtx: 0, skipped: 0, fresh: 2010, read: 50000, out: 400, subFresh: 0, subRead: 0, subOut: 0, from: NOW - 2 * DAY,
+  })
+  // token-log 0.2.0: subagent hook text against the subagents' own use; a session without any use is left out.
+  const split = [
+    JSON.stringify({ ts: iso(NOW - DAY), sid: 'a', event: 'SessionStart', ctx: 400 }),
+    JSON.stringify({ ts: iso(NOW - DAY), sid: 'a', event: 'PreToolUse', agent: true, ctx: 80 }),
+    JSON.stringify({ ts: iso(NOW - DAY), sid: 'a', event: 'SubagentStart', ctx: 40 }),
+    JSON.stringify({ ts: iso(NOW - DAY), sid: 'a', event: 'SubagentStop', agent: true, ctx: 0, subUsage: { calls: 2, input: 0, cacheRead: 9000, cacheWrite: 1000, output: 50 } }),
+    JSON.stringify({ ts: iso(NOW - DAY), sid: 'a', event: 'Stop', ctx: 0, usage: { calls: 3, input: 10, cacheRead: 50000, cacheWrite: 2000, output: 400 } }),
+    JSON.stringify({ ts: iso(NOW - DAY), sid: 'b', event: 'SessionStart', ctx: 800 }), // never measured
+  ].join('\n')
+  expect(tokenShareFrom(parseJsonl(split), NOW)).toMatchObject({ ctx: 130, mainCtx: 100, subCtx: 30, skipped: 200, fresh: 2010, subFresh: 1000, subRead: 9000, subOut: 50 })
   expect(tokenShareFrom(parseJsonl(JSON.stringify({ ts: iso(NOW - DAY), event: 'SessionStart', ctx: 800 })), NOW)).toBeNull()
   expect(compactTokens(541200, 'de')).toBe('541 k')
   expect(compactTokens(4967765, 'de')).toBe('5,0 M')
@@ -2546,6 +2558,55 @@ test('home: the open pane settles (no render loop under the pointer); 🧹 runs 
   await settle()
 
   expect(spawns).toEqual(['Branch cleanup plan', 'Branch cleanup apply'])
+  await home.unmount()
+})
+
+test('home: the all-projects 🧹 starts its subagent at once, no prompt box, and reads "räumt auf" until it ends', async ($, on) => {
+  const agents = [{ id: 'x1', description: 'Branch cleanup (all projects)', type: 'general-purpose', status: 'running' }]
+  const { seen } = engine(on, { files: { ...LOG_FILES, '/.claude/orphan-report.json': ORPHAN_REPORT }, agents })
+  on('clock.after', () => new Promise(() => undefined))
+  on('mcp.call', (_: unknown, e: { tool: string }) => {
+    if (e.tool === 'list_sessions') return { value: { isError: false, content: [{ type: 'text', text: '[]' }] } }
+    return { value: { isError: false, content: [{ type: 'text', text: 'ok' }] } }
+  })
+  const fills: string[] = []
+  on('prompt.fill', (_: unknown, e: { text: string }) => (fills.push(e.text), { isFilled: true, text: e.text, cursor: 0 }))
+  const spawns: Array<{ description: string; prompt: string }> = []
+  on('agent.spawn', (_: unknown, e: { description: string; prompt: string }) => (spawns.push(e), { model: 'claude-opus', agentId: 'x1' }))
+  await $.session.start({ cwd: 'P:/Projects/demo/.claude/worktrees/me', surface: 'desktop', isInteractive: true })
+  const settle = async () => { for (let j = 0; j < 400; j++) await Promise.resolve() }
+  const remount = async () => {
+    await home.unmount()
+    await settle()
+    home = await $.ui.mount({ ...pane('devops-home', 'devops Home'), surface: 'desktop' } as any)
+  }
+  let home = await $.ui.mount({ ...pane('devops-home', 'devops Home'), surface: 'desktop' } as any)
+  let btn: unknown
+  for (let i = 0; i < 40 && !btn; i++) {
+    await remount()
+    btn = await home.find({ key: 't-clean-all-btn' })
+  }
+  expect(btn).toBeDefined()
+  await home.press({ key: 't-clean-all-btn' })
+  await settle()
+  expect(spawns.map(s => s.description)).toEqual(['Branch cleanup (all projects)'])
+  expect(spawns[0].prompt).toContain('P:/Projects/demo (3 open items)')
+  expect(spawns[0].prompt).toContain('the worktree P:/Projects/demo/.claude/worktrees/me (this session)')
+  expect(fills).toEqual([])
+  expect(seen.prompts).toEqual([])
+  await remount()
+  expect(await home.find({ key: 't-clean-all-btn' })).toBeUndefined()
+  expect(JSON.stringify(await home.find({ key: 'home-acts' }))).toContain('räumt auf')
+  // A second press while it runs starts nothing; once the subagent ended the chip takes a press again.
+  agents[0].status = 'completed'
+  await home.unmount()
+  await settle()
+  await $.ui.mount({ ...pane('devops-home', 'devops Home'), surface: 'desktop' } as any).then(async h => {
+    home = h
+    for (let i = 0; i < 40 && !(await home.find({ key: 't-clean-all-btn' })); i++) await remount()
+  })
+  expect(await home.find({ key: 't-clean-all-btn' })).toBeDefined()
+  expect(spawns).toHaveLength(1)
   await home.unmount()
 })
 
@@ -3529,7 +3590,7 @@ test('#1204 budget after a resume: a fresh usage-live.json fills empty windows, 
   const live = (o: Record<string, unknown>, ageMs = 60_000) => ({ timestamp: new Date(NOW - ageMs).toISOString(), ...o })
   const fresh = live({ weekly: { pct: 2, resetInMinutes: 9921 }, session: { pct: 7, resetInMinutes: 200 } })
   expect(windowsFromLive(fresh, NOW)).toEqual({ weekly: 2, weeklyResetsAt: NOW - 60_000 + 9921 * 60_000, fiveHour: 7, fiveHourResetsAt: NOW - 60_000 + 200 * 60_000 })
-  for (const bad of [null, 'x', {}, live({ weekly: { pct: 'a' } }), live({ weekly: { pct: 2, resetInMinutes: 9921 } }, 16 * 60_000)]) expect(windowsFromLive(bad, NOW)).toBeNull()
+  for (const bad of [null, 'x', {}, live({ weekly: { pct: 'a' } }), live({ session: { pct: 7, resetInMinutes: 200 } }, 16 * 60_000)]) expect(windowsFromLive(bad, NOW)).toBeNull()
   // Empty session usage (no stored budget) + fresh live → Wk 2 % with its reset.
   const b = budgetForBand(null, fresh, NOW)
   expect(b?.weekly).toBe(2)
@@ -3548,6 +3609,29 @@ test('#1204 budget after a resume: a fresh usage-live.json fills empty windows, 
   const cur = { weekly: 30, weeklyResetsAt: NOW + 86_400_000, fiveHour: 10, fiveHourResetsAt: NOW + 3_600_000, context: null }
   expect(budgetForBand(cur, fresh, NOW)).toEqual(cur)
   expect(bandBars(budgetForBand(null, null, NOW), NOW).map(x => x.empty)).toEqual([true, true])
+})
+
+test('#1310 week bar after a resume on Desktop: the weekly reading counts until its reset, the 5h one only while fresh', () => {
+  const live = (o: Record<string, unknown>, ageMs: number) => ({ timestamp: new Date(NOW - ageMs).toISOString(), ...o })
+  // The observed file: 70 min old, Wk 83 % with 1216 min to its reset, no 5-hour window (Ultra).
+  const old = live({ weekly: { pct: 83, resetInMinutes: 1216 }, session: { pct: 0, resetInMinutes: null } }, 70 * 60_000)
+  expect(windowsFromLive(old, NOW)).toEqual({ weekly: 83, weeklyResetsAt: NOW - 70 * 60_000 + 1216 * 60_000, fiveHour: null, fiveHourResetsAt: null })
+  const bars = bandBars(budgetForBand(null, old, NOW), NOW)
+  expect(bars[0]).toMatchObject({ label: 'Wk', pct: 83 })
+  expect(bars[0].empty).toBeFalsy()
+  expect(bars[0].short).not.toBe('–')
+  // A stale 5-hour reading is no reading: only the weekly one survives the 15 min.
+  const both = live({ weekly: { pct: 40, resetInMinutes: 3000 }, session: { pct: 30, resetInMinutes: 200 } }, 70 * 60_000)
+  expect(windowsFromLive(both, NOW)).toMatchObject({ weekly: 40, fiveHour: null })
+  // A file older than its weekly reset gives no reading (the dash), never the old percentage or a guessed 0 %.
+  const pastReset = live({ weekly: { pct: 83, resetInMinutes: 30 } }, 70 * 60_000)
+  expect(windowsFromLive(pastReset, NOW)).toBeNull()
+  expect(bandBars(budgetForBand(null, pastReset, NOW), NOW)[0]).toMatchObject({ label: 'Wk', empty: true })
+  // Without a reset the weekly reading counts for 3 h, like Fable.
+  expect(windowsFromLive(live({ weekly: { pct: 9 } }, 2 * 3_600_000), NOW)).toMatchObject({ weekly: 9 })
+  expect(windowsFromLive(live({ weekly: { pct: 9 } }, 4 * 3_600_000), NOW)).toBeNull()
+  // A timestamp far in the future stays no reading.
+  expect(windowsFromLive(live({ weekly: { pct: 9, resetInMinutes: 100 } }, -20 * 60_000), NOW)).toBeNull()
 })
 
 test('2026-11-27: a promotion card (🎊) offers the band archive too; the card own archive prompt is not drawn twice', () => {

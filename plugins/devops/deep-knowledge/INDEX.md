@@ -11,7 +11,7 @@ Quick-reference for all deep-knowledge topics. Read this FIRST to find the right
 | [agent-engagement-rules.md](agent-engagement-rules.md) | Interactive Mode — Engagement Rules | The rule block every agent spawned in interactive mode gets as its interactio... |
 | [agent-orchestration.md](agent-orchestration.md) | Agent Orchestration | > **Single-Source-of-Truth for test autonomy decisions:** see [test-autonomy.... |
 | [agent-proactivity-details.md](agent-proactivity-details.md) | Agent Delegation Policy — Details | On demand. The always-on core is `agent-proactivity.md` (tiers, precedence, h... |
-| [agent-proactivity.md](agent-proactivity.md) | Agent Delegation Policy | Always-on (SessionStart). This plugin instruction **is** the standing request |
+| [agent-proactivity.md](agent-proactivity.md) | Agent Delegation Policy | Always-on. This plugin instruction **is** the standing request to use the Agent |
 | [agent-qa-wave.md](agent-qa-wave.md) | QA Wave — Testing Protocol | Testing rules for the QA agent (Wave 3) of an agent run: what to run, how to ... |
 | [api-credits.md](api-credits.md) | API Credits (opt-in) | Run devops' read-only side work on the monthly Claude API credit of a Max/Tea... |
 | [autonomous-execution.md](autonomous-execution.md) | Autonomous Execution — Gate, Guardrails, Late-Permission Protocol | Detailed execution rules for do-run autonomous mode Step 5. Read this at the ... |

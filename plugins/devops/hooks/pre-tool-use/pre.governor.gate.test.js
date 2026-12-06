@@ -165,6 +165,19 @@ describe('governor hooks', () => {
     expect(run(PRE, bash(`node "${m[1]}" wait ${m[2]}`, { tool_use_id: 'w2' })).status).toBe(0);
   });
 
+  it.runIf(win)('a second defer in the same session is one short line that still names the wait command', () => {
+    freshState({ pressure: { priority: [], over: ['ram'] }, culprit: { ram: { name: 'x.exe', cls: 'foreign', text: 'RAM: x.exe 9.0 GB' } } });
+    const first = run(PRE, bash('docker build .', { tool_use_id: 'r1' }));
+    const again = run(PRE, bash('docker build ./b', { tool_use_id: 'r2' }));
+    expect(first.stderr).toMatch(/Do NOT start it another way/);
+    expect(again.status).toBe(2);
+    expect(again.stderr).toMatch(/Deferred again: RAM: x\.exe 9\.0 GB/);
+    expect(again.stderr).toMatch(/cli\.js" wait [\w-]+/);
+    expect(again.stderr.length).toBeLessThan(first.stderr.length / 2);
+    const other = run(PRE, bash('docker build ./c', { tool_use_id: 'r3', session_id: 's2' }));
+    expect(other.stderr).toMatch(/Do NOT start it another way/);
+  });
+
   it.runIf(win)('hooks stay fast (median of 5 < 300 ms per call beyond bare node start)', () => {
     const bare = [];
     const hook = [];
