@@ -95,6 +95,15 @@ function isValidHtmlPath(p) {
   return true;
 }
 
+/**
+ * The concept page's own URL. The bridge serves the page only at its path;
+ * the bare root `/` was a 404 before #1323. Pure.
+ */
+function pageUrl(state) {
+  const rel = String(state.html_path || '').replace(/\\/g, '/');
+  return `http://localhost:${state.port}/${rel.split("/").map(encodeURIComponent).join("/")}`;
+}
+
 /** True when `obj` is a state file this hook can act on. Pure. */
 function isValidState(obj) {
   if (!obj || typeof obj.port !== 'number') return false;
@@ -689,7 +698,8 @@ function buildOfferHint(state, offer, statePath = STATE_PATH) {
     `delete ${OFFER_PATH}, then: ${relaunch}` +
     `${offer.paused ? ` Delete \`paused_at\` from ${statePath} in the same rewrite.` : ''} ` +
     `Read any submission the bridge recovers first, then open the page in the person's browser as in ` +
-    `auto-concept Step 3 (step3-open-browser.md, http://localhost:${state.port}/) and end with the waiting card.`,
+    `auto-concept Step 3 (step3-open-browser.md, the page URL ${pageUrl(state)} — never the bare root ` +
+    `http://localhost:${state.port}/) and end with the waiting card.`,
     `When the prompt is "Konzept ${slug} abschließen": delete ${OFFER_PATH} and run the auto-concept close-out ` +
     `(Step 6, its disposition question) for this concept. Any other prompt leaves the concept alone.`,
   ].join(' ');

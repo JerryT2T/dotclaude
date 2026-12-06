@@ -146,6 +146,10 @@ function armFromPending(hook, root, RC, C, sessionId, budget) {
     const q4 = { header: 'Durchgänge?', question: 'Durchgänge?', options: [] };
     fields = RC.parseRouterAnswers([q4], {}, { doRunArgs: marker.args });
   }
+  // #1319: at a root that is no git repo (P:\Projects running per-repo
+  // subagents) Harden and Polish have no scope — owing them there could only
+  // end in a skip the session may not run. They are owed per repo instead.
+  if (fields && !require('../lib/project-root').findRepoRoot(root)) fields = { ...fields, passes: [] };
   const h = RC.arm(root, { ...fields, source, sessionId: sessionId || marker.sessionId || null });
   // A failed write must not delete the marker (AUD-001): keep it so the next
   // gated call retries this same fallback arm.
@@ -336,9 +340,34 @@ function main(hook) {
   promotePushHead(call, found.contract, root, C, budget, SMALL_GIT_BUDGET_MS);
   if (!call.gates.length) return ok();
 
+  const pass = subagentPass(hook, call, found.contract);
+  if (pass) {
+    if (!call.gates.length) {
+      const r = ok();
+      return { context: r && r.context ? `${pass}\n\n${r.context}` : pass };
+    }
+  }
+
   const countFor = qaCounter(inputRoot || root, call.base, C, Q, budget);
   const refusal = gateRefusal(call, found, RC, countFor, armed, sessionId);
   return refusal ? blocked(refusal) : ok();
+}
+
+/**
+ * #1319: a subagent cannot satisfy the parent's `auto-agents` obligation, nor
+ * may it run `run-contract.js skip` / `done` — blocking its edits under a
+ * contract armed from the click-through defaults only pushed it into editing
+ * around the gate. Under a fallback contract a subagent's edit and commit
+ * gates are dropped from `call` (in place); the parent's own gates (its edits,
+ * commits, the card, the release) still enforce the run. → the context line
+ * for the subagent, or null when nothing was dropped.
+ */
+function subagentPass(hook, call, contract) {
+  if (!hook || !hook.agent_id || !contract || contract.source !== 'fallback') return null;
+  const before = call.gates.length;
+  call.gates = call.gates.filter(g => g !== 'edit' && g !== 'commit');
+  if (call.gates.length === before) return null;
+  return `[run-contract] This subagent call passes: the run contract was armed from the click-through defaults, and only the parent session can meet it (it owes Skill("devops:auto-agents"); its own next edit, commit or card names the step). Do not run run-contract.js skip or done; report the edit as usual.`;
 }
 
 if (require.main === module) {
