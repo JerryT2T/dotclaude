@@ -410,6 +410,9 @@ function setCloseoutFrozen(frozen) {
   });
   // The route pills on the Fund cards are sheet controls that live in the report.
   document.querySelectorAll('[data-fund-pill]').forEach(el => { el.disabled = frozen; });
+  // #1289: the review button is a submit too — never live beside a running close-out.
+  const review = document.getElementById('review-btn');
+  if (review) review.disabled = frozen;
 }
 
 // --- The sheet's second home: docked in the report ---
