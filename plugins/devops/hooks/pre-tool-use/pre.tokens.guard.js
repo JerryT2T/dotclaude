@@ -519,10 +519,10 @@ process.stdin.on('end', () => {
   console.error(`Tool:       ${toolName}`);
   console.error(`Operation:  ${description}`);
   const planLabel = cfg.plan || 'unknown';
-  console.error(`Est. cost:  ~${estimatedTokens.toLocaleString()} tokens  (${pct}% of ${(LIMIT / 1000).toFixed(0)}K context window)`);
+  console.error(`Est. cost:  ~${estimatedTokens.toLocaleString('en-US')} tokens  (${pct}% of ${(LIMIT / 1000).toFixed(0)}K context window)`);
   console.error(isSubagent
-    ? `Threshold:  ${THRESHOLD.toLocaleString()} tokens (${(activePct * 100).toFixed(0)}% of context · sub-agent threshold · ${planLabel})`
-    : `Threshold:  ${THRESHOLD.toLocaleString()} tokens (${(cfg.confirmThresholdPct * 100).toFixed(0)}% of context · ${planLabel})`);
+    ? `Threshold:  ${THRESHOLD.toLocaleString('en-US')} tokens (${(activePct * 100).toFixed(0)}% of context · sub-agent threshold · ${planLabel})`
+    : `Threshold:  ${THRESHOLD.toLocaleString('en-US')} tokens (${(cfg.confirmThresholdPct * 100).toFixed(0)}% of context · ${planLabel})`);
 
   if (toolName === 'Read') {
     const fp = toolInput.file_path || '';
@@ -530,7 +530,7 @@ process.stdin.on('end', () => {
     try {
       const kb = (fs.statSync(absP).size / 1024).toFixed(1);
       console.error(`\nLarge file:`);
-      console.error(`  ${path.relative(process.cwd(), absP).replace(/\\/g, '/')}  (${kb} KB → ~${estimatedTokens.toLocaleString()} tokens)`);
+      console.error(`  ${path.relative(process.cwd(), absP).replace(/\\/g, '/')}  (${kb} KB → ~${estimatedTokens.toLocaleString('en-US')} tokens)`);
     } catch {}
   } else if (verboseSuggestion) {
     console.error(`\nUnbounded output — command has no limit flag.`);
@@ -538,7 +538,7 @@ process.stdin.on('end', () => {
   } else if (matchedFilesOut) {
     console.error(`\nLarge files referenced:`);
     for (const f of matchedFilesOut) {
-      console.error(`  ${f.path}  (~${f.tokens.toLocaleString()} tokens)`);
+      console.error(`  ${f.path}  (~${f.tokens.toLocaleString('en-US')} tokens)`);
     }
   }
 
