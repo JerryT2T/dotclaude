@@ -70,13 +70,27 @@ function threadSummary(sessions) {
  * Checkable plugin rules. `signals` are regexes over guard/hook texts found in
  * the transcript (deterministic layer); rules without signals are model-only.
  */
+// A card-pregate refusal is two header lines, a blank line, then the reasons
+// ("(1/n) " prefixed when several); it counts under the rule of its FIRST
+// reason only, so one refusal is one count.
+const PREGATE_BODY = '[^\\n]*\\n[^\\n]*\\n\\n(?:\\(1/\\d+\\) )?';
+const REASON_VERIFY = '\\[stop\\.flow\\.browsertest\\]';
+const REASON_PENDING = 'Background work is STILL RUNNING';
+const REASON_GAPS = '(?:Requirement gaps|Waits on the user)';
+
 const DEFAULT_RULES = [
   { id: 'card-last', description: 'Every work turn (files changed, tests, ship) ends with the completion card as the LAST action.',
     signals: ['\\[stop\\.flow\\.guard\\] Completion card required', '\\[stop\\.flow\\.guard\\] This turn ended without a completion card'] },
   { id: 'card-relayed', description: 'A rendered completion card is relayed to the user (widget / verbatim markdown), never left in the tool result.',
     signals: ['\\[stop\\.flow\\.guard\\] Card rendered but never relayed', '\\[stop\\.flow\\.guard\\] Card widget skipped'] },
   { id: 'card-format', description: 'The card passes its format gates on the first render (title, result lines, decision points, validation).',
-    signals: ['\\[card-pregate\\] Not rendered', '\\[stop\\.flow\\.guard\\] \\d+ card gates failed', '\\[stop\\.flow\\.guard\\] (Title carries|Result lines violate|Decision points violate|Validation required|Requirement gaps)'] },
+    signals: [`\\[card-pregate\\] Not rendered(?!${PREGATE_BODY}(?:${REASON_VERIFY}|${REASON_PENDING}|${REASON_GAPS}))`, '\\[stop\\.flow\\.guard\\] \\d+ card gates failed', '\\[stop\\.flow\\.guard\\] (Title carries|Result lines violate|Decision points violate|Validation required)'] },
+  { id: 'card-verify', description: 'The browser check / passing test run is done before the card renders (or skipped with a stated reason).',
+    signals: [`\\[card-pregate\\] Not rendered${PREGATE_BODY}${REASON_VERIFY}`, '\\[stop\\.flow\\.browsertest\\] (Code changed|Web-renderable changes|A test ran this session)'] },
+  { id: 'card-pending', description: 'Running background work is declared in the card (`pending`) before it renders.',
+    signals: [`\\[card-pregate\\] Not rendered${PREGATE_BODY}${REASON_PENDING}`, '\\[stop\\.flow\\.guard\\] Background work is STILL RUNNING'] },
+  { id: 'card-gaps', description: 'Requirements still the agent\'s own work are done, not parked on the user without a question.',
+    signals: [`\\[card-pregate\\] Not rendered${PREGATE_BODY}${REASON_GAPS}`, '\\[stop\\.flow\\.guard\\] Requirement gaps'] },
   { id: 'agent-card-relayed', description: 'A finished subagent\'s agent card is relayed verbatim before the next tool call.',
     signals: ['\\[agent-card-relay\\] The agent card of your last launch never reached'] },
   { id: 'answer-before-card', description: 'The answer / explanation text reaches the user in full — in the card\'s answer field, not as prose before the card.', signals: [] },
@@ -219,7 +233,7 @@ function createDigester(rules, { cap = DIGEST_CAP } = {}) {
   function guard(raw, source) {
     // "PreToolUse:Bash hook error: [node …/pre.x.js]: [marker] …" → "[marker] …"; only the head
     // counts, so a block that quotes another guard further down is not double-booked.
-    const text = String(raw || '').replace(/^[\s\S]{0,60}?hook (?:error|feedback):\s*(?:\[[^\]\n]*\]:\s*)?/i, '').slice(0, HEAD_CAP);
+    const text = String(raw || '').replace(/^[\s\S]{0,60}?hook (?:error|feedback):\s*(?:\[(?![\w.-]+\])[^\n]*?\]:\s+)?/i, '').slice(0, HEAD_CAP);
     const hits = matchSignals(text, compiled);
     if (!hits.length) return;
     const first = clip(text.split('\n').find((l) => l.trim()) || text, 160);

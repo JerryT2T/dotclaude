@@ -10,6 +10,12 @@ subagent files skipped):
   `[card-pregate] Not rendered`, `[agent-card-relay]`, `[agent-model]`,
   `[run-contract] BLOCKED`, `[pre.ship.delegate] Refused`, manual-PR block,
   branch guards, `git stash` inside a worktree.
+  Card refusals split by cause, one count each (a multi-reason pre-gate refusal counts under its first reason):
+  - `card-format` — title, result lines, decision points, validation
+  - `card-verify` — browser check / test run owed
+  - `card-pending` — background work still running, no `pending`
+  - `card-gaps` — requirement gaps / waits on the user without a question
+  Before this split `card-format` counted all of them: trend comparisons against older reports are not like-for-like for it.
 - **Haiku** (`claude-haiku-5-5`) grades a ≤30 k-char digest (prompts, assistant
   text, tool names + short args, refusals) against every rule incl. the
   model-only ones (answer before card, no recap after it, chat language).
