@@ -65,6 +65,7 @@ vi.mock("../lib/github.js", () => ({
   deleteRemoteBranch: vi.fn(() => ({ ok: true, method: "gh-api" })),
   markPRReady: vi.fn(() => ({ ok: true })),
   getRemoteTagRest: vi.fn(() => ({ exists: false })),
+  DEFAULT_CHECKS_TIMEOUT_SEC: 1800,
 }));
 
 // The landing lock has its own real-fs suite (lib/landing-lock.test.js); here a
