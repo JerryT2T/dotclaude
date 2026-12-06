@@ -120,6 +120,7 @@ export const schema = z.object({
     lintCmd: z.string().nullable().optional(),
     testCmd: z.string().nullable().optional(),
     stepTimeoutSec: z.number().int().min(30).max(3600).optional(),
+    loadWaitSec: z.number().int().min(0).max(3600).optional(),
     ciSuite: z.boolean().nullable().optional(),
   }).default({}).describe("ship_build params (project extension commands)."),
   codexGate: z.boolean().default(false).describe("Codex is installed: return after a green build with stage \"build-done\", needs \"codex-judgment\". Re-call with `codex` set once the review is handled."),
@@ -362,12 +363,21 @@ async function runStages(params, deps, held) {
       throw e;
     }
   };
-  // A build step the time limit stopped is a harness stop, not a red test (often a loaded machine): retry it with a
-  // doubled limit before the ship ends as build-red, instead of handing the restart to the caller.
+  // A build step the time limit stopped is a harness stop, not a red test: retry it with a doubled limit before
+  // the ship ends as build-red, instead of handing the restart to the caller. Not when ship_build already raised
+  // the limit in place (limitStretched: the machine was under load and the step got its extra time up to the
+  // call ceiling) — a restart from zero under the same load only repeats the wait.
+  const noteLoad = (b) => {
+    if (!b || (!b.loadWait && !b.limitStretched)) return;
+    const m = out.machineLoad || { waitedMs: 0, stretched: [] };
+    out.machineLoad = { waitedMs: m.waitedMs + ((b.loadWait && b.loadWait.waitedMs) || 0), stretched: [...m.stretched, ...(b.limitStretched || [])] };
+  };
+  const stretchedStep = (b) => (b.limitStretched || []).some((x) => x.step === b.timeoutHit.step);
   const buildCall = async (p) => {
     let q = p;
     let b = await call("ship_build", q);
-    for (let tries = 0; b && !b.success && b.timeoutHit && tries < BUILD_TIMEOUT_RETRIES; tries++) {
+    noteLoad(b);
+    for (let tries = 0; b && !b.success && b.timeoutHit && !stretchedStep(b) && tries < BUILD_TIMEOUT_RETRIES; tries++) {
       const cur = b.timeoutHit.limitSec || q.stepTimeoutSec || 300;
       if (cur >= BUILD_TIMEOUT_CAP_SEC) break;
       const next = Math.min(cur * 2, BUILD_TIMEOUT_CAP_SEC);
@@ -375,6 +385,7 @@ async function runStages(params, deps, held) {
       (out.buildTimeoutRetries = out.buildTimeoutRetries || []).push({ step: b.timeoutHit.step, fromSec: cur, toSec: next });
       q = { ...q, stepTimeoutSec: next };
       b = await call("ship_build", q);
+      noteLoad(b);
     }
     return b;
   };
@@ -720,6 +731,14 @@ async function runStages(params, deps, held) {
     if (out.hygiene && out.hygiene.tests) tests.push(out.hygiene.tests);
     if (out.turn && out.turn.waitedMs >= 10_000) {
       tests.push({ method: lang === "en" ? "Ship turn" : "Ship-Reihenfolge", result: lang === "en" ? `waited ${fmtMin(out.turn.waitedMs)} for ${out.turn.position - 1} ship(s) ahead` : `${fmtMin(out.turn.waitedMs)} auf ${out.turn.position - 1} Ship(s) davor gewartet` });
+    }
+    const ml = out.machineLoad;
+    if (ml && (ml.waitedMs >= 10_000 || ml.stretched.length)) {
+      const en = lang === "en";
+      const parts = [];
+      if (ml.waitedMs >= 10_000) parts.push(en ? `waited ${fmtMin(ml.waitedMs)} for a free machine` : `${fmtMin(ml.waitedMs)} auf freie Ressourcen gewartet`);
+      if (ml.stretched.length) parts.push(en ? `time limit raised ${ml.stretched.length}x under load` : `Zeitlimit ${ml.stretched.length}x unter Last verlängert`);
+      tests.push({ method: en ? "Machine load" : "PC-Last", result: parts.join(" · ") });
     }
     const dur = shipDurationTest(summary, lang);
     if (dur) tests.push(dur);

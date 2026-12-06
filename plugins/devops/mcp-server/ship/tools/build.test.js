@@ -43,7 +43,15 @@ vi.mock("../lib/test-step.js", async (importOriginal) => ({
   readLockHolder: vi.fn(() => null),
 }));
 
+// The load governor's answers (lib/load-gate.js has its own suite): a free machine unless a test says otherwise.
+vi.mock("../lib/load-gate.js", () => ({
+  DEFAULT_LOAD_WAIT_SEC: 600,
+  waitForLoad: vi.fn(async () => ({ outcome: "free", waitedMs: 0 })),
+  machinePressed: vi.fn(() => ({ pressed: false })),
+}));
+
 import { handler, latestCacheVersion } from "./build.js";
+import { waitForLoad, machinePressed } from "../lib/load-gate.js";
 import { execSync, spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { treeKey, findGreen, recordResult, usualDurationMs } from "../lib/test-results.js";
@@ -108,6 +116,8 @@ beforeEach(() => {
   usualDurationMs.mockImplementation(() => null);
   sampleCpu.mockImplementation(async () => ({ busyPct: 10, cores: 8 }));
   readLockHolder.mockImplementation(() => null);
+  waitForLoad.mockImplementation(async () => ({ outcome: "free", waitedMs: 0 }));
+  machinePressed.mockImplementation(() => ({ pressed: false }));
 });
 
 afterEach(() => {
@@ -649,3 +659,128 @@ describe("ship_build — load signal (#762)", () => {
   });
 });
 
+
+describe("ship_build — machine load: the governor is asked before every heavy step", () => {
+  const all = (extra = {}, ctx = undefined) => handler({ cwd: CWD, buildCmd: "npm run build", lintCmd: "npm run lint", testCmd: TEST, buildIdOnly: false, ...extra }, ctx);
+  const asked = () => waitForLoad.mock.calls.map(([cmd, o]) => [cmd, o.step]);
+
+  test("build, lint and test each ask with the command they are about to run; generators do not", async () => {
+    const res = await all();
+    expect(res.success).toBe(true);
+    expect(asked()).toEqual([["npm run build", "build"], ["npm run lint", "lint"], [TEST, "test"]]);
+    expect(res.loadWait).toBeUndefined();
+  });
+
+  test("a reused green run starts nothing and asks nothing", async () => {
+    treeKey.mockImplementation(() => ({ treeHash: "T".repeat(40), method: "head" }));
+    findGreen.mockImplementation(() => ({ at: "2026-12-06T10:00:00Z", source: "ship_build", testCmd: TEST }));
+    await buildWithTests();
+    expect(waitForLoad).not.toHaveBeenCalled();
+  });
+
+  test("a wait is reported per step and the step then runs", async () => {
+    waitForLoad.mockImplementation(async (_cmd, o) => (o.step === "test"
+      ? { outcome: "waited", waitedMs: 120_000, reason: "priority:game.exe", text: "CPU: game.exe has priority" }
+      : { outcome: "free", waitedMs: 0 }));
+    const res = await all();
+    expect(res.success).toBe(true);
+    expect(res.loadWait).toEqual({ waitedMs: 120_000, waits: [{ step: "test", waitedMs: 120_000, outcome: "waited", reason: "priority:game.exe" }] });
+    expect(res.warnings).toEqual([]);
+  });
+
+  test("still pressed after the wait: the step starts anyway and the result says so, also on a red build", async () => {
+    waitForLoad.mockImplementation(async () => ({ outcome: "timeout", waitedMs: 600_000, reason: "budget:cpu", text: "CPU over the 80 % budget" }));
+    mockTest(() => proc({ status: 1, stdout: " FAIL  a.test.js > x\n" }));
+    const res = await buildWithTests();
+    expect(res.success).toBe(false);
+    expect(testCalls()).toHaveLength(1);
+    expect(res.loadWait.waits[0]).toMatchObject({ step: "test", outcome: "timeout", waitedMs: 600_000 });
+    expect(res.warnings).toEqual([{ step: "test", warning: expect.stringMatching(/still under load after 10m00s \(CPU over the 80 % budget\) — test started anyway/) }]);
+  });
+
+  test("the wait budget is one for all steps and leaves the steps to come their time", async () => {
+    vi.useFakeTimers();
+    waitForLoad.mockImplementation(async (_cmd, o) => (o.step === "build" ? { outcome: "waited", waitedMs: 500_000, reason: "ram" } : { outcome: "free", waitedMs: 0 }));
+    await all();
+    const room = waitForLoad.mock.calls.map(([, o]) => o.maxWaitMs);
+    // ceiling 25 min − 1 min margin = 1440 s; three steps of 300 s: the build may wait 1440 − 900 = 540 s
+    expect(room[0]).toBe(540_000);
+    expect(room[1]).toBe(100_000); // 600 s budget − 500 s spent
+    expect(room[2]).toBe(100_000);
+  });
+
+  test("loadWaitSec 0 asks once and never waits", async () => {
+    await buildWithTests({ loadWaitSec: 0 });
+    expect(waitForLoad.mock.calls[0][1].maxWaitMs).toBe(0);
+  });
+
+  test("a gate that throws never holds a step back", async () => {
+    waitForLoad.mockImplementation(async () => { throw new Error("state unreadable"); });
+    const res = await buildWithTests();
+    expect(res.success).toBe(true);
+  });
+});
+
+describe("ship_build — a step at its limit on a pressed machine gets more time in place", () => {
+  const PRESSED = { pressed: true, resources: ["cpu"], reason: "priority:game.exe", text: "CPU: game.exe has priority" };
+  let child;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    child = proc({ hang: true });
+    mockTest(() => child);
+  });
+
+  test("the limit doubles instead of a stop and a restart from zero", async () => {
+    machinePressed.mockImplementation(() => PRESSED);
+    const progress = vi.fn();
+    const p = buildWithTests({ stepTimeoutSec: 30 }, { progress });
+    await vi.advanceTimersByTimeAsync(50_000); // 20 s past the 30 s limit
+    expect(testCalls()).toHaveLength(1);
+    child.emit("close", 0, null);
+    const res = await p;
+    expect(res.success).toBe(true);
+    expect(res.timeoutHit).toBeUndefined();
+    expect(res.limitStretched).toEqual([{ step: "test", fromSec: 30, toSec: 60, reason: "priority:game.exe" }]);
+    expect(res.steps.find((s) => s.step === "test").limitStretched).toEqual([{ fromSec: 30, toSec: 60 }]);
+    expect(progress.mock.calls.map((c) => c[0])).toContain("test: reached the 30 s limit while the machine is under load (CPU: game.exe has priority) — limit raised to 60 s");
+  });
+
+  test("the load is asked again at every limit: free by then → stopped, with the raised limit named", async () => {
+    machinePressed.mockImplementationOnce(() => PRESSED).mockImplementation(() => ({ pressed: false }));
+    const p = buildWithTests({ stepTimeoutSec: 30 });
+    await vi.advanceTimersByTimeAsync(63_000);
+    const res = await p;
+    expect(machinePressed).toHaveBeenCalledTimes(2);
+    expect(res.timeoutHit).toMatchObject({ step: "test", limitSec: 60 });
+    expect(res.limitStretched).toHaveLength(1);
+  });
+
+  test("never past the 25 min call ceiling (minus its margin): 300 → 600 → 1200 → 1439 s, then the stop", async () => {
+    machinePressed.mockImplementation(() => PRESSED);
+    const p = buildWithTests();
+    await vi.advanceTimersByTimeAsync(1_445_000);
+    const res = await p;
+    expect(res.limitStretched.map((x) => [x.fromSec, x.toSec])).toEqual([[300, 600], [600, 1200], [1200, 1439]]);
+    expect(res.timeoutHit).toMatchObject({ step: "test", limitSec: 1439 });
+    expect(testCalls()).toHaveLength(1);
+  });
+
+  test("a machine that is not pressed: stopped at the limit as before", async () => {
+    const p = buildWithTests({ stepTimeoutSec: 30 });
+    await vi.advanceTimersByTimeAsync(32_000);
+    const res = await p;
+    expect(res.timeoutHit).toMatchObject({ step: "test", limitSec: 30 });
+    expect(res.limitStretched).toBeUndefined();
+  });
+
+  test("no governor on the machine: the CPU sample decides", async () => {
+    machinePressed.mockImplementation(() => null);
+    sampleCpu.mockImplementation(async () => ({ busyPct: 97, cores: 8 }));
+    const p = buildWithTests({ stepTimeoutSec: 30 });
+    await vi.advanceTimersByTimeAsync(40_000);
+    child.emit("close", 0, null);
+    const res = await p;
+    expect(res.success).toBe(true);
+    expect(res.limitStretched).toEqual([{ step: "test", fromSec: 30, toSec: 60, reason: "cpu:97%" }]);
+  });
+});

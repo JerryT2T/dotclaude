@@ -555,3 +555,41 @@ describe("ship_run — the repo's ship turn", () => {
     expect(done.deps.turn).not.toHaveBeenCalled();
   });
 });
+
+describe("ship_run — machine load reported by ship_build", () => {
+  test("a step ship_build already gave more time under load is not restarted from zero", async () => {
+    const stretched = { success: false, steps: [{ step: "test", success: false }], failedAt: "test", timeoutHit: { step: "test", limitSec: 1439 }, limitStretched: [{ step: "test", fromSec: 300, toSec: 600, reason: "priority:game.exe" }, { step: "test", fromSec: 600, toSec: 1200, reason: "priority:game.exe" }] };
+    const h = harness({ ship_build: () => stretched });
+    const res = await handler(P(), h.deps);
+    expect(res.needs).toBe("build-red");
+    expect(h.calls.filter((c) => c[0] === "ship_build")).toHaveLength(1);
+    expect(res.partial.buildTimeoutRetries).toBeUndefined();
+    expect(res.partial.machineLoad).toEqual({ waitedMs: 0, stretched: stretched.limitStretched });
+  });
+
+  test("a stretched lint does not stop the retry of a test step that timed out on a free machine", async () => {
+    let n = 0;
+    const h = harness({ ship_build: () => (++n === 1
+      ? { success: false, steps: [{ step: "test", success: false }], failedAt: "test", timeoutHit: { step: "test", limitSec: 300 }, limitStretched: [{ step: "lint", fromSec: 300, toSec: 600, reason: "budget:cpu" }] }
+      : ok.ship_build()) });
+    const res = await handler(P(), h.deps);
+    expect(res.ok).toBe(true);
+    expect(h.calls.filter((c) => c[0] === "ship_build")).toHaveLength(2);
+  });
+
+  test("the wait for a free machine and raised limits show up on the card", async () => {
+    const h = harness({ ship_build: () => ({ ...ok.ship_build(), loadWait: { waitedMs: 150_000, waits: [{ step: "test", waitedMs: 150_000, outcome: "waited" }] }, limitStretched: [{ step: "test", fromSec: 300, toSec: 600, reason: "budget:cpu" }] }) });
+    const res = await handler(P(), h.deps);
+    expect(res.ok).toBe(true);
+    expect(res.machineLoad.waitedMs).toBe(150_000);
+    expect(res.tests).toContainEqual({ method: "PC-Last", result: "2:30 min auf freie Ressourcen gewartet · Zeitlimit 1x unter Last verlängert" });
+    const en = await handler(P({ lang: "en" }), harness({ ship_build: () => ({ ...ok.ship_build(), loadWait: { waitedMs: 150_000, waits: [] } }) }).deps);
+    expect(en.tests).toContainEqual({ method: "Machine load", result: "waited 2:30 min for a free machine" });
+  });
+
+  test("build.loadWaitSec reaches ship_build", async () => {
+    const h = harness();
+    await handler(P({ build: { loadWaitSec: 0 } }), h.deps);
+    expect(h.calls.find((c) => c[0] === "ship_build")[1].loadWaitSec).toBe(0);
+  });
+});

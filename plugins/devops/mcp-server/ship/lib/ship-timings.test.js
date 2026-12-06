@@ -98,5 +98,8 @@ describe("helpers", () => {
     expect(extrasOf("ship_run", { ok: true, turn: { waitedMs: 95_000, outcome: "waited", position: 2 } })).toEqual({ turnWaitMs: 95_000, turnOutcome: "waited" });
     expect(extrasOf("ship_run", { ok: false, needs: "turn-wait", partial: { turn: { waitedMs: 2_400_000, outcome: "timeout" } } })).toEqual({ turnWaitMs: 2_400_000, turnOutcome: "timeout" });
     expect(extrasOf("ship_run", { ok: true })).toEqual({});
+    // ship_build: the wait for a free machine and raised limits, also on a red build
+    expect(extrasOf("ship_build", { success: false, loadWait: { waitedMs: 240_000, waits: [] }, limitStretched: [{ step: "test", fromSec: 300, toSec: 600 }] }))
+      .toEqual({ testsReused: false, admitWaitMs: 240_000, limitStretches: 1 });
   });
 });

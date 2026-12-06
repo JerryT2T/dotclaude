@@ -273,15 +273,36 @@ only a system-pressure signal of the 80 % rule.
   unbounded or sleepless `until`/`while` loops in Bash from starting; PowerShell
   loops and loops already running are not covered.
 
-## One full test-suite run per machine
+## One full test-suite run per project
 
 The governor only reacts once a process-spawn storm runs; parallel full suites
-from several sessions caused one (2026-11-22). `pre.test.fullguard` therefore
-also holds a machine-wide lock (`<governor home>/full-suite.lock`, library
-`hooks/lib/full-suite-lock.js`): the first full run (`npm test`, `npx vitest run`
-without file filter) takes it, a second one from another session is blocked with
-holder session, cwd and age and is told to retry or run touched-file tests.
-`post.test.release` frees it on PostToolUse/PostToolUseFailure of the same tool
-call. Crashed or `run_in_background` holders expire after 30 min (lease, no pid
-check; the hook is a short-lived child). The same session may re-run;
-`DEVOPS_ALLOW_FULL_SUITE=1` overrides.
+of one repo from several sessions caused one (2026-11-22), and each of them
+proves the same thing. `pre.test.fullguard` therefore also holds a lock per
+project (`<governor home>/full-suite/<name>-<key>.lock`, library
+`hooks/lib/full-suite-lock.js`; the key is the repo's git common dir, so every
+worktree of a clone shares it): the first full run (`npm test`, `npx vitest run`
+without file filter) takes it, a second one of the same repo from another
+session is blocked with holder session, cwd and age and is told to retry or run
+touched-file tests. `post.test.release` frees it on PostToolUse/PostToolUseFailure
+of the same tool call. Crashed or `run_in_background` holders expire after
+30 min (lease, no pid check; the hook is a short-lived child). The same session
+may re-run; `DEVOPS_ALLOW_FULL_SUITE=1` overrides.
+
+The lock was machine-wide until 2026-12: a suite in one project then blocked
+every other project for up to 30 min whether the machine had room or not.
+Across projects the admission gate decides now — it sees every `npm test` and
+defers it only while CPU, disk or RAM is pressed.
+
+## Ship steps ask the governor too
+
+`ship_build` spawns its build, lint and test commands itself; no PreToolUse hook
+sees them. It asks the same `policy.admit` through
+`mcp-server/ship/lib/load-gate.js` before each of the three steps: deferred →
+the ship waits and asks again every 5 s (bounded, default 10 min per call, then
+it starts anyway); admitted → the step is recorded with `recordAdmission` like a
+gate admission, so ships and shell commands that start in the same seconds see
+each other's slot and RAM reservation. A step that reaches its time limit while
+`pressure.priority` / `pressure.over` names CPU, disk or RAM (or free RAM is
+under the admission headroom) gets its limit doubled in place. No fresh watcher
+state → every question fails open. Details and result fields:
+`skills/do-ship/deep-knowledge/quality-gates.md` § Machine load.

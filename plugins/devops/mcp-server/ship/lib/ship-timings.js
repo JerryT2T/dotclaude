@@ -52,7 +52,8 @@ export function outcomeOf(result) {
 }
 
 /**
- * Tool-specific extras: build → per-step ms, testsReused, lock wait; release → checks wait and the landing
+ * Tool-specific extras: build → per-step ms, testsReused, lock wait, the wait for a free machine and the
+ * number of limits raised under load; release → checks wait and the landing
  * lock; ship_run → the wait for the repo's ship turn. A blocked or stopped call records them too — a ship
  * that waited and then gave up is exactly the one whose wait has to be visible.
  */
@@ -67,6 +68,10 @@ export function extrasOf(tool, result) {
       out.testsReused = Boolean(result.testsReused);
       const wait = result.load?.lockWaitMs;
       if (Number.isFinite(wait)) out.lockWaitMs = wait;
+      // the wait for a free machine before the steps, and limits raised under load (lib/load-gate.js)
+      const admit = result.loadWait?.waitedMs;
+      if (Number.isFinite(admit)) out.admitWaitMs = admit;
+      if (Array.isArray(result.limitStretched) && result.limitStretched.length) out.limitStretches = result.limitStretched.length;
     }
     if (tool === "ship_release") {
       const c = result.checks || result.checkResult || {};
