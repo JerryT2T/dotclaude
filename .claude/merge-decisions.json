@@ -1,6 +1,23 @@
 {
   "version": 1,
   "aspects": {
+    ".claude/rules/devops.md›Result format›number of points": [
+      {
+        "ship": "#1219",
+        "by": "Jerry",
+        "value": "3-5 numbered points, branch and PR link as an own point"
+      },
+      {
+        "ship": "claude/project-thread-oouz9u",
+        "by": "devops plugin (generated file)",
+        "value": "at most 3 numbered points, branch and PR link in the last point (the text scripts/cloud-rules.js on main writes since #1318; the ship's preflight regenerated the file)",
+        "decided": true,
+        "at": "2026-12-06T16:47:42.123Z",
+        "hunks": [
+          "5d24a8ebfc6c"
+        ]
+      }
+    ],
     ".claude/rules/devops.md›plugin-not-active›wording": [
       {
         "ship": "#1219",
@@ -158,6 +175,23 @@
         "at": "2026-11-29T11:07:47.919Z",
         "hunks": [
           "32e40215f33c"
+        ]
+      }
+    ],
+    "README.md›hook roster post.test.release›description": [
+      {
+        "ship": "#1254",
+        "by": "Jerry",
+        "value": "Releases the machine-wide full-suite lock"
+      },
+      {
+        "ship": "claude/project-thread-oouz9u",
+        "by": "JerryT2T",
+        "value": "generated from the hook header 0.2.0: releases the project's full-suite lock — follows the scope decision above",
+        "decided": true,
+        "at": "2026-12-06T16:00:34.058Z",
+        "hunks": [
+          "ce769b0a3099"
         ]
       }
     ],
@@ -536,6 +570,23 @@
         "at": "2026-12-06T15:42:51.626Z",
         "hunks": [
           "498d6b483efa"
+        ]
+      }
+    ],
+    "plugins/devops/deep-knowledge/load-governor.md›full-suite lock›scope": [
+      {
+        "ship": "#1254",
+        "by": "Jerry",
+        "value": "one full test-suite run per machine (lock <governor home>/full-suite.lock)"
+      },
+      {
+        "ship": "claude/project-thread-oouz9u",
+        "by": "JerryT2T",
+        "value": "one full test-suite run per project (lock <governor home>/full-suite/<name>-<key>.lock; across projects the governor decides) — decided on the concept page 20261206-1239-ship-stau, d-fullsuite = repo",
+        "decided": true,
+        "at": "2026-12-06T16:00:34.058Z",
+        "hunks": [
+          "6205d29c5018"
         ]
       }
     ],
@@ -2508,40 +2559,6 @@
         "at": "2026-11-17T16:22:07.924Z",
         "hunks": [
           "96fb0f080121"
-        ]
-      }
-    ],
-    "plugins/devops/deep-knowledge/load-governor.md›full-suite lock›scope": [
-      {
-        "ship": "#1254",
-        "by": "Jerry",
-        "value": "one full test-suite run per machine (lock <governor home>/full-suite.lock)"
-      },
-      {
-        "ship": "claude/project-thread-oouz9u",
-        "by": "JerryT2T",
-        "value": "one full test-suite run per project (lock <governor home>/full-suite/<name>-<key>.lock; across projects the governor decides) — decided on the concept page 20261206-1239-ship-stau, d-fullsuite = repo",
-        "decided": true,
-        "at": "2026-12-06T16:00:34.058Z",
-        "hunks": [
-          "6205d29c5018"
-        ]
-      }
-    ],
-    "README.md›hook roster post.test.release›description": [
-      {
-        "ship": "#1254",
-        "by": "Jerry",
-        "value": "Releases the machine-wide full-suite lock"
-      },
-      {
-        "ship": "claude/project-thread-oouz9u",
-        "by": "JerryT2T",
-        "value": "generated from the hook header 0.2.0: releases the project's full-suite lock — follows the scope decision above",
-        "decided": true,
-        "at": "2026-12-06T16:00:34.058Z",
-        "hunks": [
-          "ce769b0a3099"
         ]
       }
     ]
