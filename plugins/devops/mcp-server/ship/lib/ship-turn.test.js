@@ -62,6 +62,21 @@ describe("ship-turn", () => {
     c.leave();
   });
 
+  it("a new ticket that reads as first looks once more: an earlier number written late goes first", async () => {
+    const cwd = repo();
+    let calls = 0;
+    // The other ship drew its number first but writes its file only now; later it leaves.
+    const sleep = async () => {
+      calls++;
+      if (calls === 1) plant(cwd, { agoMs: 5_000, branch: "feat/earlier", worktree: "/w0" });
+      else for (const n of tickets(cwd)) if (n.includes("aaaa0000aaaa0000")) rmSync(join(turnDir(cwd), n), { force: true });
+    };
+    const b = await enterShipTurn(cwd, { branch: "b", worktree: "/b", ...fast, sleep });
+    expect(calls).toBeGreaterThanOrEqual(2);
+    expect(b).toMatchObject({ outcome: "waited", position: 2, held: true });
+    b.leave();
+  });
+
   it("reports who is ahead while waiting", async () => {
     const cwd = repo();
     plant(cwd, { branch: "feat/first", worktree: "/w1" });

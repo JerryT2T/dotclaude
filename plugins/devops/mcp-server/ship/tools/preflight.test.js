@@ -587,6 +587,15 @@ describe("ship_preflight - unpushed commits are pushed, not refused", () => {
     expect(r.errors.some((e) => /3 unpushed commit\(s\)/.test(e) && /automatic push failed: .*rejected/.test(e))).toBe(true);
     unpushedCommits.mockReturnValue(0);
   });
+  test("autoPush: false -> looks only: nothing pushed, no error, the check says deferred", async () => {
+    unpushedCommits.mockReturnValue(2);
+    gitArgs.mockClear();
+    const r = await handler({ cwd: CWD, autoPush: false });
+    expect(gitArgs.mock.calls.some(([a]) => Array.isArray(a) && a[0] === "push")).toBe(false);
+    expect(checkByName(r, "all-pushed")).toMatchObject({ ok: true, value: 2, deferred: true });
+    expect(r.errors.some((e) => /unpushed/.test(e))).toBe(false);
+    unpushedCommits.mockReturnValue(0);
+  });
   test("never pushes a default branch or the base", () => {
     expect(pushOwnBranch({ branch: "main", base: "main", cwd: CWD }).pushed).toBe(false);
     expect(pushOwnBranch({ branch: "develop", base: "main", defaultBranch: "develop", cwd: CWD }).pushed).toBe(false);

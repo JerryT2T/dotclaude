@@ -110,7 +110,7 @@ export const schema = z.object({
   skipChecks: z.boolean().default(false).describe("Hot-fix bypass of the CI gate (the full-suite invariant still holds)."),
   checksTimeoutSec: z.number().int().min(30).max(3600).optional(),
   shipTurn: z.boolean().default(true).describe("Take a place in the repo's turn order before preflight: ships of the SAME repo run one after another, first come first served, so each builds once on a base that no longer moves. A ship that is not first waits without building (progress lines name its place). false (or env DEVOPS_SHIP_TURN=0) switches it off. Result: turn { outcome, waitedMs, position }."),
-  turnWaitSec: z.number().int().min(0).max(7200).optional().describe("Longest wait for the turn inside this call (default 2400). Past it the place is kept and the call returns needs \"turn-wait\": call again with the same params."),
+  turnWaitSec: z.number().int().min(0).max(2400).optional().describe("Longest wait for the turn inside this call (default 2400). Past it the place is kept and the call returns needs \"turn-wait\": call again with the same params."),
   outOfBandGlobs: z.array(z.string()).nullable().default(null),
   versionFiles: versionFilesSchema,
   base: z.string().optional().describe("Base override; omit to auto-detect."),
@@ -328,7 +328,14 @@ export async function handler(params, injected = {}) {
   // ends it is given back — or parked for a moment at a decision point the model answers right away, so the
   // ship keeps its place for the next call.
   const held = { turn: null };
-  const result = await runStages(params, deps, held);
+  let result;
+  try {
+    result = await runStages(params, deps, held);
+  } catch (e) {
+    // Nothing that throws past the stages may keep the place: the next ship would wait for a heartbeat to expire.
+    try { if (held.turn && held.turn.held) held.turn.leave(); } catch { /* the ticket frees itself once this process is gone */ }
+    throw e;
+  }
   const turn = held.turn;
   if (turn && turn.held) {
     const parkMs = result && result.ok === false ? TURN_PARK_MS[result.needs] || 0 : 0;
@@ -425,8 +432,8 @@ async function runStages(params, deps, held) {
     }
     return null;
   };
-  const preflightParams = (earlyPush) => ({
-    earlyPush, validation: params.validation, outOfBandGlobs: params.outOfBandGlobs,
+  const preflightParams = (earlyPush, autoPush = true) => ({
+    earlyPush, ...(autoPush ? {} : { autoPush: false }), validation: params.validation, outOfBandGlobs: params.outOfBandGlobs,
     ...(params.versionFiles ? { versionFiles: params.versionFiles } : {}),
     ...(params.base ? { base: params.base } : {}),
   });
@@ -468,10 +475,11 @@ async function runStages(params, deps, held) {
       let lastNote = 0;
       const onWait = async ({ position, ahead, waitedMs }) => {
         // Before a long wait: a ship that cannot run anyway (dirty tree, open gaps) says so now,
-        // not after its turn came. No early push here — CI starts when the turn is ours.
+        // not after its turn came. Nothing is pushed here (no early push, no catch-up push of unpushed
+        // commits) — a push starts CI, and CI starts when the turn is ours.
         if (!checked && !bumped) {
           checked = true;
-          const r = await call("ship_preflight", preflightParams(false));
+          const r = await call("ship_preflight", preflightParams(false, false));
           out.preflight = r;
           stop = preflightStop(r);
           if (stop) return "abort";

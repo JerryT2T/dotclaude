@@ -54,6 +54,8 @@ export const MAX_AGE_MS = 4 * 60 * 60_000;
 export const DEFAULT_PARK_MS = 5 * 60_000;
 const YOUNG_UNREADABLE_MS = 10_000;
 const BEAT_MIN_GAP_MS = 5_000;
+/** How long a new ticket that reads as first waits before it looks again (see enterShipTurn). */
+export const TURN_SETTLE_MS = 25;
 
 /** Tickets this process holds — parked or dropped by the exit handler. file → { token, beat() } */
 const held = new Map();
@@ -166,6 +168,7 @@ export async function enterShipTurn(cwd, {
   const token = randomBytes(8).toString("hex");
   const start = now();
   let file = null;
+  let confirmed = false;
   const fresh = (keep = {}) => {
     const t = new Date(now()).toISOString();
     return { token, pid: process.pid, host: hostname(), branch, worktree, enqueuedAt: keep.enqueuedAt || t, heartbeatAt: t, ttlMs };
@@ -179,6 +182,7 @@ export async function enterShipTurn(cwd, {
       t && t.branch === branch && t.worktree === worktree && (t.parkedUntil || (t.host === hostname() && t.pid === process.pid)));
     if (mine) {
       file = mine.file;
+      confirmed = true; // a place taken over was first before
       writeTicket(file, fresh(mine.ticket));
     } else {
       file = join(dir, `${String(now()).padStart(15, "0")}-${token}.json`);
@@ -236,7 +240,13 @@ export async function enterShipTurn(cwd, {
       }
       const ahead = turns.slice(0, idx).map((t) => who(t.ticket));
       if (!firstPosition) firstPosition = idx + 1;
-      if (idx === 0) return handle(firstPosition === 1 ? "first" : "waited", firstPosition, []);
+      if (idx === 0) {
+        // A new ticket that reads as first looks once more: a ship that drew an earlier number in the same
+        // instant may not have written its file yet, and both would start as first.
+        if (!confirmed) { confirmed = true; firstPosition = 0; await sleep(TURN_SETTLE_MS); continue; }
+        return handle(firstPosition === 1 ? "first" : "waited", firstPosition, []);
+      }
+      confirmed = true;
       if (onWait) {
         let verdict;
         try { verdict = await onWait({ position: idx + 1, ahead, waitedMs: now() - start }); } catch { /* a reporter never breaks the wait */ }

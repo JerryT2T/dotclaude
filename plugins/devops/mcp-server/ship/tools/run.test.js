@@ -483,6 +483,18 @@ describe("ship_run — the repo's ship turn", () => {
     });
   };
 
+  test("the check during the wait pushes nothing: preflight runs with autoPush off and no early push", async () => {
+    const h = harness();
+    const seen = [];
+    const base = h.deps.tools.ship_preflight[1];
+    h.deps.tools.ship_preflight[1] = async (p) => { seen.push({ earlyPush: p.earlyPush, autoPush: p.autoPush }); return base(p); };
+    waiting(h);
+    const res = await handler(P(), h.deps);
+    expect(res.ok).toBe(true);
+    expect(seen[0]).toEqual({ earlyPush: false, autoPush: false });
+    expect(seen.slice(1).every((p) => p.autoPush !== false)).toBe(true); // at its turn the ship pushes as usual
+  });
+
   test("is taken before the first preflight and given back right after the merge", async () => {
     const h = harness();
     const order = [];
