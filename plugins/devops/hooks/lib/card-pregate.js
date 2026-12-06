@@ -1,6 +1,6 @@
 /**
  * @module card-pregate
- * @version 0.4.1
+ * @version 0.5.0
  * @plugin devops
  * @description stop.flow.guard's payload gates, checked by
  *   render_completion_card BEFORE it renders.

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook pre.ship.guard
- * @version 0.5.0
+ * @version 0.6.0
  * @event PreToolUse
  * @plugin devops
  * @description Block manual PR creation/merging via Bash or PowerShell.

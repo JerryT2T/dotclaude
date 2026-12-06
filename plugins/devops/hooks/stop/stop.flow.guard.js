@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook stop.flow.guard
- * @version 0.15.0
+ * @version 0.16.0
  * @event Stop
  * @plugin devops
  * @description Per-turn completion card + validation enforcement (the validation

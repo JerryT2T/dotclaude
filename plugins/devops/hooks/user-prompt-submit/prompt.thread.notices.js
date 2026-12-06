@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook prompt.thread.notices
- * @version 0.5.0
+ * @version 0.6.0
  * @event UserPromptSubmit
  * @plugin devops
  * @description Five things at the first prompts of a Claude Projects thread.

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook ss.tokens.scan
- * @version 0.3.0
+ * @version 0.4.0
  * @event SessionStart
  * @plugin devops
  * @description Scan project for expensive files and update config for the

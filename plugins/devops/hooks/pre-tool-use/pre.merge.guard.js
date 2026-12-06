@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook pre.merge.guard
- * @version 0.1.0
+ * @version 0.2.0
  * @event PreToolUse
  * @plugin devops
  * @matcher Bash|PowerShell|Write

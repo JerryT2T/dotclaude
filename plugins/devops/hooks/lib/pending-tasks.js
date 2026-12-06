@@ -1,6 +1,6 @@
 /**
  * @module pending-tasks
- * @version 0.8.0
+ * @version 0.9.0
  * @description Detects background work that is STILL RUNNING when a turn ends —
  *   subagents launched with run_in_background, backgrounded Bash tasks (started
  *   with run_in_background, or moved to the background by the harness when a

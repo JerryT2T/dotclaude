@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @module plugin-scope
- * @version 0.1.0
+ * @version 0.2.0
  * @description Answers "where does a fix belong?" for the devops plugin.
  *
  *   Two orthogonal facts every scope decision needs:

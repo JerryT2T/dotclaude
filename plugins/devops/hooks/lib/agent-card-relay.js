@@ -1,6 +1,6 @@
 /**
  * @module agent-card-relay
- * @version 0.4.0
+ * @version 0.5.0
  * @description Did the user actually see the agent card?
  *
  *   pre.agent.announce hands Claude the agent card on every spawn with "show
