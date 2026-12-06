@@ -417,6 +417,9 @@
       "hooks/lib/git-sync-bg.js",
       "hooks/lib/knowledge-anchor.js"
     ],
+    "pre.tokens.guard": [
+      "hooks/pre-tool-use/pre.tokens.guard.js"
+    ],
     "pre.merge.guard": [
       "hooks/lib/knowledge-anchor.js"
     ],
