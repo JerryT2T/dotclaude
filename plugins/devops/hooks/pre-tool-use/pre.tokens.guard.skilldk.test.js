@@ -115,7 +115,7 @@ describe("pre.tokens.guard — skill deep-knowledge reads pass", () => {
     expect(blocked(runRead(dir, bigMd(dir, "plugins/devops/agents/big.md")))).toBe(false);
   });
 
-  test("a broad Grep block points at the devops:scout agent call", () => {
+  test("a broad Grep is never blocked: it can return at most 250 lines", () => {
     const dir = project();
     const tmp = path.join(dir, ".tmp");
     const res = spawnSync(process.execPath, [HOOK], {
@@ -124,11 +124,8 @@ describe("pre.tokens.guard — skill deep-knowledge reads pass", () => {
       encoding: "utf8",
       env: { ...process.env, HOME: HOME_DIR, USERPROFILE: HOME_DIR, TMPDIR: tmp, TEMP: tmp, TMP: tmp },
     });
-    expect(res.status).toBe(2);
-    expect(res.stderr).toContain('subagent_type: "devops:scout"');
-    expect(res.stderr).toContain('model: "haiku"');
-    expect(res.stderr).toContain("run_in_background: true");
-    expect(res.stderr).not.toMatch(/graphify/i);
+    expect(res.status).toBe(0);
+    expect(res.stderr).not.toMatch(/HIGH TOKEN COST/);
   });
 
   test("the same file size elsewhere is still blocked", () => {

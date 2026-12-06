@@ -4,7 +4,7 @@
  * @version 0.19.0
  * @event PreToolUse
  * @plugin devops
- * @description Block Read/Bash/Glob/Grep operations that would consume a
+ * @description Block Read/Bash operations that would consume a
  *   significant percentage of the ~200K context window. Threshold scales
  *   with the user's Claude plan (pro/max_5/max_20). Uses a flag-file
  *   mechanism: first call blocks with warning, retry allows through.
@@ -32,10 +32,10 @@
  *   see `pre.tokens.guard.bash.test.js`'s dedicated cap describe block for
  *   the raised-limit coverage) rather than removed.
  *
- *   Grep is never blocked for being "answerable from an index" — Grep/Glob only
- *   go through the size/broadness checks below. A broad-search block points at
- *   the haiku `devops:scout` agent (a concrete Agent call shape) so broad
- *   exploration runs outside the main context.
+ *   Grep and Glob never block (0.19.0): priced at what the tool can return
+ *   (250 lines / 100 paths) they sit below every threshold, and a block cost a
+ *   whole extra model round trip for ~180 tokens kept out (measured
+ *   2026-12-06). A repo-wide search only brings the project map, once.
  *
  *   Mandatory reads never block (0.17.0): everything under the plugin's own
  *   `skills/`, `deep-knowledge/` and `agents/` — resolved from this hook's
@@ -132,6 +132,8 @@ function logSaving(op, estTokens, extra) {
 // Accepted: a forward clock jump larger than this window costs one extra
 // retry. That is the harmless direction — the alternative is a stale approval.
 const CONFIRM_TTL_MS = 30 * 60 * 1000;
+/** The most a Grep (250 lines × ~30) or Glob (100 paths × ~20) call can put into the context, in tokens. */
+const SEARCH_CAP_TOKENS = { Grep: 7500, Glob: 2000 };
 
 /** Pre-0.9 behaviour: any expensive path mentioned anywhere counts. */
 function substringMatch(cmd, expensiveFiles) {
@@ -235,9 +237,6 @@ function currentProjectMap(projectMap, key) {
   }
   return fs.readFileSync(projectMap, 'utf8');
 }
-
-const SCOUT_CALL = 'Agent({ subagent_type: "devops:scout", model: "haiku", run_in_background: true, '
-  + 'description: "locate <topic>", prompt: "<what to find and what to return>" }) — it searches outside your context and returns file paths.';
 
 const PLUGIN_ROOT = path.resolve(__dirname, '..', '..');
 
@@ -447,10 +446,15 @@ process.stdin.on('end', () => {
     }
   }
 
+  // Grep and Glob are priced at what the tool can return (Grep: 250 lines, Glob: 100 paths), like Bash at
+  // its output cap above, and that ceiling sits below every plan's threshold: a broad search is never
+  // blocked any more, it only gets the project map once (below). Measured 2026-12-06 over 2.7 days: 78
+  // broad searches were blocked; the 24 retried unchanged returned ~180 tokens each, while every block
+  // cost an extra model round trip that re-reads the whole context (Ø 235K tokens). The block was a net loss.
   else if (toolName === 'Glob') {
     const pattern = toolInput.pattern || '';
     if (/^\*\*\/\*$|^\*\*$|^\.\*\*/.test(pattern) || (pattern.includes('**') && isRepoWide(toolInput.path))) {
-      estimatedTokens = THRESHOLD;
+      estimatedTokens = SEARCH_CAP_TOKENS.Glob;
       description = `Glob: broad pattern "${pattern}" on entire repo`;
     } else {
       process.exit(0);
@@ -459,17 +463,15 @@ process.stdin.on('end', () => {
 
   else if (toolName === 'Grep') {
     if (isRepoWide(toolInput.path)) {
-      // Only content output without a small head_limit can be large; paths
-      // (files_with_matches, the default) and counts never are. A small call
-      // still falls through to the project-map injection below, then passes
-      // the threshold check.
-      // An explicit head_limit of 0 lifts the tool's own cap in every mode: a
-      // repo-wide `pattern: "."` then lists every path (red-team 2026-12-06).
+      // Priced at the tool's own cap (250 lines): a broad Grep is not blocked
+      // (#1324, blocks cost more than they saved). Only a call that lifts the
+      // cap can be large: head_limit 0 lists everything in every mode
+      // (red-team 2026-12-06), a head_limit above the default raises it.
       const headLimit = Number(toolInput.head_limit);
-      const uncapped = toolInput.head_limit !== undefined && toolInput.head_limit !== null && headLimit === 0;
-      const unbounded = !(headLimit > 0) || headLimit > 100;
-      estimatedTokens = uncapped || (toolInput.output_mode === 'content' && unbounded) ? THRESHOLD : 0;
-      description = 'Grep: full-repo content search without a small head_limit';
+      const given = toolInput.head_limit !== undefined && toolInput.head_limit !== null;
+      const uncapped = given && (headLimit === 0 || headLimit > 250);
+      estimatedTokens = uncapped ? THRESHOLD : SEARCH_CAP_TOKENS.Grep;
+      description = uncapped ? 'Grep: full-repo search with the head_limit cap lifted' : 'Grep: full-repo search';
     } else {
       process.exit(0);
     }
@@ -514,6 +516,10 @@ process.stdin.on('end', () => {
     }
   }
 
+  // A broad search runs (see the Grep/Glob branch above): only the project map came along, once.
+  // The one exception is a Grep that lifted its own cap; it goes on to the threshold check.
+  if ((toolName === 'Grep' || toolName === 'Glob') && estimatedTokens < THRESHOLD) process.exit(0);
+
   // Check threshold
   if (estimatedTokens < THRESHOLD) {
     process.exit(0);
@@ -541,7 +547,6 @@ process.stdin.on('end', () => {
   const guardKind = toolName === 'Read' ? 'read'
     : (toolName === 'Bash' && verboseSuggestion) ? 'bash-verbose'
     : (toolName === 'Bash' && matchedFilesOut) ? 'bash-file'
-    : (toolName === 'Grep' || toolName === 'Glob') ? 'broad'
     : 'other';
 
   if (fs.existsSync(flag)) {
@@ -597,22 +602,12 @@ process.stdin.on('end', () => {
     }
   }
 
-  // Project map hint for broad searches
-  if (toolName === 'Grep' || toolName === 'Glob') {
-    const projectMap = path.join(cwd, '.claude', 'project-map.md');
-    if (fs.existsSync(projectMap)) {
-      console.error(`\nHint: Read .claude/project-map.md to find the right path first.`);
-    }
-  }
-
   // What to do instead of a blind retry (21 of 64 blocks were retried
   // unchanged in two days because this line only said "retry").
   console.error(line);
   const narrower = toolName === 'Read'
     ? 'Read only the part you need (offset + limit), or Grep the file for the lines you want.'
-    : (toolName === 'Grep' || toolName === 'Glob')
-      ? 'Set `path` to the directory that holds your target (the project map tells you which). For open-ended exploration delegate instead: ' + SCOUT_CALL
-      : verboseSuggestion
+    : verboseSuggestion
         ? `Use the bounded form: ${verboseSuggestion}`
         : 'Read only the part you need (head / tail / grep on the file), not the whole file.';
   console.error(`Better:     ${narrower}`);

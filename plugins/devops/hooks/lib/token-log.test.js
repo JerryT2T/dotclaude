@@ -108,6 +108,48 @@ describe("usage per turn (Stop)", () => {
       for (const [k, v] of Object.entries(prev)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
     }
   });
+
+  const withTmp = (fn) => {
+    const prev = { TMP: process.env.TMP, TEMP: process.env.TEMP, TMPDIR: process.env.TMPDIR };
+    process.env.TMP = TMP; process.env.TEMP = TMP; process.env.TMPDIR = TMP;
+    try { fn(); } finally {
+      for (const [k, v] of Object.entries(prev)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    }
+  };
+
+  test("a turn longer than the old 512 KB tail counts every call, from the offset of the previous Stop", () => withTmp(() => {
+    const file = logFile("long-turn");
+    const tx = path.join(TMP, "long.jsonl");
+    const sid = `tl-long-${process.pid}-${Date.now()}`;
+    fs.writeFileSync(tx, `${assistant("h1", "old", u(9, 9))}\n`);
+    TL.recordEvent("SessionStart", { session_id: sid, transcript_path: tx }, [{ name: "ss.a", stdout: ctx("x") }], { allowed: true, file });
+    const filler = JSON.stringify({ type: "user", message: { content: "y".repeat(200 * 1024) } });
+    fs.appendFileSync(tx, `${assistant("c1", "m1", u(1, 1))}\n${filler}\n${filler}\n${filler}\n${assistant("c2", "m2", u(2, 2))}\n`);
+    TL.recordEvent("Stop", { session_id: sid, transcript_path: tx }, [], { allowed: true, file });
+    const stop = lines(file).find((r) => r.event === "Stop");
+    // both calls of the turn, none of the history before SessionStart
+    expect(stop.usage).toMatchObject({ calls: 2, input: 3, output: 3 });
+  }));
+
+  test("a line still being written waits for the next Stop", () => {
+    const tx = path.join(TMP, "partial.jsonl");
+    fs.writeFileSync(tx, `${assistant("p1", "m1", u(1, 1))}\n{"type":"assis`);
+    const r = TL.readFrom(tx, 0);
+    expect(r.text.endsWith("\n")).toBe(true);
+    expect(r.next).toBe(Buffer.byteLength(`${assistant("p1", "m1", u(1, 1))}\n`));
+    expect(TL.readFrom(tx, 10 ** 9)).toBeNull();
+  });
+
+  test("SubagentStop adds the subagent's whole usage; a subagent's row is marked agent", () => {
+    const file = logFile("sub");
+    const tx = path.join(TMP, "agent-a1.jsonl");
+    fs.writeFileSync(tx, [assistant("s1", "k1", u(4, 4), { isSidechain: true }), assistant("s2", "k2", u(5, 5), { isSidechain: true })].join("\n") + "\n");
+    TL.recordEvent("PreToolUse", { session_id: "s", agent_id: "a1", tool_name: "Bash" }, [{ name: "pre.a", code: 2, stderr: "no" }], { allowed: true, file });
+    TL.recordEvent("SubagentStop", { session_id: "s", agent_id: "a1", agent_transcript_path: tx }, [], { allowed: true, file });
+    const [pre, stop] = lines(file);
+    expect(pre).toMatchObject({ agent: true, ctx: 2 });
+    expect(stop).toMatchObject({ agent: true, subUsage: { calls: 2, input: 9, output: 9, cacheRead: 200, cacheWrite: 20 } });
+  });
 });
 
 describe("thread fields (E4)", () => {

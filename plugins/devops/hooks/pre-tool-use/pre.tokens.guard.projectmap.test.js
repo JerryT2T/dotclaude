@@ -60,7 +60,7 @@ function run(dir, sid, toolName, toolInput) {
 }
 
 const sid = () => `mapguard-${crypto.randomUUID()}`;
-// Content output without head_limit: the one repo-wide Grep shape that still blocks.
+// A broad content Grep: priced at the tool cap, so it gets the map and never blocks.
 const grep = (dir, s, p) => run(dir, s, "Grep", p === undefined
   ? { pattern: "ab", output_mode: "content" }
   : { pattern: "ab", output_mode: "content", path: p });
@@ -91,7 +91,7 @@ describe("pre.tokens.guard — a path at the project root is repo-wide", () => {
     ["absolute root", (dir) => dir],
     ["root with trailing separator", (dir) => dir + path.sep],
     ["relative ./", () => "./"],
-  ])("Grep with %s: map on the first call, block on the next, retry proceeds", (_, toPath) => {
+  ])("Grep with %s: map on the first call, never a block after it", (_, toPath) => {
     const dir = project();
     const s = sid();
     const first = grep(dir, s, toPath(dir));
@@ -99,11 +99,8 @@ describe("pre.tokens.guard — a path at the project root is repo-wide", () => {
     expect(first.context).toContain("[project-map]");
 
     const second = grep(dir, s, toPath(dir));
-    expect(second.status).toBe(2);
-    expect(second.stderr).toContain("HIGH TOKEN COST");
-    expect(second.stderr).toContain("project-map.md");
-
-    expect(grep(dir, s, toPath(dir)).status).toBe(0);
+    expect(second.status).toBe(0);
+    expect(second.context).toBe("");
   });
 
   test("Glob '**' scoped to the absolute root counts as repo-wide too", () => {
@@ -112,7 +109,7 @@ describe("pre.tokens.guard — a path at the project root is repo-wide", () => {
     const first = run(dir, s, "Glob", { pattern: "**/*.js", path: dir });
     expect(first.status).toBe(0);
     expect(first.context).toContain("[project-map]");
-    expect(run(dir, s, "Glob", { pattern: "**/*.js", path: dir }).status).toBe(2);
+    expect(run(dir, s, "Glob", { pattern: "**/*.js", path: dir }).status).toBe(0);
   });
 
   test("a subdirectory path stays unguarded (no map, no block)", () => {
@@ -172,12 +169,13 @@ describe("pre.tokens.guard — repo-wide Grep blocks only when its output can be
     ["count", { output_mode: "count" }],
     ["content with head_limit 50", { output_mode: "content", head_limit: 50 }],
     ["content with head_limit 100", { output_mode: "content", head_limit: 100 }],
+    ["content without head_limit (tool cap 250 lines)", { output_mode: "content" }],
+    ["content with head_limit 250", { output_mode: "content", head_limit: 250 }],
   ])("%s → passes", (_, input) => {
     expect(verdict(input)).toBe(0);
   });
 
   test.each([
-    ["content without head_limit", { output_mode: "content" }],
     ["content with head_limit 0", { output_mode: "content", head_limit: 0 }],
     ["content with head_limit 500", { output_mode: "content", head_limit: 500 }],
     ["files_with_matches with head_limit 0 (uncapped)", { output_mode: "files_with_matches", head_limit: 0 }],
