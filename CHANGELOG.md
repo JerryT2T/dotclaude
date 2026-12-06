@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.429.0] — 2026-12-06
+
+### Added
+- Threads: a relayed completion card is posted as a card, not retold in prose — the new `pre.thread.card` hook holds a prose post once per relayed result and points at the card (#1294).
+
+## [0.428.2] — 2026-12-06
+
+### Fixed
+- A final report's "Selbst ausprobieren" link is checked: `concept-build` warns when its local target does not answer, and the concept resume names dead try-it targets with how to restart or replace them (#1287).
+
+## [0.428.1] — 2026-12-06
+
+### Fixed
+- Concept watchers no longer exit silently when the session owner is gone while a submission waits: the bridge gets an owner-gone mark, the watcher exits `OWNER_GONE pending=true …`, and the page asks the user to write "weiter" in the chat (#1295).
+
 ## [0.428.0] — 2026-12-06
 
 ### Added

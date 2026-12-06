@@ -63,6 +63,10 @@ const SERVER_STALE_MS    = 90000;  // server_ts older than this → bridge proce
 // watchdog, which tolerates claude_ts==0 indefinitely), not a fixed timer.
 let _lastHeartbeatTs = 0;
 let _lastServerTs    = 0;
+// #1295: the bridge reports `owner_gone` once a watcher saw the owning Claude
+// process end (POST /owner-gone) until a resumed session pulses again. A
+// submission then waits for nobody: the status line says to write in the chat.
+let _ownerGone       = false;
 // True once /heartbeat has returned a parseable response at least once. Until
 // then the connection state is treated as "connecting" (unknown), NEVER
 // "disconnected" — this is the fix for the fresh-page connect→disconnect→
@@ -134,6 +138,7 @@ function applyHeartbeat(data) {
   // Legacy servers without server_ts leave this 0 → serverAlive=false → the
   // bootstrap path is inert and behavior falls back to the old timing.
   _lastServerTs = data.server_ts || 0;
+  _ownerGone = data.owner_gone === true;
   _everPolled = true;   // we now have real evidence of the bridge state
   _lastSampleAt = Date.now();
 }
@@ -319,6 +324,7 @@ function _setCacheHints(visible) {
 // The one renderer for the pinned .panel-status line. Inputs, in priority:
 //   frozen tab (body.viewing-frozen)        → 🕘 {tab label} · nur lesen
 //   submission in flight (_submittedAt)     → 🤖 überdenkt | setzt um · gespeichert
+//     … and the bridge's owner is gone      → 🤖 … · übermittelt, aber niemand antwortet — schreib „weiter“ im Chat
 //   disconnected                            → 👉 Du bist dran · alles gespeichert · verbinde…
 //   draft mirror failing, not disconnected  → 👉 Du bist dran · nur in diesem Browser gespeichert
 //   draft flush pending                     → 👉 Du bist dran · speichert…
@@ -360,7 +366,11 @@ function renderPanelStatus() {
     // half says "verbinde…" while the bridge is away.
     status = 'submitted'; glyph = '🤖';
     turn = implementing ? '{{panel.turn_implementing}}' : (finalizing ? '{{panel.turn_finalizing}}' : '{{panel.turn_rethinking}}');
-    text = conn === 'disconnected' ? '{{panel.status_reconnecting}}' : '{{panel.status_working}}';
+    // #1295: nobody owns the bridge any more — no "verbinde…" that never
+    // ends: the user has to wake Claude from the chat.
+    const ownerGone = typeof _ownerGone !== 'undefined' && _ownerGone === true;
+    text = ownerGone ? '{{panel.status_owner_gone}}'
+      : conn === 'disconnected' ? '{{panel.status_reconnecting}}' : '{{panel.status_working}}';
     turnKey = implementing ? 'implementing' : (finalizing ? 'finalizing' : 'rethinking');
   } else {
     glyph = '👉'; turn = '{{panel.turn_you}}'; turnKey = 'you';

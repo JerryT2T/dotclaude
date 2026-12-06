@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook ss.concept.resume
- * @version 0.10.0
+ * @version 0.11.0
  * @event SessionStart
  * @plugin devops
  * @description Recover an open concept session after a Claude restart, and age out
@@ -774,7 +774,29 @@ function safeRead(file) {
   try { return fs.readFileSync(file, 'utf8'); } catch { return ''; }
 }
 
+/**
+ * #1287: the resume brings the bridge back, but a local try-it target (a dev
+ * server an agent of the previous session started) is session-bound too and
+ * nothing restarted it. One line per dead `.fr-try` target, or '' — checked
+ * before the page is opened, so the user never gets a button that leads to a
+ * browser error page.
+ * @param {string} html the concept page
+ * @param {{probe?: (url: string) => Promise<boolean>}} [o]
+ */
+async function buildTryItCheck(html, { probe } = {}) {
+  const { deadTryItTargets, probeUrl } = require('../lib/try-it-check');
+  // 1 s, all targets at once: the hook shares a 5 s budget with the bridge probes.
+  const dead = await deadTryItTargets(html, probe || ((u) => probeUrl(u, 1000)));
+  if (!dead.length) return '';
+  return `TRY-IT CHECK (#1287): the final report's ▶ Selbst ausprobieren (.fr-try) points to ${dead.join(', ')}, ` +
+    `which does not answer — its dev server ended with the session that wrote the report. Before you open or show ` +
+    `the page: if the project allows a local try-it, start its dev server on exactly that origin; otherwise replace ` +
+    `the link by the .fr-try-auth note alone (templates-final-report.md § Try-it sign-in), concept-build.js build, ` +
+    `then POST /reload. Never leave a button whose target does not answer.`;
+}
+
 module.exports = {
+  buildTryItCheck,
   findConceptRoot,
   pageFacts,
   buildResumeOffer,
@@ -859,6 +881,10 @@ if (require.main === module) {
       process.stdout.write(buildPausedHint(state) + '\n');
       process.exit(0);
     }
+
+    // #1287: a dead try-it target is said before any resume path, offer included.
+    const tryItLine = await buildTryItCheck(safeRead(htmlAbs)).catch(() => '');
+    if (tryItLine) process.stdout.write(tryItLine + '\n');
 
     const heartbeat = await probe(state.port, '/heartbeat');
     if (!heartbeat) {
