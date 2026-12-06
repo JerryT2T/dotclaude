@@ -120,6 +120,7 @@ async function submitWithAction(action, extra) {
   // the client-side half of #284.
   let durable = false;
   let transportFailed = false;
+  let refused = false;
   try {
     const res = await fetch('/decisions', {
       method: 'POST',
@@ -128,11 +129,17 @@ async function submitWithAction(action, extra) {
     });
     const body = res.ok ? await res.json().catch(() => ({})) : {};
     durable = res.ok && body.durable !== false;
+    refused = res.status === 409;   // #1289: a close-out is still in flight
   } catch (e) {
     transportFailed = true;
   }
 
-  if (!durable) {
+  if (refused) {
+    // Not queued: the bridge would refuse it on every retry. The user's input
+    // stays in the page's draft; hand the panel back and say why.
+    restorePanelToReady();
+    showSubmitWarning('{{panel.submit_closeout_running}}');
+  } else if (!durable) {
     // Keep a local copy first, whatever went wrong.
     _guardedSetItem(STORAGE_KEY + '-pending', JSON.stringify(data));
     if (transportFailed) {

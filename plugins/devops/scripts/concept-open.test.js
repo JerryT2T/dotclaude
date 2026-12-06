@@ -8,6 +8,7 @@ import { spawn } from "node:child_process";
 
 const require = createRequire(import.meta.url);
 const { prepare, verify, close, buildLaunch, openUrl } = require("./concept-open.js");
+const choice = require("../hooks/lib/browser-choice.js");
 
 const HTML = "docs/concepts/2026-01-01-demo.html";
 let tmp;
@@ -359,5 +360,40 @@ describe("open-url (artifact in a thread on this computer)", () => {
     for (const url of ["http://x.y", "https://x.y/a b", 'https://x.y/"&calc', undefined]) {
       expect((await openUrl({ url }, { env: {}, openBrowser: () => null })).ok).toBe(false);
     }
+  });
+});
+
+describe("--minimized: open without taking focus (#1293)", () => {
+  const EDGE = "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe";
+  test("verify --minimized hands minimized to the open, whose Windows plan carries /min", async () => {
+    const srv = await fakeBridge();
+    try {
+      const calls = [];
+      const r = await verify({ state: stateFor(srv.address().port), minimized: true }, { env: {}, openBrowser: (u, o) => { calls.push([u, o]); return null; }, waitMs: 0 });
+      expect(r.ok).toBe(true);
+      expect(calls).toHaveLength(1);
+      expect(calls[0][1]).toMatchObject({ minimized: true });
+      const plan = choice.openCommand({ id: "edge", exe: EDGE }, calls[0][0], { platform: "win32", minimized: calls[0][1].minimized });
+      expect(plan.args).toContain("/min");
+    } finally { srv.close(); }
+  });
+  test("without the flag the open stays activating; CONCEPT_OPEN_MINIMIZED=1 turns it on for a project", async () => {
+    const srv = await fakeBridge();
+    try {
+      const calls = [];
+      const deps = (env) => ({ env, openBrowser: (u, o) => { calls.push(o); return null; }, waitMs: 0 });
+      await verify({ state: stateFor(srv.address().port) }, deps({}));
+      await verify({ state: stateFor(srv.address().port) }, deps({ CONCEPT_OPEN_MINIMIZED: "1" }));
+      expect(calls.map((o) => o.minimized)).toEqual([false, true]);
+    } finally { srv.close(); }
+  });
+  test("open-url --minimized passes it through and says so", async () => {
+    const calls = [];
+    const r = await openUrl({ url: "https://claude.ai/artifacts/abc", minimized: true }, { env: {}, openBrowser: (u, o) => { calls.push(o); return null; } });
+    expect(r).toMatchObject({ ok: true, opened: true, minimized: true });
+    expect(calls).toEqual([{ minimized: true }]);
+  });
+  test("macOS opens in the background with open -g", () => {
+    expect(choice.openCommand({ id: "brave", exe: "/Applications/Brave Browser.app" }, "u", { platform: "darwin", minimized: true }).args).toEqual(["-g", "-a", "Brave Browser", "u"]);
   });
 });

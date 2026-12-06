@@ -126,6 +126,7 @@ async function submitRefine() {
   _submittedAction = 'refine';
   let durable = false;
   let transportFailed = false;
+  let refused = false;
   try {
     const res = await fetch('/decisions', {
       method: 'POST',
@@ -134,10 +135,21 @@ async function submitRefine() {
     });
     const body = res.ok ? await res.json().catch(() => ({})) : {};
     durable = res.ok && body.durable !== false;
+    refused = res.status === 409;   // #1289: a close-out is still in flight
   } catch (e) {
     transportFailed = true;
   }
   if (durable) return;
+  if (refused) {
+    document.body.classList.remove('concept-submitted', 'content-dimmed');
+    hideContentDimmer();
+    _submittedAt = 0;
+    _submittedReloadCounter = null;
+    _submittedAction = null;
+    restoreInFlightCloseout();
+    if (typeof showSubmitWarning === 'function') showSubmitWarning('{{panel.submit_closeout_running}}');
+    return;
+  }
   _guardedSetItem(STORAGE_KEY + '-pending', JSON.stringify(payload));
   if (transportFailed) {
     if (typeof showSubmitWarning === 'function') showSubmitWarning('{{panel.submit_queued_offline}}');
@@ -506,6 +518,13 @@ async function _deliverPending(pendingKey, pending) {
       signal
     });
     const body = res.ok ? await res.json().catch(() => ({})) : {};
+    // #1289: refused because a close-out is in flight — retrying every beat
+    // can never land it and would replace nothing anyway. Drop it and say so.
+    if (res.status === 409) {
+      localStorage.removeItem(pendingKey);
+      if (typeof showSubmitWarning === 'function') showSubmitWarning('{{panel.submit_closeout_running}}');
+      return;
+    }
     // Drop the local copy ONLY once the bridge confirms it reached disk.
     // `res.ok` alone is not that confirmation — see submitWithAction — and
     // neither is a body the deadline cut off.

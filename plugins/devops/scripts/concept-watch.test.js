@@ -882,7 +882,8 @@ describe("reopenCommand", () => {
   test("the user's browser is the one re-opened; in-app re-opens nothing", () => {
     const chrome = { id: "chrome", exe: "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" };
     expect(reopenCommand("u", "win32", chrome).args).toEqual(["/c", "start", '""', "/min", '"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"', '"u"']);
-    expect(reopenCommand("u", "darwin", chrome)).toEqual({ cmd: "open", args: ["-a", "Google Chrome", "u"], verbatim: false });
+    // #1293: macOS re-opens in the background (open -g), like /min on Windows.
+    expect(reopenCommand("u", "darwin", chrome)).toEqual({ cmd: "open", args: ["-g", "-a", "Google Chrome", "u"], verbatim: false });
     expect(reopenCommand("u", "linux", { id: "firefox", exe: "/usr/bin/firefox" })).toEqual({ cmd: "/usr/bin/firefox", args: ["u"], verbatim: false });
     expect(reopenCommand("u", "win32", { id: "in-app", exe: "" })).toBe(null);
     // In-app only because no browser was found: the waker has no pane, the OS opener re-opens as before.

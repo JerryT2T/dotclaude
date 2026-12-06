@@ -2,7 +2,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { agoText, batchPrompt, bedFrom, cleanupAllPrompt, sessionKind, bedText, cleanupFrom, prereqSummary, homeModel, infoTiles, isBatchTitle, kindOf, needsConfirm, paceWord, projectOf, ringSvgSource, ringsFrom, resetText, sessionsFrom } from './home'
-import { apiCreditFrom, apiCreditLabel, barLabel, barPct, bedChipSvg, bedControl, bedSvg, costDetail, costShare, newestOf, offText, pctText, prereqWord, signedTokens, statModel, styleFrom, styleLabel, tourDone, TOUR_STEPS } from './home'
+import { apiCreditFrom, apiCreditLabel, barLabel, barPct, bedChipSvg, bedControl, bedSvg, costDetail, costShare, newestOf, offText, pctText, prereqWord, signedPct, signedTokens, statModel, styleFrom, styleLabel, tourDone, TOUR_STEPS } from './home'
 import { blankLabel, chipSvg, deepLinkCommands, gearSvg, refreshSvg, scopeText, switchSvg, textSvg } from './home'
 import { browserNote, browsersFrom, prereqRows, THREAD_REQUEST_NOTE, threadCopyFrom, threadCopyNote, threadMeaning, threadProjectLabel, threadProjectName, threadsFrom, versionAtLeast, versionFrom } from './home'
 
@@ -301,19 +301,36 @@ test('home: Statistik leads with what devops did, measured, and states its cost 
   expect(pctText(12.4)).toBe('12')
   const detail = costDetail(cost!, 'de')
   expect(detail[0]).toBe('Gemessen seit 29.11.: ≈ 300 k Tokens devops-Text von ≈ 6,0 M neuem Kontext (5,0 %).')
-  expect(detail.at(-2)).toMatch(/^Ferngehalten ≈ 200 k: 6 große Suchen und Lesezugriffe angehalten/)
-  expect(detail.at(-1)).toBe('Eigenverbrauch ≈ 923 k: alles, was die Hooks in 7 Tagen ausgaben, Zeichen ÷ 4.')
-  // The circa balance: capped saving minus the week's hook output, said as negative when it is.
-  expect(cost!.balance).toEqual({ kept: 200_000, own: 923_000, net: -723_000 })
-  expect(signedTokens(cost!.balance!.net, 'de')).toBe('−723 k')
+  expect(detail[1]).toMatch(/^Eher zu hoch: Hook-Text in Subagenten/)
+  expect(detail.at(-2)).toMatch(/^Ferngehalten ≈ 200 k: 6 Suchen und Lesezugriffe angehalten/)
+  expect(detail.at(-1)).toBe('Eigenverbrauch ≈ 300 k: der devops-Text, der in 7 Tagen ins Modell ging.')
+  // The balance: kept out minus the hook text that reached the model, said as negative when it is.
+  expect(cost!.balance).toEqual({ kept: 200_000, own: 300_000, net: -100_000 })
+  expect(signedTokens(cost!.balance!.net, 'de')).toBe('−100 k')
+  // The net as a share of the use, signed: (kept − own) weighed like the hook text.
+  expect(Math.abs(cost!.netPct! - (-100_000 / 6_000_000) * 100 * inSide / (inSide + 5 * 1_000_000))).toBeLessThan(1e-5)
+  expect(signedPct(cost!.netPct!)).toBe('−1,5')
+  expect(signedPct(0.01)).toBe('0')
+  expect(signedPct(2.25)).toBe('+2,3')
   expect(signedTokens(177_000, 'de')).toBe('+177 k')
   expect(barPct(1, 4)).toBe(25)
   expect(barPct(1, 1000)).toBe(2) // a non-zero side never vanishes
   // No hook rollup: no balance, no invented net.
   expect(statModel({ ...d, overhead: null }).cost?.balance ?? null).toBeNull()
+  // Main thread and subagents weighed apart; the share is of the whole use.
+  const both = statModel({ ...d, tokens: { ...d.tokens, mainCtx: 300_000, subCtx: 100_000, ctx: 400_000, subFresh: 4_000_000, subRead: 100_000_000, subOut: 1_000_000, skipped: 5000 } }).cost!
+  const subIn = 1.25 * 4_000_000 + 0.1 * 100_000_000
+  const total = inSide + 5 * 1_000_000 + subIn + 5 * 1_000_000
+  expect(Math.abs(both.pct! - ((0.05 * inSide + 0.025 * subIn) * 100) / total)).toBeLessThan(1e-5)
+  expect(Math.abs(both.mainPct! - s.pct)).toBeLessThan(1e-5)
+  expect(both.subShare).toBeGreaterThan(0)
+  const bothDetail = costDetail(both, 'de')
+  expect(bothDetail[1]).toMatch(/^Subagenten sind \d+ % deines Verbrauchs und zählen mit; im Hauptthread allein 4,5 %\.$/)
+  expect(bothDetail.some(l => l.startsWith('Ausgelassen: ≈ 5,0 k Tokens'))).toBe(true)
   // Without the token log: the hook output in tokens, no invented share.
   const old = statModel({ ...d, tokens: null }).cost
-  expect(old).toMatchObject({ own: 923_000, pct: null })
+  expect(old).toMatchObject({ own: 923_000, pct: null, netPct: null })
+  expect(old!.balance).toEqual({ kept: 200_000, own: 923_000, net: -723_000 })
   expect(costDetail(old!, 'de')[0]).toMatch(/Token-Log/)
   // Nothing shipped, nothing blocked: no tiles at all, not zeros.
   expect(statModel({ ...d, ships: { branches7: 0, reused7: 0 }, overhead: null, api: null }).wins).toEqual([])
@@ -375,10 +392,12 @@ test('home: the live sidebar mark decides the counts; stale 👉 / ⏳ titles of
   expect(sessionKind({ id: 'x', title: '👉 ➜ ❓ X', project: '', link: '', running: false, archived: false, at: '', state: '' })).toBe('waiting')
 })
 
-test('home: the all-projects 🧹 request lists every repo with open items, the most first', () => {
-  const t = cleanupAllPrompt({ 'P:/Projects/a': 0, 'P:/Projects/b': 2, 'P:/Projects/c': 5 })
-  expect(t).toMatch(/^🧹 Branches und Worktrees aller Projekte aufräumen: `P:\/Projects\/c` \(5\), `P:\/Projects\/b` \(2\)\./)
+test('home: the all-projects 🧹 brief lists every repo with open items, the most first, and spares this session', () => {
+  const t = cleanupAllPrompt({ 'P:/Projects/a': 0, 'P:/Projects/b': 2, 'P:/Projects/c': 5 }, 'P:/Projects/c/.claude/worktrees/me')
+  expect(t).toContain('- P:/Projects/c (5 open items)\n- P:/Projects/b (2 open items)')
   expect(t).not.toContain('Projects/a')
-  expect(t).toContain('auto-cleanup')
+  expect(t).toContain('the worktree P:/Projects/c/.claude/worktrees/me (this session)')
+  expect(t).toContain('git branch -d (never -D)')
+  expect(t).toContain('## Braucht deine Entscheidung')
   expect(homeModel([], { 'P:/Projects/b': 2 }, {}).cleanupBy).toEqual({ 'P:/Projects/b': 2 })
 })

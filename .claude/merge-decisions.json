@@ -335,6 +335,18 @@
         ]
       }
     ],
+    "docs/dev/mods.md›Home pane: redraws and tiles›text": [
+      {
+        "ship": "fix/home-cleanup-all-direct",
+        "by": "JerryT2T",
+        "value": "upstream row kept verbatim, one clause on the all-projects 🧹 inserted",
+        "decided": true,
+        "at": "2026-12-06T11:42:02.972Z",
+        "hunks": [
+          "8b96b905b63c"
+        ]
+      }
+    ],
     "docs/dev/mods.md›Home pane: redraws and tiles›tiles": [
       {
         "ship": "claude/project-thread-nrxv74",
@@ -471,6 +483,30 @@
         "at": "2026-11-24T22:29:55.197Z",
         "hunks": [
           "cbd1c568534a"
+        ]
+      }
+    ],
+    "plugins/devops/deep-knowledge/agent-proactivity.md›Claude Projects thread›wording": [
+      {
+        "ship": "claude/project-thread-kg7ztt",
+        "by": "Jerry",
+        "value": "condensed thread rule, same content and details pointer (user asked to trim)",
+        "decided": true,
+        "at": "2026-12-06T13:38:32.955Z",
+        "hunks": [
+          "e1aed12d4680"
+        ]
+      }
+    ],
+    "plugins/devops/deep-knowledge/agent-proactivity.md›Precedence›concept implement click": [
+      {
+        "ship": "claude/project-thread-kg7ztt",
+        "by": "Jerry",
+        "value": "condensed into the Run-skill bullet (user asked to trim the policy)",
+        "decided": true,
+        "at": "2026-12-06T13:38:32.955Z",
+        "hunks": [
+          "584b7d81293b"
         ]
       }
     ],

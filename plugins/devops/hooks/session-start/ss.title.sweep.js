@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook ss.title.sweep
- * @version 0.3.0
+ * @version 0.4.0
  * @event SessionStart
  * @plugin devops
  * @description Fixes sidebar titles a crash or an app quit left on ⏳. A turn
@@ -21,6 +21,12 @@
  *   hit its budget), so it runs detached (lib/deferred-results) and its rename
  *   list arrives with the next user prompt. Silent when nothing is stale. Never
  *   blocks: fail open.
+ *   0.4.0 (#1299): that prompt can come much later. The worker stores the list
+ *   as data and `finalize` re-checks every entry on delivery
+ *   (lib/stale-titles stillStale): a session that ran since the scan, or a
+ *   concept whose bridge is back, is left out — a concept session returns to
+ *   the same `👉 ➜ 🧭` title after every turn, so the old title alone proved
+ *   nothing and a live concept was renamed 🔴 offline.
  */
 
 require('../lib/plugin-guard');
@@ -66,26 +72,46 @@ function buildContext(stale) {
   ].join('\n');
 }
 
-function main(hook) {
+/** The scan: stale entries, recorded as seen. */
+function scan(hook) {
   const selfId = String(hook.session_id || '');
   const file = seenPath();
   const seen = readSeen(file);
   const { findStaleTitles } = require('../lib/stale-titles');
   const stale = findStaleTitles({ selfId, seen });
-  const ctx = buildContext(stale);
+  if (stale.length) try { fs.writeFileSync(file, JSON.stringify(nextSeen(seen, stale))); } catch { /* best effort */ }
+  return stale;
+}
+
+function main(hook) {
+  const ctx = buildContext(scan(hook));
   if (!ctx) return null;
-  try { fs.writeFileSync(file, JSON.stringify(nextSeen(seen, stale))); } catch { /* best effort */ }
   return { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: ctx } };
+}
+
+/** The worker's stored result: the list as data, re-checked on delivery (#1299). Empty when nothing is stale. */
+function deferredPayload(hook) {
+  const stale = scan(hook);
+  return stale.length ? JSON.stringify({ revalidate: true, stale }) : '';
+}
+
+/** lib/deferred-results calls this when the stored list reaches a prompt: the context for what still holds, or null. */
+function finalize(data, o = {}) {
+  const { stillStale } = require('../lib/stale-titles');
+  return buildContext(stillStale(data && data.stale, o));
 }
 
 if (require.main === module) {
   try {
     const { hook } = require('../lib/hook-input').sessionCwd();
     if (!require('../lib/deferred-results').deferOrRun({ name: 'title-sweep', script: __filename, input: hook ? JSON.stringify(hook) : '' })) {
-      const reply = main(hook || {});
-      if (reply) process.stdout.write(reply.hookSpecificOutput.additionalContext);
+      if (process.env.DEVOPS_DEFERRED_PHASE === 'bg') process.stdout.write(deferredPayload(hook || {}));
+      else {
+        const reply = main(hook || {});
+        if (reply) process.stdout.write(reply.hookSpecificOutput.additionalContext);
+      }
     }
   } catch { /* fail open */ }
 }
 
-module.exports = { main, buildContext, nextSeen, seenPath };
+module.exports = { main, buildContext, nextSeen, seenPath, finalize, deferredPayload };

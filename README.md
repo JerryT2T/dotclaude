@@ -1,6 +1,6 @@
 # dotclaude
 
-**Version: 0.426.0**
+**Version: 0.428.0**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 
@@ -496,14 +496,16 @@ Anthropic publishes no absolute token budget per plan, only multiples of Pro
 (5x for Max, 10x for Ultra; checked 2026-11-06), so the plugin states no
 overhead percentages. Plan facts and thresholds: `plugins/devops/deep-knowledge/plans.md`.
 
-**Payoff.** The token guard blocks any single operation above your plan's
-share of the ~200K context window — the share per plan is in
-`plugins/devops/deep-knowledge/plans.md` (about 10K to 20K tokens); sub-agents get 4× that, capped at 50 %
-(`subagentConfirmThresholdPct`, per agent `subagentTypeThresholdPct`). A
-typical session attempts 5–15 reads of 20–80K tokens each; across ~10
-sessions/week the guard saves **~1–4M tokens/week** — 1.5–6× the plugin's own
-overhead. Plus 2–4 hours/week from git checks, the ship pipeline and
-root-cause debugging.
+**Measured (2026-12-06, 30 sessions, 8 projects).** The hook text that reaches
+the model is ~1.2 % of the whole token use (main thread and subagents, weighted
+by price), ~2.3 % of the main thread alone; devops Home shows the live share and
+the net (kept out − own use) as "Netto ± x %". The token guard blocks a single
+Read or Bash output above your plan's share of the ~200K context window — the
+share per plan is in `plugins/devops/deep-knowledge/plans.md` (about 10K to 20K
+tokens); sub-agents get 4× that, capped at 50 % (`subagentConfirmThresholdPct`,
+per agent `subagentTypeThresholdPct`). Broad Grep/Glob searches are not blocked:
+the tools cap their own output, and a block cost a whole extra round trip. Plus
+2–4 hours/week from git checks, the ship pipeline and root-cause debugging.
 
 </details>
 
@@ -590,8 +592,8 @@ SessionStart  ──>  UserPromptSubmit  ──>  PreToolUse  ──>  PostToolU
 
 #### PreToolUse — runs before each tool call
 
-- `pre.tokens.guard` — Block Read/Bash/Glob/Grep operations that would consume a significant percentage of t…
-- `pre.tokens.guard` — Block Read/Bash/Glob/Grep operations that would consume a significant percentage of t…
+- `pre.tokens.guard` — Block Read/Bash operations that would consume a significant percentage of the ~200K c…
+- `pre.tokens.guard` — Block Read/Bash operations that would consume a significant percentage of the ~200K c…
 - `pre.ship.guard` — Block manual PR creation/merging via Bash or PowerShell.
 - `pre.main.guard` — Prevent accidental writes on local main/master.
 - `pre.thread.rights` — Claude Projects rights (d-trust "alpha", line A4): a turn that a COLLEAGUE started (a…

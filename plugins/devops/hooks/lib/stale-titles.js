@@ -1,6 +1,6 @@
 /**
  * @module stale-titles
- * @version 0.4.0
+ * @version 0.5.0
  * @description Finds sessions whose sidebar title still says ⏳ although no
  *   Claude process works on them any more — left behind when the Desktop app
  *   or Claude Code crashed or was quit mid-turn, so no Stop hook (F5) could
@@ -28,6 +28,10 @@
  *   "limit hit" record (lib/burn-state limitEvidence) becomes
  *   `🟦 ➜ 🔋`, not Interrupted. Until then only the paused card set
  *   that title, so a session the limit cut mid-turn kept its ⏳ for good.
+ *
+ *   0.5.0 — stillStale (#1299): the scan's list is re-checked when it is
+ *   delivered; a session that ran since the scan or whose bridge is back
+ *   keeps its title.
  */
 
 const fs = require('fs');
@@ -194,7 +198,7 @@ function bridgeAlive(roots, { registryDir, bootMs, isAlive = pidAlive } = {}) {
  *     isAlive?: (pid: number) => boolean } }} [o]
  *   `seen` maps session id → transcript mtime already reported; an unchanged
  *   one is skipped so every session start does not repeat the sweep.
- * @returns {{ sessionId: string, title: string, next: string, mtimeMs: number }[]}
+ * @returns {{ sessionId: string, title: string, next: string, mtimeMs: number, jsonl: string }[]}
  */
 function findStaleTitles({
   root = path.join(os.homedir(), '.claude', 'projects'),
@@ -229,7 +233,7 @@ function findStaleTitles({
     // whether the page waited (👉) or Claude was working on it (⏳).
     const offline = offlineFor(title);
     if (offline && !bridgeAlive(conceptRoots(sessionId, jsonl, bridge.tmpDir), bridge)) {
-      out.push({ sessionId, title, next: offline, mtimeMs: tm });
+      out.push({ sessionId, title, next: offline, mtimeMs: tm, jsonl });
       continue;
     }
     const next = interruptedFor(title);
@@ -237,7 +241,7 @@ function findStaleTitles({
     // "Interrupted" would hide why. Say Limit, whether or not the process lives.
     const limit = limitFor(title);
     if (limit && limitStopped(jsonl)) {
-      out.push({ sessionId, title, next: limit, mtimeMs: tm });
+      out.push({ sessionId, title, next: limit, mtimeMs: tm, jsonl });
       continue;
     }
     if (!next) continue;
@@ -245,9 +249,32 @@ function findStaleTitles({
     // transcript holds no open work (a dev server does not count) is handed on.
     // Open work protects the title only while the transcript still pulses (pulse-ttl).
     if (governorAlive(sessionId, governorDir) && (now - tm < LIVE_IDLE_MS || (!noOpenWork(jsonl) && !isPulseStale(tm, now, OPEN_WORK_PULSE_TTL_MS)))) continue;
-    out.push({ sessionId, title, next, mtimeMs: tm });
+    out.push({ sessionId, title, next, mtimeMs: tm, jsonl });
   }
   return out.sort((a, b) => b.mtimeMs - a.mtimeMs);
 }
 
-module.exports = { findStaleTitles, interruptedFor, limitFor, offlineFor, bridgeAlive, conceptRoots, transcriptCwd, IDLE_MS, LIVE_IDLE_MS };
+/**
+ * #1299: the entries of a scan that still hold when its list is delivered —
+ * possibly much later (lib/deferred-results). An entry is dropped when its
+ * transcript changed since the scan (the session ran a turn; its own title is
+ * authoritative, and a concept session returns to the same `👉 ➜ 🧭` head
+ * after every turn, so title equality proves nothing), when the transcript is
+ * gone, and a `🔴` entry when its bridge is alive again.
+ *
+ * @param {{ sessionId: string, title: string, next: string, mtimeMs: number, jsonl?: string }[]} stale
+ * @param {{ bridge?: { registryDir?: string, bootMs?: number, tmpDir?: string, isAlive?: (pid: number) => boolean } }} [o]
+ */
+function stillStale(stale, { bridge = {} } = {}) {
+  if (!Array.isArray(stale)) return [];
+  return stale.filter((s) => {
+    if (!s || typeof s.jsonl !== 'string' || !Number.isFinite(s.mtimeMs)) return false;
+    const cur = mtime(s.jsonl);
+    if (cur === null || cur > s.mtimeMs) return false;
+    if (startsWithPrefix(String(s.next), CONCEPT_OFFLINE_PREFIX)
+      && bridgeAlive(conceptRoots(s.sessionId, s.jsonl, bridge.tmpDir), bridge)) return false;
+    return true;
+  });
+}
+
+module.exports = { findStaleTitles, stillStale, interruptedFor, limitFor, offlineFor, bridgeAlive, conceptRoots, transcriptCwd, IDLE_MS, LIVE_IDLE_MS };
