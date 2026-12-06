@@ -85,7 +85,9 @@ describe("backlog presence timeout — it can fire: no dialog after the selectio
     expect(gate).toMatch(/\*\*Permissions\?\*\* Diese MCP-Tools wurden zuletzt genutzt, sind aber nicht erlaubt\./);
     expect(gate).toMatch(/Ohne Antwort starte ich um <HH:MM> ohne neue Regeln\./);
     // never auto-apply: the timeout applies no rule
-    expect(gate).toMatch(/nothing is ever applied without the user's word/);
+    expect(gate).toMatch(/nothing is ever applied without the user's\s+word/);
+    // the reply turn re-arms first: the old cron must not fire when that turn ends (ship review)
+    expect(gate).toMatch(/A reply → first re-arm the cron/);
     expect(gate).toMatch(/no\s+gate reason → `CronDelete` this cron and start the loop at once/);
     expect(gate).toMatch(/autonomous mode Step 4b's — \*\*in text, never as a\s+dialog\*\*/);
   });

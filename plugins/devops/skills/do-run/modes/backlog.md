@@ -307,8 +307,11 @@ referencing its deep-knowledge — do NOT duplicate that prose here.
 
    Antworte mit den Nummern für die Allow-Liste ("1,2", "alle", "keine"). Ohne Antwort starte ich um <HH:MM> ohne neue Regeln.
    ```
-   A reply applies exactly the rules it names, the way Step 0.7 applies
-   them; nothing is ever applied without the user's word. No reply → the
+   A reply → first re-arm the cron (as after every answered presence
+   question: the old one may come due while this turn works and would fire
+   the moment it ends), then apply exactly the rules the reply names, the
+   way Step 0.7 applies them; nothing is ever applied without the user's
+   word. No reply → the
    cron takes the `phase=presence` path of Step 0.1, which skips this
    question.
 2. **Ship mandate — answered by the do-run router (Q2 "Ablauf?").**
