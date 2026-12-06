@@ -305,7 +305,8 @@ function announceText(card, progressUpdates) {
       'reaches the user only as a rephrased progress summary, so a card written before your next tool ' +
       'call does not arrive verbatim. When the turn ends with the completion card, its pending field ' +
       'names the agents instead. Agents launched in one message each hand you a card that grows by one ' +
-      'row: show only the LAST card of the message:\n' +
+      'row: show only the LAST card of the message. This card never ends a work turn: end it with ' +
+      'render_completion_card, whose pending field names these agents and replaces this card:\n' +
       card
     );
   }
@@ -314,7 +315,8 @@ function announceText(card, progressUpdates) {
     'tool call if you would otherwise stay silent), also under the Quiet output style. Agents ' +
     'launched in one message each hand you a card that grows by one row: show only the LAST ' +
     'card of the message — it lists them all; never a prose summary in its place. Until it is shown, ' +
-    'your next tool call is held back once (pre.agent.relay):\n' +
+    'your next tool call is held back once (pre.agent.relay). This card never ends a work turn: end it ' +
+    'with render_completion_card, whose pending field names these agents:\n' +
     card
   );
 }
