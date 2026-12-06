@@ -294,7 +294,17 @@ function resolveStateDir(cwd, run) {
   return path.join(resolveMainRepoRoot(cwd, run), '.claude', '.ship-watcher');
 }
 
+/**
+ * The watcher's report files in a fixed order. readdir order is
+ * filesystem-defined (arbitrary on ext4), and the reports are shown to the
+ * user verbatim in this order, so it must not change between runs.
+ */
+function listWatcherFiles(dir) {
+  return fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort();
+}
+
 module.exports = {
+  listWatcherFiles,
   resolveDeadlineMs,
   resolveMainRepoRoot,
   resolveStateDir,
@@ -319,7 +329,7 @@ if (require.main === module) {
 
   let entries;
   try {
-    entries = fs.readdirSync(watcherDir).filter((f) => f.endsWith('.json'));
+    entries = listWatcherFiles(watcherDir);
   } catch {
     process.exit(0);
   }

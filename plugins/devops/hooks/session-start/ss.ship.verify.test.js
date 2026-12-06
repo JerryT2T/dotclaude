@@ -1,5 +1,6 @@
 import { describe, test, expect } from "vitest";
 import {
+  listWatcherFiles,
   resolveDeadlineMs,
   isAbandoned,
   findRun,
@@ -318,4 +319,18 @@ describe("the GitHub lookup of an abandoned watcher never holds the session star
     expect(JSON.parse(fs.readFileSync(ctx.file, "utf8"))).toMatchObject({ status: "complete", acknowledged: true });
     fs.rmSync(ctx.root, { recursive: true, force: true });
   }, 30_000);
+});
+
+describe("listWatcherFiles — reports print in a fixed order", () => {
+  test("sorted by name and only .json, whatever order they were written in", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ship-verify-order-"));
+    try {
+      for (const f of ["v0.3.0.json", "notes.txt", "v0.1.0.json", "v0.2.0.json"]) {
+        fs.writeFileSync(path.join(dir, f), "{}");
+      }
+      expect(listWatcherFiles(dir)).toEqual(["v0.1.0.json", "v0.2.0.json", "v0.3.0.json"]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
