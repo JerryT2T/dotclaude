@@ -27,6 +27,25 @@ require('../lib/plugin-guard');
 const path = require('path');
 
 const SHELLS = { Bash: 'bash', PowerShell: 'powershell' };
+/**
+ * `<governor home>/explained/<session>`: the full defer text went out in this session. The first writer
+ * wins ('wx'); a compaction removes it again (ss.knowledge.index), so the rules come back once.
+ */
+function explainedFile(p, sid) {
+  return path.join(p.home, 'explained', sid);
+}
+
+function firstExplanation(p, sid) {
+  const fs = require('fs');
+  const file = explainedFile(p, sid);
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, String(Date.now()), { flag: 'wx' });
+    return true;
+  } catch (e) {
+    return !(e && e.code === 'EEXIST');
+  }
+}
 
 function spawnWatcher() {
   if (process.env.DOTCLAUDE_GOVERNOR_NO_SPAWN === '1') return;
@@ -85,6 +104,15 @@ function main(hook, deps = {}) {
   // Local HH:MM: a reason quoted turns later must read as a snapshot, never as the cause of a later failure (#812).
   const at = new Date(now);
   const hhmm = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+  // The rules below are the same on every defer: a session gets them once, later defers one short line.
+  // Measured 2026-12-06: single sessions were deferred 33–45 times and each full text cost ~230 tokens.
+  const first = deps.firstDefer !== undefined ? deps.firstDefer : firstExplanation(p, sid);
+  if (!first) {
+    return {
+      block: `[governor ${hhmm}] Deferred again: ${P.pressedText(res, state)} (${res.reason}). Recorded as ${rec.id}; wait: node "${cli}" wait ${rec.id}. `
+        + 'Same rules as the first defer this session: exit 0 → re-run it yourself, never start it another way, continue other work.',
+    };
+  }
   return {
     block: `[governor ${hhmm}] Not starting this now — heavy work yields to ${yieldsTo}. Pressed: ${P.pressedText(res, state)} (${res.reason}).\n`
       + `This is a snapshot of the load at ${hhmm}, not a diagnosis of errors that show up later.\n`
@@ -98,4 +126,4 @@ if (require.main === module) {
   try { require('../lib/hook-input').runHook(main, { event: 'PreToolUse' }); } catch { /* fail open */ }
 }
 
-module.exports = { main };
+module.exports = { main, explainedFile };

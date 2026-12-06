@@ -139,10 +139,24 @@ export type Overhead = { ownTokens7: number; guardBlocks7: number; blocksBy: Rec
 
 /**
  * ~/.claude/devops-token-log.jsonl (alpha `token-log`), last 7 days: `ctx` = tokens the devops hooks handed the
- * model (chars ÷ 4, the context-reaching part only), and the main thread's API usage over the same window:
- * `fresh` = new context (input + cache writes), `read` = cache reads, `out` = output. `from` = the oldest row used.
+ * model (chars ÷ 4, the context-reaching part only) in sessions that have a measured usage, split into the main
+ * thread (`mainCtx`) and subagents (`subCtx`); `skipped` = hook text of sessions without one. The API usage over
+ * the same window, main thread: `fresh` = new context (input + cache writes), `read` = cache reads, `out` =
+ * output; `sub…` the same for subagents. `from` = the oldest row used.
  */
-export type TokenShare = { ctx: number; fresh: number; read: number; out: number; from: number }
+export type TokenShare = {
+  ctx: number
+  fresh: number
+  read: number
+  out: number
+  from: number
+  mainCtx?: number
+  subCtx?: number
+  skipped?: number
+  subFresh?: number
+  subRead?: number
+  subOut?: number
+}
 
 /**
  * Whether the plugin's hooks run and its MCP server is connected. `misses` = tool calls in a row without a

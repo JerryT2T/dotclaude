@@ -486,6 +486,30 @@
         ]
       }
     ],
+    "plugins/devops/deep-knowledge/agent-proactivity.md›Claude Projects thread›wording": [
+      {
+        "ship": "claude/project-thread-kg7ztt",
+        "by": "Jerry",
+        "value": "condensed thread rule, same content and details pointer (user asked to trim)",
+        "decided": true,
+        "at": "2026-12-06T13:38:32.955Z",
+        "hunks": [
+          "e1aed12d4680"
+        ]
+      }
+    ],
+    "plugins/devops/deep-knowledge/agent-proactivity.md›Precedence›concept implement click": [
+      {
+        "ship": "claude/project-thread-kg7ztt",
+        "by": "Jerry",
+        "value": "condensed into the Run-skill bullet (user asked to trim the policy)",
+        "decided": true,
+        "at": "2026-12-06T13:38:32.955Z",
+        "hunks": [
+          "584b7d81293b"
+        ]
+      }
+    ],
     "plugins/devops/deep-knowledge/project-instructions-snippet.md›why-work-locally-first›wording": [
       {
         "ship": "#1219",
