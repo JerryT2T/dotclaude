@@ -12,6 +12,11 @@
 - A burn no longer ends after one task with most of the 5-hour window unused.
 - A paused burn waits for its window instead of being closed; a lost usage reading or a lost refill round no longer ends or stalls the run; a leftover cron cannot bring back a finished run or one you ended, and a burn you switched off stays off until you switch it on.
 
+## [0.429.0] — 2026-12-06
+
+### Added
+- Threads: a relayed completion card is posted as a card, not retold in prose — the new `pre.thread.card` hook holds a prose post once per relayed result and points at the card (#1294).
+
 ## [0.428.2] — 2026-12-06
 
 ### Fixed
