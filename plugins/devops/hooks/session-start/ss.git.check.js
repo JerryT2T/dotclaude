@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook ss.git.check
- * @version 0.11.0
+ * @version 0.11.1
  * @event SessionStart
  * @plugin devops
  * @description Check for stale changes AND workspace setup issues at session
@@ -54,6 +54,7 @@ const { isActive: sentinelActive } = require('../lib/ship-sentinel');
 const { runOnce } = require('../lib/run-once');
 const { compose } = require('../lib/git-check-output');
 const gitFs = require('../lib/git-fs');
+const { isLinkedWorktree } = require('../lib/linked-worktree');
 
 const { execSync } = require('child_process');
 const fs = require('fs');
@@ -103,16 +104,6 @@ function lacksOrigin(dir) {
   } catch {
     return false;
   }
-}
-
-/**
- * Detect whether `dir` is a linked worktree (not the main working tree).
- */
-function isLinkedWorktree(dir) {
-  const gitDir = run('git rev-parse --git-dir', dir);
-  const commonDir = run('git rev-parse --git-common-dir', dir);
-  if (!gitDir || !commonDir) return false;
-  return path.resolve(dir, gitDir) !== path.resolve(dir, commonDir);
 }
 
 /**
