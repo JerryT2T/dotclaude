@@ -55,10 +55,18 @@ describe("askLoad — the governor's own admission, read from the watcher state"
   });
 
   test("the ship's own reservation of the step before does not hold up its next step; another one's does", () => {
-    state({ pressure: { priority: [], over: ["cpu"] } });
+    // Under a priority app builds and tests share one slot; a step admitted a moment ago holds it.
+    state({ pressure: { priority: ["cpu"], over: [] }, priorityBy: "game.exe" });
     writeFileSync(join(home, "admitted.json"), JSON.stringify([{ at: NOW - 5000, kind: "npm lint", mb: 100, session: "ship-1" }]));
     expect(ask("npm run test", { session: "ship-1" }).decision).toBe("allow");
-    expect(ask("npm run test", { session: "ship-2" })).toMatchObject({ decision: "defer", reason: "budget:cpu" });
+    expect(ask("npm run test", { session: "ship-2" })).toMatchObject({ decision: "defer", reason: "priority:game.exe" });
+  });
+
+  test("a resource over the 80 % budget: no build or test starts, whoever asks (the wait is the caller's)", () => {
+    state({ pressure: { priority: [], over: ["cpu"] } });
+    expect(ask("npm run test", { session: "ship-1" })).toMatchObject({ decision: "defer", reason: "budget:cpu" });
+    state({ pressure: { priority: [], over: ["ram"] } });
+    expect(ask("npm run test", { session: "ship-1" })).toMatchObject({ decision: "defer", reason: "budget:ram" });
   });
 });
 
