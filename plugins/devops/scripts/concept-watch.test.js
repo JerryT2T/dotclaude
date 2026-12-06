@@ -21,6 +21,7 @@ function stateFile(contents) {
 function harness({ mode = "watch", port = 8883, state, responses = [], exists = true, grace = 60, interval, stopAfter = Infinity, confirm, beat, beats, spawnSuccessor, order, successor, ownerPid, ownerAlive }) {
   const calls = [];
   let reason = null;
+  let detail = "";
   let clock = 1_000_000;
   let polls = 0;
   const opts = {
@@ -47,9 +48,9 @@ function harness({ mode = "watch", port = 8883, state, responses = [], exists = 
       return next ?? { ok: false, body: "" };
     },
     ...(spawnSuccessor ? { spawnSuccessor: () => { if (order) order.push("spawn"); spawnSuccessor(); } } : {}),
-    emit: (r) => { if (order) order.push("emit"); reason = r; return r; },
+    emit: (r, d = "") => { if (order) order.push("emit"); reason = r; detail = d; return r; },
   });
-  return { done: p.then(() => reason), calls, requests: () => calls.filter(c => c.reqPath) };
+  return { done: p.then(() => reason), detail: () => detail, calls, requests: () => calls.filter(c => c.reqPath) };
 }
 
 describe("parseArgs / validate", () => {
@@ -881,7 +882,8 @@ describe("reopenCommand", () => {
   test("the user's browser is the one re-opened; in-app re-opens nothing", () => {
     const chrome = { id: "chrome", exe: "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" };
     expect(reopenCommand("u", "win32", chrome).args).toEqual(["/c", "start", '""', "/min", '"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"', '"u"']);
-    expect(reopenCommand("u", "darwin", chrome)).toEqual({ cmd: "open", args: ["-a", "Google Chrome", "u"], verbatim: false });
+    // #1293: macOS re-opens in the background (open -g), like /min on Windows.
+    expect(reopenCommand("u", "darwin", chrome)).toEqual({ cmd: "open", args: ["-g", "-a", "Google Chrome", "u"], verbatim: false });
     expect(reopenCommand("u", "linux", { id: "firefox", exe: "/usr/bin/firefox" })).toEqual({ cmd: "/usr/bin/firefox", args: ["u"], verbatim: false });
     expect(reopenCommand("u", "win32", { id: "in-app", exe: "" })).toBe(null);
     // In-app only because no browser was found: the waker has no pane, the OS opener re-opens as before.
@@ -986,7 +988,26 @@ describe("run — owner liveness (#1246)", () => {
     const beat = { ok: true, body: "{}" };
     const h = harness({ mode: "pulse", state: "ok", responses: () => beat, ownerPid: 4242, ownerAlive: () => ++polls <= 2 });
     await expect(h.done).resolves.toBe("OWNER_GONE");
-    expect(h.requests().length).toBe(2);
+    // Two heartbeats, then only the owner-gone mark (#1295) — no third heartbeat.
+    expect(h.requests().map((c) => [c.method, c.reqPath])).toEqual([["POST", "/heartbeat"], ["POST", "/heartbeat"], ["POST", "/owner-gone"]]);
+    expect(h.detail()).toBe("");
+  });
+  test("#1295: a dead owner with a submission already pending is not a silent OWNER_GONE", async () => {
+    const gone = { ok: true, body: JSON.stringify({ ok: true, pending: true, version: 7, action: "implement" }) };
+    for (const mode of ["watch", "pulse"]) {
+      const h = harness({ mode, state: "ok", responses: [gone], ownerPid: 4242, ownerAlive: () => false });
+      await expect(h.done).resolves.toBe("OWNER_GONE");
+      expect(h.detail()).toBe(" pending=true version=7 action=implement");
+      // The probe never stamps "picked up": no GET /pending, only the owner-gone mark.
+      expect(h.requests().map((c) => [c.method, c.reqPath])).toEqual([["POST", "/owner-gone"]]);
+    }
+  });
+  test("#1295: nothing pending, or an older bridge without /owner-gone, stays a plain OWNER_GONE", async () => {
+    for (const res of [{ ok: true, body: JSON.stringify({ ok: true, pending: false, version: 3 }) }, { ok: false, body: "" }]) {
+      const h = harness({ mode: "watch", state: "ok", responses: [res], ownerPid: 4242, ownerAlive: () => false });
+      await expect(h.done).resolves.toBe("OWNER_GONE");
+      expect(h.detail()).toBe("");
+    }
   });
   test("without an owner pid nothing changes", async () => {
     const beat = { ok: true, body: "{}" };

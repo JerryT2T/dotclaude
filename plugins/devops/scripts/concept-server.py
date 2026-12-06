@@ -58,6 +58,12 @@ Replaces `python -m http.server` with a custom server that adds:
   closed tab apart from a merely hidden one: a background tab in Edge is
   throttled to one timer wake-up per minute after 5 min and, with Sleeping
   Tabs, to none at all — so silence proves nothing (#397).
+- POST /owner-gone — a watcher whose owning Claude process ended (#1295)
+  marks the bridge "nobody is listening" and gets back, side-effect-free
+  (no _picked_up_at stamp), whether a submission is pending. GET /heartbeat
+  then reports `owner_gone: true` until the next POST /heartbeat (a resumed
+  session's pulser), so the page can tell the user to write in the chat
+  instead of waiting on a submission nobody will pick up.
 - POST /status — Claude advertises a processing phase. Body
   `{"phase": "implemented"}` lights up the third progress step after the
   implement branch finishes. Optional `"progress": {"done": n, "total": m}`
@@ -190,6 +196,10 @@ _claude_ts = 0
 # backstop cron, a manual curl) leaves the stored id untouched, so a tick
 # between two pulses cannot hide a sibling.
 _claude_pulser = None
+# #1295: ms timestamp a watcher reported its owning Claude process gone
+# (POST /owner-gone); 0 = an owner is (or may be) there. Cleared by the next
+# POST /heartbeat. Transient, not persisted.
+_owner_gone_ts = 0
 # Same for the pickup waker (`GET /pending?waker=<id>` → `prev_waker`). Here
 # the OLDER one yields: a second waker only ever appears because a new
 # session re-armed the watchers, and the old one's exit would wake a session
@@ -676,6 +686,42 @@ def _is_submitted(raw):
     try:
         obj = json.loads(raw)
         return bool(isinstance(obj, dict) and obj.get('submitted') is True)
+    except (ValueError, TypeError):
+        return False
+
+
+def _finalize_in_flight(current, incoming):
+    '''#1289: the pending submission a new POST /decisions must not replace.
+
+    The bridge keeps ONE current submission. A `review` (or any other
+    action) posted while an unprocessed `finalize` waits replaced the
+    close-out: the page then lost "wird abgearbeitet" and re-armed the sheet.
+    Returns the pending finalize's action when `incoming` is a submitted
+    payload of another action that does not name it in `supersedes`
+    (`{"supersedes": <pending version>}`, the documented accident path),
+    else None. A finalize over a finalize stays allowed (re-post of the
+    same close-out with a new submission_id).
+    '''
+    try:
+        cur = json.loads(current)
+        new = json.loads(incoming)
+    except (ValueError, TypeError):
+        return None
+    if not (isinstance(cur, dict) and isinstance(new, dict)):
+        return None
+    if cur.get('submitted') is not True or cur.get('action') != 'finalize':
+        return None
+    if new.get('submitted') is not True or new.get('action') == 'finalize':
+        return None
+    return 'finalize'
+
+
+def _supersedes(incoming, version):
+    '''True when `incoming` explicitly supersedes the pending `version`.'''
+    try:
+        obj = json.loads(incoming)
+        sup = obj.get('supersedes') if isinstance(obj, dict) else None
+        return isinstance(sup, int) and not isinstance(sup, bool) and sup == version
     except (ValueError, TypeError):
         return False
 
@@ -1368,6 +1414,7 @@ class ConceptBridgeHandler(http.server.SimpleHTTPRequestHandler):
                 browser_ts = _stamp_browser_poll(_tab_from_query(query), _is_probe_agent(self.headers.get('User-Agent'), query, self.headers))
                 server_ts = _server_ts
                 claude_ts = _claude_ts
+                owner_gone = _owner_gone_ts > 0
             # `ts` is a legacy alias of `claude_ts` for older page JS that
             # only knows the single-field response. Gating on `ts` then
             # transparently means "gating on Claude's heartbeat" — which is
@@ -1378,6 +1425,7 @@ class ConceptBridgeHandler(http.server.SimpleHTTPRequestHandler):
                 "browser_ts": browser_ts,
                 "ts": claude_ts,
                 "html_path": _html_path,
+                "owner_gone": owner_gone,
             })
         elif self.path == '/decisions':
             # Return the stored decisions payload with the current server
@@ -1604,7 +1652,7 @@ class ConceptBridgeHandler(http.server.SimpleHTTPRequestHandler):
             super().do_GET()
 
     def do_POST(self):
-        global _server_ts, _claude_ts, _claude_pulser, _decisions, _version, _processed_at, _reload_counter, _picked_up_at, _phase, _progress, _finished, _closed_ack, _finalize_done, _browser_bye_ts, _reload_at_submit
+        global _server_ts, _claude_ts, _claude_pulser, _owner_gone_ts, _decisions, _version, _processed_at, _reload_counter, _picked_up_at, _phase, _progress, _finished, _closed_ack, _finalize_done, _browser_bye_ts, _reload_at_submit
         if not self._host_ok():
             self.send_error(403, "forbidden host")
             return
@@ -1624,11 +1672,32 @@ class ConceptBridgeHandler(http.server.SimpleHTTPRequestHandler):
                 pulser = None
             with _lock:
                 _claude_ts = int(time.time() * 1000)
+                _owner_gone_ts = 0
                 ts = _claude_ts
                 prev_pulser = _claude_pulser
                 if pulser is not None:
                     _claude_pulser = pulser
             self._json_response({"ok": True, "ts": ts, "claude_ts": ts, "prev_pulser": prev_pulser, "html_path": _html_path})
+        elif post_route == '/owner-gone':
+            # #1295: the owner of this bridge is gone (idle end, archive,
+            # restart). Nobody will pick a submission up until a session
+            # resumes; the page says so. Answers whether one is pending
+            # WITHOUT stamping _picked_up_at (GET /pending would claim
+            # "Claude verarbeitet" for a submission nobody saw).
+            with _lock:
+                if not _owner_gone_ts:
+                    _owner_gone_ts = int(time.time() * 1000)
+                data = _decisions
+                version_seen = _version
+            pending, action = False, ''
+            try:
+                obj = json.loads(data)
+                pending = bool(isinstance(obj, dict) and obj.get('submitted') is True)
+                if pending and isinstance(obj.get('action'), str):
+                    action = obj['action']
+            except Exception:
+                pending = False
+            self._json_response({"ok": True, "pending": pending, "version": version_seen, "action": action, "html_path": _html_path})
         elif self.path == '/decisions':
             if not self._same_origin_ok():
                 self.send_error(403, "forbidden origin")
@@ -1675,6 +1744,7 @@ class ConceptBridgeHandler(http.server.SimpleHTTPRequestHandler):
             seq = None
             version = None
             dup = False
+            refused = None
             with _lock:
                 # Checked again inside the append's critical section: two
                 # POSTs of one id that both passed the fast check above (the
@@ -1682,6 +1752,11 @@ class ConceptBridgeHandler(http.server.SimpleHTTPRequestHandler):
                 # not both reach the journal.
                 if sid is not None and sid in _accepted_submission_ids_set:
                     dup = True
+                elif _finalize_in_flight(_decisions, body) and not _supersedes(body, _version):
+                    # #1289: never replace an unprocessed close-out. Nothing
+                    # is journalled; the page keeps the finalize frozen.
+                    refused = {"ok": False, "durable": False, "reason": "finalize_in_flight",
+                               "pending_version": _version, "pending_action": "finalize"}
                 else:
                     next_version = _version + 1
                     try:
@@ -1721,6 +1796,9 @@ class ConceptBridgeHandler(http.server.SimpleHTTPRequestHandler):
                     "durable": True,
                     "duplicate": True,
                 })
+                return
+            if refused is not None:
+                self._error_response(409, refused)
                 return
             if err is not None:
                 self._error_response(507, {

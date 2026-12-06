@@ -66,6 +66,9 @@
  *   cleanup exit (STATE_GONE / PORT_CHANGED / HTML_GONE) that finds a foreign
  *   bridge on the port skips the /shutdown and appends ` bridge=foreign`.
  *   A `PENDING_SUBMISSION` line carries `version=N action=<a>` after the reason.
+ *   `OWNER_GONE` (the --owner-pid process ended) first POSTs /owner-gone, so the
+ *   page says "write in the chat"; with a submission already waiting it reads
+ *   `OWNER_GONE pending=true version=N action=<a>` (#1295).
  *
  *   Robustness rules, each one a failure seen on a live bridge (2026-09-20):
  *     - a cleanup verdict (state gone / port changed / page gone) must hold
@@ -447,6 +450,32 @@ async function run(opts, deps = {}) {
     return emit(reason);
   };
 
+  // #1295: the owning Claude process ended (idle end of a Remote Control
+  // session, archive, restart) — nothing is left that a submission could wake.
+  // POST /owner-gone marks the bridge (the page then tells the user to write
+  // in the chat instead of waiting) and answers, without stamping "picked up",
+  // whether a submission already waits: then the exit line says so
+  // (`OWNER_GONE pending=true version=N action=a`) instead of a silent
+  // OWNER_GONE. A foreign bridge on our port is never marked.
+  const ownerGone = async () => {
+    rememberHtml();
+    if (ourHtml) {
+      const id = await io.request(opts.port, '/identity', 'GET', opts.timeout);
+      let body = null;
+      if (id.ok) { try { body = JSON.parse(id.body); } catch { /* legacy */ } }
+      if (foreign(body)) return emit('OWNER_GONE');
+    }
+    const r = await io.request(opts.port, '/owner-gone', 'POST', opts.timeout);
+    let b = {};
+    try { b = JSON.parse(r.body) || {}; } catch { /* older bridge: 404 */ }
+    if (r.ok && b.pending === true && !foreign(b)) {
+      const version = Number.isInteger(b.version) ? ` version=${b.version}` : '';
+      const action = typeof b.action === 'string' && /^[a-z-]+$/.test(b.action) ? ` action=${b.action}` : '';
+      return emit('OWNER_GONE', ' pending=true' + version + action);
+    }
+    return emit('OWNER_GONE');
+  };
+
   // The launch step used to run before the state file was written, which made
   // the very first check fatal. Wait it out instead.
   // Distinct from STATE_GONE on purpose. "The file vanished" means the concept
@@ -510,8 +539,9 @@ async function run(opts, deps = {}) {
   let orphanRuns = 0;
   for (;;) {
     rememberHtml();
-    // The owner is gone: stop pulsing so the page falls back to "not active".
-    if (opts.ownerPid > 0 && !(io.pidAlive || pidAlive)(opts.ownerPid)) return emit('OWNER_GONE');
+    // The owner is gone: stop pulsing so the page falls back to "not active",
+    // and tell the bridge (#1295) — never in silence over a pending submission.
+    if (opts.ownerPid > 0 && !(io.pidAlive || pidAlive)(opts.ownerPid)) return ownerGone();
     if (watch) beat();
     const state = io.checkState(opts.state, opts.port, watch ? io.exists : undefined, opts.owner);
     if (confirmed(state)) {

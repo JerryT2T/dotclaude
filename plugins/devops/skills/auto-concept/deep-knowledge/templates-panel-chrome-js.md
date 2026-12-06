@@ -452,14 +452,29 @@ async function submitReview() {
   _submittedAction = 'review';
   let durable = false;
   let transportFailed = false;
+  let refused = false;
   try {
     const res = await fetch('/decisions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     const body = res.ok ? await res.json().catch(() => ({})) : {};
     durable = res.ok && body.durable !== false;
+    // #1289: the bridge refuses (409) anything over an unprocessed close-out.
+    refused = res.status === 409;
   } catch (e) {
     transportFailed = true;
   }
   if (durable) return;
+  if (refused) {
+    // Not queued (it would only be refused again): the close-out of this round
+    // is still being worked on. Put ITS frozen state back, not an armed sheet.
+    document.body.classList.remove('concept-submitted', 'content-dimmed');
+    if (typeof hideContentDimmer === 'function') hideContentDimmer();
+    _submittedAt = 0;
+    _submittedReloadCounter = null;
+    _submittedAction = null;
+    if (typeof restoreInFlightCloseout === 'function') restoreInFlightCloseout();
+    if (typeof showSubmitWarning === 'function') showSubmitWarning('{{panel.submit_closeout_running}}');
+    return;
+  }
   _guardedSetItem(STORAGE_KEY + '-pending', JSON.stringify(payload));
   if (transportFailed) {
     if (typeof showSubmitWarning === 'function') showSubmitWarning('{{panel.submit_queued_offline}}');

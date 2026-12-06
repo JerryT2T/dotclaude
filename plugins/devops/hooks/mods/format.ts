@@ -214,24 +214,32 @@ export function fiveHourNoneFromLive(live: unknown): boolean {
 }
 
 /**
- * #1204: the Wk / 5h windows from the parsed `~/.claude/usage-live.json` (`weekly`, `session` = 5 h), used only
- * while it is fresh (≤ 15 min). Anything missing or malformed is no reading (null); never throws.
+ * #1204: the Wk / 5h windows from the parsed `~/.claude/usage-live.json` (`weekly`, `session` = 5 h).
+ * #1310: the weekly reading counts until its known reset, like Fable (`fableFromLive`): a weekly percentage only grows
+ * inside its window, so an older reading is a lower bound, never a wrong one; without a reset it counts for 3 h. On
+ * Desktop no statusLine rewrites the file regularly, so a 15-min rule left the Wk bar empty while Fable showed. The
+ * 5-hour window keeps the short freshness rule (≤ 15 min). Anything missing or malformed is no reading (null); never
+ * throws.
  */
 export function windowsFromLive(live: unknown, nowMs: number): Pick<Budget, 'weekly' | 'weeklyResetsAt' | 'fiveHour' | 'fiveHourResetsAt'> | null {
   try {
     const o = live as { timestamp?: unknown; weekly?: unknown; session?: unknown; fiveHourSeen?: unknown } | null
     if (!o || typeof o !== 'object') return null
     const ts = typeof o.timestamp === 'string' ? Date.parse(o.timestamp) : NaN
-    if (!Number.isFinite(ts) || nowMs - ts > LIVE_WINDOW_FRESH_MS || ts - nowMs > LIVE_WINDOW_FRESH_MS) return null
+    if (!Number.isFinite(ts) || ts - nowMs > LIVE_WINDOW_FRESH_MS) return null
+    const fresh = nowMs - ts <= LIVE_WINDOW_FRESH_MS
+    const none = { pct: null, resetsAt: null }
     const win = (w: unknown): { pct: number | null; resetsAt: number | null } => {
       const x = w as { pct?: unknown; resetInMinutes?: unknown } | null
-      if (!x || typeof x !== 'object' || typeof x.pct !== 'number' || !Number.isFinite(x.pct)) return { pct: null, resetsAt: null }
+      if (!x || typeof x !== 'object' || typeof x.pct !== 'number' || !Number.isFinite(x.pct)) return none
       const r = typeof x.resetInMinutes === 'number' && Number.isFinite(x.resetInMinutes) ? ts + x.resetInMinutes * 60_000 : null
       return { pct: Math.max(0, Math.min(100, Math.round(x.pct))), resetsAt: r }
     }
-    const wk = win(o.weekly)
+    let wk = win(o.weekly)
+    // A fresh file may roll a passed reset to 0 % (budgetFromLive → rollBudget); an older one only counts before it.
+    if (!fresh && wk.pct != null && (wk.resetsAt == null ? nowMs - ts > LIVE_STALE_MS : nowMs >= wk.resetsAt)) wk = none
     // plan.js fiveHourWindow: a delivered window is used, an idle one (seen before) reads 0 %, none is no reading.
-    const fh = liveSessionDelivered(o.session) ? win(o.session) : o.fiveHourSeen === true ? { pct: 0, resetsAt: null } : { pct: null, resetsAt: null }
+    const fh = !fresh ? none : liveSessionDelivered(o.session) ? win(o.session) : o.fiveHourSeen === true ? { pct: 0, resetsAt: null } : none
     if (wk.pct == null && fh.pct == null) return null
     return { weekly: wk.pct, weeklyResetsAt: wk.resetsAt, fiveHour: fh.pct, fiveHourResetsAt: fh.resetsAt }
   } catch {
@@ -247,7 +255,7 @@ export function bandWindowsCurrent(b: Budget | null, nowMs: number): { weekly: b
 
 /**
  * #1204: the budget the band draws. A current stored window stays; a missing one or one past its reset comes from a
- * fresh usage-live.json (right after a resume `$.session.usage()` is empty until the first API answer), else a window
+ * usage-live.json reading (`windowsFromLive`; right after a resume `$.session.usage()` is empty until the first API answer), else a window
  * past its reset reads 0 % (rolled over) and a missing one stays empty (the "–" bar).
  */
 export function budgetForBand(b: Budget | null, live: unknown, nowMs: number): Budget | null {
@@ -1861,11 +1869,13 @@ export function benefitFrom(rows: ReadonlyArray<Record<string, unknown>>, now: n
 }
 
 /**
- * The most a Grep or Glob call can put into the context, in tokens: Grep stops at 250 lines (its default
- * head_limit; ~30 tokens a line), Glob at 100 paths (~20 tokens each). A blocked broad search logs the guard's
- * threshold as its cost, a placeholder; capped at what the tool can return, it becomes an upper-bound estimate.
+ * What a broad Grep or Glob the token guard held back kept out of the context, in tokens. The guard once
+ * logged its THRESHOLD as the cost, a placeholder; the tool's own cap (Grep 250 lines, Glob 100 paths) was
+ * the next guess, an upper bound. Measured 2026-12-06: the 24 broad searches retried unchanged returned
+ * Ø ~180 tokens each. Since pre.tokens.guard 0.19.0 these searches are no longer blocked at all; the value
+ * only prices the blocks still inside the 7-day window.
  */
-export const SEARCH_CAP_TOKENS: Readonly<Record<string, number>> = { Grep: 7500, Glob: 2000 }
+export const SEARCH_CAP_TOKENS: Readonly<Record<string, number>> = { Grep: 200, Glob: 200 }
 
 function cappedEstimate(row: Record<string, unknown>, tokens: number): number {
   const cap = typeof row.tool === 'string' ? SEARCH_CAP_TOKENS[row.tool] : undefined
@@ -1899,29 +1909,54 @@ export function overheadFrom(daily: unknown, now: number): Overhead | null {
 }
 
 /**
- * The token log (alpha `token-log`), last 7 days: what the hooks handed the model against what the main thread
- * spent. Null without a Stop row that carries usage: no denominator, no share.
+ * The token log (alpha `token-log`), last 7 days: what the hooks handed the model against what was spent.
+ * Main thread and subagents apart: a row from a subagent (`agent: true`) or a SubagentStart goes to `subCtx`,
+ * a SubagentStop's `subUsage` to the subagent side. A session with no usage row at all (no Stop or
+ * SubagentStop that measured it) has no denominator: its hook text is left out and counted in `skipped`.
+ * Null without any usage: no denominator, no share.
  */
 export function tokenShareFrom(rows: ReadonlyArray<Record<string, unknown>>, now: number): TokenShare | null {
-  let ctx = 0
-  let fresh = 0
-  let read = 0
-  let out = 0
+  type Acc = { main: number; sub: number; measured: boolean }
+  const bySid = new Map<string, Acc>()
+  const t = { fresh: 0, read: 0, out: 0, subFresh: 0, subRead: 0, subOut: 0 }
   let from = Infinity
+  const usage = (v: unknown): Record<string, unknown> | null => (v && typeof v === 'object' ? (v as Record<string, unknown>) : null)
   for (const row of rows) {
     const at = timeOf(row)
     if (!Number.isFinite(at) || now - at >= WEEK_MS) continue
     if (at < from) from = at
-    ctx += Math.max(0, numberOf(row.ctx))
-    const u = row.usage && typeof row.usage === 'object' ? (row.usage as Record<string, unknown>) : null
+    const sid = typeof row.sid === 'string' ? row.sid : ''
+    const acc = bySid.get(sid) || { main: 0, sub: 0, measured: false }
+    const chars = Math.max(0, numberOf(row.ctx))
+    if (row.agent === true || row.event === 'SubagentStart') acc.sub += chars
+    else acc.main += chars
+    const u = usage(row.usage)
     if (u) {
-      fresh += Math.max(0, numberOf(u.input)) + Math.max(0, numberOf(u.cacheWrite))
-      read += Math.max(0, numberOf(u.cacheRead))
-      out += Math.max(0, numberOf(u.output))
+      acc.measured = true
+      t.fresh += Math.max(0, numberOf(u.input)) + Math.max(0, numberOf(u.cacheWrite))
+      t.read += Math.max(0, numberOf(u.cacheRead))
+      t.out += Math.max(0, numberOf(u.output))
     }
+    const su = usage(row.subUsage)
+    if (su) {
+      acc.measured = true
+      t.subFresh += Math.max(0, numberOf(su.input)) + Math.max(0, numberOf(su.cacheWrite))
+      t.subRead += Math.max(0, numberOf(su.cacheRead))
+      t.subOut += Math.max(0, numberOf(su.output))
+    }
+    bySid.set(sid, acc)
   }
-  if (!(fresh > 0)) return null
-  return { ctx: Math.round(ctx / 4), fresh, read, out, from }
+  if (!(t.fresh > 0)) return null
+  let main = 0
+  let sub = 0
+  let skipped = 0
+  for (const a of bySid.values()) {
+    if (a.measured) { main += a.main; sub += a.sub } else skipped += a.main + a.sub
+  }
+  // Rows written before token-log 0.2.0 carry no subagent usage: their subagent hook text joins the main side.
+  if (!(t.subFresh > 0)) { main += sub; sub = 0 }
+  const tok = (c: number) => Math.round(c / 4)
+  return { ctx: tok(main + sub), mainCtx: tok(main), subCtx: tok(sub), skipped: tok(skipped), ...t, from }
 }
 
 /** Side runs that went to the API credit instead of the plan, last 7 days (rc 0 only). */

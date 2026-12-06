@@ -38,6 +38,10 @@ model (so never use it for a cheaper-model run) and takes no `model` field.
 A fresh context with its own model/tools → a named agent. Basis:
 code.claude.com/docs/en/sub-agents (fork mode is the default since v2.1.302).
 
+**Parallel implementers** = two `builder`s on disjoint files. **Api-credit
+on** → a first `scout`/`research`/`redteam` spawn is refused once: run
+`claude-api-agent.js` first (`api-credits.md`).
+
 **`general-purpose` / `Explore`** only when no devops type fits; the spawn's
 `description` then ends with the reason, e.g. `Rename assets (general-purpose:
 needs Write outside repo)`.
@@ -47,8 +51,10 @@ needs Write outside repo)`.
 - **Explicit run skill** — inside `/do-run burn` (auto-agents `--burn`) and
   auto-agents after a ceremony yes, the invocation itself is the answer: never
   ask the budget question, never downgrade a model for budget (burn upgrades on
-  purpose). Every other do-run mode runs under the class (§ Budget). Hooks drop
-  the budget suffix only inside an active, recent burn run.
+  purpose). A concept page's `implement` click is the ceremony yes: build at
+  once, never offer or ask again (the budget class still applies). Every other
+  do-run mode runs under the class (§ Budget). Hooks drop the budget suffix
+  only inside an active, recent burn run.
 - **Hard stop** — the user *narrows the request* with "just", "quick",
   "inline", "no agents" (de: "nur X", "schnell", "keine Agents") → Inline
   regardless of tier; a high-risk change still gets its inline pre-mortem

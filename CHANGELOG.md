@@ -1,5 +1,48 @@
 # Changelog
 
+## [0.428.1] — 2026-12-06
+
+### Fixed
+- Concept watchers no longer exit silently when the session owner is gone while a submission waits: the bridge gets an owner-gone mark, the watcher exits `OWNER_GONE pending=true …`, and the page asks the user to write "weiter" in the chat (#1295).
+
+## [0.428.0] — 2026-12-06
+
+### Added
+- devops Home: the cost card states devops' share of the whole token use (main thread and subagents weighed apart) and a "Netto ± x %" line, kept out minus own use.
+
+### Changed
+- The token guard no longer blocks broad Grep or Glob searches: measured, each block cost a full extra model round trip to keep out ~180 tokens. The project map still comes along once.
+- The load governor explains its defer rules once per session; later defers are one line.
+- The always-on delegation policy is ~25 % shorter; reasons and finer spawn rules moved to agent-proactivity-details.md.
+
+### Fixed
+- Token log: every call of a long turn is counted (the Stop read only the last 512 KB of the transcript, so devops' share read ~2.3× too high), and subagents get their own measured usage.
+
+## [0.427.3] — 2026-12-06
+
+### Fixed
+- Home pane: the all-projects 🧹 cleanup starts at once as a background subagent instead of filling the prompt box; the chip reads "räumt auf …" and takes no press until the run ends.
+
+## [0.427.2] — 2026-12-06
+
+### Fixed
+- Concept pages: a running stage close-out is no longer replaced by stray review submissions, and a reloaded close-out sheet no longer comes back armed with its defaults.
+
+## [0.427.1] — 2026-12-06
+
+### Fixed
+- Session titles: the deferred title sweep is re-checked when its result reaches the session, so a live concept session is no longer renamed offline from a stale scan.
+
+## [0.427.0] — 2026-12-06
+
+### Added
+- Concept pages can be opened minimized without taking focus, for sessions that must not be interrupted (fullscreen game, presentation).
+
+## [0.426.1] — 2026-12-06
+
+### Fixed
+- devops Home: the Week bar keeps the last weekly usage reading until its reset instead of showing "–" once the live file is older than 15 minutes.
+
 ## [0.426.0] — 2026-12-05
 
 ### Fixed
