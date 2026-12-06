@@ -55,7 +55,14 @@ A found task must clear all of these; what does not is left out or reported.
 
 - **It serves the prompt or it is provable.** Either it follows from what
   the user asked for, or its `why` names evidence someone can check — a
-  line, a failing command, an issue. "Could be nicer" is not a task.
+  line, a failing command, an issue.
+- **Better in the prompt's direction counts — for `intent`.** The user wants
+  the best that can be made of what they asked for, in every direction it
+  points: a task that makes a landed result better (faster, clearer, more
+  complete, more robust, nicer to use) is a task when its `why` says **what
+  gets better and how one can tell** — a measurement, a case that works
+  afterwards, a step a user no longer has to take. Without that sentence it
+  is "could be nicer", and that is not a task for any source.
 - **It lands alone.** One coherent commit, its own tests green, meaningful
   without a later task.
 - **It is not a product decision.** A new dependency, a changed public
@@ -77,7 +84,27 @@ A found task must clear all of these; what does not is left out or reported.
 ## An empty answer
 
 `--queue=[]` is a result. A source that came back empty is not asked again
-until another one finds something; when every source is empty the gate ends
-the burn with `nothing-left` and the report says so. That end is rare in a
-living project and it is the right one: budget that only make-work could
-take is not burned.
+until another one finds something. Only an answer counts: a round whose
+agent was cut off (a limit, a crash) is no evidence of anything — the gate
+gives it up after an hour and asks the same source again.
+
+## Last call
+
+When every source has come back empty, the burn does not end yet. The gate
+asks once more — `generator: "intent"`, `lastCall: true` — and this round is
+wider than a normal one (about twice the tool calls):
+
+- read the user's prompt again, sentence by sentence, against what landed:
+  which sentence got the least, which was read narrowly, which was dropped;
+- walk what was built as its user would — the first use, the wrong input,
+  the empty state, the second day — and name what is missing or rough;
+- look one step out in every direction the prompt points: the neighbouring
+  case, the next size up, the thing the user will ask for tomorrow because
+  this exists now.
+
+The floor above still holds: every task says what gets better and how one
+can tell, product decisions are proposals. A last call that finds something
+opens all sources again. Only its empty answer ends the burn with
+`nothing-left`, and the report says so. That end is rare in a living project
+and it is the right one: budget that only make-work could take is not
+burned.

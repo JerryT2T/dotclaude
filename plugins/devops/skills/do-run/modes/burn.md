@@ -12,7 +12,7 @@ until the limits are reached, the PC is due to go off, or honestly nothing
 worth doing is left.
 
 A burn is normally the last prompt before the user walks away. So it asks
-**at most one question call, within the first minute**, starts by itself
+**at most one question, in text, within the first minute**, starts by itself
 when nobody answers, and decides everything else alone.
 
 **Everything that is arithmetic or bookkeeping is code:**
@@ -50,11 +50,13 @@ to `burn-plan.js plan` / `init`.
 
 The one-minute cron of Step 1 fired: nobody answered. No question, now or
 later. Take the defaults for whatever is still open — `burn-activity.js pc
---set=off --source=default` when `burn-plan.js brief` still says `askPc:
-true` (an answer another session recorded meanwhile wins by itself), "Sofort
-autonom" for the start — and continue with Step 2. The cron arriving while
-Step 1's own question is still on screen is exactly this case: the question
-counts as unanswered.
+--set=off --source=default` (a default never replaces a decision that
+exists: an answer another session recorded meanwhile wins by itself),
+"Sofort autonom" for the start — and continue with Step 2.
+
+This cron can only fire because Step 1 asks in text and ends its turn: a
+session with an open question dialog is not idle, and its crons wait until
+somebody answers.
 
 After "Erst ~10 Min. klären" the same prompt means the ten minutes are over:
 start with what was settled so far and decide the rest alone.
@@ -141,14 +143,19 @@ asked: not how hard, not which sources, not the plan.
    keeps what the user needs at their own pace until its reset — decided,
    not asked. The start line (Step 2) names the number and the phrase that
    lifts it.
-2. `burn-plan.js brief` → `askPc`, `pc`, `peers`, `ifPcOff`, `ifPcOn`,
-   `autostart`, `thread`.
-   - `thread: true` (a Claude Project thread) → no question at all: the PC
-     stays on (`--pc=on`), the resume policy is off (`--resume-auto=off`).
-     Go to Step 2.
-   - `askPc: false` → the PC decision of this evening exists already (another
+2. `burn-plan.js brief` → `askPc`, `pc`, `pcPending`, `peers`, `ifPcOff`,
+   `ifPcOn`, `autostart`, `thread`.
+   - `thread: true` (a Claude Project thread) → no question at all, and no
+     flag for it: the run takes the PC decision of this evening when a burn
+     session on the device recorded one, else the PC stays on; after a limit
+     it goes on by itself like every burn. Go to Step 2.
+   - `pc` set → the PC decision of this evening exists already (another
      burn session on this PC asked, or the prompt answered it): never ask it
      again. One line: "PC danach: {aus|an} — heute schon entschieden."
+   - `pcPending: true` → another burn session is asking this minute: do not
+     ask. One line: "PC danach: wird gerade in einer anderen Session gefragt
+     — dieser Burn folgt der Antwort." The run starts with the PC on and
+     follows the answer when it lands (`retarget`).
 3. **What is still open?**
    - the PC question, when `askPc: true`;
    - the start question, only when the prompt leaves a fork that changes
@@ -156,32 +163,43 @@ asked: not how hard, not which sources, not the plan.
      better than a guess. A detail the burn can decide is not a fork.
 
    Nothing open → Step 2, at once.
-4. **Arm the autostart before asking** — `CronCreate` one-shot,
-   `cron: autostart.cron`, `prompt: autostart.prompt`; keep the job id.
-   Then ONE `AskUserQuestion` call with the open questions:
+4. **Ask in text, never as a dialog.** An open `AskUserQuestion` keeps the
+   turn open, and a cron fires only into an idle session: a dialog nobody
+   answers would hold the burn all night. So arm the autostart first —
+   `CronCreate` one-shot, `cron: autostart.cron`, `prompt:
+   autostart.prompt`; keep the job id — then write the open questions as
+   the turn's **last text** and end the turn:
 
    ```
-   header: "PC danach"     multiSelect: false
-   question: "Soll der PC nach dem Burn ausgehen? Gilt heute für alle Burn-Sessions auf diesem PC. (Ohne Antwort in einer Minute: PC ausmachen.)"
-   1. "🔴 PC ausmachen (Recommended)" — Der Burn füllt die 5h-Fenster dieser Nacht bis {ifPcOff.horizonLocal}; dann fährt der PC herunter, sobald keine Session mehr arbeitet.
-   2. "🟢 PC anlassen"                — Der Burn läuft weiter, bis die Woche bei {100 − ifPcOn.keepPct} % steht.
+   **PC danach?** Gilt heute für alle Burn-Sessions auf diesem PC.
+   1 · 🔴 PC ausmachen (Standard) — der Burn füllt die 5h-Fenster dieser Nacht bis {ifPcOff.horizonLocal} und bringt die Woche auf {100 − ifPcOff.keepPct} %; dann fährt der PC herunter, sobald keine Session mehr arbeitet.
+   2 · 🟢 PC anlassen — der Burn läuft weiter, bis die Woche bei {100 − ifPcOn.keepPct} % steht.
 
-   header: "Start"         multiSelect: false   [only with a real fork, named in the question]
-   question: "<die Weiche in einem Satz>. Erst kurz klären oder direkt los? (Ohne Antwort in einer Minute: direkt los.)"
-   1. "Sofort autonom (Recommended)" — Ich entscheide das selbst und nenne die Entscheidung im Report.
-   2. "Erst ~10 Min. klären"         — Wir klären es gemeinsam; ohne weitere Antwort starte ich nach zehn Minuten von selbst.
+   **Start?** <die Weiche in einem Satz>          [only with a real fork]
+   a · Sofort autonom (Standard) — ich entscheide das selbst und nenne die Entscheidung im Report.
+   b · Erst ~10 Min. klären — ohne weitere Antwort starte ich nach zehn Minuten von selbst.
+
+   Ohne Antwort starte ich um {autostart.fireAtLocal} mit dem Standard.
    ```
 
    Without a 5-hour window (`ifPcOff.horizonLocal` is then eight hours out)
-   option 1 reads "… arbeitet bis {ifPcOff.horizonLocal}; dann …".
-5. **Resolve.**
-   - An answer → `CronDelete` the autostart job. PC answer →
-     `burn-activity.js pc --set=<off|on> --source=answer`.
+   option 1 reads "… arbeitet bis {ifPcOff.horizonLocal} und bringt …".
+5. **Resolve.** The next prompt is the user's reply or the cron.
+   - A reply ("1", "2", "aus", "anlassen", "2b", a sentence) → `CronDelete`
+     the autostart job. PC answer → `burn-activity.js pc --set=<off|on>
+     --source=answer`. What else the reply says belongs to the task: append
+     it to `.claude/run-task.md`. Then Step 2.
    - "Erst ~10 Min. klären" → `burn-plan.js brief --discuss` gives the
-     ten-minute `autostart`: arm it, then talk. The user's go, or that
-     cron, starts the burn; whatever was settled goes into
-     `.claude/run-task.md`.
-   - No answer → the cron fires `BURN_AUTOSTART:` → Step 0.3.
+     ten-minute `autostart`: arm it, then talk — in text, each turn ended.
+     The user's go, or that cron, starts the burn; whatever was settled
+     goes into `.claude/run-task.md`.
+   - No reply → the cron fires `BURN_AUTOSTART:` → Step 0.3.
+   - **An answer after the start still counts.** The user answers the PC
+     question minutes later, or changes their mind: record it the same way
+     (`--source=answer` — of two words of the user the later one counts).
+     "PC anlassen" stops a waiting shutdown watcher by itself
+     (`watcherCancelled`), and every running burn follows the decision at
+     its next gate call (`retarget`).
 
    From the start on the autonomous lockout holds: no further question.
 
@@ -216,9 +234,10 @@ asked: not how hard, not which sources, not the plan.
    task per open issue that passes the author trust gate
    (`{PLUGIN_ROOT}/deep-knowledge/issue-trust.md`) and is ready to build,
    milestone order, the issue number in the task text so its commit closes
-   it. The router's own Backlog answer with "Budget verbrennen" is a
-   different run — `modes/backlog.md`: depth per issue, `--refill=off`,
-   ended by its last issue.
+   it. The router's Backlog answer with "Budget verbrennen" arrives here
+   the same way, with its F3 / F4 selection as the start queue (one task per
+   selected issue). The burn does not end with the last issue: the rounds
+   after it stay in the backlog's direction first.
 2. **Write the state:**
 
    ```bash
@@ -231,9 +250,13 @@ asked: not how hard, not which sources, not the plan.
    burn activity, derives the keep, the horizon, the profile and the lanes,
    and arms the resume policy by itself. It refuses while an open run exists
    (`open-run-exists`) — that is Step 0.5's case, not a reason to `--force`.
-   `ok: false` otherwise means there is nothing to burn right now
-   (`usage-unknown`, `no-budget`, `reset-imminent`): say so in one line and
-   run the prompt as a normal autonomous run instead.
+   `usage-unknown` → the reading failed, which says nothing about the
+   budget: call `mcp__plugin_devops_dotclaude__get_usage` once (it reads the
+   usage afresh) and run `init` again. Still refused, or `no-budget` /
+   `reset-imminent`: there is nothing to burn right now — say so in one
+   line (with `no-budget`: the week is at {100 − plan.remainingPct} %, and
+   {plan.keepPct} % stay for the user's own week) and run the prompt as a
+   normal autonomous run instead.
 3. **Say the start line** — `startLine` from `init`, word for word, as the
    one thing the user reads before leaving: what gets filled, how far the
    week goes and why, when it ends, what happens to the PC.
@@ -276,16 +299,18 @@ Under burn the frame runs like this:
 - **The script decides, the model executes** — targets, plan, spawn, refill,
   window, fit, resume action and prune safety come from `burn-plan.js`;
   never compute or override them by hand.
-- **One question call, one minute** — Step 1, and only what is open. After
-  the start: none.
+- **One question, in text, one minute** — Step 1, and only what is open.
+  Never a dialog that could hold the autostart. After the start: none.
 - **The PC decision is one per evening and PC** — asked by the first burn
   session, read by all others, followed by runs already going (`retarget`).
+  The user's later word replaces an earlier one, also after the start.
 - **Other sessions first** — a session that is working and is not a burn gets
   the rest of the window; the gate holds the burn (`foreign-priority`) only
   when the budget cannot carry both. Burn sessions share the lanes.
 - **Value, not motion** — a round's tasks must clear the floor in
   `burn-refill.md`; product decisions become proposals in the report, never
-  tasks. When every source is empty, the burn ends (`nothing-left`).
+  tasks. When every source and the wide last call are empty, the burn
+  ends (`nothing-left`) — never on one quiet round.
 - **Depth first, then lanes** — every task of the user's runs at the run's
   profile; the gate adds the lanes it takes to fill the window, and takes
   them back when the target is near.

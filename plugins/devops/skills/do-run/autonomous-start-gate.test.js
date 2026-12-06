@@ -82,16 +82,30 @@ describe("a burn never opens the autonomous start gate — its own Step 1 was th
     expect(AUTO).toMatch(/\*\*Under burn\*\* \(the task is burn's composite prompt and `BURN-STATE\.json`\s+exists\), add `--burn=/);
   });
 
-  test("burn.md asks its one question in the first minute, cron before the question", () => {
+  test("burn.md asks its one question in the first minute — in text, cron first, turn ended", () => {
     const one = section(BURN, "## Step 1 — The one question, in the first minute", "## Step 2");
+    // An open AskUserQuestion keeps the turn open and a cron fires only into an
+    // idle session: a dialog nobody answers would hold the burn all night
+    // (redteam 11, 2026-12-06). So: the cron, then the question as the last text.
+    expect(one).toMatch(/\*\*Ask in text, never as a dialog\.\*\*/);
+    expect(one).toMatch(/a cron fires only into an idle session/);
     expect(one.indexOf("CronCreate")).toBeGreaterThan(-1);
-    expect(one.indexOf("CronCreate")).toBeLessThan(one.indexOf("ONE `AskUserQuestion` call"));
-    expect(one).toMatch(/"🔴 PC ausmachen \(Recommended\)"/u);
-    expect(one).toMatch(/Ohne Antwort in einer Minute: PC ausmachen/);
-    expect(one).toMatch(/"Sofort autonom \(Recommended\)"/);
-    expect(one).toMatch(/"Erst ~10 Min\. klären"/);
-    expect(one).toMatch(/`askPc: false` → the PC decision of this evening exists already/);
-    expect(section(BURN, "## Step 0.3 — Autostart", "## Step 0.5")).toMatch(/No question, now or\s+later/);
+    expect(one.indexOf("CronCreate")).toBeLessThan(one.indexOf("the turn's **last text** and end the turn"));
+    expect(one).not.toMatch(/ONE `AskUserQuestion` call|header: "PC danach"/);
+    expect(one).toMatch(/1 · 🔴 PC ausmachen \(Standard\)/u);
+    expect(one).toMatch(/2 · 🟢 PC anlassen/u);
+    // both options name where the week ends up — the start line is read by nobody who left
+    expect(one).toMatch(/bringt die Woche auf \{100 − ifPcOff\.keepPct\} %/);
+    expect(one).toMatch(/bis die Woche bei \{100 − ifPcOn\.keepPct\} % steht/);
+    expect(one).toMatch(/Ohne Antwort starte ich um \{autostart\.fireAtLocal\} mit dem Standard/);
+    expect(one).toMatch(/a · Sofort autonom \(Standard\)/);
+    expect(one).toMatch(/b · Erst ~10 Min\. klären/);
+    expect(one).toMatch(/`pc` set → the PC decision of this evening exists already/);
+    expect(one).toMatch(/`pcPending: true` → another burn session is asking this minute: do not\s+ask/);
+    expect(one).toMatch(/\*\*An answer after the start still counts\.\*\*/);
+    const auto = section(BURN, "## Step 0.3 — Autostart", "## Step 0.5");
+    expect(auto).toMatch(/No question, now or\s+later/);
+    expect(auto).toMatch(/a\s+session with an open question dialog is not idle, and its crons wait/);
   });
 
   test("burn.md and the composite prompt say the frame opens no start gate under burn", () => {

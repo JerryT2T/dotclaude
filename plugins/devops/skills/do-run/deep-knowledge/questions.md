@@ -139,12 +139,11 @@ F6  header: "PC danach"     multiSelect: false   [only behind the resume gate be
 ```
 
 **Under Budget verbrennen none of these is the router's.** A burn is the
-last prompt before the user leaves: F5 takes its default, F6 is not asked
-(Backlog with Budget verbrennen keeps it — `modes/backlog.md` runs that
-burn and has no PC question of its own) —
+last prompt before the user leaves: F5 takes its default, F6 is not asked —
+also with Backlog, that run is burn mode's too —
 `modes/burn.md` Step 1 asks the PC question itself, once per burn activity
-on this PC, with a one-minute autostart and "🔴 PC ausmachen" as the answer
-nobody gave. How hard the burn goes, where its tasks come from after the
+on this PC, in text with a one-minute autostart and "🔴 PC ausmachen" as the
+answer nobody gave. How hard the burn goes, where its tasks come from after the
 prompt and what happens after a limit stop are decided by the burn
 (`modes/burn/deep-knowledge/burn-scheduler.md`), never asked. Backlog keeps
 F3 / F4 — they choose the work.
@@ -166,16 +165,16 @@ one line only when it matters ("Desktop bleibt frei · PC bleibt an").
   prüfen", parallel lanes — ≥ 50 %), add half of it again as buffer, and
   ask when that reaches the window's remaining headroom from the newest
   `[budget]` line (or parallel sessions draw on it). The `sleep` preset
-  and Backlog with Budget verbrennen always pass the gate — a user away
-  overnight makes a limit stop foreseeable. Gated out → `🟢 PC anlassen · ➖ Resume`
+  always passes the gate — a user away overnight makes a limit stop
+  foreseeable. Gated out → `🟢 PC anlassen · ➖ Resume`
   (no 5h window: `🟢 PC anlassen`).
 - **In a Claude Project thread (Q4).** A thread is never asked about
   the budget (`{PLUGIN_ROOT}/deep-knowledge/agent-proactivity-details.md`
   § Thread): Q4 never lists "Budget verbrennen" there.
-  Only the person's own literal `/do-run burn` starts a burn in a thread;
-  its resume policy is then `off` without a question (`--resume-auto=off`),
-  as for a run nobody attends — a limit stop is asked on the manual nudge
-  (`prompt.burn.resume`) — and burn mode asks no PC question there: the PC
+  Only the person's own literal `/do-run burn` starts a burn in a thread.
+  It then runs like every burn — the limits are the job, after a limit stop
+  it goes on by itself — and burn mode asks no PC question there: the run
+  takes the evening's PC decision when the device has one, else the PC
   stays on (`modes/burn.md` Step 1). The Q4 half is
   enforced by `burn-plan.js offer` (#1261).
 - **No 5h window (F6).** The newest `[budget]` line carries a
@@ -234,7 +233,8 @@ changes. Without a 5h window it is `🟢 PC anlassen`, `🔴 PC ausmachen`
 stays last.
 
 After a limit stop a burn goes on by itself (its resume policy is
-`continue`; `off` only in a Claude Project thread). Whatever the user types after a limit is asked by
+`continue`). A burn somebody switched off is never switched on again by a
+cron. Whatever the user types after a limit is asked by
 `prompt.burn.resume` (manual nudge, "Burn fortsetzen" recommended there).
 A week that has reset since the burn started ends it regardless.
 

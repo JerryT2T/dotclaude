@@ -179,8 +179,8 @@ four questions). No follow-up when nothing is open.
 | Q1 Backlog | F3 Milestones (and F4 Issues when loose issues exist) — run `modes/backlog.md` Step 1 fetch, trust gate and presence-cron arm first; they feed the options |
 | Q2 Autonom (not Backlog, not Budget verbrennen) | F5 Desktop **only when a desktop takeover adds real value**, F6 PC danach **only when a resume is foreseeable** — a gated-out question is not asked and takes its default; both gates: `deep-knowledge/questions.md` § Follow-up questions. |
 | Q2 Autonom with Backlog | F6 PC danach under the same gate (backlog never asks Desktop) |
-| Budget verbrennen (not Backlog) | nothing from the router: F5 takes its default, and the PC question is burn mode's own (`modes/burn.md` Step 1 — asked once per burn activity on this PC, with a one-minute autostart). How hard, which sources and what happens after a limit are decided by the burn, not asked. |
-| Budget verbrennen with Backlog | F3 / F4 and F6 (always asked here: backlog mode has no PC question of its own) — the backlog is the job, the burn adds depth per issue (`modes/backlog.md` Step 4) |
+| Budget verbrennen (not Backlog) | nothing from the router: F5 takes its default, and the PC question is burn mode's own (`modes/burn.md` Step 1 — asked once per burn activity on this PC, in text, with a one-minute autostart). How hard, which sources and what happens after a limit are decided by the burn, not asked. |
+| Budget verbrennen with Backlog | F3 / F4 only — they choose where the burn starts. No F6: the run is burn mode's, with its own PC question. Once they are answered, `CronDelete` the presence cron that backlog Step 1 armed (the burn has its own autostart) and write the selection to `.claude/run-task.md` ("Backlog: <milestones / issue numbers>"). |
 
 The follow-up questions F1–F6, and what each answer feeds:
 `deep-knowledge/questions.md` § Follow-up questions.
@@ -223,7 +223,8 @@ in one line, never a shortcut around loading the skill (run-contract's
 | Prompt umsetzen + Budget verbrennen | either | `modes/burn.md` from Step 1 with the prompt as the first tasks → its Step 3 autonomous frame with the burn conveyor → Step 7 | the burn confirmation (the tick is the confirmation); autonomous Step 2 and its start gate (burn Step 1 is the gate). Burn asks its own one question; sources, hardness and the resume policy are never asked. |
 | Audit | Interaktiv | `modes/audit.md` with `--scope=<F2> --mode=<F1>` → Step 7 when `implement` | audit Step 2 intake |
 | Audit | Autonom | `modes/autonomous.md` frame; its Step 5 work unit is `modes/audit.md` with `--autonomous --scope=<F2> --mode=<F1>`; `$EXEC_MODE` = `implement` (umsetzen) or `analyze` (Concept — the page waits for the user's return) | autonomous Steps 1–2, audit Step 2 |
-| Backlog | Interaktiv / Autonom | `modes/backlog.md` from Step 1.3 with F3/F4 as the selection; shutdown/resume ← F6 (Autonom) or `no`/`no` (Interaktiv); `$BURN_MODE` ← Budget verbrennen (depth per issue, resume policy `continue`); ship mandate ← `$SHIP`; passes run per issue | backlog Step 1.2 selection, Step 3.2 ship mandate, Step 3.3 shutdown/resume + budget mode |
+| Backlog | Interaktiv / Autonom | `modes/backlog.md` from Step 1.3 with F3/F4 as the selection; shutdown/resume ← F6 (Autonom) or `no`/`no` (Interaktiv); ship mandate ← `$SHIP`; passes run per issue | backlog Step 1.2 selection, Step 3.2 ship mandate, Step 3.3 shutdown/resume |
+| Backlog + Budget verbrennen | either | `modes/burn.md` from Step 1 with the F3/F4 selection as the start queue (one task per selected issue, `modes/burn.md` Step 2) → its Step 3 autonomous frame with the burn conveyor → Step 7. The burn goes on after the last issue; everything lands on `burn/<slug>`, shipped once at the end when `$SHIP=auto`. | backlog Step 1.2 selection; the burn rows above |
 
 Combinations without a meaning are dropped with one line, never asked:
 Rethink vorher with Audit or Backlog; Budget verbrennen with Audit. "Audit

@@ -35,7 +35,8 @@ erreicht sind.
 ## Ausführung
 auto-agents mit --burn={project root}/BURN-STATE.json — Conveyor statt Waves
 (skills/auto-agents/SKILL.md § Burn conveyor):
-1. node burn-plan.js gate → spawn · refill · wait · hold · pause · finish
+1. node burn-plan.js gate → spawn · refill · wait · hold · pause · finish · stop
+   (nur `finish` beendet den Run; `stop` = war schon beendet, nichts tun)
 2. spawn: Agent mit den models-Overrides aus dem Gate, danach
    burn-plan.js state agent <id> --agent-id=… --branch=… --worktree=…
 3. Agent committet `wip(burn): …` nach jedem grünen Teilschritt (mind. alle ~10 Tool-Calls)
@@ -46,16 +47,25 @@ auto-agents mit --burn={project root}/BURN-STATE.json — Conveyor statt Waves
    Ohne Remote (oder Session auf main): Merge bleibt lokal, kein Push-Versuch →
    burn-plan.js state land <id> --sha=… --pushed=false
 6. refill → eine Runde neuer Tasks finden (burn-refill.md, ein Hintergrund-Agent),
-   mit burn-plan.js state enqueue zurückgeben — auch eine leere Antwort
+   mit burn-plan.js state enqueue zurückgeben — auch eine leere Antwort;
+   lastCall: true → die breite letzte Runde (burn-refill.md § Last call)
 7. pause → beide Crons aus dem Gate armen (state resume-cron), Report „pausiert bis …", Turn beenden
-8. hold (foreign-priority) ohne laufende Agents → Cron aus retryCron mit „BURN_TICK: hold", Turn beenden
-9. finish → voller QA-Lauf, wenn seit dem letzten etwas gelandet ist, dann Report
+8. wait/hold mit retryCron (nichts läuft: Runde steht aus, Usage unlesbar, andere Sessions
+   gehen vor) → Cron aus retryCron mit „BURN_TICK: <reason>", Turn beenden
+   wait „paused" → der Run wartet auf sein Fenster: Turn beenden, NIE state finish
+9. rearmResumeCron an einer Entscheidung → cron und retryCron genauso armen
+   (neues 5h-Fenster: ein harter Stopp darin wird nach dem Reset abgeholt)
+10. retarget an einer Entscheidung → die PC-Entscheidung des Abends hat sich geändert:
+    Watchdog mit retarget.watchdog neu registrieren; pc „off" → bedtime-shutdown.js start
+    --cap-min <shutdownCapMin>, pc „on" → bedtime-shutdown.js cancel
+11. finish → voller QA-Lauf, wenn seit dem letzten etwas gelandet ist, dann Report
 
 ### Browser
 - Tool-Wahl nach deep-knowledge/browser-tool-strategy.md: Browser-Pane für localhost, Claude-in-Chrome (Edge) nur für eingeloggte Seiten, dort gelten die § Edge rules
 
 ### Nie
 - Den Burn beenden, weil der Prompt erledigt oder die Queue leer ist — das Ende ist nur `finish` vom Gate
+- `state finish` aus einer Pause heraus — ein pausierter Run kommt mit seinem Cron zurück
 - Arbeit erfinden, die nichts bringt — eine leere Runde ist eine gültige Antwort (burn-refill.md)
 - Produktentscheidungen treffen — sie gehen als Vorschlag in den Report
 - Lanes, Ziel oder Profil selbst ändern — nur burn-plan.js
@@ -64,6 +74,7 @@ auto-agents mit --burn={project root}/BURN-STATE.json — Conveyor statt Waves
 
 ### Abschluss
 - burn-plan.js state finish --status=<COMPLETED|INTERRUPTED|BLOCKED> (misst die Kalibrierung, gibt den Burn-Report zurück)
+- danach CronList → jeden Job löschen, dessen Prompt mit `BURN_` beginnt (CronDelete)
 - Der Report aus `state finish` geht wörtlich in Report und Card: Verbrauch, Fenster, was gelandet ist (nach Quelle), was gescheitert ist, Vorschläge
 - Abschluss-Seite (auto-concept --report, nur wenn etwas offen ist): alle Tasks mit Status, Profil und Landing-SHA; Vorschläge mit ihren Optionen
 ```

@@ -40,8 +40,9 @@ Two numbers, derived once at `init` and stored as `state.target`:
   - The user said "alles" (`hardness: all`), or the week resets before the
     burn ends → nothing but the reading's own 1 %.
   - Otherwise: the person's own pace this week (earlier burns taken out —
-    the ledger beside the usage file), over the hours that follow the burn,
-    plus a quarter; at least 5 %. On a plan **without** a 5-hour window
+    the ledger beside the usage file), over the hours that follow the burn —
+    no margin on top, a week that ends short of its limit is what a burn is
+    there to prevent; at least 5 %. On a plan **without** a 5-hour window
     nothing else brakes a burn, so early in the week an even share of the
     week counts as needed and fades as the week's own numbers come in.
 - **The horizon** (`horizonAt`): when the burn ends by itself. PC stays on →
@@ -52,8 +53,10 @@ Two numbers, derived once at `init` and stored as `state.target`:
 `init` prints the one `startLine` that names all of it; the user can
 overrule it with a word ("alles leer", "PC bleibt an", "bis zum Reset").
 The PC decision belongs to the evening, not to one run: a run that started
-before another session asked follows the answer (`retarget` on the gate's
-result).
+before another session asked — or before the user answered after all —
+follows the answer (`retarget` on the gate's result; `on` cancels the
+shutdown watcher, `off` starts it). A `--pc` given to one run is that run's
+alone and is not moved (`pcFixed`).
 
 ## The two spend dimensions
 
@@ -104,7 +107,9 @@ Claude Project thread is never offered it (#1261).
 A burn never refuses for being "not worth it", and never for an empty
 queue: `uplift` (budget ÷ the prompt's cost at standard depth) is only
 reported. The refusals left: `usage-unknown`, `no-reset-time`,
-`reset-imminent` (< 30 min to the weekly reset), `no-budget`.
+`reset-imminent` (< 30 min to the weekly reset), `no-budget`. An unreadable
+usage at `init` is read again once (`get_usage`) before the run falls back
+to a plain autonomous one.
 
 Estimates: a standard lane spends `laneHourlyPct` of the weekly budget per
 hour, a task costs `unitCostPct × size weight (S 1 · M 2.5 · L 5) ×
@@ -121,8 +126,9 @@ spend makes the samples more conservative, never less.
 `burn-plan.js gate` decides and claims (the task moves to `inFlight` before
 the agent starts). Order:
 
-1. Finished / paused → `stop`. Drained → `wait` until the lanes are empty,
-   then `finish`.
+1. Finished → `stop`. Paused → `wait` (`reason: paused`): the run waits
+   for its window and its resume crons bring it back — `state finish` refuses
+   a paused run. Drained → `wait` until the lanes are empty, then `finish`.
 2. **Horizon** passed → drain (`horizon`): the time the burn was given is
    over, the PC goes off.
 3. **Usage unreadable** (scraper down, cache served, stale) → `hold` twice
@@ -134,8 +140,11 @@ the agent starts). Order:
    fresh number: a passed week reset drains, and while the 5-hour window of
    the last reading has not reset, a task that would overrun it pauses until
    that reset — the projection adds up every blind task claimed since that
-   reading. A fresh reading ends blind mode. Caution lives here and only
-   here: going to the limit needs a number.
+   reading; the same holds for an empty queue behind a full window (a pause
+   until the reset, not the end of the run). A fresh reading ends blind
+   mode. Caution lives here and only here: going to the limit needs a number.
+   A `hold` or a `wait` for a round with nothing in flight carries a
+   one-shot `retryCron` — nothing else would call the gate again.
 4. **Week reset** since the start → drain (`week-reset`): the budget being
    burned is gone — checked with or without a usage reading.
 5. **Week at its keep** → drain (`week-target`).
@@ -166,9 +175,10 @@ the agent starts). Order:
 10. A new 5-hour window since the last resume cron → `rearmResumeCron` on
     the result: arm it the same way, so a hard stop in this window is
     resumed too. There is no recurring tick: every cron is one-shot.
-11. **Nothing left** — the queue is empty and every source came back empty
-    since the last find → drain (`nothing-left`). The burn does not invent
-    work to hit a number.
+11. **Nothing left** — the queue is empty, every source came back empty
+    since the last find, and so did the one wide **last call** to the user's
+    goal (`lastCall`) → drain (`nothing-left`). The burn does not invent
+    work to hit a number, and it does not give up on one quiet round.
 
 ## Refill — where the work comes from after the prompt
 
@@ -188,7 +198,11 @@ source. What each generator does and the value floor a found task must pass:
 - A source that came back empty is skipped until some round finds something
   again; a source whose tasks mostly fail (≥ 3 ended, more failed than
   landed) is benched for the run. A round that never reports (its agent died
-  with a limit) counts as empty after 60 min.
+  with a limit) is given up after 60 min and its source is asked again — a
+  missing answer is not an empty one.
+- When every source is empty, one more round goes to `intent` with the wide
+  brief (`lastCall: true`, `burn-refill.md` § Last call). A find opens all
+  sources again; only its empty answer is `nothing-left`.
 - A decision that belongs to the user (a product direction, something
   irreversible) is never queued: it is stored as a **proposal** and printed
   in the report.
@@ -213,8 +227,11 @@ source. What each generator does and the value floor a found task must pass:
 - **The PC question** is asked once per burn activity on the PC — the first
   session asks, the answer is stored there and every other burn session
   reads it; no answer within a minute counts as "PC ausmachen"
-  (`modes/burn.md` Step 1). One shutdown watcher per PC
-  (`bedtime-shutdown.js`) waits for every burn and every working session.
+  (`modes/burn.md` Step 1). Yesterday's activity decides nothing today. Of
+  two words of the user the later one counts, and "PC anlassen" stops a
+  watcher that is already waiting (`burn-activity.js pc`). One shutdown
+  watcher per PC (`bedtime-shutdown.js`) waits for every burn and every
+  working session; the external watchdog fires only after the watcher's cap.
 
 ## Landing protocol — the conveyor
 
@@ -268,8 +285,9 @@ paused and the tasks in `inFlight`. Who decides what happens next:
 | Another session opens the worktree of a quiet run | same hook, once per session | same question |
 | `/do-run` in a new session | router Step 2 | **Mit Burn fortsetzen** (recommended) · Ohne Burn fortsetzen · Run neu starten |
 | `/do-run burn` into an open burn | router Step 1 | continue, no question |
-| `BURN_RESUME:` (window cron) / `AUTONOMOUS_RESUME:` | hook, no question (user away) | the run's policy — **continue**; `off` only for a Claude Project thread |
+| `BURN_RESUME:` (window cron) / `AUTONOMOUS_RESUME:` | hook, no question (user away) | the run's policy — **continue**; **off** for a burn somebody switched off |
 | `BURN_TICK:` into a burn that was not stopped | hook, no question | one gate call (`[burn-tick]`) |
+| A burn cron into a finished run | hook (`[burn-closed]`) | nothing — `resumed` refuses a finished run |
 | Any entry after the weekly reset | `resumed` | burn **off**, whatever was asked |
 
 `burn-plan.js resumed --trigger=… --choice=…`:
@@ -278,7 +296,11 @@ paused and the tasks in `inFlight`. Who decides what happens next:
   against the run's own targets (keep and horizon stay as decided at the
   start); nothing burnable left above the keep, or a weekly reset, falls
   back to off (`why`). A round that was out when the limit hit is asked
-  again.
+  again. An unreadable usage is no reason to switch off: the burn stays as
+  it was (`why: usage-unknown`) and the gate's hold takes it from there.
+  A burn that is off — the user's choice, a weekly reset — is switched on
+  again only by the user's own "Burn fortsetzen", never by a cron
+  (`why: burn-off`), and then with targets derived for the week it is in.
 - **off** — the burn stops, the run does not: the prompt's open tasks finish
   at standard depth on one lane, no more rounds; found tasks and start-queue
   filler move to `skipped`.
@@ -308,7 +330,8 @@ branch — it re-reads, it does not redo) · `requeue`.
 ## The report — `state finish` / `report`
 
 `state finish` records the calibration sample and what this burn took from
-the week (the ledger the next burn's keep reads), and prints the burn's own
+the week (the ledger the next burn's keep reads — the stretch of the week
+each run saw go by, so two burns of one night count once), and prints the burn's own
 account: spend and windows, what landed by source (the user's goal first,
 upkeep after), what failed, the proposals nobody decided, and why it ended —
 `week-target`, `horizon`, `week-reset`, `nothing-left`, `user-ended`,

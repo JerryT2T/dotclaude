@@ -63,10 +63,19 @@ describe("the chain router → burn → autonomous → auto-agents carries the b
     expect(composite).toMatch(/nicht neu herleiten/);
   });
 
-  test("backlog budget mode is depth per issue through the same gate — no parallel fan-out, no filler", () => {
+  // 2026-12-06 (PO review): the option promises "nach deinem Prompt arbeitet der
+  // Run in dieselbe Richtung weiter" — a backlog burn that stopped at the last
+  // issue, with --refill=off and the router's own PC question, broke it.
+  test("a backlog with Budget verbrennen is burn mode's run: the selection is the start queue, the burn goes on after it", () => {
     expect(backlog).not.toMatch(/aggressive agent parallelization/);
-    expect(backlog).toMatch(/--burn=<project root>\/BURN-STATE\.json/);
-    expect(backlog).toMatch(/never\s+parallel issues and never filler/);
+    expect(backlog).not.toMatch(/--burn=|--refill=off|burn-plan\.js" init/);
+    expect(backlog).toMatch(/\*\*"Budget verbrennen" is not run here\.\*\*/);
+    expect(backlog).toMatch(/`\$BURN_MODE` in this\s+mode is therefore always `no`/);
+    expect(router).toContain("| Budget verbrennen with Backlog | F3 / F4 only");
+    expect(router).toMatch(/\| Backlog \+ Budget verbrennen \| either \| `modes\/burn\.md` from Step 1 with the F3\/F4 selection as the start queue/);
+    expect(router).toMatch(/The burn goes on after the last issue/);
+    expect(burn).toMatch(/The router's Backlog answer with "Budget verbrennen" arrives here\s+the same way, with its F3 \/ F4 selection as the start queue/);
+    expect(burn).toMatch(/The burn does not end with the last issue/);
   });
 });
 
@@ -131,11 +140,24 @@ describe("the scheduler doc matches the implementation", () => {
   });
 
   test("the conveyor executes every decision the gate can return", () => {
-    for (const d of ["spawn", "refill", "wait", "hold", "pause", "finish"]) expect(conveyor, d).toContain("- `" + d + "`");
-    for (const k of ["rearmResumeCron", "adjusted", "retarget", "qaFirst", "windowOverrun", "foreign-priority", "BURN_TICK: hold", "B state enqueue", "B state qa"]) {
+    for (const d of ["spawn", "refill", "wait", "hold", "pause", "finish", "stop", "retryCron"]) expect(conveyor, d).toContain("- `" + d + "`");
+    for (const k of ["rearmResumeCron", "adjusted", "retarget", "qaFirst", "windowOverrun", "foreign-priority", "BURN_TICK: <reason>", "B state enqueue", "B state qa", "lastCall: true", "bedtime-shutdown.js\" cancel", "deleteCrons", "[burn-closed]"]) {
       expect(conveyor, k).toContain(k);
     }
-    expect(conveyor).toMatch(/An empty queue is not an end/);
+    // a paused run is a wait, never the end of the run (redteam 1)
+    expect(conveyor).toMatch(/`reason: "paused"` → the run waits for its window/);
+    expect(conveyor).toMatch(/\*\*never `state finish`\*\*, the script refuses it/);
+    expect(conveyor).toMatch(/\*\*The run ends only on `finish`\*\*/);
+    // the steps that must survive a compaction are in the composite prompt too (redteam 14)
+    for (const k of ["stop", "retryCron", "rearmResumeCron", "retarget", "lastCall: true", "NIE state finish", "bedtime-shutdown.js cancel", "CronDelete"]) {
+      expect(composite, k).toContain(k);
+    }
+    // the value floor lets the user's own direction through, and the burn asks once more before it ends
+    expect(refillDoc).toMatch(/\*\*Better in the prompt's direction counts — for `intent`\.\*\*/);
+    expect(refillDoc).toMatch(/what\s+gets better and how one can tell/);
+    expect(refillDoc).toMatch(/^## Last call$/m);
+    expect(refillDoc).toMatch(/no evidence of anything/);
+    expect(conveyor).toMatch(/An empty queue\s+is not an end/);
     expect(conveyor).toMatch(/burn-refill\.md/);
     expect(refillDoc).toMatch(/"proposal": true/);
     expect(refillDoc).toMatch(/It is not make-work/);

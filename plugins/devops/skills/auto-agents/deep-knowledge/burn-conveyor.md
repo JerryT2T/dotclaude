@@ -11,9 +11,11 @@ This loop only executes its decisions — it never counts lanes, estimates a
 cost, overrides a model or decides that the burn is done by itself. `B` below
 is `node "{PLUGIN_ROOT}/scripts/burn-plan.js" … --state=<the --burn path>`.
 
-**The loop ends only on `finish`, `pause`, `stop`, or a `hold` with nothing
-in flight.** An empty queue is not an end: the gate asks for the next round
-(`refill`). A landed prompt is not an end either — the limits are the job.
+**The run ends only on `finish`** (or `stop`: it was closed already). A
+turn ends — the run stays open — on `pause`, and on a `wait` or `hold` with
+nothing in flight; the cron armed there brings the run back. An empty queue
+is not an end: the gate asks for the next round (`refill`). A landed prompt
+is not an end either — the limits are the job.
 
 1. **`B gate`** → one JSON decision:
    - `spawn` — the task is already claimed. Spawn one agent for it: role by
@@ -37,17 +39,23 @@ in flight.** An empty queue is not an end: the gate asks for the next round
      the round. The round is ONE background agent, so the lanes keep working;
      its answer goes back with `B state enqueue --queue=@<tasks.json>`
      (`--queue=[]` when it found nothing — that is an answer too, and the
-     gate needs it). Then gate again.
+     gate needs it). `lastCall: true` → every source came back empty: this
+     round is the wide one in `burn-refill.md` § Last call. Then gate again.
    - `wait` — lanes full, a file conflict, the window, a round still out
      (`refill-pending`) or a drain: wait for the next agent completion.
+     `reason: "paused"` → the run waits for its window (a round or a QA run
+     reported after the pause): its resume crons are armed, end the turn —
+     **never `state finish`**, the script refuses it.
    - `hold` — `reason: "usage-unknown"`: gate again after the next
-     completion or in a minute; the gate itself moves to blind mode.
+     completion; the gate itself moves to blind mode after three tries.
      `reason: "foreign-priority"`: sessions that do not burn are working and
-     get the rest of the window first. With agents in flight → gate again at
-     the next completion. With nothing in flight → arm `CronCreate` one-shot
-     at `retryCron` with the prompt `BURN_TICK: hold`, say "wartet auf
-     `foreignNames`" in one line and end the turn; the tick comes back as a
-     `[burn-tick]` block that names the gate call.
+     get the rest of the window first — say "wartet auf `foreignNames`" in
+     one line. With agents in flight → gate again at the next completion.
+   - `retryCron` present (on a `wait` or a `hold`) — nothing is in flight,
+     so nothing would call the gate again: arm `CronCreate` one-shot at
+     `retryCron` with the prompt `BURN_TICK: <reason>` (once per time — not
+     again when a cron for that minute is armed) and end the turn. The tick
+     comes back as a `[burn-tick]` block that names the gate call.
    - `pause` — the window is full: arm `CronCreate` one-shot at `resumeCron`
      with the prompt `BURN_RESUME: window reset`, a second one at
      `resumeCronRetry` with the same prompt (the first may fire into an
@@ -55,22 +63,27 @@ in flight.** An empty queue is not an end: the gate asks for the next round
      --for=<resumeAt> --job=<jobId>`. Report "pausiert bis `resumeAtLocal`"
      (`resumeCron: null`: "— mit »weiter« geht es danach weiter") and end
      the turn. A pause is never the end of the burn.
-   - `finish` / `stop` — leave the loop (step 5). `reason` says why:
-     `week-target` (the week is at its keep), `horizon` (the PC goes off),
-     `week-reset`, `nothing-left` (every source came back empty),
+   - `finish` — leave the loop (step 5). `reason` says why: `week-target`
+     (the week is at its keep), `horizon` (the PC goes off), `week-reset`,
+     `nothing-left` (every source and the last call came back empty),
      `user-ended`, `usage-unknown`, `queue-empty` (a run without refill).
+   - `stop` — the run was closed before (`reason: "finished"`): a leftover
+     cron or a late agent. Nothing to do, no second `state finish`; delete
+     leftover crons as in step 5 and end the turn.
    - `rearmResumeCron` present on any decision — arm `cron` and `retryCron`
      the same way (`--for=<windowResetAt>`): a hard stop in this window is
      then picked up after its reset.
    - `adjusted` present — the gate changed the lane count; show the plan
      card again (SKILL.md Step 5), nothing else.
    - `retarget` present — the PC decision of the evening changed after this
-     run started (another burn session asked): the run follows it. Register
-     the watchdog again with `retarget.watchdog` (`hours`, `action`); with
-     `target.pc: "off"` run `node
+     run started (another burn session asked, or the user answered after
+     the default was taken): the run follows it. Register the watchdog again
+     with `retarget.watchdog` (`hours`, `action`). `target.pc: "off"` → `node
      "{PLUGIN_ROOT}/scripts/bedtime-shutdown.js" start --cap-min
      <watchdog.shutdownCapMin>` (one watcher per PC — this only extends its
-     cap). Put `retarget.startLine` into the run log.
+     cap). `target.pc: "on"` → `node
+     "{PLUGIN_ROOT}/scripts/bedtime-shutdown.js" cancel`: the PC stays on.
+     Put `retarget.startLine` into the run log.
 2. **On each completion** (one merge at a time):
    `passes` included `redteam` and the diff is substantive → one redteam
    review of the task diff; a high-severity finding goes back to the same
@@ -109,10 +122,15 @@ in flight.** An empty queue is not an end: the gate asks for the next round
    — it records the run's calibration sample and what the burn took from the
    week, and prints `report`: the burn's own account (spend, windows, what
    landed by source, what failed, what is open). That text goes into the
-   run's report and card as it is.
+   run's report and card as it is. Then `CronList` and `CronDelete` every
+   job whose prompt starts with `BURN_` (`deleteCrons`): a resume or tick
+   cron left behind would fire into the closed run. `ok: false, reason:
+   "paused"` means the loop was left too early — the run waits for its
+   window; end the turn instead.
 
 A usage limit that stops this session mid-loop is not handled here: the next
 prompt carries a `[burn-resume]` block from `prompt.burn.resume` (question
 on a manual nudge, policy on an automatic resume) or a `[burn-tick]` block
 (the burn was not stopped — one gate call). Their steps end by re-entering
-this loop.
+this loop. A `[burn-closed]` block means the cron fired into a run that is
+over: nothing is resumed.

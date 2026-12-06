@@ -248,11 +248,13 @@ describe("label rules (base call and follow-up)", () => {
     expect(followUpQuestions).not.toMatch(/^F[78] {2}header/m);
     expect(followUpQuestions).not.toMatch(/Burn-Resume|Zusatz-Tasks/);
     expect(followUpQuestions).toMatch(/\*\*Under Budget verbrennen none of these is the router's\.\*\*/);
-    expect(followUpQuestions).toMatch(/`modes\/burn\.md` Step 1 asks the PC question itself, once per burn activity\s+on this PC, with a one-minute autostart/);
+    expect(followUpQuestions).toMatch(/`modes\/burn\.md` Step 1 asks the PC question itself, once per burn activity\s+on this PC, in text with a one-minute autostart/);
+    expect(followUpQuestions).toMatch(/F6 is not asked —\s+also with Backlog, that run is burn mode's too/);
     expect(followUpQuestions).toMatch(/are decided by the burn[\s\S]*never asked/);
     const step4 = section(skill, "## Step 4 — Follow-up", "## Step 5");
     expect(step4).toContain("| Budget verbrennen (not Backlog) | nothing from the router");
-    expect(step4).toContain("| Budget verbrennen with Backlog | F3 / F4 and F6");
+    expect(step4).toContain("| Budget verbrennen with Backlog | F3 / F4 only");
+    expect(step4).toMatch(/No F6: the run is burn mode's, with its own PC question/);
     expect(step4).not.toMatch(/F7|F8/);
     expect(skill).not.toMatch(/\bF[78]\b/);
     expect(skill).toContain("The follow-up questions F1–F6");
@@ -301,10 +303,15 @@ describe("label rules (base call and follow-up)", () => {
     const followUpQuestions = section(questions, "## Follow-up questions");
     const gate = section(followUpQuestions, "- **In a Claude Project thread (Q4).**", "- **No 5h window (F6).**");
     expect(gate).toMatch(/Q4 never lists "Budget verbrennen" there/);
-    expect(gate).toMatch(/burn mode asks no PC question there: the PC\s+stays on/);
-    expect(mode("burn")).toMatch(/`thread: true` \(a Claude Project thread\) → no question at all: the PC\s+stays on \(`--pc=on`\), the resume policy is off \(`--resume-auto=off`\)/);
+    expect(gate).toMatch(/burn mode asks no PC question there/);
+    // 2026-12-06: a thread burn runs like every burn — a resume policy "off" there
+    // meant one 5-hour window per night, the complaint this rework answers.
+    expect(mode("burn")).toMatch(/`thread: true` \(a Claude Project thread\) → no question at all, and no\s+flag for it/);
+    expect(mode("burn")).toMatch(/after a limit\s+it goes on by itself like every burn/);
+    expect(mode("burn")).not.toMatch(/--resume-auto=off`\)|\(`--pc=on`\)/);
     expect(gate).toMatch(/Only the person's own literal `\/do-run burn` starts a burn in a thread/);
-    expect(gate).toMatch(/resume policy is then `off` without a question \(`--resume-auto=off`\)/);
+    expect(gate).toMatch(/after a limit stop\s+it goes on by itself/);
+    expect(gate).not.toMatch(/--resume-auto=off/);
     expect(gate).toMatch(/enforced by `burn-plan\.js offer`/);
     // the option's own rule sends the thread through the script, which answers no
     expect(questions).toMatch(/In a Claude\s+Project thread add `--thread`: the script then prints `"offer": false`\s+\(`reason: "project-thread"`\)/);
