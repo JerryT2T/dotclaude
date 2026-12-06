@@ -729,3 +729,29 @@ describe("concept-build — Etappen (stages)", () => {
     expect(() => cb.init(dir, { title: "T", stages: "A:a,B:b,C:c,D:d,E:e,F:f,G:g,H:h", force: true })).toThrow(/at most 7/);
   });
 });
+
+describe("concept-build — the try-it target must answer (#1287)", () => {
+  test("a .fr-try on a closed localhost port is a named warning; an answering one is not", () => {
+    const { dir, home } = project();
+    cb.init(dir, { title: "T", locale: "de", mode: "decision" });
+    const url = "http://localhost:1/x";
+    write(dir, 1, decisionRound(1, `<a class="fr-try" href="${url}">▶ Selbst ausprobieren</a>`));
+    const seen = [];
+    const dead = cb.build(dir, { home, dryRun: true, probeTryIt: (u) => { seen.push(u); return false; } });
+    expect(seen).toEqual([url]);
+    expect(dead.warnings.join(" | ")).toMatch(/try-it target http:\/\/localhost:1\/x does not answer/);
+    const alive = cb.build(dir, { home, dryRun: true, probeTryIt: () => true });
+    expect(alive.warnings.join(" | ")).not.toMatch(/try-it target/);
+  });
+
+  test("the real probe reports a port nobody listens on", () => {
+    const { dir, home } = project();
+    cb.init(dir, { title: "T", locale: "de", mode: "decision" });
+    write(dir, 1, decisionRound(1, '<a class="fr-try" href="http://127.0.0.1:1/x">▶</a>'));
+    const prev = process.env.CONCEPT_BUILD_NO_PROBE;
+    delete process.env.CONCEPT_BUILD_NO_PROBE;
+    try {
+      expect(cb.build(dir, { home, dryRun: true }).warnings.join(" | ")).toMatch(/try-it target http:\/\/127\.0\.0\.1:1\/x does not answer/);
+    } finally { if (prev !== undefined) process.env.CONCEPT_BUILD_NO_PROBE = prev; }
+  }, 15_000);
+});

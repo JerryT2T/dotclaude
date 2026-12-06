@@ -233,7 +233,11 @@ and no test account is named. Before writing `.fr-try` for such a route:
    auto-concept `reference.md` § Try-it sign-in (origin, login path, test
    account), the project's Local Test User (`{PLUGIN_ROOT}/deep-knowledge/test-strategy.md`
    § Local Test User), then the project's own auth config (OAuth redirect
-   URIs, `.env.example`, seed users).
+   URIs, `.env.example`, seed users). **Before choosing a local origin at
+   all**, read the project's `.claude/rules/*.md` and grep its
+   `.claude/deep-knowledge/` for "try-it" / "local URL" / "localhost": a
+   project rule such as "never hand the owner a local URL" wins — then no
+   local link, only the `.fr-try-auth` note (#1287).
 2. **Start the dev server on an origin that sign-in works on**: the
    allowlisted host spelling (`localhost` vs `127.0.0.1`) and the default
    port. Port taken by another checkout → say so instead of silently using a
@@ -243,6 +247,13 @@ and no test account is named. Before writing `.fr-try` for such a route:
    lives). No sign-in path works on that origin → no link, only the
    `.fr-try-auth` note saying what is missing ("OAuth nur auf
    localhost:4200 — Port belegt").
+
+4. **The target must answer (#1287).** A local dev server is session-bound
+   like the bridge. `concept-build.js build` requests every local `.fr-try`
+   href and warns `try-it target <url> does not answer`; `ss.concept.resume`
+   says the same before a resumed page is opened. Either start the server on
+   that origin or replace the link by the `.fr-try-auth` note, build, `/reload`.
+   Never leave a button whose target does not answer.
 
 The same rule holds for a URL in the completion card's `userTest` /
 `userFinalTest` steps (`{PLUGIN_ROOT}/deep-knowledge/completion-card-design.md`).

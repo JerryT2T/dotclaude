@@ -12,6 +12,11 @@
 - A burn no longer ends after one task with most of the 5-hour window unused.
 - A paused burn waits for its window instead of being closed; a lost usage reading or a lost refill round no longer ends or stalls the run; a leftover cron cannot bring back a finished run or one you ended, and a burn you switched off stays off until you switch it on.
 
+## [0.428.2] — 2026-12-06
+
+### Fixed
+- A final report's "Selbst ausprobieren" link is checked: `concept-build` warns when its local target does not answer, and the concept resume names dead try-it targets with how to restart or replace them (#1287).
+
 ## [0.428.1] — 2026-12-06
 
 ### Fixed
