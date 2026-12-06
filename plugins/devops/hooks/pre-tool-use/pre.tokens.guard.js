@@ -218,13 +218,16 @@ function currentProjectMap(projectMap, key) {
       stdio: 'ignore', timeout: Number(process.env.DEVOPS_PROJECT_MAP_TIMEOUT_MS) || 5000, windowsHide: true,
     });
     if (isMapTracked()) {
-      const tmp = path.join(os.tmpdir(), `devops_projectmap_${key}_${process.pid}.md`);
+      // A fresh private directory: a predictable file name in the shared temp
+      // dir could be pre-planted as a symlink and redirect the write.
+      let dir = null;
       try {
-        try { fs.unlinkSync(tmp); } catch { /* not there */ }
+        dir = fs.mkdtempSync(path.join(os.tmpdir(), `devops_projectmap_${key}_`));
+        const tmp = path.join(dir, 'project-map.md');
         run(['--out', tmp, cwd]);
         return fs.readFileSync(tmp, 'utf8');
       } catch { /* fall back to the copy on disk */ } finally {
-        try { fs.unlinkSync(tmp); } catch { /* best effort */ }
+        if (dir) try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* best effort */ }
       }
     } else {
       try { run([cwd]); } catch { /* keep the existing map */ }
