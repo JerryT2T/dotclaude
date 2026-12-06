@@ -108,11 +108,12 @@ describe("a burn is stopped by the 5-hour limit and nudged by hand", () => {
     usage(66, 2, 300);
     block = hook("weiter");
     expect(block).toMatch(/Setz den Burn NICHT einfach fort/);
-    expect(block).toMatch(/"Burn abschalten \(Recommended\)"/);
+    expect(block).toMatch(/"Burn fortsetzen \(Recommended\)"/);
+    expect(block).toMatch(/"Burn abschalten"/);
     expect(block).toMatch(/0 gelandet · 2 offen · 1 unklar/);
   });
 
-  test("4 · the user picks the default: the hook's own command switches the burn off", () => {
+  test("4 · the user wants the window for themselves: the hook's own command switches the burn off", () => {
     const line = block.split("\n").find((l) => l.startsWith("Dann: node "));
     const r = runLine(line.replace(/^Dann: /, "").replace("<off|continue|end>", "off"));
     expect(r).toMatchObject({ applied: "off", burnActive: false, profile: "standard", lanes: 1, skipped: 1 });
@@ -144,7 +145,7 @@ describe("a burn is stopped by the 5-hour limit and nudged by hand", () => {
 });
 
 describe("the same stop with auto-resume armed — nobody is asked", () => {
-  test("BURN_RESUME applies the F7 policy through the hook's own command", () => {
+  test("BURN_RESUME applies the run's policy through the hook's own command", () => {
     const stateFile = path.join(repo, "BURN-STATE.json");
     const s = JSON.parse(fs.readFileSync(stateFile, "utf8"));
     Object.assign(s, { status: "paused", pause: { since: new Date(clock + 60000).toISOString(), reason: "window" }, burn: { active: true }, profile: "max", resume: { auto: "continue", autoArmed: true } });

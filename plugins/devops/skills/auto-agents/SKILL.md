@@ -326,7 +326,7 @@ QA Wave testing protocol: `{PLUGIN_ROOT}/deep-knowledge/agent-qa-wave.md`; singl
 
 ### Burn conveyor (`--burn`)
 
-**Before executing this step, Read `{PLUGIN_ROOT}/skills/auto-agents/deep-knowledge/burn-conveyor.md` completely** — the `burn-plan.js gate` loop (`spawn` / `wait` / `hold` / `pause` / `finish` / `stop`), landing each task (redteam, tests, merge, remove after merge, push, `B state land`), `B prune-check` before any worktree removal, and `B state finish`. This loop only executes the gate's decisions — it never counts lanes, estimates a cost or overrides a model by itself.
+**Before executing this step, Read `{PLUGIN_ROOT}/skills/auto-agents/deep-knowledge/burn-conveyor.md` completely** — the `burn-plan.js gate` loop (`spawn` / `refill` / `wait` / `hold` / `pause` / `finish` / `stop`; an empty queue asks for the next round instead of ending the burn), landing each task (redteam, tests, merge, remove after merge, push, `B state land`), `B prune-check` before any worktree removal, and `B state finish`. This loop only executes the gate's decisions — it never counts lanes, estimates a cost or overrides a model by itself.
 
 ## Step 7 — Return to the caller
 

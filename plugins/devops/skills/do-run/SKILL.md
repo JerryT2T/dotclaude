@@ -4,7 +4,7 @@ version: 0.3.0
 description: >-
   Door for every run of work bigger than one edit: one short question set,
   then implement the prompt, work off the GitHub backlog, run autonomously
-  while the user is away or asleep, burn the remaining weekly budget as depth
+  while the user is away or asleep, burn the 5-hour and weekly limits down
   (ONLY on the literal /do-run burn or /run-burn or the "Budget verbrennen"
   answer, never from wording such as burn, budget, limit or token), rethink a
   stuck area from scratch (decided alone, a concept page only for a real
@@ -62,6 +62,8 @@ and skip Steps 2–5:
 | `AUTONOMOUS_RESUME:` | `modes/autonomous.md` Step 0.2 |
 | `RUN_BACKLOG_AUTOSTART:` | `modes/backlog.md` Step 0.1 |
 | `BURN_RESUME:` | `modes/burn.md` Step 0.6 (the `prompt.burn.resume` hook names the policy) |
+| `BURN_AUTOSTART:` | `modes/burn.md` Step 0.3 |
+| `BURN_TICK:` | `modes/burn.md` Step 0.7 (the hook's `[burn-tick]` or `[burn-resume]` block names the call) |
 
 The same holds while an AFK lockout is active
 (`node "{PLUGIN_ROOT}/scripts/autonomous-lockout.js" check` →
@@ -83,7 +85,7 @@ It never reorders the options that remain.
 | `sleep`, or a first-person bedtime phrase ("gute Nacht", "ich gehe ins Bett", "geh schlafen", "going to bed") | Q2 only `Autonom · …`, Q3 dropped (Flexibel), F6 always asked and moved into the base call, the base call gets the 3-minute autostart; nothing left to do → F6 alone. Details: `deep-knowledge/questions.md` (Bedtime). |
 | a ship wish in the task ("inkl. ship", "und shippen", "ship it when green", "ship when done") | Q2 shows only its `… · Ship automatisch` options. |
 | a shutdown, resume or desktop-takeover wish | F6 / F5 dropped → the named option; phrases: `deep-knowledge/questions.md` § Follow-up questions. |
-| literal `burn` (`/do-run burn`, `/run-burn`) | Budget verbrennen is on; the option leaves Q4 whatever the usage. |
+| literal `burn` (`/do-run burn`, `/run-burn`) | The whole base call and the follow-up are dropped — the user is leaving: Prompt umsetzen · Autonom · Flexibel (Strikt when armed) · Budget verbrennen; Ship automatisch only with a ship wish in the task, else manuell. One line names it; no base call arms the run contract, so arm it (`run-contract.js arm --mode prompt --flow autonomous --ship <auto|manual> --passes harden,polish`, Step 5b). `modes/burn.md` Step 1 asks the one question that is left, with its one-minute autostart. This row wins over the `backlog` row: a backlog phrase is then the prompt, and the burn queues the open trusted issues itself (`modes/burn.md` Step 2). An open burn in this worktree is continued with the burn, without the Step 2 question. |
 | strict already armed for this branch (`node "{PLUGIN_ROOT}/hooks/lib/strict-state.js" status` → `active: true, reason: "on"`) | Q3 dropped → Strikt (`strict off` lifts it, not this question). |
 
 **Channel extras.** Where a channel feature adds to this router, a gated
@@ -125,7 +127,7 @@ Only when a resume state exists in the project root — otherwise go straight
 to Step 3:
 
 - `AUTONOMOUS-RESUME.json` → an interrupted autonomous run.
-- `BURN-STATE.json` with a non-empty `queue` or `inFlight` → an interrupted burn.
+- `BURN-STATE.json` that `burn-plan.js status` reports as `open: true` → an interrupted burn.
 
 Ask ONE `AskUserQuestion` (header `"Fortsetzen"`) — its question and the
 options per resume state: `deep-knowledge/questions.md` § Resume question.
@@ -162,7 +164,7 @@ Q4  header: "Durchgänge?"   multiSelect: false   [only when option 1 or 2 appli
     question: "Was kommt dazu?"   [multi-select only: "Was kommt dazu? (Leer lassen = nichts)", with Rethink recommended "(Leer lassen = Rethink vorher)"]
     1. "Normal umsetzen (Recommended)"  — Ohne Zusatz-Durchgang; Harden/Polish laufen wie immer.   [single-select only; always first and the only marker, even when the prompt reads stuck]
     2. "Rethink vorher"                 — Erst frisch neu denken, dann umsetzen; Concept-Seite nur bei echter Weichenstellung.   [only for Prompt umsetzen; stuck prompt: single-select appends " · empfohlen" to this description, multi-select adds " (Recommended)" to the label]
-    3. "Budget verbrennen"              — Restbudget, das sonst verfällt, als Tiefe pro Task verbrauchen.   [only when burn-plan.js offer says so; never recommended]
+    3. "Budget verbrennen"              — 5h-Fenster und Wochenlimit ausschöpfen: nach deinem Prompt arbeitet der Run in dieselbe Richtung weiter.   [only when burn-plan.js offer says so; never recommended]
     4. "Nichts davon"                   — Direkt umsetzen.   [multi-select only, always last — the Desktop app cannot submit a multi-select with nothing ticked (#635)]
 ```
 
@@ -175,12 +177,12 @@ four questions). No follow-up when nothing is open.
 |---|---|
 | Q1 Audit | F1 Ergebnis + F2 Audit-Umfang |
 | Q1 Backlog | F3 Milestones (and F4 Issues when loose issues exist) — run `modes/backlog.md` Step 1 fetch, trust gate and presence-cron arm first; they feed the options |
-| Q2 Autonom (not Backlog), or Budget verbrennen | F5 Desktop **only when a desktop takeover adds real value**, F6 PC danach **only when a resume is foreseeable** — a gated-out question is not asked and takes its default; both gates: `deep-knowledge/questions.md` § Follow-up questions. |
+| Q2 Autonom (not Backlog, not Budget verbrennen) | F5 Desktop **only when a desktop takeover adds real value**, F6 PC danach **only when a resume is foreseeable** — a gated-out question is not asked and takes its default; both gates: `deep-knowledge/questions.md` § Follow-up questions. |
 | Q2 Autonom with Backlog | F6 PC danach under the same gate (backlog never asks Desktop) |
-| Budget verbrennen (not Backlog) | additionally F7 Burn-Resume + F8 Zusatz-Tasks — at most four questions, the tool maximum |
-| Budget verbrennen with Backlog | additionally F6 (if not already asked) + F7; no F8 — the backlog is the queue (no 5h window: F6 two options, no F7) |
+| Budget verbrennen (not Backlog) | nothing from the router: F5 takes its default, and the PC question is burn mode's own (`modes/burn.md` Step 1 — asked once per burn activity on this PC, in text, with a one-minute autostart). How hard, which sources and what happens after a limit are decided by the burn, not asked. |
+| Budget verbrennen with Backlog | F3 / F4 only — they choose where the burn starts. No F6: the run is burn mode's, with its own PC question. Once they are answered, `CronDelete` the presence cron that backlog Step 1 armed (the burn has its own autostart) and write the selection to `.claude/run-task.md` ("Backlog: <milestones / issue numbers>"). |
 
-The follow-up questions F1–F8, and what each answer feeds:
+The follow-up questions F1–F6, and what each answer feeds:
 `deep-knowledge/questions.md` § Follow-up questions.
 
 ## Step 5 — Umfang
@@ -218,10 +220,11 @@ in one line, never a shortcut around loading the skill (run-contract's
 |---|---|---|---|
 | Prompt umsetzen | Interaktiv | [Rethink vorher → `modes/rethink.md`] → `auto-agents` → Step 7 | — |
 | Prompt umsetzen | Autonom | [Rethink vorher → `modes/rethink.md` — decides alone; a concept page it opens waits for the user's return] → `modes/autonomous.md` from Step 0.7 with the prompt as task, `$EXEC_MODE=implement`; its Step 6.5 hands back to Step 7 | autonomous Step 1 intake, Step 2 Q1–Q4 (Q1 → implement, Q2 ← F5, Q3+Q4 ← F6) |
-| Prompt umsetzen + Budget verbrennen | either | `modes/burn.md` from Step 2 with the prompt as primary task → its Step 7 autonomous frame (F5/F6 answers) → Step 7 | burn Step 1 confirmation (the tick is the confirmation), Step 3 intake, Step 4 task sources (F8), Step 6 plan confirmation (autonomous Step 4 with its 3-minute autostart), resume policy (F7); autonomous Step 2 |
+| Prompt umsetzen + Budget verbrennen | either | `modes/burn.md` from Step 1 with the prompt as the first tasks → its Step 3 autonomous frame with the burn conveyor → Step 7 | the burn confirmation (the tick is the confirmation); autonomous Step 2 and its start gate (burn Step 1 is the gate). Burn asks its own one question; sources, hardness and the resume policy are never asked. |
 | Audit | Interaktiv | `modes/audit.md` with `--scope=<F2> --mode=<F1>` → Step 7 when `implement` | audit Step 2 intake |
 | Audit | Autonom | `modes/autonomous.md` frame; its Step 5 work unit is `modes/audit.md` with `--autonomous --scope=<F2> --mode=<F1>`; `$EXEC_MODE` = `implement` (umsetzen) or `analyze` (Concept — the page waits for the user's return) | autonomous Steps 1–2, audit Step 2 |
-| Backlog | Interaktiv / Autonom | `modes/backlog.md` from Step 1.3 with F3/F4 as the selection; shutdown/resume ← F6 (Autonom) or `no`/`no` (Interaktiv); `$BURN_MODE` ← Budget verbrennen, its resume policy ← F7; ship mandate ← `$SHIP`; passes run per issue | backlog Step 1.2 selection, Step 3.2 ship mandate, Step 3.3 shutdown/resume + budget mode |
+| Backlog | Interaktiv / Autonom | `modes/backlog.md` from Step 1.3 with F3/F4 as the selection; shutdown/resume ← F6 (Autonom) or `no`/`no` (Interaktiv); ship mandate ← `$SHIP`; passes run per issue | backlog Step 1.2 selection, Step 3.2 ship mandate, Step 3.3 shutdown/resume |
+| Backlog + Budget verbrennen | either | `modes/burn.md` from Step 1 with the F3/F4 selection as the start queue (one task per selected issue, `modes/burn.md` Step 2) → its Step 3 autonomous frame with the burn conveyor → Step 7. The burn goes on after the last issue; everything lands on `burn/<slug>`, shipped once at the end when `$SHIP=auto`. | backlog Step 1.2 selection; the burn rows above |
 
 Combinations without a meaning are dropped with one line, never asked:
 Rethink vorher with Audit or Backlog; Budget verbrennen with Audit. "Audit
@@ -269,7 +272,10 @@ before the ship: `deep-knowledge/execution.md` § auto-agents hand-off.
   `burn-plan.js offer` says budget would expire unused, or on the literal
   `burn` argument. A burn stopped by a limit is never burned on silently:
   a manual nudge is asked (`prompt.burn.resume`), an automatic resume
-  follows F7.
+  follows the run's policy (continue, unless it was started with it off).
+- A burn's job is the limits, not the prompt: it asks at most one question
+  call in the first minute, starts by itself without an answer, and goes on
+  after the prompt is done (`modes/burn.md`).
 - Backlog runs land as ONE batch (one branch/PR/CI run) by default; the
   explicit argument `--per-item` selects one full ship per issue
   (`modes/backlog.md` § Landing lane).

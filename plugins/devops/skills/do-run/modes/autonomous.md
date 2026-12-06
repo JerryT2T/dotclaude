@@ -46,8 +46,8 @@ questions, then stop. Steps 1-8 do NOT apply.
    → `open: true`). Skip done worktrees — never re-trigger finished work.
 3. For each remaining (mid-task / hard-capped) worktree, resume it with one
    message: `BURN_RESUME: token-window reset reached` when it holds an open
-   burn (the `prompt.burn.resume` hook in that session applies the user's F7
-   policy without asking), else the one word `weiter`. Use
+   burn (the `prompt.burn.resume` hook in that session applies the run's
+   resume policy without asking), else the one word `weiter`. Use
    `mcp__ccd_session_mgmt__list_sessions` to find the live session bound to
    that worktree path, then `mcp__ccd_session_mgmt__send_message`. **This
    session's own worktree is not messaged:** if it holds an open burn, the
@@ -307,6 +307,13 @@ asked for. Asking "start now?" on top of that is the same decision twice, so a
 clean run starts at once. The start gate (4b) is kept for the cases where the
 user has something new to look at before walking away.
 
+**Under burn** (the task is burn's composite prompt and `BURN-STATE.json`
+exists) this step opens no gate and arms neither 4e nor 5.0:
+`modes/burn.md` Step 1 was the gate — one question call, a one-minute
+autostart — and the burn carries its own resume crons, watchdog values and
+shutdown watcher (`modes/burn.md` Step 3 lists what each step does there). A
+G1 or G2 reason is logged as an open point and the run starts directly.
+
 ### 4a — Decide: direct start or start gate
 
 Show the Step 3e checklist first, in both cases. Then open the start gate
@@ -316,12 +323,13 @@ Show the Step 3e checklist first, in both cases. Then open the start gate
 |---|---|---|
 | G1 | A priming is not granted: a Step 3e line is neither `[OK]` nor `[--]` (computer-use app refused, browser probe found no tool while a web-tech signal applies, an MCP prime errored) | the Step 3e checklist |
 | G2 | Tools will still prompt during the run: Step 0.7 applied fewer rules than it suggested, or `tamper_protected_writes` is non-empty | the Step 0.7 result |
-| G3 | This is a burn: the burn plan (`modes/burn.md` Step 6) was just shown and has no confirmation of its own | the task is burn's composite prompt and `BURN-STATE.json` exists (the same test as Step 5 § Under burn) |
 
 The rule is fixed: no reason → direct start; one reason → gate. Never open
 the gate "to be safe" without a reason from the table, and never skip it
 when one applies. Name the reason in the gate's question (G1: the failed
-line; G2: the tools that will prompt; G3: "Burn-Plan oben").
+line; G2: the tools that will prompt). A burn never reaches the gate — see
+"Under burn" above (the task is burn's composite prompt and
+`BURN-STATE.json` exists, the same test as Step 5).
 
 **Direct start** (no reason). Output one line:
 **"Alle Berechtigungen erteilt — starte jetzt autonom."** Arm no autostart
@@ -353,7 +361,6 @@ CronCreate({
 Save the returned `jobId` as `$TIMEOUT_JOB_ID`. Then ask via `AskUserQuestion`:
 > header: "Start"
 > question: "<Grund aus 4a, eine Zeile>. Soll ich trotzdem jetzt autonom starten? (Ohne Antwort starte ich nach 3 Minuten automatisch.)"
-> For G3 alone: "Burn-Plan oben. Soll ich jetzt autonom starten? (Ohne Antwort starte ich nach 3 Minuten automatisch.)"
 > Options (fixed order):
 > 1. label: "Jetzt starten" — description: "Sofort starten, PC kann verlassen werden."
 > 2. label: "Später starten" — description: "Timer um 3 Minuten zurücksetzen — ich kann noch Rückfragen stellen."
@@ -458,10 +465,10 @@ Save the returned `jobId` as `$RESUME_JOB_ID` and log `fireAtLocal` + `source` t
 - NOT cancelled on this run's completion — its purpose is global (sibling worktrees
   may still be capped). It self-expires after firing once. Step 0.2 skips any
   worktree that already finished, so a completed run is never re-triggered.
-- Under burn this single cron is not the only one: every new 5-hour window
-  makes `burn-plan.js gate` return `rearmResumeCron`, and a window pause
-  returns `resumeCron` — both are armed as one-shot `BURN_RESUME:` crons, so a
-  stop in a later window is resumed too.
+- Under burn this cron is not armed at all (`$AUTO_RESUME=no` there): every
+  new 5-hour window makes `burn-plan.js gate` return `rearmResumeCron`, and a
+  window pause returns `resumeCron` / `resumeCronRetry` — armed as one-shot
+  `BURN_RESUME:` crons by the conveyor, so a stop in any window is resumed.
 
 ### Post-Confirmation Lockout
 
