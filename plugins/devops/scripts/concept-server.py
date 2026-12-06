@@ -1648,8 +1648,30 @@ class ConceptBridgeHandler(http.server.SimpleHTTPRequestHandler):
             # must not 404 against the strict sha256+ext shape check.
             ident = self.path[len('/attachments/'):].split('?', 1)[0]
             self._serve_attachment(ident)
+        elif route == '/' and self._page_route():
+            # A bare root URL (a resume hint, a typed address) would otherwise
+            # list nothing and 404 (#1323): send it to the served page.
+            self.send_response(302)
+            self.send_header('Location', self._page_route())
+            self.send_header('Content-Length', '0')
+            self.end_headers()
         else:
             super().do_GET()
+
+    def _page_route(self):
+        """URL path of the served concept page relative to the served
+        directory, or None when there is no page or it lies outside it."""
+        with _lock:
+            html = _html_path
+        if not html:
+            return None
+        try:
+            rel = os.path.relpath(html, os.getcwd())
+        except ValueError:  # another drive on Windows
+            return None
+        if rel.startswith('..') or os.path.isabs(rel):
+            return None
+        return '/' + urllib.parse.quote(rel.replace(os.sep, '/'))
 
     def do_POST(self):
         global _server_ts, _claude_ts, _claude_pulser, _owner_gone_ts, _decisions, _version, _processed_at, _reload_counter, _picked_up_at, _phase, _progress, _finished, _closed_ack, _finalize_done, _browser_bye_ts, _reload_at_submit

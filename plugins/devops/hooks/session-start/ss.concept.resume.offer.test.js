@@ -64,6 +64,13 @@ describe("pageFacts / buildResumeOffer", () => {
     expect(hint).toMatch(/"Konzept x fortsetzen"/);
     expect(hint).toMatch(/"Konzept x abschließen"/);
   });
+
+  test("the hint opens the page at its full URL, never only the bridge root (#1323)", () => {
+    const state = { port: 9, html_path: "docs/concepts/x.html", slug: "x", started_at: iso(1 * H) };
+    const hint = buildOfferHint(state, buildResumeOffer(state, null, PAGE));
+    expect(hint).toContain("the page URL http://localhost:9/docs/concepts/x.html");
+    expect(hint).not.toMatch(/step3-open-browser\.md, http:\/\/localhost:9\/\)/);
+  });
 });
 
 describe("session start with an unfinished concept (bridge dead, page present)", () => {
