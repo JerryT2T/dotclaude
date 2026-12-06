@@ -11,7 +11,10 @@
  *   `destructiveReason(command, cwd)` is the pure half: the reason a command
  *   is destructive, or null. pre.thread.rights applies it for a colleague
  *   origin only. The check is syntactic and conservative: a path it cannot
- *   resolve (a variable, `~`) outside the temp folders counts as outside.
+ *   resolve (a variable, `~`) outside the temp folders counts as outside. A
+ *   variable in a POSIX `rm -rf` target is resolved only when its value is
+ *   certain (a literal assignment earlier in the same command, or `$TMP` /
+ *   `$TEMP` / `$TMPDIR`; see `variableResolver`).
  *   Out of scope by design: `git reset --hard`, `git clean`, a plain push.
  *
  *   Also a promote to beta / stable: a push of a channel tag (`beta/vX.Y.Z`,
@@ -29,29 +32,54 @@
 const os = require('os');
 const path = require('path');
 
-/** Split a command line into segments at `;`, `&&`, `||`, `|`, `&`, parentheses and newlines (outside quotes). */
-function segments(command) {
+/**
+ * The segments of a command line (split at `;`, `&&`, `||`, `|`, `&`, parentheses
+ * and newlines outside quotes) with their offsets, the subshell depth they start
+ * in and the separator characters before and after them.
+ * @returns {Array<{text: string, start: number, end: number, depth: number, gapBefore: string, gapAfter: string}>}
+ *   with `.unbalanced` true when a `)` closes more than was opened or a `(` stays open
+ */
+function segmentSpans(command) {
   const out = [];
-  let cur = '';
-  let quote = '';
   const s = String(command || '');
+  let quote = '';
+  let start = 0;
+  let depth = 0;
+  let segDepth = 0;
+  let minDepth = 0;
+  let gap = '';
+  const flush = (end) => {
+    const raw = s.slice(start, end);
+    const text = raw.trim();
+    if (!text) return;
+    const from = start + (raw.length - raw.trimStart().length);
+    if (out.length) out[out.length - 1].gapAfter = gap;
+    out.push({ text, start: from, end: from + text.length, depth: segDepth, gapBefore: gap, gapAfter: undefined });
+    gap = '';
+  };
   for (let i = 0; i < s.length; i++) {
     const ch = s[i];
-    if (quote) {
-      if (ch === quote) quote = '';
-      cur += ch;
-      continue;
-    }
-    if (ch === '"' || ch === "'") { quote = ch; cur += ch; continue; }
+    if (quote) { if (ch === quote) quote = ''; continue; }
+    if (ch === '"' || ch === "'") { quote = ch; continue; }
     if (ch === ';' || ch === '\n' || ch === '|' || ch === '&' || ch === '(' || ch === ')') {
-      if (cur.trim()) out.push(cur.trim());
-      cur = '';
-      continue;
+      flush(i);
+      gap += ch;
+      if (ch === '(') depth++;
+      if (ch === ')') depth--;
+      if (depth < minDepth) minDepth = depth;
+      start = i + 1;
+      segDepth = depth;
     }
-    cur += ch;
   }
-  if (cur.trim()) out.push(cur.trim());
+  flush(s.length);
+  if (out.length && out[out.length - 1].gapAfter === undefined) out[out.length - 1].gapAfter = gap;
+  out.unbalanced = minDepth < 0 || depth !== 0;
   return out;
+}
+
+/** Split a command line into segments at `;`, `&&`, `||`, `|`, `&`, parentheses and newlines (outside quotes). */
+function segments(command) {
+  return segmentSpans(command).map((sp) => sp.text);
 }
 
 /** Whitespace tokens with their quotes removed. */
@@ -154,6 +182,124 @@ function findReason(t, cwd) {
   return roots.every((p) => insideSafe(p, cwd)) ? null : 'a find delete outside the scratch and temp folders';
 }
 
+/*
+ * Shell variables in a POSIX `rm` target. `D="$TMP/x" && rm -rf "$D"` deletes the
+ * same folder as `rm -rf "<temp>/x"`, so the target is judged with the variable
+ * replaced — only when its value is certain:
+ *   - a plain top-level `NAME=value` / `NAME="value"` / `NAME='value'` segment
+ *     earlier in the same command, the name's only appearance as a bare word
+ *     (a second assignment, `export`, `read`, `for`, `unset`, an env prefix … → no);
+ *     it runs unconditionally (start, `;`, newline) or in the same `&&` chain as
+ *     the delete; no compound shell syntax (if / for / case / function / braces)
+ *     anywhere in the command, which could hide a conditional or a function body;
+ *   - the value literal: no command substitution, backtick, glob, `..` segment,
+ *     leading `-`, and no `$` except `$TMP` / `$TEMP` / `$TMPDIR` (`${…}` form);
+ *   - `$TMP`, `$TEMP`, `$TMPDIR` themselves from the hook's environment when set
+ *     and not assigned anywhere in the command.
+ * Only for an `rm` with a POSIX flag cluster PowerShell cannot bind (`-rf`): the
+ * PowerShell tool runs the same text, where `rm` is Remove-Item and `$D` / `$TMP`
+ * are unset PowerShell variables (`"$D/x"` would be `/x`); with `-rf` the call
+ * fails there before it deletes. Remove-Item, cmd deletes and `find` keep the
+ * variable unresolved (blocked). Anything unresolved stays blocked.
+ */
+const ENV_VARS = ['TMPDIR', 'TEMP', 'TMP'];
+const COMPOUND_SYNTAX = /(?:^|[\s;&|()])(?:if|then|else|elif|fi|for|while|until|do|done|case|esac|function|select|\{|\}|\[\[|\]\])(?=[\s;&|()]|$)/;
+const ASSIGNMENT = /^([A-Za-z_][A-Za-z0-9_]*)=(?:"([^"]*)"|'([^']*)'|([^\s"'`]*))$/;
+const VAR_REF = /^\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))/;
+/** Remove-Item parameter names and aliases (common parameters included): a flag that prefixes one binds in PowerShell. */
+const PS_PARAMS = ['path', 'literalpath', 'lp', 'pspath', 'filter', 'include', 'exclude', 'recurse', 'force', 'credential', 'stream',
+  'whatif', 'wi', 'confirm', 'cf', 'verbose', 'vb', 'debug', 'db', 'erroraction', 'ea', 'warningaction', 'wa', 'informationaction',
+  'infa', 'errorvariable', 'ev', 'warningvariable', 'wv', 'informationvariable', 'iv', 'outvariable', 'ov', 'outbuffer', 'ob',
+  'pipelinevariable', 'pv', 'progressaction', 'proga', 'usetransaction', 'ust'];
+
+/** A recursive POSIX flag cluster (`-rf`, `-fR`) that PowerShell's Remove-Item cannot bind. */
+function isPosixOnlyRecursive(a) {
+  if (!/^-[rRfivdIPxz]{2,}$/.test(a) || !/[rR]/.test(a)) return false;
+  const name = a.slice(1).toLowerCase();
+  return !PS_PARAMS.some((p) => p.startsWith(name));
+}
+
+/** A substituted value that cannot change the token structure, glob, or climb out. */
+function literalValue(v) {
+  return typeof v === 'string' && v !== '' && !/^-/.test(v)
+    && !/["'`$;&|()<>*?[\]{}!#\r\n]/.test(v)
+    && !/(^|[^A-Za-z0-9])~/.test(v)
+    && !/(^|[\\/])\.\.([\\/]|$)/.test(v);
+}
+
+const bareWord = (name) => new RegExp(`(?<![A-Za-z0-9_$])(?<!\\$\\{)${name}(?![A-Za-z0-9_])`, 'g');
+
+/**
+ * A resolver `(name, use) => value|null`: the value variable `name` certainly has
+ * in segment `use` (an index into `spans`), or null.
+ * @param {string} command the full command
+ * @param {ReturnType<typeof segmentSpans>} spans
+ */
+function variableResolver(command, spans) {
+  const s = String(command || '');
+  const structured = !COMPOUND_SYNTAX.test(s) && !spans.unbalanced;
+  const assignments = new Map(); // name -> [span index]
+  spans.forEach((sp, i) => {
+    const m = ASSIGNMENT.exec(sp.text);
+    if (m) assignments.set(m[1], [...(assignments.get(m[1]) || []), i]);
+  });
+  const bareCount = (name) => (s.match(bareWord(name)) || []).length;
+  const env = new Map();
+  for (const n of ENV_VARS) {
+    const v = process.env[n];
+    if (v && literalValue(v) && bareCount(n) === 0) env.set(n, v);
+  }
+  const valueOf = (span) => {
+    const m = ASSIGNMENT.exec(span.text);
+    const [, , dq, sq, bare] = m;
+    if (sq !== undefined) return literalValue(sq) ? sq : null;
+    const raw = dq !== undefined ? dq : bare;
+    if (/`|\$\(/.test(raw)) return null;
+    if (bare !== undefined && raw.includes('\\')) return null;
+    if (dq !== undefined && /\\(?:[$`"\\\n]|$)/.test(raw)) return null;
+    let bad = false;
+    const v = raw.replace(/\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))/g, (_, a, b) => {
+      const n = a || b;
+      if (env.has(n)) return env.get(n);
+      bad = true;
+      return '';
+    });
+    return !bad && literalValue(v) ? v : null;
+  };
+  return (name, use) => {
+    const at = assignments.get(name);
+    if (!at && bareCount(name) === 0) return env.has(name) ? env.get(name) : null;
+    if (!structured || !at || at.length !== 1 || bareCount(name) !== 1) return null;
+    const a = at[0];
+    const A = spans[a];
+    if (a >= use || A.depth !== 0 || !/^(?:[;\n]+|&&(?!&))/.test(A.gapAfter || '')) return null;
+    if (!/^[;\n]*$/.test(A.gapBefore)) {
+      if (A.gapBefore !== '&&') return null;
+      for (let k = a + 1; k <= use; k++) if (spans[k].gapBefore !== '&&' || spans[k].depth !== 0) return null;
+    }
+    return valueOf(A);
+  };
+}
+
+/** `text` with every resolvable `$NAME` / `${NAME}` outside single quotes replaced by its value. */
+function expandVariables(text, resolve) {
+  let out = '';
+  let quote = '';
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quote === "'") { if (ch === "'") quote = ''; out += ch; continue; }
+    if (quote === '"' && ch === '"') { quote = ''; out += ch; continue; }
+    if (!quote && (ch === '"' || ch === "'")) { quote = ch; out += ch; continue; }
+    if (ch === '$' && text[i - 1] !== '\\') {
+      const m = VAR_REF.exec(text.slice(i));
+      const v = m ? resolve(m[1] || m[2]) : null;
+      if (v !== null && v !== undefined) { out += v; i += m[0].length - 1; continue; }
+    }
+    out += ch;
+  }
+  return out;
+}
+
 const WRAPPERS = new Set(['sudo', 'command', 'env', 'xargs', 'nohup', 'time', 'exec', 'builtin', 'doas']);
 const { SHELLS, MAX_DEPTH, headName, innerCommand } = require('./shell-inner');
 
@@ -229,8 +375,11 @@ function ghReason(t) {
 function destructiveReason(command, cwd, depth = 0) {
   let createsChannelTag = false;
   let pushes = false;
-  for (const seg of segments(command)) {
-    const t = commandTokens(seg);
+  const spans = segmentSpans(command);
+  let resolver = null;
+  for (let idx = 0; idx < spans.length; idx++) {
+    const seg = spans[idx].text;
+    let t = commandTokens(seg);
     if (!t.length) continue;
     const head = headName(t[0]);
     let reason = null;
@@ -241,6 +390,10 @@ function destructiveReason(command, cwd, depth = 0) {
     } else if (head === 'gh') {
       reason = ghReason(t);
     } else if (head === 'rm') {
+      if (seg.includes('$') && t.slice(1).some(isPosixOnlyRecursive)) {
+        resolver = resolver || variableResolver(command, spans);
+        t = commandTokens(expandVariables(seg, (name) => resolver(name, idx)));
+      }
       reason = rmReason(t, cwd);
     } else if (head === 'remove-item' || head === 'ri') {
       reason = removeItemReason(t, cwd);

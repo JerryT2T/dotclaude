@@ -215,6 +215,73 @@ describe("#9 command gaps (colleague turn)", () => {
   });
 });
 
+describe("a recursive delete through a shell variable", () => {
+  const scratch = path.join(os.tmpdir(), "claude", "s", "1", "scratchpad").replace(/\\/g, "/");
+  const saved = {};
+  beforeAll(() => { for (const n of ["TMP", "TEMP", "TMPDIR"]) saved[n] = process.env[n]; });
+  afterAll(() => {
+    for (const [n, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[n];
+      else process.env[n] = v;
+    }
+  });
+
+  test.each([
+    `T="${scratch}/wows-090" && rm -rf "$T"`,
+    `S="${scratch}"; rm -rf "$S/holo-local"`,
+    `S='${scratch}'\nrm -rf "$S/x"`,
+    `S=${scratch} && rm -rf "\${S}/x"`,
+  ])("the scratchpad through a variable passes: %s", (command) => {
+    expect(rights.destructiveReason(command, root)).toBeNull();
+  });
+
+  test("$TMP pointing into a temp folder gives what the literal path gives", () => {
+    const into = path.join(os.tmpdir(), "rights-tmp").replace(/\\/g, "/");
+    process.env.TMP = into;
+    expect(rights.destructiveReason('rm -rf "$TMP/x"', root)).toBe(rights.destructiveReason(`rm -rf "${into}/x"`, root));
+    expect(rights.destructiveReason('rm -rf "$TMP/x"', root)).toBeNull();
+    expect(rights.destructiveReason('D="$TMP/wows-071" && rm -rf "$D"', root)).toBeNull();
+    process.env.TMP = into;
+    expect(rights.destructiveReason('rm -rf "$TMP/../x"', root)).toBeTruthy();
+    delete process.env.TMP;
+    expect(rights.destructiveReason('rm -rf "$TMP/x"', root)).toBeTruthy();
+  });
+
+  test.each([
+    'S=docs/concepts/x; rm -rf "$S"',
+    'S=$(pwd); rm -rf "$S"',
+    'S=`pwd`; rm -rf "$S"',
+    'S=/scratch/../repo; rm -rf "$S"',
+    `S=${scratch}/../..; rm -rf "$S"`,
+    'rm -rf "$FOO"',
+    'rm -rf "$FOO/x"',
+    `S=${scratch}; S=/home/me; rm -rf "$S"`,
+    `rm -rf "$S/x"; S=${scratch}`,
+    `(S=${scratch}); rm -rf "$S/x"`,
+    `f() { S=${scratch}; }; f; rm -rf "$S/x"`,
+    `if true; then\nS=${scratch}\nfi; rm -rf "$S/x"`,
+    `false && S=${scratch}; rm -rf "$S/x"`,
+    `S=${scratch} | rm -rf "$S/x"`,
+    `S=${scratch}; export S; rm -rf "$S"`,
+    `S=${scratch} rm -rf "$S"`,
+    `S=${scratch}; rm -rf $S /home/me`,
+    'S="$HOME/x"; rm -rf "$S"',
+    `S=${scratch}; rm -rf '$S'`,
+    `S=${scratch}; bash -c 'rm -rf "$S"'`,
+    `S=${scratch}; rm -r "$S/x"`,
+    `S=${scratch}; Remove-Item -Recurse "$S/x"`,
+    `S=${scratch}; find "$S" -delete`,
+  ])("still blocked: %s", (command) => {
+    process.env.TMP = os.tmpdir();
+    // the repo checkout as cwd: `root` lies in the temp folder, where a relative path is safe
+    expect(rights.destructiveReason(command, process.cwd()), command).toBeTruthy();
+  });
+
+  test("segments() is unchanged by the span scanner", () => {
+    expect(rights.segments('a && b; (c | d) & "e;f"\ng')).toEqual(["a", "b", "c", "d", '"e;f"', "g"]);
+  });
+});
+
 describe("#11 / #10 / #7 classification", () => {
   test("data-trigger is no trigger attribute", () => {
     const w = '<wake><project id="chan_x"><message data-trigger="true" from="human" trust="principal">go</message></project></wake>';
