@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
  * @hook post.test.release
- * @version 0.1.0
+ * @version 0.2.0
  * @event PostToolUse
  * @plugin devops
  * @matcher Bash|PowerShell
- * @description Releases the machine-wide full-suite lock (lib/full-suite-lock)
+ * @description Releases the project's full-suite lock (lib/full-suite-lock)
  *   that pre.test.fullguard took for this tool call. Also registered for
  *   PostToolUseFailure. A run_in_background call keeps the lock until its
  *   lease expires. Silent, fail open.

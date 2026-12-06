@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook pre.test.fullguard
- * @version 0.1.0
+ * @version 0.2.0
  * @event PreToolUse
  * @plugin devops
  * @matcher Bash|PowerShell
@@ -13,9 +13,11 @@
  *   nothing new. Filtered runs (`vitest run <files>`, `vitest related`) pass,
  *   as does everything outside a ship. Matching lives in lib/full-suite-cmd.
  *
- *   Machine lock: outside a ship too, only ONE full run at a time per machine
- *   (lib/full-suite-lock); a second run from another session is blocked with
- *   holder and age. post.test.release frees the lock.
+ *   Project lock: outside a ship too, only ONE full run at a time per repo
+ *   (lib/full-suite-lock, shared by all worktrees of a clone); a second run
+ *   from another session is blocked with holder and age. post.test.release
+ *   frees the lock. Runs of OTHER projects are not blocked here: whether the
+ *   machine has room for them is the load governor's call (pre.governor.gate).
  *
  *   Bypass: inline `DEVOPS_ALLOW_FULL_SUITE=1` in the command or in the hook
  *   environment (e.g. ship_build named a red suite and you re-run it to debug).
