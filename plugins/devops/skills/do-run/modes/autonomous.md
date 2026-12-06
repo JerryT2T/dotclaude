@@ -13,12 +13,11 @@ The do-run `[skill-overrides]` block covers this mode, including the pre-PR-2 `r
 If the incoming user message starts with `AUTONOMOUS_AUTOSTART:`, this is the
 3-minute timeout of the Step 4b start gate firing. The user is likely AFK.
 
-1. **Pending-question guard:** If an `AskUserQuestion` is currently active (the
-   Step 4b confirmation, a clarifying question, or anything else), do NOT
-   auto-start. Re-arm a fresh one-shot cron at `now + 3min` with the same
-   `AUTONOMOUS_AUTOSTART:` prompt and context, log "Autostart verschoben —
-   offene Frage aktiv", continue waiting.
-2. If no question is pending: parse `task`, `mode`, `desktop`, `shutdown`,
+1. **The cron fired, so nobody answered.** A scheduled prompt reaches only an
+   idle session, and the gate asks in text and ends its turn (Step 4b): there
+   is no open dialog to wait for and nothing to re-arm. No question, now or
+   later.
+2. Parse `task`, `mode`, `desktop`, `shutdown`,
    `autoResume`, `branch` — and the do-run router answers `ship`, `passes`,
    `strict` — from the prompt. With `taskFile=` the task is that file's
    content, verbatim — `task=` is only its label.
@@ -358,30 +357,38 @@ CronCreate({
 })
 ```
 
-Save the returned `jobId` as `$TIMEOUT_JOB_ID`. Then ask via `AskUserQuestion`:
-> header: "Start"
-> question: "<Grund aus 4a, eine Zeile>. Soll ich trotzdem jetzt autonom starten? (Ohne Antwort starte ich nach 3 Minuten automatisch.)"
-> Options (fixed order):
-> 1. label: "Jetzt starten" — description: "Sofort starten, PC kann verlassen werden."
-> 2. label: "Später starten" — description: "Timer um 3 Minuten zurücksetzen — ich kann noch Rückfragen stellen."
+Save the returned `jobId` as `$TIMEOUT_JOB_ID`. Then **ask in text, never as a
+dialog**. An open `AskUserQuestion` keeps the turn open, and a scheduled
+prompt fires only into an idle session: a dialog nobody answers would hold
+the autostart until somebody comes back. Write the question as the turn's
+**last text** and end the turn:
+
+```
+**Start?** <Grund aus 4a, eine Zeile>.
+1 · Jetzt starten (Standard) — sofort starten, der PC kann verlassen werden.
+2 · Später starten — erst deine Rückfragen; der Timer läuft ab deiner letzten Nachricht neu.
+
+Ohne Antwort starte ich um <HH:MM> automatisch.
+```
 
 ### 4c — Resolve
 
-- **"Jetzt starten"** → `CronDelete($TIMEOUT_JOB_ID)`. If `$AUTO_RESUME=yes`, arm the
+The next prompt is the user's reply or the cron.
+
+- **"Jetzt starten"** ("1", "jetzt", "start", "go") → `CronDelete($TIMEOUT_JOB_ID)`. If `$AUTO_RESUME=yes`, arm the
   resume cron now (Step 4e). Then proceed to Step 5.
-- **"Später starten"** → `CronDelete($TIMEOUT_JOB_ID)`, then re-arm fresh: `CronCreate`
+- **"Später starten"** ("2", or any other reply: a question, a remark) → `CronDelete($TIMEOUT_JOB_ID)`, then re-arm fresh: `CronCreate`
   one-shot at `now + 3min` with the same `AUTONOMOUS_AUTOSTART:` prompt, save
-  new `$TIMEOUT_JOB_ID`. The user may now ask clarifying questions or reconsider.
-  Every additional "Später starten" resets the timer again. The only way out is
-  "Jetzt starten" (start) or full session close (user abandoned).
+  new `$TIMEOUT_JOB_ID`. Answer in text, name the new start time in the last
+  line and end the turn. Every further reply resets the timer again. The ways
+  out are "Jetzt starten", the timer running out, or full session close (user
+  abandoned).
 - **No answer / timeout fires** → see Step 0.1 for the auto-start handler.
 
-**Re-arm guard (cron fires while another question is pending):** If the
-`AUTONOMOUS_AUTOSTART:` prompt arrives WHILE an `AskUserQuestion` is still
-active (e.g. a clarifying question from Claude), do NOT auto-start. Instead
-re-arm a fresh one-shot cron at `now + 3min` and continue waiting for the
-pending answer. This prevents the auto-start from interrupting a legitimate
-in-flight question. Log once: "Autostart verschoben — offene Frage aktiv."
+**No dialog while the autostart is armed.** From the first `CronCreate` of
+this gate until the run starts, every turn ends in text. An `AskUserQuestion`
+— a clarifying question of Claude's included — would hold the cron until
+somebody answers it.
 
 **Critical:** The cron is session-only (in-memory). If the user fully closes the
 Claude session before the timeout elapses, auto-start will NOT fire. Tell the

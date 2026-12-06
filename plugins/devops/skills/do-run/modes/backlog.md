@@ -33,10 +33,10 @@ whole Präsenz phase — not just the final confirmation. Do NOT re-ask anything
 Parse `phase`, `queue`, `milestones`, `shutdown`, `autoResume`, `burnMode`,
 `ship`, `passes`, `strict`, `branch`.
 
-**Pending-question guard:** if an `AskUserQuestion` is still active when the
-prompt arrives (the user is mid-answer), do NOT auto-start — re-arm a fresh
-one-shot cron at `now + 3min` with the same prompt and keep waiting (log
-"Autostart verschoben — offene Frage aktiv").
+**The cron fired, so the session was idle.** A scheduled prompt reaches only
+an idle session: it cannot arrive while an `AskUserQuestion` is open or a
+turn is running. There is no pending answer to wait for and nothing to
+re-arm — nobody answered the last text question or the open concept page.
 
 Otherwise branch on `phase`:
 
@@ -157,8 +157,23 @@ given when this cron is armed — the router asks Q1/Q2 before F3/F4):
 **Re-arm** it (delete + recreate at a fresh `now + 3min`) after **every** answered
 presence question, updating `queue`/`milestones`/`shutdown` to the actual
 choices so a stale default never fires once the user has started deciding.
-The final re-arm is Step 3.4 with `phase=gate`. If the cron fires while a question
-is still on screen, apply the Step 0.1 pending-question guard (re-arm + wait).
+The final re-arm is Step 3.4 with `phase=gate`.
+
+**A dialog holds the cron.** A scheduled prompt fires only into an idle
+session — never while an `AskUserQuestion` is open or a turn is running. The
+timeout is real only where a turn has ended:
+
+- **The selection (step 2) stays a dialog.** It follows the router's base
+  call within seconds; the user is still there. Unanswered, it waits.
+- **Everything after the selection asks in text and ends its turn**: the
+  permission-audit suggestions and the start gate of Step 3, and any
+  clarifying question in between. Never an `AskUserQuestion` after the
+  selection — it would hold the autostart until somebody answers. Step 2's
+  decisions are concept pages, which end the turn by themselves.
+- **Re-arm fresh before every turn that ends in this phase** (a text
+  question, an open concept page): a cron that came due while the turn was
+  still working fires the moment the turn ends, and the user would get no
+  three minutes at all.
 
 1. **Fetch open milestones + their open-issue counts:**
    ```bash
@@ -281,6 +296,24 @@ referencing its deep-knowledge — do NOT duplicate that prose here.
      grep -qxF '/AUTONOMOUS-*' "$x" 2>/dev/null || echo '/AUTONOMOUS-*' >> "$x"
    fi
    ```
+   **The audit's question is asked in text here** — the presence cron is
+   armed (Step 1 § A dialog holds the cron). With suggestions: re-arm the
+   cron at a fresh `now + 3min`, list them numbered with their risk marker
+   as the turn's last text, and end the turn:
+   ```
+   **Permissions?** Diese MCP-Tools wurden zuletzt genutzt, sind aber nicht erlaubt.
+   1 · 🟢 <Regel> — <Begründung>
+   2 · 🟡 <Regel> — <Begründung>
+
+   Antworte mit den Nummern für die Allow-Liste ("1,2", "alle", "keine"). Ohne Antwort starte ich um <HH:MM> ohne neue Regeln.
+   ```
+   A reply → first re-arm the cron (as after every answered presence
+   question: the old one may come due while this turn works and would fire
+   the moment it ends), then apply exactly the rules the reply names, the
+   way Step 0.7 applies them; nothing is ever applied without the user's
+   word. No reply → the
+   cron takes the `phase=presence` path of Step 0.1, which skips this
+   question.
 2. **Ship mandate — answered by the do-run router (Q2 "Ablauf?").**
    `$SHIP=auto` ("… · Ship automatisch") is the mandate: per finished issue
    Branch → PR → ship → merge `main` → issue closed, only via
@@ -330,6 +363,13 @@ referencing its deep-knowledge — do NOT duplicate that prose here.
    ```
    On re-entry the Step 0.1 `phase=gate` branch resumes the Step 4 loop (skips
    Steps 1–3).
+
+   Whether a question is asked at all follows autonomous mode Step 4a: no
+   gate reason → `CronDelete` this cron and start the loop at once. With a
+   reason the gate is autonomous mode Step 4b's — **in text, never as a
+   dialog**: this cron armed first, the question as the turn's last text,
+   the turn ended; Step 4c resolves the reply ("Jetzt starten" deletes the
+   cron, any other reply re-arms it fresh with this same prompt).
 5. **Post-Confirmation Lockout** — after confirmation, ZERO blocking interaction
    (no `AskUserQuestion`, no permission prompts). Absolute, per
    autonomous mode. The only later interaction point is the next session.
@@ -553,7 +593,9 @@ git-exclude entries (Step 3). Semantics mirror the `AUTONOMOUS-*` family.
   question (Step 1a), not just the gate, so a user who walks away early still
   starts with safe defaults (all open milestones; `shutdown` per the router's
   Q2 — Interaktiv never shuts down, Autonom defaults to `yes` until F6 answers); undecided
-  `needs-decision`/`oversized` items are parked, never guessed.
+  `needs-decision`/`oversized` items are parked, never guessed. The cron
+  fires only into an idle session, so after the selection every question is
+  text with the turn ended, never a dialog (Step 1).
 - **Composed ships never prompt** — Step 4 arms the autonomous lockout, so
   `/do-ship` parks/blocks at every gate that would otherwise raise a modal.
   No `AskUserQuestion` inside a sub-skill can wedge the night.

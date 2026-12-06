@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.432.1] — 2026-12-06
+
+### Fixed
+- The start gate of an autonomous run and the presence phase of a backlog run ask in text now. Their three-minute autostart could not fire while a question dialog was open, so a run nobody confirmed never started. In a backlog run the selection stays a dialog; the permission-audit question and the start gate after it are text, and no reply applies no new permission rule.
+
 ## [0.432.0] — 2026-12-06
 
 ### Added
