@@ -203,7 +203,7 @@ describe("label rules (base call and follow-up)", () => {
 
   test("fixtures parsed", () => {
     expect(all.length).toBeGreaterThan(15);
-    expect(followUp.map((q) => q.id)).toEqual(["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8"]);
+    expect(followUp.map((q) => q.id)).toEqual(["F1", "F2", "F3", "F4", "F5", "F6"]);
   });
 
   test.each(all)("%s %j is never a Ja/Nein answer", (_id, label) => {
@@ -240,24 +240,34 @@ describe("label rules (base call and follow-up)", () => {
     for (const o of byId(followUp, "F6").options) expect(o.label).toMatch(/^(🟢 PC anlassen · [➕➖] Resume|🔴 PC ausmachen)$/u);
   });
 
-  test("F7 asks the burn's auto-resume policy: continue recommended, switch-off second", () => {
-    const f7 = byId(followUp, "F7");
-    expect(f7.header).toBe("Burn-Resume");
-    expect(f7.multi).toBe(false);
-    expect(f7.options.map((o) => o.label)).toEqual(["Burn fortsetzen", "Burn abschalten"]);
-    expect(f7.options[0].recommended).toBe(true);
+  // 2026-12-06: a burn is the last prompt before the user leaves. The router
+  // asks nothing about it — no resume policy (F7), no task sources (F8), no
+  // F5/F6; burn mode asks its one question itself, in the first minute.
+  test("a burn gets no follow-up from the router: F7 and F8 are gone, the PC question is burn mode's own", () => {
     const followUpQuestions = section(questions, "## Follow-up questions");
-    expect(followUpQuestions).toMatch(/only with Budget verbrennen/);
-    expect(followUpQuestions).toMatch(/Gilt nur mit »🟢 PC anlassen · ➕ Resume«/);
+    expect(followUpQuestions).not.toMatch(/^F[78] {2}header/m);
+    expect(followUpQuestions).not.toMatch(/Burn-Resume|Zusatz-Tasks/);
+    expect(followUpQuestions).toMatch(/\*\*Under Budget verbrennen none of these is the router's\.\*\*/);
+    expect(followUpQuestions).toMatch(/`modes\/burn\.md` Step 1 asks the PC question itself, once per burn activity\s+on this PC, in text with a one-minute autostart/);
+    expect(followUpQuestions).toMatch(/F6 is not asked —\s+also with Backlog, that run is burn mode's too/);
+    expect(followUpQuestions).toMatch(/are decided by the burn[\s\S]*never asked/);
+    const step4 = section(skill, "## Step 4 — Follow-up", "## Step 5");
+    expect(step4).toContain("| Budget verbrennen (not Backlog) | nothing from the router");
+    expect(step4).toContain("| Budget verbrennen with Backlog | F3 / F4 only");
+    expect(step4).toMatch(/No F6: the run is burn mode's, with its own PC question/);
+    expect(step4).not.toMatch(/F7|F8/);
+    expect(skill).not.toMatch(/\bF[78]\b/);
+    expect(skill).toContain("The follow-up questions F1–F6");
   });
 
-  test("F8 collects burn task sources (multi-select, empty = only the prompt); backlog skips it", () => {
-    const f8 = byId(followUp, "F8");
-    expect(f8.multi).toBe(true);
-    expect(f8.options.map((o) => o.label)).toEqual(["Issues", "TODO/FIXME", "Lint & Typen", "Coverage-Lücken"]);
-    expect(section(questions, "## Follow-up questions")).toMatch(/Leer lassen = nur dein Prompt/);
-    const step4 = section(skill, "## Step 4 — Follow-up", "## Step 5");
-    expect(step4).toContain("| Budget verbrennen with Backlog | additionally F6 (if not already asked) + F7; no F8");
+  test("the literal burn drops the whole base call and wins over a backlog phrase", () => {
+    const presets = section(skill, "## Step 1", "## Step 2");
+    expect(presets).toMatch(/\| literal `burn` \(`\/do-run burn`, `\/run-burn`\) \| The whole base call and the follow-up are dropped/);
+    expect(presets).toMatch(/Prompt umsetzen · Autonom · Flexibel \(Strikt when armed\) · Budget verbrennen; Ship automatisch only with a ship wish/);
+    expect(presets).toMatch(/This row wins over the `backlog` row/);
+    expect(presets).toMatch(/An open burn in this worktree is continued with the burn, without the Step 2 question/);
+    expect(presets).toContain("| `BURN_AUTOSTART:` | `modes/burn.md` Step 0.3 |");
+    expect(presets).toContain("| `BURN_TICK:` | `modes/burn.md` Step 0.7");
   });
 
   test("F6 never pairs shutdown with resume (autonomous HARD GATE by construction)", () => {
@@ -274,15 +284,14 @@ describe("label rules (base call and follow-up)", () => {
     expect(followUpQuestions).toMatch(/Gated out → `🟢 PC anlassen · ➖ Resume`/);
   });
 
-  test("without a 5h window F6 drops the resume split and F7 is never asked (#1096)", () => {
+  test("without a 5h window F6 drops the resume split (#1096)", () => {
     const followUpQuestions = section(questions, "## Follow-up questions");
     const block = followUpQuestions.match(/```\n([\s\S]*?)```/)[1];
     expect(block).toMatch(/\[no 5h window: options 1 and 2 become one, "🟢 PC anlassen \(Recommended\)"/u);
-    expect(block).toMatch(/F7 {2}header: "Burn-Resume".*never without a 5h window/u);
-    const gate = section(followUpQuestions, "- **No 5h window (F6, F7).**", "- **Bedtime");
+    const gate = section(followUpQuestions, "- **No 5h window (F6).**", "- **Bedtime");
     expect(gate).toMatch(/`week N%` segment and no `window` segment/);
     expect(gate).toMatch(/`🟢 PC anlassen \(Recommended\)`[\s\S]*`🔴 PC ausmachen`/u);
-    expect(gate).toMatch(/`\$AUTO_RESUME=no`; no resume cron is armed and F7 is not asked/);
+    expect(gate).toMatch(/`\$AUTO_RESUME=no`; no resume cron is armed/);
     expect(gate).toMatch(/unverified Ultra account included — or unknown usage → the three\s+options/);
     expect(followUpQuestions).toMatch(/Gated out → `🟢 PC anlassen · ➖ Resume`\s+\(no 5h window: `🟢 PC anlassen`\)/u);
     expect(mode("backlog")).toMatch(/every `🟢 PC anlassen` option → `no`/u);
@@ -290,14 +299,19 @@ describe("label rules (base call and follow-up)", () => {
     expect(read("..", "..", "deep-knowledge", "plans.md")).toMatch(/only `week N%`[\s\S]*§ No 5h window/);
   });
 
-  test("in a Claude Project thread Q4 never lists Budget verbrennen and F7 is not asked (#1261)", () => {
+  test("in a Claude Project thread Q4 never lists Budget verbrennen, and a literal burn asks nothing (#1261)", () => {
     const followUpQuestions = section(questions, "## Follow-up questions");
-    const block = followUpQuestions.match(/```\n([\s\S]*?)```/)[1];
-    expect(block).toMatch(/F7 {2}header: "Burn-Resume".*never in a Claude Project thread/u);
-    const gate = section(followUpQuestions, "- **In a Claude Project thread (Q4, F7).**", "- **No 5h window (F6, F7).**");
-    expect(gate).toMatch(/Q4 never lists "Budget verbrennen" there, and F7 is not asked/);
+    const gate = section(followUpQuestions, "- **In a Claude Project thread (Q4).**", "- **No 5h window (F6).**");
+    expect(gate).toMatch(/Q4 never lists "Budget verbrennen" there/);
+    expect(gate).toMatch(/burn mode asks no PC question there/);
+    // 2026-12-06: a thread burn runs like every burn — a resume policy "off" there
+    // meant one 5-hour window per night, the complaint this rework answers.
+    expect(mode("burn")).toMatch(/`thread: true` \(a Claude Project thread\) → no question at all, and no\s+flag for it/);
+    expect(mode("burn")).toMatch(/after a limit\s+it goes on by itself like every burn/);
+    expect(mode("burn")).not.toMatch(/--resume-auto=off`\)|\(`--pc=on`\)/);
     expect(gate).toMatch(/Only the person's own literal `\/do-run burn` starts a burn in a thread/);
-    expect(gate).toMatch(/resume policy is then `off` without a question \(`--resume-auto=off`\)/);
+    expect(gate).toMatch(/after a limit stop\s+it goes on by itself/);
+    expect(gate).not.toMatch(/--resume-auto=off/);
     expect(gate).toMatch(/enforced by `burn-plan\.js offer`/);
     // the option's own rule sends the thread through the script, which answers no
     expect(questions).toMatch(/In a Claude\s+Project thread add `--thread`: the script then prints `"offer": false`\s+\(`reason: "project-thread"`\)/);
@@ -347,18 +361,21 @@ describe("folded questions are answered by the router, not asked by the modes", 
   test("burn: no confirm, no source and no plan question left", () => {
     const b = mode("burn");
     expect(b).not.toMatch(/"Ja, burn starten"/);
-    expect(b).toMatch(/Answered by the do-run router — do not ask/);
     expect(b).not.toMatch(/Soll ich zusaetzlich zu deinem Prompt/);
     expect(b).not.toMatch(/Wait for user confirmation/);
-    expect(section(b, "## Step 4 — Task Sources", "## Step 5")).toMatch(/Answered by the do-run router — do not ask/);
-    expect(b).toMatch(/\*\*no separate confirmation\*\*/);
+    expect(b).toMatch(/\*\*Being here is the confirmation\*\*/);
+    expect(b).toMatch(/Nothing about the burn itself is\s+asked: not how hard, not which sources, not the plan/);
+    expect(b).toMatch(/No task\s+source is asked and none is collected up front/);
   });
 
   test("a stopped burn is resumed without burning on silently", () => {
     expect(section(skill, "## Step 2 — Resume before anything else", "## Step 3")).toContain("`deep-knowledge/questions.md` § Resume question");
     const resume = section(questions, "## Resume question", "## Follow-up questions");
-    expect(resume).toContain('"Ohne Burn fortsetzen (Recommended)"');
-    expect(resume).toContain('"Mit Burn fortsetzen"');
+    // 2026-12-06: the question stays (never silently), the recommendation is
+    // what the burn was started for.
+    expect(resume).toContain('"Mit Burn fortsetzen (Recommended)"');
+    expect(resume).toContain('"Ohne Burn fortsetzen"');
+    expect(resume.indexOf("Mit Burn fortsetzen")).toBeLessThan(resume.indexOf("Ohne Burn fortsetzen"));
     expect(skill).toContain("| `BURN_RESUME:` | `modes/burn.md` Step 0.6");
   });
 
