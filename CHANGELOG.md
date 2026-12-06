@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.427.2] — 2026-12-06
+
+### Fixed
+- Concept pages: a running stage close-out is no longer replaced by stray review submissions, and a reloaded close-out sheet no longer comes back armed with its defaults.
+
 ## [0.427.1] — 2026-12-06
 
 ### Fixed
