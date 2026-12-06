@@ -81,15 +81,17 @@ MCP servers are never throttled. Concept:
      `update`/`install`/`setup`, Unity Hub (`BACKGROUND` in `policy.js`;
      extend with `noLearn` — exe names or app-key substrings — or drop an app
      entirely with `neverPriority`).
-   - **Budget**: CPU/GPU 80/65 hysteresis over 10 s. Disk (busiest physical
+   - **Budget** — one bar, 80 %, for every resource it measures (2026-12-06:
+     the PC lagged with only CPU/disk held to it): CPU/GPU 80/65 hysteresis
+     over 10 s. Disk (busiest physical
      disk; a DRAM-less NVMe sits near 100 % active time while still
      responsive, so active time alone never trips it): over when the 20 s
-     mean active time ≥ `budget.diskActivePct` (95) **and** the disk is slow
+     mean active time ≥ `budget.diskActivePct` (80) **and** the disk is slow
      — mean latency > `diskLatencyMs` (20) or mean queue > `diskQueue` (2);
-     ok again when active < `diskReleasePct` (85) or latency and queue are
-     both under half their thresholds. RAM: free < max(15 %, 4096 MB) (10 s)
-     or hard paging averaged over 30 s (`ramSmoothMs`), so a paging spike
-     never flips RAM over/ok.
+     ok again when active < `diskReleasePct` (65) or latency and queue are
+     both under half their thresholds. RAM: free < max(20 %, 4096 MB), i.e.
+     ≥ 80 % in use (10 s), or hard paging averaged over 30 s (`ramSmoothMs`),
+     so a paging spike never flips RAM over/ok.
    - **Culprit**: per pressed resource the watcher stores a small `culprit`
      in `state.json` — the app with priority, else the dominant consumer
      grouped by class + exe name (CPU %, GPU %, IO/s, working set), e.g.
@@ -131,11 +133,17 @@ MCP servers are never throttled. Concept:
    one machine-wide slot: while an app holds **CPU or disk** priority, builds
    and tests share `admission.slotsUnderPriority` (default 1) slots; another
    one is deferred with reason `priority:<app>` while a build/foreground job
-   runs or one was admitted within `admission.reserveMs` (30 s). The same
-   limit holds while **CPU or disk is over the 80 % budget** with no priority
-   app (`admission.slotsOverBudget`, default 1; reason `budget:cpu`) — parallel
-   sessions each starting a full suite at 100 % CPU made the desktop stutter.
-   GPU-only pressure and no pressure never limit them (parallel builds stay fast). Any
+   runs or one was admitted within `admission.reserveMs` (30 s). While
+   **any resource — CPU, GPU, disk or RAM — is over the 80 % budget**, no new
+   build or test starts at all (`admission.slotsOverBudget`, default 0; reason
+   `budget:<resources>`); one already running keeps running and is capped if
+   it turns heavy. Parallel sessions each starting a full suite at 100 % CPU
+   made the desktop stutter, and a build started on a machine already at
+   80 % RAM or GPU lagged it the same way. Ships ask the same `admit`, so
+   they wait too. A foreign app that pins a resource over 80 % for long holds
+   builds back that long (`wait` times out, the ship starts after its bound);
+   `"admission": { "slotsOverBudget": 1 }` in `config.json` restores one slot.
+   No pressure never limits them (parallel builds stay fast). Any
    recognised kind still waits while free RAM, minus the expected peaks of jobs
    admitted within `reserveMs` and not measured yet (`admitted.json`, merged
    into `state.admitted` by `readState`, written by the gate through
@@ -167,7 +175,7 @@ MCP servers are never throttled. Concept:
 The governor only sees processes; a run that fans out agents decides the load
 before it exists. Autonomous runs and `auto-agents` therefore read
 `~/.claude/governor/state.json` (`pressure.priority`, `priorityBy`, `pressure.over`) when sizing
-a wave: with a priority app, with CPU over budget, or before a quiet window the task names ("heavy
+a wave: with a priority app, with any resource in `pressure.over`, or before a quiet window the task names ("heavy
 work only after 02:00"), at most one implementing agent runs at a time, briefs
 ask for touched-file tests only, the orchestrator runs the full suite once per
 merge, heavy steps wait for the window, and a Claude-started process is never
