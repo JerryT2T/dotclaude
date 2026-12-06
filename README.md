@@ -1,6 +1,6 @@
 # dotclaude
 
-**Version: 0.429.0**
+**Version: 0.430.0**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 
@@ -103,7 +103,7 @@ picked from what you say.
 | "promote to stable" | Re-tag the shipped commit on `beta` / `stable` (no rebuild) |
 | `/auto-fix` (on request) | Root-cause analysis first, then the fix |
 | "concept page for …" | Interactive HTML page with options to pick; your choices flow back |
-| `/do-run` | Bigger work: implement a prompt with agents, work off the backlog, run AFK, burn leftover budget, rethink a stuck area, full audit |
+| `/do-run` | Bigger work: implement a prompt with agents, work off the backlog, run AFK, burn the limits down to what you still need, rethink a stuck area, full audit |
 | "harden" · "polish" | Stabilize (tests, bugs, consistency) · refine the UI |
 | "devops learn …" · `/do-learn` | Turn a correction into a lasting project rule |
 | `/do-batch` | Collect prompts first, run them later as one plan |
@@ -124,7 +124,7 @@ new skill, and project extensions under an old name keep loading.
 | `/do-run` | Explicit + Router | Door for every run: picks the mode below or implements the prompt through `auto-agents` |
 | `/do-run backlog` | Explicit | Refine, implement, test and ship planned milestones/issues unsupervised |
 | `/do-run autonomous` | Explicit | One task fully AFK; ships at the end only when chosen at the start |
-| `/do-run burn` | Explicit | Turns budget that would expire this week into landed work; asks at a limit stop, never burns through |
+| `/do-run burn` | Explicit | Uses up the 5-hour windows and the week's spare budget as landed work: goes on after the prompt, one question in the first minute, shares the PC with other sessions |
 | `/do-run rethink` | Explicit | Code-blind fresh approaches for stuck development, decided and implemented autonomously |
 | `/do-run audit` | Explicit | Full-spectrum audit (functional, visual, a11y, logging, performance, …), then fixes or a concept page |
 | `/do-learn` | Explicit | Capture long-term learnings and route them to project-specific instructions |
@@ -585,7 +585,7 @@ SessionStart  ──>  UserPromptSubmit  ──>  PreToolUse  ──>  PostToolU
 - `prompt.strict.enforce` — Arms and enforces strict mode — literal scope, discretionary parameters.
 - `prompt.ship.detect` — Detect ship intent in user prompts and inject Skill('devops:do-ship') instruction.
 - `prompt.flow.appstart` — Detect app start intent in user prompts.
-- `prompt.burn.resume` — After a usage limit stopped a burn: ask on a manual nudge, apply the chosen policy on…
+- `prompt.burn.resume` — After a usage limit stopped a burn: ask on a manual nudge, apply the run's policy on…
 - `prompt.worktree.branch-guard` — Prevents working without a dedicated branch inside a linked worktree.
 - `prompt.governor.resume` — Tells the session when deferred heavy commands can run again.
 - `prompt.hook.hardend` — Fallback of stop.hook.hardend (#1151): when a hard dispatcher end left its marker and…

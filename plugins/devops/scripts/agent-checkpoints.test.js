@@ -78,12 +78,13 @@ describe("every run carries it", () => {
     expect(body).toMatch(/never above the session's branch: while the session works on a feature branch, never on main, master or the default branch/);
   });
 
-  test("the conveyor and backlog never merge into main — the script refuses it", () => {
+  test("the conveyor never merges into main — the script refuses it", () => {
     expect(readAgentsSkill()).toMatch(/The integration branch is never `main`, `master` or\s+the default branch while the session works on a feature branch/);
+    // Backlog mode no longer runs the conveyor itself (a backlog with "Budget
+    // verbrennen" is burn mode's run, 2026-12-06): it names no integration branch.
     const backlog = read("skills", "do-run", "modes", "backlog.md");
-    expect(backlog).toMatch(/--integration-branch=<this issue's branch>/);
-    expect(backlog).toMatch(/state integration --branch=<its branch>/);
-    expect(backlog).not.toMatch(/--integration-branch=<base branch>/);
+    expect(backlog).not.toMatch(/--integration-branch=/);
+    expect(read("skills", "do-run", "modes", "burn.md")).toMatch(/--integration-branch=burn\/<slug>/);
     const plan = read("scripts", "burn-plan.js");
     expect(plan).toMatch(/reason: 'integration-branch-protected'/);
     expect(plan).toMatch(/function mayWrite\(sessionDir, branch\)/);

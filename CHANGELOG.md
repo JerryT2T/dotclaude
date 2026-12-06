@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.430.0] — 2026-12-06
+
+### Changed
+- Burn mode (`/do-run burn`, "Budget verbrennen"): the limits are the job, not the prompt. The burn fills every 5-hour window and takes the week down to what you need at your own pace until the reset ("alles leer" in the prompt lifts that). When the queue runs short it finds the next round of work in the direction of your prompt instead of ending, with one wide last round before it says "nothing left".
+- Burn mode asks at most one question, in text, within the first minute: PC off (default) or on, and start now or talk for ten minutes first. No answer starts the burn with the defaults. The PC answer is asked once per evening and PC; other burn sessions read it, a later answer still counts, and "PC anlassen" stops a waiting shutdown.
+- Burn sessions share the account: they split lanes between them, and working sessions without a burn go first. The burn holds only when the limit cannot cover both.
+- A backlog run with "Budget verbrennen" is a burn run now: the selected issues are the start, and the burn goes on after the last one.
+
+### Fixed
+- A burn no longer ends after one task with most of the 5-hour window unused.
+- A paused burn waits for its window instead of being closed; a lost usage reading or a lost refill round no longer ends or stalls the run; a leftover cron cannot bring back a finished run or one you ended, and a burn you switched off stays off until you switch it on.
+
 ## [0.429.0] — 2026-12-06
 
 ### Added

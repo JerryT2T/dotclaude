@@ -1,20 +1,30 @@
-<!-- do-run mode `burn` — the body of the former `run-burn` skill (v0.4.0), moved in PR 2 of the skill restructure (docs/superpowers/specs/2026-09-24-skill-restructure-design.md) and rewired onto scripts/burn-plan.js by the 2026-09-25 burn audit (docs/superpowers/specs/2026-09-25-burn-wiring-design.md). Its triggers, allowed tools and argument hint live in ../SKILL.md. -->
+<!-- do-run mode `burn` — the body of the former `run-burn` skill (v0.4.0), moved in PR 2 of the skill restructure (docs/superpowers/specs/2026-09-24-skill-restructure-design.md), rewired onto scripts/burn-plan.js by the 2026-09-25 burn audit (docs/superpowers/specs/2026-09-25-burn-wiring-design.md) and turned from "spend what expires, carefully" into "the limits are the job" on 2026-12-06. Its triggers, allowed tools and argument hint live in ../SKILL.md. -->
 
 # Run Burn
 
-Turn budget that would otherwise expire this week into **landed, verified
-work** — not into spend rate. Burn spends along two dimensions: **depth**
-(stronger models, a redteam pass, a higher tool-call ceiling per task) and
-**breadth** (parallel lanes). Depth comes first because it raises the cost of
-a task without raising how many tasks a limit can cut off; lanes only fill
-the time a single lane cannot.
+**A burn has one job: use up the limits.** Every 5-hour window is filled up
+to its reset (where the plan has one), and the week is brought down to what
+the user still needs before its reset — as **landed, verified work**, never
+as spend rate. The prompt is the direction, not the amount: when it is done
+and budget is left, the burn keeps working in the same direction — what the
+user would ask for next, then the backlog, then the upkeep an audit finds —
+until the limits are reached, the PC is due to go off, or honestly nothing
+worth doing is left.
+
+A burn is normally the last prompt before the user walks away. So it asks
+**at most one question, in text, within the first minute**, starts by itself
+when nobody answers, and decides everything else alone.
 
 **Everything that is arithmetic or bookkeeping is code:**
-`{PLUGIN_ROOT}/scripts/burn-plan.js` derives the plan, decides every spawn
-(`gate`), writes `BURN-STATE.json`, checks what a hard stop left behind and
-whether a worktree may go. This file never asks the model to compute a lane
-count, a reserve or a fit. The model's part is judgment: splitting tasks,
-running agents, landing their work. Rules and rationale:
+`{PLUGIN_ROOT}/scripts/burn-plan.js` derives the targets and the plan,
+decides every spawn and every refill round (`gate`), writes
+`BURN-STATE.json`, coordinates with the other sessions on this PC
+(`burn-activity.js`), checks what a hard stop left behind and whether a
+worktree may go. This file never asks the model to compute a lane count, a
+keep, a horizon or a fit — and never to decide that "the budget is not worth
+a burn" or "the work is done, so the burn is over". The model's part is
+judgment: splitting tasks, finding the next round, running agents, landing
+their work. Rules and rationale:
 `{PLUGIN_ROOT}/skills/do-run/modes/burn/deep-knowledge/burn-scheduler.md` —
 **read it at the start of Step 2.**
 
@@ -22,31 +32,50 @@ running agents, landing their work. Rules and rationale:
 or when the user ticked "Budget verbrennen" in the do-run router's Q4.**
 Never trigger from hooks, prompt phrasing, or heuristic matching.
 
-`burn-plan.js` below means `node "{PLUGIN_ROOT}/scripts/burn-plan.js"`. Its
-`--session` defaults to `$CLAUDE_CODE_SESSION_ID` — the id the hooks see — so
-it is passed only where a `[burn-resume]` block names one.
+`burn-plan.js` below means `node "{PLUGIN_ROOT}/scripts/burn-plan.js"`,
+`burn-activity.js` means `node "{PLUGIN_ROOT}/scripts/burn-activity.js"`.
+Their `--session` defaults to `$CLAUDE_CODE_SESSION_ID` — the id the hooks
+see — so it is passed only where a `[burn-resume]` / `[burn-tick]` block
+names one.
 
 ## Step 0 — Load Extensions
 
 The do-run `[skill-overrides]` block covers this mode, including the pre-PR-2 `run-burn/` dir; none shown → none exist.
 
-Extension-overridable knobs: `LANE_CAP` (`--lane-cap=N`) and the base
-`RESERVE` (`--reserve=N`), passed to `burn-plan.js plan` / `init`.
+Extension-overridable knobs: `LANE_CAP` (`--lane-cap=N`) and a fixed week
+reserve (`--reserve=N`, replaces the derived keep when it is higher), passed
+to `burn-plan.js plan` / `init`.
+
+## Step 0.3 — Autostart (`BURN_AUTOSTART:`)
+
+The one-minute cron of Step 1 fired: nobody answered. No question, now or
+later. Take the defaults for whatever is still open — `burn-activity.js pc
+--set=off --source=default` (a default never replaces a decision that
+exists: an answer another session recorded meanwhile wins by itself),
+"Sofort autonom" for the start — and continue with Step 2.
+
+This cron can only fire because Step 1 asks in text and ends its turn: a
+session with an open question dialog is not idle, and its crons wait until
+somebody answers.
+
+After "Erst ~10 Min. klären" the same prompt means the ten minutes are over:
+start with what was settled so far and decide the rest alone.
 
 ## Step 0.5 — Resume Detection (router answer)
 
-Before the confirmation gate, check for `BURN-STATE.json` in the project root
-(`burn-plan.js status` → `open: true`). The do-run router already asked
-before its base call (`../SKILL.md` Step 2) — take that answer, never ask
-again:
+An open run (`burn-plan.js status` → `open: true`) was found by the do-run
+router before anything else (`../SKILL.md` Step 2) — take its answer, never
+ask again:
 
+- **"Mit Burn fortsetzen"** (also the answer without a question when this
+  run was started with the literal `burn`) → `burn-plan.js resumed
+  --trigger=router --choice=continue` (re-derives profile and lanes from the
+  current usage; falls back to off when the week has reset or nothing is
+  left above its keep — it says so in `why`), then Step 0.6 from
+  "resume-check".
 - **"Ohne Burn fortsetzen"** → `burn-plan.js resumed --trigger=router --choice=off`,
   then Step 0.6 from "resume-check".
-- **"Mit Burn fortsetzen"** → `burn-plan.js resumed --trigger=router --choice=continue`
-  (re-derives profile and lanes from the current usage; falls back to off
-  when the budget no longer carries a burn or the week has reset — it says
-  so in `why`), then Step 0.6 from "resume-check".
-- **"Run neu starten"** → continue to Step 1; `init --force` in Step 7
+- **"Run neu starten"** → continue to Step 1; `init --force` in Step 2
   archives the old state to `BURN-STATE.prev.json` (never delete it — it is
   the only record of the previous run's branches).
 
@@ -57,13 +86,13 @@ or when the `prompt.burn.resume` hook injects a `[burn-resume]` block. The
 block says which case applies:
 
 - **Manual nudge** (the user typed something after the limit): ask the ONE
-  question the block spells out — `"Burn abschalten (Recommended)"` ·
-  `"Burn fortsetzen"` · `"Run beenden"` — unless the prompt already answers
+  question the block spells out — `"Burn fortsetzen (Recommended)"` ·
+  `"Burn abschalten"` · `"Run beenden"` — unless the prompt already answers
   it. The user is present, so the autonomous post-confirmation lockout does
   not forbid this question.
-- **Automatic resume** (`BURN_RESUME:` / `AUTONOMOUS_RESUME:`): no question.
-  The block names the policy — the user's F7 answer, or `off` after a
-  weekly reset.
+- **Automatic resume** (`BURN_RESUME:` / `BURN_TICK:` / `AUTONOMOUS_RESUME:`):
+  no question. The block names the policy — continue, unless the run was
+  started with the resume off, or the week has reset.
 
 Then, in order:
 
@@ -77,198 +106,216 @@ Then, in order:
      cut off by a usage limit; your work so far is committed as wip on
      `<branch>`. Finish the task, commit, report." If the agent cannot be
      reached, `burn-plan.js state requeue <id> --branch=<branch>`.
-   - `merge` → land it (Step 7 conveyor, from "targeted tests").
+   - `merge` → land it (the conveyor, from "targeted tests").
    - `requeue` / `requeue-with-branch` → already requeued by `--apply`; the
      next agent starts on the wip branch, not from scratch.
 3. `choice=end` → no new spawns: finish what is in flight, then the report
    and card (autonomous Step 7). Otherwise continue the conveyor
-   (auto-agents `--burn`, Step 7).
+   (auto-agents `--burn`, Step 3).
 
-## Step 1 — Burn Confirmation Gate
+## Step 0.7 — A tick into a running burn (`BURN_TICK:`, `[burn-tick]`)
 
-**Answered by the do-run router — do not ask.** The confirmation is the
-user's own "Budget verbrennen" tick in the router's Q4 (never recommended,
-never pre-selected, only shown when `burn-plan.js offer` finds budget that
-would expire unused) or the literal `/do-run burn` / `/run-burn`. Proceed to
-Step 2.
+A one-shot cron of the burn itself came back while the run was not stopped —
+a hold that waited for other sessions, or a resume cron after a stop that
+left no trace. The `[burn-tick]` block names one `gate` call: run it and
+follow the decision in the conveyor
+(`{PLUGIN_ROOT}/skills/auto-agents/deep-knowledge/burn-conveyor.md`). `wait`
+means the lanes are working — nothing to do. No question, no restart, no
+new `init`.
 
-## Step 2 — Budget Assessment & Plan Derivation
+## Step 1 — The one question, in the first minute
+
+**Being here is the confirmation** — the user's own "Budget verbrennen" tick
+or the literal `/do-run burn` / `/run-burn`. Nothing about the burn itself is
+asked: not how hard, not which sources, not the plan.
+
+1. **Read the prompt for what it already answers** — each is recorded, none
+   is asked:
+
+   | The prompt says | Record |
+   |---|---|
+   | the PC named in so many words: "PC danach aus", "fahr den PC runter", "shutdown" · "PC anlassen", "PC bleibt an" | `burn-activity.js pc --set=<off\|on> --source=answer` — the user's explicit word: it replaces an earlier answer of this evening, and "anlassen" stops a waiting shutdown watcher |
+   | a phrase that only implies it: a bedtime phrase ("ich gehe ins Bett", "gute Nacht") · "ich bin gleich wieder da" | `burn-activity.js pc --set=<off\|on> --source=preset` — never replaces an explicit word, never stops a watcher |
+   | "alles leer", "komplett aufbrauchen", "bis 100 %", "Woche leer machen", "nichts übrig lassen" | `burn-activity.js hardness --set=all --source=preset` — the week goes down to its last percent |
+   | "bis zum Reset", "für N Stunden" | `--horizon=reset` / `--horizon=<N>` for `init` in Step 2 |
+
+   Without a hardness phrase the burn takes what would **expire**: the week
+   keeps what the user needs at their own pace until its reset — decided,
+   not asked. The start line (Step 2) names the number and the phrase that
+   lifts it.
+2. `burn-plan.js brief` → `askPc`, `pc`, `pcPending`, `peers`, `ifPcOff`,
+   `ifPcOn`, `autostart`, `thread`.
+   - `thread: true` (a Claude Project thread) → no question at all, and no
+     flag for it: the run takes the PC decision of this evening when a burn
+     session on the device recorded one, else the PC stays on; after a limit
+     it goes on by itself like every burn. Go to Step 2.
+   - `pc` set → the PC decision of this evening exists already (another
+     burn session on this PC asked, or the prompt answered it): never ask it
+     again. One line: "PC danach: {aus|an} — heute schon entschieden."
+   - `pcPending: true` → another burn session is asking this minute: do not
+     ask. One line: "PC danach: wird gerade in einer anderen Session gefragt
+     — dieser Burn folgt der Antwort." The run starts with the PC on and
+     follows the answer when it lands (`retarget`).
+3. **What is still open?**
+   - the PC question, when `askPc: true`;
+   - the start question, only when the prompt leaves a fork that changes
+     *what gets built* and that ten minutes with the user would settle
+     better than a guess. A detail the burn can decide is not a fork.
+
+   Nothing open → Step 2, at once.
+4. **Ask in text, never as a dialog.** An open `AskUserQuestion` keeps the
+   turn open, and a cron fires only into an idle session: a dialog nobody
+   answers would hold the burn all night. So arm the autostart first —
+   `CronCreate` one-shot, `cron: autostart.cron`, `prompt:
+   autostart.prompt`; keep the job id — then write the open questions as
+   the turn's **last text** and end the turn:
+
+   ```
+   **PC danach?** Gilt heute für alle Burn-Sessions auf diesem PC.
+   1 · 🔴 PC ausmachen (Standard) — der Burn füllt die 5h-Fenster dieser Nacht bis {ifPcOff.horizonLocal} und bringt die Woche auf {100 − ifPcOff.keepPct} %; dann fährt der PC herunter, sobald keine Session mehr arbeitet.
+   2 · 🟢 PC anlassen — der Burn läuft weiter, bis die Woche bei {100 − ifPcOn.keepPct} % steht.
+
+   **Start?** <die Weiche in einem Satz>          [only with a real fork]
+   a · Sofort autonom (Standard) — ich entscheide das selbst und nenne die Entscheidung im Report.
+   b · Erst ~10 Min. klären — ohne weitere Antwort starte ich nach zehn Minuten von selbst.
+
+   Ohne Antwort starte ich um {autostart.fireAtLocal} mit dem Standard.
+   ```
+
+   Without a 5-hour window (`ifPcOff.horizonLocal` is then eight hours out)
+   option 1 reads "… arbeitet bis {ifPcOff.horizonLocal} und bringt …".
+5. **Resolve.** The next prompt is the user's reply or the cron.
+   - A reply ("1", "2", "aus", "anlassen", "2b", a sentence) → `CronDelete`
+     the autostart job. PC answer → `burn-activity.js pc --set=<off|on>
+     --source=answer`. What else the reply says belongs to the task: append
+     it to `.claude/run-task.md`. Then Step 2.
+   - "Erst ~10 Min. klären" → `burn-plan.js brief --discuss` gives the
+     ten-minute `autostart`: arm it, then talk — in text, each turn ended.
+     The user's go, or that cron, starts the burn; whatever was settled
+     goes into `.claude/run-task.md`.
+   - No reply → the cron fires `BURN_AUTOSTART:` → Step 0.3.
+   - **An answer after the start still counts.** The user answers the PC
+     question minutes later, or changes their mind: record it the same way
+     (`--source=answer` — of two words of the user the later one counts).
+     "PC anlassen" stops a waiting shutdown watcher by itself
+     (`watcherCancelled`), and every running burn follows the decision at
+     its next gate call (`retarget`).
+
+   From the start on the autonomous lockout holds: no further question.
+
+## Step 2 — Queue, targets, state
 
 **Read `{PLUGIN_ROOT}/skills/do-run/modes/burn/deep-knowledge/burn-scheduler.md` first.**
 
-Build the queue (Steps 3–6), then derive the plan from it — the plan depends
-on the queue's cost, not only on the budget:
+1. **The queue is only the start.** Split the user's prompt
+   (`.claude/run-task.md`, verbatim) into landable tasks — P0, source
+   `prompt`. That is all the queue needs: the rounds that follow are found
+   by the conveyor (`refill`), from the prompt's direction outward. No task
+   source is asked and none is collected up front. An empty prompt ("burn"
+   alone) is a valid start — the queue is `[]` and the first round asks what
+   this project needs most.
 
-```bash
-burn-plan.js plan --queue=@<queue.json>
-```
+   ```json
+   { "id": "t1", "task": "…", "size": "S|M|L", "priority": "P0",
+     "mechanical": false, "source": "prompt", "files": ["src/a.js"] }
+   ```
 
-`plan` refreshes usage itself when the snapshot is stale. Read the JSON:
+   - **Landable** — one coherent commit, its own targeted tests green,
+     meaningful without any later task. Split anything larger. This is what
+     makes a limit cost at most the unfinished part of one task per lane.
+   - **Size** — `S` / `M` / `L`, a coarse class the gate uses for the budget
+     and window fit. Not a token estimate.
+   - **Files** — the files a task will touch; the gate never runs two tasks
+     on the same file at once.
+   - **Depth is assigned by the script:** the user's work takes the run's
+     profile, mechanical tasks stay at `standard`.
 
-- `ok: false, reason: "no-uplift"` — the queue at standard depth already
-  costs ≥ ⅔ of what can be spent: a normal run uses the budget anyway.
-  **Do not run a burn.** Output and stop:
-  > Restbudget und Queue tragen keinen spürbaren Burn-Effekt (uplift {uplift}×).
-  > Nimm einen normalen Run — gleiches Ergebnis, weniger Aufwand.
-- `ok: false` with another reason (`usage-unknown`, `reset-imminent`,
-  `no-budget`, `empty-queue`) — say so in one line and stop.
-- `ok: true` — one summary line:
-  > **Budget: {remainingPct}% | Reset in {hoursUntilReset}h | Profil: {profile} | Lanes: {lanes} | Uplift: {uplift}× | Reserve: {reservePct}%**
-
-  `gapPct > 0` → "Bei {lanes} Lanes bleiben ca. {gapPct} % ungenutzt — das
-  Zeitfenster gibt nicht mehr her." `leftoverPct > 0` → "Die Queue braucht
-  nur ca. {costProfilePct} % — {leftoverPct} % bleiben ungenutzt." Never
-  invent tasks or lanes to close either gap.
-
-## Step 3 — Primary Task Intake
-
-The do-run router passes the prompt as `$ARGUMENTS`. Only if empty, ask:
-> **Was ist der Hauptauftrag für den Burn?**
-
-Parse into: **Goal** (one sentence), **Scope** (files/systems), **Priority** (P0).
-
-## Step 4 — Task Sources
-
-**Answered by the do-run router — do not ask.** The sources come from its
-follow-up F8 ("Zusatz-Tasks"): Issues · TODO/FIXME · Lint & Typen ·
-Coverage-Lücken; an empty answer means only the prompt — skip Step 5.
-
-## Step 5 — Task Collection
-
-Collect the chosen sources in parallel:
-
-### 5a. GitHub Issues (F8 "Issues")
-
-```bash
-gh issue list --state open --limit 30 \
-  --json number,title,labels,assignees,body,author
-```
-
-**Author trust gate (mandatory).** Keep only issues authored by this repo's
-owners and write-level collaborators — resolved per repo at runtime, never a
-hardcoded login list. This runner implements and ships unsupervised, so a
-stranger's issue must never enter the queue. Rule, fallbacks, and the `🚫 fremd`
-reporting format: `{PLUGIN_ROOT}/deep-knowledge/issue-trust.md`. Each dropped
-issue still gets its read-only review there (already addressed? else what to
-do with it) and its verdict lands in the report.
-
-Assigned to the user → P2 (core). Unassigned → P5 (filler). Extract
-actionable items (skip discussions, questions, epics).
-
-### 5b. TODO/FIXME/HACK Comments (F8 "TODO/FIXME")
-
-Grep `TODO|FIXME|HACK|XXX|OPTIMIZE|REFACTOR`, group by file, deduplicate.
-In changed files → P3, elsewhere → P5. All filler.
-
-### 5c. Lint & Types (F8 "Lint & Typen")
-
-```bash
-npm run lint 2>&1 || true
-npx tsc --noEmit 2>&1 || true
-```
-
-Errors → P1 tasks, `mechanical: true`. Skip warnings unless trivial.
-
-### 5d. Coverage Gaps (F8 "Coverage-Lücken")
-
-```bash
-npm test -- --coverage --reporter=json 2>&1 || true
-```
-
-Files/functions below threshold → P4 tasks (filler).
-
-## Step 6 — Task Consolidation
-
-Merge everything into one queue file (JSON array). Per task:
-
-```json
-{ "id": "t3", "task": "…", "size": "S|M|L", "priority": "P0…P5",
-  "mechanical": false, "source": "prompt|issue|discovery", "files": ["src/a.js"] }
-```
-
-| Tier | Source | Class |
-|------|--------|-------|
-| **P0** | User's primary prompt | core — always first |
-| **P1** | Lint / type errors, failing tests | mechanical — standard depth |
-| **P2** | Issues assigned to the user | builder |
-| **P3** | TODO/FIXME in changed files | filler — standard depth |
-| **P4** | Coverage gaps | filler — standard depth |
-| **P5** | Remaining TODOs, unassigned issues | filler — standard depth |
-
-- **Landable** — one coherent commit, its own targeted tests green,
-  meaningful without any later task. Split anything larger; drop what
-  cannot be split. This is what makes a limit cost at most the unfinished
-  part of one task per lane.
-- **Size** — `S` / `M` / `L`, a coarse class the gate uses for the budget and
-  window fit. Not a token estimate.
-- **Files** — the files a task will touch; the gate never runs two tasks on
-  the same file at once.
-- **Depth is assigned by the script:** core tasks take the run's profile,
-  mechanical and filler tasks stay at `standard` — opus on a lint fix or a
-  coverage filler is spend without quality.
-
-Then Step 2 (`plan`). Present the plan — **no separate confirmation**: the
-router's tick was the burn confirmation, and autonomous Step 4 always opens
-its start gate for a burn (reason G3) — "Soll ich jetzt autonom starten?"
-with its 3-minute autostart:
-
-```
-## Burn Plan
-
-**Budget**: {remainingPct}% | **Reset in**: {hoursUntilReset}h | **Reserve**: {reservePct}%
-**Profil**: {profile} | **Lanes**: {lanes} | **Uplift**: {uplift}× ggü. Standard-Tiefe
-**Tasks**: {count} ({S}×S · {M}×M · {L}×L) — Kern {coreTasks}, Füll {count − coreTasks}
-**Auto-Resume**: {F7: Burn fortsetzen | Burn abschalten}
-
-### P0 — Hauptauftrag
-- {task}  [{size}, {profile}]
-### P1–P2
-- …  [{size}, standard | {profile}]
-### P3–P5 — Füll-Tasks (Standard-Tiefe)
-- …
-
-### Execution
-- Conveyor: jeder Task landet einzeln (Checkpoint-Commits → gezielte Tests → Merge → Push)
-- Integration-Branch: burn/{slug}
-- Modelle: {role: default → opus, …}
-- 5h-Fenster: kein Task startet, der das Fenster sprengt — Pause bis zum Reset
-- Drain bei Reserve {reservePct}% (deckt alle Lanes)
-```
-
-## Step 7 — Launch Autonomous with Burn Guidance
-
-1. **Write the state** (this also arms the conveyor for auto-agents):
+   A prompt that is about the backlog ("arbeite den Backlog ab") → one
+   task per open issue that passes the author trust gate
+   (`{PLUGIN_ROOT}/deep-knowledge/issue-trust.md`) and is ready to build,
+   milestone order, the issue number in the task text so its commit closes
+   it. The router's Backlog answer with "Budget verbrennen" arrives here
+   the same way, with its F3 / F4 selection as the start queue (one task per
+   selected issue). The burn does not end with the last issue: the rounds
+   after it stay in the backlog's direction first.
+2. **Write the state:**
 
    ```bash
    burn-plan.js init --queue=@<queue.json> --slug=<slug> --integration-branch=burn/<slug> \
-     --resume-auto=<continue|off from F7> --auto-armed=<yes|no from F6>
+     [--horizon=<reset|N>] [--resume-auto=off]
    ```
 
-   `init` refuses while an open run exists (`open-run-exists`) — that is
-   Step 0.5's case, not a reason to `--force`.
-2. Switch to autonomous mode (`modes/autonomous.md`, same skill — no new Skill
-   call) with the composite prompt from
-   `{PLUGIN_ROOT}/skills/do-run/modes/burn/deep-knowledge/composite-prompt.md`.
-   The autonomous mode handles permission priming, the start gate
-   (always shown for a burn, Step 4a reason G3) with its 3-minute autostart, execution, report and shutdown; its desktop and
-   shutdown/resume answers come from the router's F5 / F6, and its Step 6.5
-   hands `$PASSES` / `$SHIP` back to the router.
-3. Its Step 5 runs auto-agents with **`--burn=<project root>/BURN-STATE.json`**
-   — the conveyor in `{PLUGIN_ROOT}/skills/auto-agents/SKILL.md` § Burn
-   conveyor. The plan is never re-derived in the run; the gate recalibrates
-   it.
+   (`burn-plan.js plan --queue=@<queue.json>` prints the same plan without
+   writing anything.) `init` takes the PC and hardness decisions from the
+   burn activity, derives the keep, the horizon, the profile and the lanes,
+   and arms the resume policy by itself. It refuses while an open run exists
+   (`open-run-exists`) — that is Step 0.5's case, not a reason to `--force`.
+   `usage-unknown` → the reading failed, which says nothing about the
+   budget: call `mcp__plugin_devops_dotclaude__get_usage` once (it reads the
+   usage afresh) and run `init` again. Still refused, or `no-budget` /
+   `reset-imminent`: there is nothing to burn right now — say so in one
+   line (with `no-budget`: the week is at {100 − plan.remainingPct} %, and
+   {plan.keepPct} % stay for the user's own week) and run the prompt as a
+   normal autonomous run instead.
+3. **Say the start line** — `startLine` from `init`, word for word, as the
+   one thing the user reads before leaving: what gets filled, how far the
+   week goes and why, when it ends, what happens to the PC.
+4. **PC goes off** (`target.pc: "off"`) → `node
+   "{PLUGIN_ROOT}/scripts/bedtime-shutdown.js" start --cap-min
+   <watchdog.shutdownCapMin>` now, not at the end: the detached watcher
+   powers the PC off once no session works any more and no burn waits for
+   its window, and it survives this session being cut off. It is one watcher
+   per PC — a second burn session only extends its cap.
+5. **Watchdog** — `autonomous-watchdog.js register "<flag path>"
+   <watchdog.hours> <watchdog.action>` (autonomous Step 4d, with these
+   values instead of its 8 h).
+6. **Keep the PC awake** while the burn runs, where the app offers it
+   (`mcp__ccd_host__request_keep_awake`); without the tool, go on.
+
+## Step 3 — Run: the autonomous frame with the conveyor
+
+Switch to autonomous mode (`modes/autonomous.md`, same skill — no new Skill
+call) with the composite prompt from
+`{PLUGIN_ROOT}/skills/do-run/modes/burn/deep-knowledge/composite-prompt.md`.
+Under burn the frame runs like this:
+
+| Autonomous step | Under burn |
+|---|---|
+| Step 0.7, Step 3 (permission audit and priming) | as written |
+| Step 2 (its questions) | answered: implement, desktop free, `$SHUTDOWN=no`, `$AUTO_RESUME=no` — shutdown and resume belong to the burn (Step 2 above, the gate's own crons) |
+| Step 4 (start gate) | never opened: Step 1 was the gate and its minute is over. A failed priming is logged as an open point, the run starts. |
+| Step 4d / 4e / 5.0 | 4d is Step 2.5 above; no 4e resume cron, no 5.0 fail-safe timer — a timer on the first window's end would cut the burn in half |
+| Step 5 | auto-agents with **`--burn=<project root>/BURN-STATE.json`** — the conveyor in `{PLUGIN_ROOT}/skills/auto-agents/SKILL.md` § Burn conveyor. The plan is never re-derived in the run; the gate re-sizes it at every call. |
+| Step 6.5, Step 7 | as written; the report carries `state finish`'s `report` text |
+| Step 8 | only 8c (the done flag). The PC is the shutdown watcher's. |
 
 ## Rules
 
 - **NEVER auto-trigger** — only `/do-run burn` (or legacy `/run-burn`) or the router's "Budget verbrennen" tick
-- **The script decides, the model executes** — plan, spawn, reserve, window,
-  fit, resume action and prune safety come from `burn-plan.js`; never
-  compute or override them by hand.
-- **No uplift, no burn** — `plan` refusing with `no-uplift` ends the mode.
-- **Depth before breadth** — the script raises the profile before it adds a
-  lane; lanes only fill a time gap.
+- **The limits are the job** — the burn ends on the gate's `finish`
+  (`week-target`, `horizon`, `week-reset`, `nothing-left`, `user-ended`),
+  never because the prompt is done, the queue is empty, or it "feels like
+  enough". An empty queue is the gate's `refill`.
+- **The script decides, the model executes** — targets, plan, spawn, refill,
+  window, fit, resume action and prune safety come from `burn-plan.js`;
+  never compute or override them by hand.
+- **One question, in text, one minute** — Step 1, and only what is open.
+  Never a dialog that could hold the autostart. After the start: none.
+- **The PC decision is one per evening and PC** — asked by the first burn
+  session, read by all others, followed by runs already going (`retarget`).
+  The user's later word replaces an earlier one, also after the start.
+- **Other sessions first** — a session that is working and is not a burn gets
+  the rest of the window; the gate holds the burn (`foreign-priority`) only
+  when the budget cannot carry both. Burn sessions share the lanes.
+- **Value, not motion** — a round's tasks must clear the floor in
+  `burn-refill.md`; product decisions become proposals in the report, never
+  tasks. When every source and the wide last call are empty, the burn
+  ends (`nothing-left`) — never on one quiet round.
+- **Depth first, then lanes** — every task of the user's runs at the run's
+  profile; the gate adds the lanes it takes to fill the window, and takes
+  them back when the target is near.
 - **Never downgrade a model for cost** while the burn is on — overrides go
-  upward only. Mechanical and filler tasks simply never get the upgrade.
+  upward only. Mechanical tasks simply never get the upgrade.
 - **Every task lands on its own** — checkpoint commits while working, then
   commit → targeted tests → merge → push, per task.
 - **Push the integration branch, never main** — non-force, no PR, no ship.
@@ -280,9 +327,10 @@ with its 3-minute autostart:
 - **Respect autonomous guardrails** — burn amplifies depth and throughput,
   not permissions.
 - **A limit stop is never burned through silently** — a manual nudge asks
-  (Step 0.6), an automatic resume follows F7, a weekly reset ends the burn.
+  (Step 0.6), an automatic resume follows the run's policy, a weekly reset
+  ends the burn.
 - **BURN-STATE.json after every transition** — through `burn-plan.js state …`
   only; it is the only thing that survives a hard stop.
 - **Never prune a burn worktree without `burn-plan.js prune-check`** — exit 0
   only when the branch is merged AND the worktree is clean.
-- **Primary task always wins** — if budget is tight, filler goes first, never P0.
+- **The user's prompt always wins** — found work never runs ahead of it.
