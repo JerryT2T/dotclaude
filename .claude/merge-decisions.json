@@ -2452,6 +2452,40 @@
           "96fb0f080121"
         ]
       }
+    ],
+    "plugins/devops/deep-knowledge/load-governor.md›full-suite lock›scope": [
+      {
+        "ship": "#1254",
+        "by": "Jerry",
+        "value": "one full test-suite run per machine (lock <governor home>/full-suite.lock)"
+      },
+      {
+        "ship": "claude/project-thread-oouz9u",
+        "by": "JerryT2T",
+        "value": "one full test-suite run per project (lock <governor home>/full-suite/<name>-<key>.lock; across projects the governor decides) — decided on the concept page 20261206-1239-ship-stau, d-fullsuite = repo",
+        "decided": true,
+        "at": "2026-12-06T16:00:34.058Z",
+        "hunks": [
+          "6205d29c5018"
+        ]
+      }
+    ],
+    "README.md›hook roster post.test.release›description": [
+      {
+        "ship": "#1254",
+        "by": "Jerry",
+        "value": "Releases the machine-wide full-suite lock"
+      },
+      {
+        "ship": "claude/project-thread-oouz9u",
+        "by": "JerryT2T",
+        "value": "generated from the hook header 0.2.0: releases the project's full-suite lock — follows the scope decision above",
+        "decided": true,
+        "at": "2026-12-06T16:00:34.058Z",
+        "hunks": [
+          "ce769b0a3099"
+        ]
+      }
     ]
   }
 }
