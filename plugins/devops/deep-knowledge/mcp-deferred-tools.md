@@ -28,8 +28,11 @@ mcp__plugin_devops_dotclaude__ship_version_bump
 mcp__plugin_devops_dotclaude__ship_release
 mcp__plugin_devops_dotclaude__ship_cleanup
 mcp__plugin_devops_dotclaude__ship_hygiene
+mcp__plugin_devops_dotclaude__ship_open_pr
 mcp__plugin_devops_dotclaude__match_issues
 ```
+
+`ship_open_pr` is not part of the ship pipeline: it pushes the feature branch and opens or updates its PR for review, and never merges, bumps or tags. It is the path for runs that must only open a PR (#1320).
 
 Presence in that list = registered + available. Absence = the MCP server genuinely failed to start (check `/mcp` status or server stderr).
 

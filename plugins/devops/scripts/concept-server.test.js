@@ -565,6 +565,33 @@ describe.skipIf(!PY)("concept-server reports its html_path (C1 — foreign bridg
       fs.rmSync(htmlDir, { recursive: true, force: true });
     }
   });
+
+  test("GET / redirects to the served page under the served directory (#1323)", async () => {
+    const R_PORT = PORT + 41;
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "concept-root-"));
+    fs.mkdirSync(path.join(root, "docs", "concepts"), { recursive: true });
+    fs.writeFileSync(path.join(root, "docs", "concepts", "my page.html"), "<html></html>");
+    const proc = spawn(PY, [SERVER, String(R_PORT), root, "--store", storeFor(R_PORT), "--html", "docs/concepts/my page.html"],
+      { stdio: ["ignore", "pipe", "pipe"] });
+    const url = (p) => `http://127.0.0.1:${R_PORT}${p}`;
+    try {
+      const deadline = Date.now() + 10000;
+      let up = false;
+      while (Date.now() < deadline && !up) {
+        try { up = (await fetch(url("/reload"))).ok; } catch { /* not up yet */ }
+        if (!up) await new Promise(r => setTimeout(r, 150));
+      }
+      expect(up).toBe(true);
+      const r = await fetch(url("/"), { redirect: "manual" });
+      expect(r.status).toBe(302);
+      expect(r.headers.get("location")).toBe("/docs/concepts/my%20page.html");
+      const page = await fetch(url("/docs/concepts/my%20page.html"));
+      expect(page.status).toBe(200);
+    } finally {
+      await stopServer(proc);
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
 
 describe.skipIf(!PY)("concept-server keeps the last /reset stamp across a new submission (#1068)", () => {

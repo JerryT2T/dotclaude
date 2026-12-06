@@ -12,6 +12,7 @@
  *   - ship_cleanup      — delete branch, prune worktrees
  *   - ship_hygiene      — post-ship auto-clean of old leftovers + cleanup nudge
  *   - ship_run          — the whole pipeline in code, one call (M7)
+ *   - ship_open_pr      — push + open/update a PR for review, nothing merged (#1320)
  *
  *   Until 0.3.0 this was its own server (`dotclaude-ship`). Now every call runs
  *   OUT of process: the server spawns the offline CLI (ship/cli.js — same
@@ -42,6 +43,25 @@ export function missingPackage(stderr) {
 }
 
 /**
+ * Any module the child could not load (#1325): a package, or one of the plugin's own files when the
+ * version directory was replaced or re-synced under this running server.
+ */
+export function moduleGone(stderr) {
+  return /ERR_MODULE_NOT_FOUND/.test(String(stderr || ""));
+}
+
+/** The plain-words result once a child died on a missing module after the relink and retry. */
+export const PLUGIN_SWAPPED_MESSAGE =
+  "the devops plugin was updated or re-synced under this running session, so its ship tools can no longer " +
+  "load their files. Restart the session (or reconnect the devops MCP server) and run the step again; the ship " +
+  "checkpoint (.claude/.ship-checkpoint.json) still names the step to resume.";
+
+/** #1325: set once a call ended on PLUGIN_SWAPPED_MESSAGE; later calls fail at once instead of again after a retry. */
+let pluginSwapped = false;
+/** Test hook: forget the swap. */
+export function resetPluginSwapped() { pluginSwapped = false; }
+
+/**
  * Relinks node_modules before a child starts. The claude.ai account copy is synced in place from `main`
  * (Desktop mirror under Claude-Data/…/rpm): that sync drops the node_modules link while this server keeps
  * running, so every fresh child (ship/cli.js imports zod) failed with ERR_MODULE_NOT_FOUND until the next
@@ -67,9 +87,14 @@ export const SHIP_TIMEOUTS_MS = {
   ship_hygiene: 10 * MIN,
   // turn wait + preflight + build + release + cleanup in one call (turn wait 40 + build 25 + release 55 + rest)
   ship_run: 130 * MIN,
+  ship_open_pr: 5 * MIN,
 };
 
 const TOOLS = [
+  ["ship_open_pr", "./tools/open-pr.js", "Ship Open PR",
+    "Push the current feature branch and open (or update) its pull request for review: title, body, ready or draft, assignees, reviewers. " +
+    "Never merges, never bumps, never tags. The sanctioned path when a run must only open a PR (\"branch + PR, review in the morning\"); " +
+    "the ship-guard blocks a manual gh pr create. Refuses main/master and the default branch."],
   ["ship_preflight", "./tools/preflight.js", "Ship Pre-Flight",
     "Run pre-flight safety checks: clean tree, commits ahead, pushed, version consistency, worktree detection. " +
     "Returns structured check results. Call this FIRST in the ship pipeline."],
@@ -139,6 +164,7 @@ export async function runShipTool(name, params, opts = {}) {
         "(.claude/.ship-checkpoint.json) still names the step to resume.",
     }, true);
   }
+  if (pluginSwapped) return text({ error: true, message: `${name} cannot run: ${PLUGIN_SWAPPED_MESSAGE}` }, true);
   const timeoutMs = opts.timeoutMs || Number(process.env.DOTCLAUDE_SHIP_TIMEOUT_MS) || SHIP_TIMEOUTS_MS[name] || 10 * MIN;
   const run = opts.runChild || runChild;
   const start = () => run(process.execPath, [cli, name, "-"], {
@@ -166,6 +192,12 @@ export async function runShipTool(name, params, opts = {}) {
     }, true);
   }
   if (r.error) return text({ error: true, message: `${name} could not start: ${r.error}` }, true);
+  // #1325: still a missing module after the relink and retry — the plugin was swapped under this server.
+  // Say so in plain words once, and do not respawn a doomed child on every later call of this session.
+  if (r.code !== 0 && moduleGone(r.stderr)) {
+    pluginSwapped = true;
+    return text({ error: true, message: `${name} cannot run: ${PLUGIN_SWAPPED_MESSAGE}` }, true);
+  }
   const result = parseResult(r.stdout);
   if (r.code === 0 && result !== undefined) return text(result, false);
   if (result && result.error) return text(result, true);

@@ -26,29 +26,43 @@ function repo() {
 }
 afterEach(() => { while (tmp.length) fs.rmSync(tmp.pop(), { recursive: true, force: true }); });
 
-describe("ship_preflight cloud rules step", () => {
-  test("clean tree, branch ahead: the file is committed on the shipping branch and reported", () => {
+describe("ship_preflight cloud rules check (report only)", () => {
+  test("clean tree, branch ahead: nothing is written or committed, the missing file is reported (#1321)", () => {
     const d = repo();
+    const head = git(d, "rev-parse", "HEAD");
     const res = cloudRulesStep({ cwd: d, state: dirtyState({ cwd: d }), ahead: 1, blocked: false });
-    expect(res).toMatchObject({ name: "cloud-rules", ok: true, file: REL, created: true, committed: true });
-    expect(git(d, "show", "--name-only", "--format=%s", "HEAD")).toContain(REL);
+    expect(res).toMatchObject({ name: "cloud-rules", ok: true, file: REL, missing: true, committed: false, staged: false });
+    expect(res.warning).toContain(REL);
+    expect(res.warning).toMatch(/separate commit or PR/);
+    expect(git(d, "rev-parse", "HEAD")).toBe(head);
+    expect(git(d, "log", "--format=%H", "main..HEAD", "--", REL)).toBe("");
     expect(git(d, "status", "--porcelain")).toBe("");
-    // the next ship adds nothing: idempotent
-    expect(cloudRulesStep({ cwd: d, state: dirtyState({ cwd: d }), ahead: 2, blocked: false })).toBeNull();
+    expect(fs.existsSync(path.join(d, REL))).toBe(false);
   });
 
-  test("tracked edits waiting: the file is written and staged, and joins the work commit's file list", () => {
+  test("tracked edits waiting: the file is neither staged nor added to the work commit's list", () => {
     const d = repo();
     fs.writeFileSync(path.join(d, "a.txt"), "changed\n");
     const state = dirtyState({ cwd: d });
     const res = cloudRulesStep({ cwd: d, state, ahead: 1, blocked: false });
-    expect(res).toMatchObject({ staged: true, committed: false });
-    expect(state.modified).toContain(REL);
-    expect(git(d, "diff", "--cached", "--name-only")).toBe(REL);
+    expect(res).toMatchObject({ staged: false, committed: false, missing: true });
+    expect(state.modified).not.toContain(REL);
+    expect(git(d, "diff", "--cached", "--name-only")).toBe("");
     expect(git(d, "log", "-1", "--format=%s")).toBe("feat: b");
   });
 
-  test("nothing to ship, a blocked ship, untracked files or the switch off: nothing is written", () => {
+  test("an out-of-date file is reported as outdated and left as it is", () => {
+    const d = repo();
+    fs.mkdirSync(path.join(d, ".claude", "rules"), { recursive: true });
+    fs.writeFileSync(path.join(d, REL), "# my own rules\n");
+    git(d, "add", REL); git(d, "commit", "-qm", "docs: own rules");
+    const res = cloudRulesStep({ cwd: d, state: dirtyState({ cwd: d }), ahead: 2, blocked: false });
+    expect(res).toMatchObject({ missing: false, outdated: true });
+    expect(res.warning).toMatch(/out of date/);
+    expect(fs.readFileSync(path.join(d, REL), "utf8")).toBe("# my own rules\n");
+  });
+
+  test("nothing to ship, a blocked ship, untracked files or the switch off: nothing is reported or written", () => {
     const d = repo();
     const state = dirtyState({ cwd: d });
     expect(cloudRulesStep({ cwd: d, state, ahead: 0, blocked: false })).toBeNull();

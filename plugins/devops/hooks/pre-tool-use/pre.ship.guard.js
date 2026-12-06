@@ -68,7 +68,8 @@ process.stdin.on('end', () => {
   ];
 
   if (/\bpr\s+create\b/i.test(cmd)) {
-    lines.splice(1, 0, 'The push is fine: the PR comes from the ship step. End on the completion card (`ready`), or run do-ship when asked to ship.');
+    lines.splice(1, 0, 'The push is fine: the PR comes from the ship step. End on the completion card (`ready`), or run do-ship when asked to ship.',
+      'Only a PR for review (no merge, no release)? Call mcp__plugin_devops_dotclaude__ship_open_pr {cwd, title, body, ready, assignees, reviewers} (#1320).');
   }
 
   if (shipAlive) {
