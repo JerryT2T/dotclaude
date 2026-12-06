@@ -186,7 +186,9 @@ lives in the single built `{date}-{slug}.html` and its source folder
      caption each). Nothing visual changed → a short `.fr-flow` there instead. A
      login-gated route gets the one-line `.fr-try-auth` sign-in note, or the note
      alone when no sign-in works on that origin (`templates-final-report.md` →
-     Try-it sign-in, #933).
+     Try-it sign-in, #933). A local `.fr-try` must answer when the report goes out:
+     the build warns `try-it target <url> does not answer` (#1287) — start the
+     server or replace the link by the note, never ship the warning.
    - **"Was es aushält"** (`.fr-holds`) — at most three requirement bars. The bar is
      a grade: `--fr-fill` is how far the requirement was met, `data-grade` is
      `full` / `part` / `low` / `open` (rules: `templates-final-report.md`). **Estimate
@@ -417,6 +419,7 @@ reason has exactly one correct response:
 | `*_EXIT reason=PORT_CHANGED` | A newer concept took over | Nothing. This task belongs to a superseded session |
 | `*_EXIT reason=FOREIGN_BRIDGE port=N` | The bridge answering on the port reports a different `html_path` than the state file — ours died and another session's bridge reused the port. The watcher left without `/shutdown` and without waking as pending | Tell the user, then restart this concept on a **fresh** port (Step 3: pick a new port, rewrite the state file, re-arm both watchers and the cron) and give the new URL. Never POST `/shutdown` to that port and never process its `/pending` — it is another session's concept. The concept-tick prints the same `FOREIGN_BRIDGE:` instruction |
 | `*_EXIT reason=<cleanup reason> bridge=foreign` | A cleanup exit (`STATE_GONE` / `PORT_CHANGED` / `HTML_GONE`) found a foreign bridge on the port (via `GET /identity`) and skipped the `/shutdown` | Same as the cleanup reason without the suffix — the foreign bridge is left running |
+| `*_EXIT reason=OWNER_GONE` / `… OWNER_GONE pending=true version=N action=<a>` | The Claude process that launched the watchers ended (idle end of a Remote Control session, archive, restart). The watcher marked the bridge (`POST /owner-gone`): the page tells the user to write „weiter“ in the chat, because nothing is left that a submission could wake. `pending=true` = a submission was already waiting (#1295) | Normally nobody reads this line — its session is gone. A session that does see it (or resumes this concept: `ss.concept.resume` reports the pending submission): re-launch the bridge watchers and process the submission like `PENDING_SUBMISSION`. In a Claude Projects thread the coordinator's own check-ins while a concept page waits are the backup channel; they are not a wake |
 | No `*_EXIT` line at all | The task died without announcing why — bad arguments, a crash, `node` missing, killed | Do NOT assume the session ended. Verify the bridge with one `curl /heartbeat`, then re-launch both tasks |
 
 Re-launch the pulser only when you actually saw a `PULSER_EXIT` — normally it

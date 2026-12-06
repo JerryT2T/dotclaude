@@ -170,6 +170,21 @@ describe("status line — turn + save state", () => {
     p.window.renderPanelStatus();
     expect(line(p)[2]).toBe("panel.status_reconnecting");
   });
+  test("#1295: a submission whose bridge owner is gone tells the user to write in the chat, not verbinde…", () => {
+    const p = page();
+    p.submit("implement");
+    p.$("#connection-status").dataset.state = "disconnected";
+    p.window.eval("var _ownerGone = true;");
+    p.window.renderPanelStatus();
+    expect(line(p)[2]).toBe("panel.status_owner_gone");
+    p.window.eval("_ownerGone = false;");
+    p.window.renderPanelStatus();
+    expect(line(p)[2]).toBe("panel.status_reconnecting");
+    const row = md.split("\n").find((l) => l.startsWith("| `panel.status_owner_gone`"));
+    expect(row).toContain("weiter");
+    expect(row).toContain("continue");
+    expect(fnSource("applyHeartbeat")).toContain("_ownerGone = data.owner_gone === true");
+  });
 });
 
 describe("close-out (finalize) never says Rethinking", () => {

@@ -52,6 +52,7 @@ const { readTemplates } = require('../skills/auto-concept/templates-source.js');
 const { scanBlocks, localeMap } = require('./build-concept-fixture.js');
 const gate = require('../hooks/lib/concept-gate.js');
 const { inlineLiveCss } = require('./concept-live-css.js');
+const tryIt = require('../hooks/lib/try-it-check.js');
 
 const GENERATOR = 'concept-build';
 
@@ -775,6 +776,19 @@ function runGate(outPath, html) {
   };
 }
 
+/**
+ * #1287: a `.fr-try` on localhost whose dev server does not answer is a
+ * live-looking button that leads to a browser error page. A warning, not a
+ * block: the author restarts the server or replaces the link by the
+ * `.fr-try-auth` note. `opts.probeTryIt(url) → bool` is injectable;
+ * CONCEPT_BUILD_NO_PROBE=1 skips the request.
+ */
+function tryItWarnings(html, opts = {}) {
+  if (process.env.CONCEPT_BUILD_NO_PROBE === '1' && !opts.probeTryIt) return [];
+  return tryIt.deadTryItTargetsSync(html, opts.probeTryIt).map((u) =>
+    `try-it target ${u} does not answer — start the project's dev server on that origin, or replace the .fr-try link by the .fr-try-auth note (templates-final-report.md § Try-it sign-in), then build again`);
+}
+
 function build(dir, opts = {}) {
   const page = readPage(dir);
   const head = resolveHead(dir, opts);
@@ -792,7 +806,7 @@ function build(dir, opts = {}) {
   if (!page.pageVersion) page.pageVersion = stamp();          // fixed from the first build on
   const res = assemble({ page, head: head.html, fragments, slug, md: opts.md });
   const g = runGate(out, res.html);
-  g.warnings = [...(g.warnings || []), ...liveWarnings];
+  g.warnings = [...(g.warnings || []), ...liveWarnings, ...tryItWarnings(res.html, opts)];
   const problems = [...res.problems, ...liveProblems];
 
   // A page on disk that is not the last build was edited by hand (or by a
