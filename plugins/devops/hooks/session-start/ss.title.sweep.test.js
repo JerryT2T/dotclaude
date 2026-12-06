@@ -3,7 +3,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { findStaleTitles, interruptedFor, limitFor, offlineFor } from "../lib/stale-titles.js";
-import { buildContext, nextSeen } from "./ss.title.sweep.js";
+import { buildContext, nextSeen, finalize } from "./ss.title.sweep.js";
 import { spawnSync } from "child_process";
 import { fileURLToPath } from "url";
 
@@ -207,6 +207,50 @@ describe("findStaleTitles", () => {
     });
   });
 
+  describe("#1299 the deferred list is re-checked when it is delivered", () => {
+    const WT = "P:\\Projects\\app\\.claude\\worktrees\\x";
+    let reg;
+    const bridge = () => ({ registryDir: reg, bootMs: NOW - 60 * MIN, tmpDir: tmp, isAlive: (pid) => pid === 4242 });
+    const withCwd = (id, cwd, ageMin) => {
+      const jsonl = path.join(root, "C--r-app", `${id}.jsonl`);
+      fs.writeFileSync(jsonl, JSON.stringify({ type: "user", cwd }) + "\n");
+      const at = new Date(NOW - ageMin * MIN);
+      fs.utimesSync(jsonl, at, at);
+    };
+    beforeEach(() => { reg = path.join(tmp, "bridges"); fs.mkdirSync(reg, { recursive: true }); });
+
+    test("a concept whose bridge came back and whose session ran since the scan gets no row; an unchanged dead one keeps its row", () => {
+      session("C--r-app", "live", "👉 ➜ 🧭 Beta-Web Polish", 30);
+      withCwd("live", WT, 30);
+      session("C--r-app", "dead", "👉 ➜ 🧭 Still Dead", 30);
+      withCwd("dead", "P:\\Projects\\other", 30);
+      const scanned = find({ bridge: bridge() });
+      expect(scanned.map((s) => s.next).sort()).toEqual(["🔴 ➜ 🧭 Beta-Web Polish", "🔴 ➜ 🧭 Still Dead"]);
+      // After the scan: the session relaunched its bridge and ran a turn (back on the same title).
+      fs.writeFileSync(path.join(reg, "8759.json"), JSON.stringify({ port: 8759, pid: 4242, worktree: WT, started_at: new Date(NOW - 5 * MIN).toISOString() }));
+      const later = new Date(NOW + 5 * MIN);
+      fs.utimesSync(path.join(root, "C--r-app", "live.jsonl"), later, later);
+      const ctx = finalize({ revalidate: true, stale: JSON.parse(JSON.stringify(scanned)) }, { bridge: bridge() });
+      expect(ctx).not.toContain("Beta-Web Polish");
+      expect(ctx).toContain('"👉 ➜ 🧭 Still Dead" → "🔴 ➜ 🧭 Still Dead"');
+    });
+
+    test("each check alone drops the entry: a live bridge, a newer transcript, a vanished transcript", () => {
+      session("C--r-app", "b", "👉 ➜ 🧭 Bridge Back", 30);
+      withCwd("b", WT, 30);
+      session("C--r-app", "t", "⏳ ➜ 🤖 Ran Again", 30);
+      session("C--r-app", "g", "⏳ ➜ 🤖 Gone", 30);
+      const scanned = find({ bridge: bridge() });
+      expect(scanned).toHaveLength(3);
+      fs.writeFileSync(path.join(reg, "8760.json"), JSON.stringify({ port: 8760, pid: 4242, worktree: WT, started_at: new Date(NOW - 5 * MIN).toISOString() }));
+      const later = new Date(NOW + MIN);
+      fs.utimesSync(path.join(root, "C--r-app", "t.jsonl"), later, later);
+      fs.rmSync(path.join(root, "C--r-app", "g.jsonl"));
+      expect(finalize({ revalidate: true, stale: scanned }, { bridge: bridge() })).toBeNull();
+      expect(finalize({ revalidate: true }, { bridge: bridge() })).toBeNull();
+    });
+  });
+
   test("missing root → empty", () => {
     expect(findStaleTitles({ root: path.join(tmp, "nope"), now: NOW })).toEqual([]);
   });
@@ -246,9 +290,13 @@ describe("the scan runs detached", () => {
     return spawnSync(process.execPath, [HOOK], { encoding: "utf8", input: JSON.stringify({ session_id: "other" }), env, cwd: tmp }).stdout;
   };
 
-  test("the worker prints the plain rename list that is stored for the next prompt", () => {
-    const out = runPhase("bg");
-    expect(out).toMatch(/^\[ss\.title\.sweep\]/);
-    expect(out).toMatch(/👉 ➜ ⚡ /u);
+  test("the worker stores the list as data for the re-check on delivery (#1299); inline prints the rename list", () => {
+    const data = JSON.parse(runPhase("bg"));
+    expect(data.revalidate).toBe(true);
+    expect(data.stale.map((s) => s.next)).toEqual(["👉 ➜ ⚡ Stale"]);
+    expect(typeof data.stale[0].jsonl).toBe("string");
+    expect(finalize(data)).toMatch(/^\[ss\.title\.sweep\][\s\S]*"⏳ ➜ 🤖 Stale" → "👉 ➜ ⚡ Stale"/u);
+    fs.rmSync(path.join(tmp, "seen.json"), { force: true });
+    expect(runPhase("inline")).toMatch(/^\[ss\.title\.sweep\]/);
   }, 30_000);
 });

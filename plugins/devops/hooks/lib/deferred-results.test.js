@@ -83,6 +83,39 @@ describe("deferred-worker", () => {
   });
 });
 
+describe("re-check on delivery (#1299)", () => {
+  const finalizer = (body) => {
+    const script = path.join(dir, `fin-${Math.random().toString(36).slice(2, 8)}.js`);
+    fs.writeFileSync(script, `module.exports.finalize = ${body};`);
+    return script;
+  };
+  test("a revalidate result is what the script's finalize makes of it at collect time", () => {
+    const script = finalizer("(d) => 'now:' + d.items.filter((x) => x !== 'gone').join(',')");
+    dr.write("s1", "r", JSON.stringify({ revalidate: true, items: ["a", "gone", "b"] }), dir, { script });
+    expect(dr.collect("s1", { dir })).toEqual(["now:a,b"]);
+  });
+  test("finalize returning nothing, or throwing, drops the result; never the unchecked text", () => {
+    dr.write("s1", "a", JSON.stringify({ revalidate: true }), dir, { script: finalizer("() => null") });
+    dr.write("s1", "b", JSON.stringify({ revalidate: true }), dir, { script: finalizer("() => { throw new Error('x'); }") });
+    dr.write("s1", "c", JSON.stringify({ revalidate: true }), dir, { script: path.join(dir, "missing.js") });
+    expect(dr.collect("s1", { dir })).toEqual([]);
+  });
+  test("plain text and JSON without revalidate pass as stored", () => {
+    const script = finalizer("() => 'never'");
+    dr.write("s1", "a", "plain", dir, { script });
+    dr.write("s1", "b", '{"x":1}', dir, { script });
+    dr.write("s1", "c", JSON.stringify({ revalidate: true }), dir);
+    expect(dr.collect("s1", { dir })).toEqual(["plain", '{"x":1}', '{"revalidate":true}']);
+  });
+  test("the worker records the script, so its finalize runs on delivery", () => {
+    const script = finalizer("(d) => 'checked:' + d.n");
+    fs.appendFileSync(script, "\nif (require.main === module) process.stdout.write(JSON.stringify({ revalidate: true, n: 7 }));");
+    const sid = "wfin" + process.pid;
+    expect(worker.run({ name: "v", script, sessionId: sid, cwd: dir })).toBe(true);
+    expect(dr.collect(sid)).toEqual(["checked:7"]);
+  });
+});
+
 describe("SessionStart hooks that defer", () => {
   // sessionCwd drains stdin; a deferOrRun that reads it again gets '' outside
   // the dispatcher (no session id, wrong cwd, result never delivered).

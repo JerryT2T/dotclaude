@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.427.1] — 2026-12-06
+
+### Fixed
+- Session titles: the deferred title sweep is re-checked when its result reaches the session, so a live concept session is no longer renamed offline from a stale scan.
+
 ## [0.427.0] — 2026-12-06
 
 ### Added
