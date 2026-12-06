@@ -263,24 +263,24 @@ describe('updateBudget', () => {
     st = feed({}, { cpuPct: 20 }, 0, 10);
     expect(P.updateBudget(st, sys({ cpuPct: 100 }), 12 * S, cfg).over.cpu).toBe(false);
   });
-  it('RAM: free < 15 % of total, or < 4096 MB, or hard paging', () => {
-    expect(feed({}, { totalMB: 65536, freeMB: 9000 }, 0, 12).over.ram).toBe(true);
-    expect(feed({}, { totalMB: 65536, freeMB: 11000 }, 0, 12).over.ram).toBe(false);
+  it('RAM: free < 20 % of total (80 % in use), or < 4096 MB, or hard paging', () => {
+    expect(feed({}, { totalMB: 65536, freeMB: 12000 }, 0, 12).over.ram).toBe(true);
+    expect(feed({}, { totalMB: 65536, freeMB: 14000 }, 0, 12).over.ram).toBe(false);
     expect(feed({}, { totalMB: 16384, freeMB: 3500 }, 0, 12).over.ram).toBe(true);
     expect(feed({}, { totalMB: 16384, freeMB: 4500 }, 0, 12).over.ram).toBe(false);
     expect(feed({}, { pagesPerSec: 5000 }, 0, 12).over.ram).toBe(true);
   });
-  it('disk (DRAM-less NVMe): over only at >= 95 % active AND slow (latency > 20 ms or queue > 2), 20 s mean; hysteresis', () => {
+  it('disk (DRAM-less NVMe): over only at >= 80 % active AND slow (latency > 20 ms or queue > 2), 20 s mean; hysteresis', () => {
     expect(feed({}, { diskBusyPct: 100, diskMs: 1, diskQueue: 0 }, 0, 30).over.disk).toBe(false); // busy but fast
-    expect(feed({}, { diskBusyPct: 90, diskMs: 300, diskQueue: 10 }, 0, 30).over.disk).toBe(false); // below 95 %
+    expect(feed({}, { diskBusyPct: 75, diskMs: 300, diskQueue: 10 }, 0, 30).over.disk).toBe(false); // below 80 %
     let st = feed({}, { diskBusyPct: 98, diskMs: 40, diskQueue: 0 }, 0, 30);
     expect(st.over.disk).toBe(true);
     expect(feed({}, { diskBusyPct: 98, diskMs: 1, diskQueue: 3 }, 0, 30).over.disk).toBe(true); // queue confirms too
-    st = feed(st, { diskBusyPct: 90, diskMs: 15, diskQueue: 0 }, 32, 60); // >= 85 % and latency >= half: stays over
+    st = feed(st, { diskBusyPct: 70, diskMs: 15, diskQueue: 0 }, 32, 60); // >= 65 % and latency >= half: stays over
     expect(st.over.disk).toBe(true);
-    st = feed(st, { diskBusyPct: 90, diskMs: 5, diskQueue: 0.5 }, 62, 90); // latency and queue both under half → ok
+    st = feed(st, { diskBusyPct: 70, diskMs: 5, diskQueue: 0.5 }, 62, 90); // latency and queue both under half → ok
     expect(st.over.disk).toBe(false);
-    st = feed(feed({}, { diskBusyPct: 98, diskMs: 40 }, 0, 30), { diskBusyPct: 50, diskMs: 40 }, 32, 60); // active < 85 → ok
+    st = feed(feed({}, { diskBusyPct: 98, diskMs: 40 }, 0, 30), { diskBusyPct: 50, diskMs: 40 }, 32, 60); // active < 65 → ok
     expect(st.over.disk).toBe(false);
     st = feed({}, { diskBusyPct: 40, diskMs: 1 }, 0, 20);
     expect(P.updateBudget(st, sys({ diskBusyPct: 100, diskMs: 200, diskQueue: 9 }), 22 * S, cfg).over.disk).toBe(false); // one spike
@@ -390,10 +390,12 @@ describe('admit', () => {
     expect(P.admit({ command: 'ffmpeg -i a.wav b.mp3', now, state: st({ pressure: { priority: ['cpu'], over: [] } }), cfg }).reason).toBe('priority:app');
     expect(P.admit({ command: 'docker build .', now, state: st({ pressure: { priority: [], over: ['disk'] } }), cfg }).reason).toBe('budget:disk');
   });
-  it('builds, tests and browser checks never wait for pressure (only for RAM)', () => {
-    const all = st({ pressure: { priority: ['cpu', 'gpu', 'disk', 'ram'], over: ['cpu', 'disk'] }, priorityBy: 'c:/games' });
+  it('builds, tests and browser checks never wait for a priority app alone (only for its slot, RAM or the 80 % budget)', () => {
+    const prio = st({ pressure: { priority: ['cpu', 'gpu', 'disk', 'ram'], over: [] }, priorityBy: 'c:/games' });
+    const over = st({ pressure: { priority: [], over: ['cpu', 'disk'] } });
     for (const cmd of ['npm test', 'npx vitest run a.test.ts', 'npx playwright test', 'npx tsc --noEmit', 'npm run build', 'cargo build']) {
-      expect([cmd, P.admit({ command: cmd, now, state: all, cfg }).decision]).toEqual([cmd, 'allow']);
+      expect([cmd, P.admit({ command: cmd, now, state: prio, cfg }).decision]).toEqual([cmd, 'allow']);
+      expect([cmd, P.admit({ command: cmd, now, state: over, cfg }).reason]).toEqual([cmd, 'budget:cpu,disk']);
     }
   });
   it('escape routes defer only while pressed', () => {
@@ -474,7 +476,7 @@ describe('24 h review: host tree, background tools, culprits', () => {
     const now = 1e9;
     const st = { heartbeat: now, pressure: { priority: [], over: ['disk', 'ram'] }, sys: { freeMB: 30000 } };
     expect(P.admit({ command: 'docker build .', now, state: st, cfg }).pressed).toEqual(['disk', 'ram']);
-    expect(P.admit({ command: 'npm ci', now, state: { ...st, sys: { freeMB: 100 } }, cfg })).toMatchObject({ decision: 'defer', reason: 'ram', pressed: ['ram'] });
+    expect(P.admit({ command: 'npm ci', now, state: { ...st, pressure: { priority: [], over: [] }, sys: { freeMB: 100 } }, cfg })).toMatchObject({ decision: 'defer', reason: 'ram', pressed: ['ram'] });
     for (const c of ['node "C:/x/scripts/governor/cli.js" wait abc-123', 'node "C:/x/cli.js" wait --command "npm ci" --timeout 10m']) {
       expect(P.classifyCommand(c)).toMatchObject({ kind: null, escape: false });
       expect(P.admit({ command: c, now, state: st, cfg }).decision).toBe('allow');
@@ -604,19 +606,45 @@ describe('spawn storm at 100 % CPU without a priority app', () => {
   const now = 1000 * S;
   const base = { heartbeat: now - S, pressure: { priority: [], over: ['cpu'] }, priorityBy: null, sys: { freeMB: 20000 }, jobs: [], admitted: [] };
   it('CPU over budget: parallel test suites share slotsOverBudget slots', () => {
+    const one = merge(cfg, { admission: { slotsOverBudget: 1 } });
     const state = { ...base, admitted: [] };
     const res = [];
     for (let i = 0; i < 4; i++) {
-      const r = P.admit({ command: 'npx vitest run', now, state, cfg });
+      const r = P.admit({ command: 'npx vitest run', now, state, cfg: one });
       res.push(r);
       if (r.decision === 'allow') state.admitted.push({ at: now, kind: r.kind, mb: r.expectedMB });
     }
     expect(res.filter((r) => r.decision === 'allow')).toHaveLength(1);
     expect(res.filter((r) => r.decision === 'defer').every((r) => r.reason === 'budget:cpu')).toBe(true);
     const jobs = [{ id: 'a', name: 'node.exe', kind: 'foreground', heavy: false, cmdKind: 'vitest', cpuPct: 1 }];
-    expect(P.admit({ command: 'npm test', now, state: { ...base, jobs }, cfg })).toMatchObject({ decision: 'defer', reason: 'budget:cpu' });
-    expect(P.admit({ command: 'npm test', now, state: { ...base, jobs, pressure: { priority: [], over: ['gpu'] } }, cfg }).decision).toBe('allow');
+    expect(P.admit({ command: 'npm test', now, state: { ...base, jobs }, cfg: one })).toMatchObject({ decision: 'defer', reason: 'budget:cpu' });
     expect(P.admit({ command: 'npm test', now, state: { ...base, jobs }, cfg: merge(cfg, { admission: { slotsOverBudget: 2 } }) }).decision).toBe('allow');
+  });
+  it('the 80 % rule holds back every new build/test while ANY resource is over budget (default 0 slots)', () => {
+    expect(cfg.admission.slotsOverBudget).toBe(0);
+    for (const r of ['cpu', 'gpu', 'disk', 'ram']) {
+      const state = { ...base, pressure: { priority: [], over: [r] } };
+      expect(P.admit({ command: 'npx vitest run', now, state, cfg })).toMatchObject({ decision: 'defer', reason: `budget:${r}`, pressed: [r] });
+      expect(P.admit({ command: 'npm run build', now, state, cfg }).decision).toBe('defer');
+    }
+    expect(P.admit({ command: 'npm test', now, state: { ...base, pressure: { priority: [], over: ['gpu', 'ram'] } }, cfg }).reason).toBe('budget:gpu,ram');
+    // under budget, and light commands, still start at once
+    expect(P.admit({ command: 'npm test', now, state: { ...base, pressure: { priority: [], over: [] } }, cfg }).decision).toBe('allow');
+    expect(P.admit({ command: 'git status', now, state: base, cfg }).decision).toBe('allow');
+  });
+  it('budget thresholds sit at 80 % for every resource', () => {
+    const b = cfg.budget;
+    expect(b.highPct).toBe(80);
+    expect(b.diskActivePct).toBe(80);
+    expect(100 - b.ramFreePct).toBe(80);
+    const at = (sys) => P.updateBudget(null, { cpuPct: 10, gpuPct: 10, diskBusyPct: 10, diskMs: 1, diskQueue: 0, totalMB: 100000, freeMB: 50000, pagesPerSec: 0, ...sys }, now, cfg).over;
+    expect(at({}).ram).toBe(false);
+    expect(at({ freeMB: 21000 }).ram).toBe(false); // 79 % used
+    expect(at({ freeMB: 19000 }).ram).toBe(true); // 81 % used
+    expect(at({ diskBusyPct: 85, diskMs: 40 }).disk).toBe(true); // 85 % active and slow
+    expect(at({ diskBusyPct: 85, diskMs: 1 }).disk).toBe(false); // busy but responsive NVMe
+    expect(at({ gpuPct: 85 }).gpu).toBe(true);
+    expect(at({ cpuPct: 85 }).cpu).toBe(true);
   });
   it('a job forking many short-lived children turns heavy on CPU although its measured CPU is ~0', () => {
     const at = (s, n) => new Map([['j', { id: 'j', rootPid: 1, startMs: 0, pids: [{ pid: 1, startMs: 0 }, ...Array.from({ length: n }, (_, i) => ({ pid: s * 100 + i + 2, startMs: s * S }))], cpuPct: 0.4, gpuPct: 0, ioBps: 0, memMB: 0, listening: false, session: 's1' }]]);
