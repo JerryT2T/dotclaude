@@ -4,7 +4,7 @@ vi.mock("zod", () => {
   const node = new Proxy(() => node, { get: () => () => node });
   return { z: { object: () => node, string: () => node, boolean: () => node, enum: () => node, number: () => node, array: () => node, preprocess: () => node } };
 });
-import { handler, insertChangelogEntry } from "./run.js";
+import { handler, insertChangelogEntry, prTextDefaults } from "./run.js";
 
 const ver = vi.hoisted(() => ({ current: "1.2.3", drift: [], synced: [] }));
 vi.mock("../lib/version.js", () => ({ verifyVersionFiles: () => ({ consistent: !ver.drift.length, mismatches: ver.drift.map((file) => ({ file })) }), updateVersionFiles: (...a) => { ver.synced.push(a); return []; }, readVersion: () => ({ version: ver.current, file: "package.json" }), bumpVersion: (v, b) => (b === "minor" ? "1.3.0" : b === "major" ? "2.0.0" : "1.2.4") }));
@@ -444,5 +444,28 @@ describe("ship_run — a build step the time limit stopped", () => {
     const res = await handler(P(), h.deps);
     expect(res.needs).toBe("build-red");
     expect(h.calls.filter((c) => c[0] === "ship_build")).toHaveLength(1);
+  });
+});
+
+describe("ship_run — PR title and body are derived when not passed", () => {
+  const log = () => "feat(ship): keep the turn\nfix(ship): typo\nchore(release): v1.3.0";
+  test("a call without body no longer fails the release params", async () => {
+    const h = harness();
+    const res = await handler(P({ body: undefined, title: undefined }), h.deps);
+    expect(res.ok).toBe(true);
+    const rel = h.calls.find((c) => c[0] === "ship_release")[1];
+    expect(typeof rel.title).toBe("string");
+    expect(rel.body).toBe("### Added\n- thing"); // the CHANGELOG entry
+    expect(res.warnings.some((w) => /PR title and body not passed/.test(w))).toBe(true);
+  });
+  test("title: oldest work commit; body: commit list without the release commit", () => {
+    const r = prTextDefaults({ changelogEntry: null }, { cwd: "/repo", base: "main", branch: "feat/x" }, log);
+    expect(r).toEqual({ title: "feat(ship): keep the turn", body: "- feat(ship): keep the turn\n- fix(ship): typo", defaulted: ["title", "body"] });
+  });
+  test("passed values are kept, an empty body is a body", () => {
+    expect(prTextDefaults({ title: "feat: x", body: "" }, { cwd: "/repo", base: "main", branch: "feat/x" }, log)).toEqual({ title: "feat: x", body: "", defaulted: [] });
+  });
+  test("no commits readable -> the branch name", () => {
+    expect(prTextDefaults({}, { cwd: "/repo", base: "main", branch: "feat/x" }, () => null).title).toBe("feat/x");
   });
 });

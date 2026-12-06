@@ -187,6 +187,34 @@ export function landedBump(cwd, base, version, commitMessage = null, versionFile
   return { vNew: version, vOld: baseVersion, commit: hit[0] };
 }
 
+/**
+ * PR title and body for a ship_run call that passed none. ship_release requires both; a
+ * missing body used to end the ship after a green build with "ship_release params invalid".
+ * Title: the branch's oldest work commit subject (release and merge commits skipped), else
+ * the branch name. Body: the CHANGELOG entry, else the work commit subjects as a list.
+ * @returns {{ title: string, body: string, defaulted: string[] }}
+ */
+export function prTextDefaults(params, { cwd, base, branch }, log = gitTry) {
+  const defaulted = [];
+  const subjects = () => String(log(["log", "--no-merges", "--reverse", "--format=%s", `origin/${base}..HEAD`], { cwd }) || "")
+    .split("\n").map((l) => l.trim()).filter((l) => l && !/^chore\(release\): v\d/.test(l));
+  let list = null;
+  let title = typeof params.title === "string" && params.title.trim() ? params.title : null;
+  if (!title) {
+    list = subjects();
+    title = list[0] || branch || "ship";
+    defaulted.push("title");
+  }
+  let body = typeof params.body === "string" ? params.body : null;
+  if (body === null) {
+    const entry = typeof params.changelogEntry === "string" ? params.changelogEntry.trim() : "";
+    list = list || (entry ? [] : subjects());
+    body = entry || list.map((l) => `- ${l}`).join("\n");
+    defaulted.push("body");
+  }
+  return { title, body, defaulted };
+}
+
 function defaultTools() {
   // Imported lazily so a test can inject mocks without loading the real handlers.
   return Promise.all([
@@ -505,9 +533,11 @@ export async function handler(params, injected = {}) {
       rel = { ...steps.release, success: true, resumed: true };
     } else {
       let rebuilt = false;
+      const prText = prTextDefaults(params, { cwd, base: pre.base, branch: pre.branch });
+      if (prText.defaulted.length) out.warnings.push(`PR ${prText.defaulted.join(" and ")} not passed — derived from the branch's commits`);
       for (let attempt = 0; attempt < 4; attempt++) {
         rel = await call("ship_release", {
-          base: pre.base, title: params.title, body: params.body,
+          base: pre.base, title: prText.title, body: prText.body,
           commitMessage: params.commitMessage || (version ? `chore(release): v${version}` : null),
           ...(params.tag !== undefined ? { tag: params.tag } : {}),
           ...(bump ? { bump } : {}),
