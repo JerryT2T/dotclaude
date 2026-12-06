@@ -214,24 +214,32 @@ export function fiveHourNoneFromLive(live: unknown): boolean {
 }
 
 /**
- * #1204: the Wk / 5h windows from the parsed `~/.claude/usage-live.json` (`weekly`, `session` = 5 h), used only
- * while it is fresh (≤ 15 min). Anything missing or malformed is no reading (null); never throws.
+ * #1204: the Wk / 5h windows from the parsed `~/.claude/usage-live.json` (`weekly`, `session` = 5 h).
+ * #1310: the weekly reading counts until its known reset, like Fable (`fableFromLive`): a weekly percentage only grows
+ * inside its window, so an older reading is a lower bound, never a wrong one; without a reset it counts for 3 h. On
+ * Desktop no statusLine rewrites the file regularly, so a 15-min rule left the Wk bar empty while Fable showed. The
+ * 5-hour window keeps the short freshness rule (≤ 15 min). Anything missing or malformed is no reading (null); never
+ * throws.
  */
 export function windowsFromLive(live: unknown, nowMs: number): Pick<Budget, 'weekly' | 'weeklyResetsAt' | 'fiveHour' | 'fiveHourResetsAt'> | null {
   try {
     const o = live as { timestamp?: unknown; weekly?: unknown; session?: unknown; fiveHourSeen?: unknown } | null
     if (!o || typeof o !== 'object') return null
     const ts = typeof o.timestamp === 'string' ? Date.parse(o.timestamp) : NaN
-    if (!Number.isFinite(ts) || nowMs - ts > LIVE_WINDOW_FRESH_MS || ts - nowMs > LIVE_WINDOW_FRESH_MS) return null
+    if (!Number.isFinite(ts) || ts - nowMs > LIVE_WINDOW_FRESH_MS) return null
+    const fresh = nowMs - ts <= LIVE_WINDOW_FRESH_MS
+    const none = { pct: null, resetsAt: null }
     const win = (w: unknown): { pct: number | null; resetsAt: number | null } => {
       const x = w as { pct?: unknown; resetInMinutes?: unknown } | null
-      if (!x || typeof x !== 'object' || typeof x.pct !== 'number' || !Number.isFinite(x.pct)) return { pct: null, resetsAt: null }
+      if (!x || typeof x !== 'object' || typeof x.pct !== 'number' || !Number.isFinite(x.pct)) return none
       const r = typeof x.resetInMinutes === 'number' && Number.isFinite(x.resetInMinutes) ? ts + x.resetInMinutes * 60_000 : null
       return { pct: Math.max(0, Math.min(100, Math.round(x.pct))), resetsAt: r }
     }
-    const wk = win(o.weekly)
+    let wk = win(o.weekly)
+    // A fresh file may roll a passed reset to 0 % (budgetFromLive → rollBudget); an older one only counts before it.
+    if (!fresh && wk.pct != null && (wk.resetsAt == null ? nowMs - ts > LIVE_STALE_MS : nowMs >= wk.resetsAt)) wk = none
     // plan.js fiveHourWindow: a delivered window is used, an idle one (seen before) reads 0 %, none is no reading.
-    const fh = liveSessionDelivered(o.session) ? win(o.session) : o.fiveHourSeen === true ? { pct: 0, resetsAt: null } : { pct: null, resetsAt: null }
+    const fh = !fresh ? none : liveSessionDelivered(o.session) ? win(o.session) : o.fiveHourSeen === true ? { pct: 0, resetsAt: null } : none
     if (wk.pct == null && fh.pct == null) return null
     return { weekly: wk.pct, weeklyResetsAt: wk.resetsAt, fiveHour: fh.pct, fiveHourResetsAt: fh.resetsAt }
   } catch {
@@ -247,7 +255,7 @@ export function bandWindowsCurrent(b: Budget | null, nowMs: number): { weekly: b
 
 /**
  * #1204: the budget the band draws. A current stored window stays; a missing one or one past its reset comes from a
- * fresh usage-live.json (right after a resume `$.session.usage()` is empty until the first API answer), else a window
+ * usage-live.json reading (`windowsFromLive`; right after a resume `$.session.usage()` is empty until the first API answer), else a window
  * past its reset reads 0 % (rolled over) and a missing one stays empty (the "–" bar).
  */
 export function budgetForBand(b: Budget | null, live: unknown, nowMs: number): Budget | null {

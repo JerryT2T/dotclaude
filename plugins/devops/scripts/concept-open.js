@@ -11,14 +11,17 @@
  *     background tasks (run_in_background: true); a child spawned here would
  *     die with this call (bridge-server.md step 2).
  *
- *   verify --state <abs state file>
+ *   verify --state <abs state file> [--minimized]
  *     Heartbeat round-trip (claude_ts must advance), 200 gate on the page URL,
  *     then opens the user's browser (hooks/lib/browser-choice.js; Edge by default,
  *     Windows: start "" msedge <url>) unless a tab is already
  *     registered on the bridge (/pending browser_tabs > 0): then {already_open:true}. Prints {ok:true,url} or
  *     {ok:false,error} and exits 1. The choice "in-app" opens nothing and prints
  *     {ok:true,url,open_in:"pane"}: the caller opens the URL in the Desktop app's
- *     browser pane. CONCEPT_OPEN_NO_BROWSER=1 skips the open.
+ *     browser pane. CONCEPT_OPEN_NO_BROWSER=1 skips the open. --minimized (or
+ *     CONCEPT_OPEN_MINIMIZED=1) opens it without taking focus (#1293): Windows
+ *     `start "" /min`, macOS `open -g`; for a session that must not pull the user
+ *     out of a fullscreen game or a presentation, instead of not opening at all.
  *
  *   close --state <abs state file> | --port <n>  [--finished '<json>' | --finished-file <path>]
  *         [--pr <n>] [--version <vX.Y.Z>] [--ack-wait-s 20] [--no-shutdown]
@@ -27,7 +30,7 @@
  *     then /shutdown. Exits 1 and prints {ok:false,error} when /status does not
  *     echo phase "closed" - run it BEFORE any file move or state-file removal.
  *
- *   open-url --url <https url>
+ *   open-url --url <https url> [--minimized]
  *     Opens one https URL (a published artifact) in Edge - no bridge. For a
  *     thread on this computer; a cloud session (CLAUDE_CODE_REMOTE=true) has no
  *     browser and answers {ok:true,opened:false}. Same Edge launcher as verify.
@@ -146,13 +149,18 @@ async function claudeTs(base) {
 // browser itself can stay in the foreground for its whole life.
 const OPEN_SETTLE_MS = 5000;
 
-function openBrowser(url, { command = null, settleMs = OPEN_SETTLE_MS, browser = null } = {}) {
+/** #1293: open without taking focus — the flag, or CONCEPT_OPEN_MINIMIZED=1 for a project that never may. */
+function wantsMinimized(opts, env = process.env) {
+  return opts.minimized === true || opts.minimized === 'true' || env.CONCEPT_OPEN_MINIMIZED === '1';
+}
+
+function openBrowser(url, { command = null, settleMs = OPEN_SETTLE_MS, browser = null, minimized = false } = {}) {
   if (!command && process.env.CONCEPT_OPEN_NO_BROWSER === '1') return null;
   let cmd; let args; let options = { stdio: 'ignore', detached: true, windowsHide: true };
   if (command) { [cmd, ...args] = command; }
   else {
     // The user's browser (devops Home → Einstellungen); in-app has no process to start.
-    const plan = choice.openCommand(browser || choice.resolveBrowser(), url);
+    const plan = choice.openCommand(browser || choice.resolveBrowser(), url, { minimized });
     if (!plan) return null;
     ({ cmd, args } = plan);
     options = choice.spawnOptions(plan);
@@ -230,7 +238,8 @@ async function verify(opts, deps = {}) {
   // until the pane tab registers with the bridge, a repeated verify says so again.
   const browser = deps.browser || (deps.openBrowser ? null : choice.resolveBrowser());
   if (browser && browser.id === choice.IN_APP && process.env.CONCEPT_OPEN_NO_BROWSER !== '1') return { ok: true, url, open_in: 'pane' };
-  const err = await open(url, { browser });
+  const minimized = wantsMinimized(opts, deps.env || process.env);
+  const err = await open(url, { browser, minimized });
   if (err) return { ok: false, error: err, url };
   try { fs.writeFileSync(opts.state, JSON.stringify({ ...st, opened_for_run: run }, null, 2)); } catch { /* the page is open; only a later verify would repeat it */ }
   return { ok: true, url };
@@ -307,11 +316,12 @@ async function openUrl(opts, deps = {}) {
   const url = typeof opts.url === 'string' ? opts.url : '';
   if (!/^https:\/\/[^\s"'<>^&|]+$/.test(url)) return { ok: false, error: 'open-url needs a plain https url' };
   if ((deps.env || process.env).CLAUDE_CODE_REMOTE === 'true') return { ok: true, opened: false, reason: 'cloud session: no local browser', url };
-  const err = await (deps.openBrowser || openBrowser)(url);
-  return err ? { ok: false, error: err, url } : { ok: true, opened: true, url };
+  const minimized = wantsMinimized(opts, deps.env || process.env);
+  const err = await (deps.openBrowser || openBrowser)(url, { minimized });
+  return err ? { ok: false, error: err, url } : { ok: true, opened: true, url, ...(minimized ? { minimized } : {}) };
 }
 
-module.exports = { prepare, verify, close, buildLaunch, parseArgs, openBrowser, openUrl };
+module.exports = { prepare, verify, close, buildLaunch, parseArgs, openBrowser, openUrl, wantsMinimized };
 
 if (require.main === module) {
   (async () => {
@@ -333,7 +343,7 @@ if (require.main === module) {
         process.stdout.write(JSON.stringify(res) + '\n');
         process.exit(res.ok ? 0 : 1);
       } else {
-        process.stderr.write('usage: concept-open.js prepare --cwd <dir> --html <rel> | verify --state <abs path> | open-url --url <https url> | close --state <abs path>|--port <n> [--finished <json>]\n');
+        process.stderr.write('usage: concept-open.js prepare --cwd <dir> --html <rel> | verify --state <abs path> [--minimized] | open-url --url <https url> [--minimized] | close --state <abs path>|--port <n> [--finished <json>]\n');
         process.exit(2);
       }
     } catch (e) {
