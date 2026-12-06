@@ -50,7 +50,8 @@ claims; never pass usage numbers from memory. Class other than `free` → read
 `agent-proactivity-details.md` § Budget before a parallel spawn or ceremony.
 
 **Claude Projects thread:** subagents yes, `start_session` no (report the split
-to the coordinator); no budget question, the class applies silently.
+to the coordinator); no budget question, the class applies silently
+(`agent-proactivity-details.md` § Thread).
 
 **Web hand-offs.** Next step = "user, go to `<site>` and do X" (API key, OAuth,
 account, terms) → start `auto-guide` first, never a step list.
