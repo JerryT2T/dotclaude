@@ -307,6 +307,7 @@ process.stdin.on('end', () => {
 
   let estimatedTokens = 0;
   let description = '';
+  let searchUncapped = false; // a Grep that lifted its own 250-line cap
   // Kept local — never written back onto toolInput. The retry flag key is
   // derived from the tool input, so mutating it here used to change the key
   // between the block and the retry and the confirmation never released.
@@ -470,6 +471,7 @@ process.stdin.on('end', () => {
       const headLimit = Number(toolInput.head_limit);
       const given = toolInput.head_limit !== undefined && toolInput.head_limit !== null;
       const uncapped = given && (headLimit === 0 || headLimit > 250);
+      searchUncapped = uncapped;
       estimatedTokens = uncapped ? THRESHOLD : SEARCH_CAP_TOKENS.Grep;
       description = uncapped ? 'Grep: full-repo search with the head_limit cap lifted' : 'Grep: full-repo search';
     } else {
@@ -518,7 +520,7 @@ process.stdin.on('end', () => {
 
   // A broad search runs (see the Grep/Glob branch above): only the project map came along, once.
   // The one exception is a Grep that lifted its own cap; it goes on to the threshold check.
-  if ((toolName === 'Grep' || toolName === 'Glob') && estimatedTokens < THRESHOLD) process.exit(0);
+  if ((toolName === 'Grep' || toolName === 'Glob') && !searchUncapped) process.exit(0);
 
   // Check threshold
   if (estimatedTokens < THRESHOLD) {
