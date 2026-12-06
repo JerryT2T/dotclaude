@@ -178,6 +178,18 @@
         ]
       }
     ],
+    "README.md›prompt.thread.notices›description": [
+      {
+        "ship": "claude/project-thread-gf5b5e",
+        "by": "JerryT2T",
+        "value": "Five things (adds the PR notice)",
+        "decided": true,
+        "at": "2026-12-06T11:04:13.861Z",
+        "hunks": [
+          "463c72298c73"
+        ]
+      }
+    ],
     "README.md›tree-hooks›count": [
       {
         "ship": "#1147",
@@ -842,6 +854,18 @@
         "at": "2026-11-28T00:59:02.265Z",
         "hunks": [
           "1b03aa36c311"
+        ]
+      }
+    ],
+    "plugins/devops/hooks/lib/agent-card-relay.js›@version›value": [
+      {
+        "ship": "claude/project-thread-gf5b5e",
+        "by": "JerryT2T",
+        "value": "0.5.0 (successor of 0.4.0)",
+        "decided": true,
+        "at": "2026-12-06T11:04:13.861Z",
+        "hunks": [
+          "9084a61a38af"
         ]
       }
     ],
