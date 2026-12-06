@@ -57,8 +57,8 @@ Use it to derive the correct `path` parameter:
 A project can add its own one-line directory descriptions in
 `.claude/project-map.hints.json` (see `project-setup.md` Step 6).
 
-This avoids the token guard blocking full-repo searches and produces faster,
-more precise results.
+A scoped search is faster and more precise. The token guard does not block a
+full-repo Grep/Glob (the tools cap their own output at 250 lines / 100 paths).
 
 **Example:** Searching for "livebrief" → project map shows
 `skills/devops-livebrief/` exists → `Grep(pattern: "livebrief", path: "plugins/devops/skills/devops-livebrief")`.
@@ -77,8 +77,7 @@ Agent({ subagent_type: "devops:scout", model: "haiku", run_in_background: true,
 ```
 
 It returns the conclusion with `path:line` references. A single narrow lookup
-stays a scoped Grep. The `pre.tokens.guard` block on a broad Grep/Glob names
-this call.
+stays a scoped Grep.
 
 ## Priority
 Functionality > aesthetics. Get the job done with the right tool, don't optimize for pretty output.

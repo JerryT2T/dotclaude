@@ -2257,7 +2257,7 @@ const HINT = { plugin: 'devops', component: 'PromptHint', props: { isDraft: fals
 
 test('status figures: net of released blocks, measured narrowing, own consumption, credit, ships (pure)', () => {
   const b = benefitFrom(parseJsonl(SAVINGS), NOW)
-  expect(b).toMatchObject({ net7: 20000, kept7: 15000, blocks7: 3, released7: 1, narrowed: 1, narrowedTokens: 78000, since: NOW - 30 * DAY })
+  expect(b).toMatchObject({ net7: 20000, kept7: 400, blocks7: 3, released7: 1, narrowed: 1, narrowedTokens: 78000, since: NOW - 30 * DAY })
   expect(b.last).toEqual({ kind: 'narrowed', tokens: 78000, at: NOW - DAY + 500 })
   // More released than blocked inside the window (the block fell out of it): never a negative saving.
   expect(benefitFrom(parseJsonl(guardRow('released', 10000, NOW - DAY)), NOW).net7).toBe(0)
@@ -2268,7 +2268,19 @@ test('status figures: net of released blocks, measured narrowing, own consumptio
   expect(apiFrom(parseJsonl(API_ROWS), NOW)).toEqual({ usd7: 1.5, runs7: 1 })
   expect(shipsFrom(parseJsonl(SHIP_ROWS), NOW)).toEqual({ branches7: 2, reused7: 1, repos7: 1, stopped7: 1 })
   // The token log: hook text that reached the model against the main thread's usage, 7 days; no usage → no share.
-  expect(tokenShareFrom(parseJsonl(TOKEN_ROWS), NOW)).toEqual({ ctx: 300, fresh: 2010, read: 50000, out: 400, from: NOW - 2 * DAY })
+  expect(tokenShareFrom(parseJsonl(TOKEN_ROWS), NOW)).toEqual({
+    ctx: 300, mainCtx: 300, subCtx: 0, skipped: 0, fresh: 2010, read: 50000, out: 400, subFresh: 0, subRead: 0, subOut: 0, from: NOW - 2 * DAY,
+  })
+  // token-log 0.2.0: subagent hook text against the subagents' own use; a session without any use is left out.
+  const split = [
+    JSON.stringify({ ts: iso(NOW - DAY), sid: 'a', event: 'SessionStart', ctx: 400 }),
+    JSON.stringify({ ts: iso(NOW - DAY), sid: 'a', event: 'PreToolUse', agent: true, ctx: 80 }),
+    JSON.stringify({ ts: iso(NOW - DAY), sid: 'a', event: 'SubagentStart', ctx: 40 }),
+    JSON.stringify({ ts: iso(NOW - DAY), sid: 'a', event: 'SubagentStop', agent: true, ctx: 0, subUsage: { calls: 2, input: 0, cacheRead: 9000, cacheWrite: 1000, output: 50 } }),
+    JSON.stringify({ ts: iso(NOW - DAY), sid: 'a', event: 'Stop', ctx: 0, usage: { calls: 3, input: 10, cacheRead: 50000, cacheWrite: 2000, output: 400 } }),
+    JSON.stringify({ ts: iso(NOW - DAY), sid: 'b', event: 'SessionStart', ctx: 800 }), // never measured
+  ].join('\n')
+  expect(tokenShareFrom(parseJsonl(split), NOW)).toMatchObject({ ctx: 130, mainCtx: 100, subCtx: 30, skipped: 200, fresh: 2010, subFresh: 1000, subRead: 9000, subOut: 50 })
   expect(tokenShareFrom(parseJsonl(JSON.stringify({ ts: iso(NOW - DAY), event: 'SessionStart', ctx: 800 })), NOW)).toBeNull()
   expect(compactTokens(541200, 'de')).toBe('541 k')
   expect(compactTokens(4967765, 'de')).toBe('5,0 M')
