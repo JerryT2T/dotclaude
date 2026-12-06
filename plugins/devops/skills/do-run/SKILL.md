@@ -82,7 +82,7 @@ It never reorders the options that remain.
 | `audit`, or an audit trigger phrase | Q1 dropped → Audit. |
 | `autonomous`, or an AFK phrase ("while I'm away", "afk", "autopilot") | Q2 shows only its two `Autonom · …` options, in table order. |
 | `rethink`, or a stuck phrase (the rethink triggers above) | Q4 marks "Rethink vorher" as recommended. |
-| `sleep`, or a first-person bedtime phrase ("gute Nacht", "ich gehe ins Bett", "geh schlafen", "going to bed") | Q2 only `Autonom · …`, Q3 dropped (Flexibel), F6 always asked and moved into the base call, the base call gets the 3-minute autostart; nothing left to do → F6 alone. Details: `deep-knowledge/questions.md` (Bedtime). |
+| `sleep`, or a first-person bedtime phrase ("gute Nacht", "ich gehe ins Bett", "geh schlafen", "going to bed") | Q2 only its ship half (the flow is Autonom), Q3 dropped (Flexibel), F6 always part of the round. **The round is text, never a dialog**: the user may be gone already, and only a turn that ended lets the 3-minute autostart fire. Nothing left to do → F6 alone, in text. Details: `deep-knowledge/questions.md` § Bedtime round. |
 | a ship wish in the task ("inkl. ship", "und shippen", "ship it when green", "ship when done") | Q2 shows only its `… · Ship automatisch` options. |
 | a shutdown, resume or desktop-takeover wish | F6 / F5 dropped → the named option; phrases: `deep-knowledge/questions.md` § Follow-up questions. |
 | literal `burn` (`/do-run burn`, `/run-burn`) | The whole base call and the follow-up are dropped — the user is leaving: Prompt umsetzen · Autonom · Flexibel (Strikt when armed) · Budget verbrennen; Ship automatisch only with a ship wish in the task, else manuell. One line names it; no base call arms the run contract, so arm it (`run-contract.js arm --mode prompt --flow autonomous --ship <auto|manual> --passes harden,polish`, Step 5b). `modes/burn.md` Step 1 asks the one question that is left, with its one-minute autostart. This row wins over the `backlog` row: a backlog phrase is then the prompt, and the burn queues the open trusted issues itself (`modes/burn.md` Step 2). An open burn in this worktree is continued with the burn, without the Step 2 question. |
@@ -139,7 +139,8 @@ resume path with it: `modes/autonomous.md` Step 0.5 "If resuming" or
 ## Step 3 — Base call: up to four questions, one `AskUserQuestion`
 
 Before building this call, read `deep-knowledge/questions.md`: the question
-rules, the conditions computed first, and how the answers are read.
+rules, the conditions computed first, and how the answers are read. Under
+`sleep` this call is never opened: its questions go out as text (Step 1).
 
 ```
 Q1  header: "Was?"          multiSelect: false

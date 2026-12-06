@@ -28,6 +28,14 @@ If the incoming user message starts with `AUTONOMOUS_AUTOSTART:`, this is the
 6. Jump directly to Step 5 with the parsed context. The Post-Confirmation Lockout
    is active from this moment.
 
+**With `gate=bedtime`** the prompt is the timeout of the router's bedtime
+round instead (`../deep-knowledge/questions.md` § Bedtime round): nobody
+answered it, no gate ran and nothing was primed. Items 1–2 apply. Then output
+once **"Keine Antwort — starte jetzt autonom mit dem Standard."**, skip only
+Steps 1–2 and continue with Step 0.7: it, Step 3 and Step 4 run as their
+"Under `sleep`" notes say — no question, no gate, the direct start of
+Step 4a (which arms 4d and 4e).
+
 ## Step 0.2 — Auto-Resume Handler
 
 If the incoming user message starts with `AUTONOMOUS_RESUME:`, the Step 4e one-shot
@@ -128,6 +136,11 @@ Parse the JSON `suggestions` array:
   
   The script re-validates each `--apply` rule against its own freshly-computed
   suggestions and rejects anything not in the list (defense in depth).
+
+**Under `sleep`** (the router's bedtime round, answered or timed out) ask
+nothing and apply nothing: the user is leaving or gone, and a dialog would
+hold the run until morning. List the suggestions in the report as an open
+point.
 
 If `tamper_protected_writes` is non-empty, append a warning to the Step 3e
 checklist: **"⚠ Tamper-Protection-Pfade erkannt — werden trotzdem prompten."**
@@ -313,6 +326,11 @@ autostart — and the burn carries its own resume crons, watchdog values and
 shutdown watcher (`modes/burn.md` Step 3 lists what each step does there). A
 G1 or G2 reason is logged as an open point and the run starts directly.
 
+**Under `sleep`** (the router's bedtime round) this step opens no gate
+either: the round was the one moment to ask, and the user is leaving or
+gone. A G1 or G2 reason is logged as an open point and the run takes the
+direct start of 4a.
+
 ### 4a — Decide: direct start or start gate
 
 Show the Step 3e checklist first, in both cases. Then open the start gate
@@ -328,7 +346,8 @@ the gate "to be safe" without a reason from the table, and never skip it
 when one applies. Name the reason in the gate's question (G1: the failed
 line; G2: the tools that will prompt). A burn never reaches the gate — see
 "Under burn" above (the task is burn's composite prompt and
-`BURN-STATE.json` exists, the same test as Step 5).
+`BURN-STATE.json` exists, the same test as Step 5). Neither does a run
+under `sleep` — see "Under `sleep`" above.
 
 **Direct start** (no reason). Output one line:
 **"Alle Berechtigungen erteilt — starte jetzt autonom."** Arm no autostart
