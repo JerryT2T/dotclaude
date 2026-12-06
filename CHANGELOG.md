@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.427.3] — 2026-12-06
+
+### Fixed
+- Home pane: the all-projects 🧹 cleanup starts at once as a background subagent instead of filling the prompt box; the chip reads "räumt auf …" and takes no press until the run ends.
+
 ## [0.427.2] — 2026-12-06
 
 ### Fixed
