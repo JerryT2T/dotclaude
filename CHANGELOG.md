@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.429.0] — 2026-12-06
+## [0.430.0] — 2026-12-06
 
 ### Changed
 - Burn mode (`/do-run burn`, "Budget verbrennen"): the limits are the job, not the prompt. The burn fills every 5-hour window and takes the week down to what you need at your own pace until the reset ("alles leer" in the prompt lifts that). When the queue runs short it finds the next round of work in the direction of your prompt instead of ending, with one wide last round before it says "nothing left".
