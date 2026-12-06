@@ -124,7 +124,7 @@ describe("run", () => {
     // 3 busy polls (90 s), then 4 min of quiet
     expect(elapsed).toBe(90_000 + bed.QUIET_MS);
     expect(written[0]).toMatchObject({ phase: "waiting", active: [] }); // the claim before the first poll
-    expect(written[1].active).toEqual([{ name: "A", why: "working", detail: "" }]);
+    expect(written[1].active).toEqual([{ name: "A", project: "", why: "working", detail: "" }]);
   });
 
   test("a session that starts working again during the quiet window restarts it", async () => {

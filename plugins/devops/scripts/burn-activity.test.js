@@ -254,7 +254,7 @@ describe("the shutdown watcher waits for a burn that comes back", () => {
     ba.beat({ session: "B", status: "running", ...opts(5) });
     const p = ba.pendingBurns({ now: at(60), file, alive: null });
     expect(p).toHaveLength(1);
-    expect(p[0]).toMatchObject({ id: "A", name: "app", why: "burn-pause" });
+    expect(p[0]).toMatchObject({ id: "A", name: "app", project: "app", why: "burn-pause" });
     expect(p[0].detail).toMatch(/^\d\d:\d\d$/);
   });
 

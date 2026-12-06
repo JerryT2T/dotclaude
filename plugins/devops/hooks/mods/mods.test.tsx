@@ -2490,7 +2490,7 @@ test('home: the bed chip "Ins Bett" asks in a banner with Ja / Nein, then starts
   expect(calls).toEqual([])
   await home.press({ key: 'home-bed-btn' })
   await home.press({ key: 'home-bed-yes' })
-  expect(await shows(/PC fährt herunter, sobald fertig: Karten/)).toBeDefined()
+  expect(await shows(/• Karten – 1 Sitzung/)).toBeDefined() // one line per repo under "Wartet auf:"
   expect(calls).toEqual(['start'])
   expect(await home.find({ text: /Ins-Bett-Modus läuft/ })).toBeDefined() // the amber banner says the mode is on
   // While armed the chip gives way to the banner: one control per state, the banner's own "Abbrechen".

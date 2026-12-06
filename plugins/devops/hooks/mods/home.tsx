@@ -37,7 +37,7 @@ const WEEK_MIN = 7 * 24 * 60
 const CONFIRM_PCT = 85
 /** Twin of scripts/bedtime-shutdown.js STALE_MS: a waiting state not updated this long has no watcher behind it. */
 const BED_STALE_MS = 3 * 60_000
-const BED_NAMES = 3
+const BED_NAMES = 4
 const BED_NAME_MAX = 24
 
 // ── pure ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -48,7 +48,8 @@ export type HomeKind = 'waiting' | 'running' | 'done' | 'other'
 export type HomeProject = { path: string; name: string; waiting: number; running: number; done: number; cleanup: number; batch: HomeSession | null; last: string }
 export type HomeRing = { label: string; pct: number; elapsed: number | null }
 /** The bedtime watcher as the pane shows it; `names` = the sessions it still waits for. */
-export type HomeBed = { phase: 'waiting' | 'person' | 'busy-job' | 'shutdown'; names: string[]; more: number; note: string; shutdownAt: number }
+/** `groups`: the repos still working, each with its count of active sessions, most first; `more` repos past those. */
+export type HomeBed = { phase: 'waiting' | 'person' | 'busy-job' | 'shutdown'; groups: { name: string; count: number }[]; more: number; note: string; shutdownAt: number }
 export type HomeModel = {
   waiting: HomeSession[]
   running: HomeSession[]
@@ -454,20 +455,36 @@ export function bedFrom(state: unknown, now: number): HomeBed | null {
   } else if (phase === 'waiting' || phase === 'person' || phase === 'busy-job') {
     if (typeof o.updatedAt !== 'number' || now - o.updatedAt > BED_STALE_MS) return null
   } else return null
-  const all = (Array.isArray(o.active) ? o.active : [])
-    .map(a => (a && typeof a === 'object' ? String((a as { name?: unknown }).name || '').trim() : ''))
-    .filter(Boolean)
-    // R8: three full titles would push the row's button out of a narrow pane.
-    .map(n => (n.length > BED_NAME_MAX ? `${n.slice(0, BED_NAME_MAX - 1)}…` : n))
-  return { phase, names: all.slice(0, BED_NAMES), more: Math.max(0, all.length - BED_NAMES), note: typeof o.note === 'string' ? o.note : '', shutdownAt }
+  // Grouped by repo: worktree and session names ("focused-sammet-b9d2a7-0e") say nothing at a glance (2026-12-06).
+  // A watcher from before `project` existed writes names only: each name then stands as its own group.
+  const counts = new Map<string, number>()
+  for (const a of Array.isArray(o.active) ? o.active : []) {
+    if (!a || typeof a !== 'object') continue
+    const r = a as { name?: unknown; project?: unknown }
+    let n = String(r.project || r.name || '').trim()
+    if (!n) continue
+    // R8: long names would push the row's button out of a narrow pane.
+    if (n.length > BED_NAME_MAX) n = `${n.slice(0, BED_NAME_MAX - 1)}…`
+    counts.set(n, (counts.get(n) || 0) + 1)
+  }
+  const all = [...counts].map(([name, count]) => ({ name, count })).sort((x, y) => y.count - x.count)
+  return { phase, groups: all.slice(0, BED_NAMES), more: Math.max(0, all.length - BED_NAMES), note: typeof o.note === 'string' ? o.note : '', shutdownAt }
+}
+
+/** The banner's list: "dotclaude – 2 Sitzungen" per repo, the repos past the cap as one closing line. */
+export function bedLines(b: HomeBed): string[] {
+  const lines = b.groups.map(g => `${g.name} – ${g.count} ${g.count === 1 ? 'Sitzung' : 'Sitzungen'}`)
+  if (b.more) lines.push(`${b.more} ${b.more === 1 ? 'weiteres Projekt' : 'weitere Projekte'}`)
+  return lines
 }
 
 export function bedText(b: HomeBed, now: number): string {
   if (b.phase === 'shutdown') return `🛏 PC fährt in ${Math.max(0, Math.round((b.shutdownAt - now) / 1000))} s herunter`
   if (b.phase === 'person') return '🛏 Alles fertig – PC fährt herunter, sobald du 5 min weg bist'
   if (b.phase === 'busy-job') return `🛏 Wartet auf ${b.note || 'einen laufenden Job'}`
-  if (!b.names.length) return '🛏 Keine Sitzung arbeitet mehr – PC fährt in wenigen Minuten herunter'
-  return `🛏 PC fährt herunter, sobald fertig: ${b.names.join(' · ')}${b.more ? ` (+${b.more})` : ''}`
+  if (!b.groups.length) return '🛏 Keine Sitzung arbeitet mehr – PC fährt in wenigen Minuten herunter'
+  const list = b.groups.map(g => `${g.name} (${g.count} ${g.count === 1 ? 'Sitzung' : 'Sitzungen'})`).join(', ')
+  return `🛏 Wartet auf: ${list}${b.more ? ` und ${b.more} ${b.more === 1 ? 'weiteres Projekt' : 'weitere Projekte'}` : ''}`
 }
 
 export function agoText(ms: number): string {
@@ -1790,7 +1807,11 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
       bedIcon(STATE_COLOR.waiting),
       <Box key="home-bed-words" flexDirection="column" flexGrow={1} flexShrink={1}>
         <Text key="home-bed-title" bold color={STATE_COLOR.waiting}>{bedBusy === 'cancel' ? 'Ins-Bett-Modus wird abgebrochen …' : 'Ins-Bett-Modus läuft'}</Text>
-        <Text key="home-bed-text" dimColor>{bedText(s.bed, now).replace(/^🛏\s*/u, '')}</Text>
+        {/* While sessions still work: one line per repo, so the list reads at a glance (2026-12-06). */}
+        {s.bed.phase === 'waiting' && s.bed.groups.length
+          ? [<Text key="home-bed-text" dimColor>Wartet auf:</Text>,
+            ...bedLines(s.bed).map((l, i) => <Text key={`home-bed-line-${i}`}>{`• ${l}`}</Text>)]
+          : <Text key="home-bed-text" dimColor>{bedText(s.bed, now).replace(/^🛏\s*/u, '')}</Text>}
       </Box>,
       bedBusy ? null : <Button key="home-bed-cancel" label="Abbrechen" onPress={() => { menuOpen = false; runBed($, ctx, 'cancel') }} />)
     : bedConfirm ? banner(neutral,

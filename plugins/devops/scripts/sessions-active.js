@@ -271,11 +271,29 @@ function shortName(name, cwd) {
 }
 
 /**
+ * The repo a session folder belongs to, by path shape only (this runs every poll for every
+ * session: no git spawn): the folder holding `.claude/worktrees/`, else the folder itself.
+ */
+function projectOf(cwd) {
+  const norm = String(cwd || '').replace(/\\/g, '/').replace(/\/+$/, '');
+  if (!norm) return '';
+  const m = /^(.*?)\/\.claude\/worktrees(?:\/|$)/.exec(norm);
+  return path.posix.basename(m && m[1] ? m[1] : norm);
+}
+
+/** The last `"cwd"` a transcript tail names: the folder of a session that keeps no record. */
+function cwdOfTail(text) {
+  const all = String(text || '').match(/"cwd":"(?:[^"\\]|\\.)*"/g);
+  if (!all) return '';
+  try { return JSON.parse(`{${all[all.length - 1]}}`).cwd || ''; } catch { return ''; }
+}
+
+/**
  * One snapshot of every session on this machine.
  * @param {{ home?: string, now?: number, selfIds?: string[], isAlive?: (pid: number) => boolean,
  *   bootMs?: number, cache?: Map<string, object>, openTasks?: (file: string) => Array<{ name: string, at?: number }> }} [o]
  *   `cache` (kept by a polling caller) spares re-reading a transcript that did not change.
- * @returns {{ active: Array<{ id: string, hostId: string, name: string, why: string, detail: string }>, sessions: number }}
+ * @returns {{ active: Array<{ id: string, hostId: string, name: string, project: string, why: string, detail: string }>, sessions: number }}
  */
 function check(o = {}) {
   const home = o.home || path.join(os.homedir(), '.claude');
@@ -322,7 +340,7 @@ function check(o = {}) {
       tasks: busy ? [] : [...new Set((read.tasks || []).filter(x => ofThisProcess(x.at)).map(x => x.name).filter(Boolean))],
       now,
     });
-    if (v.active) active.push({ id: r.sessionId, hostId: r.hostSessionId || '', name: shortName(r.name, r.cwd), why: v.why, detail: v.detail });
+    if (v.active) active.push({ id: r.sessionId, hostId: r.hostSessionId || '', name: shortName(r.name, r.cwd), project: projectOf(r.cwd), why: v.why, detail: v.detail });
   }
 
   // Fallback net: a transcript no live record claims, written just now (a client that keeps no record).
@@ -330,7 +348,9 @@ function check(o = {}) {
     if (claimed.has(id) || self.has(id)) continue;
     const t = transcriptOf(files);
     if (t.life && now - t.life < FRESH_MS) {
-      active.push({ id, hostId: '', name: shortName('', path.basename(path.dirname(t.file))), why: 'transcript', detail: '' });
+      let cwd = '';
+      try { cwd = cwdOfTail(readTail(t.file)); } catch { /* the name stays the slug */ }
+      active.push({ id, hostId: '', name: shortName('', cwd || path.basename(path.dirname(t.file))), project: projectOf(cwd), why: 'transcript', detail: '' });
     }
   }
   // A burn that paused for its 5-hour window (or was stopped by the limit with
@@ -409,6 +429,6 @@ async function main(argv) {
 if (require.main === module) main(process.argv.slice(2)).then(c => process.exit(c));
 
 module.exports = {
-  check, waitUntilQuiet, verdictFor, parseTail, cronFireAt, readRecords, indexTranscripts, transcriptOf, shortName, selfIdsFrom,
+  check, waitUntilQuiet, verdictFor, parseTail, cronFireAt, readRecords, indexTranscripts, transcriptOf, shortName, projectOf, cwdOfTail, selfIdsFrom,
   EXIT_ACTIVE, STALL_MS, TASK_QUIET_MS, ASK_GRACE_MS, SOON_MS, FRESH_MS, WAITER_RE,
 };

@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.435.0] — 2026-12-06
+
+### Changed
+- Home pane: the bedtime banner lists what it still waits for per repo, one line each ("dotclaude – 2 Sitzungen"), instead of worktree and session names.
+
 ## [0.434.1] — 2026-12-06
 
 ### Fixed
