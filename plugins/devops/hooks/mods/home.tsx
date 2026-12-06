@@ -471,6 +471,13 @@ export function bedFrom(state: unknown, now: number): HomeBed | null {
   return { phase, groups: all.slice(0, BED_NAMES), more: Math.max(0, all.length - BED_NAMES), note: typeof o.note === 'string' ? o.note : '', shutdownAt }
 }
 
+/** The banner's list: "dotclaude – 2 Sitzungen" per repo, the repos past the cap as one closing line. */
+export function bedLines(b: HomeBed): string[] {
+  const lines = b.groups.map(g => `${g.name} – ${g.count} ${g.count === 1 ? 'Sitzung' : 'Sitzungen'}`)
+  if (b.more) lines.push(`${b.more} ${b.more === 1 ? 'weiteres Projekt' : 'weitere Projekte'}`)
+  return lines
+}
+
 export function bedText(b: HomeBed, now: number): string {
   if (b.phase === 'shutdown') return `🛏 PC fährt in ${Math.max(0, Math.round((b.shutdownAt - now) / 1000))} s herunter`
   if (b.phase === 'person') return '🛏 Alles fertig – PC fährt herunter, sobald du 5 min weg bist'
@@ -1800,7 +1807,11 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
       bedIcon(STATE_COLOR.waiting),
       <Box key="home-bed-words" flexDirection="column" flexGrow={1} flexShrink={1}>
         <Text key="home-bed-title" bold color={STATE_COLOR.waiting}>{bedBusy === 'cancel' ? 'Ins-Bett-Modus wird abgebrochen …' : 'Ins-Bett-Modus läuft'}</Text>
-        <Text key="home-bed-text" dimColor>{bedText(s.bed, now).replace(/^🛏\s*/u, '')}</Text>
+        {/* While sessions still work: one line per repo, so the list reads at a glance (2026-12-06). */}
+        {s.bed.phase === 'waiting' && s.bed.groups.length
+          ? [<Text key="home-bed-text" dimColor>Wartet auf:</Text>,
+            ...bedLines(s.bed).map((l, i) => <Text key={`home-bed-line-${i}`}>{`• ${l}`}</Text>)]
+          : <Text key="home-bed-text" dimColor>{bedText(s.bed, now).replace(/^🛏\s*/u, '')}</Text>}
       </Box>,
       bedBusy ? null : <Button key="home-bed-cancel" label="Abbrechen" onPress={() => { menuOpen = false; runBed($, ctx, 'cancel') }} />)
     : bedConfirm ? banner(neutral,

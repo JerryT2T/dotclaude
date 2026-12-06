@@ -1,7 +1,7 @@
 // devops Home pane (concept docs/concepts/20261121-1400-devops-home): the pure model behind the pane.
 import { expect, test } from 'claude-code/testing'
 
-import { agoText, batchPrompt, bedFrom, cleanupAllPrompt, sessionKind, bedText, cleanupFrom, prereqSummary, homeModel, infoTiles, isBatchTitle, kindOf, needsConfirm, paceWord, projectOf, ringSvgSource, ringsFrom, resetText, sessionsFrom } from './home'
+import { agoText, batchPrompt, bedFrom, cleanupAllPrompt, sessionKind, bedLines, bedText, cleanupFrom, prereqSummary, homeModel, infoTiles, isBatchTitle, kindOf, needsConfirm, paceWord, projectOf, ringSvgSource, ringsFrom, resetText, sessionsFrom } from './home'
 import { apiCreditFrom, apiCreditLabel, barLabel, barPct, bedChipSvg, bedControl, bedSvg, costDetail, costShare, newestOf, offText, pctText, prereqWord, signedPct, signedTokens, statModel, styleFrom, styleLabel, tourDone, TOUR_STEPS } from './home'
 import { blankLabel, chipSvg, deepLinkCommands, gearSvg, refreshSvg, scopeText, switchSvg, textSvg } from './home'
 import { browserNote, browsersFrom, prereqRows, THREAD_REQUEST_NOTE, threadCopyFrom, threadCopyNote, threadMeaning, threadProjectLabel, threadProjectName, threadsFrom, versionAtLeast, versionFrom } from './home'
@@ -178,6 +178,8 @@ test('home: the bedtime row shows only a watcher that is really armed', () => {
   ] }, now)
   expect(grouped!.groups).toEqual([{ name: 'dotclaude', count: 2 }, { name: 'mollywator', count: 1 }])
   expect(bedText(grouped!, now)).toBe('🛏 Wartet auf: dotclaude (2 Sitzungen), mollywator (1 Sitzung)')
+  expect(bedLines(grouped!)).toEqual(['dotclaude – 2 Sitzungen', 'mollywator – 1 Sitzung'])
+  expect(bedLines(old!).at(-1)).toBe('1 weiteres Projekt')
   expect(bedText(bedFrom({ ...waiting, active: [] }, now)!, now)).toBe('🛏 Keine Sitzung arbeitet mehr – PC fährt in wenigen Minuten herunter')
   expect(bedText(bedFrom({ ...waiting, phase: 'busy-job', note: 'ffmpeg.exe' }, now)!, now)).toBe('🛏 Wartet auf ffmpeg.exe')
   expect(bedText(bedFrom({ ...waiting, phase: 'person' }, now)!, now)).toContain('sobald du 5 min weg bist')
