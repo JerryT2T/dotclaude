@@ -439,3 +439,60 @@ describe('card-pregate — security finding without an open point (#709)', () =>
     expect(check(input, { home, tmp }).refuse).toBe(false);
   });
 });
+
+describe('card-pregate — work of an earlier process is not running', () => {
+  const LAUNCH = Date.parse('2026-12-01T15:23:00.000Z');
+  const stampedAgent = at => OPEN_AGENT.split('\n')
+    .map(l => JSON.stringify({ ...JSON.parse(l), timestamp: new Date(at).toISOString() })).join('\n');
+  const record = (startedAt, pid = 4242) => {
+    const dir = path.join(home, '.claude', 'sessions');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, `${pid}.json`), JSON.stringify({ pid, sessionId: sid, startedAt }));
+  };
+
+  test('a launch before the process started gives no pending finding', () => {
+    setup({ transcript: stampedAgent(LAUNCH) });
+    record(LAUNCH + 3 * 24 * 3600_000);
+    expect(check({ ...ok, session_id: sid }, { home, tmp }).refuse).toBe(false);
+  });
+
+  test('a launch after the process started still refuses', () => {
+    setup({ transcript: stampedAgent(LAUNCH) });
+    record(LAUNCH - 3600_000);
+    const r = check({ ...ok, session_id: sid }, { home, tmp });
+    expect(r.refuse).toBe(true);
+    expect(r.text).toMatch(/devops:research/);
+  });
+
+  test('within the 60 s slack the launch still counts', () => {
+    setup({ transcript: stampedAgent(LAUNCH) });
+    record(LAUNCH + 30_000);
+    expect(check({ ...ok, session_id: sid }, { home, tmp }).refuse).toBe(true);
+  });
+
+  test('the latest of several records for the session decides', () => {
+    setup({ transcript: stampedAgent(LAUNCH) });
+    record(LAUNCH - 3600_000, 1111);
+    record(LAUNCH + 3600_000, 2222);
+    expect(check({ ...ok, session_id: sid }, { home, tmp }).refuse).toBe(false);
+  });
+
+  test('no session record still refuses', () => {
+    setup({ transcript: stampedAgent(LAUNCH) });
+    expect(check({ ...ok, session_id: sid }, { home, tmp }).refuse).toBe(true);
+  });
+
+  test('an untimed launch still refuses', () => {
+    setup({ transcript: OPEN_AGENT });
+    record(LAUNCH + 3 * 24 * 3600_000);
+    expect(check({ ...ok, session_id: sid }, { home, tmp }).refuse).toBe(true);
+  });
+
+  test('a record of another session is ignored', () => {
+    setup({ transcript: stampedAgent(LAUNCH) });
+    const dir = path.join(home, '.claude', 'sessions');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, '9.json'), JSON.stringify({ pid: 9, sessionId: 'other', startedAt: LAUNCH + 3600_000 }));
+    expect(check({ ...ok, session_id: sid }, { home, tmp }).refuse).toBe(true);
+  });
+});

@@ -488,6 +488,19 @@ function messagedAgentId(text, input, launched) {
   return launched.get(to) || launched.get(to.replace(ADDRESS_REF_RE, '')) || '';
 }
 
+/** Raw-line prefilter for an `api-request-blob` transcript entry. */
+const API_REQUEST_BLOB_MARKER = '"api-request-blob"';
+
+/** True when the JSONL line itself is an `api-request-blob` entry (not one quoting the word). */
+function isApiRequestBlob(line) {
+  try {
+    const e = JSON.parse(line);
+    return !!e && e.type === 'api-request-blob';
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Walk a JSONL transcript and return the background work still open at its end.
  *
@@ -530,6 +543,13 @@ function scanOpenTasks(transcriptContent, opts) {
   for (const [seq, raw] of transcriptContent.split('\n').entries()) {
     const line = raw.trim();
     if (!line) continue;
+
+    // An `api-request-blob` entry is a later copy of messages already written
+    // (the request body sent to the API): no timestamp, and it would replay a
+    // launch with `at` 0 — or an old notification after a resume re-opened the
+    // agent. Every notification it carries is also on its own line (checked on
+    // 200 local transcripts, 507 copied notifications, none only in a blob).
+    if (line.includes(API_REQUEST_BLOB_MARKER) && isApiRequestBlob(line)) continue;
 
     // A task-notification can arrive wrapped in several entry shapes
     // (queue-operation, attachment, user message). Match the raw line — the

@@ -109,6 +109,7 @@ const {
   PENDING_TAIL_BYTES,
 } = require('../lib/card-guard');
 const { scanOpenTasksInFile, openTaskNames, scanLinkedSessionsInFile } = require('../lib/pending-tasks');
+const { processStartOf, launchedByProcess } = require('../lib/process-start');
 const { completionMcpDown: completionMcpState } = require('../lib/mcp-heartbeat');
 const { releaseOnce } = require('../lib/run-once');
 const { isGuideActive, isGuideLoopLive } = require('../../scripts/guide-active-state');
@@ -332,7 +333,12 @@ process.stdin.on('end', () => {
   const transcript = silent ? '' : safeReadTranscript(hook.transcript_path, PENDING_TAIL_BYTES);
   // A /send-to-project turn hands a summary to a Claude Project: its prose is no answer that owes a card.
   const substantial = isSubstantialAnswer(transcript) && !sendToProjectOnlyTurn(transcript);
-  const openTaskItems = silent ? [] : scanOpenTasksInFile(hook.transcript_path, PENDING_TAIL_BYTES);
+  // Work launched before this process started died with the old process (a CLI
+  // update or app restart) and will never send its notification.
+  const openTaskItems = silent ? [] : launchedByProcess(
+    scanOpenTasksInFile(hook.transcript_path, PENDING_TAIL_BYTES, { times: true }),
+    processStartOf(sessionId),
+  );
   const openTasks = openTaskNames(openTaskItems);
   // #1199: the session's own live work it waits on — backgrounded Bash / a
   // workflow still open, or a Monitor / wake-up this turn armed. Ending the

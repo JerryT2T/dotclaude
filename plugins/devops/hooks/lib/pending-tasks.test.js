@@ -1148,3 +1148,42 @@ describe('isDevServer (#964)', () => {
     expect(isDevServer(undefined)).toBe(false);
   });
 });
+
+describe('scanOpenTasks — api-request-blob copies are no events', () => {
+  const LAUNCH_AT = '2026-12-01T15:23:00.000Z';
+  const stamped = (line, ts) => JSON.stringify({ ...JSON.parse(line), timestamp: ts });
+  /** The request copy the harness writes later: no timestamp, the launch messages replayed. */
+  const blob = (...lines) => JSON.stringify({
+    type: 'api-request-blob',
+    sessionId: 's',
+    hash: 'h',
+    message: { role: 'user', content: lines.flatMap(l => JSON.parse(l).message.content) },
+  });
+  const launch = [stamped(AGENT_START[0], LAUNCH_AT), stamped(AGENT_START[1], LAUNCH_AT)];
+
+  test('a blob copy of the launch keeps the launch time', () => {
+    const open = scanOpenTasks([...launch, blob(...AGENT_START)].join('\n'), { times: true });
+    expect(open).toEqual([{ id: 'a75d674f7108dd6c8', kind: 'agent', name: 'devops:builder', at: Date.parse(LAUNCH_AT) }]);
+  });
+
+  test('a blob copy of the launch after the notification does not re-open it', () => {
+    const lines = [...launch, notification('a75d674f7108dd6c8'), blob(...AGENT_START)];
+    expect(scanOpenTasks(lines.join('\n'), { times: true })).toEqual([]);
+  });
+
+  test('a blob carrying an old notification does not close a resumed agent', () => {
+    const old = JSON.stringify({
+      type: 'api-request-blob',
+      sessionId: 's',
+      hash: 'h',
+      message: { role: 'user', content: [{ type: 'text', text: '<task-notification>\n<task-id>a75d674f7108dd6c8</task-id>\n<status>completed</status>\n</task-notification>' }] },
+    });
+    const lines = [...launch, notification('a75d674f7108dd6c8'), ...send('toolu_s', 'a75d674f7108dd6c8', SEND_RESUMED), old];
+    expect(scanOpenTasks(lines.join('\n')).map(t => t.id)).toEqual(['a75d674f7108dd6c8']);
+  });
+
+  test('a line only quoting the word is still scanned', () => {
+    const quoting = [toolUse('toolu_1', 'Agent', { subagent_type: 'devops:builder', run_in_background: true, prompt: 'skip "api-request-blob" lines' }), AGENT_START[1]];
+    expect(scanOpenTasks(quoting.join('\n')).map(t => t.id)).toEqual(['a75d674f7108dd6c8']);
+  });
+});
