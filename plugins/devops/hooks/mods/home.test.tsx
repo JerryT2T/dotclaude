@@ -167,12 +167,21 @@ test('home: the bedtime row shows only a watcher that is really armed', () => {
   const now = 1_000_000_000
   const waiting = { phase: 'waiting', updatedAt: now - 30_000, active: [{ name: 'A' }, { name: 'B' }, { name: 'C' }, { name: 'D' }, { name: '' }], note: '', shutdownAt: 0 }
   const bed = bedFrom(waiting, now)
-  expect(bed).toEqual({ phase: 'waiting', names: ['A', 'B', 'C'], more: 1, note: '', shutdownAt: 0 })
-  expect(bedText(bed!, now)).toBe('🛏 PC fährt herunter, sobald fertig: A · B · C (+1)')
+  // A watcher from before `project` existed: each name is its own group, four shown, the rest counted.
+  const old = bedFrom({ ...waiting, active: [...waiting.active, { name: 'E' }] }, now)
+  expect(old).toEqual({ phase: 'waiting', groups: ['A', 'B', 'C', 'D'].map(name => ({ name, count: 1 })), more: 1, note: '', shutdownAt: 0 })
+  expect(bedText(old!, now)).toBe('🛏 Wartet auf: A (1 Sitzung), B (1 Sitzung), C (1 Sitzung), D (1 Sitzung) und 1 weiteres Projekt')
+  expect(bed!.groups).toHaveLength(4)
+  // Grouped by repo, most sessions first: worktree names never reach the line.
+  const grouped = bedFrom({ ...waiting, active: [
+    { name: 'focused-sammet-b9d2a7-0e', project: 'dotclaude' }, { name: 'Karten', project: 'mollywator' }, { name: 'silly-dhawan-0bee7e-38', project: 'dotclaude' },
+  ] }, now)
+  expect(grouped!.groups).toEqual([{ name: 'dotclaude', count: 2 }, { name: 'mollywator', count: 1 }])
+  expect(bedText(grouped!, now)).toBe('🛏 Wartet auf: dotclaude (2 Sitzungen), mollywator (1 Sitzung)')
   expect(bedText(bedFrom({ ...waiting, active: [] }, now)!, now)).toBe('🛏 Keine Sitzung arbeitet mehr – PC fährt in wenigen Minuten herunter')
   expect(bedText(bedFrom({ ...waiting, phase: 'busy-job', note: 'ffmpeg.exe' }, now)!, now)).toBe('🛏 Wartet auf ffmpeg.exe')
   expect(bedText(bedFrom({ ...waiting, phase: 'person' }, now)!, now)).toContain('sobald du 5 min weg bist')
-  expect(bedFrom({ ...waiting, active: [{ name: 'Ein sehr langer Sitzungstitel, der die Zeile sprengt' }] }, now)!.names).toEqual(['Ein sehr langer Sitzung…'])
+  expect(bedFrom({ ...waiting, active: [{ name: 'Ein sehr langer Sitzungstitel, der die Zeile sprengt' }] }, now)!.groups).toEqual([{ name: 'Ein sehr langer Sitzung…', count: 1 }])
   // a watcher that stopped updating its state, a final phase, a shutdown already past, no file
   expect(bedFrom({ ...waiting, updatedAt: now - 181_000 }, now)).toBe(null)
   expect(bedFrom({ ...waiting, phase: 'cancelled' }, now)).toBe(null)

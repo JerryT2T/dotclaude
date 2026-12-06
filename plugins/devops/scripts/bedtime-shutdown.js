@@ -21,7 +21,7 @@
  * session that still works.
  *
  * State: `~/.claude/bedtime-shutdown.json`, rewritten on every poll —
- *   { pid, startedAt, capAt, updatedAt, phase, active: [{ name, why, detail }],
+ *   { pid, startedAt, capAt, updatedAt, phase, active: [{ name, project, why, detail }],
  *     quietSince, shutdownAt, note }
  *   phase: waiting | person | busy-job | shutdown | expired | cancelled | failed
  * A reader treats a `waiting`-family state not updated for STALE_MS as dead.
@@ -268,7 +268,8 @@ function waitForClaim(pid, ms = 10_000) {
   return null;
 }
 
-const brief = active => active.slice(0, 12).map(a => ({ name: a.name, why: a.why, detail: a.detail }));
+// `project` lets the Home pane count sessions per repo; 40 keeps those counts whole on any real machine.
+const brief = active => active.slice(0, 40).map(a => ({ name: a.name, project: a.project || '', why: a.why, detail: a.detail }));
 
 /**
  * The watcher loop. deps (tests): now, sleep, check, idleSec, busy, shutdown, write, cancelled.

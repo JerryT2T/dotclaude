@@ -113,7 +113,23 @@ describe("check", () => {
     record(2, { sessionId: "b", status: "idle", statusUpdatedAt: NOW - MIN, name: "⏳ ➜ 🤖🤖🤖 Uploader" });
     transcript("a", [line("user", "los", NOW - MIN)]);
     transcript("b", [line("user", "los", NOW - MIN)]);
-    expect(run()).toEqual({ active: [{ id: "a", hostId: "", name: "Karten", why: "working", detail: "" }], sessions: 2 });
+    expect(run()).toEqual({ active: [{ id: "a", hostId: "", name: "Karten", project: "", why: "working", detail: "" }], sessions: 2 });
+  });
+
+  test("each active session names its repo: a worktree counts for the repo that holds it", () => {
+    record(1, { sessionId: "a", status: "busy", statusUpdatedAt: NOW - MIN, name: "focused-sammet-b9d2a7-0e", cwd: "P:\\Projects\\dotclaude\\.claude\\worktrees\\focused-sammet-b9d2a7" });
+    record(2, { sessionId: "b", status: "busy", statusUpdatedAt: NOW - MIN, name: "Karten", cwd: "/home/u/mollywator" });
+    transcript("a", [line("user", "los", NOW - MIN)]);
+    transcript("b", [line("user", "los", NOW - MIN)]);
+    expect(run().active.map(a => a.project).sort()).toEqual(["dotclaude", "mollywator"]);
+  });
+
+  test("projectOf and cwdOfTail read the repo from a folder and from a transcript tail", () => {
+    expect(sa.projectOf("P:\\Projects\\dotclaude\\.claude\\worktrees\\x\\sub")).toBe("dotclaude");
+    expect(sa.projectOf("P:/Projects/app/")).toBe("app");
+    expect(sa.projectOf("")).toBe("");
+    expect(sa.cwdOfTail('{"cwd":"P:\\\\Projects\\\\a"}\n{"cwd":"P:\\\\Projects\\\\b"}')).toBe("P:\\Projects\\b");
+    expect(sa.cwdOfTail("no cwd here")).toBe("");
   });
 
   test("the name drops the status head of every title generation", () => {

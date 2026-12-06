@@ -331,7 +331,8 @@ function pendingBurns({ now = clockMs(), file = activityFile(), alive = liveSess
     if (!Number.isFinite(resumeAt) || now > resumeAt + RESUME_OVERDUE_MS) continue;
     const d = new Date(resumeAt);
     const hhmm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-    out.push({ id: s.id, hostId: '', name: s.project ? path.basename(String(s.project)) : 'Burn', why: 'burn-pause', detail: hhmm });
+    const project = s.project ? require('./sessions-active.js').projectOf(String(s.project)) : '';
+    out.push({ id: s.id, hostId: '', name: project || 'Burn', project, why: 'burn-pause', detail: hhmm });
   }
   return out;
 }
