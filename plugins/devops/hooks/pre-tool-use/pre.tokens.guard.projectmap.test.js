@@ -51,6 +51,8 @@ function run(dir, sid, toolName, toolInput) {
     cwd: dir,
     input: JSON.stringify({ tool_name: toolName, tool_input: toolInput, session_id: sid }),
     encoding: "utf8",
+    // A loaded machine must not turn the 5 s generation budget into a stale map.
+    env: { ...process.env, DEVOPS_PROJECT_MAP_TIMEOUT_MS: "60000" },
   });
   let context = "";
   try { context = JSON.parse(res.stdout).hookSpecificOutput.additionalContext; } catch { /* no JSON = nothing injected */ }

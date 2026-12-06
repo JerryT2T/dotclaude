@@ -215,7 +215,7 @@ function currentProjectMap(projectMap, key) {
   const gen = path.join(__dirname, '..', '..', 'scripts', 'gen-project-map.mjs');
   if (fs.existsSync(gen)) {
     const run = (args) => require('child_process').execFileSync(process.execPath, [gen, ...args], {
-      stdio: 'ignore', timeout: 5000, windowsHide: true,
+      stdio: 'ignore', timeout: Number(process.env.DEVOPS_PROJECT_MAP_TIMEOUT_MS) || 5000, windowsHide: true,
     });
     if (isMapTracked()) {
       const tmp = path.join(os.tmpdir(), `devops_projectmap_${key}_${process.pid}.md`);
