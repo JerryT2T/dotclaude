@@ -51,7 +51,7 @@ function ancestorPids(max = 6) {
  * and was closed again. Records whose pid is dead are ignored — a lingering
  * newer record must not hide work the live process launched. Among the live
  * ones, the record of the process the hook runs under (parent or ancestor)
- * wins, else the newest start. No live record → 0 (callers keep every item).
+ * wins, else the oldest live start (fail closed). No live record → 0 (callers keep every item).
  * @param {string} sessionId
  * @param {{ home?: string, alive?: (pid: number) => boolean, ancestors?: number[] }} [o]
  *   — the OS home directory (holds `.claude/`); liveness check and ancestor pids (tests)
@@ -65,8 +65,12 @@ function processStartOf(sessionId, { home = os.homedir(), alive = isAlive, ances
   const live = [];
   for (const n of names) {
     if (!/^\d+\.json$/.test(n)) continue;
+    let raw;
+    try { raw = fs.readFileSync(path.join(dir, n), 'utf8'); } catch { continue; }
+    // Hundreds of stale records are common: skip the parse unless the id is in it.
+    if (!raw.includes(sessionId)) continue;
     let r;
-    try { r = JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8')); } catch { continue; }
+    try { r = JSON.parse(raw); } catch { continue; }
     if (!r || r.sessionId !== sessionId || !Number.isFinite(r.startedAt)) continue;
     const pid = Number.isInteger(r.pid) ? r.pid : Number(n.slice(0, -5));
     if (!alive(pid)) continue;
@@ -78,7 +82,10 @@ function processStartOf(sessionId, { home = os.homedir(), alive = isAlive, ances
     const own = live.find(x => x.pid === a);
     if (own) return own.startedAt;
   }
-  return Math.max(...live.map(x => x.startedAt));
+  // No own record found (win32/macOS see only the direct parent, usually a
+  // shell): the OLDEST live start keeps the most items — two live processes on
+  // one session (Desktop + CLI) must not drop what the older one launched.
+  return Math.min(...live.map(x => x.startedAt));
 }
 
 /**

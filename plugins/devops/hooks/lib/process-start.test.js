@@ -35,11 +35,11 @@ describe('processStartOf', () => {
     expect(processStartOf(SID, { home, alive: alive(100, 200), ancestors: [7, 100] })).toBe(1000);
   });
 
-  it('no ancestor match → the newest live record', () => {
+  it('no ancestor match → the oldest live record (fail closed: keeps the most items)', () => {
     record(100, 1000);
     record(200, 5000);
     record(300, 9000, 'other');
-    expect(processStartOf(SID, { home, alive: alive(100, 200, 300), ancestors: [7] })).toBe(5000);
+    expect(processStartOf(SID, { home, alive: alive(100, 200, 300), ancestors: [7] })).toBe(1000);
   });
 
   it('the real liveness check: this test process is alive, a huge pid is not', () => {
