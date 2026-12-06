@@ -622,6 +622,7 @@ async function homeCtx($: EngineInterface): Promise<HomeCtx> {
     opt: { on: opt.on, sessionOff: opt.sessionOff, projectOff: opt.projectOff, globalOff: opt.globalOff === true },
     budget: await bandBudget($, await read($, budget), now).catch(() => null),
     root: await repoRoot($),
+    cwd: sessionCwd,
     loadInfo: () => loadInfo($),
     switchOpt: async (mode, scope) => {
       if (mode === 'off') return pressOpt($, 'off', scope)

@@ -375,10 +375,12 @@ test('home: the live sidebar mark decides the counts; stale 👉 / ⏳ titles of
   expect(sessionKind({ id: 'x', title: '👉 ➜ ❓ X', project: '', link: '', running: false, archived: false, at: '', state: '' })).toBe('waiting')
 })
 
-test('home: the all-projects 🧹 request lists every repo with open items, the most first', () => {
-  const t = cleanupAllPrompt({ 'P:/Projects/a': 0, 'P:/Projects/b': 2, 'P:/Projects/c': 5 })
-  expect(t).toMatch(/^🧹 Branches und Worktrees aller Projekte aufräumen: `P:\/Projects\/c` \(5\), `P:\/Projects\/b` \(2\)\./)
+test('home: the all-projects 🧹 brief lists every repo with open items, the most first, and spares this session', () => {
+  const t = cleanupAllPrompt({ 'P:/Projects/a': 0, 'P:/Projects/b': 2, 'P:/Projects/c': 5 }, 'P:/Projects/c/.claude/worktrees/me')
+  expect(t).toContain('- P:/Projects/c (5 open items)\n- P:/Projects/b (2 open items)')
   expect(t).not.toContain('Projects/a')
-  expect(t).toContain('auto-cleanup')
+  expect(t).toContain('the worktree P:/Projects/c/.claude/worktrees/me (this session)')
+  expect(t).toContain('git branch -d (never -D)')
+  expect(t).toContain('## Braucht deine Entscheidung')
   expect(homeModel([], { 'P:/Projects/b': 2 }, {}).cleanupBy).toEqual({ 'P:/Projects/b': 2 })
 })
