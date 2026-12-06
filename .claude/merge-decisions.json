@@ -335,6 +335,18 @@
         ]
       }
     ],
+    "docs/dev/mods.md›Home pane: redraws and tiles›text": [
+      {
+        "ship": "fix/home-cleanup-all-direct",
+        "by": "JerryT2T",
+        "value": "upstream row kept verbatim, one clause on the all-projects 🧹 inserted",
+        "decided": true,
+        "at": "2026-12-06T11:42:02.972Z",
+        "hunks": [
+          "8b96b905b63c"
+        ]
+      }
+    ],
     "docs/dev/mods.md›Home pane: redraws and tiles›tiles": [
       {
         "ship": "claude/project-thread-nrxv74",
