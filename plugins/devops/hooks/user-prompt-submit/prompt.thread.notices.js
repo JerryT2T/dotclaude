@@ -4,7 +4,7 @@
  * @version 0.5.0
  * @event UserPromptSubmit
  * @plugin devops
- * @description Four things at the first prompts of a Claude Projects thread.
+ * @description Five things at the first prompts of a Claude Projects thread.
  *   Feature `project-threads` (mode `on`) only; a Desktop or terminal session
  *   gets nothing.
  *   1. Session-start notices for the Desktop user ("Show the user this line
@@ -46,6 +46,8 @@
  *      project id, so the folder of the first local thread (its main checkout)
  *      is recorded once as the project's name (`projectNames`); a name the user
  *      gave with `scripts/thread-location.js name` stays.
+ *   5. One line per thread session: PRs come from the ship step, `gh pr create` is
+ *      blocked by pre.ship.guard (which blocks in every repo).
  *   Neither 2, 3 nor 4 runs in a cloud container (CLAUDE_CODE_REMOTE=true): its state does
  *   not persist, the hint would repeat in every thread.
  */
@@ -60,6 +62,14 @@ const FLAG = 'dotclaude-devops-thread-notices';
 const LINE =
   '[thread-notices] Session-start notices ("show the user this line verbatim": versions, budget login, ' +
   'orphan / backup / MCP / team lines) are for the Desktop user. Do not post them into this thread.';
+
+const PR_FLAG = 'dotclaude-devops-thread-pr-notice';
+
+/** The ship guard blocks `gh pr create` / `gh pr merge` in every repo, so every thread gets the line. */
+const PR_LINE =
+  '[thread-pr] PRs in this repo are opened by the devops ship step, not by `gh pr create`: push the branch, ' +
+  'then end on the completion card (`ready`), or run do-ship when the person asked to ship. ' +
+  '`gh pr create` / `gh pr merge` are blocked here.';
 
 const SNIPPET_REL = 'deep-knowledge/project-instructions-snippet.md';
 
@@ -136,6 +146,11 @@ const BLOCK_REMOVE_TEXT = {
 function decide({ mode, said, held = false }) {
   if (mode !== 'on' || said || held) return null;
   return LINE;
+}
+
+/** @returns {string|null} the PR line once per thread session, or null. */
+function prNotice({ mode, said }) {
+  return mode !== 'on' || said ? null : PR_LINE;
 }
 
 const scriptCmd = (pluginRoot, projectId) =>
@@ -234,6 +249,14 @@ if (require.main === module) {
         parts.push(line);
       }
       try {
+        const prSaid = readSessionFile(PR_FLAG, hook.session_id, { exact: true }) !== null;
+        const pr = prNotice({ mode, said: prSaid });
+        if (pr) {
+          try { writeSessionFile(sessionFile(PR_FLAG, hook.session_id), '1'); } catch { /* advisory */ }
+          parts.push(pr);
+        }
+      } catch { /* advisory */ }
+      try {
         const seen = require('../lib/thread-seen');
         const id = P.projectId(typeof hook.prompt_raw === 'string' ? hook.prompt_raw : hook.prompt);
         let lang = 'de';
@@ -261,4 +284,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { decide, hint, blockCheck, nameProject, LINE, FLAG, HINT_TEXT, BLOCK_TEXT, BLOCK_REMOVE_TEXT, SENT_TEXT, setupSentText };
+module.exports = { decide, prNotice, PR_LINE, PR_FLAG, hint, blockCheck, nameProject, LINE, FLAG, HINT_TEXT, BLOCK_TEXT, BLOCK_REMOVE_TEXT, SENT_TEXT, setupSentText };
