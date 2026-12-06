@@ -340,7 +340,7 @@ function main(hook) {
   promotePushHead(call, found.contract, root, C, budget, SMALL_GIT_BUDGET_MS);
   if (!call.gates.length) return ok();
 
-  const pass = subagentPass(hook, call, found.contract, RC);
+  const pass = subagentPass(hook, call, found.contract);
   if (pass) {
     if (!call.gates.length) {
       const r = ok();
@@ -362,7 +362,7 @@ function main(hook) {
  * commits, the card, the release) still enforce the run. → the context line
  * for the subagent, or null when nothing was dropped.
  */
-function subagentPass(hook, call, contract, RC) {
+function subagentPass(hook, call, contract) {
   if (!hook || !hook.agent_id || !contract || contract.source !== 'fallback') return null;
   const before = call.gates.length;
   call.gates = call.gates.filter(g => g !== 'edit' && g !== 'commit');

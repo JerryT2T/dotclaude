@@ -101,7 +101,7 @@ function isValidHtmlPath(p) {
  */
 function pageUrl(state) {
   const rel = String(state.html_path || '').replace(/\\/g, '/');
-  return `http://localhost:${state.port}/${encodeURI(rel)}`;
+  return `http://localhost:${state.port}/${rel.split("/").map(encodeURIComponent).join("/")}`;
 }
 
 /** True when `obj` is a state file this hook can act on. Pure. */
