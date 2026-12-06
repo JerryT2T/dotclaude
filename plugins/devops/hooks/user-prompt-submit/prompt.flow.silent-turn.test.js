@@ -16,6 +16,22 @@ describe("isMachineTurn — prompts nobody typed", () => {
     expect(isMachineTurn('<system-reminder>\n<tools-used-before-summary>Write</tools-used-before-summary>\n</system-reminder>\n' + handBack)).toBe(true);
   });
 
+  test("the harness note after the hand-back keeps it a machine turn", () => {
+    const handBack = 'Another Claude session sent a message:\n<agent-message from="a">x #1</agent-message>\n\nThat "other Claude session" is an agent working inside this same session — not typed by your user.';
+    expect(isMachineTurn(handBack)).toBe(true);
+  });
+
+  test("user text after a pasted agent message stays a user turn", () => {
+    expect(isMachineTurn('<agent-message from="x">report</agent-message>\nfix #12 bitte')).toBe(false);
+  });
+
+  test("many reminder blocks before ordinary text are classified fast (no backtracking blow-up)", () => {
+    const many = '<system-reminder>\nx\n</system-reminder>\n'.repeat(40) + 'mach weiter';
+    const t0 = Date.now();
+    expect(isMachineTurn(many)).toBe(false);
+    expect(Date.now() - t0).toBeLessThan(200);
+  });
+
   test("a typed prompt that mentions or quotes an agent message is not", () => {
     expect(isMachineTurn("fix #12 — see the <agent-message> the analyst sent")).toBe(false);
     expect(isMachineTurn('mach das:\nAnother Claude session sent a message:\n<agent-message from="x">y</agent-message>')).toBe(false);
