@@ -20,6 +20,15 @@ describe("pre.ship.guard", () => {
     expect(r.stderr).toContain("BLOCKED: Manual PR creation");
   });
 
+  test("pr create says the push is fine and the PR comes from the ship step; pr merge does not", () => {
+    const c = run("Bash", "gh pr create --fill");
+    expect(c.status).toBe(2);
+    expect(c.stderr).toMatch(/The push is fine: the PR comes from the ship step/);
+    const m = run("Bash", "gh pr merge 5");
+    expect(m.status).toBe(2);
+    expect(m.stderr).not.toMatch(/The push is fine/);
+  });
+
   test("another tool passes", () => {
     expect(run("Task", "gh pr create").status).toBe(0);
   });

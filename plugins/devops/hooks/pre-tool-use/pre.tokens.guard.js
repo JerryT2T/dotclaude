@@ -61,6 +61,14 @@
  *   defeats "retry to proceed", and a block in one project no longer
  *   pre-authorises another.
  *
+ *   A repo-wide Grep only blocks when its output can be large (0.19.0):
+ *   `output_mode: "content"` with no `head_limit`, `0`, or one above 100.
+ *   files_with_matches (Grep's default) and count return paths or numbers, and
+ *   a content search capped at <= 100 lines is small; all of them used to be
+ *   costed at a flat threshold and blocked (21 blocks in 14 days, most of them
+ *   files_with_matches/count). The project-map injection on the first broad
+ *   search is unchanged and independent of the block.
+ *
  *   "Broad" means no `path`, `.`, `/`, or a path that resolves to the project
  *   root itself (isRepoWide) — the absolute cwd used to slip past every check.
  *
@@ -71,6 +79,10 @@
  *   broad searches still hit the normal block. The injection combines:
  *   `.claude/project-map.md` (file-structure re-scoping hint), regenerated
  *   right before it is injected so a months-old copy never lands in context.
+ *   A git-TRACKED map is rendered into a temp file and injected from there
+ *   (0.19.0): rewriting it in place left ` M .claude/project-map.md` with only
+ *   a changed file count in 81 sessions, merge conflicts, and blocked writes on
+ *   main. ship_build regenerates the committed copy at ship time.
  */
 
 // Every sibling require here is guarded. A consumer's plugin cache can update
@@ -175,20 +187,55 @@ function isRepoWide(searchPath) {
 }
 
 /**
- * Regenerate `.claude/project-map.md` right before it is injected. The file is
- * gitignored in many checkouts and seeded into new worktrees as a copy, so the
- * one on disk can be months old (observed: 291 of 1074 files, from July). Runs
- * at most once per session and only when a broad search is about to happen;
- * any failure keeps the existing map.
+ * True unless git says for certain that `.claude/project-map.md` is not tracked
+ * here. `git ls-files --error-unmatch` exits 1 for an untracked path and 128
+ * outside a repo; anything else (timeout, git missing) counts as tracked, so a
+ * failure renders to a temp file instead of risking a dirty working tree.
  */
-function refreshProjectMap() {
-  const gen = path.join(__dirname, '..', '..', 'scripts', 'gen-project-map.mjs');
-  if (!fs.existsSync(gen)) return;
+function isMapTracked() {
   try {
-    require('child_process').execFileSync(process.execPath, [gen, cwd], {
-      stdio: 'ignore', timeout: 5000, windowsHide: true,
+    const r = require('child_process').spawnSync('git',
+      ['ls-files', '--error-unmatch', '--', '.claude/project-map.md'],
+      { cwd, stdio: 'ignore', timeout: 3000, windowsHide: true });
+    if (r.error || r.signal) return true;
+    return !(r.status === 1 || r.status === 128);
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Current project-map text, regenerated right before it is injected. The file
+ * is gitignored in many checkouts and seeded into new worktrees as a copy, so
+ * the one on disk can be months old (observed: 291 of 1074 files, from July).
+ * Runs at most once per session and only when a broad search is about to
+ * happen. An untracked map is refreshed in place; a tracked one is rendered to
+ * a temp file so the working tree is never modified. Any failure returns the
+ * existing map.
+ */
+function currentProjectMap(projectMap, key) {
+  const gen = path.join(__dirname, '..', '..', 'scripts', 'gen-project-map.mjs');
+  if (fs.existsSync(gen)) {
+    const run = (args) => require('child_process').execFileSync(process.execPath, [gen, ...args], {
+      stdio: 'ignore', timeout: Number(process.env.DEVOPS_PROJECT_MAP_TIMEOUT_MS) || 5000, windowsHide: true,
     });
-  } catch { /* keep the existing map */ }
+    if (isMapTracked()) {
+      // A fresh private directory: a predictable file name in the shared temp
+      // dir could be pre-planted as a symlink and redirect the write.
+      let dir = null;
+      try {
+        dir = fs.mkdtempSync(path.join(os.tmpdir(), `devops_projectmap_${key}_`));
+        const tmp = path.join(dir, 'project-map.md');
+        run(['--out', tmp, cwd]);
+        return fs.readFileSync(tmp, 'utf8');
+      } catch { /* fall back to the copy on disk */ } finally {
+        if (dir) try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* best effort */ }
+      }
+    } else {
+      try { run([cwd]); } catch { /* keep the existing map */ }
+    }
+  }
+  return fs.readFileSync(projectMap, 'utf8');
 }
 
 const PLUGIN_ROOT = path.resolve(__dirname, '..', '..');
@@ -260,6 +307,7 @@ process.stdin.on('end', () => {
 
   let estimatedTokens = 0;
   let description = '';
+  let searchUncapped = false; // a Grep that lifted its own 250-line cap
   // Kept local — never written back onto toolInput. The retry flag key is
   // derived from the tool input, so mutating it here used to change the key
   // between the block and the retry and the confirmation never released.
@@ -416,8 +464,16 @@ process.stdin.on('end', () => {
 
   else if (toolName === 'Grep') {
     if (isRepoWide(toolInput.path)) {
-      estimatedTokens = SEARCH_CAP_TOKENS.Grep;
-      description = 'Grep: full-repo search';
+      // Priced at the tool's own cap (250 lines): a broad Grep is not blocked
+      // (#1324, blocks cost more than they saved). Only a call that lifts the
+      // cap can be large: head_limit 0 lists everything in every mode
+      // (red-team 2026-12-06), a head_limit above the default raises it.
+      const headLimit = Number(toolInput.head_limit);
+      const given = toolInput.head_limit !== undefined && toolInput.head_limit !== null;
+      const uncapped = given && (headLimit === 0 || headLimit > 250);
+      searchUncapped = uncapped;
+      estimatedTokens = uncapped ? THRESHOLD : SEARCH_CAP_TOKENS.Grep;
+      description = uncapped ? 'Grep: full-repo search with the head_limit cap lifted' : 'Grep: full-repo search';
     } else {
       process.exit(0);
     }
@@ -442,8 +498,7 @@ process.stdin.on('end', () => {
     const hasMap = fs.existsSync(projectMap);
     if (hasMap && !fs.existsSync(mapFlag)) {
       try {
-        refreshProjectMap();
-        const mapBody = fs.readFileSync(projectMap, 'utf8').trim();
+        const mapBody = currentProjectMap(projectMap, mapKey).trim();
         const text = [
           `[project-map] Before this broad ${toolName} (no narrower \`path\` set), here is the project's file structure.`,
           'Use it to re-scope: pick the directory that contains your target and pass it as the `path`',
@@ -464,7 +519,8 @@ process.stdin.on('end', () => {
   }
 
   // A broad search runs (see the Grep/Glob branch above): only the project map came along, once.
-  if (toolName === 'Grep' || toolName === 'Glob') process.exit(0);
+  // The one exception is a Grep that lifted its own cap; it goes on to the threshold check.
+  if ((toolName === 'Grep' || toolName === 'Glob') && !searchUncapped) process.exit(0);
 
   // Check threshold
   if (estimatedTokens < THRESHOLD) {
@@ -525,10 +581,10 @@ process.stdin.on('end', () => {
   console.error(`Tool:       ${toolName}`);
   console.error(`Operation:  ${description}`);
   const planLabel = cfg.plan || 'unknown';
-  console.error(`Est. cost:  ~${estimatedTokens.toLocaleString()} tokens  (${pct}% of ${(LIMIT / 1000).toFixed(0)}K context window)`);
+  console.error(`Est. cost:  ~${estimatedTokens.toLocaleString('en-US')} tokens  (${pct}% of ${(LIMIT / 1000).toFixed(0)}K context window)`);
   console.error(isSubagent
-    ? `Threshold:  ${THRESHOLD.toLocaleString()} tokens (${(activePct * 100).toFixed(0)}% of context · sub-agent threshold · ${planLabel})`
-    : `Threshold:  ${THRESHOLD.toLocaleString()} tokens (${(cfg.confirmThresholdPct * 100).toFixed(0)}% of context · ${planLabel})`);
+    ? `Threshold:  ${THRESHOLD.toLocaleString('en-US')} tokens (${(activePct * 100).toFixed(0)}% of context · sub-agent threshold · ${planLabel})`
+    : `Threshold:  ${THRESHOLD.toLocaleString('en-US')} tokens (${(cfg.confirmThresholdPct * 100).toFixed(0)}% of context · ${planLabel})`);
 
   if (toolName === 'Read') {
     const fp = toolInput.file_path || '';
@@ -536,7 +592,7 @@ process.stdin.on('end', () => {
     try {
       const kb = (fs.statSync(absP).size / 1024).toFixed(1);
       console.error(`\nLarge file:`);
-      console.error(`  ${path.relative(process.cwd(), absP).replace(/\\/g, '/')}  (${kb} KB → ~${estimatedTokens.toLocaleString()} tokens)`);
+      console.error(`  ${path.relative(process.cwd(), absP).replace(/\\/g, '/')}  (${kb} KB → ~${estimatedTokens.toLocaleString('en-US')} tokens)`);
     } catch {}
   } else if (verboseSuggestion) {
     console.error(`\nUnbounded output — command has no limit flag.`);
@@ -544,7 +600,7 @@ process.stdin.on('end', () => {
   } else if (matchedFilesOut) {
     console.error(`\nLarge files referenced:`);
     for (const f of matchedFilesOut) {
-      console.error(`  ${f.path}  (~${f.tokens.toLocaleString()} tokens)`);
+      console.error(`  ${f.path}  (~${f.tokens.toLocaleString('en-US')} tokens)`);
     }
   }
 

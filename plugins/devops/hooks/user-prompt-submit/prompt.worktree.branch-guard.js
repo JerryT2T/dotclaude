@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook prompt.worktree.branch-guard
- * @version 0.2.0
+ * @version 0.2.1
  * @event UserPromptSubmit
  * @plugin devops
  * @description Prevents working without a dedicated branch inside a linked
@@ -17,6 +17,7 @@ require('../lib/plugin-guard');
 
 const { execSync } = require('child_process');
 const path = require('path');
+const { isLinkedWorktree } = require('../lib/linked-worktree');
 
 const cwd = process.cwd();
 
@@ -41,14 +42,8 @@ if (git('rev-parse --is-inside-work-tree') !== 'true') {
 // Check if this is a linked worktree (not the main working tree).
 // In a linked worktree, --git-dir and --git-common-dir resolve to
 // different paths (git-dir points into .git/worktrees/<name>).
-const gitDir = git('rev-parse --git-dir');
-const commonDir = git('rev-parse --git-common-dir');
-if (!gitDir || !commonDir) process.exit(0);
-
-const isLinkedWorktree =
-  path.resolve(cwd, gitDir) !== path.resolve(cwd, commonDir);
-
-if (!isLinkedWorktree) {
+// Case-safe on win32 and absolute on both sides: see lib/linked-worktree.
+if (!isLinkedWorktree(cwd)) {
   // Not in a worktree — user intentionally works on main. Do nothing.
   process.exit(0);
 }

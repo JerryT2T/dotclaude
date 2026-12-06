@@ -120,7 +120,7 @@ describe("pre.tokens.guard — skill deep-knowledge reads pass", () => {
     const tmp = path.join(dir, ".tmp");
     const res = spawnSync(process.execPath, [HOOK], {
       cwd: dir,
-      input: JSON.stringify({ tool_name: "Grep", tool_input: { pattern: "foo" }, session_id: "skilldk-scout" }),
+      input: JSON.stringify({ tool_name: "Grep", tool_input: { pattern: "foo", output_mode: "content" }, session_id: "skilldk-scout" }),
       encoding: "utf8",
       env: { ...process.env, HOME: HOME_DIR, USERPROFILE: HOME_DIR, TMPDIR: tmp, TEMP: tmp, TMP: tmp },
     });

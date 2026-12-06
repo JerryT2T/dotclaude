@@ -66,21 +66,22 @@ function listDir(dir) { try { return fs.readdirSync(dir).map((n) => path.join(di
  * Housekeeping on watcher start. Removes what is older than maxAgeMs (default 1 h): *.tmp files of
  * interrupted atomic writes, foreground records, session records whose Claude pid is gone; and
  * queue entries past queueExpiryMs (a younger deferred command may still be waiting for its
- * session). Never throws.
- * @returns {{tmp:number, foreground:number, sessions:number, queue:number, total:number}}
+ * session); one-shot passes past passTtlMs (default 2 min). Never throws.
+ * @returns {{tmp:number, foreground:number, sessions:number, queue:number, passes:number, total:number}}
  */
-function sweep(p, now, { maxAgeMs = 3600000, queueExpiryMs = 24 * 3600000, alive = isAlive } = {}) {
-  const out = { tmp: 0, foreground: 0, sessions: 0, queue: 0, total: 0 };
+function sweep(p, now, { maxAgeMs = 3600000, queueExpiryMs = 24 * 3600000, passTtlMs = 120000, alive = isAlive } = {}) {
+  const out = { tmp: 0, foreground: 0, sessions: 0, queue: 0, passes: 0, total: 0 };
   try {
     const old = (file) => { try { return now - fs.statSync(file).mtimeMs > maxAgeMs; } catch { return false; } };
-    for (const dir of [p.home, p.sessions, p.foreground, p.queue, p.inflight, ...listDir(p.inflight)]) {
+    for (const dir of [p.home, p.sessions, p.foreground, p.queue, p.passes, p.inflight, ...listDir(p.inflight)]) {
       for (const f of listDir(dir)) if (f.endsWith('.tmp') && old(f) && removeFile(f)) out.tmp++;
     }
     for (const { file, data } of readDir(p.foreground)) if (now - (data.startedAt || 0) > maxAgeMs && removeFile(file)) out.foreground++;
     for (const { file, data } of readDir(p.sessions)) if (now - (data.startedAt || 0) > maxAgeMs && !alive(data.claudePid) && removeFile(file)) out.sessions++;
     for (const { file, data } of readDir(p.queue)) if (now - (data.created_at || 0) >= queueExpiryMs && removeFile(file)) out.queue++;
+    if (p.passes) for (const { file, data } of readDir(p.passes)) if (now - (Number(data.at) || 0) >= passTtlMs && removeFile(file)) out.passes++;
   } catch { /* never throw */ }
-  out.total = out.tmp + out.foreground + out.sessions + out.queue;
+  out.total = out.tmp + out.foreground + out.sessions + out.queue + out.passes;
   return out;
 }
 
@@ -102,6 +103,64 @@ function recordAdmission(p, entry, now, windowMs = 30000) {
     const keep = (Array.isArray(cur) ? cur : []).filter((a) => a && now - a.at >= 0 && now - a.at < windowMs);
     writeJson(p.admitted, [...keep, { at: now, kind: entry.kind || null, mb: entry.mb, session: entry.session || null }]);
   } catch { /* best effort */ }
+}
+
+/** The command a pass is bound to: trimmed, nothing more (a different command never matches). */
+function passCommand(command) { return String(command || '').trim(); }
+
+/** The cwd a pass is bound to, normalized like hooks/lib/project-root.js samePath (win32: case-insensitive). */
+function passCwd(cwd) {
+  if (typeof cwd !== 'string' || !cwd) return '';
+  const r = path.resolve(cwd);
+  return process.platform === 'win32' ? r.toLowerCase() : r;
+}
+
+/** Normalized owner of a pass; null when any part is missing (no pass without an owner). */
+function passKey(owner) {
+  const o = owner && typeof owner === 'object' ? owner : {};
+  const key = { session: String(o.session || ''), cwd: passCwd(o.cwd), command: passCommand(o.command) };
+  return key.session && key.cwd && key.command ? key : null;
+}
+
+function passFile(p, key) {
+  const h = require('crypto').createHash('sha256').update(JSON.stringify([key.session, key.cwd, key.command])).digest('hex').slice(0, 24);
+  return path.join(p.passes, `${h}.json`);
+}
+
+/**
+ * One-shot pass for an exact command of one session in one directory, granted by `cli.js wait <id>`
+ * when it admits (the queue entry names the session and cwd): the gate honors it once even when the
+ * load is back over the threshold seconds later. Another session or directory running the same
+ * command never consumes it. Best effort, never throws.
+ * @param {{session: string, cwd: string, command: string}} owner
+ */
+function grantPass(p, owner, now) {
+  const key = passKey(owner);
+  if (!key || !p.passes) return false;
+  try { writeJson(passFile(p, key), { ...key, at: now }); return true; } catch { return false; }
+}
+
+/**
+ * Consume the pass for exactly this session + cwd + command when it is younger than ttlMs. An
+ * expired pass is removed and ignored; a pass for another owner (hash collision) never admits. The
+ * unlink is the claim, so two racing gates cannot both use one pass. Never throws.
+ * @param {{session: string, cwd: string, command: string}} owner
+ */
+function takePass(p, owner, now, ttlMs) {
+  try {
+    const key = passKey(owner);
+    if (!key || !p.passes) return false;
+    const file = passFile(p, key);
+    const data = readJson(file);
+    if (!data) return false;
+    const same = data.session === key.session && data.cwd === key.cwd && data.command === key.command;
+    const age = now - Number(data.at);
+    if (!same || !(age >= -5000 && age < ttlMs)) {
+      if (same) removeFile(file);
+      return false;
+    }
+    return removeFile(file);
+  } catch { return false; }
 }
 
 function writeState(p, state) { writeJson(p.state, { ...state, format: FORMAT }); }
@@ -198,6 +257,6 @@ function handoverRequested(p, version, now, maxAgeMs = 60000) {
 }
 
 module.exports = {
-  FORMAT, readJson, writeJson, removeFile, readDir, readState, recordAdmission, writeState, sweep,
+  FORMAT, readJson, writeJson, removeFile, readDir, readState, recordAdmission, grantPass, takePass, writeState, sweep,
   compareVersions, isAlive, processStart, acquireLock, heartbeat, releaseLock, handoverRequested,
 };

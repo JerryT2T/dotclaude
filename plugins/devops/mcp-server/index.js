@@ -3527,7 +3527,7 @@ server.registerTool(
       "BEFORE YOU CALL — each miss is refused and costs a retry: " +
       "(1) `summary` has no status word (läuft/wartet/pending/running/waiting/noch nicht/\"N agents\"): the outcome only. " +
       "(2) Every point (open[].text, CTA) ≤ 120 characters. " +
-      "(3) Code changed → `validation` [{requirement, status, evidence}] AND a passing test/browser check this turn, else `verification: {skipped: true, reason}`. " +
+      "(3) Code changed → `validation` [{requirement, status, evidence}] AND this turn's check: a browser check of the changed view for web-UI files (a test run does not count there), a passing test run otherwise; else `verification: {skipped: true, reason}`. " +
       "(4) Background work still running → `pending`; finished or not yours → `pendingDismissed` (≥ 20 characters why). " +
       "(5) `analysis` only if nothing was written anywhere (no edit, agent, DB write, deploy, push). " +
       "(6) A requirement waiting on the user, a CVE/GHSA/npm-audit finding or an unmet requirement needs an `open` item with `reply`. " +

@@ -153,3 +153,28 @@ describe("gen-project-map --check", () => {
     }
   });
 });
+
+describe("gen-project-map --out", () => {
+  it("renders to the given file and leaves .claude/project-map.md untouched", () => {
+    const base = mkdtempSync(join(tmpdir(), "gen-project-map-out-"));
+    try {
+      const root = join(base, "repo");
+      makeRepo(root);
+      mkdirSync(join(root, ".claude"), { recursive: true });
+      const inTree = join(root, ".claude", "project-map.md");
+      writeFileSync(inTree, "tracked copy\n");
+      const out = join(base, "elsewhere", "map.md");
+      // Option before the root: the value must not be mistaken for the project root.
+      execFileSync(process.execPath, [SCRIPT, "--out", out, root], { stdio: ["ignore", "pipe", "pipe"] });
+      expect(readFileSync(out, "utf8")).toContain("1 tracked files.");
+      expect(readFileSync(inTree, "utf8")).toBe("tracked copy\n");
+
+      const out2 = join(base, "eq.md");
+      execFileSync(process.execPath, [SCRIPT, root, `--out=${out2}`], { stdio: ["ignore", "pipe", "pipe"] });
+      expect(readFileSync(out2, "utf8")).toBe(readFileSync(out, "utf8"));
+      expect(readFileSync(inTree, "utf8")).toBe("tracked copy\n");
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+});

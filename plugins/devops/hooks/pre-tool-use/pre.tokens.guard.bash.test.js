@@ -108,6 +108,10 @@ describe("pre.tokens.guard — Bash large-file matching (integration)", () => {
     const r = runBash(dir, "s-read", { command: `cat ${BIG}` });
     expect(blocked(r)).toBe(true);
     expect(r.stderr).toContain("Large files referenced");
+    // Numbers use en-US grouping whatever the machine locale: on de-DE a bare
+    // toLocaleString() printed "~49.557 tokens", which reads as ~49.
+    expect(r.stderr).toMatch(/Est\. cost:\s*~\d{1,3}(,\d{3})* tokens/);
+    expect(r.stderr).toMatch(/Threshold:\s*\d{1,3}(,\d{3})* tokens/);
     cleanup(dir);
   });
 

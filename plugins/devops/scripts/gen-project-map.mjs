@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @script gen-project-map
- * @version 0.3.0
+ * @version 0.4.0
  * @plugin devops
  * @description Generates .claude/project-map.md from git-tracked files.
  *   Produces a compact directory tree with file counts and key-file highlights.
@@ -20,8 +20,11 @@
  *   wins over a bare directory name (`hooks`), which wins over the generic
  *   DIR_HINTS below.
  *
- *   Usage: node scripts/gen-project-map.mjs [--check] [project-root]
- *   --check  writes nothing; exits 1 when project-map.md is missing or stale.
+ *   Usage: node scripts/gen-project-map.mjs [--check] [--out <file>] [project-root]
+ *   --check       writes nothing; exits 1 when the map file is missing or stale.
+ *   --out <file>  renders to <file> instead of <project-root>/.claude/project-map.md
+ *                 (also `--out=<file>`). The token guard uses it when the map is
+ *                 git-tracked, so a search never dirties the working tree.
  */
 
 import { execSync } from "node:child_process";
@@ -30,7 +33,15 @@ import { join, dirname, basename, resolve } from "node:path";
 
 const args = process.argv.slice(2);
 const checkMode = args.includes("--check");
-const projectRoot = args.find((a) => !a.startsWith("--")) || process.cwd();
+let outArg = null;
+const positional = [];
+for (let i = 0; i < args.length; i++) {
+  const a = args[i];
+  if (a === "--out") outArg = args[++i] || null;
+  else if (a.startsWith("--out=")) outArg = a.slice("--out=".length) || null;
+  else if (!a.startsWith("--")) positional.push(a);
+}
+const projectRoot = positional[0] || process.cwd();
 
 // ── Well-known directory descriptions ──────────────────────────────────────
 
@@ -337,11 +348,11 @@ function generate() {
 
   const content = sections.join("\n");
 
-  // Write to .claude/project-map.md
-  const claudeDir = join(projectRoot, ".claude");
-  if (!checkMode && !existsSync(claudeDir)) mkdirSync(claudeDir, { recursive: true });
+  // Write to .claude/project-map.md, or to --out <file>
+  const outPath = outArg ? resolve(outArg) : join(projectRoot, ".claude", "project-map.md");
+  const outDir = dirname(outPath);
+  if (!checkMode && !existsSync(outDir)) mkdirSync(outDir, { recursive: true });
 
-  const outPath = join(claudeDir, "project-map.md");
   const existing = (() => {
     try {
       return readFileSync(outPath, "utf8");

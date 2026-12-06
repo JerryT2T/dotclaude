@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, rmSync, existsSync, writeFileSync, readFileSync, utimesSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -45,9 +45,45 @@ describe("full-suite-lock", () => {
     expect(existsSync(file)).toBe(false);
     expect(lock.acquire(B, { file, now: NOW })).toEqual({ ok: true });
   });
-  test("a corrupt lock file is taken over", () => {
-    require("node:fs").writeFileSync(file, "{nope");
+  const age = (f, ms) => { const t = (Date.now() - ms) / 1000; utimesSync(f, t, t); };
+  test("an old corrupt lock file is taken over", () => {
+    writeFileSync(file, "{nope");
+    age(file, lock.PARTIAL_GRACE_MS + 10_000);
     expect(lock.acquire(A, { file })).toEqual({ ok: true });
+    expect(JSON.parse(readFileSync(file, "utf8")).sessionId).toBe("a");
+  });
+  test("a fresh empty lock file (write in flight) counts as held", () => {
+    writeFileSync(file, "");
+    const r = lock.acquire(A, { file });
+    expect(r.ok).toBe(false);
+    expect(lock.blockMessage(r.holder)).toMatch(/holds the machine lock/);
+    expect(readFileSync(file, "utf8")).toBe("");
+  });
+  test("an old empty lock file is taken over", () => {
+    writeFileSync(file, "");
+    age(file, lock.PARTIAL_GRACE_MS + 10_000);
+    expect(lock.acquire(A, { file })).toEqual({ ok: true });
+  });
+  test("two waiters on the same stale lock: exactly one wins", () => {
+    lock.acquire(A, { file, now: NOW });
+    const staleRaw = readFileSync(file, "utf8");
+    const later = NOW + lock.LOCK_TTL_MS + 1;
+    // B judged it stale and takes over first.
+    expect(lock.acquire(B, { file, now: later })).toEqual({ ok: true });
+    // C judged the same stale content before B acted, then takes over late.
+    const C = { sessionId: "c", toolUseId: "t3", cwd: "/c" };
+    const entryC = JSON.stringify({ ...C, startedAt: later, pid: 0 });
+    const r = lock._takeOver(file, staleRaw, entryC, { ...C, startedAt: later });
+    expect(r.ok).toBe(false);
+    expect(r.holder.sessionId).toBe("b");
+    expect(JSON.parse(readFileSync(file, "utf8")).sessionId).toBe("b");
+    expect(readdirSync(dir)).toEqual(["full-suite.lock"]);
+  });
+  test("the lock never leaves temp files behind", () => {
+    lock.acquire(A, { file, now: NOW });
+    lock.acquire({ ...A, toolUseId: "t9" }, { file, now: NOW + 1 });
+    lock.acquire(B, { file, now: NOW + lock.LOCK_TTL_MS + 5 });
+    expect(readdirSync(dir)).toEqual(["full-suite.lock"]);
   });
 });
 

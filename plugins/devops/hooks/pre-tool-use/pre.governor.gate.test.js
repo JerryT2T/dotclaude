@@ -165,6 +165,56 @@ describe('governor hooks', () => {
     expect(run(PRE, bash(`node "${m[1]}" wait ${m[2]}`, { tool_use_id: 'w2' })).status).toBe(0);
   });
 
+  it.runIf(win)('a fresh one-shot pass from `wait` admits the deferred SAME command once, never another or an expired one', () => {
+    const S = require('../../scripts/governor/state');
+    const { paths } = require('../../scripts/governor/config');
+    const p = paths(home);
+    const cmd = 'ffmpeg -i a.wav b.mp3';
+    const own = (command) => ({ session: 's1', cwd: home, command });
+    const passes = () => (fs.existsSync(p.passes) ? fs.readdirSync(p.passes).filter((n) => n.endsWith('.json')) : []);
+    freshState({ pressure: { priority: ['cpu'], over: [] }, priorityBy: 'c:/games/foo' });
+    // A pass for another command does not admit.
+    S.grantPass(p, own('ffmpeg -i other.wav b.mp3'), Date.now());
+    expect(run(PRE, bash(cmd, { tool_use_id: 'p0' })).status).toBe(2);
+    fs.rmSync(p.passes, { recursive: true, force: true });
+    // An expired pass does not admit and is cleaned up.
+    S.grantPass(p, own(cmd), Date.now() - 10 * 60000);
+    expect(run(PRE, bash(cmd, { tool_use_id: 'p1' })).status).toBe(2);
+    expect(passes()).toEqual([]);
+    // A fresh pass (surrounding whitespace ignored) admits once, reserves like an allow, then is gone.
+    S.grantPass(p, own(`  ${cmd}
+`), Date.now());
+    const r = run(PRE, bash(cmd, { tool_use_id: 'p2' }));
+    expect([r.status, r.stderr]).toEqual([0, '']);
+    expect(passes()).toEqual([]);
+    expect(JSON.parse(fs.readFileSync(p.admitted, 'utf8')).length).toBeGreaterThan(0);
+    expect(run(PRE, bash(cmd, { tool_use_id: 'p3' })).status).toBe(2);
+  });
+
+  it.runIf(win)('a pass of session A in cwd X admits only A in X: another session or cwd stays deferred and the pass survives', () => {
+    const S = require('../../scripts/governor/state');
+    const { paths } = require('../../scripts/governor/config');
+    const p = paths(home);
+    const cmd = 'ffmpeg -i a.wav b.mp3';
+    const other = path.join(home, 'other-repo');
+    fs.mkdirSync(other, { recursive: true });
+    const passes = () => (fs.existsSync(p.passes) ? fs.readdirSync(p.passes).filter((n) => n.endsWith('.json')) : []);
+    freshState({ pressure: { priority: ['cpu'], over: [] }, priorityBy: 'c:/games/foo' });
+    S.grantPass(p, { session: 'A', cwd: home, command: cmd }, Date.now());
+    expect(run(PRE, bash(cmd, { session_id: 'B', tool_use_id: 'q0' })).status).toBe(2);
+    expect(passes()).toHaveLength(1);
+    expect(run(PRE, bash(cmd, { session_id: 'A', cwd: other, tool_use_id: 'q1' })).status).toBe(2);
+    expect(passes()).toHaveLength(1);
+    expect(run(PRE, bash(cmd, { session_id: 'A', cwd: home.toUpperCase(), tool_use_id: 'q2' })).status).toBe(0);
+    expect(passes()).toEqual([]);
+    expect(run(PRE, bash(cmd, { session_id: 'A', tool_use_id: 'q3' })).status).toBe(2);
+  });
+
+  it.runIf(win)('the defer message says to re-run the SAME command within the pass TTL', () => {
+    freshState({ pressure: { priority: ['cpu'], over: [] } });
+    expect(run(PRE, bash('ffmpeg -i a.wav b.mp3')).stderr).toMatch(/re-run the SAME command yourself, unchanged, from this session and directory and within 2 min/);
+  });
+
   it.runIf(win)('a second defer in the same session is one short line that still names the wait command', () => {
     freshState({ pressure: { priority: [], over: ['ram'] }, culprit: { ram: { name: 'x.exe', cls: 'foreign', text: 'RAM: x.exe 9.0 GB' } } });
     const first = run(PRE, bash('docker build .', { tool_use_id: 'r1' }));

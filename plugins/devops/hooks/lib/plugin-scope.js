@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @module plugin-scope
- * @version 0.1.0
+ * @version 0.2.0
  * @description Answers "where does a fix belong?" for the devops plugin.
  *
  *   Two orthogonal facts every scope decision needs:
@@ -116,6 +116,14 @@ function upstreamSlug(home = os.homedir()) {
   const marketplacesDir = path.join(home, '.claude', 'plugins', 'marketplaces');
   let entries = [];
   try { entries = fs.readdirSync(marketplacesDir); } catch { return FALLBACK_SLUG; }
+  // readdir order is filesystem-defined (alphabetical on NTFS, arbitrary on
+  // ext4): sort so two marketplaces listing devops (a fork beside dotclaude)
+  // always resolve the same way, and try the canonical `dotclaude` one first.
+  entries.sort((a, b) => {
+    const ad = a === 'dotclaude' ? 0 : 1;
+    const bd = b === 'dotclaude' ? 0 : 1;
+    return ad - bd || (a < b ? -1 : a > b ? 1 : 0);
+  });
 
   for (const entry of entries) {
     const meta = readJson(

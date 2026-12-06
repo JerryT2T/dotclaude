@@ -121,6 +121,32 @@ describe("deterministic signal counter", () => {
     expect(signals["ship-via-do-ship"]).toBeUndefined();
   });
 
+  test("each card-pregate refusal counts under exactly the rule of its first reason", () => {
+    const head = "[card-pregate] Not rendered — this card would be blocked by stop.flow.guard after the turn.\nFix the call and render again (nothing was shown, no widget is owed):\n\n";
+    const cases = {
+      "card-format": ["Title carries a status word — the completion card must be re-rendered.", "Result lines violate the card format — x", "Decision points violate the card format — x", "Validation required — the completion card has no `validation` field."],
+      "card-verify": ["[stop.flow.browsertest] Code changed but no matching Light check ran — this card would finish unverified.\nRun a browser check now"],
+      "card-pending": ["Background work is STILL RUNNING — the completion card has no `pending` field."],
+      "card-gaps": ["Requirement gaps — the card reports requirements that are still your own work:", "Waits on the user without a question: a; b."],
+    };
+    for (const [rule, reasons] of Object.entries(cases)) {
+      for (const reason of reasons) {
+        for (const body of [reason, `(1/2) ${reason}\n(2/2) Title carries a status word — x`]) {
+          const { signals } = digestOf([user("go"), toolErr(head + body)]);
+          expect(signals, `${rule}: ${body.slice(0, 30)}`).toEqual({ [rule]: 1 });
+        }
+      }
+    }
+  });
+
+  test("Stop-hook forms of the card rules and a `]` inside the hook command", () => {
+    expect(digestOf([user("go"), stopBlock("[stop.flow.guard] Background work is STILL RUNNING — x")]).signals).toEqual({ "card-pending": 1 });
+    expect(digestOf([user("go"), stopBlock("[stop.flow.guard] Requirement gaps — x")]).signals).toEqual({ "card-gaps": 1 });
+    expect(digestOf([user("go"), stopBlock("[stop.flow.browsertest] Code changed but no passing test run was observed this session.")]).signals).toEqual({ "card-verify": 1 });
+    const msg = "PreToolUse:mcp hook error: [node /p/hooks/a[1].js]: [card-pregate] Not rendered — x\nFix\n\nBackground work is STILL RUNNING — y";
+    expect(digestOf([user("go"), toolErr(msg)]).signals).toEqual({ "card-pending": 1 });
+  });
+
   test("assistant text quoting a guard marker is not a refusal; stash outside worktrees not counted", () => {
     const { signals } = digestOf([
       { type: "user", cwd: "C:\\repo", message: { content: "hi" } },
