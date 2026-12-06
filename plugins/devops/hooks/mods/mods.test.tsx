@@ -3529,7 +3529,7 @@ test('#1204 budget after a resume: a fresh usage-live.json fills empty windows, 
   const live = (o: Record<string, unknown>, ageMs = 60_000) => ({ timestamp: new Date(NOW - ageMs).toISOString(), ...o })
   const fresh = live({ weekly: { pct: 2, resetInMinutes: 9921 }, session: { pct: 7, resetInMinutes: 200 } })
   expect(windowsFromLive(fresh, NOW)).toEqual({ weekly: 2, weeklyResetsAt: NOW - 60_000 + 9921 * 60_000, fiveHour: 7, fiveHourResetsAt: NOW - 60_000 + 200 * 60_000 })
-  for (const bad of [null, 'x', {}, live({ weekly: { pct: 'a' } }), live({ weekly: { pct: 2, resetInMinutes: 9921 } }, 16 * 60_000)]) expect(windowsFromLive(bad, NOW)).toBeNull()
+  for (const bad of [null, 'x', {}, live({ weekly: { pct: 'a' } }), live({ session: { pct: 7, resetInMinutes: 200 } }, 16 * 60_000)]) expect(windowsFromLive(bad, NOW)).toBeNull()
   // Empty session usage (no stored budget) + fresh live → Wk 2 % with its reset.
   const b = budgetForBand(null, fresh, NOW)
   expect(b?.weekly).toBe(2)
@@ -3548,6 +3548,29 @@ test('#1204 budget after a resume: a fresh usage-live.json fills empty windows, 
   const cur = { weekly: 30, weeklyResetsAt: NOW + 86_400_000, fiveHour: 10, fiveHourResetsAt: NOW + 3_600_000, context: null }
   expect(budgetForBand(cur, fresh, NOW)).toEqual(cur)
   expect(bandBars(budgetForBand(null, null, NOW), NOW).map(x => x.empty)).toEqual([true, true])
+})
+
+test('#1310 week bar after a resume on Desktop: the weekly reading counts until its reset, the 5h one only while fresh', () => {
+  const live = (o: Record<string, unknown>, ageMs: number) => ({ timestamp: new Date(NOW - ageMs).toISOString(), ...o })
+  // The observed file: 70 min old, Wk 83 % with 1216 min to its reset, no 5-hour window (Ultra).
+  const old = live({ weekly: { pct: 83, resetInMinutes: 1216 }, session: { pct: 0, resetInMinutes: null } }, 70 * 60_000)
+  expect(windowsFromLive(old, NOW)).toEqual({ weekly: 83, weeklyResetsAt: NOW - 70 * 60_000 + 1216 * 60_000, fiveHour: null, fiveHourResetsAt: null })
+  const bars = bandBars(budgetForBand(null, old, NOW), NOW)
+  expect(bars[0]).toMatchObject({ label: 'Wk', pct: 83 })
+  expect(bars[0].empty).toBeFalsy()
+  expect(bars[0].short).not.toBe('–')
+  // A stale 5-hour reading is no reading: only the weekly one survives the 15 min.
+  const both = live({ weekly: { pct: 40, resetInMinutes: 3000 }, session: { pct: 30, resetInMinutes: 200 } }, 70 * 60_000)
+  expect(windowsFromLive(both, NOW)).toMatchObject({ weekly: 40, fiveHour: null })
+  // A file older than its weekly reset gives no reading (the dash), never the old percentage or a guessed 0 %.
+  const pastReset = live({ weekly: { pct: 83, resetInMinutes: 30 } }, 70 * 60_000)
+  expect(windowsFromLive(pastReset, NOW)).toBeNull()
+  expect(bandBars(budgetForBand(null, pastReset, NOW), NOW)[0]).toMatchObject({ label: 'Wk', empty: true })
+  // Without a reset the weekly reading counts for 3 h, like Fable.
+  expect(windowsFromLive(live({ weekly: { pct: 9 } }, 2 * 3_600_000), NOW)).toMatchObject({ weekly: 9 })
+  expect(windowsFromLive(live({ weekly: { pct: 9 } }, 4 * 3_600_000), NOW)).toBeNull()
+  // A timestamp far in the future stays no reading.
+  expect(windowsFromLive(live({ weekly: { pct: 9, resetInMinutes: 100 } }, -20 * 60_000), NOW)).toBeNull()
 })
 
 test('2026-11-27: a promotion card (🎊) offers the band archive too; the card own archive prompt is not drawn twice', () => {

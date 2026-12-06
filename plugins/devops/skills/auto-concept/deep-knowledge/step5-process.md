@@ -87,6 +87,23 @@ judges the drift against the plan on the merged working tree.
    `text`; that is a complete remark, not an empty one, and skipping it
    because the text is blank silently discards the user's point.
 
+**"That submission was an accident" (#1289).** The bridge keeps one current
+submission. While an unprocessed `finalize` waits it answers every other
+action with `409 finalize_in_flight` (nothing journalled, the page re-freezes
+the close-out and says so), so a stray click can no longer replace a running
+close-out. When the user still says a submission was an accident:
+- **It was refused (409)** → nothing to undo; carry on with the close-out.
+- **It replaced the one you are working on** (an older bridge, or a payload
+  sent with `supersedes`) → the replaced one is not lost: it is in
+  `.claude/concepts/<slug>/journal.jsonl` (`type: "submission"`, its
+  `version`). Re-POST that payload to `/decisions` with a NEW `submission_id`
+  (the bridge ignores a known id) and `"supersedes": <current version>`, POST
+  `/status {"phase": "implementing"}` for the version it returns, then `/reload`.
+  The accidental one stays in the journal; never `/reset` it away by hand.
+- **Discard on purpose** (the user wants the accidental round dropped and
+  nothing in flight) → `POST /reset` with its version, as after any processed
+  round.
+
 **Favourite and user pins (design rounds with ≥2 designs):** the payload
 always carries `favorite` (a design id or `null`) and `userPins[]`
 (`templates-design-wiring.md` § Decision schema). A favourite can only be

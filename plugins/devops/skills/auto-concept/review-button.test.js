@@ -30,7 +30,7 @@ const REVIEW_JS = (() => {
   return chrome.slice(a, b + end.length);
 })();
 
-function boot({ withButton = false, closed = false, fetchOk = true } = {}) {
+function boot({ withButton = false, closed = false, fetchOk = true, status = 200 } = {}) {
   const btn = withButton ? '<button type="button" id="review-btn" class="fr-review">x</button>' : "";
   const dom = new JSDOM(
     `<!doctype html><body><div id="concept-decisions"></div>
@@ -52,7 +52,8 @@ function boot({ withButton = false, closed = false, fetchOk = true } = {}) {
   w.fetch = async (url, opts) => {
     w.__posts.push({ url, body: JSON.parse(opts.body) });
     if (!fetchOk) throw new Error("offline");
-    return { ok: true, json: async () => ({ durable: true }) };
+    if (status === 409) return { ok: false, status, json: async () => ({ ok: false, reason: "finalize_in_flight" }) };
+    return { ok: true, status: 200, json: async () => ({ durable: true }) };
   };
   w.eval(REVIEW_JS);
   // jsdom may still be "loading" here, so the block waited for DOMContentLoaded;
@@ -124,6 +125,33 @@ describe("review button", () => {
     w.document.getElementById("review-btn").click();
     await tick();
     expect(JSON.parse(w.__stored["k-pending"]).action).toBe("review");
+  });
+
+  test("#1289: refused because the close-out runs — not queued, the running close-out comes back, the user is told", async () => {
+    const w = boot({ withButton: true, status: 409 });
+    w.eval("var __warn = [], __restored = 0; function showSubmitWarning(m) { __warn.push(m); } function restoreInFlightCloseout() { __restored++; }");
+    w.document.getElementById("review-btn").click();
+    await tick();
+    expect(w.__posts).toHaveLength(1);
+    expect(w.__stored["k-pending"]).toBeUndefined();
+    expect(w.eval("__restored")).toBe(1);
+    expect(w.eval("__warn.join()")).toMatch(/^({{)?panel.submit_closeout_running(}})?$/);
+    expect(w.eval("_submittedAction")).toBeNull();
+    expect(common).toMatch(/`panel\.submit_closeout_running`\s*\|[^|]*close-out[^|]*\|[^|]*Abschluss/);
+  });
+
+  test("#1289: a frozen close-out sheet disables the review button too; the resend drops a refused payload", () => {
+    const sub2 = read("templates-submit-js-2.md");
+    const freeze = sub2.match(/function setCloseoutFrozen\(frozen\) \{[\s\S]*?\n\}/)[0];
+    const dom = new JSDOM(`<!doctype html><body><div id="closeout-sheet"></div><button id="review-btn"></button></body>`, { runScripts: "outside-only" });
+    dom.window.eval(freeze);
+    dom.window.eval("setCloseoutFrozen(true)");
+    expect(dom.window.document.getElementById("review-btn").disabled).toBe(true);
+    dom.window.eval("setCloseoutFrozen(false)");
+    expect(dom.window.document.getElementById("review-btn").disabled).toBe(false);
+    const deliver = read("templates-submit-js-3.md").match(/async function _deliverPending[\s\S]*?\n\}/)[0];
+    expect(deliver).toMatch(/res\.status === 409\) \{\s*localStorage\.removeItem\(pendingKey\)/);
+    expect(read("step5-process.md")).toContain("That submission was an accident");
   });
 
   test("a frozen closing page (after the review round) gets no button", () => {
