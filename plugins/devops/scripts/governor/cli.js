@@ -6,9 +6,10 @@
  *   wait <queue-id> | wait --command "<cmd>" [--timeout 15m] | stop`.
  *   Writes only CLI-owned files (control.json, config.json); the watcher
  *   picks them up on its next tick. `wait` polls the same admission rule the
- *   gate uses: exit 0 = admitted (re-run the SAME command now: a one-shot pass
- *   lets the gate admit it within admission.passTtlMs even if the load is back
- *   over the threshold), 2 = timeout,
+ *   gate uses: exit 0 = admitted (re-run the SAME command now: for `wait <id>`
+ *   a one-shot pass bound to the entry's session and cwd lets the gate admit it
+ *   within admission.passTtlMs even if the load is back over the threshold;
+ *   `wait --command` grants none), 2 = timeout,
  *   1 = unknown queue id / usage.
  */
 'use strict';
@@ -35,10 +36,11 @@ function parseDuration(s) {
 async function waitFor({ p, cfg, id, command, timeoutMs = 15 * 60000, pollMs = 3000, now = Date.now, sleep, out }) {
   const nap = sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
   let cmd = command;
+  let entry = null;
   if (id) {
-    const e = Q.list(p.queue).find((x) => x.id === id);
-    if (!e) { out(`wait: no queue entry ${id} (expired or already re-run) — just re-run the command; the gate decides again`); return 1; }
-    cmd = e.command;
+    entry = Q.list(p.queue).find((x) => x.id === id);
+    if (!entry) { out(`wait: no queue entry ${id} (expired or already re-run) — just re-run the command; the gate decides again`); return 1; }
+    cmd = entry.command;
   }
   if (!cmd) { out('usage: wait <queue-id> | wait --command "<cmd>" [--timeout 15m]'); return 1; }
   const start = now();
@@ -50,8 +52,10 @@ async function waitFor({ p, cfg, id, command, timeoutMs = 15 * 60000, pollMs = 3
     if (res.decision === 'allow') {
       out(why ? `admitted after ${secs}s (waited for ${why}) — re-run the command now` : `admitted (${res.reason}) — run the command now`);
       // One-shot pass: the gate re-evaluates from scratch, and a load hovering at the threshold
-      // would defer the re-run again (wait-admit-refuse loop). Fail open: no pass, gate decides.
-      S.grantPass(p, cmd, now());
+      // would defer the re-run again (wait-admit-refuse loop). Bound to the queue entry's session
+      // and cwd, so another session running the same command cannot take it. `--command` knows no
+      // session: no pass, the gate decides. Fail open: no pass, gate decides.
+      if (entry) S.grantPass(p, { session: entry.sessionId, cwd: entry.cwd, command: cmd }, now());
       if (id) Q.remove(p.queue, id);
       return 0;
     }

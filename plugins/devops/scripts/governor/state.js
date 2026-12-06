@@ -108,36 +108,55 @@ function recordAdmission(p, entry, now, windowMs = 30000) {
 /** The command a pass is bound to: trimmed, nothing more (a different command never matches). */
 function passCommand(command) { return String(command || '').trim(); }
 
-function passFile(p, command) {
-  const h = require('crypto').createHash('sha256').update(passCommand(command)).digest('hex').slice(0, 24);
+/** The cwd a pass is bound to, normalized like hooks/lib/project-root.js samePath (win32: case-insensitive). */
+function passCwd(cwd) {
+  if (typeof cwd !== 'string' || !cwd) return '';
+  const r = path.resolve(cwd);
+  return process.platform === 'win32' ? r.toLowerCase() : r;
+}
+
+/** Normalized owner of a pass; null when any part is missing (no pass without an owner). */
+function passKey(owner) {
+  const o = owner && typeof owner === 'object' ? owner : {};
+  const key = { session: String(o.session || ''), cwd: passCwd(o.cwd), command: passCommand(o.command) };
+  return key.session && key.cwd && key.command ? key : null;
+}
+
+function passFile(p, key) {
+  const h = require('crypto').createHash('sha256').update(JSON.stringify([key.session, key.cwd, key.command])).digest('hex').slice(0, 24);
   return path.join(p.passes, `${h}.json`);
 }
 
 /**
- * One-shot pass for an exact command, granted by `cli.js wait` when it admits: the gate honors it
- * once even when the load is back over the threshold seconds later. Best effort, never throws.
+ * One-shot pass for an exact command of one session in one directory, granted by `cli.js wait <id>`
+ * when it admits (the queue entry names the session and cwd): the gate honors it once even when the
+ * load is back over the threshold seconds later. Another session or directory running the same
+ * command never consumes it. Best effort, never throws.
+ * @param {{session: string, cwd: string, command: string}} owner
  */
-function grantPass(p, command, now) {
-  const cmd = passCommand(command);
-  if (!cmd || !p.passes) return false;
-  try { writeJson(passFile(p, cmd), { command: cmd, at: now }); return true; } catch { return false; }
+function grantPass(p, owner, now) {
+  const key = passKey(owner);
+  if (!key || !p.passes) return false;
+  try { writeJson(passFile(p, key), { ...key, at: now }); return true; } catch { return false; }
 }
 
 /**
- * Consume the pass for exactly this command when it is younger than ttlMs. An expired pass is
- * removed and ignored; a pass for another command (hash collision) never admits. The unlink is the
- * claim, so two racing gates cannot both use one pass. Never throws.
+ * Consume the pass for exactly this session + cwd + command when it is younger than ttlMs. An
+ * expired pass is removed and ignored; a pass for another owner (hash collision) never admits. The
+ * unlink is the claim, so two racing gates cannot both use one pass. Never throws.
+ * @param {{session: string, cwd: string, command: string}} owner
  */
-function takePass(p, command, now, ttlMs) {
+function takePass(p, owner, now, ttlMs) {
   try {
-    const cmd = passCommand(command);
-    if (!cmd || !p.passes) return false;
-    const file = passFile(p, cmd);
+    const key = passKey(owner);
+    if (!key || !p.passes) return false;
+    const file = passFile(p, key);
     const data = readJson(file);
     if (!data) return false;
+    const same = data.session === key.session && data.cwd === key.cwd && data.command === key.command;
     const age = now - Number(data.at);
-    if (data.command !== cmd || !(age >= -5000 && age < ttlMs)) {
-      if (data.command === cmd) removeFile(file);
+    if (!same || !(age >= -5000 && age < ttlMs)) {
+      if (same) removeFile(file);
       return false;
     }
     return removeFile(file);

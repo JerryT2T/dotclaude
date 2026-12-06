@@ -44,7 +44,8 @@ const DEFAULTS = Object.freeze({
   // slotsUnderPriority: builds/tests allowed at once machine-wide while a CPU/disk priority app runs.
   // reserveMs: an admitted job's expected peak is reserved this long (it is not measured yet).
   // slotsOverBudget: the same limit while CPU or disk is over the 80 % budget (no priority app needed).
-  // passTtlMs: `cli.js wait` that admits grants a one-shot pass for that exact command; the gate
+  // passTtlMs: `cli.js wait <id>` that admits grants a one-shot pass bound to the queue entry's
+  // session, cwd and exact command (`wait --command` grants none); the gate
   // honors it this long even when the load is back over the threshold (no wait-admit-refuse loop).
   admission: { defaultMB: 1024, headroomMB: 4096, staleMs: 60000, slotsUnderPriority: 1, slotsOverBudget: 1, reserveMs: 30000, slotCpuPct: 5, passTtlMs: 120000 },
   infraGraceMs: 20000,

@@ -175,11 +175,33 @@ describe('24 h review: atomic writer, sweep, cheap sampling', () => {
   });
   it('sweep drops expired one-shot passes and keeps fresh ones', () => {
     const now = Date.now();
-    expect(St.grantPass(p, 'npm test', now - 5 * 60000)).toBe(true);
-    expect(St.grantPass(p, 'npm run build', now - 1000)).toBe(true);
+    const own = (command) => ({ session: 'A', cwd: dir, command });
+    expect(St.grantPass(p, own('npm test'), now - 5 * 60000)).toBe(true);
+    expect(St.grantPass(p, own('npm run build'), now - 1000)).toBe(true);
     expect(St.sweep(p, now)).toMatchObject({ passes: 1, total: 1 });
-    expect(St.takePass(p, 'npm test', now, 120000)).toBe(false);
-    expect(St.takePass(p, 'npm run build', now, 120000)).toBe(true);
+    expect(St.takePass(p, own('npm test'), now, 120000)).toBe(false);
+    expect(St.takePass(p, own('npm run build'), now, 120000)).toBe(true);
+  });
+  it('a pass is bound to session + cwd + command: another session or cwd never takes it', () => {
+    const now = Date.now();
+    const X = path.join(dir, 'repo-x');
+    const Y = path.join(dir, 'repo-y');
+    expect(St.grantPass(p, { session: 'A', cwd: X, command: 'npm test' }, now)).toBe(true);
+    expect(St.takePass(p, { session: 'B', cwd: X, command: 'npm test' }, now, 120000)).toBe(false);
+    expect(St.takePass(p, { session: 'B', cwd: Y, command: 'npm test' }, now, 120000)).toBe(false);
+    expect(St.takePass(p, { session: 'A', cwd: Y, command: 'npm test' }, now, 120000)).toBe(false);
+    expect(St.takePass(p, { session: 'A', cwd: X, command: 'npm run test' }, now, 120000)).toBe(false);
+    expect(fs.readdirSync(p.passes)).toHaveLength(1); // the pass survives the misses
+    const xAgain = process.platform === 'win32' ? `${X.toUpperCase()}${path.sep}` : `${X}${path.sep}`;
+    expect(St.takePass(p, { session: 'A', cwd: xAgain, command: ' npm test ' }, now, 120000)).toBe(true);
+    expect(St.takePass(p, { session: 'A', cwd: X, command: 'npm test' }, now, 120000)).toBe(false); // one shot
+  });
+  it('no pass without a full owner (session, cwd and command)', () => {
+    const now = Date.now();
+    expect(St.grantPass(p, { cwd: dir, command: 'npm test' }, now)).toBe(false);
+    expect(St.grantPass(p, { session: 'A', command: 'npm test' }, now)).toBe(false);
+    expect(St.grantPass(p, { session: 'A', cwd: dir, command: '  ' }, now)).toBe(false);
+    expect(St.grantPass(p, 'npm test', now)).toBe(false);
   });
   it('D: a snapshot without a process list keeps the last list and rates; the next full scan spans both', () => {
     const a = { ts: 0, cores: 1, procs: [{ pid: 1, startMs: 0, cpuMs: 0 }], sys: { pagesIn: 0 } };

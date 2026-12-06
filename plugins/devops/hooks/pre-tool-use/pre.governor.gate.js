@@ -18,8 +18,9 @@
  *      call is refused and Claude is told it will be offered again when
  *      resources free up — meanwhile defer the dependent steps and report
  *      them as open. A deferral is overridden once by a fresh one-shot pass
- *      for this exact command, granted by `cli.js wait` when it admitted
- *      (TTL admission.passTtlMs) — the re-run is not refused again.
+ *      for this exact command of this session in this cwd, granted by
+ *      `cli.js wait <id>` when it admitted (TTL admission.passTtlMs) — the
+ *      re-run is not refused again.
  *   Spawns the watcher (detached) on both the allow and defer paths when the
  *   state is missing/stale, so a defer is re-evaluated. Fail open on any error.
  */
@@ -71,16 +72,17 @@ function main(hook, deps = {}) {
     else if (res.kind) S.recordAdmission(p, { kind: res.kind, mb: res.expectedMB, session: sid }, now, cfg.admission.reserveMs);
     return null;
   }
-  // `cli.js wait` admitted this exact command moments ago: honor that once instead of re-deferring
-  // on a load that hovers at the threshold. The pass is consumed (one shot) and reserves like an allow.
-  if (S.takePass(p, command, now, cfg.admission.passTtlMs)) {
+  // `cli.js wait <id>` admitted this exact command of this session in this cwd moments ago: honor
+  // that once instead of re-deferring on a load that hovers at the threshold. The pass is consumed
+  // (one shot) and reserves like an allow; another session or cwd never takes it.
+  const cwd = typeof hook.cwd === 'string' ? hook.cwd : process.cwd();
+  if (S.takePass(p, { session: sid, cwd, command }, now, cfg.admission.passTtlMs)) {
     if (res.kind) S.recordAdmission(p, { kind: res.kind, mb: res.expectedMB, session: sid }, now, cfg.admission.reserveMs);
     log.event('admit-pass', { kind: res.kind, reason: res.reason, session: sid, command });
     return null;
   }
   // Deferred: record it with the state it was deferred at (drift context for Claude); do NOT run it.
   const Q = require('../../scripts/governor/queue');
-  const cwd = typeof hook.cwd === 'string' ? hook.cwd : process.cwd();
   const git = deps.git || ((cc) => { const { gitOut } = require('../lib/git-timeout'); return { branch: gitOut(cc, ['rev-parse', '--abbrev-ref', 'HEAD']), head: gitOut(cc, ['rev-parse', 'HEAD']) }; });
   let g = {};
   try { g = git(cwd) || {}; } catch { g = {}; }
@@ -99,7 +101,7 @@ function main(hook, deps = {}) {
     block: `[governor ${hhmm}] Not starting this now — heavy work yields to ${yieldsTo}. Pressed: ${P.pressedText(res, state)} (${res.reason}).\n`
       + `This is a snapshot of the load at ${hhmm}, not a diagnosis of errors that show up later.\n`
       + `Recorded as ${rec.id}. To wait for a slot run: node "${cli}" wait ${rec.id}  (bounded, default 15 min, --timeout 30m to change; fine with run_in_background). `
-      + `Exit 0 = admitted: then re-run the SAME command yourself, unchanged and within ${passMin} min, under normal permissions (the gate lets it through once). Exit 2 = still pressed after the timeout.\n`
+      + `Exit 0 = admitted: then re-run the SAME command yourself, unchanged, from this session and directory and within ${passMin} min, under normal permissions (the gate lets it through once). Exit 2 = still pressed after the timeout.\n`
       + 'Otherwise the governor tells you (this session or the next one in this repo) when the resources are free. Do NOT start it another way; defer the steps that depend on its result, report them as open, and continue with other work.',
   };
 }
