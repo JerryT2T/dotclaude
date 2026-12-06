@@ -297,8 +297,8 @@ referencing its deep-knowledge — do NOT duplicate that prose here.
 
    **Budget-Modus (`$BURN_MODE`)** — answered by the router's Q4: "Budget
    verbrennen" ticked → `yes` (work the backlog with burn depth per issue —
-   see Step 4), otherwise `no` (sequential, standard depth). Its resume
-   policy after a limit stop comes from the router's F7. The
+   see Step 4), otherwise `no` (sequential, standard depth). After a limit
+   stop it goes on by itself (resume policy `continue`). The
    presence-timeout value is always `no`. It is threaded into the autostart
    marker below and consumed in Step 4.
 4. **Confirmation + timers** — arm the external watchdog (`register`) and the
@@ -363,25 +363,28 @@ a time, and main stays incrementally green through per-issue shipping.
    entry per issue: `id` = issue number, `size`, `priority: "P2"`,
    `source: "issue"`) and run
    `node "{PLUGIN_ROOT}/scripts/burn-plan.js" init --queue=@<file> --slug=<slug>
-   --integration-branch=<this issue's branch> --resume-auto=<F7> --auto-armed=<F6>`.
+   --integration-branch=<this issue's branch> --refill=off --pc=<off when F6 is 🔴, else on>
+   --auto-armed=<yes when F6 is ➕ Resume, else no>` — `--refill=off` keeps the
+   queue the selected issues: this burn ends with the last one.
    Every later issue, after its WORKTREE step:
    `burn-plan.js state integration --branch=<its branch>`. The conveyor merges
    agent sub-branches into the **issue branch** — never into the base branch;
    `main` is reached only through the per-issue ship (both commands refuse
    `main`, `master` and the default branch unless the session itself works
    on it).
-   `plan` refusing with `no-uplift` means the selected issues already use the
-   budget at standard depth — log it, set `$BURN_MODE=no`, continue normally.
+   `init` refusing (`ok: false` — `no-budget`, `usage-unknown`,
+   `reset-imminent`) means there is nothing to burn right now — log it, set
+   `$BURN_MODE=no`, continue normally.
 2. Per issue, IMPLEMENT runs auto-agents with `--burn=<project root>/BURN-STATE.json`:
    the gate decides the profile (Opus for the implementers, a redteam pass),
-   the 5-hour window, the reserve and blind usage exactly as in burn mode
+   the 5-hour window, the week's keep and blind usage exactly as in burn mode
    (`{PLUGIN_ROOT}/skills/do-run/modes/burn/deep-knowledge/burn-scheduler.md`).
    A gate `finish` or `pause` ends the loop like a budget stop (Step 5 report).
    Landing is this loop's own per-issue ship (step 4 SHIP below); after it,
    `burn-plan.js state land <issue> --sha=<merge sha>`. Without a ship
    mandate, `land` records the issue branch head instead.
 3. A limit stop resumes through `prompt.burn.resume` like any burn — asked on a
-   manual nudge, F7 on an automatic resume.
+   manual nudge, the run's policy on an automatic resume.
 
 When `$BURN_MODE=no` (default), run strictly one issue at a time as below.
 

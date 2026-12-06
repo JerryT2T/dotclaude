@@ -25,11 +25,10 @@ describe("autonomous Step 4 — direct start unless a gate reason applies", () =
   const gate = section(AUTO, "### 4b — Start gate", "### 4c");
   const resolve = section(AUTO, "### 4c — Resolve", "### 4d");
 
-  test("the gate reasons are a closed table: failed priming, tools that will prompt, burn", () => {
+  test("the gate reasons are a closed table: failed priming, tools that will prompt", () => {
     expect(decide).toMatch(/\| G1 \| A priming is not granted: a Step 3e line is neither `\[OK\]` nor `\[--\]`/);
     expect(decide).toMatch(/\| G2 \| Tools will still prompt during the run: Step 0\.7 applied fewer rules than it suggested, or `tamper_protected_writes` is non-empty/);
-    expect(decide).toMatch(/\| G3 \| This is a burn/);
-    expect(decide).not.toMatch(/\| G4 /);
+    expect(decide).not.toMatch(/\| G[34] /);
     expect(decide).toMatch(/no reason → direct start; one reason → gate/);
     expect(decide).toMatch(/Never open\s+the gate "to be safe" without a reason from the table, and never skip it\s+when one applies/);
   });
@@ -71,17 +70,35 @@ describe("autonomous Step 4 — direct start unless a gate reason applies", () =
   });
 });
 
-describe("burn keeps its start gate — the plan has no other confirmation", () => {
-  test("G3 uses the same burn test as Step 5", () => {
-    const decide = section(AUTO, "### 4a — Decide", "### 4b");
-    expect(decide).toMatch(/burn's composite prompt and `BURN-STATE\.json` exists/);
-    expect(AUTO).toMatch(/\*\*Under burn\*\* \(the task is burn's composite prompt and `BURN-STATE\.json`\s+exists\)/);
+// 2026-12-06: a burn is the last prompt before the user leaves. Its own Step 1
+// is the gate — one question call, a one-minute autostart — so the autonomous
+// start gate with its three minutes never opens on top of it.
+describe("a burn never opens the autonomous start gate — its own Step 1 was the gate", () => {
+  test("Step 4 names the burn case with the same test as Step 5, and opens nothing", () => {
+    const step4 = section(AUTO, "## Step 4 — Start", "### 4b");
+    expect(step4).toMatch(/\*\*Under burn\*\* \(the task is burn's composite prompt and `BURN-STATE\.json`\s+exists\) this step opens no gate and arms neither 4e nor 5\.0/);
+    expect(step4).toMatch(/A burn never reaches the gate/);
+    expect(AUTO).not.toMatch(/Burn-Plan oben/);
+    expect(AUTO).toMatch(/\*\*Under burn\*\* \(the task is burn's composite prompt and `BURN-STATE\.json`\s+exists\), add `--burn=/);
   });
 
-  test("burn.md and the composite prompt say the gate is always shown for a burn", () => {
-    expect(BURN).toMatch(/autonomous Step 4 always opens\s+its start gate for a burn \(reason G3\)/);
-    expect(BURN).toMatch(/the start gate\s+\(always shown for a burn, Step 4a reason G3\)/);
-    expect(COMPOSITE).toMatch(/the start gate \(always shown for a burn —\s+autonomous Step 4a, reason G3\)/);
-    for (const text of [BURN, COMPOSITE]) expect(text).not.toMatch(/3-minute start\s+confirmation/);
+  test("burn.md asks its one question in the first minute, cron before the question", () => {
+    const one = section(BURN, "## Step 1 — The one question, in the first minute", "## Step 2");
+    expect(one.indexOf("CronCreate")).toBeGreaterThan(-1);
+    expect(one.indexOf("CronCreate")).toBeLessThan(one.indexOf("ONE `AskUserQuestion` call"));
+    expect(one).toMatch(/"🔴 PC ausmachen \(Recommended\)"/u);
+    expect(one).toMatch(/Ohne Antwort in einer Minute: PC ausmachen/);
+    expect(one).toMatch(/"Sofort autonom \(Recommended\)"/);
+    expect(one).toMatch(/"Erst ~10 Min\. klären"/);
+    expect(one).toMatch(/`askPc: false` → the PC decision of this evening exists already/);
+    expect(section(BURN, "## Step 0.3 — Autostart", "## Step 0.5")).toMatch(/No question, now or\s+later/);
+  });
+
+  test("burn.md and the composite prompt say the frame opens no start gate under burn", () => {
+    const frame = section(BURN, "## Step 3 — Run", "## Rules");
+    expect(frame).toMatch(/\| Step 4 \(start gate\) \| never opened: Step 1 was the gate/);
+    expect(frame).toMatch(/no 4e resume cron, no 5\.0 fail-safe timer/);
+    expect(COMPOSITE).toMatch(/under burn it opens no\s+start gate \(burn Step 1 was the gate\)/);
+    for (const text of [BURN, COMPOSITE]) expect(text).not.toMatch(/reason G3|3-minute start\s+confirmation/);
   });
 });

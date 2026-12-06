@@ -28,7 +28,8 @@
  *
  * CLI (stdout: one JSON line, the state plus `ok`):
  *   start [--cap-min 600] [--exclude <session id>]...
- *                           arm (idempotent: a live watcher is reported, not doubled). The watcher is
+ *                           arm (idempotent: a live watcher is reported, not doubled; a longer --cap-min
+ *                           extends the live watcher's cap, a shorter one never shortens it). The watcher is
  *                           started through WMI so it is no child of the caller (a plain detached child
  *                           when WMI fails) and must have claimed the state before start answers ok.
  *                           --exclude leaves a session out — the wedged run a watchdog hands over for.
@@ -72,6 +73,20 @@ function writeState(state, file = statePath()) {
   const tmp = `${file}.tmp-${process.pid}`;
   fs.writeFileSync(tmp, JSON.stringify(state));
   try { fs.renameSync(tmp, file); } catch { fs.writeFileSync(file, JSON.stringify(state)); try { fs.unlinkSync(tmp); } catch { /* gone */ } }
+}
+
+/** A later `start --cap-min` asks the running watcher for more time through this file — the watcher owns the state file. */
+function extendPath(env = process.env) {
+  return `${statePath(env)}.extend`;
+}
+
+function readExtend(file = extendPath()) {
+  try {
+    const n = Number(JSON.parse(fs.readFileSync(file, 'utf8')).capAt);
+    return Number.isFinite(n) ? n : 0;
+  } catch {
+    return 0;
+  }
 }
 
 function pidAlive(pid) {
@@ -276,6 +291,9 @@ async function run({ capMin = CAP_MIN, exclude = [] } = {}, deps = {}) {
   for (;;) {
     // Another start or a cancel took the state over: this watcher is done.
     if (cancelled()) return state;
+    // A burn that started after this watcher may run longer than its cap.
+    const wanted = (deps.extend || readExtend)();
+    if (wanted > state.capAt) state.capAt = wanted;
     let active;
     try { active = check().active; } catch { active = state.active.length ? state.active : [{ name: 'Sitzungsprüfung', why: 'error', detail: '' }]; }
     const seen = { now: now(), capAt: state.capAt, quietSince: state.quietSince, active };
@@ -318,8 +336,17 @@ function start(argv) {
   if (process.platform !== 'win32') return { ok: false, skipped: true, reason: 'non-windows platform' };
   const now = Date.now();
   const cur = readState();
-  if (isArmed(cur, now)) return { ok: true, armed: true, already: true, ...cur };
   const capMin = argNum(argv, '--cap-min', CAP_MIN);
+  if (isArmed(cur, now)) {
+    // Never shorten a running watcher; a longer cap is handed over and picked up at its next poll.
+    const wanted = now + capMin * 60_000;
+    if (argv.includes('--cap-min') && wanted > cur.capAt) {
+      try { fs.writeFileSync(extendPath(), JSON.stringify({ capAt: wanted })); } catch { /* the watcher keeps its own cap */ }
+      return { ok: true, armed: true, already: true, extended: true, ...cur, capAt: wanted };
+    }
+    return { ok: true, armed: true, already: true, ...cur };
+  }
+  try { fs.unlinkSync(extendPath()); } catch { /* none */ }
   const exclude = excludeFrom(argv);
   let active = [];
   try { active = require('./sessions-active.js').check({ selfIds: exclude }).active; } catch { /* the watcher's first poll fills it */ }
@@ -384,4 +411,4 @@ async function main(argv) {
 
 if (require.main === module) main(process.argv.slice(2)).then(c => process.exit(c));
 
-module.exports = { step, run, isArmed, abortWanted, excludeFrom, cimLaunchScript, launchViaCim, userIdleSeconds, quoteWinArg, readState, writeState, statePath, start, status, cancel, QUIET_MS, AWAY_MS, STALE_MS, CAP_MIN, POLL_MS, LIVE_PHASES };
+module.exports = { step, run, isArmed, abortWanted, excludeFrom, cimLaunchScript, launchViaCim, userIdleSeconds, quoteWinArg, readState, writeState, statePath, extendPath, readExtend, start, status, cancel, QUIET_MS, AWAY_MS, STALE_MS, CAP_MIN, POLL_MS, LIVE_PHASES };

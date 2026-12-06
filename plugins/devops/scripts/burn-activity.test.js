@@ -1,0 +1,226 @@
+/**
+ * burn-activity.js — one burn activity per machine: the PC question is asked
+ * once, burn sessions share the account, non-burn sessions are told apart,
+ * and a paused burn keeps the shutdown watcher waiting.
+ */
+import { describe, test, expect, beforeEach, afterEach } from "vitest";
+import { mkdtempSync, rmSync, existsSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join as pjoin } from "node:path";
+import ba from "./burn-activity.js";
+
+const T0 = Date.parse("2026-12-06T22:00:00.000Z");
+const MIN = 60_000;
+let dir;
+let file;
+const at = (min) => T0 + min * MIN;
+const opts = (min, extra = {}) => ({ now: at(min), file, alive: null, watcher: () => false, ...extra });
+
+beforeEach(() => {
+  dir = mkdtempSync(pjoin(tmpdir(), "burn-activity-"));
+  file = pjoin(dir, "burn-activity.json");
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+describe("the PC question is asked once per activity", () => {
+  test("the first session asks, a second one joining meanwhile does not", () => {
+    const a = ba.join({ session: "A", ...opts(0) });
+    expect(a).toMatchObject({ ok: true, fresh: true, pc: null, askPc: true, peers: 0 });
+    const b = ba.join({ session: "B", ...opts(1) });
+    expect(b).toMatchObject({ fresh: false, pc: null, askPc: false, askedBy: "A", peers: 1 });
+    expect(b.id).toBe(a.id);
+  });
+
+  test("an asker that never recorded an answer loses its claim after a few minutes", () => {
+    ba.join({ session: "A", ...opts(0) });
+    expect(ba.join({ session: "B", ...opts(5) }).askPc).toBe(true);
+  });
+
+  test("the recorded answer is what every later session reads", () => {
+    ba.join({ session: "A", ...opts(0) });
+    expect(ba.pc({ set: "on", source: "answer", session: "A", ...opts(1) })).toMatchObject({ changed: true, pc: { choice: "on", by: "A", source: "answer" } });
+    const b = ba.join({ session: "B", ...opts(30) });
+    expect(b.askPc).toBe(false);
+    expect(b.pc).toMatchObject({ choice: "on", source: "answer" });
+  });
+
+  test("no answer → the default is PC off; a later explicit answer replaces it, a later default never replaces an answer", () => {
+    ba.join({ session: "A", ...opts(0) });
+    ba.pc({ set: "off", source: "default", session: "A", ...opts(2) });
+    expect(ba.pc({ ...opts(3) }).pc).toMatchObject({ choice: "off", source: "default" });
+    const answered = ba.pc({ set: "on", source: "answer", session: "B", ...opts(4) });
+    expect(answered).toMatchObject({ changed: true, kept: false });
+    const late = ba.pc({ set: "off", source: "default", session: "C", ...opts(5) });
+    expect(late).toMatchObject({ changed: false, kept: true });
+    expect(late.pc).toMatchObject({ choice: "on", by: "B" });
+  });
+
+  test("two answers: the first one stands", () => {
+    ba.join({ session: "A", ...opts(0) });
+    ba.pc({ set: "off", source: "answer", session: "A", ...opts(1) });
+    expect(ba.pc({ set: "on", source: "answer", session: "B", ...opts(2) }).pc.choice).toBe("off");
+  });
+
+  test("an armed shutdown watcher is a standing PC-off decision", () => {
+    const a = ba.join({ session: "A", ...opts(0, { watcher: () => true }) });
+    expect(a).toMatchObject({ askPc: false, pc: { choice: "off", source: "watcher" } });
+  });
+
+  test("bad values are refused", () => {
+    expect(() => ba.pc({ set: "maybe", ...opts(0) })).toThrow(/off\|on/);
+    expect(() => ba.pc({ set: "off", source: "guess", ...opts(0) })).toThrow(/source/);
+    expect(() => ba.hardness({ set: "brutal", ...opts(0) })).toThrow(/expiring\|all/);
+  });
+});
+
+describe("what counts as the same activity", () => {
+  test("a burn started right after the last one ended still belongs to it", () => {
+    const a = ba.join({ session: "A", ...opts(0) });
+    ba.pc({ set: "off", source: "answer", session: "A", ...opts(1) });
+    ba.leave({ session: "A", ...opts(60) });
+    const b = ba.join({ session: "B", ...opts(80) });
+    expect(b).toMatchObject({ fresh: false, askPc: false });
+    expect(b.id).toBe(a.id);
+  });
+
+  test("the next evening is a new activity and asks again", () => {
+    const a = ba.join({ session: "A", ...opts(0) });
+    ba.pc({ set: "on", source: "answer", session: "A", ...opts(1) });
+    ba.leave({ session: "A", ...opts(60) });
+    const b = ba.join({ session: "B", ...opts(24 * 60) });
+    expect(b).toMatchObject({ fresh: true, pc: null, askPc: true });
+    expect(b.id).not.toBe(a.id);
+  });
+
+  test("a session whose process is gone no longer keeps the activity alive", () => {
+    ba.join({ session: "A", ...opts(0) });
+    ba.beat({ session: "A", status: "running", ...opts(10) });
+    expect(ba.liveSessions(ba.read(file), at(20), new Set(["A"])).map((s) => s.id)).toEqual(["A"]);
+    expect(ba.liveSessions(ba.read(file), at(20), new Set(["other"]))).toEqual([]);
+  });
+
+  test("a session that stopped beating is dropped; one waiting for its resume is kept", () => {
+    expect(ba.sessionLive({ status: "running", heartbeatAt: new Date(at(0)).toISOString() }, at(110), null)).toBe(true);
+    expect(ba.sessionLive({ status: "running", heartbeatAt: new Date(at(0)).toISOString() }, at(130), null)).toBe(false);
+    const paused = { status: "paused", heartbeatAt: new Date(at(0)).toISOString(), resumeAt: new Date(at(280)).toISOString() };
+    expect(ba.sessionLive(paused, at(270), null)).toBe(true);
+    expect(ba.sessionLive(paused, at(280 + 44), null)).toBe(true);
+    expect(ba.sessionLive(paused, at(280 + 46 + 120), null)).toBe(false);
+    expect(ba.sessionLive({ status: "finished", heartbeatAt: new Date(at(0)).toISOString() }, at(1), null)).toBe(false);
+  });
+});
+
+describe("sharing the account between burn sessions", () => {
+  test("beat reports how many burns run; a paused one does not count as running", () => {
+    ba.join({ session: "A", ...opts(0) });
+    ba.join({ session: "B", ...opts(1) });
+    expect(ba.beat({ session: "A", status: "running", lanes: 2, lanesBusy: 1, ...opts(2) })).toMatchObject({ sessions: 2, running: 2 });
+    ba.beat({ session: "B", status: "paused", resumeAt: new Date(at(200)).toISOString(), ...opts(3) });
+    expect(ba.beat({ session: "A", status: "running", ...opts(4) })).toMatchObject({ sessions: 2, running: 1 });
+    ba.leave({ session: "B", ...opts(5) });
+    expect(ba.beat({ session: "A", status: "running", ...opts(6) })).toMatchObject({ sessions: 1, running: 1 });
+  });
+
+  test("beat carries the activity's decisions and never throws", () => {
+    ba.join({ session: "A", ...opts(0) });
+    ba.pc({ set: "off", source: "default", session: "A", ...opts(1) });
+    ba.hardness({ set: "all", source: "answer", session: "A", ...opts(1) });
+    expect(ba.beat({ session: "A", ...opts(2) })).toMatchObject({ pc: { choice: "off" }, hardness: { choice: "all" } });
+    expect(ba.beat({ session: null, ...opts(2) })).toEqual({ sessions: 1, running: 1, peerBusyLanes: 0, pc: null, hardness: null });
+    expect(ba.beat({ session: "A", now: at(3), file: pjoin(dir, "no", "such", "dir", "x.json"), alive: null }).sessions).toBe(1);
+  });
+
+  test("beat reports the busy lanes of the OTHER burn sessions — the shared window rate is measured per lane", () => {
+    ba.join({ session: "A", ...opts(0) });
+    ba.join({ session: "B", ...opts(0) });
+    ba.join({ session: "C", ...opts(0) });
+    ba.beat({ session: "B", status: "running", lanes: 3, lanesBusy: 2, ...opts(1) });
+    ba.beat({ session: "C", status: "running", lanes: 2, lanesBusy: 1, ...opts(1) });
+    expect(ba.beat({ session: "A", status: "running", lanes: 2, lanesBusy: 2, ...opts(2) }).peerBusyLanes).toBe(3);
+    // a paused burn spends nothing
+    ba.beat({ session: "B", status: "paused", lanesBusy: 0, resumeAt: new Date(at(200)).toISOString(), ...opts(3) });
+    expect(ba.beat({ session: "A", status: "running", ...opts(4) }).peerBusyLanes).toBe(1);
+  });
+
+  test("the file is written atomically and leaves no lock behind", () => {
+    ba.join({ session: "A", ...opts(0) });
+    expect(JSON.parse(readFileSync(file, "utf8")).sessions.A.status).toBe("running");
+    expect(existsSync(`${file}.lock`)).toBe(false);
+  });
+});
+
+describe("burn vs. everything else", () => {
+  const check = (active) => () => ({ active, sessions: active.length });
+
+  test("working sessions that are not registered burns are foreign", () => {
+    ba.join({ session: "A", ...opts(0) });
+    ba.join({ session: "B", ...opts(0) });
+    const active = [
+      { id: "B", hostId: "", name: "other burn", why: "working" },
+      { id: "x1", hostId: "B", name: "burn by host id", why: "working" },
+      { id: "N", hostId: "", name: "normal work", why: "working" },
+      { id: "P", hostId: "", name: "paused burn", why: "burn-pause" },
+    ];
+    expect(ba.foreignSessions({ session: "A", now: at(1), file, check: check(active), headless: () => new Set() })).toEqual({ count: 1, names: ["normal work"] });
+  });
+
+  test("only sessions that are actually working count: an open question, a waiting cron or a person at the PC do not", () => {
+    ba.join({ session: "A", ...opts(0) });
+    const active = [
+      { id: "W", hostId: "", name: "working", why: "working" },
+      { id: "T", hostId: "", name: "background tasks", why: "tasks" },
+      { id: "Q", hostId: "", name: "open question", why: "question" },
+      { id: "C", hostId: "", name: "one-shot cron", why: "cron" },
+      { id: "R", hostId: "", name: "recent activity", why: "recent" },
+    ];
+    expect(ba.foreignSessions({ session: "A", now: at(1), file, check: check(active), headless: () => new Set() })).toEqual({ count: 2, names: ["working", "background tasks"] });
+  });
+
+  test("headless runs (scheduled tasks, claude -p) are nobody's work in progress", () => {
+    ba.join({ session: "A", ...opts(0) });
+    const active = [
+      { id: "H", hostId: "", name: "nightly routine", why: "working" },
+      { id: "N", hostId: "", name: "normal work", why: "working" },
+    ];
+    expect(ba.foreignSessions({ session: "A", now: at(1), file, check: check(active), headless: () => new Set(["H"]) })).toEqual({ count: 1, names: ["normal work"] });
+  });
+
+  test("a failing session check never blocks the burn", () => {
+    expect(ba.foreignSessions({ session: "A", now: at(1), file, check: () => { throw new Error("boom"); } })).toEqual({ count: 0, names: [] });
+  });
+});
+
+describe("the shutdown watcher waits for a burn that comes back", () => {
+  test("a paused burn with a resume due is pending; a running or finished one is not", () => {
+    ba.join({ session: "A", project: "P:/Projects/app", ...opts(0) });
+    ba.join({ session: "B", ...opts(0) });
+    ba.beat({ session: "A", status: "paused", resumeAt: new Date(at(180)).toISOString(), ...opts(5) });
+    ba.beat({ session: "B", status: "running", ...opts(5) });
+    const p = ba.pendingBurns({ now: at(60), file, alive: null });
+    expect(p).toHaveLength(1);
+    expect(p[0]).toMatchObject({ id: "A", name: "app", why: "burn-pause" });
+    expect(p[0].detail).toMatch(/^\d\d:\d\d$/);
+  });
+
+  test("an overdue resume (the app was closed) stops holding the PC", () => {
+    ba.join({ session: "A", ...opts(0) });
+    ba.beat({ session: "A", status: "paused", resumeAt: new Date(at(180)).toISOString(), ...opts(5) });
+    expect(ba.pendingBurns({ now: at(180 + 40), file, alive: null })).toHaveLength(1);
+    expect(ba.pendingBurns({ now: at(180 + 50), file, alive: null })).toEqual([]);
+  });
+
+  test("a resumed burn clears its pending resume", () => {
+    ba.join({ session: "A", ...opts(0) });
+    ba.beat({ session: "A", status: "paused", resumeAt: new Date(at(180)).toISOString(), ...opts(5) });
+    ba.beat({ session: "A", status: "running", resumeAt: null, ...opts(195) });
+    expect(ba.pendingBurns({ now: at(196), file, alive: null })).toEqual([]);
+  });
+
+  test("status lists the live sessions and what is pending", () => {
+    expect(ba.status({ now: at(0), file, alive: null })).toEqual({ ok: true, exists: false, live: false });
+    ba.join({ session: "A", ...opts(0) });
+    const s = ba.status({ now: at(1), file, alive: null });
+    expect(s).toMatchObject({ exists: true, live: true, pc: null });
+    expect(s.sessions.map((x) => x.id)).toEqual(["A"]);
+  });
+});

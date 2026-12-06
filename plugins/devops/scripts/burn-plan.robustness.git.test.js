@@ -277,7 +277,8 @@ describe("AUD-C021/C048 — mayWrite under every spelling", () => {
 
 describe("AUD-C022 — parallel gate calls never claim the same task", () => {
   test("three gates at once → three different tasks, all in flight", async () => {
-    writeUsage({ weeklyUsed: 40, weeklyResetMin: 3 * 60, sessionUsed: 5, sessionResetMin: 280 });
+    // 45 minutes left in a nearly empty window: only several lanes fill it
+    writeUsage({ weeklyUsed: 40, weeklyResetMin: 3 * 60, sessionUsed: 5, sessionResetMin: 45 });
     const queue = Array.from({ length: 8 }, (_, i) => ({ id: `t${i}`, size: "L", priority: i ? "P2" : "P0" }));
     expect(run(["init", `--queue=${JSON.stringify(queue)}`, "--slug=r", "--integration-branch=burn/r"]).code).toBe(0);
     const lanes = JSON.parse(fs.readFileSync(path.join(repo, "BURN-STATE.json"), "utf8")).lanes;

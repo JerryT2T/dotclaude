@@ -24,12 +24,14 @@ const composite = read("skills", "do-run", "modes", "burn", "deep-knowledge", "c
 const autonomous = read("skills", "do-run", "modes", "autonomous.md");
 const backlog = read("skills", "do-run", "modes", "backlog.md");
 const agents = readAgentsSkill();
+const conveyor = read("skills", "auto-agents", "deep-knowledge", "burn-conveyor.md");
+const refillDoc = read("skills", "auto-agents", "deep-knowledge", "burn-refill.md");
 // the per-hook roster (hooks.json registers one dispatcher per event)
 const hooks = JSON.parse(read("hooks", "dispatch", "manifest.json"));
 
 describe("the chain router → burn → autonomous → auto-agents carries the burn", () => {
   test("the implementation exists", () => {
-    for (const f of ["scripts/burn-plan.js", "scripts/burn-sim.js", "hooks/lib/burn-state.js", "hooks/user-prompt-submit/prompt.burn.resume.js"]) {
+    for (const f of ["scripts/burn-plan.js", "scripts/burn-sim.js", "scripts/burn-activity.js", "hooks/lib/burn-state.js", "hooks/user-prompt-submit/prompt.burn.resume.js"]) {
       expect(existsSync(join(plugin, f)), f).toBe(true);
     }
   });
@@ -74,9 +76,12 @@ describe("limit stops: asked on a manual nudge, policy on an automatic resume", 
     expect(cmds.some((c) => /prompt.burn.resume.js"?$/.test(c))).toBe(true);
   });
 
-  test("the router routes BURN_RESUME and asks F7", () => {
+  test("the router routes every burn machine prompt and asks no resume policy", () => {
     expect(router).toContain("| `BURN_RESUME:` | `modes/burn.md` Step 0.6");
-    expect(routerQuestions).toMatch(/F7 {2}header: "Burn-Resume"/);
+    expect(router).toContain("| `BURN_AUTOSTART:` | `modes/burn.md` Step 0.3 |");
+    expect(router).toContain("| `BURN_TICK:` | `modes/burn.md` Step 0.7");
+    expect(routerQuestions).not.toMatch(/header: "Burn-Resume"/);
+    expect(router).toMatch(/an automatic resume\s+follows the run's policy \(continue, unless it was started with it off\)/);
   });
 
   test("autonomous Step 0.2 sends BURN_RESUME to burn worktrees and never messages itself", () => {
@@ -86,7 +91,7 @@ describe("limit stops: asked on a manual nudge, policy on an automatic resume", 
 
   test("burn Step 0.6 documents both paths and the salvage", () => {
     expect(burn).toMatch(/## Step 0\.6 — Resume after a limit stop/);
-    expect(burn).toMatch(/"Burn abschalten \(Recommended\)"/);
+    expect(burn).toMatch(/`"Burn fortsetzen \(Recommended\)"` ·\s+`"Burn abschalten"` · `"Run beenden"`/);
     expect(burn).toMatch(/resume-check --apply/);
     expect(burn).toMatch(/continue-agent/);
   });
@@ -100,12 +105,40 @@ describe("the scheduler doc matches the implementation", () => {
     expect(profiles).toMatch(/redteam on the task diff/);
   });
 
-  test("names the 5-hour window, blind mode, the dynamic reserve and prune-check", () => {
+  test("names the 5-hour window, blind mode, the targets and prune-check", () => {
     expect(scheduler).toMatch(/5-hour window/);
     expect(scheduler).toMatch(/blind mode/);
-    expect(scheduler).toMatch(/max\(5 %, lanes × one L task at the profile\)/);
+    // The numbers the doc states are the script's own.
+    // eslint-disable-next-line no-undef
+    const src = readFileSync(join(plugin, "scripts", "burn-plan.js"), "utf8");
+    const num = (name) => Number(src.match(new RegExp(`const ${name} = (\\d+)`))[1]);
+    expect(scheduler).toContain(`at or below ${num("WINDOW_TARGET_PCT")} %`);
+    expect(scheduler).toContain(`below ${num("WINDOW_SMALL_PCT")} % a small task still starts`);
+    expect(scheduler).toContain(`from ${num("WINDOW_STOP_PCT")} % the window counts as full`);
+    expect(scheduler).toContain(`at least ${num("MIN_KEEP_PCT")} %`);
+    expect(scheduler).toContain(`never run more than ${num("MACHINE_LANE_CAP")} lanes`);
+    expect(scheduler).toMatch(/\*\*The week's keep\*\* \(`keepPct`\)/);
+    expect(scheduler).not.toMatch(/no-uplift|Uplift gate/);
     expect(scheduler).toMatch(/burn-plan\.js prune-check/);
     expect(scheduler).not.toMatch(/git merge-base --is-ancestor <sub-branch> burn\/<slug> \|\| echo/);
+  });
+
+  test("the refill ladder in the doc is the script's", () => {
+    // eslint-disable-next-line no-undef
+    const bp = require("../../scripts/burn-plan.js");
+    expect(scheduler).toContain("`" + bp.REFILL_LADDER.join(" · ") + "`");
+    for (const g of new Set(bp.REFILL_LADDER)) expect(refillDoc, g).toContain("| `" + g + "` |");
+  });
+
+  test("the conveyor executes every decision the gate can return", () => {
+    for (const d of ["spawn", "refill", "wait", "hold", "pause", "finish"]) expect(conveyor, d).toContain("- `" + d + "`");
+    for (const k of ["rearmResumeCron", "adjusted", "retarget", "qaFirst", "windowOverrun", "foreign-priority", "BURN_TICK: hold", "B state enqueue", "B state qa"]) {
+      expect(conveyor, k).toContain(k);
+    }
+    expect(conveyor).toMatch(/An empty queue is not an end/);
+    expect(conveyor).toMatch(/burn-refill\.md/);
+    expect(refillDoc).toMatch(/"proposal": true/);
+    expect(refillDoc).toMatch(/It is not make-work/);
   });
 
   test("lists every simulated scenario", () => {

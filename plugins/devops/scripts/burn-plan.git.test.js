@@ -135,13 +135,106 @@ describe("CLI lifecycle — init, gate, state, resume-check", () => {
     expect(fs.existsSync(path.join(repo, "BURN-STATE.prev.json"))).toBe(true);
   });
 
-  test("init refuses a plan without uplift and writes nothing", () => {
+  test("a tight week still starts — a burn never refuses because it is 'not worth it'", () => {
     writeUsage({ weeklyUsed: 88, weeklyResetMin: 20 * 60 });
     const big = JSON.stringify(Array.from({ length: 9 }, (_, i) => ({ id: `t${i}`, size: "L", priority: i ? "P2" : "P0" })));
     const r = run(["init", `--queue=${big}`, "--slug=x", "--integration-branch=burn/x"]);
+    expect(r.code).toBe(0);
+    expect(r.json.plan.ok).toBe(true);
+    expect(r.json.plan.spendablePct).toBeGreaterThan(0);
+    expect(fs.existsSync(path.join(repo, "BURN-STATE.json"))).toBe(true);
+  });
+
+  test("init needs no queue (the rounds fill it) and says what it decided; --refill=off still needs one", () => {
+    let r = run(["init", "--refill=off", "--slug=x", "--integration-branch=burn/x"]);
     expect(r.code).toBe(1);
-    expect(r.json.plan.reason).toBe("no-uplift");
+    expect(r.json.error).toMatch(/--queue is required/);
     expect(fs.existsSync(path.join(repo, "BURN-STATE.json"))).toBe(false);
+
+    r = run(["init", "--slug=x", "--integration-branch=burn/x", "--pc=off"]);
+    expect(r.code).toBe(0);
+    // PC off: the night's windows are the horizon, the watchdog is the last net behind it
+    expect(r.json.target).toMatchObject({ pc: "off", hardness: "expiring", horizonWhy: "windows" });
+    expect(Date.parse(r.json.target.horizonAt)).toBeGreaterThan(Date.parse(NOW));
+    expect(r.json.watchdog.action).toBe("shutdown");
+    expect(r.json.watchdog.shutdownCapMin).toBeGreaterThan(60);
+    // the window comes back by itself: the resume is armed without a question
+    expect(r.json.autoArmed).toBe(true);
+    expect(r.json.startLine).toMatch(/^Burn: füllt jedes 5h-Fenster/);
+    expect(r.json.startLine).toMatch(/danach fährt der PC herunter/);
+    const s = JSON.parse(fs.readFileSync(path.join(repo, "BURN-STATE.json"), "utf8"));
+    expect(s.queue).toEqual([]);
+    expect(s.refill.enabled).toBe(true);
+  });
+
+  test("an empty queue asks for a round, waits for it, takes the answer and spawns from it", () => {
+    run(["init", "--slug=x", "--integration-branch=burn/x"]);
+    let r = run(["gate"]);
+    expect(r.json).toMatchObject({ decision: "refill", reason: "queue-short", generator: "intent", round: 1 });
+    // the round is out: nothing is asked twice
+    expect(run(["gate"]).json).toMatchObject({ decision: "wait", reason: "refill-pending" });
+    const found = JSON.stringify([
+      { id: "r1", size: "S", title: "tighten the parser tests" },
+      { id: "r2", size: "M", priority: "P0", title: "rework the cache", files: ["cache.js"] },
+      { id: "r3", size: "M" },
+    ]);
+    r = run(["state", "enqueue", `--queue=${found}`]);
+    expect(r.code).toBe(0);
+    expect(r.json.generator).toBe("intent");
+    // a found task is never P0, one without a file list runs alone, one without a text is dropped
+    expect(r.json.added).toEqual([
+      { id: "r1", size: "S", priority: "P2", exclusive: true },
+      { id: "r2", size: "M", priority: "P1", exclusive: false },
+    ]);
+    expect(r.json.dropped).toEqual([{ id: "r3", why: "no-text" }]);
+    r = run(["gate"]);
+    expect(r.json.decision).toBe("spawn");
+    expect(["r1", "r2"]).toContain(r.json.task.id);
+    expect(run(["status"]).json.refill).toMatchObject({ enabled: true, round: 1, pending: null });
+  });
+
+  test("a round that finds nothing is counted, and the source is not asked again", () => {
+    run(["init", "--slug=x", "--integration-branch=burn/x"]);
+    expect(run(["gate"]).json.generator).toBe("intent");
+    const r = run(["state", "enqueue", "--queue=[]"]);
+    expect(r.json).toMatchObject({ added: [], emptyStreak: 1 });
+    expect(run(["gate"]).json).toMatchObject({ decision: "refill", generator: "backlog" });
+  });
+
+  test("brief: the PC question, both previews and the one-minute autostart; solo it is always open", () => {
+    const r = run(["brief"]);
+    expect(r.code).toBe(0);
+    expect(r.json).toMatchObject({ ok: true, thread: false, askPc: true, pc: null });
+    expect(r.json.ifPcOff.horizonAt).toBeTruthy();
+    expect(r.json.ifPcOn.horizonAt).toBeNull();
+    expect(r.json.autostart.prompt).toMatch(/^BURN_AUTOSTART: /);
+    expect(r.json.autostart.cron).toMatch(/^2 \d+ \d+ 9 \*$/);
+    // "erst 10 Minuten klären": the same cron, ten minutes out
+    expect(run(["brief", "--discuss"]).json.autostart.cron).toMatch(/^10 \d+ \d+ 9 \*$/);
+    // a thread never sees a question dialog
+    expect(run(["brief", "--thread"]).json).toMatchObject({ thread: true, askPc: false });
+  });
+
+  test("finish hands back the report and notes the spend beside the usage file — never in the real ledger", () => {
+    run(["init", `--queue=${queue}`, "--slug=x", "--integration-branch=burn/x", "--session=S1"]);
+    run(["gate"]);
+    run(["state", "agent", "p0", "--agent-id=A1"]);
+    run(["state", "land", "p0", "--sha=abc1234"]);
+    expect(run(["state", "qa", "--result=green"]).code).toBe(0);
+    expect(run(["state", "qa", "--result=maybe"]).code).not.toBe(0);
+    let r = run(["report"]);
+    expect(r.json).toMatchObject({ ok: true, status: "running", week: { spentPct: 0 } });
+    writeUsage({ weeklyUsed: 74 });
+    r = run(["state", "finish"]);
+    expect(r.code).toBe(0);
+    expect(r.json.report).toMatch(/^Burn: COMPLETED · von Hand beendet/);
+    expect(r.json.report).toMatch(/Woche: 70 % → 74 % verbraucht \(\+4 %\)/);
+    const ledger = JSON.parse(fs.readFileSync(path.join(path.dirname(usageFile), "burn-ledger.json"), "utf8"));
+    expect(ledger.runs).toHaveLength(1);
+    expect(ledger.runs[0]).toMatchObject({ spentPct: 4, slug: "x" });
+    // the next burn of this week knows what the last one took
+    r = run(["init", `--queue=${queue}`, "--slug=y", "--integration-branch=burn/x"]);
+    expect(r.json.target.priorBurnPct).toBe(4);
   });
 
   test("gate claims, state agent records the agent, land moves it to done", () => {

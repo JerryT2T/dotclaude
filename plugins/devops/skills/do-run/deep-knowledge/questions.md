@@ -31,7 +31,9 @@ Apply to the base call, the resume and the follow-up questions alike:
   once (it freshens `~/.claude/usage-live.json`), then
   `node "{PLUGIN_ROOT}/scripts/burn-plan.js" offer --no-refresh`.
   Show the option only when it prints `"offer": true`: at the user's own
-  pace this week, at least 10 % above the reserve would expire unused. It is
+  pace this week, at least 10 % above the reserve would expire unused.
+  Choosing it means the limits become the job (`modes/burn.md`): the run
+  goes on after the prompt is done. It is
   always the last option and never carries `(Recommended)`. In a Claude
   Project thread add `--thread`: the script then prints `"offer": false`
   (`reason: "project-thread"`) whatever the usage, and it does the same on
@@ -93,12 +95,15 @@ and, for autonomous, the missing permission; for burn, `{done}` landed ·
 - **Autonomous:**
   1. `"Run fortsetzen (Recommended)"` — continue where it stopped.
   2. `"Run neu starten"` — drop the old run (the resume file is deleted), then Step 3.
-- **Burn** — a stopped burn is never silently burned on; the default
-  finishes the user's tasks without it:
-  1. `"Ohne Burn fortsetzen (Recommended)"` — open core tasks at standard
-     depth on one lane; filler dropped.
-  2. `"Mit Burn fortsetzen"` — plan re-derived from the current usage.
+- **Burn** — a stopped burn is never silently burned on, so this is asked;
+  the recommendation is what the burn was started for:
+  1. `"Mit Burn fortsetzen (Recommended)"` — targets re-derived from the
+     current usage; the limits stay the job.
+  2. `"Ohne Burn fortsetzen"` — only the open tasks from the prompt, at
+     standard depth on one lane; found tasks dropped.
   3. `"Run neu starten"` — archive to `BURN-STATE.prev.json`, then Step 3.
+  A literal `burn` argument into an open burn is the first answer already —
+  not asked (SKILL.md Step 1).
 
 ## Follow-up questions
 
@@ -131,19 +136,18 @@ F6  header: "PC danach"     multiSelect: false   [only behind the resume gate be
     2. "🟢 PC anlassen · ➖ Resume"          — PC bleibt an; kein automatischer Anstoß.
     3. "🔴 PC ausmachen"                     — PC fährt nach Abschluss herunter; wartet auf andere laufende Sessions und fährt auch dann herunter, wenn das Nutzungslimit den Run abbricht.
     [no 5h window: options 1 and 2 become one, "🟢 PC anlassen (Recommended)" — PC bleibt an. — see "No 5h window" below]
-
-F7  header: "Burn-Resume"   multiSelect: false   [only with Budget verbrennen, never without a 5h window, never in a Claude Project thread]
-    question: "Stoppt das Limit den Burn und der Auto-Resume stößt nach dem Reset an: weiterbrennen? (Gilt nur mit »🟢 PC anlassen · ➕ Resume«.)"
-    1. "Burn fortsetzen (Recommended)"     — Nach dem Reset läuft der Burn mit neu berechnetem Plan weiter.
-    2. "Burn abschalten"                   — Nach dem Reset nur noch die offenen Hauptaufgaben, Standard-Tiefe; Füll-Tasks entfallen.
-
-F8  header: "Zusatz-Tasks"  multiSelect: true    [only with Budget verbrennen, not with Backlog]
-    question: "Welche Quellen sollen zusätzlich Tasks liefern? (Leer lassen = nur dein Prompt)"
-    1. "Issues"                            — Offene, vertrauenswürdige Issues.   [only when open issues exist — the Backlog probe]
-    2. "TODO/FIXME"                        — TODO/FIXME/HACK-Kommentare im Code.
-    3. "Lint & Typen"                      — Lint- und Typfehler.
-    4. "Coverage-Lücken"                   — Ungetestete Dateien und Funktionen.
 ```
+
+**Under Budget verbrennen none of these is the router's.** A burn is the
+last prompt before the user leaves: F5 takes its default, F6 is not asked
+(Backlog with Budget verbrennen keeps it — `modes/backlog.md` runs that
+burn and has no PC question of its own) —
+`modes/burn.md` Step 1 asks the PC question itself, once per burn activity
+on this PC, with a one-minute autostart and "🔴 PC ausmachen" as the answer
+nobody gave. How hard the burn goes, where its tasks come from after the
+prompt and what happens after a limit stop are decided by the burn
+(`modes/burn/deep-knowledge/burn-scheduler.md`), never asked. Backlog keeps
+F3 / F4 — they choose the work.
 
 **F5 and F6 are gated — do not bother the user with them by default.** A
 gated-out question is simply not asked; its default holds and is named in
@@ -161,27 +165,28 @@ one line only when it matters ("Desktop bleibt frei · PC bleibt an").
   ~10–20 %; long run — a backlog of ≥ 3 issues or milestones, "Alles
   prüfen", parallel lanes — ≥ 50 %), add half of it again as buffer, and
   ask when that reaches the window's remaining headroom from the newest
-  `[budget]` line (or parallel sessions draw on it). Budget verbrennen
-  and the `sleep` preset always pass the gate — a user away overnight
-  makes a limit stop foreseeable. Gated out → `🟢 PC anlassen · ➖ Resume`
+  `[budget]` line (or parallel sessions draw on it). The `sleep` preset
+  and Backlog with Budget verbrennen always pass the gate — a user away
+  overnight makes a limit stop foreseeable. Gated out → `🟢 PC anlassen · ➖ Resume`
   (no 5h window: `🟢 PC anlassen`).
-- **In a Claude Project thread (Q4, F7).** A thread is never asked about
+- **In a Claude Project thread (Q4).** A thread is never asked about
   the budget (`{PLUGIN_ROOT}/deep-knowledge/agent-proactivity-details.md`
-  § Thread): Q4 never lists "Budget verbrennen" there, and F7 is not asked.
+  § Thread): Q4 never lists "Budget verbrennen" there.
   Only the person's own literal `/do-run burn` starts a burn in a thread;
   its resume policy is then `off` without a question (`--resume-auto=off`),
   as for a run nobody attends — a limit stop is asked on the manual nudge
-  (`prompt.burn.resume`). The Q4 half is enforced by `burn-plan.js offer`
-  (#1261); the F7 half is this rule.
-- **No 5h window (F6, F7).** The newest `[budget]` line carries a
+  (`prompt.burn.resume`) — and burn mode asks no PC question there: the PC
+  stays on (`modes/burn.md` Step 1). The Q4 half is
+  enforced by `burn-plan.js offer` (#1261).
+- **No 5h window (F6).** The newest `[budget]` line carries a
   `week N%` segment and no `window` segment — `budgetLine()` in
   `hooks/lib/budget.js` drops it exactly when the plan has no 5h limit
   (a verified Ultra account, `{PLUGIN_ROOT}/deep-knowledge/plans.md` § The 5-hour
   limit). Nothing resets after 5 h, so a resume has nothing to wait for:
   F6 offers two options, `🟢 PC anlassen (Recommended)` — PC bleibt an —
   and `🔴 PC ausmachen` as above. `🟢 PC anlassen` → `$SHUTDOWN=no`,
-  `$AUTO_RESUME=no`; no resume cron is armed and F7 is not asked (a limit
-  stop of the burn is asked on the manual nudge, `prompt.burn.resume`).
+  `$AUTO_RESUME=no`; no resume cron is armed (a burn has no window to wait
+  for either: it runs until the week is at its keep).
   A resume phrase preset lands on `🟢 PC anlassen`. A `window` segment —
   an unverified Ultra account included — or unknown usage → the three
   options.
@@ -228,14 +233,10 @@ F6's first option — the recommendation — is `➕ Resume`; the order never
 changes. Without a 5h window it is `🟢 PC anlassen`, `🔴 PC ausmachen`
 stays last.
 
-F7 is the auto-resume answer for the burn: whatever the user types after a
-limit is asked again by `prompt.burn.resume` (manual nudge, "Burn
-abschalten" recommended there); only the unattended resume follows F7. A
-week that has reset since the burn started switches it off regardless. F8
-feeds `modes/burn.md` Step 5: issues assigned to the user are core work
-(P2); lint and type fixes are mechanical (P1); TODOs, coverage gaps and
-unassigned issues are filler (P3–P5). Mechanical and filler tasks always run
-at standard depth.
+After a limit stop a burn goes on by itself (its resume policy is
+`continue`; `off` only in a Claude Project thread). Whatever the user types after a limit is asked by
+`prompt.burn.resume` (manual nudge, "Burn fortsetzen" recommended there).
+A week that has reset since the burn started ends it regardless.
 
 No F6 option pairs shutdown with resume (`modes/autonomous.md` Step 2 HARD
 GATE: `$SHUTDOWN=yes` ⇒ `$AUTO_RESUME=no`). F3/F4 labels are data, exempt from the label rules. When more

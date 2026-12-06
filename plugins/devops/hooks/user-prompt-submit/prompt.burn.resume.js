@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
  * @hook prompt.burn.resume
- * @version 0.1.0
+ * @version 0.2.0
  * @event UserPromptSubmit
  * @plugin devops
- * @description After a usage limit stopped a burn: ask on a manual nudge, apply the chosen policy on an automatic resume.
+ * @description After a usage limit stopped a burn: ask on a manual nudge, apply the run's policy on an automatic resume.
  *   The model would otherwise simply carry on burning.
  *
  *   A burn run lives in BURN-STATE.json at the project root of its worktree.
@@ -12,16 +12,22 @@
  *   prompt in that session is one of two things:
  *
  *   - **The user nudging by hand** ("weiter", anything typed): the user is
- *     back, and a burn that silently keeps burning at the old depth is not
- *     what they asked for. The hook tells Claude to ask ONE question first —
- *     Burn abschalten (recommended) · Burn fortsetzen · Run beenden — and to
- *     apply the answer with `burn-plan.js resumed --trigger=manual`.
+ *     back and may want the rest of the window for themselves. The hook tells
+ *     Claude to ask ONE question first — Burn fortsetzen (recommended: filling
+ *     the limits is what the burn was started for, and non-burn sessions go
+ *     first anyway) · Burn abschalten · Run beenden — and to apply the answer
+ *     with `burn-plan.js resumed --trigger=manual`.
  *   - **An automatic resume** (`BURN_RESUME:` from the burn's own window
- *     pause cron, `AUTONOMOUS_RESUME:` from autonomous mode's reset cron): the
- *     user is away, so nothing is asked. The policy the user chose up front
- *     (do-run follow-up F7, `resume.auto` in the state) is applied with
- *     `--trigger=auto`; a week that has reset since the burn started turns
- *     the burn off regardless — the budget it was burning is gone.
+ *     crons, `BURN_TICK:` from a hold's retry cron, `AUTONOMOUS_RESUME:` from
+ *     autonomous mode's reset cron): the user is away, so nothing is asked.
+ *     The run's policy (`resume.auto` in the state — continue unless the run
+ *     was started with it off) is applied with `--trigger=auto`; a week that
+ *     has reset since the burn started turns the burn off regardless — the
+ *     budget it was burning is gone.
+ *   - **A tick into a burn that was not stopped** (`BURN_RESUME:` /
+ *     `BURN_TICK:` while the state says running): the session went idle with
+ *     the burn open — a hold waiting for other sessions, a hard stop that left
+ *     no trace. Claude is told to call the gate once and follow it.
  *
  *   "Stopped by a limit" is read from the transcript: the newest main-chain
  *   assistant line is Claude Code's synthetic rate-limit message
@@ -31,7 +37,8 @@
  *   stale run is asked once per session.
  *
  *   Silent on everything else: no state, a finished or empty run, machine
- *   turns (task notifications, cron-silent prompts), a burn still running.
+ *   turns (task notifications, cron-silent prompts, `BURN_AUTOSTART:` — the
+ *   start of a burn is burn mode's own Step 0.3), a burn the user is working in.
  */
 
 require('../lib/plugin-guard');
@@ -43,8 +50,9 @@ const { statePath, readStateFile, isOpenRun, tally, limitEvidence } = require('.
 const { sessionFile, readSessionFile, writeSessionFile } = require('../lib/session-id');
 const { isSilent, isMachineTurn } = require('./prompt.flow.silent-turn');
 
-const AUTO_PREFIX = /^\s*(BURN_RESUME:|AUTONOMOUS_RESUME:)/;
-const OTHER_MACHINE_PREFIX = /^\s*(AUTONOMOUS_AUTOSTART:|RUN_BACKLOG_AUTOSTART:)/;
+const AUTO_PREFIX = /^\s*(BURN_RESUME:|BURN_TICK:|AUTONOMOUS_RESUME:)/;
+const BURN_PREFIX = /^\s*(BURN_RESUME:|BURN_TICK:)/;
+const OTHER_MACHINE_PREFIX = /^\s*(AUTONOMOUS_AUTOSTART:|RUN_BACKLOG_AUTOSTART:|BURN_AUTOSTART:)/;
 const STALE_HEARTBEAT_MIN = 20;
 const ASKED_PREFIX = 'dotclaude-devops-burn-resume-asked';
 
@@ -88,8 +96,8 @@ function manualBlock({ state, evidence, sessionId, root, crossSession }) {
   return [
     `[burn-resume] ${why}`,
     'Setz den Burn NICHT einfach fort. Frag zuerst — ein AskUserQuestion, Header "Burn", Optionen in genau dieser Reihenfolge:',
-    '  1. "Burn abschalten (Recommended)" — Offene Hauptaufgaben normal fertigstellen (Standard-Tiefe, eine Lane); Füll-Tasks entfallen.',
-    '  2. "Burn fortsetzen" — Plan aus der aktuellen Usage neu berechnen und weiterbrennen.',
+    '  1. "Burn fortsetzen (Recommended)" — Plan aus der aktuellen Usage neu berechnen und weiterbrennen, bis die Limits gefüllt sind; andere Sessions gehen weiter vor.',
+    '  2. "Burn abschalten" — Offene Hauptaufgaben normal fertigstellen (Standard-Tiefe, eine Lane); Füll-Tasks und neue Runden entfallen.',
     '  3. "Run beenden" — Nichts Neues starten; laufende Tasks sichern, Report und Card.',
     'Beantwortet der Prompt die Frage schon eindeutig ("burn aus", "weiter burnen", "stopp"), nimm das als Antwort und frag nicht.',
     `Dann: node "${SCRIPT}" resumed --trigger=manual --choice=<off|continue|end>${sid} --state="${statePath(root)}"`,
@@ -101,7 +109,7 @@ function autoBlock({ state, evidence, sessionId, root, prompt, nowMs }) {
   const policy = weekRolled(state, nowMs) ? 'off' : (state.resume && state.resume.auto === 'off' ? 'off' : 'continue');
   const reason = weekRolled(state, nowMs)
     ? 'die Woche wurde seit dem Burn-Start zurückgesetzt — das verbrannte Budget gibt es nicht mehr'
-    : `Vorab-Antwort des Nutzers (F7): ${policy === 'continue' ? 'Burn fortsetzen' : 'Burn abschalten'}`;
+    : `Richtlinie des Runs: ${policy === 'continue' ? 'Burn fortsetzen' : 'Burn abschalten'}`;
   const sid = sessionId ? ` --session=${sessionId}` : '';
   const lines = [
     `[burn-resume] Auto-Resume: der Burn-Run in diesem Worktree wurde ${evidence && evidence.limited ? 'vom Limit gestoppt' : 'für das 5-Stunden-Fenster pausiert'} (${counts(state)}). Der Nutzer ist weg — keine Frage.`,
@@ -113,6 +121,15 @@ function autoBlock({ state, evidence, sessionId, root, prompt, nowMs }) {
     lines.push('Danach autonomous mode Step 0.2 für die ÜBRIGEN Worktrees — diesen hier nicht noch einmal anstoßen.');
   }
   return lines.join('\n');
+}
+
+function tickBlock({ sessionId, root }) {
+  const sid = sessionId ? ` --session=${sessionId}` : '';
+  return [
+    '[burn-tick] Der Burn in diesem Worktree läuft, kein Limit-Stopp. Keine Frage, kein Neustart.',
+    `Führe aus: node "${SCRIPT}" gate${sid} --state="${statePath(root)}"`,
+    'und folge der Entscheidung nach skills/auto-agents/deep-knowledge/burn-conveyor.md (bei `wait` ist nichts zu tun: die Lanes arbeiten).',
+  ].join('\n');
 }
 
 /**
@@ -135,9 +152,10 @@ function decide({ prompt, state, evidence, sessionId, root, nowMs, askedThisSess
   }
 
   if (auto) {
-    if (/^\s*BURN_RESUME:/.test(text)) {
-      return '[burn-resume] Der Burn läuft ohne Limit-Stopp — nichts fortzusetzen. Warte weiter auf die laufenden Lanes; keine Aktion.';
-    }
+    // The burn was not stopped, but its session went idle with the run open
+    // (a hold waiting for other sessions, a stop that left no trace): one
+    // gate call tells what to do — `wait` means the lanes are busy.
+    if (BURN_PREFIX.test(text)) return tickBlock({ sessionId, root });
     return null;
   }
 

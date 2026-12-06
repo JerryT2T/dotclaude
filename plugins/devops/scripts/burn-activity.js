@@ -1,0 +1,389 @@
+#!/usr/bin/env node
+/**
+ * @script burn-activity
+ * @version 0.1.0
+ * @plugin devops
+ * @description One burn ACTIVITY per machine: every `/do-run burn` session that
+ *   runs on this PC at the same time registers here, so the sessions can
+ *   coordinate without talking to each other:
+ *
+ *   - **The PC question is asked once.** The first burn session asks "PC
+ *     danach" and records the answer (or the default after the one-minute
+ *     autostart); every later session of the same activity reads it and asks
+ *     nothing. An explicit answer replaces a default, never the other way.
+ *   - **Fair share.** `burn-plan.js gate` heartbeats here and reads how many
+ *     burn sessions are live, so the lanes that fill a 5-hour window are split
+ *     between them instead of every session planning for the whole account.
+ *   - **Burn vs. everything else.** The gate needs to know which working
+ *     sessions are NOT burns (they get priority): `foreignSessions()` is
+ *     `sessions-active.js` minus the sessions registered here.
+ *   - **No shutdown between two windows.** A burn that paused for a 5-hour
+ *     window (or was stopped by the limit with its resume cron pending) is
+ *     idle to `sessions-active.js`; `pendingBurns()` reports it as work that
+ *     comes back, so the shutdown watcher waits for it.
+ *
+ *   State: `~/.claude/burn-activity.json` (env DEVOPS_BURN_ACTIVITY), written
+ *   atomically under `<file>.lock` (the burn state's own lock implementation).
+ *
+ *   An activity is LIVE while at least one registered session is live, or for
+ *   GRACE_MS after the last one ended (a second burn started right after the
+ *   first one finished still belongs to the same evening). A session is live
+ *   when it has not finished, its Claude process still exists and it either
+ *   beat recently or waits for a resume that is not overdue.
+ *
+ * CLI (stdout: one JSON object):
+ *   burn-activity.js join    --session=ID [--state=<BURN-STATE.json>] [--project=<dir>]
+ *       → { ok, id, fresh, pc, hardness, peers, askPc }   askPc: this session asks the PC question
+ *   burn-activity.js pc      [--set=off|on --source=answer|default|preset] [--session=ID]
+ *   burn-activity.js hardness [--set=expiring|all --source=answer|default|preset] [--session=ID]
+ *   burn-activity.js leave   --session=ID
+ *   burn-activity.js status
+ *   Env: DEVOPS_BURN_ACTIVITY, DEVOPS_BURN_NOW (fixed clock for dry runs).
+ */
+
+'use strict';
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const VERSION = 1;
+/** A running session that did not beat for this long is gone (the gate beats at every spawn decision). */
+const BEAT_FRESH_MS = 2 * 3_600_000;
+/** Only a session that is really working counts as non-burn work the burn yields to. */
+const FOREIGN_WHY = new Set(['working', 'tasks']);
+/** A resume this far past its time has fired or never will (the app was closed). */
+const RESUME_OVERDUE_MS = 45 * 60_000;
+/** After the last session ended the activity still counts as the same one this long. */
+const GRACE_MS = 30 * 60_000;
+/** Somebody is asking the PC question right now: nobody else asks for this long. */
+const ASK_CLAIM_MS = 4 * 60_000;
+const PC_CHOICES = new Set(['off', 'on']);
+const HARDNESS_CHOICES = new Set(['expiring', 'all']);
+const SOURCES = new Set(['answer', 'default', 'preset', 'watcher']);
+/** A stronger source replaces a weaker one; the same strength keeps the first. */
+const SOURCE_RANK = { default: 0, watcher: 1, preset: 2, answer: 3 };
+
+const activityFile = (env = process.env) => env.DEVOPS_BURN_ACTIVITY || path.join(os.homedir(), '.claude', 'burn-activity.json');
+
+function clockMs(env = process.env) {
+  const fixed = env.DEVOPS_BURN_NOW;
+  if (fixed) {
+    const n = /^\d+$/.test(fixed) ? Number(fixed) : Date.parse(fixed);
+    if (Number.isFinite(n)) return n;
+  }
+  return Date.now();
+}
+
+const iso = (ms) => new Date(ms).toISOString();
+const ms = (v) => { const n = Date.parse(v); return Number.isFinite(n) ? n : NaN; };
+
+function read(file = activityFile()) {
+  try {
+    const a = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^﻿/, ''));
+    return a && typeof a === 'object' && !Array.isArray(a) && a.sessions && typeof a.sessions === 'object' ? a : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The ids of every Claude session whose process exists (`~/.claude/sessions/<pid>.json`), or null when unknown. */
+function liveSessionIds(home = path.join(os.homedir(), '.claude')) {
+  try {
+    const dir = path.join(home, 'sessions');
+    if (!fs.existsSync(dir)) return null;
+    const { readRecords } = require('./sessions-active.js');
+    const ids = new Set();
+    for (const r of readRecords(dir, { bootMs: Date.now() - os.uptime() * 1000 })) {
+      ids.add(r.sessionId);
+      if (r.hostSessionId) ids.add(r.hostSessionId);
+    }
+    return ids;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Is this registered session still part of the burn? Pure.
+ * @param {object} e the session entry
+ * @param {number} now
+ * @param {Set<string>|null} alive ids of sessions whose process exists; null = unknown (time rules only)
+ * @param {string} [id] the entry's session id
+ */
+function sessionLive(e, now, alive, id) {
+  if (!e || e.status === 'finished') return false;
+  if (alive && id && !alive.has(id)) return false;
+  const resumeAt = ms(e.resumeAt);
+  if (Number.isFinite(resumeAt) && now <= resumeAt + RESUME_OVERDUE_MS) return true;
+  const beat = ms(e.heartbeatAt);
+  return Number.isFinite(beat) && now - beat <= BEAT_FRESH_MS;
+}
+
+function liveSessions(a, now, alive) {
+  if (!a) return [];
+  return Object.entries(a.sessions).filter(([id, e]) => sessionLive(e, now, alive, id)).map(([id, e]) => ({ id, ...e }));
+}
+
+/** Is the activity itself still the current one? Pure. */
+function activityLive(a, now, alive) {
+  if (!a) return false;
+  if (liveSessions(a, now, alive).length) return true;
+  const last = Math.max(0, ...Object.values(a.sessions).map((e) => Math.max(ms(e.heartbeatAt) || 0, ms(e.endedAt) || 0)), ms(a.updatedAt) || 0);
+  return last > 0 && now - last <= GRACE_MS;
+}
+
+function fresh(now) {
+  return { version: VERSION, id: `ba-${iso(now).replace(/[:.]/g, '').slice(0, 15)}`, startedAt: iso(now), updatedAt: iso(now), pc: null, ask: null, hardness: null, sessions: {} };
+}
+
+/** A decision (`pc`, `hardness`): the stronger source wins, the same strength keeps the first. Pure. */
+function decide(current, next) {
+  if (!current) return { value: next, changed: true };
+  const stronger = (SOURCE_RANK[next.source] ?? 0) > (SOURCE_RANK[current.source] ?? 0);
+  return stronger ? { value: next, changed: current.choice !== next.choice } : { value: current, changed: false };
+}
+
+/** Is the standing "PC aus" watcher armed? Then that decision was taken already tonight. */
+function watcherArmed() {
+  try {
+    const s = require('./bedtime-shutdown.js').status();
+    return !!(s && s.armed);
+  } catch {
+    return false;
+  }
+}
+
+function locked(file, fn) {
+  const { withStateLock, writeJsonAtomic } = require('./burn-plan.js');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  return withStateLock(file, () => fn((a) => writeJsonAtomic(file, a)));
+}
+
+/**
+ * Register a burn session. A stale activity is replaced by a new one (new id,
+ * no PC answer) — that is what "once per burn activity" means.
+ */
+function join({ session, state, project, now = clockMs(), file = activityFile(), alive = liveSessionIds(), watcher = watcherArmed } = {}) {
+  if (!session) throw new Error('join needs --session');
+  return locked(file, (write) => {
+    let a = read(file);
+    const isFresh = !activityLive(a, now, alive);
+    if (isFresh) a = fresh(now);
+    const prev = a.sessions[session] || {};
+    a.sessions[session] = {
+      ...prev,
+      state: state || prev.state || null,
+      project: project || prev.project || null,
+      joinedAt: prev.joinedAt || iso(now),
+      heartbeatAt: iso(now),
+      status: 'running',
+      endedAt: null,
+    };
+    // An armed shutdown watcher is a standing "PC aus" of this evening.
+    if (!a.pc && watcher()) a.pc = { choice: 'off', by: 'bedtime-shutdown', at: iso(now), source: 'watcher' };
+    const claim = a.ask && now - ms(a.ask.at) <= ASK_CLAIM_MS && a.ask.by !== session ? a.ask : null;
+    const askPc = !a.pc && !claim;
+    if (askPc) a.ask = { by: session, at: iso(now) };
+    a.updatedAt = iso(now);
+    write(a);
+    const peers = liveSessions(a, now, alive).filter((s) => s.id !== session).length;
+    return { ok: true, id: a.id, fresh: isFresh, pc: a.pc, hardness: a.hardness, peers, askPc, askedBy: claim ? claim.by : null };
+  });
+}
+
+function setDecision(key, choices, { set, source = 'answer', session, now = clockMs(), file = activityFile() } = {}) {
+  if (set === undefined) {
+    const a = read(file);
+    return { ok: true, [key]: a ? a[key] : null };
+  }
+  if (!choices.has(set)) throw new Error(`--set must be ${[...choices].join('|')}, got "${set}"`);
+  if (!SOURCES.has(source)) throw new Error(`--source must be ${[...SOURCES].join('|')}, got "${source}"`);
+  return locked(file, (write) => {
+    const a = read(file) || fresh(now);
+    const r = decide(a[key], { choice: set, by: session || null, at: iso(now), source });
+    a[key] = r.value;
+    if (key === 'pc') a.ask = null;
+    a.updatedAt = iso(now);
+    write(a);
+    return { ok: true, [key]: a[key], changed: r.changed, kept: a[key].choice !== set };
+  });
+}
+
+const pc = (o) => setDecision('pc', PC_CHOICES, o);
+const hardness = (o) => setDecision('hardness', HARDNESS_CHOICES, o);
+
+/**
+ * Heartbeat from the gate: what this session is doing, and how many burn
+ * sessions share the account right now. Never throws — coordination is an
+ * optimisation, the burn runs without it.
+ * @returns {{ sessions: number, running: number, peerBusyLanes: number, pc: object|null, hardness: object|null }}
+ */
+function beat({ session, status, lanes, lanesBusy, queue, resumeAt, state, now = clockMs(), file = activityFile(), alive = liveSessionIds() } = {}) {
+  const alone = { sessions: 1, running: 1, peerBusyLanes: 0, pc: null, hardness: null };
+  if (!session) return alone;
+  try {
+    return locked(file, (write) => {
+      let a = read(file);
+      if (!activityLive(a, now, alive)) a = fresh(now);
+      const prev = a.sessions[session] || { joinedAt: iso(now) };
+      const done = status === 'finished';
+      a.sessions[session] = {
+        ...prev,
+        ...(state ? { state } : {}),
+        heartbeatAt: iso(now),
+        status: status || prev.status || 'running',
+        lanes: Number.isFinite(lanes) ? lanes : prev.lanes ?? null,
+        lanesBusy: Number.isFinite(lanesBusy) ? lanesBusy : prev.lanesBusy ?? null,
+        queue: Number.isFinite(queue) ? queue : prev.queue ?? null,
+        resumeAt: resumeAt === undefined ? prev.resumeAt ?? null : resumeAt,
+        endedAt: done ? iso(now) : null,
+      };
+      a.updatedAt = iso(now);
+      write(a);
+      const live = liveSessions(a, now, alive);
+      const spending = live.filter((s) => s.status === 'running' || s.status === 'draining');
+      return {
+        sessions: Math.max(1, live.length),
+        // A paused session spends nothing: the running ones share the window.
+        running: Math.max(1, spending.length),
+        // What the OTHER burn sessions have in flight — the measured window rate is per busy lane of all of them.
+        peerBusyLanes: spending.filter((s) => s.id !== session).reduce((n, s) => n + (Number.isFinite(s.lanesBusy) ? s.lanesBusy : 0), 0),
+        pc: a.pc,
+        hardness: a.hardness,
+      };
+    });
+  } catch {
+    return alone;
+  }
+}
+
+function leave({ session, now = clockMs(), file = activityFile() } = {}) {
+  if (!session) throw new Error('leave needs --session');
+  return locked(file, (write) => {
+    const a = read(file);
+    if (!a || !a.sessions[session]) return { ok: true, left: false };
+    a.sessions[session] = { ...a.sessions[session], status: 'finished', resumeAt: null, endedAt: iso(now), heartbeatAt: iso(now) };
+    a.updatedAt = iso(now);
+    write(a);
+    return { ok: true, left: true, remaining: liveSessions(a, now, null).length };
+  });
+}
+
+/** Ids of every session registered in the live activity (finished ones included — they are not foreign either). */
+function burnSessionIds({ now = clockMs(), file = activityFile(), alive = null } = {}) {
+  const a = read(file);
+  return activityLive(a, now, alive) ? new Set(Object.keys(a.sessions)) : new Set();
+}
+
+/**
+ * Burns that are idle now and come back by themselves: paused for a window,
+ * or stopped by the limit with a resume pending (a running burn names its
+ * window's resume time at every gate call, so a hard stop is covered too).
+ * The shutdown watcher treats them as active sessions.
+ * @returns {Array<{ id: string, name: string, why: string, detail: string }>}
+ */
+function pendingBurns({ now = clockMs(), file = activityFile(), alive = liveSessionIds() } = {}) {
+  const a = read(file);
+  if (!a) return [];
+  const out = [];
+  for (const s of liveSessions(a, now, alive)) {
+    const resumeAt = ms(s.resumeAt);
+    if (!Number.isFinite(resumeAt) || now > resumeAt + RESUME_OVERDUE_MS) continue;
+    const d = new Date(resumeAt);
+    const hhmm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    out.push({ id: s.id, hostId: '', name: s.project ? path.basename(String(s.project)) : 'Burn', why: 'burn-pause', detail: hhmm });
+  }
+  return out;
+}
+
+/** Ids of live sessions that are not a person's own session (a headless `claude -p` child, an SDK run). */
+function headlessIds(home = path.join(os.homedir(), '.claude')) {
+  const ids = new Set();
+  try {
+    const { readRecords } = require('./sessions-active.js');
+    for (const r of readRecords(path.join(home, 'sessions'), { bootMs: Date.now() - os.uptime() * 1000 })) {
+      if (typeof r.kind === 'string' && r.kind && r.kind !== 'interactive') { ids.add(r.sessionId); if (r.hostSessionId) ids.add(r.hostSessionId); }
+    }
+  } catch { /* unknown: nothing is taken out */ }
+  return ids;
+}
+
+/**
+ * Working sessions that are not burns — they have priority over every burn.
+ * Counted: a person's session that is working right now or has background
+ * work open. Not counted: registered burn sessions, a session that only waits
+ * (a question, a wake-up), and headless children — the evals and `claude -p`
+ * runs a burn starts itself must not make it yield to its own work.
+ * @returns {{ count: number, names: string[] }}
+ */
+function foreignSessions({ session, now = clockMs(), file = activityFile(), check, headless = headlessIds } = {}) {
+  try {
+    const run = check || ((o) => require('./sessions-active.js').check(o));
+    const burns = burnSessionIds({ now, file });
+    const skip = headless();
+    const active = run({ selfIds: [session].filter(Boolean) }).active
+      .filter((s) => FOREIGN_WHY.has(s.why) && !burns.has(s.id) && !(s.hostId && burns.has(s.hostId)) && !skip.has(s.id));
+    return { count: active.length, names: active.slice(0, 6).map((s) => s.name) };
+  } catch {
+    return { count: 0, names: [] };
+  }
+}
+
+function status({ now = clockMs(), file = activityFile(), alive = liveSessionIds() } = {}) {
+  const a = read(file);
+  if (!a) return { ok: true, exists: false, live: false };
+  const live = liveSessions(a, now, alive);
+  return {
+    ok: true, exists: true, live: activityLive(a, now, alive), id: a.id, startedAt: a.startedAt,
+    pc: a.pc, hardness: a.hardness,
+    sessions: live.map((s) => ({ id: s.id, project: s.project, status: s.status, lanes: s.lanes, lanesBusy: s.lanesBusy, resumeAt: s.resumeAt, heartbeatAt: s.heartbeatAt })),
+    pending: pendingBurns({ now, file, alive }),
+  };
+}
+
+function parseArgs(argv) {
+  const opts = {};
+  for (const a of argv) {
+    const m = a.match(/^--([^=]+)(?:=(.*))?$/);
+    if (m) opts[m[1]] = m[2] === undefined ? true : m[2];
+  }
+  return opts;
+}
+
+function cli(argv) {
+  const [cmd, ...rest] = argv;
+  const o = parseArgs(rest);
+  const session = typeof o.session === 'string' ? o.session : (process.env.CLAUDE_SESSION_ID || process.env.CLAUDE_CODE_SESSION_ID || null);
+  const str = (v) => (typeof v === 'string' ? v : undefined);
+  switch (cmd) {
+    case 'join': return join({ session, state: str(o.state), project: str(o.project) || process.cwd() });
+    case 'pc': return pc({ set: str(o.set), source: str(o.source), session });
+    case 'hardness': return hardness({ set: str(o.set), source: str(o.source), session });
+    case 'leave': return leave({ session });
+    case 'status': return status();
+    default: {
+      process.stderr.write('usage: burn-activity.js join|pc|hardness|leave|status [--session=ID] …\n');
+      return null;
+    }
+  }
+}
+
+module.exports = {
+  VERSION, BEAT_FRESH_MS, RESUME_OVERDUE_MS, GRACE_MS, ASK_CLAIM_MS,
+  activityFile, read, sessionLive, liveSessions, activityLive, decide,
+  join, pc, hardness, beat, leave, burnSessionIds, pendingBurns, foreignSessions, status, cli,
+};
+
+if (require.main === module) {
+  let code = 0;
+  try {
+    const res = cli(process.argv.slice(2));
+    if (res) process.stdout.write(`${JSON.stringify(res)}\n`);
+    else code = 2;
+  } catch (err) {
+    process.stdout.write(`${JSON.stringify({ ok: false, error: String((err && err.message) || err) })}\n`);
+    code = 1;
+  }
+  process.exitCode = code;
+}
