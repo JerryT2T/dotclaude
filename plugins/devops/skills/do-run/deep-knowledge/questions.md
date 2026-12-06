@@ -234,7 +234,7 @@ stays last.
 
 After a limit stop a burn goes on by itself (its resume policy is
 `continue`). A burn somebody switched off is never switched on again by a
-cron. Whatever the user types after a limit is asked by
+cron, and a run the user ended is never brought back by one. Whatever the user types after a limit is asked by
 `prompt.burn.resume` (manual nudge, "Burn fortsetzen" recommended there).
 A week that has reset since the burn started ends it regardless.
 

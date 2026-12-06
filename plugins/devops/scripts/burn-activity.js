@@ -61,7 +61,13 @@ const ASK_CLAIM_MS = 4 * 60_000;
 const PC_CHOICES = new Set(['off', 'on']);
 const HARDNESS_CHOICES = new Set(['expiring', 'all']);
 const SOURCES = new Set(['answer', 'default', 'preset', 'watcher']);
-/** A stronger source replaces a weaker one. Of two words of the user (answer, preset) the later one counts; a default or a watcher never replaces its like. */
+/**
+ * A stronger source replaces a weaker one. `answer` is the user's explicit
+ * word about the PC (a reply to the question, "PC anlassen" in a prompt);
+ * `preset` is read out of a prompt ("gute Nacht", "bin gleich wieder da").
+ * Of two words of the same kind the later one counts; a default or a
+ * watcher never replaces its like.
+ */
 const USER_SOURCES = new Set(['answer', 'preset']);
 const SOURCE_RANK = { default: 0, watcher: 1, preset: 2, answer: 3 };
 
@@ -221,8 +227,9 @@ function setDecision(key, choices, { set, source = 'answer', session, now = cloc
     const out = { ok: true, [key]: a[key], changed: r.changed, kept: a[key].choice !== set };
     // "PC anlassen" from the user while a shutdown watcher waits (a default
     // taken a minute earlier, another session's start): the watcher goes —
-    // in code, so no session has to remember it.
-    if (key === 'pc' && a.pc.choice === 'on' && USER_SOURCES.has(source)) {
+    // in code, so no session has to remember it. Only on the explicit word:
+    // a phrase read out of a prompt never stops a shutdown somebody ordered.
+    if (key === 'pc' && a.pc.choice === 'on' && source === 'answer') {
       try { out.watcherCancelled = !!stop(); } catch { out.watcherCancelled = false; }
     }
     return out;

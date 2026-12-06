@@ -47,7 +47,7 @@ auto-agents mit --burn={project root}/BURN-STATE.json — Conveyor statt Waves
    Ohne Remote (oder Session auf main): Merge bleibt lokal, kein Push-Versuch →
    burn-plan.js state land <id> --sha=… --pushed=false
 6. refill → eine Runde neuer Tasks finden (burn-refill.md, ein Hintergrund-Agent),
-   mit burn-plan.js state enqueue zurückgeben — auch eine leere Antwort;
+   mit burn-plan.js state enqueue --round=<round aus dem Gate> zurückgeben — auch eine leere Antwort;
    lastCall: true → die breite letzte Runde (burn-refill.md § Last call)
 7. pause → beide Crons aus dem Gate armen (state resume-cron), Report „pausiert bis …", Turn beenden
 8. wait/hold mit retryCron (nichts läuft: Runde steht aus, Usage unlesbar, andere Sessions

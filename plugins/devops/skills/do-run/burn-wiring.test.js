@@ -148,6 +148,12 @@ describe("the scheduler doc matches the implementation", () => {
     expect(conveyor).toMatch(/`reason: "paused"` → the run waits for its window/);
     expect(conveyor).toMatch(/\*\*never `state finish`\*\*, the script refuses it/);
     expect(conveyor).toMatch(/\*\*The run ends only on `finish`\*\*/);
+    // a report names the round it answers: a late one never closes the round asked after it (redteam 3, third review)
+    for (const doc of [conveyor, refillDoc]) expect(doc).toContain("B state enqueue --round=<round> --queue=@");
+    expect(composite).toContain("state enqueue --round=<round aus dem Gate>");
+    // the PC named in so many words is the user's explicit word; a phrase that only implies it stops no watcher
+    expect(burn).toMatch(/the PC named in so many words: .*`burn-activity\.js pc --set=<off\\\|on> --source=answer`/);
+    expect(burn).toMatch(/a phrase that only implies it: .*--source=preset` — never replaces an explicit word, never stops a watcher/);
     // the steps that must survive a compaction are in the composite prompt too (redteam 14)
     for (const k of ["stop", "retryCron", "rearmResumeCron", "retarget", "lastCall: true", "NIE state finish", "bedtime-shutdown.js cancel", "CronDelete"]) {
       expect(composite, k).toContain(k);

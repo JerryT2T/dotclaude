@@ -95,6 +95,16 @@ describe("the PC question is asked once per activity", () => {
     expect(ba.pc({ set: "on", source: "default", session: "B", stopWatcher, ...opts(6) }).watcherCancelled).toBeUndefined();
     expect(ba.pc({ set: "off", source: "answer", session: "A", stopWatcher, ...opts(7) }).watcherCancelled).toBeUndefined();
     expect(stopped).toBe(1);
+    // a phrase that only implies the PC ("bin gleich wieder da") never stops a shutdown somebody ordered
+    const p = pjoin(dir, "p.json");
+    expect(ba.pc({ set: "on", source: "preset", session: "A", stopWatcher, ...opts(0, { file: p }) })).toMatchObject({ pc: { choice: "on" } });
+    expect(ba.pc({ set: "on", source: "preset", session: "A", stopWatcher, ...opts(1, { file: p }) }).watcherCancelled).toBeUndefined();
+    expect(stopped).toBe(1);
+    // …while "PC anlassen" in a later prompt is the explicit word: it replaces an earlier answer and stops the watcher
+    const e = pjoin(dir, "e.json");
+    ba.pc({ set: "off", source: "answer", session: "A", stopWatcher, ...opts(0, { file: e }) });
+    expect(ba.pc({ set: "on", source: "answer", session: "B", stopWatcher, ...opts(1, { file: e }) })).toMatchObject({ pc: { choice: "on", by: "B" }, kept: false, watcherCancelled: true });
+    expect(stopped).toBe(2);
     // a test or dry run on its own file never touches the machine's watcher
     expect(ba.pc({ set: "on", source: "answer", session: "A", ...opts(8) }).watcherCancelled).toBe(false);
   });

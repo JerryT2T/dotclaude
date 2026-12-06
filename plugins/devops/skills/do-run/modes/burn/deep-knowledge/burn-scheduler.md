@@ -194,12 +194,15 @@ source. What each generator does and the value floor a found task must pass:
 `{PLUGIN_ROOT}/skills/auto-agents/deep-knowledge/burn-refill.md`.
 
 - A round is one read-only background agent; the lanes keep working. Its
-  answer comes back with `state enqueue` — also when it is empty.
+  answer comes back with `state enqueue --round=<round>` — also when it is
+  empty. A late report of a round that was given up adds its tasks and
+  closes nothing; tasks for a run that ended with nothing left bring it back.
 - A source that came back empty is skipped until some round finds something
   again; a source whose tasks mostly fail (≥ 3 ended, more failed than
   landed) is benched for the run. A round that never reports (its agent died
   with a limit) is given up after 60 min and its source is asked again — a
-  missing answer is not an empty one.
+  missing answer is not an empty one. From the second lost round in a row a
+  lost round counts as empty, so a night of dying rounds still ends.
 - When every source is empty, one more round goes to `intent` with the wide
   brief (`lastCall: true`, `burn-refill.md` § Last call). A find opens all
   sources again; only its empty answer is `nothing-left`.
@@ -228,8 +231,10 @@ source. What each generator does and the value floor a found task must pass:
   session asks, the answer is stored there and every other burn session
   reads it; no answer within a minute counts as "PC ausmachen"
   (`modes/burn.md` Step 1). Yesterday's activity decides nothing today. Of
-  two words of the user the later one counts, and "PC anlassen" stops a
-  watcher that is already waiting (`burn-activity.js pc`). One shutdown
+  two explicit words of the user (`answer`) the later one counts, and "PC
+  anlassen" stops a watcher that is already waiting (`burn-activity.js pc`);
+  a phrase that only implies the PC (`preset`: "gute Nacht", "bin gleich
+  wieder da") never replaces an explicit word and stops nothing. One shutdown
   watcher per PC (`bedtime-shutdown.js`) waits for every burn and every
   working session; the external watchdog fires only after the watcher's cap.
 
@@ -285,7 +290,7 @@ paused and the tasks in `inFlight`. Who decides what happens next:
 | Another session opens the worktree of a quiet run | same hook, once per session | same question |
 | `/do-run` in a new session | router Step 2 | **Mit Burn fortsetzen** (recommended) · Ohne Burn fortsetzen · Run neu starten |
 | `/do-run burn` into an open burn | router Step 1 | continue, no question |
-| `BURN_RESUME:` (window cron) / `AUTONOMOUS_RESUME:` | hook, no question (user away) | the run's policy — **continue**; **off** for a burn somebody switched off |
+| `BURN_RESUME:` (window cron) / `AUTONOMOUS_RESUME:` | hook, no question (user away) | the run's policy — **continue**; **off** for a burn somebody switched off; **end** for a run that is winding down (ended by the user, horizon, week) — a cron never brings it back |
 | `BURN_TICK:` into a burn that was not stopped | hook, no question | one gate call (`[burn-tick]`) |
 | A burn cron into a finished run | hook (`[burn-closed]`) | nothing — `resumed` refuses a finished run |
 | Any entry after the weekly reset | `resumed` | burn **off**, whatever was asked |

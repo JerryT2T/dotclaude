@@ -98,6 +98,12 @@ describe("automatic resume — the user is away", () => {
     expect(decide({ evidence: limited, state: state({ burn: { active: false } }) })).toMatch(/"Burn fortsetzen \(Recommended\)"/);
   });
 
+  test("a run that is winding down (the user ended it) is not brought back by a cron", () => {
+    const out = decide({ prompt: "BURN_RESUME: x", evidence: limited, state: state({ status: "draining", drained: true, drainReason: "user-ended" }) });
+    expect(out).toMatch(/--trigger=auto --choice=end/);
+    expect(out).toMatch(/läuft nur noch aus/);
+  });
+
   test("a burn cron that fires into a finished run (or no run) is told so — it resumes nothing", () => {
     for (const prompt of ["BURN_RESUME: window reset", "BURN_TICK: hold"]) {
       for (const st of [state({ status: "finished" }), null]) {
@@ -105,6 +111,9 @@ describe("automatic resume — the user is away", () => {
         expect(out, prompt).toMatch(/^\[burn-closed\]/);
         expect(out, prompt).toMatch(/kein `resumed`, kein `init`/);
         expect(out, prompt).toMatch(/CronDelete/);
+        // a new burn's autostart, armed a minute ago in this session, is not a leftover
+        expect(out, prompt).toMatch(/mit `BURN_RESUME:` oder `BURN_TICK:` beginnt/);
+        expect(out, prompt).toMatch(/ein `BURN_AUTOSTART:` gehört einem neuen Burn und bleibt/);
       }
     }
     // other prompts into a closed run stay silent

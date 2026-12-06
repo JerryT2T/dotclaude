@@ -37,14 +37,16 @@ is not an end either — the limits are the job.
      run and do what it says for `generator`, with `sizeHint` as the largest
      task size. `qaFirst: true` → the full QA run comes first (step 4), then
      the round. The round is ONE background agent, so the lanes keep working;
-     its answer goes back with `B state enqueue --queue=@<tasks.json>`
+     its answer goes back with `B state enqueue --round=<round> --queue=@<tasks.json>`
      (`--queue=[]` when it found nothing — that is an answer too, and the
-     gate needs it). `lastCall: true` → every source came back empty: this
+     gate needs it; `round` is the decision's own number, so a late report
+     never closes the round asked after it). `lastCall: true` → every source came back empty: this
      round is the wide one in `burn-refill.md` § Last call. Then gate again.
    - `wait` — lanes full, a file conflict, the window, a round still out
      (`refill-pending`) or a drain: wait for the next agent completion.
      `reason: "paused"` → the run waits for its window (a round or a QA run
-     reported after the pause): its resume crons are armed, end the turn —
+     reported after the pause): its resume crons are armed (a run started
+     with the resume policy off waits for the user instead), end the turn —
      **never `state finish`**, the script refuses it.
    - `hold` — `reason: "usage-unknown"`: gate again after the next
      completion; the gate itself moves to blind mode after three tries.

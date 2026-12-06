@@ -352,12 +352,12 @@ describe("targets — how much of the week stays, and when the burn ends by itse
   test("the start line names every decision the burn took for the user", () => {
     const u = usage({ weeklyUsed: 40, weeklyResetMin: 68 * 60 });
     const t = bp.deriveTarget({ usage: u, nowMs: NOW, pc: "off" });
-    const line = bp.startLine({ ok: true }, t, u, NOW);
+    const line = bp.startLine({ ok: true }, t, u);
     expect(line).toMatch(/^Burn: füllt jedes 5h-Fenster/);
     expect(line).toMatch(/Woche: 40 % verbraucht, der Burn geht bis \d+(\.\d)? %/);
     expect(line).toMatch(/„alles leer“ im Prompt hebt das auf/);
     expect(line).toMatch(/Ende spätestens .* · danach fährt der PC herunter\.$/);
-    const all = bp.startLine({ ok: true }, bp.deriveTarget({ usage: noWindow(), nowMs: NOW, hardness: "all" }), noWindow(), NOW);
+    const all = bp.startLine({ ok: true }, bp.deriveTarget({ usage: noWindow(), nowMs: NOW, hardness: "all" }), noWindow());
     expect(all).toMatch(/kein 5h-Fenster/);
     expect(all).toMatch(/bis 99 % \(du hast „alles“ gesagt\)/);
     expect(all).not.toMatch(/hebt das auf/);
@@ -1638,5 +1638,126 @@ describe("retarget — the PC answer belongs to the evening, a running burn foll
     expect(all.target).toMatchObject({ hardness: "all", keepWhy: "all" });
     const fixed = bp.retarget(run("on", { keepPct: 40, keepWhy: "reserve" }), { pc: "off", usage: u0, nowMs: NOW });
     expect(fixed.target).toMatchObject({ keepPct: 40, keepWhy: "reserve" });
+  });
+});
+
+// 2026-12-06, third review of the rework: ends that are not ends, and ends that do not hold.
+describe("third review — a run that was ended stays ended, a run that can go on does", () => {
+  const u0 = usage({ weeklyUsed: 40, weeklyResetMin: 30 * 60, sessionUsed: 10 });
+  const at = (ms, o = {}) => bp.normalizeUsage({ ...raw({ weeklyUsed: 40, ...o }), timestamp: new Date(ms).toISOString() }, ms, 2);
+  const start = (queue = [task("p0", "L", "P0"), task("i1", "M")]) => stateFor(bp.derivePlan({ usage: u0, queue, refill: true }), queue, u0, { refill: true });
+  const found = (n) => Array.from({ length: n }, (_, i) => ({ task: `found ${i}`, size: "S", files: [`f${i}.js`] }));
+  const unreadable = { ok: false, reason: "cached: scraper profile not logged in" };
+
+  test("a run the user ended is not brought back by a cron — only by the user", () => {
+    const ended = bp.applyResume(bp.pauseState(start(), { reason: "window" }, NOW), { trigger: "manual", choice: "end", usage: u0, nowMs: NOW + 1 }).state;
+    expect(ended).toMatchObject({ drained: true, drainReason: "user-ended" });
+    for (const choice of ["continue", "off"]) {
+      const r = bp.applyResume(bp.pauseState(ended, { reason: "window" }, NOW + 2), { trigger: "auto", choice, usage: u0, nowMs: NOW + 3 });
+      expect(r, choice).toMatchObject({ applied: "end", why: "drained" });
+      expect(r.state, choice).toMatchObject({ drained: true, drainReason: "user-ended", status: "draining" });
+      // nothing new starts: the gate closes the run
+      expect(bp.gate(r.state, u0, NOW + 4, null).decision, choice).toBe("finish");
+    }
+    // a horizon or a used-up week holds against a cron the same way
+    const timeUp = bp.enterDrain(start(), "horizon", NOW);
+    expect(bp.applyResume(timeUp, { trigger: "auto", choice: "continue", usage: u0, nowMs: NOW + 1 }).state).toMatchObject({ drained: true, drainReason: "horizon" });
+    // the user's own "Burn fortsetzen" is their word
+    const back = bp.applyResume(ended, { trigger: "manual", choice: "continue", usage: u0, nowMs: NOW + 5 });
+    expect(back).toMatchObject({ applied: "continue" });
+    expect(back.state).toMatchObject({ drained: false, status: "running" });
+  });
+
+  test("rounds that keep getting lost do not go on all night: the ladder runs out and the run ends", () => {
+    let s = start([]);
+    let t = NOW;
+    let rounds = 0;
+    let g = bp.gate(s, at(t), t, null);
+    while (g.decision === "refill" && rounds < 30) {
+      rounds += 1;
+      t += (bp.REFILL_STALE_MIN + 1) * 60000;
+      g = bp.gate(g.state, at(t), t, null);
+    }
+    expect(g).toMatchObject({ decision: "finish", reason: "nothing-left" });
+    expect(rounds).toBeLessThanOrEqual(10);
+    // one lost round alone is still no evidence — an answer in between starts the count again
+    let one = bp.gate(start([]), at(NOW), NOW, null).state;
+    const later = NOW + (bp.REFILL_STALE_MIN + 1) * 60000;
+    one = bp.gate(one, at(later), later, null).state;
+    expect(one.refill).toMatchObject({ staleStreak: 1, emptySince: [] });
+    one = bp.enqueueTasks(one, found(1), {}, later).state;
+    expect(one.refill.staleStreak).toBe(0);
+  });
+
+  test("a late report of a round that was given up does not close the round asked after it", () => {
+    const g = bp.gate(start([]), at(NOW), NOW, null);
+    expect(g).toMatchObject({ decision: "refill", generator: "intent", round: 1 });
+    // a report that names another round: its tasks count, the open round stays open
+    const late = bp.enqueueTasks(g.state, found(1), { generator: "intent", askedRound: 7 }, NOW);
+    expect(late.added).toHaveLength(1);
+    expect(late.state.refill.pending).toMatchObject({ generator: "intent", round: 0 });
+    // an empty late report is no "this source is empty" either
+    const lateEmpty = bp.enqueueTasks(g.state, [], { generator: "intent", askedRound: "7" }, NOW).state;
+    expect(lateEmpty.refill).toMatchObject({ emptySince: [], emptyStreak: 0 });
+    expect(lateEmpty.refill.pending).not.toBeNull();
+    // the round's own answer closes it — with the number, and without one (older callers)
+    expect(bp.enqueueTasks(g.state, [], { generator: "intent", askedRound: "1" }, NOW).state.refill).toMatchObject({ pending: null, emptySince: ["intent"] });
+    expect(bp.enqueueTasks(g.state, [], {}, NOW).state.refill.pending).toBeNull();
+  });
+
+  test("tasks that arrive while the run winds down for want of work bring it back; an ended run stays ended", () => {
+    const dry = bp.enterDrain({ ...start([]), inFlight: [{ ...task("x1", "S"), files: ["x.js"] }] }, "nothing-left", NOW);
+    const back = bp.enqueueTasks(dry, found(2), { generator: "intent" }, NOW).state;
+    expect(back).toMatchObject({ drained: false, drainReason: null, status: "running" });
+    const ended = bp.enterDrain({ ...start([]), inFlight: [{ ...task("x1", "S"), files: ["x.js"] }] }, "user-ended", NOW);
+    expect(bp.enqueueTasks(ended, found(2), { generator: "intent" }, NOW).state).toMatchObject({ drained: true, drainReason: "user-ended" });
+  });
+
+  test("a plan without a 5-hour window has no window to wait for — also while the usage is unreadable", () => {
+    const noWindow = (ms) => bp.normalizeUsage({ ...raw({ weeklyUsed: 40 }), session: undefined, plan: "Ultra", timestamp: new Date(ms).toISOString() }, ms, 2);
+    const q = [task("a", "S"), task("b", "S"), task("c", "S")];
+    let s = stateFor(bp.derivePlan({ usage: noWindow(NOW), queue: q, refill: true }), q, noWindow(NOW), { refill: true });
+    s = bp.gate(s, noWindow(NOW), NOW, null, { claim: false }).state;
+    expect(s.budgetAt.hasWindow).toBe(false);
+    // hours of blind work later the estimated "window" spend is far past any window's size
+    s.holds = bp.HOLD_LIMIT;
+    s.blind = { since: new Date(NOW).toISOString(), lastKnownRemainingPct: s.budgetAt.remainingPct, estSpentPct: 0, windowSpentPct: 400 };
+    const g = bp.gate(s, unreadable, NOW + 60 * 60000, null);
+    expect(g).toMatchObject({ decision: "spawn", blind: true });
+    expect(g.state.status).not.toBe("paused");
+  });
+
+  test("a burn switched on again without a reading gets its depth and targets at the first one", () => {
+    const off = bp.applyResume(bp.pauseState(start(), { reason: "window" }, NOW), { trigger: "manual", choice: "off", usage: u0, nowMs: NOW + 1 }).state;
+    expect(off.profile).toBe("standard");
+    const on = bp.applyResume(off, { trigger: "manual", choice: "continue", usage: unreadable, nowMs: NOW + 2 });
+    expect(on).toMatchObject({ applied: "continue", why: "usage-unknown" });
+    expect(on.state).toMatchObject({ replan: true, burn: { active: true }, profile: "standard" });
+    const want = bp.derivePlan({ usage: u0, queue: [...on.state.queue], refill: true });
+    expect(want.profile).not.toBe("standard");
+    const g = bp.gate(on.state, at(NOW + 3), NOW + 3, null, { claim: false });
+    expect(g.state.replan).toBeUndefined();
+    expect(g.state.profile).toBe(want.profile);
+    // and it asks its sources again: what they said while the burn was off is no answer
+    const dry = { ...off, refill: { ...off.refill, emptySince: ["intent", "backlog"], lastCall: "empty" } };
+    expect(bp.applyResume(dry, { trigger: "manual", choice: "continue", usage: u0, nowMs: NOW + 2 }).state.refill).toMatchObject({ emptySince: [], lastCall: null });
+  });
+
+  test("a full window is waited out when the queue no longer fits the week but small tasks would", () => {
+    const q = [task("big", "L")];
+    const s = start(q);
+    // 0.7 % above the reserve: no L fits, a round of small tasks does — after the reset
+    const tight = bp.normalizeUsage(raw({ weeklyUsed: 100 - bp.RESERVE_PCT - 0.7, sessionUsed: 96, sessionResetMin: 40 }), NOW, 2);
+    const g = bp.gate(s, tight, NOW, null);
+    expect(g).toMatchObject({ decision: "pause", reason: "window" });
+    // after the reset the burn is still on and asks for that round
+    const after = NOW + 50 * 60000;
+    const reset = bp.normalizeUsage({ ...raw({ weeklyUsed: 100 - bp.RESERVE_PCT - 0.7, sessionUsed: 0, sessionResetMin: 300 }), timestamp: new Date(after).toISOString() }, after, 2);
+    const r = bp.applyResume(g.state, { trigger: "auto", choice: "continue", usage: reset, nowMs: after });
+    expect(r).toMatchObject({ applied: "continue" });
+    expect(bp.gate(r.state, reset, after, null)).toMatchObject({ decision: "refill", sizeHint: "S" });
+    // without a refill there is nothing to wait for: the week's target is reached
+    const plain = stateFor(bp.derivePlan({ usage: u0, queue: q }), q, u0);
+    expect(bp.gate(plain, tight, NOW, null)).toMatchObject({ decision: "finish", reason: "week-target" });
   });
 });

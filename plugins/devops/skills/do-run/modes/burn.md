@@ -134,8 +134,8 @@ asked: not how hard, not which sources, not the plan.
 
    | The prompt says | Record |
    |---|---|
-   | "PC danach aus", "fahr den PC runter", "shutdown", a bedtime phrase ("ich gehe ins Bett", "gute Nacht") | `burn-activity.js pc --set=off --source=preset` |
-   | "PC anlassen", "PC bleibt an", "ich bin gleich wieder da" | `burn-activity.js pc --set=on --source=preset` |
+   | the PC named in so many words: "PC danach aus", "fahr den PC runter", "shutdown" · "PC anlassen", "PC bleibt an" | `burn-activity.js pc --set=<off\|on> --source=answer` — the user's explicit word: it replaces an earlier answer of this evening, and "anlassen" stops a waiting shutdown watcher |
+   | a phrase that only implies it: a bedtime phrase ("ich gehe ins Bett", "gute Nacht") · "ich bin gleich wieder da" | `burn-activity.js pc --set=<off\|on> --source=preset` — never replaces an explicit word, never stops a watcher |
    | "alles leer", "komplett aufbrauchen", "bis 100 %", "Woche leer machen", "nichts übrig lassen" | `burn-activity.js hardness --set=all --source=preset` — the week goes down to its last percent |
    | "bis zum Reset", "für N Stunden" | `--horizon=reset` / `--horizon=<N>` for `init` in Step 2 |
 

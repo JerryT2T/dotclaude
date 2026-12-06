@@ -30,7 +30,8 @@ It returns a JSON array, at most 6 tasks, best first, none larger than
 
 `files` is what the task will touch. A task without `files` runs alone — the
 gate starts nothing beside it — so name them whenever they are known. Write
-the array to a file and hand it over: `B state enqueue --queue=@<file>`. The
+the array to a file and hand it over: `B state enqueue --round=<round> --queue=@<file>`
+(`round` as the gate's `refill` decision named it). The
 script drops what the run already did or queued, never lets a found task
 ahead of the user's own, and counts an empty answer.
 

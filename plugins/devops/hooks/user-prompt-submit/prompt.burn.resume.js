@@ -112,8 +112,12 @@ function manualBlock({ state, evidence, sessionId, root, crossSession }) {
 function autoBlock({ state, evidence, sessionId, root, prompt, nowMs }) {
   // A burn somebody switched off (the user, a weekly reset) is never switched on again by a cron.
   const switchedOff = !!(state.burn && state.burn.active === false);
-  const policy = weekRolled(state, nowMs) || switchedOff ? 'off' : (state.resume && state.resume.auto === 'off' ? 'off' : 'continue');
-  const reason = weekRolled(state, nowMs)
+  // …and a run that is winding down (ended by the user, out of time or week) is not brought back by one.
+  const drained = !!state.drained;
+  const policy = drained ? 'end' : (weekRolled(state, nowMs) || switchedOff ? 'off' : (state.resume && state.resume.auto === 'off' ? 'off' : 'continue'));
+  const reason = drained
+    ? 'der Run läuft nur noch aus — nichts Neues starten, Offenes sichern und abschließen'
+    : weekRolled(state, nowMs)
     ? 'die Woche wurde seit dem Burn-Start zurückgesetzt — das verbrannte Budget gibt es nicht mehr'
     : switchedOff
       ? 'der Burn wurde abgeschaltet — nur der Nutzer schaltet ihn wieder ein'
@@ -144,7 +148,7 @@ function tickBlock({ sessionId, root }) {
 function closedBlock() {
   return [
     '[burn-closed] Dieser Prompt ist ein übrig gebliebener Burn-Cron: der Burn-Run in diesem Worktree ist beendet (oder es gibt keinen).',
-    'Nichts fortsetzen, nichts neu starten, kein `resumed`, kein `init`. Lösch übrige Cron-Jobs, deren Prompt mit `BURN_` beginnt (CronList, CronDelete), und beende den Turn ohne Ausgabe.',
+    'Nichts fortsetzen, nichts neu starten, kein `resumed`, kein `init`. Lösch übrige Cron-Jobs, deren Prompt mit `BURN_RESUME:` oder `BURN_TICK:` beginnt (CronList, CronDelete) — ein `BURN_AUTOSTART:` gehört einem neuen Burn und bleibt —, und beende den Turn ohne Ausgabe.',
   ].join('\n');
 }
 
