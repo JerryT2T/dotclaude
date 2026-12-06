@@ -50,6 +50,8 @@ const path = require('path');
 const VERSION = 1;
 /** A running session that did not beat for this long is gone (the gate beats at every spawn decision). */
 const BEAT_FRESH_MS = 2 * 3_600_000;
+/** …and this long while its process exists and it had lanes busy at its last beat: one long task calls no gate for hours. */
+const BEAT_BUSY_MS = 6 * 3_600_000;
 /** Only a session that is really working counts as non-burn work the burn yields to. */
 const FOREIGN_WHY = new Set(['working', 'tasks']);
 /** A resume this far past its time has fired or never will (the app was closed). */
@@ -124,7 +126,10 @@ function sessionLive(e, now, alive, id) {
   const resumeAt = ms(e.resumeAt);
   if (Number.isFinite(resumeAt) && now <= resumeAt + RESUME_OVERDUE_MS) return true;
   const beat = ms(e.heartbeatAt);
-  return Number.isFinite(beat) && now - beat <= BEAT_FRESH_MS;
+  // A session that is known to exist and was working at its last beat is
+  // still working: its peers must keep counting its lanes.
+  const working = !!(alive && id && alive.has(id)) && e.status !== 'paused' && Number.isFinite(e.lanesBusy) && e.lanesBusy > 0;
+  return Number.isFinite(beat) && now - beat <= (working ? BEAT_BUSY_MS : BEAT_FRESH_MS);
 }
 
 function liveSessions(a, now, alive) {
@@ -404,7 +409,7 @@ function cli(argv) {
 }
 
 module.exports = {
-  VERSION, BEAT_FRESH_MS, RESUME_OVERDUE_MS, GRACE_MS, ASK_CLAIM_MS,
+  VERSION, BEAT_FRESH_MS, BEAT_BUSY_MS, RESUME_OVERDUE_MS, GRACE_MS, ASK_CLAIM_MS,
   activityFile, read, sessionLive, liveSessions, activityLive, decide,
   join, pc, hardness, beat, leave, burnSessionIds, pendingBurns, foreignSessions, status, cli,
 };

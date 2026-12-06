@@ -150,6 +150,14 @@ describe("what counts as the same activity", () => {
   test("a session that stopped beating is dropped; one waiting for its resume is kept", () => {
     expect(ba.sessionLive({ status: "running", heartbeatAt: new Date(at(0)).toISOString() }, at(110), null)).toBe(true);
     expect(ba.sessionLive({ status: "running", heartbeatAt: new Date(at(0)).toISOString() }, at(130), null)).toBe(false);
+    // one long task calls no gate for hours: a session whose process exists and that was working stays counted
+    const busy = { status: "running", lanesBusy: 1, heartbeatAt: new Date(at(0)).toISOString() };
+    expect(ba.sessionLive(busy, at(130), new Set(["S"]), "S")).toBe(true);
+    expect(ba.sessionLive(busy, at(ba.BEAT_BUSY_MS / 60000 + 1), new Set(["S"]), "S")).toBe(false);
+    // not when its process is gone, unknown, or it had nothing in flight
+    expect(ba.sessionLive(busy, at(130), new Set(["other"]), "S")).toBe(false);
+    expect(ba.sessionLive(busy, at(130), null, "S")).toBe(false);
+    expect(ba.sessionLive({ ...busy, lanesBusy: 0 }, at(130), new Set(["S"]), "S")).toBe(false);
     const paused = { status: "paused", heartbeatAt: new Date(at(0)).toISOString(), resumeAt: new Date(at(280)).toISOString() };
     expect(ba.sessionLive(paused, at(270), null)).toBe(true);
     expect(ba.sessionLive(paused, at(280 + 44), null)).toBe(true);

@@ -332,6 +332,20 @@ function argNum(argv, flag, def) {
   return Number.isFinite(n) && n > 0 ? n : def;
 }
 
+/**
+ * Hand a longer cap to the running watcher. Only a hand-over that was written
+ * counts as extended: a caller that plans its own end after the cap must not
+ * be told about a cap the watcher never saw.
+ */
+function extendCap(cur, wanted, write = (file, text) => fs.writeFileSync(file, text)) {
+  try {
+    write(extendPath(), JSON.stringify({ capAt: wanted }));
+  } catch (e) {
+    return { ok: true, armed: true, already: true, extended: false, extendError: String((e && e.message) || e), ...cur };
+  }
+  return { ok: true, armed: true, already: true, extended: true, ...cur, capAt: wanted };
+}
+
 function start(argv) {
   if (process.platform !== 'win32') return { ok: false, skipped: true, reason: 'non-windows platform' };
   const now = Date.now();
@@ -340,10 +354,7 @@ function start(argv) {
   if (isArmed(cur, now)) {
     // Never shorten a running watcher; a longer cap is handed over and picked up at its next poll.
     const wanted = now + capMin * 60_000;
-    if (argv.includes('--cap-min') && wanted > cur.capAt) {
-      try { fs.writeFileSync(extendPath(), JSON.stringify({ capAt: wanted })); } catch { /* the watcher keeps its own cap */ }
-      return { ok: true, armed: true, already: true, extended: true, ...cur, capAt: wanted };
-    }
+    if (argv.includes('--cap-min') && wanted > cur.capAt) return extendCap(cur, wanted);
     return { ok: true, armed: true, already: true, ...cur };
   }
   try { fs.unlinkSync(extendPath()); } catch { /* none */ }
@@ -411,4 +422,4 @@ async function main(argv) {
 
 if (require.main === module) main(process.argv.slice(2)).then(c => process.exit(c));
 
-module.exports = { step, run, isArmed, abortWanted, excludeFrom, cimLaunchScript, launchViaCim, userIdleSeconds, quoteWinArg, readState, writeState, statePath, extendPath, readExtend, start, status, cancel, QUIET_MS, AWAY_MS, STALE_MS, CAP_MIN, POLL_MS, LIVE_PHASES };
+module.exports = { step, run, isArmed, abortWanted, excludeFrom, cimLaunchScript, launchViaCim, userIdleSeconds, quoteWinArg, readState, writeState, statePath, extendPath, readExtend, extendCap, start, status, cancel, QUIET_MS, AWAY_MS, STALE_MS, CAP_MIN, POLL_MS, LIVE_PHASES };

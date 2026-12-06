@@ -168,3 +168,20 @@ describe("run", () => {
     expect(state.phase).toBe("expired");
   });
 });
+
+describe("extendCap", () => {
+  const cur = { phase: "waiting", capAt: NOW + 60 * MIN };
+
+  test("a longer cap that was handed over counts as extended", () => {
+    const written = [];
+    const r = bed.extendCap(cur, NOW + 600 * MIN, (file, text) => written.push([file, JSON.parse(text)]));
+    expect(r).toMatchObject({ ok: true, already: true, extended: true, capAt: NOW + 600 * MIN });
+    expect(written).toEqual([[bed.extendPath(), { capAt: NOW + 600 * MIN }]]);
+  });
+
+  test("a hand-over that could not be written is not reported as extended: the watcher keeps its old cap", () => {
+    const r = bed.extendCap(cur, NOW + 600 * MIN, () => { throw new Error("EACCES"); });
+    expect(r).toMatchObject({ ok: true, already: true, extended: false, capAt: NOW + 60 * MIN });
+    expect(r.extendError).toMatch(/EACCES/);
+  });
+});
