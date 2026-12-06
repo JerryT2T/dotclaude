@@ -680,6 +680,42 @@ def _is_submitted(raw):
         return False
 
 
+def _finalize_in_flight(current, incoming):
+    '''#1289: the pending submission a new POST /decisions must not replace.
+
+    The bridge keeps ONE current submission. A `review` (or any other
+    action) posted while an unprocessed `finalize` waits replaced the
+    close-out: the page then lost "wird abgearbeitet" and re-armed the sheet.
+    Returns the pending finalize's action when `incoming` is a submitted
+    payload of another action that does not name it in `supersedes`
+    (`{"supersedes": <pending version>}`, the documented accident path),
+    else None. A finalize over a finalize stays allowed (re-post of the
+    same close-out with a new submission_id).
+    '''
+    try:
+        cur = json.loads(current)
+        new = json.loads(incoming)
+    except (ValueError, TypeError):
+        return None
+    if not (isinstance(cur, dict) and isinstance(new, dict)):
+        return None
+    if cur.get('submitted') is not True or cur.get('action') != 'finalize':
+        return None
+    if new.get('submitted') is not True or new.get('action') == 'finalize':
+        return None
+    return 'finalize'
+
+
+def _supersedes(incoming, version):
+    '''True when `incoming` explicitly supersedes the pending `version`.'''
+    try:
+        obj = json.loads(incoming)
+        sup = obj.get('supersedes') if isinstance(obj, dict) else None
+        return isinstance(sup, int) and not isinstance(sup, bool) and sup == version
+    except (ValueError, TypeError):
+        return False
+
+
 def _reset_needs_reload(raw):
     """True when the live payload is a pending iterate/implement submission."""
     try:
@@ -1675,6 +1711,7 @@ class ConceptBridgeHandler(http.server.SimpleHTTPRequestHandler):
             seq = None
             version = None
             dup = False
+            refused = None
             with _lock:
                 # Checked again inside the append's critical section: two
                 # POSTs of one id that both passed the fast check above (the
@@ -1682,6 +1719,11 @@ class ConceptBridgeHandler(http.server.SimpleHTTPRequestHandler):
                 # not both reach the journal.
                 if sid is not None and sid in _accepted_submission_ids_set:
                     dup = True
+                elif _finalize_in_flight(_decisions, body) and not _supersedes(body, _version):
+                    # #1289: never replace an unprocessed close-out. Nothing
+                    # is journalled; the page keeps the finalize frozen.
+                    refused = {"ok": False, "durable": False, "reason": "finalize_in_flight",
+                               "pending_version": _version, "pending_action": "finalize"}
                 else:
                     next_version = _version + 1
                     try:
@@ -1721,6 +1763,9 @@ class ConceptBridgeHandler(http.server.SimpleHTTPRequestHandler):
                     "durable": True,
                     "duplicate": True,
                 })
+                return
+            if refused is not None:
+                self._error_response(409, refused)
                 return
             if err is not None:
                 self._error_response(507, {
