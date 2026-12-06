@@ -26,7 +26,7 @@ function run(p) {
     env: { ...process.env, DEVOPS_DEFERRED_PHASE: 'bg' },
   });
   if (r.status !== 0 || !r.stdout) return false;
-  return results.write(p.sessionId, p.name, r.stdout);
+  return results.write(p.sessionId, p.name, r.stdout, undefined, { script: p.script });
 }
 
 module.exports = { run };
