@@ -141,8 +141,9 @@ function answerTokens(value, q) {
 
 function isRouterCall(questions) {
   if (!Array.isArray(questions)) return false;
-  // 'Ablauf?' alone counts (always partial): with Q1/Q3 dropped (bedtime +
-  // backlog preset, strict preset) the base call is [Ablauf?, PC danach].
+  // 'Ablauf?' alone counts (always partial): with Q1/Q3 dropped (backlog
+  // preset + strict preset) the base call is [Ablauf?] alone. (The bedtime
+  // round is text and arms through the CLI or its autostart prompt.)
   // Alone it must look like the router's: an explicit header or the
   // "· Ship …" option labels — a headerless "wer shippt?" is no router call.
   if (findQuestion(questions, 'Durchgänge?')) return true;
