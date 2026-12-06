@@ -4,7 +4,7 @@
  * @version 0.19.0
  * @event PreToolUse
  * @plugin devops
- * @description Block Read/Bash/Glob/Grep operations that would consume a
+ * @description Block Read/Bash operations that would consume a
  *   significant percentage of the ~200K context window. Threshold scales
  *   with the user's Claude plan (pro/max_5/max_20). Uses a flag-file
  *   mechanism: first call blocks with warning, retry allows through.
