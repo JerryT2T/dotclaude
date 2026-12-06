@@ -64,7 +64,7 @@ function pause(ms) {
 function evaluate(relay, hook) {
   const text = relay.readTail(hook.transcript_path);
   if (!text.includes(relay.CARD_PREFIX)) return null;
-  if (relay.progressUpdates(text)) return null;
+  if (relay.progressUpdates(text, process.env, hook.session_id)) return null;
   const msgId = relay.messageIdOf(text, hook.tool_use_id);
   if (!msgId) return null;
   const launch = relay.launchToNudge(text, hook.session_id, { skipMsgId: msgId });

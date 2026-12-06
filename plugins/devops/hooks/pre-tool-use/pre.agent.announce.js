@@ -283,10 +283,10 @@ function progressUpdatesModel(model, env = process.env) {
  * proof and outranks the opt-out env (lib/agent-card-relay.js
  * `narrationSeen`); without one, the model and the env decide.
  */
-function progressUpdatesSession(transcriptPath, env = process.env) {
+function progressUpdatesSession(transcriptPath, env = process.env, sessionId = null) {
   try {
     const relay = require('../lib/agent-card-relay');
-    if (relay.narrationSeen(relay.readTail(transcriptPath))) return true;
+    if (relay.narrationSticky(relay.readTail(transcriptPath), sessionId)) return true;
   } catch { /* fall back to the model */ }
   return progressUpdatesModel(sessionModel(transcriptPath), env);
 }
@@ -346,7 +346,7 @@ function main() {
       process.stdout.write(JSON.stringify({
         hookSpecificOutput: {
           hookEventName: 'PreToolUse',
-          additionalContext: announceText(card, progressUpdatesSession(hook.transcript_path)) + (marker ? `\n${marker}` : ''),
+          additionalContext: announceText(card, progressUpdatesSession(hook.transcript_path, process.env, hook.session_id)) + (marker ? `\n${marker}` : ''),
         },
       }));
       process.exit(0);

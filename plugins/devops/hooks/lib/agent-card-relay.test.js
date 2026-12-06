@@ -182,6 +182,24 @@ describe("agent-card-relay lib", () => {
     }
   });
 
+  test("a narration once seen stays seen for the session, after it scrolled out of the tail", () => {
+    const sid = `narr-sticky-${process.pid}-${Date.now()}`;
+    const flag = path.join(os.tmpdir(), `${relay.NARRATION_FLAG}-${sid}`);
+    try {
+      const withNarration = jsonl(prompt(), narrated("m1", "b1"));
+      const later = jsonl(prompt("next"), toolUse("m2", "b2")); // the narration is no longer in the tail
+      const off = { CLAUDE_CODE_THINKING_DISPLAY_UPDATES: "0" };
+      expect(relay.progressUpdates(later, off, sid)).toBe(false);
+      expect(relay.progressUpdates(withNarration, off, sid)).toBe(true);
+      expect(relay.progressUpdates(later, off, sid)).toBe(true);
+      // another session does not inherit it; no session id → the tail alone decides
+      expect(relay.progressUpdates(later, off, `${sid}-other`)).toBe(false);
+      expect(relay.progressUpdates(later, off)).toBe(false);
+    } finally {
+      try { fs.rmSync(flag); } catch { /* never written */ }
+    }
+  });
+
   test("isNarration tells narrated text from real reasoning by the signature", () => {
     expect(relay.isNarration({ type: "thinking", thinking: "", signature: sig("narration") })).toBe(true);
     expect(relay.isNarration({ type: "thinking", thinking: "", signature: sig("thinking") })).toBe(false);
