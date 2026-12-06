@@ -590,26 +590,52 @@ function hadRecentChecks(prNumber, opts) {
   return false;
 }
 
+/** Default budget of the whole CI wait: 30 min. The wait ends early as soon as a check is red. */
+export const DEFAULT_CHECKS_TIMEOUT_SEC = 1800;
+/** Probe errors in a row that end the wait when they are NOT transient (auth lost, PR gone). */
+const MAX_HARD_PROBE_ERRORS = 3;
+/** Tries of the very first probe when it fails with a transient error. */
+const FIRST_PROBE_TRIES = 4;
+
+/**
+ * A probe error that says nothing about the checks: GitHub answered 5xx, the request timed
+ * out or the connection dropped. One `HTTP 504: 504 Gateway Timeout` used to end the CI wait
+ * with checks still pending (5 ship calls in two weeks); the wait now rides these out.
+ */
+export function isTransientProbeError(message) {
+  return /\b(50[0234])\b|bad gateway|gateway time-?out|service unavailable|timed? ?out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|ENOTFOUND|socket hang up|connection (reset|closed|refused)|TLS handshake|unexpected EOF|rate limit/i
+    .test(String(message || ""));
+}
+
 /**
  * Watch a PR's CI checks until they complete, fail, or timeout.
  *
+ * One polling loop for both transports. It keeps waiting while checks are pending and none
+ * is red, ends at once on a red check (fail-fast) and at `timeoutSec` at the latest. The
+ * former `gh pr checks --watch` blocked this process for the whole wait: no timer could fire
+ * (the landing-lock heartbeat starved and a waiting ship took the lock over), and a single
+ * 5xx from GitHub ended the watch with checks still pending.
+ *
+ * `onTick` is called on every round, also while no check has registered yet: the caller
+ * refreshes its lock and queue heartbeat there. Its errors are swallowed.
+ *
  * Returns:
- *   { status: "passed",      checks: [...] }                       — all green
+ *   { status: "passed",      checks: [...], watchWarning? }        — all green
  *   { status: "no-checks",   checks: [], noChecksReason? }          — no CI configured on this PR; `noChecksReason` is
  *                                                                    set when we actually waited (grace window elapsed)
  *                                                                    before concluding it — never a silent verdict on a
  *                                                                    head that simply hasn't reported yet (#508)
  *   { status: "failed",      checks, failed, pending, error }      — at least one check failed
- *   { status: "timeout",     checks, failed, pending, error }      — did not complete within timeoutSec, OR
- *                                                                    watch exited unexpectedly while checks were still pending
- *   { status: "probe-error", error }                                — initial probe failed (auth/network) and the
- *                                                                    state could not be determined; treated as block-worthy
- *                                                                    by the caller so the gate is fail-closed.
+ *   { status: "timeout",     checks, failed, pending, error }      — did not complete within timeoutSec
+ *   { status: "probe-error", error }                                — the state could not be determined: the first
+ *                                                                    probe failed for a non-transient reason (auth,
+ *                                                                    PR not found) or kept failing; block-worthy for
+ *                                                                    the caller so the gate is fail-closed.
  *
  * Never throws — callers branch on `status`.
  */
 export function watchPRChecks(prNumber, opts, {
-  timeoutSec = 600,
+  timeoutSec = DEFAULT_CHECKS_TIMEOUT_SEC,
   intervalSec = 10,
   // #508: an immediate "no checks" right after a push is ambiguous — ride it
   // out for a grace window before concluding there is no CI. `0` (tests) skips
@@ -618,7 +644,9 @@ export function watchPRChecks(prNumber, opts, {
   noChecksGraceIntervalMs = envInt("DEVOPS_SHIP_NO_CHECKS_GRACE_INTERVAL_MS", DEFAULT_NO_CHECKS_GRACE_INTERVAL_MS),
   sleep = sleepSync,
   now = Date.now,
+  onTick = null,
 } = {}) {
+  const tick = () => { if (onTick) { try { onTick(); } catch { /* a heartbeat never fails the wait */ } } };
   // One probe — distinguishes "no checks at all" from "checks present" (incl.
   // pending). gh exits non-zero with "no checks reported" when nothing is
   // wired up, and exit 8 when checks are pending.
@@ -658,10 +686,17 @@ export function watchPRChecks(prNumber, opts, {
     return { kind: "checks", checks };
   }
 
-  // timeoutSec bounds the WHOLE call: the no-checks grace wait below is
-  // deducted from the --watch ceiling, or a ship could wait ~2x (AUD-C045).
+  // timeoutSec bounds the WHOLE call: the no-checks grace wait below runs
+  // against the same deadline, or a ship could wait ~2x (AUD-C045).
   const startedAt = now();
+  const deadline = startedAt + timeoutSec * 1000;
   let probe = probeOnce();
+  // A transient error on the very first probe: try again before giving up.
+  for (let tries = 1; probe.kind === "probe-error" && isTransientProbeError(probe.error) && tries < FIRST_PROBE_TRIES && now() < deadline; tries++) {
+    tick();
+    sleep(Math.min(intervalSec * 1000, Math.max(0, deadline - now())));
+    probe = probeOnce();
+  }
   if (probe.kind === "probe-error") {
     return { status: "probe-error", error: probe.error };
   }
@@ -676,15 +711,23 @@ export function watchPRChecks(prNumber, opts, {
     // HAS reported checks before): wait up to the full checks timeout for
     // the new head to pick them up, per #508.
     const waitBudgetMs = hasHistory ? Math.max(graceMs, timeoutSec * 1000) : graceMs;
-    const deadline = now() + waitBudgetMs;
+    const graceDeadline = now() + waitBudgetMs;
     let waited = false;
-    while (probe.kind === "no-checks" && now() < deadline) {
-      const step = Math.min(noChecksGraceIntervalMs, deadline - now());
+    let hardErrors = 0;
+    while (probe.kind === "no-checks" && now() < graceDeadline) {
+      const step = Math.min(noChecksGraceIntervalMs, graceDeadline - now());
       if (step <= 0) break;
+      tick();
       sleep(step);
       waited = true;
-      probe = probeOnce();
-      if (probe.kind === "probe-error") return { status: "probe-error", error: probe.error };
+      const next = probeOnce();
+      if (next.kind === "probe-error") {
+        // Transient: still "nothing registered yet". Anything else must not repeat.
+        if (!isTransientProbeError(next.error) && ++hardErrors >= MAX_HARD_PROBE_ERRORS) return { status: "probe-error", error: next.error };
+        continue;
+      }
+      hardErrors = 0;
+      probe = next;
     }
     if (probe.kind === "no-checks") {
       const result = { status: "no-checks", checks: [] };
@@ -695,107 +738,44 @@ export function watchPRChecks(prNumber, opts, {
       }
       return result;
     }
-    // Checks showed up during the grace window — fall through to the watch
+    // Checks showed up during the grace window — fall through to the polling
     // loop below exactly as if the very first probe had seen them.
   }
 
-  // REST (#1202): no `gh pr checks --watch` — poll the same snapshot until
-  // nothing is pending, a check failed (fail-fast) or the budget is spent.
-  if (restMode()) {
-    const deadline = startedAt + timeoutSec * 1000;
-    let checks = probe.checks || [];
-    for (;;) {
-      const failed = checks.filter((c) => c.bucket === "fail" || c.bucket === "cancel");
-      const pending = checks.filter((c) => c.bucket === "pending");
-      if (failed.length) return { status: "failed", checks, failed, pending, error: `${failed.length} check(s) failed: ${failed.map((c) => c.name || c.workflow).join(", ")}` };
-      if (!pending.length) return { status: "passed", checks };
-      if (now() >= deadline) return { status: "timeout", checks, failed, pending, error: `PR checks did not complete within ${timeoutSec}s (${pending.length} still pending)` };
-      sleep(Math.min(intervalSec * 1000, Math.max(0, deadline - now())));
-      try {
-        checks = restChecks(prNumber, opts);
-      } catch (e) {
-        return { status: "probe-error", error: `PR checks probe failed (REST): ${sanitizeError(e).slice(0, 300)}` };
-      }
+  let checks = probe.checks || [];
+  let hardErrors = 0; // non-transient probe errors in a row
+  let probeErrors = 0; // all probe errors ridden out
+  let lastProbeError = null;
+  let stale = false; // the newest probe failed: `checks` is the last good snapshot
+  for (;;) {
+    const failed = checks.filter((c) => c.bucket === "fail" || c.bucket === "cancel");
+    const pending = checks.filter((c) => c.bucket === "pending");
+    if (failed.length) return { status: "failed", checks, failed, pending, error: `${failed.length} check(s) failed: ${failed.map((c) => c.name || c.workflow).join(", ")}` };
+    if (!pending.length) {
+      return { status: "passed", checks, ...(probeErrors ? { watchWarning: `${probeErrors} probe error(s) ridden out during the wait; last: ${String(lastProbeError).slice(0, 200)}` } : {}) };
     }
-  }
-
-  // Block on gh's own --watch loop. Wrap with our own timeout to bound it hard.
-  const watchTimeoutMs = Math.max(1_000, timeoutSec * 1000 - Math.max(0, now() - startedAt));
-  let watchErr = null;
-  try {
-    execFileSync(
-      "gh",
-      ["pr", "checks", String(prNumber), "--watch", "--fail-fast", "--interval", String(intervalSec)],
-      { windowsHide: true,
-        cwd: opts?.cwd || process.cwd(),
-        encoding: "utf8",
-        timeout: watchTimeoutMs,
-        stdio: ["pipe", "pipe", "pipe"],
-      },
-    );
-  } catch (e) {
-    watchErr = e;
-  }
-
-  // Snapshot final state regardless of watch outcome.
-  let finalChecks = [];
-  try {
-    const raw = gh(
-      ["pr", "checks", String(prNumber), "--json", "bucket,state,name,workflow,link"],
-      opts,
-    );
-    finalChecks = JSON.parse(raw);
-  } catch (e) {
-    // gh exit 8 = pending; still try to read stdout
-    if (e.stdout) {
-      try { finalChecks = JSON.parse(e.stdout.toString()); } catch { /* keep [] */ }
-    }
-  }
-
-  const failed = finalChecks.filter((c) => c.bucket === "fail" || c.bucket === "cancel");
-  const pending = finalChecks.filter((c) => c.bucket === "pending");
-
-  if (watchErr) {
-    const isTimeout = watchErr.code === "ETIMEDOUT" || watchErr.signal === "SIGTERM";
-    if (isTimeout) {
+    if (now() >= deadline) {
       return {
-        status: "timeout",
-        checks: finalChecks,
-        failed,
-        pending,
-        error: `PR checks did not complete within ${timeoutSec}s (${pending.length} still pending)`,
+        status: "timeout", checks, failed, pending,
+        error: `PR checks did not complete within ${timeoutSec}s (${pending.length} still pending)${stale ? `; last probe error: ${String(lastProbeError).slice(0, 200)}` : ""}`,
       };
     }
-    // gh exits non-zero when at least one check failed
-    if (failed.length > 0) {
-      return {
-        status: "failed",
-        checks: finalChecks,
-        failed,
-        pending,
-        error: `${failed.length} check(s) failed: ${failed.map((c) => c.name || c.workflow).join(", ")}`,
-      };
+    tick();
+    sleep(Math.min(intervalSec * 1000, Math.max(0, deadline - now())));
+    const next = probeOnce();
+    if (next.kind === "probe-error") {
+      probeErrors++;
+      lastProbeError = next.error;
+      stale = true;
+      if (!isTransientProbeError(next.error) && ++hardErrors >= MAX_HARD_PROBE_ERRORS) return { status: "probe-error", error: next.error };
+      continue; // the last good snapshot still has pending checks: keep waiting
     }
-    // No failures recorded — but if checks are still pending, watch died early.
-    // Treating that as "passed" would let the merge race ahead of pending CI;
-    // surface it as timeout so the caller blocks (fail-closed).
-    const stderr = (watchErr.stderr?.toString() || watchErr.message || "").replace(ANSI_PATTERN, "");
-    if (pending.length > 0) {
-      return {
-        status: "timeout",
-        checks: finalChecks,
-        failed,
-        pending,
-        error: `gh pr checks --watch exited early with ${pending.length} check(s) still pending: ${stderr.slice(0, 200)}`,
-      };
-    }
-    // No failures, no pending — everything had already finished cleanly before
-    // the noise. Treat as passed, but record the warning for the result.
-    return { status: "passed", checks: finalChecks, watchWarning: stderr.slice(0, 300) };
+    hardErrors = 0;
+    stale = false;
+    // An empty answer mid-wait (the head moved, the provider has not re-registered) is not
+    // "all green": keep the last snapshot and wait for the checks to come back.
+    if (next.kind === "checks") checks = next.checks;
   }
-
-  // Watch exited cleanly — all checks passed
-  return { status: "passed", checks: finalChecks };
 }
 
 /**

@@ -44,8 +44,8 @@ jobs + the aggregate `suite`) or a local full run recorded for that tree.
   source file has none) and returns `testScope: "related"`, `fullSuiteVia: "ci"`;
   the PR's `suite` check is the full-suite gate.
   `ship_release` then waits for the `suite` check, including its registration right after a
-  draft goes ready (grace `DEVOPS_SHIP_SUITE_REGISTER_GRACE_MS`, default 600s, within
-  `checksTimeoutSec`); it never starts a local full run while that check is pending or not yet
+  draft goes ready (grace `DEVOPS_SHIP_SUITE_REGISTER_GRACE_MS`, default 600s, on top of
+  `checksTimeoutSec`, not taken from it); it never starts a local full run while that check is pending or not yet
   reported. The local fallback applies only if it never appears, is skipped, or quota blocks.
 - No CI suite, quota exhausted (GitHub Actions minutes ran out — it happens regularly),
   or the diff touches package.json / lockfiles / vitest config: `ship_build` runs the full
@@ -89,8 +89,12 @@ line. Reference: `{PLUGIN_ROOT}/deep-knowledge/deploy-parity.md`.
 ## Pre-Merge CI Checks Gate
 
 After the PR is created (or reused) and before the merge, `ship_release`
-calls `gh pr checks --watch --fail-fast` on the PR number. Default timeout:
-**600s** (10 min), configurable via `checksTimeoutSec`.
+polls the PR's checks itself (`gh pr checks --json`, or REST) every 10 s. It keeps
+waiting while checks are pending and none is red, ends at once on a red check
+(fail-fast) and at the upper bound at the latest: **1800s** (30 min), configurable
+via `checksTimeoutSec`. A transient GitHub error during the wait (HTTP 5xx, timeout,
+dropped connection) is ridden out and reported as `checks.watchWarning`, not as a
+verdict. Every round refreshes the landing lock and the ship queue ticket.
 
 Outcomes:
 - **all green** → merge proceeds. Result includes `checks: { status: "passed", passed: N }`.
