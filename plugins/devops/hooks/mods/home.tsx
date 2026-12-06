@@ -249,22 +249,38 @@ export function batchPrompt(p: { name: string; path: string }): string {
 }
 
 /**
- * "🧹 aufräumen" in SITZUNGEN · alle Projekte: the band's own run cleans only this session's repo, so the machine-wide
- * cleanup goes into the prompt box as a request for Claude (the same route as ＋ Batch): every repo of the report with
- * open items, the most first, each through the devops auto-cleanup flow.
+ * "🧹 aufräumen" in SITZUNGEN · alle Projekte: the brief of the background subagent the press spawns ($.agent.spawn,
+ * like the band's own cleanup). No prompt box and no side session: the Desktop app starts a session only on a turn the
+ * person typed (see batchPrompt), and a filled box made the person press Enter for work that needs no question. The
+ * subagent removes only what provably landed, repo by repo (the most open items first), and lists the rest; its answer
+ * reaches this session as the task notification, where Claude puts the open decisions in front of the person.
  */
-export function cleanupAllPrompt(cleanup: Record<string, number>): string {
+export function cleanupAllPrompt(cleanup: Record<string, number>, cwd: string): string {
   const list = Object.entries(cleanup)
     .filter(([, n]) => n > 0)
     .sort((a, b) => b[1] - a[1])
-    .map(([p, n]) => `\`${p}\` (${n})`)
-    .join(', ')
-  return (
-    `🧹 Branches und Worktrees aller Projekte aufräumen: ${list}. ` +
-    'Für jedes Repo nacheinander den devops auto-cleanup ausführen (Belegtes selbst entfernen, Unklares auf eine gemeinsame Entscheidungsseite). ' +
-    'Danach eine Zeile je Repo mit dem Ergebnis.'
-  )
+    .map(([p, n]) => `- ${p} (${n} open items)`)
+  return [
+    'You clean up branches and worktrees of these git repositories, one after another, in this order:',
+    ...list,
+    'Per repo, remove ONLY what provably landed: a local branch or worktree whose work is in the default branch (merged,',
+    'or the same tree / patch-equal per git cherry) and that has no uncommitted or unpushed changes; a local branch whose',
+    'upstream is gone AND whose commits are in the default branch; a worktree entry whose directory no longer exists',
+    '(git worktree prune). Use git branch -d (never -D), git worktree remove (never --force), git worktree prune.',
+    'Never touch: the worktree ' + (cwd || '(this session)') + ' (this session), a worktree another running Claude session uses',
+    '(its folder has a recent .claude/ session marker or is the cwd of a running claude process), the default branch, a',
+    'branch with an open pull request, any stash, any remote branch. Never discard uncommitted changes, never push, never',
+    'commit, never change a file. Run every command in the foreground: never run_in_background, never poll.',
+    'Everything that is not provably landed stays and goes into the report with its evidence (unmerged commits,',
+    'uncommitted files, open PR) and one recommendation: Integrieren, Neu umsetzen, Entfernen or Behalten.',
+    'Answer in German markdown, no preamble:',
+    '## Aufgeräumt — one line per repo: what was removed (or "nichts Belegtes").',
+    '## Braucht deine Entscheidung — one list item per kept item: repo, branch/worktree, evidence, recommendation.',
+    'If nothing needs a decision, say so in one line under that heading.',
+  ].join('\n')
 }
+
+export const CLEANUP_ALL_DESC = 'Branch cleanup (all projects)'
 
 /** The info card's figures as tiles; no token gain → measured facts take the headline's place. */
 export function infoTiles(d: InfoData | null, loc: Locale): { tiles: InfoRow[]; noGain: boolean } {
@@ -470,6 +486,8 @@ export type HomeCtx = {
   budget: Budget | null
   /** The repo root of this session: the cleanup session starts there. */
   root: string
+  /** This session's folder: the all-projects cleanup never touches it. */
+  cwd: string
   loadInfo: () => Promise<InfoData>
   /** ⏻ menu: switch one level off or on; `on` without a level lifts every level that is off. */
   switchOpt: (mode: 'off' | 'on', scope?: 'session' | 'project' | 'global') => Promise<void>
@@ -506,6 +524,8 @@ let confirmFor = ''
 const CLEANUP_KEY = '__cleanup__'
 const CLEANUP_ALL_KEY = '__cleanup_all__'
 const busy = new Map<string, 'starting' | 'started' | 'failed'>()
+/** The all-projects cleanup subagent while it runs ('' = none). */
+let cleanAllAgent = ''
 let paneOpen = false
 let browsers: BrowserState | null = null
 let browsersAt = 0
@@ -722,6 +742,7 @@ export function refreshHome($: EngineInterface, ctx: HomeCtx, force = false): vo
   void (async () => {
     let loaded = false
     try {
+      await cleanAllCheck($).catch(() => undefined)
       const now = await $.clock.now()
       if (force || !snap || now - snap.at >= STALE_MS) {
         loaded = true
@@ -824,32 +845,48 @@ function pressBatch($: EngineInterface, p: HomeProject): void {
   })()
 }
 
-/** "🧹 N aufräumen" (alle Projekte): the request goes into the prompt box like ＋ Batch; a draft is never overwritten. */
-function pressCleanupAll($: EngineInterface, cleanup: Record<string, number>): void {
-  if (busy.get(CLEANUP_ALL_KEY) === 'starting') return
+/**
+ * "🧹 N aufräumen" (alle Projekte): one press starts the cleanup at once as a background subagent (cleanupAllPrompt),
+ * no prompt box, no Enter. The chip reads "räumt auf …" and takes no press until the subagent ends (cleanAllCheck).
+ */
+function pressCleanupAll($: EngineInterface, ctx: HomeCtx, cleanup: Record<string, number>): void {
+  if (busy.has(CLEANUP_ALL_KEY) && busy.get(CLEANUP_ALL_KEY) !== 'failed') return
   busy.set(CLEANUP_ALL_KEY, 'starting')
   $.ui.invalidate('ui.render')
   void (async () => {
-    const text = cleanupAllPrompt(cleanup)
     try {
-      const box = await $.prompt.read().catch(() => null)
-      const draft = box && typeof box.text === 'string' ? box.text.trim() : ''
-      if (draft && draft !== text) throw new Error('draft')
-      const r = await $.prompt.fill({ text })
-      if (!r.isFilled) throw new Error(r.refusal || 'refused')
-      holdBusy($, CLEANUP_ALL_KEY, 'started', 30_000)
-      $.ui.toast('Enter drücken: Claude räumt alle Projekte auf', { timeoutMs: 8000 })
+      const r = await $.agent.spawn({
+        prompt: cleanupAllPrompt(cleanup, ctx.cwd),
+        description: CLEANUP_ALL_DESC,
+        subagentType: 'general-purpose',
+        model: 'opus',
+      })
+      if (r.deny !== undefined) throw new Error(String(r.deny))
+      let id = r.agentId
+      if (!id) {
+        const listed = (await $.agent.list()).filter(a => a.description === CLEANUP_ALL_DESC)
+        id = listed.length ? listed[listed.length - 1].id : undefined
+      }
+      if (!id) throw new Error('kein Agent gestartet')
+      cleanAllAgent = id
+      busy.set(CLEANUP_ALL_KEY, 'started')
+      $.ui.invalidate('ui.render')
+      $.ui.toast('🧹 Aufräumen aller Projekte läuft im Hintergrund – das Ergebnis kommt in den Chat', { timeoutMs: 6000 })
     } catch (err) {
       holdBusy($, CLEANUP_ALL_KEY, 'failed', 8000)
-      const why = err instanceof Error ? err.message : ''
-      $.ui.toast(
-        why === 'draft'
-          ? 'In der Eingabe steht schon Text. Leere sie oder schick sie ab, dann noch einmal 🧹.'
-          : 'Eingabe nicht erreichbar. Schreib Claude: „Räume die Branches aller Projekte auf“.',
-        { timeoutMs: 10_000 },
-      )
+      $.ui.toast(`🧹 Aufräumen nicht gestartet: ${err instanceof Error ? err.message : 'unbekannt'}`, { timeoutMs: 10_000 })
     }
   })()
+}
+
+/** Gives the all-projects 🧹 back once its subagent is no longer running (checked on every refresh of the pane). */
+async function cleanAllCheck($: EngineInterface): Promise<void> {
+  if (!cleanAllAgent || busy.get(CLEANUP_ALL_KEY) !== 'started') return
+  const a = (await $.agent.list().catch(() => [])).find(x => x.id === cleanAllAgent)
+  if (a && a.status === 'running') return
+  cleanAllAgent = ''
+  busy.delete(CLEANUP_ALL_KEY)
+  $.ui.invalidate('ui.render')
 }
 
 function pressCleanup($: EngineInterface, ctx: HomeCtx): void {
@@ -2024,17 +2061,18 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
     ['t-wait', nW, 'Öffnet die Sitzung, die am längsten wartet'],
     ['t-run', nR, 'Öffnet die zuletzt gestartete laufende Sitzung'],
     ['t-done', nD, 'Archiviert alle fertigen Sitzungen, nach einer Rückfrage'],
-    ['t-clean-all', nC, 'Schreibt den Aufräum-Auftrag für alle Projekte in die Eingabe; Enter startet ihn'],
+    ['t-clean-all', nC, 'Räumt Belegtes in allen Projekten im Hintergrund auf; Unklares kommt als Liste in den Chat'],
   ]
   const cleanAllBusy = busy.get(CLEANUP_ALL_KEY)
-  const cleanAllText = cleanAllBusy === 'started' ? '🧹 Enter drücken' : `🧹 ${nC} aufräumen`
+  const cleanAllRuns = cleanAllBusy === 'starting' || cleanAllBusy === 'started'
+  const cleanAllText = cleanAllRuns ? '🧹 räumt auf …' : `🧹 ${nC} aufräumen`
   const sessions = section('home-sessions', 'Sitzungen', 'alle Projekte', [
     <Box key="home-acts" position="relative" flexDirection="row" flexWrap="wrap" alignItems="center" columnGap={1} rowGap={1} {...spot('chips')}>
       {chip('t-wait', `👉 ${nW} ${plural(nW, 'wartet', 'warten')}`, nW ? open1(m.waiting[0]) : null)}
       {chip('t-run', `⏳ ${nR} ${plural(nR, 'läuft', 'laufen')}`, nR ? open1(m.running[0]) : null)}
       {chip('t-done', doneText, nD ? () => pressArchive($, ctx, m.done) : null)}
-      {chip('t-clean-all', cleanAllText, nC ? () => pressCleanupAll($, m.cleanupBy) : null)}
-      {sumTips.map(([key, n, text]) => (n ? tipCard(`${key}-wrap`, text) : null))}
+      {chip('t-clean-all', cleanAllText, nC && !cleanAllRuns ? () => pressCleanupAll($, ctx, m.cleanupBy) : null)}
+      {sumTips.map(([key, n, text]) => (n && !(key === 't-clean-all' && cleanAllRuns) ? tipCard(`${key}-wrap`, text) : null))}
     </Box>,
   ])
 

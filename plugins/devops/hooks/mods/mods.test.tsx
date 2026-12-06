@@ -2561,6 +2561,55 @@ test('home: the open pane settles (no render loop under the pointer); 🧹 runs 
   await home.unmount()
 })
 
+test('home: the all-projects 🧹 starts its subagent at once, no prompt box, and reads "räumt auf" until it ends', async ($, on) => {
+  const agents = [{ id: 'x1', description: 'Branch cleanup (all projects)', type: 'general-purpose', status: 'running' }]
+  const { seen } = engine(on, { files: { ...LOG_FILES, '/.claude/orphan-report.json': ORPHAN_REPORT }, agents })
+  on('clock.after', () => new Promise(() => undefined))
+  on('mcp.call', (_: unknown, e: { tool: string }) => {
+    if (e.tool === 'list_sessions') return { value: { isError: false, content: [{ type: 'text', text: '[]' }] } }
+    return { value: { isError: false, content: [{ type: 'text', text: 'ok' }] } }
+  })
+  const fills: string[] = []
+  on('prompt.fill', (_: unknown, e: { text: string }) => (fills.push(e.text), { isFilled: true, text: e.text, cursor: 0 }))
+  const spawns: Array<{ description: string; prompt: string }> = []
+  on('agent.spawn', (_: unknown, e: { description: string; prompt: string }) => (spawns.push(e), { model: 'claude-opus', agentId: 'x1' }))
+  await $.session.start({ cwd: 'P:/Projects/demo/.claude/worktrees/me', surface: 'desktop', isInteractive: true })
+  const settle = async () => { for (let j = 0; j < 400; j++) await Promise.resolve() }
+  const remount = async () => {
+    await home.unmount()
+    await settle()
+    home = await $.ui.mount({ ...pane('devops-home', 'devops Home'), surface: 'desktop' } as any)
+  }
+  let home = await $.ui.mount({ ...pane('devops-home', 'devops Home'), surface: 'desktop' } as any)
+  let btn: unknown
+  for (let i = 0; i < 40 && !btn; i++) {
+    await remount()
+    btn = await home.find({ key: 't-clean-all-btn' })
+  }
+  expect(btn).toBeDefined()
+  await home.press({ key: 't-clean-all-btn' })
+  await settle()
+  expect(spawns.map(s => s.description)).toEqual(['Branch cleanup (all projects)'])
+  expect(spawns[0].prompt).toContain('P:/Projects/demo (3 open items)')
+  expect(spawns[0].prompt).toContain('the worktree P:/Projects/demo/.claude/worktrees/me (this session)')
+  expect(fills).toEqual([])
+  expect(seen.prompts).toEqual([])
+  await remount()
+  expect(await home.find({ key: 't-clean-all-btn' })).toBeUndefined()
+  expect(JSON.stringify(await home.find({ key: 'home-acts' }))).toContain('räumt auf')
+  // A second press while it runs starts nothing; once the subagent ended the chip takes a press again.
+  agents[0].status = 'completed'
+  await home.unmount()
+  await settle()
+  await $.ui.mount({ ...pane('devops-home', 'devops Home'), surface: 'desktop' } as any).then(async h => {
+    home = h
+    for (let i = 0; i < 40 && !(await home.find({ key: 't-clean-all-btn' })); i++) await remount()
+  })
+  expect(await home.find({ key: 't-clean-all-btn' })).toBeDefined()
+  expect(spawns).toHaveLength(1)
+  await home.unmount()
+})
+
 test('home: a state tile of a session this one did not start opens through its app deep link, no error toast', async ($, on) => {
   const { seen } = engine(on, { files: { ...LOG_FILES, '/.claude/orphan-report.json': ORPHAN_REPORT } })
   on('clock.after', () => new Promise(() => undefined))
