@@ -208,13 +208,14 @@ The count follows the work, not a fixed number. Parallel **implementers**
    errors from compounding; the prose summary is what gets cut.
 7. **Priority app or quiet window** — when `~/.claude/governor/state.json`
    has a non-empty `pressure.priority` (a game or other app holds CPU, GPU or
-   disk), or the task names a quiet window ("heavy work only after HH:MM")
+   disk) or a non-empty `pressure.over` (any resource over the 80 % budget),
+   or the task names a quiet window ("heavy work only after HH:MM")
    that has not started: at most **one** implementing agent at a time (this
    overrides the ceilings and the budget class). Its brief asks for the tests
    of the touched files only — no full-suite command; the orchestrator runs the
    full suite once per merge, serially. Heavy steps — parallel waves, full
    builds and test suites, installs, engine starts — wait for the window (or
-   until `pressure.priority` is empty); until then do light work (reading,
+   until `pressure.priority` and `pressure.over` are empty); until then do light work (reading,
    planning, docs, small edits). Never raise the priority of a process Claude
    started. Why: N agents each running the full gate multiply the heaviest
    command by N, and an unthrottled run took a priority app's CPU for hours
