@@ -6,7 +6,9 @@
  *   wait <queue-id> | wait --command "<cmd>" [--timeout 15m] | stop`.
  *   Writes only CLI-owned files (control.json, config.json); the watcher
  *   picks them up on its next tick. `wait` polls the same admission rule the
- *   gate uses: exit 0 = admitted (re-run the command now), 2 = timeout,
+ *   gate uses: exit 0 = admitted (re-run the SAME command now: a one-shot pass
+ *   lets the gate admit it within admission.passTtlMs even if the load is back
+ *   over the threshold), 2 = timeout,
  *   1 = unknown queue id / usage.
  */
 'use strict';
@@ -47,6 +49,9 @@ async function waitFor({ p, cfg, id, command, timeoutMs = 15 * 60000, pollMs = 3
     const secs = Math.round((now() - start) / 1000);
     if (res.decision === 'allow') {
       out(why ? `admitted after ${secs}s (waited for ${why}) — re-run the command now` : `admitted (${res.reason}) — run the command now`);
+      // One-shot pass: the gate re-evaluates from scratch, and a load hovering at the threshold
+      // would defer the re-run again (wait-admit-refuse loop). Fail open: no pass, gate decides.
+      S.grantPass(p, cmd, now());
       if (id) Q.remove(p.queue, id);
       return 0;
     }

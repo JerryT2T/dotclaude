@@ -173,6 +173,14 @@ describe('24 h review: atomic writer, sweep, cheap sampling', () => {
     expect(fs.readdirSync(p.sessions)).toEqual(['live.json']);
     expect(fs.readdirSync(p.queue)).toEqual(['q1.json']);
   });
+  it('sweep drops expired one-shot passes and keeps fresh ones', () => {
+    const now = Date.now();
+    expect(St.grantPass(p, 'npm test', now - 5 * 60000)).toBe(true);
+    expect(St.grantPass(p, 'npm run build', now - 1000)).toBe(true);
+    expect(St.sweep(p, now)).toMatchObject({ passes: 1, total: 1 });
+    expect(St.takePass(p, 'npm test', now, 120000)).toBe(false);
+    expect(St.takePass(p, 'npm run build', now, 120000)).toBe(true);
+  });
   it('D: a snapshot without a process list keeps the last list and rates; the next full scan spans both', () => {
     const a = { ts: 0, cores: 1, procs: [{ pid: 1, startMs: 0, cpuMs: 0 }], sys: { pagesIn: 0 } };
     const b = { ts: 3000, cores: 1, procs: [{ pid: 1, startMs: 0, cpuMs: 1500 }], sys: { pagesIn: 0 } };

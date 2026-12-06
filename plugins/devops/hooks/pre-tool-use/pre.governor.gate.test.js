@@ -165,6 +165,35 @@ describe('governor hooks', () => {
     expect(run(PRE, bash(`node "${m[1]}" wait ${m[2]}`, { tool_use_id: 'w2' })).status).toBe(0);
   });
 
+  it.runIf(win)('a fresh one-shot pass from `wait` admits the deferred SAME command once, never another or an expired one', () => {
+    const S = require('../../scripts/governor/state');
+    const { paths } = require('../../scripts/governor/config');
+    const p = paths(home);
+    const cmd = 'ffmpeg -i a.wav b.mp3';
+    const passes = () => (fs.existsSync(p.passes) ? fs.readdirSync(p.passes).filter((n) => n.endsWith('.json')) : []);
+    freshState({ pressure: { priority: ['cpu'], over: [] }, priorityBy: 'c:/games/foo' });
+    // A pass for another command does not admit.
+    S.grantPass(p, 'ffmpeg -i other.wav b.mp3', Date.now());
+    expect(run(PRE, bash(cmd, { tool_use_id: 'p0' })).status).toBe(2);
+    fs.rmSync(p.passes, { recursive: true, force: true });
+    // An expired pass does not admit and is cleaned up.
+    S.grantPass(p, cmd, Date.now() - 10 * 60000);
+    expect(run(PRE, bash(cmd, { tool_use_id: 'p1' })).status).toBe(2);
+    expect(passes()).toEqual([]);
+    // A fresh pass (surrounding whitespace ignored) admits once, reserves like an allow, then is gone.
+    S.grantPass(p, `  ${cmd}\n`, Date.now());
+    const r = run(PRE, bash(cmd, { tool_use_id: 'p2' }));
+    expect([r.status, r.stderr]).toEqual([0, '']);
+    expect(passes()).toEqual([]);
+    expect(JSON.parse(fs.readFileSync(p.admitted, 'utf8')).length).toBeGreaterThan(0);
+    expect(run(PRE, bash(cmd, { tool_use_id: 'p3' })).status).toBe(2);
+  });
+
+  it.runIf(win)('the defer message says to re-run the SAME command within the pass TTL', () => {
+    freshState({ pressure: { priority: ['cpu'], over: [] } });
+    expect(run(PRE, bash('ffmpeg -i a.wav b.mp3')).stderr).toMatch(/re-run the SAME command yourself, unchanged and within 2 min/);
+  });
+
   it.runIf(win)('hooks stay fast (median of 5 < 300 ms per call beyond bare node start)', () => {
     const bare = [];
     const hook = [];
