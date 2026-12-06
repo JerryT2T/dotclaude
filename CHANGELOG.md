@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.433.0] — 2026-12-06
+
+### Added
+- `ship_open_pr`: push the feature branch and open or update its pull request for review (title, body, ready or draft, assignees, reviewers). It never merges, bumps or tags. The ship-guard's block message for `gh pr create` names it, so a run that must only open a PR has a sanctioned path.
+
+### Fixed
+- A ship tool whose plugin files were replaced under the running session says once, in plain words, that the session must be restarted, and later calls fail at once instead of retrying a doomed child.
+- `ship_preflight` no longer commits or stages `.claude/rules/devops.md` on the branch it checks; a missing or outdated file is reported with the command to land it on its own.
+- A resumed concept opens at its page URL, and the bridge redirects its bare root URL to the page instead of answering 404.
+- Subagent edits pass under a run contract armed from the click-through defaults; at a root that is no git repo no Harden or Polish pass is owed.
+
 ## [0.432.1] — 2026-12-06
 
 ### Fixed
