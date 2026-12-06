@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @script burn-sim
- * @version 0.1.0
+ * @version 0.2.0
  * @plugin devops
  * @description Token-free dry runs of whole `/do-run burn` runs. A synthetic
  *   account (weekly budget, rolling 5-hour window, other sessions spending in
@@ -10,13 +10,20 @@
  *   applyResume and the resume-check classification — tick by tick.
  *
  *   Every scenario runs twice:
- *   - `current` — the burn as specified before this change (depth-before-
- *     breadth, #335), assumed to be followed faithfully: per-task landing,
- *     fixed 5 % reserve, no 5-hour guard, acting on whatever usage number is
- *     cached, "commit before returning", a resume that looks at commits only,
- *     a burn that silently keeps burning after a limit stop, an uplift gate
- *     that never refuses, filler at full depth with PO review + second QA;
- *   - `new`     — this implementation.
+ *   - `current` — the first burn specification (depth-before-breadth, #335),
+ *     assumed to be followed faithfully: per-task landing, fixed 5 % reserve,
+ *     no 5-hour guard, acting on whatever usage number is cached, "commit
+ *     before returning", a resume that looks at commits only, a burn that
+ *     silently keeps burning after a limit stop, filler at full depth — and
+ *     a run that is over when its queue is done, whatever is left of the
+ *     limits;
+ *   - `new`     — this implementation: the limits are the targets. The
+ *     5-hour window is filled, the queue is refilled round after round, the
+ *     burn ends at the week's keep, its horizon, or when nothing is left.
+ *
+ *   A scenario without `refill` models a fixed queue (`--refill=off`, a
+ *   backlog run); with it, each round takes `roundMin` minutes, costs one
+ *   small task and returns tasks from the scenario's supply per generator.
  *
  *   Nothing here is a token forecast. The account model uses the same
  *   planning estimates as burn-plan.js (optionally skewed by `trueCost`),
@@ -129,8 +136,8 @@ const SCENARIOS = {
     resume: { auto: 'off', autoArmed: true },
     maxMin: 30 * 60,
   },
-  'no-uplift': {
-    description: 'Little budget, a big queue: a normal run spends it anyway. Old: the uplift gate cannot fire, the burn starts. New: refuses and says so.',
+  'tight-budget': {
+    description: 'Little budget, a big queue: a normal run would spend it anyway. The burn starts all the same — the limit is the job — and stops at the week\'s keep.',
     plan: 'Ultra',
     start: { weeklyUsed: 88, weeklyResetMin: 20 * 60, sessionUsed: 5, sessionResetMin: 280 },
     sessionPerWeekly: 4,
@@ -159,6 +166,73 @@ const SCENARIOS = {
     afterStop: { manualAtMin: 11 * 60, choice: 'off' },
     maxMin: 16 * 60,
   },
+  'short-prompt': {
+    description: 'The complaint of 2026-12-06: a one-task prompt on a plan with a 5-hour window, the PC stays on. Old: the task lands, the burn is over, a tenth of the window is used. New: round after round refills the queue, every window is filled, the burn comes back after each reset.',
+    plan: 'Max 20x',
+    start: { weeklyUsed: 30, weeklyResetMin: 60 * 60, sessionUsed: 0, sessionResetMin: 300 },
+    sessionPerWeekly: 10,
+    queue: [core('p0', 'M', 'P0')],
+    refill: { supply: { intent: Infinity, backlog: 6, audit: 6, harden: 4, sessions: 2, polish: 2 }, perRound: 3, roundMin: 10 },
+    target: { pc: 'on' },
+    resume: { auto: 'continue', autoArmed: true },
+    maxMin: 16 * 60,
+  },
+  'short-prompt-pc-off': {
+    description: 'The same prompt as the last thing before bed, the PC goes off afterwards: the windows of the night are filled, the burn ends with the last one that closes within eleven hours.',
+    plan: 'Max 20x',
+    start: { weeklyUsed: 30, weeklyResetMin: 60 * 60, sessionUsed: 20, sessionResetMin: 200 },
+    sessionPerWeekly: 10,
+    queue: [core('p0', 'M', 'P0')],
+    refill: { supply: { intent: Infinity, backlog: 6, audit: 6, harden: 4, sessions: 2, polish: 2 }, perRound: 3, roundMin: 10 },
+    target: { pc: 'off' },
+    resume: { auto: 'continue', autoArmed: true },
+    maxMin: 16 * 60,
+  },
+  'no-window': {
+    description: 'A plan without a 5-hour window, the week ends tomorrow, the PC goes off: lanes are sized to spend what is burnable within the night; the week\'s keep or the horizon ends it.',
+    plan: 'Ultra',
+    noWindow: true,
+    start: { weeklyUsed: 60, weeklyResetMin: 20 * 60 },
+    queue: [core('p0', 'L', 'P0'), core('i1', 'M')],
+    refill: { supply: { intent: Infinity, backlog: 8, audit: 8, harden: 6, sessions: 3, polish: 3 }, perRound: 4, roundMin: 10 },
+    target: { pc: 'off' },
+    resume: { auto: 'continue', autoArmed: false },
+    maxMin: 12 * 60,
+  },
+  'everything': {
+    description: '"Alles leer": the user said so, the week ends in a day. The burn goes down to the floor of the week instead of keeping the person\'s pace free.',
+    plan: 'Ultra',
+    noWindow: true,
+    start: { weeklyUsed: 70, weeklyResetMin: 26 * 60 },
+    queue: [core('p0', 'M', 'P0')],
+    refill: { supply: { intent: Infinity, backlog: 8, audit: 8, harden: 6, sessions: 3, polish: 3 }, perRound: 4, roundMin: 10 },
+    target: { pc: 'on', hardness: 'all' },
+    resume: { auto: 'continue', autoArmed: false },
+    maxMin: 24 * 60,
+  },
+  'nothing-left': {
+    description: 'A small repo: after two rounds no source finds anything worth doing. The burn says so and ends instead of inventing work.',
+    plan: 'Max 20x',
+    start: { weeklyUsed: 30, weeklyResetMin: 60 * 60, sessionUsed: 0, sessionResetMin: 300 },
+    sessionPerWeekly: 10,
+    queue: [core('p0', 'S', 'P0')],
+    refill: { supply: { intent: 2, backlog: 1 }, perRound: 3, roundMin: 10 },
+    target: { pc: 'on' },
+    resume: { auto: 'continue', autoArmed: true },
+    maxMin: 12 * 60,
+  },
+  'other-session-first': {
+    description: 'A normal session works for two hours while the burn runs. The burn leaves it a share of the window, holds when only that share is left, and goes on when the session is done.',
+    plan: 'Max 20x',
+    start: { weeklyUsed: 30, weeklyResetMin: 60 * 60, sessionUsed: 0, sessionResetMin: 300 },
+    sessionPerWeekly: 10,
+    queue: [core('p0', 'M', 'P0')],
+    refill: { supply: { intent: Infinity }, perRound: 3, roundMin: 10 },
+    foreign: [{ fromMin: 30, toMin: 150, weeklyPctPerHour: 1 }],
+    target: { pc: 'on' },
+    resume: { auto: 'continue', autoArmed: true },
+    maxMin: 5 * 60,
+  },
 };
 
 // ---------------------------------------------------------------------------
@@ -184,10 +258,12 @@ function simulate(sc, protocol) {
   const cal = bp.calibrationFor(null, sc.plan);
   const trueCost = sc.trueCost || 1;
   const laneCap = sc.laneCap || bp.LANE_CAP;
+  const hasWindow = !sc.noWindow;
+  const perWeekly = hasWindow ? sc.sessionPerWeekly : 0;
   const acct = {
     weeklyUsed: sc.start.weeklyUsed,
-    sessionUsed: sc.start.sessionUsed,
-    sessionEnd: sc.start.sessionResetMin,
+    sessionUsed: hasWindow ? sc.start.sessionUsed : 0,
+    sessionEnd: hasWindow ? sc.start.sessionResetMin : Infinity,
     weekEnd: sc.start.weeklyResetMin,
   };
   const timeline = [];
@@ -196,6 +272,7 @@ function simulate(sc, protocol) {
     landed: [], lostWorkMin: 0, rampMin: 0, hardStops: 0, stopsDuringDrain: 0, pauses: 0,
     questions: 0, spentPct: 0, fillerSpentPct: 0, minRemainingPct: 100 - acct.weeklyUsed,
     endReason: null, endAtMin: null, burnActiveAtEnd: null, refused: null, resumes: [],
+    rounds: 0, holds: 0, windowPeaks: [], maxLanes: 0,
   };
 
   // Frozen number a blind scraper keeps serving.
@@ -205,7 +282,7 @@ function simulate(sc, protocol) {
       timestamp: new Date(BASE_MS + t * 60000).toISOString(),
       plan: sc.plan,
       weekly: { pct: Math.min(100, Math.round(acct.weeklyUsed)), resetInMinutes: acct.weekEnd - t },
-      session: { pct: Math.min(100, Math.round(acct.sessionUsed)), resetInMinutes: acct.sessionEnd - t },
+      ...(hasWindow ? { session: { pct: Math.min(100, Math.round(acct.sessionUsed)), resetInMinutes: acct.sessionEnd - t } } : {}),
     };
     if (sc.usageBlindFromMin != null && t >= sc.usageBlindFromMin) {
       if (!blindSnapshot) blindSnapshot = { ...raw, _cached: true, _failureReason: 'scraper profile not logged in' };
@@ -223,7 +300,9 @@ function simulate(sc, protocol) {
   let state = null;
   let legacy = null;
   if (isNew) {
-    const plan = bp.derivePlan({ usage: u0, queue: sc.queue, plan: sc.plan, laneCap });
+    const refillOn = !!sc.refill;
+    const target = sc.target ? bp.deriveTarget({ usage: u0, nowMs: nowOf(0), pc: sc.target.pc, hardness: sc.target.hardness, horizon: sc.target.horizon }) : null;
+    const plan = bp.derivePlan({ usage: u0, queue: sc.queue, plan: sc.plan, laneCap, target, refill: refillOn, nowMs: nowOf(0) });
     if (!plan.ok) {
       metrics.refused = plan.reason;
       metrics.endReason = `refused: ${plan.reason}`;
@@ -232,9 +311,9 @@ function simulate(sc, protocol) {
     }
     state = bp.newState({
       slug: 'sim', integrationBranch: 'burn/sim', plan, queue: sc.queue, usage: u0, nowMs: nowOf(0),
-      sessionId: 'S1', resumeAuto: sc.resume.auto, autoArmed: sc.resume.autoArmed,
+      sessionId: 'S1', resumeAuto: sc.resume.auto, autoArmed: sc.resume.autoArmed, target, refill: refillOn,
     });
-    log(0, `plan: profile ${plan.profile}, ${plan.lanes} lane(s), reserve ${plan.reservePct} %, uplift ${plan.uplift}×`);
+    log(0, `plan: profile ${plan.profile}, ${plan.lanes} lane(s), keep ${plan.keepPct} % (${plan.keepWhy})${target && target.horizonAt ? `, ends by ${Math.round((Date.parse(target.horizonAt) - nowOf(0)) / 60000)} min` : ''}${refillOn ? ', refill on' : ''}`);
   } else {
     const lp = legacyPlan(u0, laneCap);
     legacy = { profile: lp.profile, lanes: lp.lanes, queue: sc.queue.map((q) => ({ ...q })), draining: false, cronFiredOnce: false };
@@ -246,7 +325,12 @@ function simulate(sc, protocol) {
   const progress = new Map(); // id → committed minutes carried over after a requeue
   let mode = 'run';           // run | stopped | paused | done
   let pauseResumeAt = null;
-  let autoResumeAt = sc.resume.autoArmed ? acct.sessionEnd + bp.RESUME_BUFFER_MIN : null;
+  let autoResumeAt = sc.resume.autoArmed && hasWindow ? acct.sessionEnd + bp.RESUME_BUFFER_MIN : null;
+  /** Refill rounds that are out: { generator, sizeHint, doneAt }. */
+  const rounds = [];
+  const supply = { ...((sc.refill && sc.refill.supply) || {}) };
+  let found = 0;
+  const foreignAt = (t) => (sc.foreign || []).filter((f) => t >= f.fromMin && t < f.toMin);
 
   const depthOf = (profile) => (isNew ? bp.PROFILES[profile].depthFactor : LEGACY_DEPTH[profile]);
   const isFillerTask = (t) => bp.isFiller(t);
@@ -256,7 +340,8 @@ function simulate(sc, protocol) {
     const carried = progress.get(task.id) || 0;
     const ramp = carried > 0 && !running.has(task.id) ? Math.round(total * RAMP_FRACTION) : 0;
     metrics.rampMin += ramp;
-    running.set(task.id, { task, profile, total: total + ramp, done: carried, committed: carried, filler: isFillerTask(task) });
+    running.set(task.id, { task, profile, total: total + ramp, done: carried, committed: carried, filler: isFillerTask(task), refill: !!task.generator && task.generator !== 'prompt' });
+    metrics.maxLanes = Math.max(metrics.maxLanes, running.size);
     log(t, `spawn ${task.id} (${task.size}, ${profile}${carried ? `, resumes ${carried} min of wip` : ''})`);
   };
 
@@ -279,7 +364,10 @@ function simulate(sc, protocol) {
       const info = { id, dirty: rt.done > rt.committed, commitsAhead: rt.committed > 0 ? 1 : 0, wip: true, agentId: 'A-' + id, sessionId: 'S1' };
       const cls = bp.classifyInFlight(info, { sessionId: sc.agentContinueWorks === false ? 'S2' : 'S1' });
       rt.committed = rt.done; // salvage commit
-      if (cls.action === 'continue-agent') {
+      if (!state.inFlight.some((x) => x.id === id)) {
+        // the burn was switched off and this task (found by a round) dropped with it
+        running.delete(id);
+      } else if (cls.action === 'continue-agent') {
         log(t, `  ${id}: salvage + continue the agent with its context`);
       } else {
         progress.set(id, rt.committed);
@@ -288,6 +376,8 @@ function simulate(sc, protocol) {
         log(t, `  ${id}: salvage + requeue on its wip branch`);
       }
     }
+    // rounds that were out when the limit hit do not report back
+    rounds.length = 0;
     mode = 'run';
   };
 
@@ -313,7 +403,16 @@ function simulate(sc, protocol) {
         log(t, `another session spends ${e.weeklyPct} % of the week`);
       }
     }
-    if (t >= acct.sessionEnd) { acct.sessionUsed = 0; acct.sessionEnd += WINDOW_MIN; }
+    for (const f of foreignAt(t)) {
+      const pct = (f.weeklyPctPerHour * TICK_MIN) / 60;
+      acct.weeklyUsed = Math.min(100, acct.weeklyUsed + pct);
+      acct.sessionUsed = Math.min(100, acct.sessionUsed + pct * perWeekly);
+    }
+    if (t >= acct.sessionEnd) {
+      if (mode !== 'done') metrics.windowPeaks.push(Math.round(acct.sessionUsed));
+      acct.sessionUsed = 0;
+      acct.sessionEnd += WINDOW_MIN;
+    }
     if (t >= acct.weekEnd) { acct.weeklyUsed = 0; acct.weekEnd += WEEK_MIN; log(t, 'weekly reset'); }
     const limited = () => acct.weeklyUsed >= 100 || acct.sessionUsed >= 100;
     if (mode === 'run' && limited()) hardStop(t);
@@ -360,28 +459,59 @@ function simulate(sc, protocol) {
       if (rt.done >= rt.total) {
         running.delete(id);
         progress.delete(id);
-        metrics.landed.push({ id, filler: rt.filler, profile: rt.profile, atMin: t });
+        metrics.landed.push({ id, filler: rt.filler, refill: rt.refill, profile: rt.profile, atMin: t });
         if (isNew) state = bp.landTask(state, id, { sha: `sha-${id}` }, nowOf(t));
         log(t, `land ${id}`);
       }
     }
+    // refill rounds that report back: one small task's worth of spend, and what they found
+    if (isNew) {
+      for (let i = rounds.length - 1; i >= 0; i--) {
+        const r = rounds[i];
+        if (t < r.doneAt) continue;
+        rounds.splice(i, 1);
+        spent += cal.unitCostPct * trueCost;
+        const left = supply[r.generator] || 0;
+        const n = Math.min(sc.refill.perRound, left);
+        if (Number.isFinite(left)) supply[r.generator] = left - n;
+        const size = r.sizeHint === 'L' ? 'M' : r.sizeHint;
+        const tasks = Array.from({ length: n }, () => { found++; return { task: `${r.generator} find ${found}`, size, files: [`f${found}.js`] }; });
+        const e = bp.enqueueTasks(state, tasks, { generator: r.generator }, nowOf(t));
+        state = e.state;
+        log(t, `round ${r.round} (${r.generator}): +${e.added.length} task(s)`);
+      }
+    }
     acct.weeklyUsed = Math.min(100, acct.weeklyUsed + spent);
-    acct.sessionUsed = Math.min(100, acct.sessionUsed + spent * sc.sessionPerWeekly);
+    acct.sessionUsed = Math.min(100, acct.sessionUsed + spent * perWeekly);
     metrics.spentPct += spent;
     metrics.minRemainingPct = Math.min(metrics.minRemainingPct, 100 - acct.weeklyUsed);
     if (limited()) { hardStop(t); continue; }
 
     // --- decisions ---
     if (isNew) {
-      for (let guard = 0; guard < laneCap + 1; guard++) {
+      for (let guard = 0; guard < laneCap + 3; guard++) {
         const usage = bp.normalizeUsage(usageAt(t), nowOf(t), bp.USAGE_FRESH_MIN);
-        const g = bp.gate(state, usage, nowOf(t), null, { claim: true });
+        const g = bp.gate(state, usage, nowOf(t), null, { claim: true, env: { foreign: foreignAt(t).length } });
         state = g.state;
+        if (g.adjusted) log(t, `lanes ${g.adjusted.from} → ${g.adjusted.lanes}`);
+        if (g.decision === 'refill') {
+          metrics.rounds++;
+          rounds.push({ generator: g.generator, round: g.round, sizeHint: g.sizeHint, doneAt: t + sc.refill.roundMin });
+          log(t, `round ${g.round} asked (${g.generator}, ${g.reason}, size ${g.sizeHint})`);
+          continue;
+        }
+        if (g.decision === 'hold' && g.reason === 'foreign-priority') {
+          metrics.holds++;
+          if (!metrics._holdLogged) log(t, `hold — a working session goes first (window at ${Math.round(acct.sessionUsed)} %)`);
+          metrics._holdLogged = true;
+          break;
+        }
+        metrics._holdLogged = false;
         if (g.rearmResumeCron && state.resume.autoArmed) {
           state.resume.cronFor = g.rearmResumeCron.windowResetAt;
           autoResumeAt = acct.sessionEnd + bp.RESUME_BUFFER_MIN;
         }
-        if (g.decision === 'spawn') { startTask(t, g.task, g.taskProfile); continue; }
+        if (g.decision === 'spawn') { startTask(t, g.task, g.taskProfile); if (g.windowOverrun) log(t, '  (window rest: started although its projected run does not fit)'); continue; }
         if (g.decision === 'hold') { log(t, `hold — usage unknown (${g.holds}/${bp.HOLD_LIMIT})`); break; }
         if (g.decision === 'pause') {
           mode = 'paused';
@@ -434,13 +564,23 @@ function simulate(sc, protocol) {
   metrics.fillerSpentPct = Math.round(metrics.fillerSpentPct * 10) / 10;
   metrics.minRemainingPct = Math.round(metrics.minRemainingPct * 10) / 10;
   delete metrics._drainLogged;
+  delete metrics._holdLogged;
+  metrics.weeklyUsedAtEnd = Math.round(acct.weeklyUsed * 10) / 10;
+  metrics.keepPct = isNew && state && state.target ? state.target.keepPct : null;
   return { timeline, metrics, state };
 }
 
 function summarize(metrics, sc) {
   const coreIds = sc.queue.filter((q) => !bp.isFiller(q)).map((q) => q.id);
   return {
-    landedCore: metrics.landed.filter((l) => !l.filler).length,
+    landedCore: metrics.landed.filter((l) => !l.filler && !l.refill).length,
+    landedRefill: metrics.landed.filter((l) => l.refill).length,
+    rounds: metrics.rounds,
+    holds: metrics.holds,
+    windowPeaks: metrics.windowPeaks,
+    maxLanes: metrics.maxLanes,
+    weeklyUsedAtEnd: metrics.weeklyUsedAtEnd,
+    keepPct: metrics.keepPct,
     coreTasks: coreIds.length,
     landedFiller: metrics.landed.filter((l) => l.filler).length,
     lostWorkMin: metrics.lostWorkMin,
@@ -474,7 +614,7 @@ function runScenario(name) {
 }
 
 function formatResult(r) {
-  const row = (label, o) => `  ${label.padEnd(8)} core ${o.landedCore}/${o.coreTasks} · filler ${o.landedFiller} · lost ${o.lostWorkMin} min · hard stops ${o.hardStops}${o.stopsDuringDrain ? ` (${o.stopsDuringDrain} in drain)` : ''} · questions ${o.questions} · spent ${o.spentPct} % · end: ${o.endReason}`;
+  const row = (label, o) => `  ${label.padEnd(8)} core ${o.landedCore}/${o.coreTasks}${o.landedRefill ? ` · found+landed ${o.landedRefill} in ${o.rounds} round(s)` : ''}${o.windowPeaks.length ? ` · windows ${o.windowPeaks.join('/')} %` : ''} · week at ${o.weeklyUsedAtEnd} % · filler ${o.landedFiller} · lost ${o.lostWorkMin} min · hard stops ${o.hardStops}${o.stopsDuringDrain ? ` (${o.stopsDuringDrain} in drain)` : ''} · questions ${o.questions} · spent ${o.spentPct} % · end: ${o.endReason}`;
   return [
     `■ ${r.name}`,
     `  ${r.description}`,
