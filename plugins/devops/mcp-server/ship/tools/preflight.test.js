@@ -300,7 +300,7 @@ describe("ship_preflight — components hint (#695)", () => {
   });
 });
 
-describe("ship_preflight — rules-file commit only when the whole preflight passes", () => {
+describe("ship_preflight — rules-file check only when the whole preflight passes", () => {
   test("a ship blocked by a LATE hard gate (conflict markers) hands the rules step blocked: true", async () => {
     scanConflictMarkers.mockReturnValue({
       ...CLEAN_SCAN, clean: false, scanned: 3,
@@ -316,6 +316,13 @@ describe("ship_preflight — rules-file commit only when the whole preflight pas
     const result = await handler({ cwd: CWD });
     expect(result.ready).toBe(true);
     expect(cloudRulesStep.mock.calls[0][0].blocked).toBe(false);
+  });
+
+  test("the rules check's warning reaches the result's warnings (#1321)", async () => {
+    cloudRulesStep.mockReturnValueOnce({ name: "cloud-rules", ok: true, file: ".claude/rules/devops.md", missing: true, warning: ".claude/rules/devops.md is missing - not added to this branch." });
+    const result = await handler({ cwd: CWD });
+    expect(result.ready).toBe(true);
+    expect(result.warnings).toContain(".claude/rules/devops.md is missing - not added to this branch.");
   });
 });
 

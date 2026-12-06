@@ -569,12 +569,11 @@ export async function handler(params) {
     checks.push(parts.length ? { name: "concept-pages-landed", ok: true, warning: `Concept pages not landed: ${parts.join("; ")}.` } : { name: "concept-pages-landed", ok: true });
   }
 
-  // 9d2. The managed .claude/rules/devops.md (scripts/cloud-rules.js): an
-  //      established repo gets it with its next ship — staged with the work
-  //      commit or committed on this branch, reported here. Only when the ship
-  //      is otherwise able to land; never a separate migration step. It runs
-  //      AFTER every hard gate above (conflict markers, version, worktree,
-  //      ...), so a ship that is blocked leaves no stray commit on the branch.
+  // 9d2. The managed .claude/rules/devops.md (scripts/cloud-rules.js): report
+  //      only (#1321) - a missing or outdated file becomes a warning naming
+  //      the file and how to land it on its own; preflight never commits or
+  //      stages it on the branch. It runs AFTER every hard gate above, so a
+  //      blocked ship reports nothing about it.
   {
     const rulesCheck = cloudRulesStep({
       cwd, state, ahead, mode: repoMode,
