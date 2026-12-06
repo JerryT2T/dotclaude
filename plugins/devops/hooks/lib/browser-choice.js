@@ -148,7 +148,8 @@ function systemOpenCommand(url, platform = process.platform) {
 /**
  * The spawn that opens `url` in `browser` (a resolveBrowser() result or an
  * installedBrowsers() entry). Windows goes through `start` so the launcher
- * returns at once; `minimized` adds `/min` there (best effort, Windows only).
+ * returns at once; `minimized` adds `/min` there, and `open -g` (no activation) on
+ * macOS (best effort; Linux has no portable equivalent).
  * Spawn with `spawnOptions(plan)`.
  * @returns {{cmd:string, args:string[], verbatim:boolean, show?:boolean}|null} null for in-app: no process can open the Desktop app's pane
  */
@@ -162,7 +163,7 @@ function openCommand(browser, url, { platform = process.platform, minimized = fa
     const target = def.start || `"${browser.exe}"`;
     return { cmd: 'cmd.exe', args: ['/c', 'start', '""', ...(minimized ? ['/min'] : []), target, `"${url}"`], verbatim: true };
   }
-  if (platform === 'darwin') return { cmd: 'open', args: ['-a', def.mac, url], verbatim: false };
+  if (platform === 'darwin') return { cmd: 'open', args: [...(minimized ? ['-g'] : []), '-a', def.mac, url], verbatim: false };
   return { cmd: browser.exe || def.linux[0], args: [url], verbatim: false };
 }
 
