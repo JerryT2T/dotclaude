@@ -407,8 +407,8 @@ export async function handler(params, injected = {}) {
           if (round >= MAX_REBASE_ROUNDS) return needs("rebase-required", { reason: "base kept moving during the rebase loop" });
           const rb = deps.rebase(r.base, cwd);
           if (!rb.ok) {
-            return needs("conflict", { base: r.base, files: rb.files || [], reason: rb.reason, method: "merge" },
-              { hint: `git merge origin/${r.base}, resolve hunk by hunk keeping both intents (merge-safety.md; never --ours/--theirs), commit, push, then call ship_run again` });
+            return needs("conflict", { base: r.base, files: rb.files || [], reason: rb.reason, method: "merge", ...(rb.generatedFiles ? { generatedFiles: rb.generatedFiles } : {}) },
+              { hint: `git merge origin/${r.base}, resolve hunk by hunk keeping both intents (merge-safety.md; never --ours/--theirs${rb.generatedFiles ? `, except the generatedFiles: those take the base's side, git checkout --theirs -- <file>` : ""}), commit, push, then call ship_run again` });
           }
           out.rebased = { rounds: round + 1, ...rb };
           continue;
@@ -570,7 +570,7 @@ export async function handler(params, injected = {}) {
         if (rel.rebaseRequired) {
           if (!rel.autoRebased) {
             const rb = deps.rebase(pre.base, cwd);
-            if (!rb.ok) return needs("conflict", { base: pre.base, files: rb.files || [], reason: rb.reason, method: "merge", prLeftOpen: rel.prLeftOpen || null });
+            if (!rb.ok) return needs("conflict", { base: pre.base, files: rb.files || [], reason: rb.reason, method: "merge", ...(rb.generatedFiles ? { generatedFiles: rb.generatedFiles } : {}), prLeftOpen: rel.prLeftOpen || null });
             out.rebased = { ...(out.rebased || {}), afterRelease: rb };
           }
           if (pre.mode === "git") {

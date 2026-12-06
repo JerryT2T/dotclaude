@@ -25,6 +25,13 @@ aspect?, value?, by?, ship?, chain? }` — `aspect` / `value` / `by` / `ship` on
 for `decided`. When the check cannot run (no `origin/<base>`, no anchor, git
 error) the ship continues with `survival.skipped` and a warning.
 
+Never listed as lost: lock files, version lines, generated counts, and whole
+files the ship rewrites itself (`hooks/lib/generated-files.js`: the project
+map, `hooks.json`, anything marked `devops-generated` in `.gitattributes`).
+A project whose own generated file keeps showing up here marks it with one
+`.gitattributes` line (`public/release-notes.json devops-generated`) instead
+of answering the same question on every ship.
+
 `verdict` is computed by code; the classification beyond it is yours:
 
 | Verdict | Meaning | You |

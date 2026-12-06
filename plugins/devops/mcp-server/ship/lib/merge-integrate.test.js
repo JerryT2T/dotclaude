@@ -69,6 +69,69 @@ describe("mergeOnto", () => {
   });
 });
 
+describe("mergeOnto — files the ship rewrites itself", () => {
+  const map = (n) => `# Project map\n- file-${n}.js\n`;
+  const notes = (n) => `{\n  "releases": ["v${n}"]\n}\n`;
+
+  test("project map and a devops-generated file collide: the base's side wins, no conflict stop", () => {
+    commit("main", { ".gitattributes": "public/release-notes.json devops-generated\n", ".claude/project-map.md": map(0), "public/release-notes.json": notes(0) }, "chore: generated files");
+    g("checkout", "-q", "feat"); g("merge", "-q", "--no-edit", "main");
+    commit("main", { ".claude/project-map.md": map(1), "public/release-notes.json": notes(1) }, "chore(release): theirs"); publish();
+    const own = commit("feat", { ".claude/project-map.md": map(2), "public/release-notes.json": notes(2), "b.js": "b();\n" }, "feat: mine");
+    const r = mergeOnto("main", repo, { fetch: false });
+    expect(r).toMatchObject({ ok: true, merged: true, regenerated: [".claude/project-map.md", "public/release-notes.json"] });
+    expect(fs.readFileSync(path.join(repo, ".claude/project-map.md"), "utf8")).toBe(map(1));
+    expect(fs.readFileSync(path.join(repo, "public/release-notes.json"), "utf8")).toBe(notes(1));
+    expect(fs.existsSync(path.join(repo, "b.js"))).toBe(true); // own work kept
+    expect(g("merge-base", "--is-ancestor", own, "HEAD")).toBe("");
+    expect(g("status", "--porcelain")).toBe("");
+  });
+
+  test("an unmarked JSON file with the same collision still stops as a code conflict", () => {
+    commit("main", { "public/other.json": notes(0) }, "chore: file");
+    g("checkout", "-q", "feat"); g("merge", "-q", "--no-edit", "main");
+    commit("main", { "public/other.json": notes(1) }, "chore: theirs"); publish();
+    const own = commit("feat", { "public/other.json": notes(2) }, "feat: mine");
+    expect(mergeOnto("main", repo, { fetch: false })).toMatchObject({ ok: false, reason: "code-conflict", files: ["public/other.json"] });
+    expect(g("rev-parse", "HEAD")).toBe(own);
+  });
+
+  test("a generated file next to a real code conflict: stops, and names the generated one", () => {
+    commit("main", { ".claude/project-map.md": map(0) }, "chore: map");
+    g("checkout", "-q", "feat"); g("merge", "-q", "--no-edit", "main");
+    commit("main", { ".claude/project-map.md": map(1), "ui.css": ".b {\n  color: red;\n}\n" }, "feat: red"); publish();
+    const own = commit("feat", { ".claude/project-map.md": map(2), "ui.css": ".b {\n  color: yellow;\n}\n" }, "feat: yellow");
+    const r = mergeOnto("main", repo, { fetch: false });
+    expect(r).toMatchObject({ ok: false, reason: "code-conflict", generatedFiles: [".claude/project-map.md"] });
+    expect(r.files.sort()).toEqual([".claude/project-map.md", "ui.css"]);
+    expect(g("rev-parse", "HEAD")).toBe(own);
+    expect(g("status", "--porcelain")).toBe("");
+  });
+
+  test("the base deleted the generated file the branch changed: it stays deleted", () => {
+    commit("main", { ".claude/project-map.md": map(0) }, "chore: map");
+    g("checkout", "-q", "feat"); g("merge", "-q", "--no-edit", "main");
+    g("checkout", "-q", "main"); g("rm", "-q", ".claude/project-map.md"); g("commit", "-qm", "chore: drop the map"); publish();
+    commit("feat", { ".claude/project-map.md": map(2) }, "feat: mine");
+    expect(mergeOnto("main", repo, { fetch: false })).toMatchObject({ ok: true, regenerated: [".claude/project-map.md"] });
+    expect(fs.existsSync(path.join(repo, ".claude/project-map.md"))).toBe(false);
+    expect(g("status", "--porcelain")).toBe("");
+  });
+
+  test("both sides appended to the decision ledger: the union, base entries first", () => {
+    const led = (entries) => `${JSON.stringify({ version: 1, aspects: { "ui.css›.b›color": entries } }, null, 2)}\n`;
+    const e = (ship, value) => ({ ship, by: "t", value, decided: true, at: "2026-12-01T00:00:00.000Z" });
+    commit("main", { ".claude/merge-decisions.json": led([e("pr-1", "blue")]) }, "chore(merge): ledger");
+    g("checkout", "-q", "feat"); g("merge", "-q", "--no-edit", "main");
+    commit("main", { ".claude/merge-decisions.json": led([e("pr-1", "blue"), e("pr-2", "red")]) }, "chore(merge): theirs"); publish();
+    commit("feat", { ".claude/merge-decisions.json": led([e("pr-1", "blue"), e("pr-3", "yellow")]) }, "chore(merge): ours");
+    expect(mergeOnto("main", repo, { fetch: false })).toMatchObject({ ok: true, regenerated: [".claude/merge-decisions.json"] });
+    const chain = JSON.parse(fs.readFileSync(path.join(repo, ".claude/merge-decisions.json"), "utf8")).aspects["ui.css›.b›color"];
+    expect(chain.map((x) => x.ship)).toEqual(["pr-1", "pr-2", "pr-3"]);
+    expect(g("status", "--porcelain")).toBe("");
+  });
+});
+
 describe("swapConflictSides", () => {
   test("puts theirs first and ours last, keeping the diff3 base", () => {
     const merged = "x\n<<<<<<< HEAD\nours\n||||||| base\nold\n=======\ntheirs\n>>>>>>> origin/main\ny";
