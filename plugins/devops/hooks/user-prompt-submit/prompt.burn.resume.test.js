@@ -90,6 +90,31 @@ describe("automatic resume — the user is away", () => {
     expect(out).toMatch(/--choice=off/);
   });
 
+  test("a burn that was switched off is never switched on again by a cron", () => {
+    const out = decide({ prompt: "BURN_RESUME: x", evidence: limited, state: state({ burn: { active: false, offReason: "user" } }) });
+    expect(out).toMatch(/--trigger=auto --choice=off/);
+    expect(out).toMatch(/nur der Nutzer schaltet ihn wieder ein/);
+    // the user's own nudge may still switch it on: that question is unchanged
+    expect(decide({ evidence: limited, state: state({ burn: { active: false } }) })).toMatch(/"Burn fortsetzen \(Recommended\)"/);
+  });
+
+  test("a burn cron that fires into a finished run (or no run) is told so — it resumes nothing", () => {
+    for (const prompt of ["BURN_RESUME: window reset", "BURN_TICK: hold"]) {
+      for (const st of [state({ status: "finished" }), null]) {
+        const out = decide({ prompt, evidence: limited, state: st });
+        expect(out, prompt).toMatch(/^\[burn-closed\]/);
+        expect(out, prompt).toMatch(/kein `resumed`, kein `init`/);
+        expect(out, prompt).toMatch(/CronDelete/);
+      }
+    }
+    // other prompts into a closed run stay silent
+    expect(decide({ prompt: "AUTONOMOUS_RESUME: x", state: state({ status: "finished" }) })).toBeNull();
+    expect(decide({ prompt: "weiter", state: state({ status: "finished" }) })).toBeNull();
+    // drained but never closed (the turn ended before the report): one gate call, it says finish
+    const drained = state({ status: "draining", drained: true, queue: [], inFlight: [] });
+    expect(decide({ prompt: "BURN_TICK: hold", state: drained })).toMatch(/^\[burn-tick\]/);
+  });
+
   test("the week reset since the start: off, whatever the policy", () => {
     const out = decide({ prompt: "AUTONOMOUS_RESUME: token-window reset reached", evidence: limited, state: state({ weekResetAt: "2026-09-25T08:00:00.000Z" }) });
     expect(out).toMatch(/--choice=off/);

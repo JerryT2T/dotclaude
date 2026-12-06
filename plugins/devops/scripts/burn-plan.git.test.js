@@ -167,6 +167,28 @@ describe("CLI lifecycle — init, gate, state, resume-check", () => {
     expect(s.refill.enabled).toBe(true);
   });
 
+  // 2026-12-06 (redteam 1 + 2): a `stop` on a paused run was read as "leave the
+  // loop → state finish", and a leftover resume cron restarted a finished run.
+  test("a paused run cannot be finished by accident, and a finished run cannot be resumed", () => {
+    run(["init", `--queue=${queue}`, "--slug=x", "--integration-branch=burn/x", "--session=S1", "--pc=on"]);
+    run(["state", "pause", "--reason=window"]);
+    expect(run(["gate"]).json).toMatchObject({ decision: "wait", reason: "paused" });
+    let r = run(["state", "finish", "--status=COMPLETED"]);
+    expect(r.code).toBe(1);
+    expect(r.json).toMatchObject({ ok: false, reason: "paused" });
+    expect(JSON.parse(fs.readFileSync(path.join(repo, "BURN-STATE.json"), "utf8")).status).toBe("paused");
+    // the user's "Run beenden" drains, and then the run closes — naming the crons that must go
+    expect(run(["resumed", "--trigger=manual", "--choice=end"]).json).toMatchObject({ ok: true, applied: "end" });
+    r = run(["state", "finish", "--status=COMPLETED"]);
+    expect(r.code).toBe(0);
+    expect(r.json).toMatchObject({ ok: true, deleteCrons: "BURN_" });
+    // the retry cron of that pause fires 45 minutes later: nothing comes back
+    r = run(["resumed", "--trigger=auto", "--choice=continue"]);
+    expect(r.json).toMatchObject({ ok: false, reason: "finished", applied: "none", deleteCrons: "BURN_" });
+    expect(JSON.parse(fs.readFileSync(path.join(repo, "BURN-STATE.json"), "utf8")).status).toBe("finished");
+    expect(run(["gate"]).json).toMatchObject({ decision: "stop", reason: "finished" });
+  });
+
   test("an empty queue asks for a round, waits for it, takes the answer and spawns from it", () => {
     run(["init", "--slug=x", "--integration-branch=burn/x"]);
     let r = run(["gate"]);

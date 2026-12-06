@@ -36,6 +36,10 @@
  *   silent again. A different session opening the worktree of an open,
  *   stale run is asked once per session.
  *
+ *   A `BURN_RESUME:` / `BURN_TICK:` cron that fires into a finished run (or
+ *   no run at all) gets a `[burn-closed]` block: nothing to resume — without
+ *   it the router would send the prompt into burn mode's resume path.
+ *
  *   Silent on everything else: no state, a finished or empty run, machine
  *   turns (task notifications, cron-silent prompts, `BURN_AUTOSTART:` — the
  *   start of a burn is burn mode's own Step 0.3), a burn the user is working in.
@@ -106,10 +110,14 @@ function manualBlock({ state, evidence, sessionId, root, crossSession }) {
 }
 
 function autoBlock({ state, evidence, sessionId, root, prompt, nowMs }) {
-  const policy = weekRolled(state, nowMs) ? 'off' : (state.resume && state.resume.auto === 'off' ? 'off' : 'continue');
+  // A burn somebody switched off (the user, a weekly reset) is never switched on again by a cron.
+  const switchedOff = !!(state.burn && state.burn.active === false);
+  const policy = weekRolled(state, nowMs) || switchedOff ? 'off' : (state.resume && state.resume.auto === 'off' ? 'off' : 'continue');
   const reason = weekRolled(state, nowMs)
     ? 'die Woche wurde seit dem Burn-Start zurückgesetzt — das verbrannte Budget gibt es nicht mehr'
-    : `Richtlinie des Runs: ${policy === 'continue' ? 'Burn fortsetzen' : 'Burn abschalten'}`;
+    : switchedOff
+      ? 'der Burn wurde abgeschaltet — nur der Nutzer schaltet ihn wieder ein'
+      : `Richtlinie des Runs: ${policy === 'continue' ? 'Burn fortsetzen' : 'Burn abschalten'}`;
   const sid = sessionId ? ` --session=${sessionId}` : '';
   const lines = [
     `[burn-resume] Auto-Resume: der Burn-Run in diesem Worktree wurde ${evidence && evidence.limited ? 'vom Limit gestoppt' : 'für das 5-Stunden-Fenster pausiert'} (${counts(state)}). Der Nutzer ist weg — keine Frage.`,
@@ -132,12 +140,25 @@ function tickBlock({ sessionId, root }) {
   ].join('\n');
 }
 
+/** A burn cron fired into a run that is over (or gone): say so, or the router would resume it. */
+function closedBlock() {
+  return [
+    '[burn-closed] Dieser Prompt ist ein übrig gebliebener Burn-Cron: der Burn-Run in diesem Worktree ist beendet (oder es gibt keinen).',
+    'Nichts fortsetzen, nichts neu starten, kein `resumed`, kein `init`. Lösch übrige Cron-Jobs, deren Prompt mit `BURN_` beginnt (CronList, CronDelete), und beende den Turn ohne Ausgabe.',
+  ].join('\n');
+}
+
 /**
  * Pure decision — exported for tests.
  * @returns {string|null} the instruction block, or null for silence
  */
 function decide({ prompt, state, evidence, sessionId, root, nowMs, askedThisSession }) {
-  if (!state || !isOpenRun(state)) return null;
+  if (!state || !isOpenRun(state)) {
+    if (!BURN_PREFIX.test(typeof prompt === 'string' ? prompt : '')) return null;
+    // Drained but never closed (the turn ended before the report): the gate says `finish`.
+    if (state && typeof state.status === 'string' && state.status !== 'finished') return tickBlock({ sessionId, root });
+    return closedBlock();
+  }
   const text = typeof prompt === 'string' ? prompt : '';
   if (OTHER_MACHINE_PREFIX.test(text)) return null;
 
@@ -179,7 +200,11 @@ if (require.main === module) {
       if (!hook) process.exit(0);
       const root = projectRoot(hook.cwd || process.cwd());
       const state = readStateFile(statePath(root));
-      if (!state || !isOpenRun(state)) process.exit(0);
+      if (!state || !isOpenRun(state)) {
+        const closed = decide({ prompt: hook.prompt || '', state, sessionId: hook.session_id || null, root });
+        if (closed) process.stdout.write(closed + '\n');
+        process.exit(0);
+      }
       const sessionId = hook.session_id || null;
       let asked = false;
       try { asked = !!(sessionId && readSessionFile(ASKED_PREFIX, sessionId, { exact: true })); } catch { /* unreadable marker = not asked yet */ }

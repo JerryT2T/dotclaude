@@ -55,10 +55,48 @@ describe("the PC question is asked once per activity", () => {
     expect(late.pc).toMatchObject({ choice: "on", by: "B" });
   });
 
-  test("two answers: the first one stands", () => {
+  test("two words of the user: the later one counts — 'doch anlassen' is an answer too", () => {
     ba.join({ session: "A", ...opts(0) });
     ba.pc({ set: "off", source: "answer", session: "A", ...opts(1) });
-    expect(ba.pc({ set: "on", source: "answer", session: "B", ...opts(2) }).pc.choice).toBe("off");
+    expect(ba.pc({ set: "on", source: "answer", session: "B", ...opts(2) })).toMatchObject({ changed: true, pc: { choice: "on", by: "B" } });
+    // a prompt's phrase is weaker than a given answer, and replaces an earlier phrase
+    expect(ba.pc({ set: "off", source: "preset", session: "C", ...opts(3) }).pc.choice).toBe("on");
+    ba.hardness({ set: "all", source: "preset", session: "A", ...opts(4) });
+    expect(ba.hardness({ set: "expiring", source: "preset", session: "B", ...opts(5) }).hardness.choice).toBe("expiring");
+    // a default never replaces a default
+    const d = pjoin(dir, "d.json");
+    ba.pc({ set: "off", source: "default", ...opts(0, { file: d }) });
+    expect(ba.pc({ set: "on", source: "default", ...opts(1, { file: d }) }).pc.choice).toBe("off");
+  });
+
+  test("yesterday's activity decides nothing today: a decision recorded before the first join starts the new one", () => {
+    // burn mode records what the prompt says BEFORE it joins. On the stale file
+    // of last night that kept the old activity alive, and last night's answer
+    // beat today's "PC anlassen" (redteam 5, 2026-12-06).
+    const a = ba.join({ session: "A", ...opts(0) });
+    ba.pc({ set: "off", source: "answer", session: "A", ...opts(1) });
+    ba.hardness({ set: "all", source: "preset", session: "A", ...opts(1) });
+    ba.leave({ session: "A", ...opts(60) });
+    const next = 24 * 60;
+    expect(ba.pc({ set: "on", source: "preset", session: "B", ...opts(next) })).toMatchObject({ changed: true, pc: { choice: "on", source: "preset" } });
+    const b = ba.join({ session: "B", ...opts(next + 1) });
+    expect(b).toMatchObject({ fresh: false, askPc: false, pc: { choice: "on" }, hardness: null });
+    expect(b.id).not.toBe(a.id);
+  });
+
+  test("'PC anlassen' from the user stops a shutdown watcher that is already waiting; a default or 'ausmachen' stops nothing", () => {
+    let stopped = 0;
+    const stopWatcher = () => { stopped += 1; return true; };
+    ba.join({ session: "A", ...opts(0) });
+    expect(ba.pc({ set: "off", source: "default", session: "A", stopWatcher, ...opts(2) }).watcherCancelled).toBeUndefined();
+    // the answer comes after the minute: the burn runs, the watcher is armed
+    expect(ba.pc({ set: "on", source: "answer", session: "A", stopWatcher, ...opts(5) })).toMatchObject({ changed: true, watcherCancelled: true });
+    expect(stopped).toBe(1);
+    expect(ba.pc({ set: "on", source: "default", session: "B", stopWatcher, ...opts(6) }).watcherCancelled).toBeUndefined();
+    expect(ba.pc({ set: "off", source: "answer", session: "A", stopWatcher, ...opts(7) }).watcherCancelled).toBeUndefined();
+    expect(stopped).toBe(1);
+    // a test or dry run on its own file never touches the machine's watcher
+    expect(ba.pc({ set: "on", source: "answer", session: "A", ...opts(8) }).watcherCancelled).toBe(false);
   });
 
   test("an armed shutdown watcher is a standing PC-off decision", () => {

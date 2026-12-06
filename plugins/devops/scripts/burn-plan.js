@@ -112,7 +112,7 @@ const WINDOW_STOP_PCT = 97;       // from here the window counts as full: pause 
 const LANE_HEADROOM = 1.25;       // plan the window's end 25 % faster than the estimate says
 const WEEK_FLOOR_PCT = 1;         // "everything": the reading's own resolution stays
 const MIN_KEEP_PCT = 5;           // the least a burn leaves when the week goes on after it
-const KEEP_PACE_FACTOR = 1.25;    // keep 25 % more than the person's own pace needs
+const KEEP_PACE_FACTOR = 1;       // keep what the person's own pace needs — no margin on top: MIN_KEEP_PCT is the buffer
 const NIGHT_HOURS = 8;            // how long "tonight" is when nothing says otherwise
 const HORIZON_MAX_MIN = 660;      // PC off: the last 5-hour window that ends within this
 const FOREIGN_LANE_HOURS = 1.5;   // what one working non-burn session is kept free: a standard lane this long
@@ -163,7 +163,7 @@ const FILLER_PRIORITIES = new Set(['P3', 'P4', 'P5']);
  * own prompt plus what the rounds landed so far) comes back after every
  * other source: the burn keeps building on what the user wanted, in every
  * direction, before it looks for unrelated work. What each generator does:
- * skills/do-run/modes/burn/deep-knowledge/burn-refill.md.
+ * skills/auto-agents/deep-knowledge/burn-refill.md.
  */
 const REFILL_LADDER = ['intent', 'backlog', 'intent', 'audit', 'harden', 'intent', 'sessions', 'polish'];
 const REFILL_GENERATORS = [...new Set(REFILL_LADDER)];
@@ -312,8 +312,9 @@ function deriveHorizon({ usage, nowMs, pc = 'on', horizon } = {}) {
  * - `hardness: 'all'` (the user said so) → nothing but the floor.
  * - The week resets before the burn ends → nothing but the floor.
  * - Else: the person's own pace this week (burn spend of earlier nights taken
- *   out — `burnSpentPct`), over the hours that follow the burn, plus a
- *   quarter. On a plan WITHOUT a 5-hour window nothing else brakes a burn, so
+ *   out — `burnSpentPct`), over the hours that follow the burn — no margin
+ *   on top: a week that ends short of its limit is the failure a burn exists
+ *   to prevent. On a plan WITHOUT a 5-hour window nothing else brakes a burn, so
  *   early in the week — when a pace says little — an even share of the week
  *   counts as needed, fading out as the week's own numbers come in.
  * @returns {{ keepPct: number, why: string, hoursAfter: number, paceNeedPct: number, priorPct: number }}
@@ -367,22 +368,43 @@ function deriveTarget({ usage, nowMs, pc = 'on', hardness = 'expiring', horizon,
 function retarget(state, { pc, usage, nowMs }) {
   const t = state && state.target;
   if (!t || (pc !== 'off' && pc !== 'on') || t.pc === pc) return null;
-  if (!(state.burn && state.burn.active) || state.status === 'finished' || state.drained) return null;
+  // A --pc given to this run is the user's word for this run: the evening's answer does not move it.
+  if (t.pcFixed || state.status === 'finished') return null;
+  const s = clone(state);
+  if (!(state.burn && state.burn.active) || state.drained) {
+    // Nothing is burned any more, so there is no horizon to move — but the
+    // PC decision still decides what the watchdog and the shutdown watcher do.
+    s.target = { ...t, pc };
+    pushEvent(s, nowMs, 'retarget', { pc, horizonAt: t.horizonAt || null, keepPct: t.keepPct });
+    return s;
+  }
   // Without a reading there is no horizon to derive: the next gate call decides.
   if (!usage || !usage.ok) return null;
+  s.target = rederiveTarget(state, { pc, usage, nowMs });
+  pushEvent(s, nowMs, 'retarget', { pc, horizonAt: s.target.horizonAt, keepPct: s.target.keepPct });
+  return s;
+}
+
+/**
+ * The run's targets derived again from the current usage: same hardness,
+ * same explicit horizon, same fixed reserve. A target from before a weekly
+ * reset (`stale`) starts from scratch — last week's burns are not this
+ * week's spend.
+ */
+function rederiveTarget(state, { pc, usage, nowMs }) {
+  const t = state.target;
   const first = state.plan && typeof state.plan.remainingAtFirstStart === 'number' ? state.plan.remainingAtFirstStart
     : (state.plan && state.plan.remainingAtStart);
-  const own = typeof first === 'number' ? Math.max(0, first - usage.weeklyRemaining) : 0;
-  const next = deriveTarget({ usage, nowMs, pc, hardness: t.hardness, horizon: t.horizonAsked, burnSpentPct: (t.priorBurnPct || 0) + own });
+  const own = !t.stale && typeof first === 'number' ? Math.max(0, first - usage.weeklyRemaining) : 0;
+  const prior = t.stale ? 0 : (t.priorBurnPct || 0);
+  const next = deriveTarget({ usage, nowMs, pc: pc || t.pc, hardness: t.hardness, horizon: t.horizonAsked, burnSpentPct: prior + own });
   if (t.keepWhy === 'reserve' && next.keepPct < t.keepPct) {
     next.keepPct = t.keepPct;
     next.keepWhy = 'reserve';
   }
-  next.priorBurnPct = t.priorBurnPct || 0;
-  const s = clone(state);
-  s.target = next;
-  pushEvent(s, nowMs, 'retarget', { pc, horizonAt: next.horizonAt, keepPct: next.keepPct });
-  return s;
+  next.priorBurnPct = prior;
+  if (t.pcFixed) next.pcFixed = true;
+  return next;
 }
 
 // ---------------------------------------------------------------------------
@@ -948,8 +970,11 @@ function benchedGenerators(state) {
  * The ladder this run still walks, and the generator whose turn it is. A
  * source that came back empty since the last round that found something
  * (`refill.emptySince`) is skipped: asking it again before anything changed
- * buys nothing. When every source is benched or dry there is no next round —
- * `null`, the burn has nothing left to do.
+ * buys nothing. When every source is dry the burn does not give up yet: one
+ * **last call** goes to the source closest to the user's goal, with the wide
+ * brief (`lastCall` — burn-refill.md). Only when that comes back empty too,
+ * or every source is benched, is there no next round — `null`, the burn has
+ * nothing left to do.
  */
 function nextGenerator(state) {
   const benched = benchedGenerators(state);
@@ -959,6 +984,9 @@ function nextGenerator(state) {
   for (let i = 0; i < ladder.length; i++) {
     const generator = ladder[(round + i) % ladder.length];
     if (!dry.has(generator)) return { generator, ladder, benched: [...benched], dry: [...dry] };
+  }
+  if (ladder.length && !(state.refill && state.refill.lastCall)) {
+    return { generator: ladder[0], ladder, benched: [...benched], dry: [...dry], lastCall: true };
   }
   return null;
 }
@@ -1034,13 +1062,16 @@ function enqueueTasks(state, tasks, { generator } = {}, nowMs) {
   s.queue = sortQueue([...s.queue, ...added]);
   if (proposed.length) s.proposals = [...(s.proposals || []), ...proposed].slice(-PROPOSAL_CAP);
   if (answers) {
-    s.refill.history = [...(s.refill.history || []), { round, generator: gen, at: iso(nowMs), added: added.length }].slice(-40);
+    s.refill.history = [...(s.refill.history || []), { round, generator: gen, at: iso(nowMs), added: added.length, ...(pending.lastCall ? { lastCall: true } : {}) }].slice(-40);
     s.refill.emptyStreak = added.length ? 0 : (s.refill.emptyStreak || 0) + 1;
     if (!added.length) s.refill.emptySince = [...new Set([...(s.refill.emptySince || []), gen])];
+    // The last call came back empty: now there is honestly nothing left.
+    if (pending.lastCall) s.refill.lastCall = added.length ? null : 'empty';
     s.refill.pending = null;
   }
-  // New work changes what every source can find: all of them are asked again.
-  if (added.length) s.refill.emptySince = [];
+  // New work changes what every source can find: all of them are asked again,
+  // and a later dry spell gets its own last call.
+  if (added.length) { s.refill.emptySince = []; s.refill.lastCall = null; }
   pushEvent(s, nowMs, 'enqueue', { generator: gen, round, added: added.length, dropped: dropped.length, ...(proposed.length ? { proposed: proposed.length } : {}) });
   return { state: s, added, proposed, dropped };
 }
@@ -1139,6 +1170,16 @@ function gate(state, usage, nowMs, calibration, { claim = true, env = {} } = {})
   // A run with the burn switched off is a normal session: it yields to nobody.
   const foreign = foreignReserve(burnActive ? env : {}, cal);
   const keepBase = burnActive && s.target && Number.isFinite(s.target.keepPct) ? s.target.keepPct : s.reservePct;
+  // With nothing in flight nothing comes back by itself: a wait for a round
+  // that may never report, or a hold on an unreadable usage, names the
+  // one-shot cron that calls the gate again.
+  const netCron = (decision, extra) => {
+    if (extra.retryCron || s.inFlight.length) return {};
+    if (decision === 'hold' && extra.reason === 'usage-unknown') return { retryCron: toCronExpression(nowMs + 2 * 60000) };
+    const askedAt = decision === 'wait' && extra.reason === 'refill-pending' && s.refill && s.refill.pending ? Date.parse(s.refill.pending.at) : NaN;
+    if (Number.isFinite(askedAt)) return { retryCron: toCronExpression(Math.max(nowMs + 2 * 60000, askedAt + (REFILL_STALE_MIN + 1) * 60000)) };
+    return {};
+  };
   const out = (decision, extra = {}) => ({
     decision,
     lanes: s.lanes,
@@ -1147,6 +1188,7 @@ function gate(state, usage, nowMs, calibration, { claim = true, env = {} } = {})
     inFlight: s.inFlight.length,
     queue: s.queue.length,
     ...extra,
+    ...netCron(decision, extra),
     state: s,
   });
   const drainOut = (reason) => {
@@ -1174,7 +1216,13 @@ function gate(state, usage, nowMs, calibration, { claim = true, env = {} } = {})
   };
 
   if (s.status === 'finished') return out('stop', { reason: 'finished' });
-  if (s.status === 'paused') return out('stop', { reason: 'paused' });
+  // A paused run waits for its window — it is not over. Whoever comes by (a
+  // round or a QA run that reported after the pause) ends its turn; the
+  // resume crons bring the run back. Never a reason to `finish`.
+  if (s.status === 'paused') {
+    const resumeAt = (s.pause && s.pause.resumeAt) || null;
+    return out('wait', { reason: 'paused', resumeAt, resumeAtLocal: resumeAt ? localStamp(Date.parse(resumeAt)) : null });
+  }
   if (s.drained) return s.inFlight.length ? out('wait', { reason: 'draining', drainReason: s.drainReason }) : out('finish', { reason: s.drainReason });
 
   // The horizon needs no reading: the time the burn was given is over.
@@ -1184,11 +1232,12 @@ function gate(state, usage, nowMs, calibration, { claim = true, env = {} } = {})
   let exhausted = false;
   if (refill) {
     if (refill.pending && (nowMs - Date.parse(refill.pending.at)) / 60000 > REFILL_STALE_MIN) {
-      // The round never reported back (its agent died with a limit): empty.
+      // The round never reported back (its agent died with a limit). That is
+      // no evidence the source is empty: it is simply asked again — a night
+      // of limit stops must not talk the burn into "nothing left".
       refill.history = [...(refill.history || []), { round: refill.pending.round, generator: refill.pending.generator, at: iso(nowMs), added: 0, stale: true }].slice(-40);
-      refill.emptyStreak = (refill.emptyStreak || 0) + 1;
-      refill.emptySince = [...new Set([...(refill.emptySince || []), refill.pending.generator])];
       pushEvent(s, nowMs, 'refill-stale', { generator: refill.pending.generator, round: refill.pending.round });
+      if (refill.pending.lastCall) refill.lastCall = null;
       refill.pending = null;
     }
     // Every source is benched or came back empty since the last find.
@@ -1200,12 +1249,14 @@ function gate(state, usage, nowMs, calibration, { claim = true, env = {} } = {})
     const round = refill.round || 0;
     const qaFirst = (refill.landedSinceQa || 0) >= QA_EVERY;
     if (claim) {
-      refill.pending = { generator: next.generator, round, at: iso(nowMs), sizeHint };
+      refill.pending = { generator: next.generator, round, at: iso(nowMs), sizeHint, ...(next.lastCall ? { lastCall: true } : {}) };
       refill.round = round + 1;
-      pushEvent(s, nowMs, 'refill', { generator: next.generator, round, sizeHint, why });
+      if (next.lastCall) refill.lastCall = 'asked';
+      pushEvent(s, nowMs, 'refill', { generator: next.generator, round, sizeHint, why, ...(next.lastCall ? { lastCall: true } : {}) });
     }
     return out('refill', {
       reason: why, generator: next.generator, round: round + 1, sizeHint, qaFirst,
+      ...(next.lastCall ? { lastCall: true } : {}),
       benched: next.benched, landed: s.done.length, ...extra,
     });
   };
@@ -1268,7 +1319,7 @@ function gate(state, usage, nowMs, calibration, { claim = true, env = {} } = {})
       || winBase + s.blind.windowSpentPct + BLIND_SAFETY * blindRate * taskHours(t.size, taskProfile(t, runProfile), cal) <= 100 - SESSION_RESERVE_PCT;
     const pick = s.queue.find((t) => !conflicts(t) && fitsBlindBudget(t) && fitsBlindWindow(t));
     if (!pick) {
-      if (sameWindow && s.queue.some(fitsBlindBudget) && Number.isFinite(winResetMs)) {
+      const blindPause = () => {
         const resumeAtMs = winResetMs + RESUME_BUFFER_MIN * 60000;
         const armed = !!(s.resume && s.resume.autoArmed);
         Object.assign(s, pauseState(s, { reason: 'window', resumeAtMs }, nowMs));
@@ -1278,16 +1329,23 @@ function gate(state, usage, nowMs, calibration, { claim = true, env = {} } = {})
           resumeCron: armed ? toCronExpression(resumeAtMs) : null,
           resumeCronRetry: armed ? toCronExpression(resumeAtMs + RESUME_RETRY_MIN * 60000) : null,
         });
-      }
+      };
+      const canPause = sameWindow && Number.isFinite(winResetMs);
+      if (canPause && s.queue.some(fitsBlindBudget)) return blindPause();
       // Between two rounds the queue is empty by design: wait for the round
       // that is out, or ask the next one — small tasks, inside the blind allowance.
       if (refill && !s.queue.length) {
         if (refill.pending) return out('wait', { reason: 'refill-pending', blind: true });
         const roundCost = taskCost('S', 'standard', cal);
         const probe = { size: 'S', source: 'refill', priority: 'P2' };
-        if (!exhausted && BLIND_SAFETY * (roundCost + taskCost('S', runProfile, cal)) <= left && fitsBlindWindow(probe)) {
-          s.blind.estSpentPct = round2(s.blind.estSpentPct + roundCost);
-          return askRound('queue-short', 'S', { blind: true, blindLeftPct: round1(left) });
+        if (!exhausted && BLIND_SAFETY * (roundCost + taskCost('S', runProfile, cal)) <= left) {
+          if (fitsBlindWindow(probe)) {
+            s.blind.estSpentPct = round2(s.blind.estSpentPct + roundCost);
+            return askRound('queue-short', 'S', { blind: true, blindLeftPct: round1(left) });
+          }
+          // The window of the last reading is full, the budget is not: its
+          // reset is waited out like a sighted gate would — not the run's end.
+          if (canPause) return blindPause();
         }
       }
       return drainOut('usage-unknown');
@@ -1470,12 +1528,25 @@ function gate(state, usage, nowMs, calibration, { claim = true, env = {} } = {})
  * reset (the budget being burned is gone), it falls back to `off`. An empty
  * queue is no reason to switch a burn with refill off — the next round fills
  * it. `end` drains.
+ *
+ * Three things a resume never does: bring a finished run back (a leftover
+ * cron fires into it — `applied: 'none'`), switch a burn back on by itself
+ * that somebody switched off (`why: 'burn-off'` — only the user's own
+ * "Burn fortsetzen" does that), and switch a burn off because one usage
+ * reading failed (`why: 'usage-unknown'`, applied `continue`: the burn stays
+ * as it was and the gate's hold / blind mode takes it from there).
  */
+const RESUME_AS_IS = new Set(['usage-unknown', 'no-reset-time', 'reset-imminent']);
+
 function applyResume(state, { trigger, choice, usage, nowMs, calibration, sessionId }) {
-  let s = clone(state);
   const requested = ['continue', 'off', 'end'].includes(choice) ? choice : 'off';
+  if (state && state.status === 'finished') {
+    return { state: clone(state), applied: 'none', requested, why: 'finished', plan: null };
+  }
+  let s = clone(state);
   let applied = requested;
   let why = null;
+  const wasOff = !!(s.burn && s.burn.active === false);
 
   if (sessionId) s.sessionId = sessionId;
   if (s.status === 'paused' || s.status === 'draining') s.status = s.drained ? 'draining' : 'running';
@@ -1484,9 +1555,17 @@ function applyResume(state, { trigger, choice, usage, nowMs, calibration, sessio
 
   const weekRolled = s.weekResetAt && nowMs >= Date.parse(s.weekResetAt);
   if (requested === 'continue' && weekRolled) { applied = 'off'; why = 'week-reset'; }
+  else if (requested === 'continue' && wasOff && trigger === 'auto') { applied = 'off'; why = 'burn-off'; }
 
   let plan = null;
+  let asIs = false;
   if (applied === 'continue') {
+    // A burn that was off (or whose week rolled) has targets from another time.
+    if (s.target && (wasOff || s.target.stale) && usage && usage.ok) {
+      const renewed = !!s.target.stale;
+      s.target = rederiveTarget(s, { usage, nowMs });
+      if (renewed && s.plan) s.plan = { ...s.plan, remainingAtFirstStart: usage.weeklyRemaining };
+    }
     const pending = [...s.queue, ...s.inFlight];
     plan = derivePlan({
       usage, queue: pending, calibration,
@@ -1494,7 +1573,11 @@ function applyResume(state, { trigger, choice, usage, nowMs, calibration, sessio
       laneCap: s.laneCap || LANE_CAP, reservePct: s.reservePct || RESERVE_PCT,
       target: s.target || null, refill: !!(s.refill && (s.refill.enabled || s.refill.wasEnabled)), nowMs,
     });
-    if (!plan.ok) { applied = 'off'; why = plan.reason; }
+    if (!plan.ok) {
+      why = plan.reason;
+      if (RESUME_AS_IS.has(plan.reason)) asIs = true;
+      else applied = 'off';
+    }
   }
 
   if (applied === 'end') {
@@ -1504,30 +1587,37 @@ function applyResume(state, { trigger, choice, usage, nowMs, calibration, sessio
     s.drained = false;
     s.drainReason = null;
     s.status = 'running';
-    if (weekRolled && usage && usage.ok && usage.weeklyResetMin != null) {
-      s.weekResetAt = iso(nowMs + usage.weeklyResetMin * 60000);
+    if (weekRolled) {
+      // Last week's keep and horizon mean nothing in the new week.
+      if (s.target) s.target = { ...s.target, stale: true };
+      if (usage && usage.ok && usage.weeklyResetMin != null) s.weekResetAt = iso(nowMs + usage.weeklyResetMin * 60000);
     }
   } else {
     s.burn = { active: true };
-    s.profile = plan.profile;
-    s.lanes = plan.lanes;
+    if (!asIs) {
+      s.profile = plan.profile;
+      s.lanes = plan.lanes;
+    }
     s.drained = false;
     s.drainReason = null;
     s.status = 'running';
     // A round that was out when the limit hit will not report back; a burn
     // that is switched on again asks for rounds again.
     if (s.refill) {
+      if (s.refill.pending && s.refill.pending.lastCall) s.refill.lastCall = null;
       s.refill.pending = null;
       if (s.refill.wasEnabled) { s.refill.enabled = true; delete s.refill.wasEnabled; }
     }
-    s.plan = {
-      ...s.plan,
-      requiredPerHour: plan.requiredPerHour,
-      uplift: plan.uplift,
-      reservePct: plan.reservePct,
-      remainingAtStart: usage.weeklyRemaining,
-      startedAt: iso(nowMs),
-    };
+    if (!asIs) {
+      s.plan = {
+        ...s.plan,
+        requiredPerHour: plan.requiredPerHour,
+        uplift: plan.uplift,
+        reservePct: plan.reservePct,
+        remainingAtStart: usage.weeklyRemaining,
+        startedAt: iso(nowMs),
+      };
+    }
   }
 
   s.lastResume = { at: iso(nowMs), trigger: trigger || 'manual', requested, applied, why };
@@ -1590,7 +1680,7 @@ const END_REASON_TEXT = {
   'week-target': 'Wochenziel erreicht: der Rest ist für die Woche vorgesehen',
   'week-reset': 'Woche wurde zurückgesetzt',
   horizon: 'Zeitfenster des Burns ist um',
-  'nothing-left': 'eine volle Runde aller Quellen hat nichts Sinnvolles mehr gefunden',
+  'nothing-left': 'alle Quellen und ein letzter, breiter Durchgang haben nichts Sinnvolles mehr gefunden',
   'queue-empty': 'Queue abgearbeitet',
   'usage-unknown': 'Nutzung war nicht mehr lesbar',
   'user-ended': 'vom Nutzer beendet',
@@ -1604,7 +1694,9 @@ function formatReport(r) {
   const end = r.endReason ? (END_REASON_TEXT[r.endReason] || r.endReason) : (r.status === 'finished' ? 'von Hand beendet' : 'läuft noch');
   lines.push(`Burn: ${r.result || r.status || '?'} · ${end}${r.hours != null ? ` · ${r.hours} h` : ''}`);
   if (r.week.spentPct != null) {
-    lines.push(`Woche: ${round1(100 - r.week.remainingAtStartPct)} % → ${round1(100 - r.week.remainingNowPct)} % verbraucht (+${r.week.spentPct} %), stehen bleiben ${r.week.keepPct} %`);
+    const keepNote = r.target && r.target.hardness !== 'all' && r.week.keepPct > WEEK_FLOOR_PCT
+      ? ` — ${KEEP_WHY_TEXT[r.week.keepWhy] || r.week.keepWhy}; „alles leer“ im Burn-Prompt nimmt auch die` : '';
+    lines.push(`Woche: ${round1(100 - r.week.remainingAtStartPct)} % → ${round1(100 - r.week.remainingNowPct)} % verbraucht (+${r.week.spentPct} %), stehen bleiben ${r.week.keepPct} %${keepNote}`);
   }
   if (r.window.peakPct > 0) lines.push(`5h-Fenster: Spitze ${r.window.peakPct} %, ${r.window.pauses} Pause(n) bis zum Reset`);
   for (const key of ['core', 'upkeep']) {
@@ -1981,7 +2073,21 @@ const SAME_WEEK_MS = 3 * 3600000;
  */
 function ledgerSpent(ledger, weekResetAtMs) {
   if (!ledger || !Array.isArray(ledger.runs) || !Number.isFinite(weekResetAtMs)) return 0;
-  return ledger.runs.reduce((n, r) => (Math.abs(Date.parse(r.weekResetAt) - weekResetAtMs) <= SAME_WEEK_MS && isPos(r.spentPct) ? n + r.spentPct : n), 0);
+  const week = ledger.runs.filter((r) => Math.abs(Date.parse(r.weekResetAt) - weekResetAtMs) <= SAME_WEEK_MS && isPos(r.spentPct));
+  // Every run records the stretch of the week it saw go by (`fromPct` →
+  // `toPct` remaining), other sessions' spend included. Two burns of the same
+  // night saw the same stretch: the union counts it once. Entries without the
+  // stretch (older ledgers) count as they are.
+  const spans = week.filter((r) => Number.isFinite(r.fromPct) && Number.isFinite(r.toPct) && r.fromPct > r.toPct)
+    .map((r) => [r.toPct, r.fromPct]).sort((a, b) => a[0] - b[0]);
+  let total = week.filter((r) => !(Number.isFinite(r.fromPct) && Number.isFinite(r.toPct) && r.fromPct > r.toPct)).reduce((n, r) => n + r.spentPct, 0);
+  let end = -Infinity;
+  for (const [lo, hi] of spans) {
+    if (hi <= end) continue;
+    total += hi - Math.max(lo, end);
+    end = hi;
+  }
+  return round1(total);
 }
 
 function ledgerAdd(ledger, entry) {
@@ -2420,6 +2526,10 @@ function cli(argv) {
         const r = applyResume(requireState(file), {
           trigger: opts.trigger, choice: opts.choice, usage, nowMs: now, calibration, sessionId: sessionOf(opts),
         });
+        if (r.applied === 'none') {
+          print({ ok: false, reason: r.why, requested: r.requested, applied: r.applied, hint: 'the run is finished — nothing to resume; delete leftover BURN_ crons', deleteCrons: 'BURN_', ...tally(r.state) });
+          return 0;
+        }
         writeJsonAtomic(file, r.state);
         print({
           ok: true, requested: r.requested, applied: r.applied, why: r.why,
@@ -2554,6 +2664,7 @@ function targetFor(opts, usage, now, knobs) {
     target.keepWhy = 'reserve';
   }
   target.priorBurnPct = round1(burnSpentPct);
+  if (knobs.pc) target.pcFixed = true;
   return target;
 }
 
@@ -2566,11 +2677,14 @@ function watchdogFor(target, now) {
   if (!target || !target.horizonAt) return { action: 'notify', hours: 12, shutdownCapMin: null };
   const toHorizon = (Date.parse(target.horizonAt) - now) / 3600000;
   const off = target.pc === 'off';
+  // How long the shutdown watcher (bedtime-shutdown.js) keeps waiting for the burn to be done.
+  const shutdownCapMin = off ? Math.ceil(toHorizon * 60 + 120) : null;
   return {
     action: off ? 'shutdown' : 'notify',
-    hours: Math.max(2, round1(toHorizon + 1.5)),
-    // How long the shutdown watcher (bedtime-shutdown.js) keeps waiting for the burn to be done.
-    shutdownCapMin: off ? Math.ceil(toHorizon * 60 + 120) : null,
+    // The forced shutdown comes after the watcher's cap: lanes that drain
+    // past the horizon are the watcher's to wait for, not the watchdog's to kill.
+    hours: Math.max(2, round1(off ? shutdownCapMin / 60 + 0.5 : toHorizon + 1.5)),
+    shutdownCapMin,
   };
 }
 
@@ -2615,6 +2729,9 @@ function buildBrief({ usage, joined, thread, now, discuss }) {
     askPc: !thread && !!(joined ? joined.askPc : true),
     pc,
     pcSource: joined && joined.pc ? joined.pc.source : null,
+    // Another burn session is asking the PC question this minute: do not ask,
+    // start with the PC on, and follow the answer when it lands (`retarget`).
+    pcPending: !pc && !!(joined && joined.askedBy),
     askedBy: joined ? joined.askedBy : null,
     peers: joined ? joined.peers : 0,
     activity: joined ? joined.id : null,
@@ -2682,6 +2799,12 @@ function stateOp(op, id, file, opts, now, finishUsage) {
           break;
         }
         case 'finish': {
+          // A paused run waits for its window: closing it here would end the
+          // night hours early, and its resume crons would fire into nothing.
+          if (s.status === 'paused' && !opts.force) {
+            print({ ok: false, op, reason: 'paused', resumeAt: (s.pause && s.pause.resumeAt) || null, hint: 'the run waits for its window — end the turn; "Run beenden" is `resumed --choice=end`', ...tally(s) });
+            return 1;
+          }
           const usage = finishUsage || { ok: false };
           const sample = usage.ok ? calibrationSamples(s, usage.weeklyRemaining, now) : null;
           if (sample) {
@@ -2693,7 +2816,10 @@ function stateOp(op, id, file, opts, now, finishUsage) {
           const weekRolled = s.weekResetAt && now >= Date.parse(s.weekResetAt);
           if (usage.ok && first !== null && !weekRolled && first - usage.weeklyRemaining > 0 && s.weekResetAt) {
             try {
-              writeJsonAtomic(LEDGER_FILE(), ledgerAdd(readJson(LEDGER_FILE()), { weekResetAt: s.weekResetAt, spentPct: round1(first - usage.weeklyRemaining), at: iso(now), slug: s.slug || null }));
+              writeJsonAtomic(LEDGER_FILE(), ledgerAdd(readJson(LEDGER_FILE()), {
+                weekResetAt: s.weekResetAt, spentPct: round1(first - usage.weeklyRemaining),
+                fromPct: round1(first), toPct: round1(usage.weeklyRemaining), at: iso(now), slug: s.slug || null,
+              }));
             } catch { /* the ledger only sharpens the next burn's keep */ }
           }
           s = finishState(s, opts.status, now);
@@ -2701,7 +2827,7 @@ function stateOp(op, id, file, opts, now, finishUsage) {
           const ba = activity();
           const sid = sessionOf(opts) || s.sessionId;
           if (ba && sid) { try { ba.leave({ session: sid, now }); } catch { /* not registered */ } }
-          print({ ok: true, op, result: s.result, calibration: sample, report: formatReport(buildReport(s, usage, now)), ...tally(s) });
+          print({ ok: true, op, result: s.result, calibration: sample, report: formatReport(buildReport(s, usage, now)), deleteCrons: 'BURN_', ...tally(s) });
           return 0;
         }
         default:
@@ -2714,10 +2840,10 @@ function stateOp(op, id, file, opts, now, finishUsage) {
 
 
 module.exports = {
-  removeStaleLock, retarget,
+  removeStaleLock, retarget, rederiveTarget,
   STATE_VERSION, RESERVE_PCT, LANE_CAP, SESSION_RESERVE_PCT, MIN_SPENDABLE_PCT, MIN_OFFER_PCT,
   UPLIFT_FLOOR, USAGE_FRESH_MIN, HOLD_LIMIT, SESSION_PER_WEEKLY_DEFAULT, BLIND_FRACTION, BLIND_SAFETY, PROFILES, PROFILE_ORDER, SIZE_WEIGHT, PLAN_CAPACITY,
-  MACHINE_LANE_CAP, WINDOW_TARGET_PCT, WINDOW_SMALL_PCT, WINDOW_STOP_PCT, WEEK_FLOOR_PCT, MIN_KEEP_PCT, NIGHT_HOURS, HORIZON_MAX_MIN,
+  MACHINE_LANE_CAP, KEEP_PACE_FACTOR, WINDOW_TARGET_PCT, WINDOW_SMALL_PCT, WINDOW_STOP_PCT, WEEK_FLOOR_PCT, MIN_KEEP_PCT, NIGHT_HOURS, HORIZON_MAX_MIN,
   AUTOSTART_MIN_SEC, DISCUSS_MIN, FOREIGN_WINDOW_CAP_PCT, FOREIGN_HOLD_MIN, REFILL_LADDER, REFILL_GENERATORS, REFILL_STALE_MIN, QA_EVERY, BENCH_MIN_TASKS, RESUME_RETRY_MIN,
   DEFAULTS_AT_MAX20, RESUME_BUFFER_MIN,
   normalizeUsage, calibrationFor, isFiller, taskProfile, taskCost, queueCost, laneHourly,

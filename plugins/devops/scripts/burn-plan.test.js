@@ -300,15 +300,18 @@ describe("targets — how much of the week stays, and when the burn ends by itse
     expect(bp.deriveKeep({ usage: usage({ weeklyUsed: 40, weeklyResetMin: 5 * 60 }), nowMs: NOW })).toMatchObject({ keepPct: bp.WEEK_FLOOR_PCT, why: "expires" });
   });
 
-  test("keep: the person's own pace over the hours after the burn, plus a quarter", () => {
-    // 40 % in 100 h → 0.4 %/h; the burn takes the night (8 h), 60 h follow → 1.25 × 0.4 × 60 = 30 %
+  test("keep: the person's own pace over the hours after the burn — and no margin on top", () => {
+    // 40 % in 100 h → 0.4 %/h; the burn takes the night (8 h), 60 h follow → 0.4 × 60 = 24 %.
+    // A margin on top (it was 25 %) is budget that expires unused whenever the
+    // pace holds: "zu vorsichtig", 2026-12-06.
+    expect(bp.KEEP_PACE_FACTOR).toBe(1);
     const k = bp.deriveKeep({ usage: usage({ weeklyUsed: 40, weeklyResetMin: 68 * 60 }), nowMs: NOW });
-    expect(k).toMatchObject({ keepPct: 30, why: "pace", hoursAfter: 60 });
+    expect(k).toMatchObject({ keepPct: 24, why: "pace", hoursAfter: 60 });
   });
 
   test("keep: what earlier burns spent this week is not the person's pace", () => {
     const k = bp.deriveKeep({ usage: usage({ weeklyUsed: 40, weeklyResetMin: 68 * 60 }), nowMs: NOW, burnSpentPct: 30 });
-    expect(k).toMatchObject({ keepPct: 7.5, why: "pace" });
+    expect(k).toMatchObject({ keepPct: 6, why: "pace" });
   });
 
   test("keep: a light week keeps the minimum", () => {
@@ -332,12 +335,16 @@ describe("targets — how much of the week stays, and when the burn ends by itse
     const t = bp.deriveTarget({ usage: usage({ weeklyUsed: 40, weeklyResetMin: 68 * 60, sessionResetMin: 200 }), nowMs: NOW, pc: "off" });
     expect(t).toMatchObject({ pc: "off", hardness: "expiring", horizonAt: at(500), horizonWhy: "windows", keepWhy: "pace" });
     // the burn ends after 500 min, so more of the week follows it than after a plain night
-    expect(t.keepPct).toBeCloseTo(1.25 * 0.4 * (68 - 500 / 60), 1);
+    expect(t.keepPct).toBeCloseTo(0.4 * (68 - 500 / 60), 1);
     expect(bp.deriveTarget({ usage: usage(), nowMs: NOW, hardness: "all" })).toMatchObject({ pc: "on", hardness: "all", keepPct: bp.WEEK_FLOOR_PCT, horizonAt: null });
   });
 
   test("watchdog: PC off → shutdown after the horizon, with the cap the shutdown watcher waits; PC on → a note", () => {
-    expect(bp.watchdogFor({ pc: "off", horizonAt: at(500) }, NOW)).toEqual({ action: "shutdown", hours: 9.8, shutdownCapMin: 620 });
+    // the forced shutdown comes AFTER the watcher's cap (horizon + 2 h): lanes that
+    // drain past the horizon are waited for, not killed (redteam 9, 2026-12-06)
+    const dog = bp.watchdogFor({ pc: "off", horizonAt: at(500) }, NOW);
+    expect(dog).toEqual({ action: "shutdown", hours: 10.8, shutdownCapMin: 620 });
+    expect(dog.hours * 60).toBeGreaterThan(dog.shutdownCapMin);
     expect(bp.watchdogFor({ pc: "on", horizonAt: null }, NOW)).toEqual({ action: "notify", hours: 12, shutdownCapMin: null });
     expect(bp.watchdogFor({ pc: "on", horizonAt: at(240) }, NOW)).toMatchObject({ action: "notify", shutdownCapMin: null });
   });
@@ -691,10 +698,16 @@ describe("gate — the decision before every spawn", () => {
     expect(g.adjusted).toBeNull();
   });
 
-  test("finished and paused runs never spawn", () => {
+  test("finished and paused runs never spawn — and a paused one is a wait, never a reason to finish", () => {
     const s = stateFor(plan, queue, u0);
-    expect(bp.gate(bp.finishState(s, "COMPLETED", NOW), fresh({}), NOW, null).decision).toBe("stop");
-    expect(bp.gate(bp.pauseState(s, { reason: "window" }, NOW), fresh({}), NOW, null).decision).toBe("stop");
+    expect(bp.gate(bp.finishState(s, "COMPLETED", NOW), fresh({}), NOW, null)).toMatchObject({ decision: "stop", reason: "finished" });
+    // A round or a QA run that reports after the pause gates again. "stop" there
+    // was read as "leave the loop → state finish": the night ended at the first
+    // full window (redteam 1, 2026-12-06).
+    const resumeAtMs = NOW + 3 * 3600000;
+    const g = bp.gate(bp.pauseState(s, { reason: "window", resumeAtMs }, NOW), fresh({}), NOW, null);
+    expect(g).toMatchObject({ decision: "wait", reason: "paused", resumeAt: new Date(resumeAtMs).toISOString() });
+    expect(g.state.status).toBe("paused");
   });
 });
 
@@ -869,19 +882,46 @@ describe("refill — the queue is only the start, the limits are the job", () =>
     expect(bp.gate(s, fresh({}), NOW, null).generator).toBe("intent");
   });
 
-  test("every source came back empty → the burn ends: 'nothing-left'; a dry source is not asked twice", () => {
+  test("every source came back empty → one wide last call to the user's goal, and only then 'nothing-left'", () => {
     let s = start([]);
     const asked = [];
     for (let i = 0; i < 20; i++) {
       const g = bp.gate(s, fresh({}), NOW, null);
       if (g.decision !== "refill") break;
-      asked.push(g.generator);
+      asked.push(g.lastCall ? `${g.generator}!` : g.generator);
       s = bp.enqueueTasks(g.state, [], {}, NOW).state;
     }
-    expect(asked).toEqual(["intent", "backlog", "audit", "harden", "sessions", "polish"]);
-    expect(s.refill.emptyStreak).toBe(bp.REFILL_GENERATORS.length);
+    // a dry source is not asked twice — except the last call
+    expect(asked).toEqual(["intent", "backlog", "audit", "harden", "sessions", "polish", "intent!"]);
+    expect(s.refill.emptyStreak).toBe(bp.REFILL_GENERATORS.length + 1);
+    expect(s.refill.lastCall).toBe("empty");
     expect(bp.nextGenerator(s)).toBeNull();
     expect(bp.gate(s, fresh({}), NOW, null)).toMatchObject({ decision: "finish", reason: "nothing-left" });
+  });
+
+  test("a last call that finds something opens every source again — and the next dry spell gets its own", () => {
+    let s = start([]);
+    let g;
+    for (let i = 0; i < 6; i++) s = bp.enqueueTasks(bp.gate(s, fresh({}), NOW, null).state, [], {}, NOW).state;
+    g = bp.gate(s, fresh({}), NOW, null);
+    expect(g).toMatchObject({ decision: "refill", generator: "intent", lastCall: true });
+    expect(g.state.refill.pending).toMatchObject({ lastCall: true });
+    s = bp.enqueueTasks(g.state, found(1), {}, NOW).state;
+    expect(s.refill).toMatchObject({ emptySince: [], lastCall: null });
+    expect(s.refill.history.at(-1)).toMatchObject({ lastCall: true, added: 1 });
+    expect(bp.nextGenerator(s).lastCall).toBeUndefined();
+  });
+
+  test("a last call cut off by a limit is asked again, on a stale round and on a resume", () => {
+    let s = start([]);
+    for (let i = 0; i < 6; i++) s = bp.enqueueTasks(bp.gate(s, fresh({}), NOW, null).state, [], {}, NOW).state;
+    const out = bp.gate(s, fresh({}), NOW, null).state;
+    expect(out.refill.lastCall).toBe("asked");
+    const later = NOW + (bp.REFILL_STALE_MIN + 1) * 60000;
+    const u = bp.normalizeUsage({ ...raw({ weeklyUsed: 40 }), timestamp: new Date(later).toISOString() }, later, 2);
+    expect(bp.gate(out, u, later, null)).toMatchObject({ decision: "refill", generator: "intent", lastCall: true });
+    const resumed = bp.applyResume(bp.pauseState(out, { reason: "window" }, NOW), { trigger: "auto", choice: "continue", usage: fresh({}), nowMs: NOW }).state;
+    expect(resumed.refill).toMatchObject({ pending: null, lastCall: null });
   });
 
   test("one round that finds something opens every source again", () => {
@@ -892,7 +932,7 @@ describe("refill — the queue is only the start, the limits are the job", () =>
     expect(s.refill).toMatchObject({ emptyStreak: 0, emptySince: [] });
   });
 
-  test("a round that never reports back (its agent died at a limit) counts as empty after an hour", () => {
+  test("a round that never reports back (its agent died at a limit) is given up after an hour — and its source is asked again, not written off", () => {
     const g = bp.gate(start([]), fresh({}), NOW, null);
     // before that hour the gate waits for it
     expect(bp.gate(g.state, fresh({}), NOW + 60000, null)).toMatchObject({ decision: "wait", reason: "refill-pending" });
@@ -900,7 +940,8 @@ describe("refill — the queue is only the start, the limits are the job", () =>
     const u = bp.normalizeUsage({ ...raw({ weeklyUsed: 40 }), timestamp: new Date(later).toISOString() }, later, 2);
     const g2 = bp.gate(g.state, u, later, null);
     expect(g2).toMatchObject({ decision: "refill", generator: "backlog", round: 2 });
-    expect(g2.state.refill).toMatchObject({ emptyStreak: 1, emptySince: ["intent"] });
+    // no evidence that the source is empty: a night of limit stops must not end the burn
+    expect(g2.state.refill).toMatchObject({ emptyStreak: 0, emptySince: [] });
     expect(g2.state.refill.history[0]).toMatchObject({ generator: "intent", added: 0, stale: true });
   });
 
@@ -948,6 +989,23 @@ describe("refill — the queue is only the start, the limits are the job", () =>
     expect(on.applied).toBe("continue");
     expect(on.state.refill.enabled).toBe(true);
     expect(on.state.refill.wasEnabled).toBeUndefined();
+  });
+
+  test("a wait with nothing in flight names the cron that looks again — nothing else would", () => {
+    const g1 = bp.gate(start([]), fresh({}), NOW, null);
+    expect(g1.decision).toBe("refill");
+    // the round is out, no lane works: if its answer never lands, only a cron calls the gate again
+    const g2 = bp.gate(g1.state, fresh({}), NOW, null);
+    expect(g2).toMatchObject({ decision: "wait", reason: "refill-pending", inFlight: 0 });
+    expect(g2.retryCron).toBe(bp.toCronExpression(NOW + (bp.REFILL_STALE_MIN + 1) * 60000));
+    // an unreadable usage: hold, and the cron for the retry
+    const hold = bp.gate(start([]), { ok: false, reason: "stale" }, NOW, null);
+    expect(hold).toMatchObject({ decision: "hold", reason: "usage-unknown" });
+    expect(hold.retryCron).toBe(bp.toCronExpression(NOW + 2 * 60000));
+    // with a lane working, its landing is the next gate call: no cron
+    const busy = bp.gate(start(), fresh({}), NOW, null);
+    expect(busy.decision).toBe("spawn");
+    expect(bp.gate(busy.state, { ok: false, reason: "stale" }, NOW, null).retryCron).toBeUndefined();
   });
 
   test("a requeued refill task stays a refill task", () => {
@@ -1025,6 +1083,40 @@ describe("applyResume — continue, switch off, end", () => {
     const r = bp.applyResume(base(), { trigger: "auto", choice: "continue", usage: usage({ weeklyUsed: 97 }), nowMs: NOW + 1 });
     expect(r.applied).toBe("off");
     expect(r.why).toBe("no-budget");
+  });
+
+  test("a finished run stays finished: a leftover resume cron brings nothing back", () => {
+    const done = bp.finishState(base(), "COMPLETED", NOW);
+    for (const choice of ["continue", "off", "end"]) {
+      const r = bp.applyResume(done, { trigger: "auto", choice, usage: u0, nowMs: NOW + 1 });
+      expect(r, choice).toMatchObject({ applied: "none", why: "finished" });
+      expect(r.state, choice).toEqual(done);
+    }
+  });
+
+  test("a burn that was switched off is not switched on again by a cron — only by the user", () => {
+    const off = bp.applyResume(base(), { trigger: "manual", choice: "off", usage: u0, nowMs: NOW + 1 }).state;
+    const auto = bp.applyResume(bp.pauseState(off, { reason: "window" }, NOW + 2), { trigger: "auto", choice: "continue", usage: u0, nowMs: NOW + 3 });
+    expect(auto).toMatchObject({ applied: "off", why: "burn-off" });
+    expect(auto.state.burn.active).toBe(false);
+    const manual = bp.applyResume(bp.pauseState(off, { reason: "window" }, NOW + 2), { trigger: "manual", choice: "continue", usage: u0, nowMs: NOW + 3 });
+    expect(manual.applied).toBe("continue");
+    expect(manual.state.burn.active).toBe(true);
+  });
+
+  test("one failed usage reading at the resume does not switch the burn off — the gate's hold takes it from there", () => {
+    const before = base();
+    const r = bp.applyResume(before, { trigger: "auto", choice: "continue", usage: { ok: false, reason: "cached" }, nowMs: NOW + 1 });
+    expect(r).toMatchObject({ applied: "continue", why: "usage-unknown" });
+    expect(r.state.burn.active).toBe(true);
+    expect(r.state.status).toBe("running");
+    // nothing was dropped and the plan is the one the run had
+    expect(r.state.queue.map((t) => t.id)).toEqual(["p0", "i1", "f1"]);
+    expect(r.state).toMatchObject({ profile: before.profile, lanes: before.lanes });
+    expect(r.state.plan).toEqual(before.plan);
+    // the same for a weekly reset minutes away: what is left expires, so it is burned
+    const soon = bp.applyResume(before, { trigger: "auto", choice: "continue", usage: usage({ weeklyUsed: 60, weeklyResetMin: 20 }), nowMs: NOW + 1 });
+    expect(soon).toMatchObject({ applied: "continue", why: "reset-imminent" });
   });
 
   test("end drains", () => {
@@ -1139,6 +1231,20 @@ describe("2026-09-26 audit — blind mode keeps the checks that need no reading 
     const g2 = bp.gate(s, blind, t1 + 75 * 60000, null);
     expect(g2.decision).toBe("spawn");
     expect(g2.blind).toBe(true);
+  });
+
+  test("an empty queue behind a full window pauses until the reset too — an unreadable usage is not the end of the run", () => {
+    const t1 = NOW + 50 * 60000;
+    let s = stateFor(bp.derivePlan({ usage: u0, queue: [], plan: "Max 20x", refill: true }), [], u0, { refill: true });
+    // the last good reading: window at 90 %, 70 min to its reset — a blind round would overrun the cap
+    s = bp.gate(s, bp.normalizeUsage({ ...raw({ weeklyUsed: 43, sessionUsed: 90, sessionResetMin: 70 }), timestamp: new Date(t1).toISOString() }, t1, 2), t1, null, { claim: false }).state;
+    s.status = "running";
+    delete s.pause;
+    s.holds = bp.HOLD_LIMIT - 1;
+    const g = bp.gate(s, blind, t1 + 5 * 60000, null);
+    // was: finish 'usage-unknown' — a permanent end, although the window resets in an hour (redteam 8)
+    expect(g).toMatchObject({ decision: "pause", reason: "window", blind: true });
+    expect(Date.parse(g.resumeAt)).toBe(t1 + (70 + bp.RESUME_BUFFER_MIN) * 60000);
   });
 
   test("2026-09-26 finding 11: blind spend accumulates across tasks in the same window, so the third of three (each alone fits) pauses", () => {
@@ -1288,6 +1394,27 @@ describe("applyResume — the run's own targets survive a pause", () => {
     const r = bp.applyResume(s, { trigger: "auto", choice: "continue", usage: usage({ weeklyUsed: 89 }), nowMs: NOW + 1 });
     expect(r).toMatchObject({ applied: "off", why: "no-budget" });
   });
+
+  test("after a weekly reset the burn is off and stays off; switched on again by the user it gets this week's targets, not last week's", () => {
+    const q = [task("p0", "L", "P0")];
+    const s = bp.pauseState(stateFor(bp.derivePlan({ usage: u0, queue: q, target, refill: true }), q, u0, { target, refill: true }), { reason: "window" }, NOW);
+    const later = NOW + 31 * 3600000;
+    const newWeek = (min) => bp.normalizeUsage({ ...raw({ weeklyUsed: 2, weeklyResetMin: 167 * 60 - min, sessionUsed: 5 }), timestamp: new Date(later + min * 60000).toISOString() }, later + min * 60000, 10);
+    const rolled = bp.applyResume(s, { trigger: "auto", choice: "continue", usage: newWeek(0), nowMs: later });
+    expect(rolled).toMatchObject({ applied: "off", why: "week-reset" });
+    expect(rolled.state.target.stale).toBe(true);
+    // the next pause in the new week: the cron does not bring the old burn back …
+    const paused = bp.pauseState(rolled.state, { reason: "window" }, later + 60000);
+    expect(bp.applyResume(paused, { trigger: "auto", choice: "continue", usage: newWeek(2), nowMs: later + 120000 })).toMatchObject({ applied: "off", why: "burn-off" });
+    // … and the user's own "Burn fortsetzen" starts from this week's numbers
+    const on = bp.applyResume(paused, { trigger: "manual", choice: "continue", usage: newWeek(2), nowMs: later + 120000 });
+    expect(on.applied).toBe("continue");
+    expect(on.state.target.stale).toBeUndefined();
+    expect(on.state.target.pc).toBe("off");
+    expect(Date.parse(on.state.target.horizonAt)).toBeGreaterThan(later);
+    expect(on.state.target.keepPct).not.toBe(12);
+    expect(on.state.plan.remainingAtFirstStart).toBe(98);
+  });
 });
 
 describe("report — what the burn did, by where the work came from", () => {
@@ -1357,6 +1484,13 @@ describe("brief — everything the one question needs, and the start when nobody
     }
   };
 
+  test("another session is asking this minute: do not ask, and say that the answer is still out", () => {
+    const b = brief({ joined: { askPc: false, pc: null, askedBy: "A", peers: 1, id: "ba-1" } });
+    expect(b).toMatchObject({ askPc: false, pc: null, pcPending: true, askedBy: "A" });
+    expect(brief({ joined: { askPc: false, pc: { choice: "off", source: "answer" }, askedBy: null, peers: 1, id: "ba-1" } })).toMatchObject({ pc: "off", pcPending: false });
+    expect(brief().pcPending).toBe(false);
+  });
+
   test("first session of the evening: ask the PC question, with the autostart a good minute out", () => {
     const b = brief();
     expect(b).toMatchObject({ ok: true, askPc: true, pc: null, peers: 0, thread: false });
@@ -1367,7 +1501,7 @@ describe("brief — everything the one question needs, and the start when nobody
     // both answers, previewed: off ends with the night's windows, on has no end of its own
     expect(b.ifPcOff.horizonAt).toBe(new Date(NOW + 20_000 + 500 * 60000).toISOString());
     expect(b.ifPcOn.horizonAt).toBeNull();
-    expect(b.ifPcOn).toMatchObject({ keepPct: 30, keepWhy: "pace", burnablePct: 30 });
+    expect(b.ifPcOn).toMatchObject({ keepPct: 24, keepWhy: "pace", burnablePct: 36 });
     expect(b.usage).toMatchObject({ weeklyUsedPct: 40, hasWindow: true, windowUsedPct: 10 });
   });
 
@@ -1394,6 +1528,20 @@ describe("brief — everything the one question needs, and the start when nobody
 describe("ledger — what earlier burns spent this week is not the person's pace", () => {
   const week = NOW + 30 * 3600000;
   const entry = (spentPct, weekMs = week) => ({ weekResetAt: new Date(weekMs).toISOString(), spentPct, at: new Date(NOW).toISOString(), slug: "t" });
+
+  test("two burn sessions of one night saw the same stretch of the week go by: it counts once", () => {
+    // Each run records first − now, the other session's spend included. Summed,
+    // tonight's 30 % looked like 56 % of burn — and the person's own pace like
+    // nothing, so the next burn kept only the minimum (redteam 12, 2026-12-06).
+    const span = (fromPct, toPct) => ({ ...entry(fromPct - toPct), fromPct, toPct });
+    let l = bp.ledgerAdd(null, span(80, 50));   // session A
+    l = bp.ledgerAdd(l, span(78, 52));          // session B, same night, inside A's stretch
+    expect(bp.ledgerSpent(l, week)).toBe(30);
+    l = bp.ledgerAdd(l, span(55, 45));          // overlaps the end of A: 5 more
+    l = bp.ledgerAdd(l, span(40, 30));          // the next night: 10 more
+    l = bp.ledgerAdd(l, entry(5));              // an entry of an older ledger counts as it is
+    expect(bp.ledgerSpent(l, week)).toBe(50);
+  });
 
   test("sums the runs of the same week only", () => {
     let l = bp.ledgerAdd(null, entry(20));
@@ -1461,8 +1609,28 @@ describe("retarget — the PC answer belongs to the evening, a running burn foll
     expect(bp.retarget(s, { pc: "on", usage: u0, nowMs: NOW })).toBeNull();
     expect(bp.retarget(s, { pc: "off", usage: { ok: false }, nowMs: NOW })).toBeNull();
     expect(bp.retarget(s, { pc: "maybe", usage: u0, nowMs: NOW })).toBeNull();
-    expect(bp.retarget(bp.burnOff(s, "user", NOW), { pc: "off", usage: u0, nowMs: NOW })).toBeNull();
     expect(bp.retarget(bp.finishState(s, "COMPLETED", NOW), { pc: "off", usage: u0, nowMs: NOW })).toBeNull();
+  });
+
+  test("a run that only finishes (burn off, draining) still follows the PC decision — the watcher and the watchdog depend on it", () => {
+    const off = bp.retarget(bp.burnOff(run("off"), "user", NOW), { pc: "on", usage: { ok: false }, nowMs: NOW });
+    expect(off.target.pc).toBe("on");
+    expect(bp.watchdogFor(off.target, NOW).action).toBe("notify");
+    const draining = { ...run("on"), drained: true, drainReason: "week-target" };
+    expect(bp.retarget(draining, { pc: "off", usage: u0, nowMs: NOW }).target).toMatchObject({ pc: "off", horizonAt: null });
+  });
+
+  test("a --pc given to this run is not moved by the evening's answer", () => {
+    expect(bp.retarget(run("on", { pcFixed: true }), { pc: "off", usage: u0, nowMs: NOW })).toBeNull();
+    const prev = process.env.DEVOPS_BURN_SOLO;
+    process.env.DEVOPS_BURN_SOLO = "1";
+    try {
+      expect(bp.targetFor({ pc: "on" }, u0, NOW, { pc: "on", reservePct: 5 }).pcFixed).toBe(true);
+      expect(bp.targetFor({}, u0, NOW, { reservePct: 5 }).pcFixed).toBeUndefined();
+    } finally {
+      if (prev === undefined) delete process.env.DEVOPS_BURN_SOLO;
+      else process.env.DEVOPS_BURN_SOLO = prev;
+    }
   });
 
   test("what the user set for this run stays: 'alles leer' and a fixed reserve", () => {

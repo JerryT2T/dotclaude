@@ -61,7 +61,8 @@ const ASK_CLAIM_MS = 4 * 60_000;
 const PC_CHOICES = new Set(['off', 'on']);
 const HARDNESS_CHOICES = new Set(['expiring', 'all']);
 const SOURCES = new Set(['answer', 'default', 'preset', 'watcher']);
-/** A stronger source replaces a weaker one; the same strength keeps the first. */
+/** A stronger source replaces a weaker one. Of two words of the user (answer, preset) the later one counts; a default or a watcher never replaces its like. */
+const USER_SOURCES = new Set(['answer', 'preset']);
 const SOURCE_RANK = { default: 0, watcher: 1, preset: 2, answer: 3 };
 
 const activityFile = (env = process.env) => env.DEVOPS_BURN_ACTIVITY || path.join(os.homedir(), '.claude', 'burn-activity.json');
@@ -80,7 +81,7 @@ const ms = (v) => { const n = Date.parse(v); return Number.isFinite(n) ? n : NaN
 
 function read(file = activityFile()) {
   try {
-    const a = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^﻿/, ''));
+    const a = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
     return a && typeof a === 'object' && !Array.isArray(a) && a.sessions && typeof a.sessions === 'object' ? a : null;
   } catch {
     return null;
@@ -137,11 +138,17 @@ function fresh(now) {
   return { version: VERSION, id: `ba-${iso(now).replace(/[:.]/g, '').slice(0, 15)}`, startedAt: iso(now), updatedAt: iso(now), pc: null, ask: null, hardness: null, sessions: {} };
 }
 
-/** A decision (`pc`, `hardness`): the stronger source wins, the same strength keeps the first. Pure. */
+/**
+ * A decision (`pc`, `hardness`): the stronger source wins. At the same
+ * strength the user's own later word replaces the earlier one ("doch
+ * anlassen"); a default or a watcher keeps what is there. Pure.
+ */
 function decide(current, next) {
   if (!current) return { value: next, changed: true };
-  const stronger = (SOURCE_RANK[next.source] ?? 0) > (SOURCE_RANK[current.source] ?? 0);
-  return stronger ? { value: next, changed: current.choice !== next.choice } : { value: current, changed: false };
+  const a = SOURCE_RANK[next.source] ?? 0;
+  const b = SOURCE_RANK[current.source] ?? 0;
+  const wins = a > b || (a === b && USER_SOURCES.has(next.source));
+  return wins ? { value: next, changed: current.choice !== next.choice } : { value: current, changed: false };
 }
 
 /** Is the standing "PC aus" watcher armed? Then that decision was taken already tonight. */
@@ -192,7 +199,9 @@ function join({ session, state, project, now = clockMs(), file = activityFile(),
   });
 }
 
-function setDecision(key, choices, { set, source = 'answer', session, now = clockMs(), file = activityFile() } = {}) {
+function setDecision(key, choices, { set, source = 'answer', session, now = clockMs(), file = activityFile(), alive = liveSessionIds(), stopWatcher } = {}) {
+  // Only the machine's own activity file may stop the machine's watcher — never a dry run or a test on another file.
+  const stop = stopWatcher || (!process.env.DEVOPS_BURN_ACTIVITY && file === activityFile() ? cancelWatcher : () => false);
   if (set === undefined) {
     const a = read(file);
     return { ok: true, [key]: a ? a[key] : null };
@@ -200,14 +209,32 @@ function setDecision(key, choices, { set, source = 'answer', session, now = cloc
   if (!choices.has(set)) throw new Error(`--set must be ${[...choices].join('|')}, got "${set}"`);
   if (!SOURCES.has(source)) throw new Error(`--source must be ${[...SOURCES].join('|')}, got "${source}"`);
   return locked(file, (write) => {
-    const a = read(file) || fresh(now);
+    // Yesterday's activity decides nothing today: a decision recorded before
+    // the first `join` of the evening starts the new activity itself.
+    let a = read(file);
+    if (!activityLive(a, now, alive)) a = fresh(now);
     const r = decide(a[key], { choice: set, by: session || null, at: iso(now), source });
     a[key] = r.value;
     if (key === 'pc') a.ask = null;
     a.updatedAt = iso(now);
     write(a);
-    return { ok: true, [key]: a[key], changed: r.changed, kept: a[key].choice !== set };
+    const out = { ok: true, [key]: a[key], changed: r.changed, kept: a[key].choice !== set };
+    // "PC anlassen" from the user while a shutdown watcher waits (a default
+    // taken a minute earlier, another session's start): the watcher goes —
+    // in code, so no session has to remember it.
+    if (key === 'pc' && a.pc.choice === 'on' && USER_SOURCES.has(source)) {
+      try { out.watcherCancelled = !!stop(); } catch { out.watcherCancelled = false; }
+    }
+    return out;
   });
+}
+
+/** Stop the standing "PC aus" watcher, if one is armed. @returns {boolean} whether one was stopped */
+function cancelWatcher() {
+  const bs = require('./bedtime-shutdown.js');
+  const s = bs.status();
+  if (!s || !s.armed) return false;
+  return !!bs.cancel().cancelled;
 }
 
 const pc = (o) => setDecision('pc', PC_CHOICES, o);

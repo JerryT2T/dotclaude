@@ -231,8 +231,9 @@ describe("the limits are the job — a short prompt no longer ends the burn", ()
     const o = neu("nothing-left");
     expect(o.endReason).toBe("nothing-left");
     expect(o.landedRefill).toBe(3);
-    // two rounds that found something, then each of the six sources once
-    expect(o.rounds).toBe(8);
+    // two rounds that found something, then each of the six sources once, then the
+    // one wide last call to the user's goal — only its empty answer ends the burn
+    expect(o.rounds).toBe(9);
   });
 
   test("other-session-first: the burn holds while only the working session's share is left, then goes on and fills the window", () => {
