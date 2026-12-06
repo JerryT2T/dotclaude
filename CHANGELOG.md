@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.429.0] — 2026-12-06
+
+### Added
+- Threads: a relayed completion card is posted as a card, not retold in prose — the new `pre.thread.card` hook holds a prose post once per relayed result and points at the card (#1294).
+
 ## [0.428.2] — 2026-12-06
 
 ### Fixed
