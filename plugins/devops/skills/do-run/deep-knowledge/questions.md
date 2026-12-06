@@ -250,11 +250,11 @@ did not ask for — no shutdown, no desktop takeover, no burn.
    Presets change their value: a ship wish → `ship=auto`; "PC danach aus" →
    `shutdown=yes, autoResume=no`; no 5h window → `autoResume=no`; an audit
    preset → `kind=audit` (F1 and F2 take their first options). A backlog
-   preset → the autostart is backlog mode's presence cron instead
-   (`modes/backlog.md` Step 1: fetch, trust gate, arm — with this round's
-   Standards, so `shutdown=no`); its selection dialog opens only after a
-   reply to this round, and a reply re-arms that cron as backlog mode says
-   instead of deleting it.
+   preset → the autostart is backlog mode's presence cron instead: run
+   `modes/backlog.md` Step 1's fetch, trust gate and cron arm **now, before
+   this round is written** — with this round's Standards, so `shutdown=no`.
+   Only its selection dialog waits for a reply to this round, and a reply
+   re-arms that cron as backlog mode says instead of deleting it.
 2. **Ask as the turn's last text, then end the turn.** Questions are numbered
    in the order shown, options lettered; wording and order are the base
    call's and F5 / F6's (no 5h window: F6's two options). One line above

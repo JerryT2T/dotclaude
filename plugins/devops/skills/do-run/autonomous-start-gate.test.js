@@ -171,6 +171,9 @@ describe("the bedtime round is text with an autostart — never a dialog", () =>
   });
 
   test("a timeout switches nothing on: the first option of every question is the Standard", () => {
+    // the rule covers every question that can appear (F5, Durchgänge included), the block shows three
+    expect(round).toMatch(/In each question the first option carries\s+`\(Standard\)` instead of `\(Recommended\)`/);
+    expect(round).toMatch(/desktop=no, shutdown=no, autoResume=yes, ship=manual/);
     expect(round).toMatch(/no shutdown, no desktop takeover, no burn/);
     expect(round).toMatch(/a · Prompt umsetzen \(Standard\)/);
     expect(round).toMatch(/a · Ship manuell \(Standard\)/);
@@ -205,6 +208,8 @@ describe("the bedtime round is text with an autostart — never a dialog", () =>
 
   test("a backlog preset uses the presence cron as the round's autostart, without a shutdown", () => {
     expect(round).toMatch(/A backlog\s+preset → the autostart is backlog mode's presence cron instead/);
+    // armed before the round is written: a round nobody answers must still start the backlog (ship review)
+    expect(round).toMatch(/fetch, trust gate and cron arm \*\*now, before\s+this round is written\*\*/);
     const step1 = section(norm(BACKLOG), "## Step 1 — Fetch & Select", "1. **Fetch open milestones");
     expect(step1).toMatch(/The router's bedtime round \(`sleep`[\s\S]*?its Standard counts until a\s+reply names another option: `shutdown=no`/);
     expect(step1).toMatch(/the selection \(step 2\) opens only after a reply to it/);
