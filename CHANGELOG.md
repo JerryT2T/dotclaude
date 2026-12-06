@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.428.2] — 2026-12-06
+
+### Fixed
+- A final report's "Selbst ausprobieren" link is checked: `concept-build` warns when its local target does not answer, and the concept resume names dead try-it targets with how to restart or replace them (#1287).
+
 ## [0.428.1] — 2026-12-06
 
 ### Fixed
