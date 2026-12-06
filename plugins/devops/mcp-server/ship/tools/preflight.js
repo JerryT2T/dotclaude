@@ -47,6 +47,24 @@ export const schema = z.object({
 });
 
 /**
+ * Push the ship's own branch when it carries unpushed commits. A plain push, never forced:
+ * a remote branch that moved rejects it and the gate reports that. Never the base or a
+ * default branch. Never throws.
+ * @returns {{pushed: boolean, count?: number, error?: string}}
+ */
+export function pushOwnBranch({ branch, base, defaultBranch = null, cwd, count = null }) {
+  if (!branch || branch === "HEAD" || branch === base || branch === defaultBranch || /^(main|master)$/.test(branch)) {
+    return { pushed: false, error: `${branch || "detached HEAD"} is not a ship branch` };
+  }
+  try {
+    gitArgs(["push", "-u", "origin", branch], { cwd, timeout: NETWORK_TIMEOUT });
+    return { pushed: true, count };
+  } catch (e) {
+    return { pushed: false, error: String(e.stderr || e.message || e).slice(0, 300).trim() };
+  }
+}
+
+/**
  * Early draft PR (earlyPush): push the branch and open a draft PR so CI starts
  * while local lint/tests/Codex still run. Never throws.
  */
@@ -344,12 +362,21 @@ export async function handler(params) {
   if (noAheadError) errors.push(noAheadError);
   checks.push({ name: "commits-ahead", value: ahead, ok: ahead > 0 });
 
-  // 7. Unpushed commits (hard gate — must be 0 before shipping; skip when no remote)
-  const unpushed = noRemote ? null : unpushedCommits(opts);
+  // 7. Unpushed commits (must be 0 before shipping; skip when no remote). The ship's own
+  //    branch is pushed here instead of ending the ship: 38 ships in two weeks stopped at
+  //    this gate only to be restarted after a plain `git push`.
+  let unpushed = noRemote ? null : unpushedCommits(opts);
+  let autoPushed = null;
   if (!noRemote && unpushed !== null && unpushed > 0) {
-    errors.push(`${unpushed} unpushed commit(s) — push before shipping`);
+    autoPushed = pushOwnBranch({ branch, base, defaultBranch, cwd, count: unpushed });
+    if (autoPushed.pushed) {
+      unpushed = unpushedCommits(opts);
+    }
+    if (unpushed !== null && unpushed > 0) {
+      errors.push(`${unpushed} unpushed commit(s) — push before shipping${autoPushed.error ? ` (automatic push failed: ${autoPushed.error})` : ""}`);
+    }
   }
-  checks.push({ name: "all-pushed", value: unpushed, ok: unpushed === 0 || unpushed === null, ...(noRemote && { skipped: true, reason: "no-remote" }) });
+  checks.push({ name: "all-pushed", value: unpushed, ok: unpushed === 0 || unpushed === null, ...(autoPushed && autoPushed.pushed && { autoPushed: autoPushed.count, warning: `${autoPushed.count} unpushed commit(s) pushed to origin/${branch}` }), ...(noRemote && { skipped: true, reason: "no-remote" }) });
 
   // 8. Base branch ahead check (skip when no remote — nothing to compare against)
   if (!noRemote) {
