@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.430.0] — 2026-12-06
+## [0.431.0] — 2026-12-06
 
 ### Changed
 - Load governor: one 80 % bar for every resource. Disk trips at 80 % active time (when slow), RAM at 80 % in use; while CPU, GPU, disk or RAM is over budget no new build, test or ship step starts (`admission.slotsOverBudget` now 0), and agent waves shrink to one implementer.
