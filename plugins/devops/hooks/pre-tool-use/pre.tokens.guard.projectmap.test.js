@@ -178,6 +178,8 @@ describe("pre.tokens.guard — repo-wide Grep blocks only when its output can be
     ["content without head_limit", { output_mode: "content" }],
     ["content with head_limit 0", { output_mode: "content", head_limit: 0 }],
     ["content with head_limit 500", { output_mode: "content", head_limit: 500 }],
+    ["files_with_matches with head_limit 0 (uncapped)", { output_mode: "files_with_matches", head_limit: 0 }],
+    ["count with head_limit 0 (uncapped)", { output_mode: "count", head_limit: 0 }],
   ])("%s → blocks", (_, input) => {
     expect(verdict(input)).toBe(2);
   });

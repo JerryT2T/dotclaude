@@ -460,9 +460,12 @@ process.stdin.on('end', () => {
       // (files_with_matches, the default) and counts never are. A small call
       // still falls through to the project-map injection below, then passes
       // the threshold check.
+      // An explicit head_limit of 0 lifts the tool's own cap in every mode: a
+      // repo-wide `pattern: "."` then lists every path (red-team 2026-12-06).
       const headLimit = Number(toolInput.head_limit);
+      const uncapped = toolInput.head_limit !== undefined && toolInput.head_limit !== null && headLimit === 0;
       const unbounded = !(headLimit > 0) || headLimit > 100;
-      estimatedTokens = toolInput.output_mode === 'content' && unbounded ? THRESHOLD : 0;
+      estimatedTokens = uncapped || (toolInput.output_mode === 'content' && unbounded) ? THRESHOLD : 0;
       description = 'Grep: full-repo content search without a small head_limit';
     } else {
       process.exit(0);
