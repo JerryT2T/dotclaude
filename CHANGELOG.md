@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.428.1] — 2026-12-06
+
+### Fixed
+- Concept watchers no longer exit silently when the session owner is gone while a submission waits: the bridge gets an owner-gone mark, the watcher exits `OWNER_GONE pending=true …`, and the page asks the user to write "weiter" in the chat (#1295).
+
 ## [0.428.0] — 2026-12-06
 
 ### Added
