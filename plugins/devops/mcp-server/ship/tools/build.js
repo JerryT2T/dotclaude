@@ -17,7 +17,7 @@ import { findGreen, normalizeCmd, recordResult, treeKey, usualDurationMs } from 
 import { quotaKey, readRecord } from "../lib/ci-quota.js";
 import {
   ciSuiteWorkflowPresent, changedVsBase, decideNarrowedScope, decideTestScope, hasGithubOrigin,
-  MAX_LOCK_EXTENSION_MS, buildLoad, buildPreRunWarning, classifyFailure, createLockWatch, isEnvCleanupFailure, parseFailingTests, parseLockWait, readLockHolder, sampleCpu,
+  MAX_LOCK_EXTENSION_MS, buildLoad, buildPreRunWarning, classifyFailure, createLockWatch, isEnvCleanupFailure, parseFailingTests, parseLockWait, readLockHolder, sampleCpu, withMeasuredWait,
 } from "../lib/test-step.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -212,7 +212,7 @@ function spawnCapped(cmd, cwd, limitSec, { label = "step", progress = null } = {
       settled = true;
       clearInterval(tick);
       clearInterval(beat);
-      resolve({ status, signal, stdout: out.text(), stderr: err.text(), failure, error });
+      resolve({ status, signal, stdout: out.text(), stderr: err.text(), failure, error, lockWaitMs: watch.waitedMs() });
     };
     const stop = (kind) => {
       if (failure) return;
@@ -285,6 +285,7 @@ async function runTest(cmd, cwd, limitSec, ctx = {}) {
   if (!r.error && !r.failure && r.status === 0) return { success: true, output: r.stdout.slice(-2000), full };
   const tail = (full || r.error?.message || "").slice(-RED_TAIL);
   const out = { success: false, output: tail, full };
+  if (r.lockWaitMs > 0) out.lockWaitMs = r.lockWaitMs; // the meter's reading: a stopped run prints no wait line
   const failure = harnessFailure(r);
   return failure ? nameFailure(out, failure, limitSec, tail) : out;
 }
@@ -366,7 +367,7 @@ async function testStep(testCmd, cwd, limitSec, reuseGreen, planScope = null, ct
   const durationMs = Date.now() - started;
   const usualMs = usualDurationMs(cwd, testCmd);
   // A retried step ran twice — its duration says nothing about "slower than usual".
-  const load = buildLoad({ lockWait: parseLockWait(res.full), holderAtStart, cpu, durationMs: retried ? null : durationMs, usualMs });
+  const load = buildLoad({ lockWait: withMeasuredWait(parseLockWait(res.full), res.lockWaitMs), holderAtStart, cpu, durationMs: retried ? null : durationMs, usualMs });
 
   // Under proven load a red full run says little: every file below was green alone
   // when its run went red. Only the failing files get a second run; a real failure
@@ -385,7 +386,7 @@ async function testStep(testCmd, cwd, limitSec, reuseGreen, planScope = null, ct
     }
   }
 
-  const { full, ...stepRes } = res;
+  const { full, lockWaitMs: _meter, ...stepRes } = res;
   const step = { step: "test", cmd: testCmd, ...stepRes, durationMs };
   if (retried) step.retried = retried;
   if (rerun) step.rerunFailed = rerun;
