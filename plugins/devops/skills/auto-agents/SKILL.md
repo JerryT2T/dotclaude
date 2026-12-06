@@ -146,7 +146,7 @@ keeps its own overrides). **Fewer wake-ups:** one agent per disjoint bundle,
 Both: same doc § Model override rules and § Parallel implementers, item 6.
 
 **Governor state is an input to wave sizing.** If `~/.claude/governor/state.json`
-has a non-empty `pressure.priority`, or the task names a quiet window ("heavy
+has a non-empty `pressure.priority` or `pressure.over` (any resource over 80 %), or the task names a quiet window ("heavy
 work only after HH:MM") that has not started: one implementing agent at a time,
 briefs ask for touched-file tests only, the orchestrator runs the full suite
 once per merge, heavy steps wait for the window, and no process Claude started
@@ -326,7 +326,7 @@ QA Wave testing protocol: `{PLUGIN_ROOT}/deep-knowledge/agent-qa-wave.md`; singl
 
 ### Burn conveyor (`--burn`)
 
-**Before executing this step, Read `{PLUGIN_ROOT}/skills/auto-agents/deep-knowledge/burn-conveyor.md` completely** — the `burn-plan.js gate` loop (`spawn` / `wait` / `hold` / `pause` / `finish` / `stop`), landing each task (redteam, tests, merge, remove after merge, push, `B state land`), `B prune-check` before any worktree removal, and `B state finish`. This loop only executes the gate's decisions — it never counts lanes, estimates a cost or overrides a model by itself.
+**Before executing this step, Read `{PLUGIN_ROOT}/skills/auto-agents/deep-knowledge/burn-conveyor.md` completely** — the `burn-plan.js gate` loop (`spawn` / `refill` / `wait` / `hold` / `pause` / `finish` / `stop`; an empty queue asks for the next round instead of ending the burn), landing each task (redteam, tests, merge, remove after merge, push, `B state land`), `B prune-check` before any worktree removal, and `B state finish`. This loop only executes the gate's decisions — it never counts lanes, estimates a cost or overrides a model by itself.
 
 ## Step 7 — Return to the caller
 

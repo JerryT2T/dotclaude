@@ -1,7 +1,9 @@
 /**
  * prompt.burn.resume — after a usage limit stopped a burn:
- *   - a prompt the user typed → ask (Burn abschalten recommended), never burn on silently;
- *   - BURN_RESUME: / AUTONOMOUS_RESUME: → no question, apply the policy chosen up front (F7);
+ *   - a prompt the user typed → ask (Burn fortsetzen recommended), never burn on silently;
+ *   - BURN_RESUME: / BURN_TICK: / AUTONOMOUS_RESUME: → no question, apply the run's policy;
+ *   - BURN_RESUME: / BURN_TICK: into a burn that was not stopped → one gate call;
+ *   - BURN_AUTOSTART: → silent, the start belongs to burn mode;
  *   - a week that reset since the start → off, whatever the policy;
  *   - silent everywhere else.
  */
@@ -29,13 +31,13 @@ const limited = { limited: true, kind: "session", at: "2026-09-25T09:55:00.000Z"
 const decide = (o) => hook.decide({ prompt: "weiter", state: state(), evidence: { limited: false }, sessionId: "S1", root: "/repo", nowMs: NOW, askedThisSession: false, ...o });
 
 describe("manual nudge after a limit stop", () => {
-  test("asks one question — Burn abschalten first and recommended — before anything continues", () => {
+  test("asks one question — Burn fortsetzen first and recommended — before anything continues", () => {
     const out = decide({ evidence: limited });
     expect(out).toMatch(/\[burn-resume\]/);
     expect(out).toMatch(/NICHT einfach fort/);
     expect(out).toMatch(/AskUserQuestion/);
     const opts = [...out.matchAll(/^\s+\d\. "([^"]+)"/gm)].map((m) => m[1]);
-    expect(opts).toEqual(["Burn abschalten (Recommended)", "Burn fortsetzen", "Run beenden"]);
+    expect(opts).toEqual(["Burn fortsetzen (Recommended)", "Burn abschalten", "Run beenden"]);
     expect(out).toMatch(/resumed --trigger=manual --choice=<off\|continue\|end> --session=S1/);
     expect(out).toMatch(/5-Stunden-Limit gestoppt/);
     expect(out).toMatch(/1 gelandet · 1 offen · 1 unklar/);
@@ -57,6 +59,8 @@ describe("manual nudge after a limit stop", () => {
     expect(decide({ evidence: limited, prompt: "<task-notification>\n<status>completed</status>" })).toBeNull();
     expect(decide({ evidence: limited, prompt: "AUTONOMOUS_AUTOSTART: 3-minute confirmation timeout" })).toBeNull();
     expect(decide({ evidence: limited, prompt: "RUN_BACKLOG_AUTOSTART: phase=gate" })).toBeNull();
+    // the start of a burn is burn mode's own step — an older open run is its init's business
+    expect(decide({ evidence: limited, prompt: "BURN_AUTOSTART: no answer — start the burn with the defaults" })).toBeNull();
   });
 
   test("finished or empty runs are silent", () => {
@@ -67,16 +71,57 @@ describe("manual nudge after a limit stop", () => {
 });
 
 describe("automatic resume — the user is away", () => {
-  test("BURN_RESUME with policy continue (F7 recommended): no question, continue", () => {
+  test("BURN_RESUME with the default policy: no question, continue", () => {
     const out = decide({ prompt: "BURN_RESUME: window reset", state: state({ status: "paused", pause: { since: "2026-09-25T09:50:00.000Z" } }) });
     expect(out).not.toMatch(/AskUserQuestion/);
     expect(out).toMatch(/keine Frage/);
     expect(out).toMatch(/--trigger=auto --choice=continue/);
+    expect(out).toMatch(/Richtlinie des Runs: Burn fortsetzen/);
   });
 
-  test("policy off (F7 'Burn abschalten') is applied as off", () => {
+  test("a hold's retry tick into a stopped burn resumes it the same way", () => {
+    const out = decide({ prompt: "BURN_TICK: hold", evidence: limited });
+    expect(out).toMatch(/\[burn-resume\] Auto-Resume/);
+    expect(out).toMatch(/--trigger=auto --choice=continue/);
+  });
+
+  test("a run started with the policy off is switched off", () => {
     const out = decide({ prompt: "BURN_RESUME: x", evidence: limited, state: state({ resume: { auto: "off", autoArmed: true } }) });
     expect(out).toMatch(/--choice=off/);
+  });
+
+  test("a burn that was switched off is never switched on again by a cron", () => {
+    const out = decide({ prompt: "BURN_RESUME: x", evidence: limited, state: state({ burn: { active: false, offReason: "user" } }) });
+    expect(out).toMatch(/--trigger=auto --choice=off/);
+    expect(out).toMatch(/nur der Nutzer schaltet ihn wieder ein/);
+    // the user's own nudge may still switch it on: that question is unchanged
+    expect(decide({ evidence: limited, state: state({ burn: { active: false } }) })).toMatch(/"Burn fortsetzen \(Recommended\)"/);
+  });
+
+  test("a run that is winding down (the user ended it) is not brought back by a cron", () => {
+    const out = decide({ prompt: "BURN_RESUME: x", evidence: limited, state: state({ status: "draining", drained: true, drainReason: "user-ended" }) });
+    expect(out).toMatch(/--trigger=auto --choice=end/);
+    expect(out).toMatch(/läuft nur noch aus/);
+  });
+
+  test("a burn cron that fires into a finished run (or no run) is told so — it resumes nothing", () => {
+    for (const prompt of ["BURN_RESUME: window reset", "BURN_TICK: hold"]) {
+      for (const st of [state({ status: "finished" }), null]) {
+        const out = decide({ prompt, evidence: limited, state: st });
+        expect(out, prompt).toMatch(/^\[burn-closed\]/);
+        expect(out, prompt).toMatch(/kein `resumed`, kein `init`/);
+        expect(out, prompt).toMatch(/CronDelete/);
+        // a new burn's autostart, armed a minute ago in this session, is not a leftover
+        expect(out, prompt).toMatch(/mit `BURN_RESUME:` oder `BURN_TICK:` beginnt/);
+        expect(out, prompt).toMatch(/ein `BURN_AUTOSTART:` gehört einem neuen Burn und bleibt/);
+      }
+    }
+    // other prompts into a closed run stay silent
+    expect(decide({ prompt: "AUTONOMOUS_RESUME: x", state: state({ status: "finished" }) })).toBeNull();
+    expect(decide({ prompt: "weiter", state: state({ status: "finished" }) })).toBeNull();
+    // drained but never closed (the turn ended before the report): one gate call, it says finish
+    const drained = state({ status: "draining", drained: true, queue: [], inFlight: [] });
+    expect(decide({ prompt: "BURN_TICK: hold", state: drained })).toMatch(/^\[burn-tick\]/);
   });
 
   test("the week reset since the start: off, whatever the policy", () => {
@@ -86,8 +131,13 @@ describe("automatic resume — the user is away", () => {
     expect(out).toMatch(/Step 0\.2 für die ÜBRIGEN Worktrees/);
   });
 
-  test("BURN_RESUME while nothing stopped: explicit no-op", () => {
-    expect(decide({ prompt: "BURN_RESUME: x" })).toMatch(/nichts fortzusetzen/);
+  test("a tick into a burn that was not stopped: one gate call, no question, no restart", () => {
+    for (const prompt of ["BURN_RESUME: x", "BURN_TICK: hold"]) {
+      const out = decide({ prompt });
+      expect(out, prompt).toMatch(/^\[burn-tick\]/);
+      expect(out, prompt).toMatch(/burn-plan\.js" gate --session=S1 --state=/);
+      expect(out, prompt).not.toMatch(/AskUserQuestion|resumed --trigger/);
+    }
     expect(decide({ prompt: "AUTONOMOUS_RESUME: x" })).toBeNull();
   });
 });
@@ -122,7 +172,7 @@ describe("end to end — the hook process", () => {
     ].join("\n"));
     const r = runHook({ prompt: "weiter", cwd: tmp, session_id: `S1-${Date.now()}`, transcript_path: transcript });
     expect(r.status).toBe(0);
-    expect(r.stdout).toMatch(/Burn abschalten \(Recommended\)/);
+    expect(r.stdout).toMatch(/Burn fortsetzen \(Recommended\)/);
     expect(r.stdout).toContain(path.join(tmp, "BURN-STATE.json"));
   });
 

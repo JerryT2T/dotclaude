@@ -24,6 +24,8 @@
  *             a one-shot cron) is due within SOON_MS;
  *   question  a question asked less than ASK_GRACE_MS ago — an autostart timer
  *             or the person may still answer it;
+ *   burn-pause  a burn that waits for its 5-hour window and resumes by itself
+ *             (scripts/burn-activity.js `pendingBurns`);
  *   transcript  fallback only: a process without a status field, or a transcript
  *             no live record claims, written within FRESH_MS.
  * Everything else is idle: an ended turn, an open concept page, a session
@@ -330,6 +332,16 @@ function check(o = {}) {
     if (t.life && now - t.life < FRESH_MS) {
       active.push({ id, hostId: '', name: shortName('', path.basename(path.dirname(t.file))), why: 'transcript', detail: '' });
     }
+  }
+  // A burn that paused for its 5-hour window (or was stopped by the limit with
+  // its resume pending) is idle by every rule above, and comes back by itself:
+  // whoever waits for the sessions to be done must wait for it too.
+  const pending = o.pendingBurns || (o.home ? null : (() => require('./burn-activity.js').pendingBurns({ now })));
+  if (pending) {
+    try {
+      const seen = new Set(active.flatMap(a => [a.id, a.hostId]).filter(Boolean));
+      for (const b of pending()) if (!self.has(b.id) && !seen.has(b.id)) active.push(b);
+    } catch { /* the activity file is optional */ }
   }
   return { active, sessions: records.length };
 }

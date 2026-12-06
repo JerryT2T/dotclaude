@@ -57,7 +57,7 @@ task required one.
 - **Quiet window.** A task line like "heavy work only after 02:00" or "I am
   gaming until 2" is a binding constraint, not colour: until the window opens
   (or while `~/.claude/governor/state.json` has a non-empty
-  `pressure.priority`) the run does light work only — reading, planning, docs,
+  `pressure.priority` or `pressure.over`) the run does light work only — reading, planning, docs,
   small edits, touched-file tests — with at most one implementing agent; full
   builds and suites, installs, engine starts and parallel waves are scheduled
   for the window. Record the schedule in the decision journal.

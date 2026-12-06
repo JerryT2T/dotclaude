@@ -50,15 +50,19 @@ function readStateFile(file) {
 
 /**
  * A run is open while it is not finished and still has work queued or in
- * flight. A v1 state (no `status`) counts as open under the same rule — the
- * pre-v2 resume contract.
+ * flight — or is an active burn that refills its own queue and has not been
+ * told to end: its queue is empty between two rounds, and it is still the
+ * run a limit stop interrupts. A v1 state (no `status`) counts as open under
+ * the first rule — the pre-v2 resume contract.
  */
 function isOpenRun(state) {
   if (!state || typeof state !== 'object') return false;
   if (state.status === 'finished') return false;
   const queue = Array.isArray(state.queue) ? state.queue.length : 0;
   const inFlight = Array.isArray(state.inFlight) ? state.inFlight.length : 0;
-  return queue + inFlight > 0;
+  if (queue + inFlight > 0) return true;
+  const refills = !!(state.refill && state.refill.enabled && state.burn && state.burn.active);
+  return refills && !state.drained && typeof state.status === 'string';
 }
 
 /** Short tally for questions and notices: `3 gelandet · 4 offen · 1 unklar`. */

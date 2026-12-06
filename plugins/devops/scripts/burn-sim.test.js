@@ -1,11 +1,12 @@
 /**
  * Scenario dry runs of whole burns (burn-sim.js) — the decision code of
  * burn-plan.js driven tick by tick against a synthetic account, no tokens.
- * Each scenario runs the pre-change burn (`current`, followed faithfully)
- * and this implementation (`new`); the tests pin what the change is for:
- * no lost work, no limit hit during a drain, a question after a manual
- * nudge, the chosen policy after an automatic resume, and a burn that
- * says no when it adds nothing.
+ * Each scenario runs the first burn specification (`current`, followed
+ * faithfully) and this implementation (`new`); the tests pin what the burn
+ * is for: the limits are reached (every 5-hour window filled, the week
+ * burned down to its keep, the queue refilled instead of the run ending),
+ * no work is lost, no limit is hit during a drain, a manual nudge is asked,
+ * an automatic resume follows the policy given up front.
  */
 import { describe, test, expect } from "vitest";
 import sim from "./burn-sim.js";
@@ -26,7 +27,7 @@ describe("invariants of the new burn — every scenario", () => {
     const o = neu(n);
     if (o.refused) return;
     const allCore = o.landedCore === o.coreTasks;
-    expect(allCore || ["usage-unknown", "reserve", "window", "no-fit", "week-reset"].includes(o.endReason)).toBe(true);
+    expect(allCore || ["usage-unknown", "reserve", "window", "no-fit", "week-reset", "week-target", "horizon", "nothing-left"].includes(o.endReason)).toBe(true);
   });
 
   test("every scenario has a readable timeline", () => {
@@ -43,10 +44,12 @@ describe("K3 — the 5-hour window", () => {
     expect(cur("five-hour-window").endReason).toBe("stuck after a hard stop");
   });
 
-  test("new: pauses before the window runs out and resumes after each reset — all core tasks land", () => {
+  test("new: fills the window, comes back after its reset and loses nothing — all core tasks land", () => {
     const o = neu("five-hour-window");
-    expect(o.hardStops).toBe(0);
-    expect(o.pauses).toBeGreaterThanOrEqual(1);
+    // the window is a target now: the rest of it is used even when a task's projected run does not fit
+    expect(o.windowPeaks[0]).toBeGreaterThanOrEqual(95);
+    expect(o.hardStops).toBeLessThanOrEqual(1);
+    expect(o.lostWorkMin).toBe(0);
     expect(o.landedCore).toBe(o.coreTasks);
     expect(o.resumes.every((r) => r.trigger === "auto" && r.applied === "continue")).toBe(true);
   });
@@ -98,10 +101,14 @@ describe("the user's requests — manual nudge asks, auto-resume follows the ans
     expect(o.questions).toBe(1);
     expect(o.resumes).toEqual([expect.objectContaining({ trigger: "manual", applied: "off" })]);
     expect(o.landedCore).toBe(o.coreTasks);
-    expect(o.landedFiller).toBe(0);
+    // the rest of the window went to small tasks before the pause; after "off" none starts
+    expect(o.windowPeaks[0]).toBeGreaterThanOrEqual(95);
+    const tl = results["window-pause-manual"].timeline.new;
+    const resumeAt = tl.findIndex((l) => /resume \(manual\)/.test(l));
+    expect(tl.slice(resumeAt).some((l) => /spawn f\d/.test(l))).toBe(false);
   });
 
-  test("auto-resume with 'Burn abschalten' (F7): no question, burn off after the pause", () => {
+  test("auto-resume with the policy 'off': no question, burn off after the pause", () => {
     const o = neu("auto-resume-burn-off");
     expect(o.questions).toBe(0);
     expect(o.hardStops).toBe(0);
@@ -109,7 +116,7 @@ describe("the user's requests — manual nudge asks, auto-resume follows the ans
     expect(o.burnActiveAtEnd).toBe(false);
   });
 
-  test("auto-resume with 'Burn fortsetzen' (F7, recommended): keeps burning, re-derived", () => {
+  test("auto-resume with the default policy: keeps burning, re-derived", () => {
     expect(neu("five-hour-window").burnActiveAtEnd).toBe(true);
   });
 
@@ -146,11 +153,14 @@ describe("H4 — reserve and blind usage", () => {
   });
 });
 
-describe("H1 / M3 — a burn that adds nothing refuses; filler stays shallow", () => {
-  test("no-uplift: current starts anyway, new refuses", () => {
-    expect(cur("no-uplift").spentPct).toBeGreaterThan(0);
-    expect(neu("no-uplift").refused).toBe("no-uplift");
-    expect(neu("no-uplift").spentPct).toBe(0);
+describe("H1 reversed / M3 — a burn never refuses for being 'not worth it'; filler stays shallow", () => {
+  test("tight-budget: the burn starts, spends down to the week's keep and stops there", () => {
+    const o = neu("tight-budget");
+    expect(o.refused).toBeNull();
+    expect(o.endReason).toBe("week-target");
+    expect(o.hardStops).toBe(0);
+    expect(o.weeklyUsedAtEnd).toBeGreaterThanOrEqual(93);
+    expect(o.weeklyUsedAtEnd).toBeLessThanOrEqual(95);
   });
 
   test("filler-heavy: same work landed, a fraction of the filler spend", () => {
@@ -160,5 +170,83 @@ describe("H1 / M3 — a burn that adds nothing refuses; filler stays shallow", (
 
   test("happy path: nothing to fix, nothing broken", () => {
     expect(neu("happy-path")).toMatchObject({ landedCore: 4, hardStops: 0, questions: 0, endReason: "queue-empty" });
+  });
+});
+
+// The complaint this rework answers (2026-12-06): a burn that used a tenth of
+// a 5-hour window, because it was over when its one-task queue was done.
+describe("the limits are the job — a short prompt no longer ends the burn", () => {
+  test("short-prompt: the old burn ends with the queue; the new one fills every window and comes back after each reset", () => {
+    expect(cur("short-prompt")).toMatchObject({ endReason: "queue-empty", landedCore: 1 });
+    expect(cur("short-prompt").spentPct).toBeLessThan(2);
+    const o = neu("short-prompt");
+    expect(o.windowPeaks.length).toBeGreaterThanOrEqual(3);
+    for (const peak of o.windowPeaks) expect(peak).toBeGreaterThanOrEqual(95);
+    expect(o.landedCore).toBe(1);
+    expect(o.landedRefill).toBeGreaterThan(20);
+    expect(o.spentPct).toBeGreaterThan(10 * cur("short-prompt").spentPct);
+    expect(o.lostWorkMin).toBe(0);
+    expect(o.questions).toBe(0);
+    expect(o.resumes.length).toBeGreaterThanOrEqual(2);
+    expect(o.resumes.every((r) => r.trigger === "auto" && r.applied === "continue")).toBe(true);
+    // the keep is the person's own pace for the rest of the week — never touched
+    expect(o.weeklyUsedAtEnd).toBeLessThanOrEqual(100 - o.keepPct);
+  });
+
+  test("the user's own task always starts first; found work follows it", () => {
+    const tl = results["short-prompt"].timeline.new;
+    const spawns = tl.filter((l) => / spawn /.test(l));
+    expect(spawns[0]).toMatch(/spawn p0 /);
+    expect(spawns[1]).toMatch(/spawn intent-r1-1 /);
+  });
+
+  test("short-prompt-pc-off: the night's windows are filled, the burn ends with the last one", () => {
+    const o = neu("short-prompt-pc-off");
+    expect(o.endReason).toBe("horizon");
+    expect(o.windowPeaks).toHaveLength(2);
+    for (const peak of o.windowPeaks) expect(peak).toBeGreaterThanOrEqual(95);
+    expect(o.hardStops).toBe(0);
+  });
+
+  test("no-window: the week is burned down to its keep within the night, by more than one lane", () => {
+    const o = neu("no-window");
+    expect(o.endReason).toBe("week-target");
+    expect(o.maxLanes).toBeGreaterThan(1);
+    expect(o.weeklyUsedAtEnd).toBeLessThanOrEqual(100 - o.keepPct + 0.5);
+    expect(o.weeklyUsedAtEnd).toBeGreaterThanOrEqual(100 - o.keepPct - 2);
+    expect(o.hardStops).toBe(0);
+    expect(cur("no-window").spentPct).toBeLessThan(5);
+  });
+
+  test("everything: 'alles leer' goes down to the floor of the week without hitting the limit", () => {
+    const o = neu("everything");
+    expect(o.endReason).toBe("week-target");
+    expect(o.keepPct).toBe(1);
+    expect(o.weeklyUsedAtEnd).toBeGreaterThanOrEqual(97);
+    expect(o.minRemainingPct).toBeGreaterThan(0);
+    expect(o.hardStops).toBe(0);
+  });
+
+  test("nothing-left: when no source finds anything the burn ends and says so — it does not invent work", () => {
+    const o = neu("nothing-left");
+    expect(o.endReason).toBe("nothing-left");
+    expect(o.landedRefill).toBe(3);
+    // two rounds that found something, then each of the six sources once, then the
+    // one wide last call to the user's goal — only its empty answer ends the burn
+    expect(o.rounds).toBe(9);
+  });
+
+  test("other-session-first: the burn holds while only the working session's share is left, then goes on and fills the window", () => {
+    const o = neu("other-session-first");
+    expect(o.holds).toBeGreaterThan(0);
+    const tl = results["other-session-first"].timeline.new;
+    const holdAt = tl.findIndex((l) => /hold — a working session goes first/.test(l));
+    expect(holdAt).toBeGreaterThan(-1);
+    // nothing starts between the hold and the end of that session (02:30)
+    const during = tl.slice(holdAt + 1).filter((l) => l < "02:30");
+    expect(during.some((l) => / spawn /.test(l))).toBe(false);
+    expect(tl.slice(holdAt + 1).some((l) => / spawn /.test(l))).toBe(true);
+    expect(o.windowPeaks[0]).toBeGreaterThanOrEqual(95);
+    expect(o.hardStops).toBe(0);
   });
 });
