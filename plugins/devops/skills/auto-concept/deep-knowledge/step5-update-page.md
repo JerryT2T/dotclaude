@@ -186,7 +186,9 @@ lives in the single built `{date}-{slug}.html` and its source folder
      caption each). Nothing visual changed → a short `.fr-flow` there instead. A
      login-gated route gets the one-line `.fr-try-auth` sign-in note, or the note
      alone when no sign-in works on that origin (`templates-final-report.md` →
-     Try-it sign-in, #933).
+     Try-it sign-in, #933). A local `.fr-try` must answer when the report goes out:
+     the build warns `try-it target <url> does not answer` (#1287) — start the
+     server or replace the link by the note, never ship the warning.
    - **"Was es aushält"** (`.fr-holds`) — at most three requirement bars. The bar is
      a grade: `--fr-fill` is how far the requirement was met, `data-grade` is
      `full` / `part` / `low` / `open` (rules: `templates-final-report.md`). **Estimate
