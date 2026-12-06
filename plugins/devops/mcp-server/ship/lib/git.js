@@ -5,12 +5,15 @@
 
 import { execSync, execFileSync } from "node:child_process";
 
-const DEFAULT_TIMEOUT = 15_000;
+// A limit, not a wait: a healthy call returns in milliseconds. With several ships and test
+// suites running, a purely local call (status, rev-parse, merge-base) took longer than the
+// former 15 s and ended the ship with ETIMEDOUT on a repo that was fine.
+const DEFAULT_TIMEOUT = 60_000;
 // For every git call that talks to the remote (ls-remote, fetch, pull, push):
 // on Windows each of these includes a git-credential-manager roundtrip that
-// reproducibly takes ~30s under CPU load (parallel sessions, test runs). The
-// 15s DEFAULT_TIMEOUT turned that into a deterministic ETIMEDOUT — ship_promote
-// refused with "cannot reach remote" on a perfectly healthy remote.
+// reproducibly takes ~30s under CPU load (parallel sessions, test runs). A 15 s
+// limit turned that into a deterministic ETIMEDOUT — ship_promote refused with
+// "cannot reach remote" on a perfectly healthy remote.
 export const NETWORK_TIMEOUT = 60_000;
 
 /**
