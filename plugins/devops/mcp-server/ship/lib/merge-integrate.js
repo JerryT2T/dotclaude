@@ -9,11 +9,15 @@
  *     of one per commit, no history rewrite → a plain push, no force. Conflicts
  *     only in version files / CHANGELOG entries are resolved deterministically
  *     (resolveVersionConflicts, sides swapped for merge order) and the bump is
- *     redone from the base's version by the kind this branch used. Any other
- *     conflict aborts the merge and answers { ok:false, reason, files } —
- *     never leaves a merge open.
- *       → { ok:true, merged, upToDate?, method:'merge', pushed, intent, head, versionRebase? }
- *       | { ok:false, reason, files? }
+ *     redone from the base's version by the kind this branch used. Conflicts
+ *     in files the ship rewrites itself (hooks/lib/generated-files: project
+ *     map, hooks.json, `devops-generated` in .gitattributes) take the base's
+ *     side — the next build or bump writes this ship's part again; the
+ *     decision ledger becomes the union of both sides. Any other conflict
+ *     aborts the merge and answers { ok:false, reason, files } — never
+ *     leaves a merge open.
+ *       → { ok:true, merged, upToDate?, method:'merge', pushed, intent, head, versionRebase?, regenerated? }
+ *       | { ok:false, reason, files?, generatedFiles? }
  *   mergeVersionFiles({ upstream, cwd }) — the release.js auto-path: mergeOnto
  *     without fetch/push, rebaseVersionFiles' result shape.
  *   survivalGate({ cwd, base, branch, resolved })
@@ -36,6 +40,7 @@ import { readVersion, bumpVersion, updateVersionFiles, verifyVersionFiles } from
 const require = createRequire(import.meta.url);
 const survival = () => require("../../../hooks/lib/survival.js");
 const ledger = () => require("../../../hooks/lib/merge-decisions.js");
+const generatedFiles = () => require("../../../hooks/lib/generated-files.js");
 
 /** During a merge `<<<<<<<` is ours and `>>>>>>>` theirs; resolveVersionConflicts expects the base first. */
 export function swapConflictSides(content) {
@@ -67,6 +72,30 @@ function versionAt(ref, file, opts) {
   try { const o = JSON.parse(raw); return (o.metadata && o.metadata.version) || o.version || null; } catch { return null; }
 }
 
+/**
+ * Resolve a conflicted self-written file to the side being merged in (`--theirs` = the base).
+ * Deleted there: deleted here too. The ship's next build or bump writes its own part again.
+ */
+function takeUpstream(f, opts) {
+  if (gitTry(["checkout", "--theirs", "--", `:/${f}`], opts) !== null) return gitTry(["add", "--", `:/${f}`], opts) !== null;
+  return gitTry(["rm", "-q", "-f", "--", `:/${f}`], opts) !== null;
+}
+
+/**
+ * The conflicted decision ledger: the union of both sides, the base's entries first. A side
+ * that is gone (deleted there) or does not parse contributes nothing, so the other side's
+ * decisions stay. False only when neither side parses.
+ */
+function mergeLedgerFile(f, root, opts) {
+  const L = ledger();
+  const side = (stage) => { try { const v = JSON.parse(gitArgs(["show", `:${stage}:${f}`], opts)); return v && typeof v === "object" ? v : null; } catch { return null; } };
+  const theirs = side(3);
+  const ours = side(2);
+  if (!theirs && !ours) return false;
+  if (!L.writeLedger(root, L.mergeLedgers(theirs || L.emptyLedger(), ours || L.emptyLedger()))) return false;
+  return gitTry(["add", "--", `:/${f}`], opts) !== null;
+}
+
 export function mergeOnto(base, cwd, { push = true, fetch = true, upstream = null } = {}) {
   const opts = { cwd };
   try {
@@ -94,13 +123,28 @@ export function mergeOnto(base, cwd, { push = true, fetch = true, upstream = nul
     const abort = () => { gitTry(["merge", "--abort"], opts); gitTry(["reset", "--hard", orig], opts); };
     const ok = gitTry(["-c", "merge.conflictstyle=diff3", "-c", "core.editor=true", "merge", "--no-edit", up], { cwd, timeout: 120_000 }) !== null;
     const resolved = [];
+    const regenerated = [];
     if (!ok) {
       const files = unmergedFiles(opts);
       if (!files.length) { abort(); return { ok: false, reason: "merge-failed" }; }
-      const foreign = files.filter((f) => !VERSION_FILE_RE.test(f));
-      if (foreign.length) { abort(); return { ok: false, reason: "code-conflict", files }; }
+      // Files the ship rewrites itself take the base's side (the build or bump writes this
+      // ship's part again); the decision ledger is the union of both sides.
+      const generated = generatedFiles().generatedSet(cwd, files);
+      const isLedger = (f) => f === ledger().LEDGER_FILE;
+      const foreign = files.filter((f) => !generated.has(f) && !isLedger(f) && !VERSION_FILE_RE.test(f));
+      if (foreign.length) {
+        abort();
+        const own = files.filter((f) => generated.has(f) || isLedger(f));
+        return { ok: false, reason: "code-conflict", files, ...(own.length ? { generatedFiles: own } : {}) };
+      }
       const root = gitArgs(["rev-parse", "--show-toplevel"], opts);
       for (const f of files) {
+        if (generated.has(f) || isLedger(f)) {
+          const done = isLedger(f) ? mergeLedgerFile(f, root, opts) || takeUpstream(f, opts) : takeUpstream(f, opts);
+          if (!done) { abort(); return { ok: false, reason: "generated-file-unresolved", files: [f] }; }
+          regenerated.push(f);
+          continue;
+        }
         const abs = join(root, f);
         const next = resolveVersionConflicts(swapConflictSides(readFileSync(abs, "utf8")), f);
         if (next === null) { abort(); return { ok: false, reason: "non-version-hunk", files: [f] }; }
@@ -138,7 +182,10 @@ export function mergeOnto(base, cwd, { push = true, fetch = true, upstream = nul
 
     const hasUpstream = gitTry(["rev-parse", "--abbrev-ref", "@{u}"], opts) !== null;
     const pushed = push && hasUpstream ? gitTry(["push"], { cwd, timeout: NETWORK_TIMEOUT }) !== null : false;
-    return { ok: true, merged: true, method: "merge", pushed, intent, head: gitTry(["rev-parse", "HEAD"], opts), ...(versionRebase ? { versionRebase } : {}) };
+    return {
+      ok: true, merged: true, method: "merge", pushed, intent, head: gitTry(["rev-parse", "HEAD"], opts),
+      ...(versionRebase ? { versionRebase } : {}), ...(regenerated.length ? { regenerated } : {}),
+    };
   } catch (e) {
     gitTry(["merge", "--abort"], opts);
     return { ok: false, reason: `merge-error: ${e && e.message}` };

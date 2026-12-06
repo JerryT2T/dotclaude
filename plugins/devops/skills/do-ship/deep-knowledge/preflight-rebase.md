@@ -72,6 +72,18 @@ returns `needs: "conflict"` / `"merge-decisions"` only when you must act.
    wholesale: no `--ours` / `--theirs`, no `-X`, no `-s ours`, no
    `git checkout --ours|--theirs`, no whole-file Write over a conflicted file.
 
+   One exception, and `ship_run` applies it itself: **files the ship rewrites**
+   (`hooks/lib/generated-files.js` — `.claude/project-map.md`,
+   `plugins/devops/hooks/hooks.json`, and every file a project marks
+   `devops-generated` in `.gitattributes`). They take the base's side
+   (`git checkout --theirs -- <file>`), because the next build or bump writes
+   this ship's part again; `.claude/merge-decisions.json` becomes the union of
+   both sides. A `needs: "conflict"` that names such files as
+   `detail.generatedFiles` next to real code conflicts: resolve those the same
+   way by hand, the code files by class. A project adds its own with one line
+   per file, e.g. `public/release-notes.json devops-generated` — only for a
+   file a build or bump step rewrites in full, never for a hand-edited one.
+
    | Class | What happened | Who resolves |
    |---|---|---|
    | complementary / redundant / superseding | different elements or properties, or the same change | you, keep both intents |

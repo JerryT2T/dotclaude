@@ -51,7 +51,12 @@ export function outcomeOf(result) {
   return "success";
 }
 
-/** Tool-specific extras: build → per-step ms, testsReused, lock wait; release → checks wait. */
+/**
+ * Tool-specific extras: build → per-step ms, testsReused, lock wait, the wait for a free machine and the
+ * number of limits raised under load; release → checks wait and the landing
+ * lock; ship_run → the wait for the repo's ship turn. A blocked or stopped call records them too — a ship
+ * that waited and then gave up is exactly the one whose wait has to be visible.
+ */
 export function extrasOf(tool, result) {
   const out = {};
   try {
@@ -63,11 +68,27 @@ export function extrasOf(tool, result) {
       out.testsReused = Boolean(result.testsReused);
       const wait = result.load?.lockWaitMs;
       if (Number.isFinite(wait)) out.lockWaitMs = wait;
+      // the wait for a free machine before the steps, and limits raised under load (lib/load-gate.js)
+      const admit = result.loadWait?.waitedMs;
+      if (Number.isFinite(admit)) out.admitWaitMs = admit;
+      if (Array.isArray(result.limitStretched) && result.limitStretched.length) out.limitStretches = result.limitStretched.length;
     }
     if (tool === "ship_release") {
       const c = result.checks || result.checkResult || {};
       const wait = c.waitedMs ?? c.elapsedMs ?? c.durationMs;
       if (Number.isFinite(wait)) out.checksWaitMs = wait;
+      const lock = result.landingLock;
+      if (lock && Number.isFinite(lock.waitedMs)) {
+        out.landingWaitMs = lock.waitedMs;
+        if (lock.outcome) out.landingOutcome = lock.outcome;
+      }
+    }
+    if (tool === "ship_run") {
+      const turn = result.turn || (result.partial && result.partial.turn);
+      if (turn && Number.isFinite(turn.waitedMs)) {
+        out.turnWaitMs = turn.waitedMs;
+        if (turn.outcome) out.turnOutcome = turn.outcome;
+      }
     }
   } catch { /* extras are optional */ }
   return out;

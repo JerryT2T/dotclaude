@@ -59,7 +59,7 @@ as file-only (that was the 2026-09-18 failure: a real repo got a skipped
 ## Pre-merge CI gate options
 
 - Hot-fix bypass: pass `skipChecks: true` or set `DEVOPS_SHIP_SKIP_CHECKS=1`. Result records `checks.status: "skipped"` so the card flags it.
-- Tune timeout per call: `checksTimeoutSec: <30..3600>`.
+- Tune the upper bound of the wait per call: `checksTimeoutSec: <30..3600>` (default 1800). Leave it at the default: a `timeout` on a suite that was green a moment later is a re-ship.
 - See `deep-knowledge/quality-gates.md → Pre-Merge CI Checks Gate` for the full state matrix.
 
 ## Account-limited CI
@@ -105,7 +105,7 @@ a ship. Prevention runs on every ship: `ship_preflight.workflowHygiene`
 
 With a CI-quota block on record (early probe, or an earlier ship) and no
 verdict inside the short 60 s probe, `ship_release` no longer falls back to the
-600 s `gh pr checks --watch`. It takes the account-limited path at once:
+full check wait. It takes the account-limited path at once:
 `checks.status: "skipped"`, `checksSkippedByQuota: true`, reason "checks not
 awaited". The full-suite gate then merges only with a green full local suite
 on exactly this tree (`fullSuiteLocal`), else `reason: "full-suite-required"`.

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook pre.merge.guard
- * @version 0.1.0
+ * @version 0.2.0
  * @event PreToolUse
  * @plugin devops
  * @matcher Bash|PowerShell|Write
@@ -22,6 +22,11 @@
  *       landed on origin/<default> since the knowledge anchor are missing in
  *       HEAD and undecided in the ledger (direct work on main never passes
  *       the ship's survival gate). Bypass: inline DEVOPS_ALLOW_UPSTREAM_LOSS=1.
+ *   Exempt: `git checkout|restore --ours|--theirs [--] <paths>` when every
+ *   path is a lockfile (package-lock.json, npm-shrinkwrap.json, yarn.lock,
+ *   pnpm-lock.yaml, bun.lockb; any directory) or `.claude/project-map.md` —
+ *   generated files that are regenerated after the merge. Any other path, a
+ *   glob, `.`, no path or another option keeps the block.
  *   Supersedes the --ours/--theirs ban that pre.main.guard applied on main only.
  *
  *   Bypass (only when the user explicitly asks for a whole-side pick):
@@ -66,6 +71,61 @@ function sidePatterns() {
 function takesWholeSide(cmd) {
   const { matchesGitCommand } = require('../lib/ship-guard-match');
   return matchesGitCommand(cmd, sidePatterns());
+}
+
+/** Generated files that are regenerated after a merge, never hand-merged: lockfiles and the project map. */
+const LOCKFILES = new Set(['package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lockb']);
+
+/** True when `p` names one generated file literally (no glob, pathspec magic, expansion or directory). */
+function isGeneratedFile(p) {
+  if (!p || /[*?[\]{}$`%]/.test(p) || /^:/.test(p)) return false;
+  const f = p.replace(/\\/g, '/');
+  return LOCKFILES.has(f.slice(f.lastIndexOf('/') + 1)) || /(?:^|\/)\.claude\/project-map\.md$/.test(f);
+}
+
+/**
+ * True when `segment` is exactly `git checkout|restore --ours|--theirs [--] <paths>`
+ * and every path is a generated file. Any other flag, option, wrapper or path → false.
+ */
+function isGeneratedSidePick(segment) {
+  const t = [];
+  const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
+  for (let m; (m = re.exec(segment));) t.push(m[1] !== undefined ? m[1] : m[2] !== undefined ? m[2] : m[3]);
+  if (!/^git(?:\.exe)?$/.test(t[0] || '') || !['checkout', 'restore'].includes(t[1])) return false;
+  let side = false;
+  const paths = [];
+  for (const a of t.slice(2)) {
+    if (a === '--ours' || a === '--theirs') side = true;
+    else if (a === '--') continue;
+    else if (/^-/.test(a)) return false;
+    else paths.push(a);
+  }
+  return side && paths.length > 0 && paths.every(isGeneratedFile);
+}
+
+/**
+ * `cmd` with every command segment blanked that only picks a side of generated
+ * files (`git checkout --theirs package-lock.json`): they are regenerated, not
+ * merged. Every other segment stays for the whole-side check.
+ */
+function withoutGeneratedPicks(cmd) {
+  const { maskQuotedToken } = require('../lib/ship-guard-match');
+  const masked = maskQuotedToken(cmd);
+  if (masked.length !== cmd.length) return cmd;
+  let out = '';
+  let start = 0;
+  const sep = /[\n;&|(){}\x60]/g;
+  const take = (end) => {
+    const seg = cmd.slice(start, end);
+    out += isGeneratedSidePick(seg.trim()) ? ' '.repeat(seg.length) : seg;
+  };
+  for (let m; (m = sep.exec(masked));) {
+    take(m.index);
+    out += cmd[m.index];
+    start = m.index + 1;
+  }
+  take(cmd.length);
+  return out;
 }
 
 /** True when `file` has unmerged index entries in the repo containing `cwd`. */
@@ -131,7 +191,7 @@ function main(hook) {
   if (lost) return { block: `[pre.merge.guard] ${lost}` };
   if (!/\b(?:ours|theirs|union)\b|-X|-s\b/.test(cmd)) return null;
   if (process.env.DEVOPS_ALLOW_SIDE_PICK === '1' || /(?:^|[\s;&|])DEVOPS_ALLOW_SIDE_PICK=1\b/.test(cmd)) return null;
-  return takesWholeSide(cmd) ? { block: `[pre.merge.guard] ${MESSAGE_CMD}` } : null;
+  return takesWholeSide(withoutGeneratedPicks(cmd)) ? { block: `[pre.merge.guard] ${MESSAGE_CMD}` } : null;
 }
 
 if (require.main === module) {

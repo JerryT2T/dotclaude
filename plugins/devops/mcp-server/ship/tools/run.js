@@ -2,6 +2,9 @@
  * ship_run — the whole ship pipeline in code, in one call (M7).
  *
  * Drives the existing tool handlers in a fixed order, in-process:
+ *   the repo's ship turn (lib/ship-turn.js: ships of one repo run one after
+ *   another, first come first served; a ship that is not first waits without
+ *   building) →
  *   preflight (earlyPush) → conflict-free merge loop (origin/<base> merged in,
  *   never rebased) → survival gate → early CI-quota probe →
  *   build (→ early-push re-probe, full-suite switch) → [Codex gate return] →
@@ -40,6 +43,7 @@ import { probeCiQuota } from "../lib/ci-quota-probe.js";
 import { readPRForLand, landEligibility, mergePR, deleteRemoteBranch } from "../lib/github.js";
 import { detectRepoMode, refusesGitWrites } from "../lib/repo-mode.js";
 import { mergeOnto, survivalGate, gateDetail, recordDecisions } from "../lib/merge-integrate.js";
+import { enterShipTurn, DEFAULT_TURN_WAIT_MS } from "../lib/ship-turn.js";
 
 const validationItems = z.preprocess(
   (v) => { if (typeof v !== "string") return v; try { return JSON.parse(v); } catch { return v; } },
@@ -58,8 +62,23 @@ export const BUILD_TIMEOUT_CAP_SEC = 3600;
 export const NEEDS = [
   "preflight-failed", "uncommitted-work", "conflict", "rebase-required", "validation-gaps", "build-red", "codex-judgment",
   "bump-required", "major-bump", "bump-mismatch", "full-suite-required", "checks-failed", "release-failed", "tool-error", "land-refused",
-  "merge-decisions",
+  "merge-decisions", "turn-wait",
 ];
+
+/**
+ * Decision points the model answers at once and calls ship_run again: the ship keeps its place in the repo's
+ * turn order for this long (the ticket is parked). Every other `needs` gives the turn back — a ship that waits
+ * for a person or for a fix must not hold up the ships behind it.
+ * codex-judgment: the Codex review has a 5 min hard limit, plus a fix commit.
+ */
+export const TURN_PARK_MS = Object.freeze({
+  "codex-judgment": 10 * 60_000,
+  "bump-required": 3 * 60_000,
+  "uncommitted-work": 3 * 60_000,
+});
+/** Progress line while waiting for the turn. */
+const TURN_NOTE_MS = 30_000;
+const fmtMin = (ms) => `${Math.floor(ms / 60_000)}:${String(Math.floor((ms % 60_000) / 1000)).padStart(2, "0")} min`;
 
 /** One restored or decided lost hunk (needs "merge-decisions" → re-call). */
 export const resolvedHunkSchema = z.object({
@@ -90,6 +109,8 @@ export const schema = z.object({
   quotaDecision: z.enum(["skip-checks", "wait", "revoke"]).optional().describe("The USER's answer to a CI-quota question (needs \"checks-failed\" with ciQuotaDecisionNeeded)."),
   skipChecks: z.boolean().default(false).describe("Hot-fix bypass of the CI gate (the full-suite invariant still holds)."),
   checksTimeoutSec: z.number().int().min(30).max(3600).optional(),
+  shipTurn: z.boolean().default(true).describe("Take a place in the repo's turn order before preflight: ships of the SAME repo run one after another, first come first served, so each builds once on a base that no longer moves. A ship that is not first waits without building (progress lines name its place). false (or env DEVOPS_SHIP_TURN=0) switches it off. Result: turn { outcome, waitedMs, position }."),
+  turnWaitSec: z.number().int().min(0).max(2400).optional().describe("Longest wait for the turn inside this call (default 2400). Past it the place is kept and the call returns needs \"turn-wait\": call again with the same params."),
   outOfBandGlobs: z.array(z.string()).nullable().default(null),
   versionFiles: versionFilesSchema,
   base: z.string().optional().describe("Base override; omit to auto-detect."),
@@ -99,6 +120,7 @@ export const schema = z.object({
     lintCmd: z.string().nullable().optional(),
     testCmd: z.string().nullable().optional(),
     stepTimeoutSec: z.number().int().min(30).max(3600).optional(),
+    loadWaitSec: z.number().int().min(0).max(3600).optional(),
     ciSuite: z.boolean().nullable().optional(),
   }).default({}).describe("ship_build params (project extension commands)."),
   codexGate: z.boolean().default(false).describe("Codex is installed: return after a green build with stage \"build-done\", needs \"codex-judgment\". Re-call with `codex` set once the review is handled."),
@@ -187,6 +209,34 @@ export function landedBump(cwd, base, version, commitMessage = null, versionFile
   return { vNew: version, vOld: baseVersion, commit: hit[0] };
 }
 
+/**
+ * PR title and body for a ship_run call that passed none. ship_release requires both; a
+ * missing body used to end the ship after a green build with "ship_release params invalid".
+ * Title: the branch's oldest work commit subject (release and merge commits skipped), else
+ * the branch name. Body: the CHANGELOG entry, else the work commit subjects as a list.
+ * @returns {{ title: string, body: string, defaulted: string[] }}
+ */
+export function prTextDefaults(params, { cwd, base, branch }, log = gitTry) {
+  const defaulted = [];
+  const subjects = () => String(log(["log", "--no-merges", "--reverse", "--format=%s", `origin/${base}..HEAD`], { cwd }) || "")
+    .split("\n").map((l) => l.trim()).filter((l) => l && !/^chore\(release\): v\d/.test(l));
+  let list = null;
+  let title = typeof params.title === "string" && params.title.trim() ? params.title : null;
+  if (!title) {
+    list = subjects();
+    title = list[0] || branch || "ship";
+    defaulted.push("title");
+  }
+  let body = typeof params.body === "string" ? params.body : null;
+  if (body === null) {
+    const entry = typeof params.changelogEntry === "string" ? params.changelogEntry.trim() : "";
+    list = list || (entry ? [] : subjects());
+    body = entry || list.map((l) => `- ${l}`).join("\n");
+    defaulted.push("body");
+  }
+  return { title, body, defaulted };
+}
+
 function defaultTools() {
   // Imported lazily so a test can inject mocks without loading the real handlers.
   return Promise.all([
@@ -208,6 +258,7 @@ function defaultDeps() {
   return {
     tools: null,
     rebase: mergeOnto,
+    turn: enterShipTurn,
     survival: survivalGate,
     recordDecisions,
     probe: probeCiQuota,
@@ -273,6 +324,31 @@ export async function handler(params, injected = {}) {
   }
   const deps = { ...defaultDeps(), ...injected };
   if (params.landPr) return landDependabotPr(params, deps);
+  // The repo's ship turn (lib/ship-turn.js) is held from the start of the stages to the merge. When the call
+  // ends it is given back — or parked for a moment at a decision point the model answers right away, so the
+  // ship keeps its place for the next call.
+  const held = { turn: null };
+  let result;
+  try {
+    result = await runStages(params, deps, held);
+  } catch (e) {
+    // Nothing that throws past the stages may keep the place: the next ship would wait for a heartbeat to expire.
+    try { if (held.turn && held.turn.held) held.turn.leave(); } catch { /* the ticket frees itself once this process is gone */ }
+    throw e;
+  }
+  const turn = held.turn;
+  if (turn && turn.held) {
+    const parkMs = result && result.ok === false ? TURN_PARK_MS[result.needs] || 0 : 0;
+    if (parkMs > 0 && turn.park(parkMs)) {
+      if (result.partial && result.partial.turn) result.partial.turn = { ...result.partial.turn, parkedForSec: Math.round(parkMs / 1000) };
+    } else {
+      turn.leave();
+    }
+  }
+  return result;
+}
+
+async function runStages(params, deps, held) {
   const tools = deps.tools || await defaultTools();
   const { cwd, lang } = params;
   const out = { ok: true, stage: "start", stagesRun: [], stagesSkipped: [], warnings: [] };
@@ -294,12 +370,21 @@ export async function handler(params, injected = {}) {
       throw e;
     }
   };
-  // A build step the time limit stopped is a harness stop, not a red test (often a loaded machine): retry it with a
-  // doubled limit before the ship ends as build-red, instead of handing the restart to the caller.
+  // A build step the time limit stopped is a harness stop, not a red test: retry it with a doubled limit before
+  // the ship ends as build-red, instead of handing the restart to the caller. Not when ship_build already raised
+  // the limit in place (limitStretched: the machine was under load and the step got its extra time up to the
+  // call ceiling) — a restart from zero under the same load only repeats the wait.
+  const noteLoad = (b) => {
+    if (!b || (!b.loadWait && !b.limitStretched)) return;
+    const m = out.machineLoad || { waitedMs: 0, stretched: [] };
+    out.machineLoad = { waitedMs: m.waitedMs + ((b.loadWait && b.loadWait.waitedMs) || 0), stretched: [...m.stretched, ...(b.limitStretched || [])] };
+  };
+  const stretchedStep = (b) => (b.limitStretched || []).some((x) => x.step === b.timeoutHit.step);
   const buildCall = async (p) => {
     let q = p;
     let b = await call("ship_build", q);
-    for (let tries = 0; b && !b.success && b.timeoutHit && tries < BUILD_TIMEOUT_RETRIES; tries++) {
+    noteLoad(b);
+    for (let tries = 0; b && !b.success && b.timeoutHit && !stretchedStep(b) && tries < BUILD_TIMEOUT_RETRIES; tries++) {
       const cur = b.timeoutHit.limitSec || q.stepTimeoutSec || 300;
       if (cur >= BUILD_TIMEOUT_CAP_SEC) break;
       const next = Math.min(cur * 2, BUILD_TIMEOUT_CAP_SEC);
@@ -307,6 +392,7 @@ export async function handler(params, injected = {}) {
       (out.buildTimeoutRetries = out.buildTimeoutRetries || []).push({ step: b.timeoutHit.step, fromSec: cur, toSec: next });
       q = { ...q, stepTimeoutSec: next };
       b = await call("ship_build", q);
+      noteLoad(b);
     }
     return b;
   };
@@ -333,6 +419,26 @@ export async function handler(params, injected = {}) {
     if (rec && rec.count) out.mergeDecisions = { recorded: rec.count, committed: !!rec.committed };
     return null;
   };
+
+  /** Not ready, uncommitted work or open gaps: the `needs` a preflight result ends the ship with, else null. */
+  const preflightStop = (r) => {
+    if (!r.ready && r.uncommittedWork) {
+      return needs("uncommitted-work", { files: r.uncommittedWork.files, ahead: r.uncommittedWork.ahead, warnings: r.warnings || [] },
+        { hint: "commit the listed tracked changes as the ship's work commit (conventional message from the PR title), then call ship_run again" });
+    }
+    if (!r.ready) return needs("preflight-failed", { errors: r.errors || [], warnings: r.warnings || [] });
+    if (!r.needsRebase && r.validationGaps && r.validationGaps.length && !params.acceptGaps) {
+      return needs("validation-gaps", { gaps: r.validationGaps }, { hint: "close the gaps, call ship_run again with the updated validation" });
+    }
+    return null;
+  };
+  const preflightParams = (earlyPush, autoPush = true) => ({
+    earlyPush, ...(autoPush ? {} : { autoPush: false }), validation: params.validation, outOfBandGlobs: params.outOfBandGlobs,
+    ...(params.versionFiles ? { versionFiles: params.versionFiles } : {}),
+    ...(params.base ? { base: params.base } : {}),
+  });
+
+  let turn = null;
 
   try {
     let cp = deps.checkpoint.open(cwd) || {};
@@ -361,26 +467,57 @@ export async function handler(params, injected = {}) {
     const bumped = !!steps.bump;
     let pre = run.preflight || null;
 
+    // ── the repo's ship turn ─────────────────────────────────────────────────
+    if (!merged && params.shipTurn !== false) {
+      stage = "turn";
+      let stop = null;
+      let checked = false;
+      let lastNote = 0;
+      const onWait = async ({ position, ahead, waitedMs }) => {
+        // Before a long wait: a ship that cannot run anyway (dirty tree, open gaps) says so now,
+        // not after its turn came. Nothing is pushed here (no early push, no catch-up push of unpushed
+        // commits) — a push starts CI, and CI starts when the turn is ours.
+        if (!checked && !bumped) {
+          checked = true;
+          const r = await call("ship_preflight", preflightParams(false, false));
+          out.preflight = r;
+          stop = preflightStop(r);
+          if (stop) return "abort";
+        }
+        if (deps.progress && deps.now() - lastNote >= TURN_NOTE_MS) {
+          lastNote = deps.now();
+          const names = ahead.map((a) => a.branch).filter(Boolean).slice(0, 3).join(", ");
+          deps.progress(`ship turn: waiting ${fmtMin(waitedMs)}, place ${position} (${ahead.length} ahead${names ? `: ${names}` : ""})`);
+        }
+        return undefined;
+      };
+      turn = await deps.turn(cwd, {
+        branch: cp.branch || gitTry(["rev-parse", "--abbrev-ref", "HEAD"], { cwd }) || null, worktree: cwd,
+        waitMs: (params.turnWaitSec ?? DEFAULT_TURN_WAIT_MS / 1000) * 1000, onWait,
+      });
+      held.turn = turn;
+      out.turn = { outcome: turn.outcome, waitedMs: turn.waitedMs, position: turn.position, ...(turn.reason && { reason: turn.reason }) };
+      if (stop) return stop;
+      if (turn.outcome === "timeout") {
+        return needs("turn-wait", { position: turn.position, ahead: turn.ahead, waitedMs: turn.waitedMs, parked: !!turn.parked },
+          { hint: "other ships of this repo are still ahead; this ship's place is kept. Call ship_run again with the same params — do not build, merge or push by hand meanwhile" });
+      }
+      stage = "preflight";
+    }
+
     // ── preflight + conflict-free rebase loop ────────────────────────────────
     if (!merged && !bumped) {
       for (let round = 0; ; round++) {
-        const r = await call("ship_preflight", {
-          earlyPush: params.earlyPush, validation: params.validation, outOfBandGlobs: params.outOfBandGlobs,
-          ...(params.versionFiles ? { versionFiles: params.versionFiles } : {}),
-          ...(params.base ? { base: params.base } : {}),
-        });
+        const r = await call("ship_preflight", preflightParams(params.earlyPush));
         out.preflight = r;
-        if (!r.ready && r.uncommittedWork) {
-          return needs("uncommitted-work", { files: r.uncommittedWork.files, ahead: r.uncommittedWork.ahead, warnings: r.warnings || [] },
-            { hint: "commit the listed tracked changes as the ship's work commit (conventional message from the PR title), then call ship_run again" });
-        }
-        if (!r.ready) return needs("preflight-failed", { errors: r.errors || [], warnings: r.warnings || [] });
+        const stop = preflightStop(r);
+        if (stop && !r.ready) return stop;
         if (r.needsRebase) {
           if (round >= MAX_REBASE_ROUNDS) return needs("rebase-required", { reason: "base kept moving during the rebase loop" });
           const rb = deps.rebase(r.base, cwd);
           if (!rb.ok) {
-            return needs("conflict", { base: r.base, files: rb.files || [], reason: rb.reason, method: "merge" },
-              { hint: `git merge origin/${r.base}, resolve hunk by hunk keeping both intents (merge-safety.md; never --ours/--theirs), commit, push, then call ship_run again` });
+            return needs("conflict", { base: r.base, files: rb.files || [], reason: rb.reason, method: "merge", ...(rb.generatedFiles ? { generatedFiles: rb.generatedFiles } : {}) },
+              { hint: `git merge origin/${r.base}, resolve hunk by hunk keeping both intents (merge-safety.md; never --ours/--theirs${rb.generatedFiles ? `, except the generatedFiles: those take the base's side, git checkout --theirs -- <file>` : ""}), commit, push, then call ship_run again` });
           }
           out.rebased = { rounds: round + 1, ...rb };
           continue;
@@ -505,9 +642,11 @@ export async function handler(params, injected = {}) {
       rel = { ...steps.release, success: true, resumed: true };
     } else {
       let rebuilt = false;
+      const prText = prTextDefaults(params, { cwd, base: pre.base, branch: pre.branch });
+      if (prText.defaulted.length) out.warnings.push(`PR ${prText.defaulted.join(" and ")} not passed — derived from the branch's commits`);
       for (let attempt = 0; attempt < 4; attempt++) {
         rel = await call("ship_release", {
-          base: pre.base, title: params.title, body: params.body,
+          base: pre.base, title: prText.title, body: prText.body,
           commitMessage: params.commitMessage || (version ? `chore(release): v${version}` : null),
           ...(params.tag !== undefined ? { tag: params.tag } : {}),
           ...(bump ? { bump } : {}),
@@ -540,7 +679,7 @@ export async function handler(params, injected = {}) {
         if (rel.rebaseRequired) {
           if (!rel.autoRebased) {
             const rb = deps.rebase(pre.base, cwd);
-            if (!rb.ok) return needs("conflict", { base: pre.base, files: rb.files || [], reason: rb.reason, method: "merge", prLeftOpen: rel.prLeftOpen || null });
+            if (!rb.ok) return needs("conflict", { base: pre.base, files: rb.files || [], reason: rb.reason, method: "merge", ...(rb.generatedFiles ? { generatedFiles: rb.generatedFiles } : {}), prLeftOpen: rel.prLeftOpen || null });
             out.rebased = { ...(out.rebased || {}), afterRelease: rb };
           }
           if (pre.mode === "git") {
@@ -565,6 +704,8 @@ export async function handler(params, injected = {}) {
       if (rel && !rel.merged && rel.rebaseRequired) return needs("rebase-required", { error: rel.error });
     }
     out.release = rel;
+    // Landed: the next ship of this repo may start now, cleanup and hygiene need no turn.
+    if (turn && turn.held && rel && rel.merged) turn.leave();
 
     // ── cleanup ──────────────────────────────────────────────────────────────
     stage = "cleanup";
@@ -596,6 +737,17 @@ export async function handler(params, injected = {}) {
       tests.push({ method: "CI-Checks", result: `${rel.checks.status}${rel.checks.passed ? ` · ${rel.checks.passed} ✓` : ""}${rel.checks.waitedMs ? ` · ${Math.round(rel.checks.waitedMs / 1000)} s` : ""}` });
     }
     if (out.hygiene && out.hygiene.tests) tests.push(out.hygiene.tests);
+    if (out.turn && out.turn.waitedMs >= 10_000) {
+      tests.push({ method: lang === "en" ? "Ship turn" : "Ship-Reihenfolge", result: lang === "en" ? `waited ${fmtMin(out.turn.waitedMs)} for ${out.turn.position - 1} ship(s) ahead` : `${fmtMin(out.turn.waitedMs)} auf ${out.turn.position - 1} Ship(s) davor gewartet` });
+    }
+    const ml = out.machineLoad;
+    if (ml && (ml.waitedMs >= 10_000 || ml.stretched.length)) {
+      const en = lang === "en";
+      const parts = [];
+      if (ml.waitedMs >= 10_000) parts.push(en ? `waited ${fmtMin(ml.waitedMs)} for a free machine` : `${fmtMin(ml.waitedMs)} auf freie Ressourcen gewartet`);
+      if (ml.stretched.length) parts.push(en ? `time limit raised ${ml.stretched.length}x under load` : `Zeitlimit ${ml.stretched.length}x unter Last verlängert`);
+      tests.push({ method: en ? "Machine load" : "PC-Last", result: parts.join(" · ") });
+    }
     const dur = shipDurationTest(summary, lang);
     if (dur) tests.push(dur);
     return {

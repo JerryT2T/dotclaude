@@ -56,17 +56,17 @@ async function relinkDeps(opts) {
 export const SHIP_CLI = fileURLToPath(new URL("./cli.js", import.meta.url));
 
 const MIN = 60_000;
-/** Hard ceilings per step — above the longest legitimate run (build 15 min, CI watch 10 min + push/merge). */
+/** Hard ceilings per step — above the longest legitimate run (build 15 min; CI wait 30 min + 10 min suite registration + push/merge). */
 export const SHIP_TIMEOUTS_MS = {
   ship_preflight: 10 * MIN,
   ship_build: 25 * MIN,
   ship_version_bump: 5 * MIN,
-  ship_release: 40 * MIN,
+  ship_release: 55 * MIN,
   ship_promote: 20 * MIN,
   ship_cleanup: 10 * MIN,
   ship_hygiene: 10 * MIN,
-  // preflight + build + release + cleanup in one call (build 25 + CI watch 40 + rest)
-  ship_run: 90 * MIN,
+  // turn wait + preflight + build + release + cleanup in one call (turn wait 40 + build 25 + release 55 + rest)
+  ship_run: 130 * MIN,
 };
 
 const TOOLS = [

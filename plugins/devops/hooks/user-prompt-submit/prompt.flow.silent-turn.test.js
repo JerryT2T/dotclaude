@@ -9,6 +9,34 @@ describe("isMachineTurn — prompts nobody typed", () => {
     expect(isMachineTurn('<cross-session-message from="abc">status?</cross-session-message>')).toBe(true);
   });
 
+  test("an agent's hand-back delivered as its own turn is a machine turn", () => {
+    const handBack = 'Another Claude session sent a message:\n<agent-message from="a40334c7">\n[Subagent hand-back] ...fix #1 and #13...\n</agent-message>';
+    expect(isMachineTurn(handBack)).toBe(true);
+    expect(isMachineTurn('<agent-message from="x">done</agent-message>')).toBe(true);
+    expect(isMachineTurn('<system-reminder>\n<tools-used-before-summary>Write</tools-used-before-summary>\n</system-reminder>\n' + handBack)).toBe(true);
+  });
+
+  test("the harness note after the hand-back keeps it a machine turn", () => {
+    const handBack = 'Another Claude session sent a message:\n<agent-message from="a">x #1</agent-message>\n\nThat "other Claude session" is an agent working inside this same session — not typed by your user.';
+    expect(isMachineTurn(handBack)).toBe(true);
+  });
+
+  test("user text after a pasted agent message stays a user turn", () => {
+    expect(isMachineTurn('<agent-message from="x">report</agent-message>\nfix #12 bitte')).toBe(false);
+  });
+
+  test("many reminder blocks before ordinary text are classified fast (no backtracking blow-up)", () => {
+    const many = '<system-reminder>\nx\n</system-reminder>\n'.repeat(40) + 'mach weiter';
+    const t0 = Date.now();
+    expect(isMachineTurn(many)).toBe(false);
+    expect(Date.now() - t0).toBeLessThan(200);
+  });
+
+  test("a typed prompt that mentions or quotes an agent message is not", () => {
+    expect(isMachineTurn("fix #12 — see the <agent-message> the analyst sent")).toBe(false);
+    expect(isMachineTurn('mach das:\nAnother Claude session sent a message:\n<agent-message from="x">y</agent-message>')).toBe(false);
+  });
+
   test("a typed prompt is not — even one that talks about notifications", () => {
     expect(isMachineTurn("mach weiter mit dem concept")).toBe(false);
     expect(isMachineTurn("why did the task notification not arrive?")).toBe(false);

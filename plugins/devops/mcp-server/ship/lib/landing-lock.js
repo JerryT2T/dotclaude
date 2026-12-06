@@ -31,9 +31,11 @@ export const LOCK_NAME = "devops-landing.lock";
 export const DEFAULT_WAIT_MS = 10 * 60_000;
 export const DEFAULT_MAX_HOLD_MS = 25 * 60_000;
 // ship_release's values: the holder beats every 30 s; a lock whose heartbeat is
-// older than 150 s (≈ 2 min plus one blocking 60 s git/gh call) is stale. The
-// pid check cannot see a dead ship call — the pid is the session's long-lived
-// MCP server — so the heartbeat is what frees the lock.
+// older than 150 s (≈ 2 min plus one blocking 60 s git/gh call) is stale. A ship
+// tool runs in its own short-lived process (ship/cli.js, started per call), so a
+// dead ship call is seen by the pid check at once; the heartbeat covers a holder
+// on another host and a reused pid. The CI wait is synchronous — no timer fires
+// in it — so release.js refreshes the lock on every polling round (onTick).
 export const LANDING_LOCK_HEARTBEAT_MS = 30_000;
 export const LANDING_LOCK_TTL_MS = 150_000;
 const GUARD_STALE_MS = 30_000;

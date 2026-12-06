@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.432.0] — 2026-12-06
+
+### Added
+- Ships of one repo take turns, first come, first served: a ship draws a ticket before its preflight, keeps its place through build, CI and merge, and a ship that is not first neither builds nor pushes. Each ship builds once and runs CI once. Ships of other repos never wait on each other.
+- `ship_build` asks the load governor before build, lint and test and waits (bounded, visible as progress) while the machine is over budget; the wait does not count against the step limit.
+- A step that reaches its time limit on a pressed machine gets its limit doubled in place instead of being killed and restarted; the 25 min ceiling stays.
+- Files the plugin writes itself (built-in list plus the gitattribute `devops-generated`) merge without a question: the base's state wins, the ship rewrites its part.
+
+### Changed
+- The CI wait keeps going while checks are pending and none is red, up to 30 min; the suite's registration time has its own budget and transient GitHub errors (5xx, timeouts) are retried.
+- The full-suite lock is per project instead of machine-wide; across projects the load governor decides.
+
+### Fixed
+- Preflight pushes the unpushed commits of the ship's own branch instead of ending the ship.
+- `ship_run` derives PR title and body when none is passed instead of failing validation.
+- Local git calls time out after 60 s instead of 15 s.
+- Lock and wait times are recorded in the ship timings for stopped and blocked calls too.
+
+## [0.431.2] — 2026-12-06
+
+### Fixed
+- Load governor: `wait <id>` grants a one-shot pass bound to session, cwd and command, so an admitted command is not deferred again.
+- Agent card relay remembers per session that mid-turn text is narrated; tool calls are no longer held once that text left the transcript tail.
+- Dead processes and their session records no longer block completion cards; the oldest live process start is the fail-closed fallback.
+- Full-suite lock is created and taken over atomically, so two sessions cannot both hold it.
+- A subagent's hand-back turn counts as a machine turn (no issue question on the agent's numbers); the matcher is anchored and backtracking-free.
+- Token guard blocks only a repo-wide Grep that lifts its 250-line cap (`head_limit` 0 or above 250); the tracked project map is rendered into a private temp dir; numbers print in en-US grouping.
+- Linked worktrees are detected case-insensitively on Windows; the merge guard allows `--ours/--theirs` on lockfiles and the project map.
+- Upstream slug and ship-verify watcher order no longer depend on readdir order.
+- Project threads are told up front how PRs are opened; result format asks for at most 3 points; the card states a web-UI change needs a browser check.
+- Session grader counts each card refusal under its own rule.
+
 ## [0.431.0] — 2026-12-06
 
 ### Changed

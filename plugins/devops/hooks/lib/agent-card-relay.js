@@ -1,6 +1,6 @@
 /**
  * @module agent-card-relay
- * @version 0.4.0
+ * @version 0.5.0
  * @description Did the user actually see the agent card?
  *
  *   pre.agent.announce hands Claude the agent card on every spawn with "show
@@ -273,8 +273,31 @@ function narrationSeen(transcriptText) {
  * When it does, a card the model writes before its next tool call never
  * reaches the user verbatim.
  */
-function progressUpdates(transcriptText, env = process.env) {
-  if (narrationSeen(transcriptText)) return true;
+const NARRATION_FLAG = 'dotclaude-devops-narration-seen';
+
+/**
+ * narrationSeen, remembered per session. Narration blocks are rare (one per
+ * mid-turn text) and the hooks read only a 512 KB tail: in a long turn with
+ * large tool results the last one scrolled out, the verdict flipped back to
+ * the opt-out env, and pre.agent.relay held a call the announce text had told
+ * to relay at the turn end (2026-12-06, four holds in one session). The mode
+ * is session-wide, so once seen it stays seen. No session id → tail only.
+ */
+function narrationSticky(transcriptText, sessionId) {
+  let file = null;
+  if (sessionId) {
+    try {
+      file = require('./session-id').sessionFile(NARRATION_FLAG, String(sessionId).replace(/[^A-Za-z0-9_-]/g, ''));
+      if (fs.existsSync(file)) return true;
+    } catch { file = null; }
+  }
+  if (!narrationSeen(transcriptText)) return false;
+  if (file) { try { require('./session-id').writeSessionFile(file, '1'); } catch { /* tail still decides */ } }
+  return true;
+}
+
+function progressUpdates(transcriptText, env = process.env, sessionId = null) {
+  if (narrationSticky(transcriptText, sessionId)) return true;
   if (updatesOptedOut(env)) return false;
   const turn = currentTurn(transcriptText);
   for (let i = turn.length - 1; i >= 0; i--) {
@@ -366,6 +389,8 @@ module.exports = {
   cardShownIn,
   isNarration,
   narrationSeen,
+  narrationSticky,
+  NARRATION_FLAG,
   progressUpdates,
   updatesOptedOut,
   currentTurn,

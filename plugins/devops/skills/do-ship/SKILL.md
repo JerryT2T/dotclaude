@@ -94,7 +94,7 @@ Handle the need, then call `ship_run` again with the same params (plus what `res
 | `rebase-required` | base kept moving: merge `origin/<base>` in again as above, re-call |
 | `merge-decisions` | upstream changes from other shippers are missing from the candidate tree (`detail.lost`, `survivedCount`, `anchor`): restore `unseen-lost` / `moved` hunks into the new structure, classify the overlaps, record decisions in `.claude/merge-decisions.json`, surface what only the user can decide — visual → ALWAYS an auto-concept page (Basis \| other shipper \| you \| proposal); text questions only for non-visual logic/structure, ≤ 3. Lockout: park this branch with the prepared decisions, the run continues. After the merge: one `gh pr comment` on each overruled earlier PR. Re-call with `mergeDecisions: { resolved }` — `deep-knowledge/merge-decisions.md` |
 | `validation-gaps` | close the listed gaps, re-call with updated `validation`; `acceptGaps: true` only when the user said to ship as-is |
-| `build-red` | `ship-blocked` card with the failing steps; `timeoutHit` here means `ship_run` already retried the timed-out step twice with a doubled limit (300 → 600 → 1200 s, cap 3600): re-call once with `build.stepTimeoutSec: 3600`, or run the step separately |
+| `build-red` | `ship-blocked` card with the failing steps; `timeoutHit` here means `ship_run` already retried the timed-out step twice with a doubled limit (300 → 600 → 1200 s, cap 3600): re-call once with `build.stepTimeoutSec: 3600`, or run the step separately. With `partial.machineLoad.stretched` the step already got its extra time under machine load: say so on the card and re-call when the machine is free, not with a higher limit |
 | `codex-judgment` | the Codex gate above |
 | `bump-required` / `major-bump` | pass `bump`; major → ask, then `majorConfirmed: true` (lockout: BLOCK) |
 | `bump-mismatch` | the version WAS raised: bring `detail.mismatches` to `vNew` by hand, re-call (the bump is never repeated) |
@@ -103,7 +103,10 @@ Handle the need, then call `ship_run` again with the same params (plus what `res
 | `checks-failed` | real red checks → `ship-blocked` with names + links. `ciQuotaDecisionNeeded` → ask the user (skip-checks / wait), re-call with `quotaDecision`; never `skipChecks` on your own (`deep-knowledge/release-results.md` § Account-limited CI) |
 | `release-failed` | `ship-blocked` with `detail.error`; `prLeftOpen` names the open draft |
 | `land-refused` | `landPr` only: the PR is not an eligible Dependabot PR — report `detail.reason`, land nothing, never fall back to `gh pr merge` |
+| `turn-wait` | other ships of this repo are ahead (`detail.position`, `detail.ahead`) and the wait hit its bound; this ship's place is kept. Re-call with the same params. Never build, merge or push by hand meanwhile, and never pass `shipTurn: false` to jump the order |
 | `tool-error` | re-call once; again → the fallback pipeline from the stage named |
+
+**One ship of a repo at a time, in the order they came.** `ship_run` takes a place in the repo's turn order before its preflight (`lib/ship-turn.js`; result `turn { outcome, waitedMs, position }`). A ship that is not first waits without building or pushing (a push would start CI) — the progress lines name its place — and then builds once, on a base no other ship moves under it. Ships of other repos never wait on each other. The place survives the quick round trips (`codex-judgment` 10 min, `bump-required` / `uncommitted-work` 3 min, `turn-wait`); every other decision point gives it back, so answer those three without detours.
 
 **Never retry a merged release.** `ship_run` reads `merged` first and never calls release again for a landed merge; never call `ship_release` yourself after a `merged` result either (double-ship).
 

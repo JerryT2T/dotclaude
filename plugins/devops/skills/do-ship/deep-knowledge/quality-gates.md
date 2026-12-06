@@ -44,8 +44,8 @@ jobs + the aggregate `suite`) or a local full run recorded for that tree.
   source file has none) and returns `testScope: "related"`, `fullSuiteVia: "ci"`;
   the PR's `suite` check is the full-suite gate.
   `ship_release` then waits for the `suite` check, including its registration right after a
-  draft goes ready (grace `DEVOPS_SHIP_SUITE_REGISTER_GRACE_MS`, default 600s, within
-  `checksTimeoutSec`); it never starts a local full run while that check is pending or not yet
+  draft goes ready (grace `DEVOPS_SHIP_SUITE_REGISTER_GRACE_MS`, default 600s, on top of
+  `checksTimeoutSec`, not taken from it); it never starts a local full run while that check is pending or not yet
   reported. The local fallback applies only if it never appears, is skipped, or quota blocks.
 - No CI suite, quota exhausted (GitHub Actions minutes ran out — it happens regularly),
   or the diff touches package.json / lockfiles / vitest config: `ship_build` runs the full
@@ -77,6 +77,28 @@ separately and pass a narrower `testCmd`; name the limit on the card. The limit
 clock does not run while the test step waits on the machine-wide suite lock
 (extended by the measured wait, max 35 min); `ship_run` reports progress every 30 s.
 
+### Machine load
+
+Before the build, lint and test step, `ship_build` asks the load governor
+(`lib/load-gate.js`, the admission a shell command passes in
+`pre.governor.gate`). While CPU, disk or RAM is pressed — an app with priority,
+the 80 % budget, short RAM — the step waits and asks again every 5 s; the load
+is read anew before every step, so a machine that frees up is used at once and
+one that fills up is not loaded further. The wait never counts against the step
+limit. It is bounded by `loadWaitSec` (default **600 s** for the whole call,
+`0` = never wait); after it the step starts anyway and `warnings` names it.
+Result: `loadWait: { waitedMs, waits: [{ step, waitedMs, outcome, reason }] }`.
+
+A step that reaches its limit while the machine is pressed is slow, not stuck:
+its limit **doubles in place** instead of a stop and a restart from zero
+(`limitStretched: [{ step, fromSec, toSec, reason }]`, a progress line names it).
+The load is asked again at each new limit; the 25 min ceiling of the call stays.
+`ship_run` does not retry a step that was stretched and still timed out — the
+same load would only repeat the wait: `build-red` then carries `timeoutHit`
+and `partial.machineLoad`. Without a governor on the machine a CPU sample
+(≥ 85 % busy) decides. Ships of other repos are held back only by this — the
+turn order and the full-suite lock are per repo.
+
 ## Deploy-Parity Build (Step 2.5)
 
 The gates above run in the warm working copy. The deploy host does not: it
@@ -89,8 +111,12 @@ line. Reference: `{PLUGIN_ROOT}/deep-knowledge/deploy-parity.md`.
 ## Pre-Merge CI Checks Gate
 
 After the PR is created (or reused) and before the merge, `ship_release`
-calls `gh pr checks --watch --fail-fast` on the PR number. Default timeout:
-**600s** (10 min), configurable via `checksTimeoutSec`.
+polls the PR's checks itself (`gh pr checks --json`, or REST) every 10 s. It keeps
+waiting while checks are pending and none is red, ends at once on a red check
+(fail-fast) and at the upper bound at the latest: **1800s** (30 min), configurable
+via `checksTimeoutSec`. A transient GitHub error during the wait (HTTP 5xx, timeout,
+dropped connection) is ridden out and reported as `checks.watchWarning`, not as a
+verdict. Every round refreshes the landing lock and the ship queue ticket.
 
 Outcomes:
 - **all green** → merge proceeds. Result includes `checks: { status: "passed", passed: N }`.

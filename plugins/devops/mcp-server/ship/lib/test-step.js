@@ -71,6 +71,16 @@ export function parseLockWait(output) {
   return holder ? { waitedMs: null, gaveUp: false, holder } : null;
 }
 
+/**
+ * A run stopped while it still waited prints neither "acquired after" nor "waited N min", so
+ * its wait parsed as unknown and never reached the telemetry. Take the wall time the live
+ * meter (createLockWatch) measured instead.
+ */
+export function withMeasuredWait(lockWait, measuredMs) {
+  if (!lockWait || lockWait.waitedMs != null || !(measuredMs > 0)) return lockWait;
+  return { ...lockWait, waitedMs: Math.round(measuredMs), stopped: true };
+}
+
 /** Longest lock wait that extends a step limit — the suite-lock itself gives up and runs anyway after 30 min. */
 export const MAX_LOCK_EXTENSION_MS = 35 * 60_000;
 

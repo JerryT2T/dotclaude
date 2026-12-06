@@ -46,7 +46,10 @@ const DEFAULTS = Object.freeze({
   // reserveMs: an admitted job's expected peak is reserved this long (it is not measured yet).
   // slotsOverBudget: builds/tests allowed at once while ANY resource (CPU, GPU, disk, RAM) is over the
   // 80 % budget. 0 = none start until the machine is back under it (a running one keeps running).
-  admission: { defaultMB: 1024, headroomMB: 4096, staleMs: 60000, slotsUnderPriority: 1, slotsOverBudget: 0, reserveMs: 30000, slotCpuPct: 5 },
+  // passTtlMs: `cli.js wait <id>` that admits grants a one-shot pass bound to the queue entry's
+  // session, cwd and exact command (`wait --command` grants none); the gate
+  // honors it this long even when the load is back over the threshold (no wait-admit-refuse loop).
+  admission: { defaultMB: 1024, headroomMB: 4096, staleMs: 60000, slotsUnderPriority: 1, slotsOverBudget: 0, reserveMs: 30000, slotCpuPct: 5, passTtlMs: 120000 },
   infraGraceMs: 20000,
   selfLoopMs: 60000,
   starvationMs: 30 * 60000,
@@ -86,6 +89,7 @@ function paths(base = home()) {
     inflight: path.join(base, 'inflight'),
     queue: path.join(base, 'queue'),
     admitted: path.join(base, 'admitted.json'),
+    passes: path.join(base, 'passes'),
     logs: path.join(base, 'logs'),
   };
 }

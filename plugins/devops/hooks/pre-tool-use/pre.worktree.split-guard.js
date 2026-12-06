@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook pre.worktree.split-guard
- * @version 0.2.0
+ * @version 0.2.1
  * @event PreToolUse
  * @plugin devops
  * @matcher Bash|PowerShell
@@ -31,9 +31,9 @@
 require('../lib/plugin-guard');
 
 const { execFileSync } = require('node:child_process');
-const path = require('node:path');
 const { isActive: sentinelActive } = require('../lib/ship-sentinel');
 const { gitCommandRe, matchesGitCommand, WORD_END } = require('../lib/ship-guard-match');
+const { isLinkedWorktree } = require('../lib/linked-worktree');
 
 // Mutating commands that create the limbo state when run from the main root.
 // Conservative set per spec: commit, checkout -b, merge.
@@ -58,14 +58,6 @@ function gitOut(args, cwd) {
 
 function isGitRepo(cwd) {
   return gitOut(['rev-parse', '--is-inside-work-tree'], cwd) === 'true';
-}
-
-// True when cwd is a LINKED worktree (git-dir != git-common-dir).
-function isLinkedWorktree(cwd) {
-  const gitDir = gitOut(['rev-parse', '--git-dir'], cwd);
-  const commonDir = gitOut(['rev-parse', '--git-common-dir'], cwd);
-  if (!gitDir || !commonDir) return false;
-  return path.resolve(cwd, gitDir) !== path.resolve(cwd, commonDir);
 }
 
 // List active session worktree paths (under .claude/worktrees/), normalized.

@@ -109,7 +109,7 @@ describe("pre.test.fullguard", () => {
       writeFileSync(path.join(d, ".claude", "settings.json"), JSON.stringify({ enabledPlugins: { "devops@dotclaude": true } }));
       const run = () => spawnSync(process.execPath, [path.join(import.meta.dirname, "..", "pre-tool-use", "pre.test.fullguard.js")],
         { cwd: d, encoding: "utf8", windowsHide: true, input: JSON.stringify({ tool_name: "Bash", cwd: d, tool_input: { command: "npm test" } }),
-          env: { ...process.env, DEVOPS_ALLOW_FULL_SUITE: "" } });
+          env: { ...process.env, DEVOPS_ALLOW_FULL_SUITE: "", DOTCLAUDE_GOVERNOR_HOME: path.join(d, "governor") } });
       expect(run().status).toBe(0);
       writeFileSync(path.join(d, ".claude", ".ship-in-progress"), JSON.stringify({ ts: Date.now(), pid: 1 }));
       const blocked = run();

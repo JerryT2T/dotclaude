@@ -1,6 +1,6 @@
 import { describe, test, expect, beforeAll, afterAll } from "vitest";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -16,9 +16,9 @@ function commit(name) {
   git(["add", "."], work);
   git(["commit", "-qm", name], work);
 }
-function runHook() {
+function runHook(cwd = work) {
   const r = spawnSync(process.execPath, [HOOK], {
-    cwd: work, encoding: "utf8", input: JSON.stringify({ cwd: work }),
+    cwd, encoding: "utf8", input: JSON.stringify({ cwd }),
     env: { ...process.env, DEVOPS_DEFERRED_PHASE: "inline", DEVOPS_ALLOW_MAIN: "1", HOME: root, USERPROFILE: root },
   });
   return r.stdout || "";
@@ -95,5 +95,29 @@ describe("ss.git.check hook path", () => {
     writeFileSync(join(work, "dirty.txt"), "x");
     expect(runHook()).toMatch(/uncommitted/);
     rmSync(join(work, "dirty.txt"));
+  }, 60_000);
+});
+
+// A main-checkout subfolder whose cwd differs in letter case from the disk:
+// git prints --git-common-dir relative (inherits the cwd case) but --git-dir
+// absolute (disk case), and a plain string compare called it a worktree —
+// which hid the repo-wide stash finding.
+describe("ss.git.check main checkout seen from a subfolder", () => {
+  const flip = (p) => p.replace(/[A-Za-z]/g, c => (c === c.toUpperCase() ? c.toLowerCase() : c.toUpperCase()));
+  let subdir;
+  beforeAll(() => {
+    subdir = join(work, "Plugins", "Devops");
+    mkdirSync(subdir, { recursive: true });
+    writeFileSync(join(work, "a.txt"), "changed");
+    git(["stash", "push", "-q", "-m", "ss-git-check-subfolder"], work);
+  }, 60_000);
+  afterAll(() => { try { git(["stash", "clear"], work); } catch { /* best effort */ } });
+
+  test("the stash finding shows from a subfolder", () => {
+    expect(runHook(subdir)).toMatch(/stash entr/);
+  }, 60_000);
+
+  test.skipIf(process.platform !== "win32")("the stash finding shows when the subfolder cwd differs in letter case", () => {
+    expect(runHook(flip(subdir))).toMatch(/stash entr/);
   }, 60_000);
 });
