@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook pre.tokens.guard
- * @version 0.18.0
+ * @version 0.19.0
  * @event PreToolUse
  * @plugin devops
  * @description Block Read/Bash/Glob/Grep operations that would consume a
@@ -61,6 +61,14 @@
  *   defeats "retry to proceed", and a block in one project no longer
  *   pre-authorises another.
  *
+ *   A repo-wide Grep only blocks when its output can be large (0.19.0):
+ *   `output_mode: "content"` with no `head_limit`, `0`, or one above 100.
+ *   files_with_matches (Grep's default) and count return paths or numbers, and
+ *   a content search capped at <= 100 lines is small; all of them used to be
+ *   costed at a flat threshold and blocked (21 blocks in 14 days, most of them
+ *   files_with_matches/count). The project-map injection on the first broad
+ *   search is unchanged and independent of the block.
+ *
  *   "Broad" means no `path`, `.`, `/`, or a path that resolves to the project
  *   root itself (isRepoWide) — the absolute cwd used to slip past every check.
  *
@@ -71,6 +79,10 @@
  *   broad searches still hit the normal block. The injection combines:
  *   `.claude/project-map.md` (file-structure re-scoping hint), regenerated
  *   right before it is injected so a months-old copy never lands in context.
+ *   A git-TRACKED map is rendered into a temp file and injected from there
+ *   (0.19.0): rewriting it in place left ` M .claude/project-map.md` with only
+ *   a changed file count in 81 sessions, merge conflicts, and blocked writes on
+ *   main. ship_build regenerates the committed copy at ship time.
  */
 
 // Every sibling require here is guarded. A consumer's plugin cache can update
@@ -173,20 +185,52 @@ function isRepoWide(searchPath) {
 }
 
 /**
- * Regenerate `.claude/project-map.md` right before it is injected. The file is
- * gitignored in many checkouts and seeded into new worktrees as a copy, so the
- * one on disk can be months old (observed: 291 of 1074 files, from July). Runs
- * at most once per session and only when a broad search is about to happen;
- * any failure keeps the existing map.
+ * True unless git says for certain that `.claude/project-map.md` is not tracked
+ * here. `git ls-files --error-unmatch` exits 1 for an untracked path and 128
+ * outside a repo; anything else (timeout, git missing) counts as tracked, so a
+ * failure renders to a temp file instead of risking a dirty working tree.
  */
-function refreshProjectMap() {
-  const gen = path.join(__dirname, '..', '..', 'scripts', 'gen-project-map.mjs');
-  if (!fs.existsSync(gen)) return;
+function isMapTracked() {
   try {
-    require('child_process').execFileSync(process.execPath, [gen, cwd], {
+    const r = require('child_process').spawnSync('git',
+      ['ls-files', '--error-unmatch', '--', '.claude/project-map.md'],
+      { cwd, stdio: 'ignore', timeout: 3000, windowsHide: true });
+    if (r.error || r.signal) return true;
+    return !(r.status === 1 || r.status === 128);
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Current project-map text, regenerated right before it is injected. The file
+ * is gitignored in many checkouts and seeded into new worktrees as a copy, so
+ * the one on disk can be months old (observed: 291 of 1074 files, from July).
+ * Runs at most once per session and only when a broad search is about to
+ * happen. An untracked map is refreshed in place; a tracked one is rendered to
+ * a temp file so the working tree is never modified. Any failure returns the
+ * existing map.
+ */
+function currentProjectMap(projectMap, key) {
+  const gen = path.join(__dirname, '..', '..', 'scripts', 'gen-project-map.mjs');
+  if (fs.existsSync(gen)) {
+    const run = (args) => require('child_process').execFileSync(process.execPath, [gen, ...args], {
       stdio: 'ignore', timeout: 5000, windowsHide: true,
     });
-  } catch { /* keep the existing map */ }
+    if (isMapTracked()) {
+      const tmp = path.join(os.tmpdir(), `devops_projectmap_${key}_${process.pid}.md`);
+      try {
+        try { fs.unlinkSync(tmp); } catch { /* not there */ }
+        run(['--out', tmp, cwd]);
+        return fs.readFileSync(tmp, 'utf8');
+      } catch { /* fall back to the copy on disk */ } finally {
+        try { fs.unlinkSync(tmp); } catch { /* best effort */ }
+      }
+    } else {
+      try { run([cwd]); } catch { /* keep the existing map */ }
+    }
+  }
+  return fs.readFileSync(projectMap, 'utf8');
 }
 
 const SCOUT_CALL = 'Agent({ subagent_type: "devops:scout", model: "haiku", run_in_background: true, '
@@ -412,8 +456,14 @@ process.stdin.on('end', () => {
 
   else if (toolName === 'Grep') {
     if (isRepoWide(toolInput.path)) {
-      estimatedTokens = THRESHOLD;
-      description = 'Grep: full-repo search';
+      // Only content output without a small head_limit can be large; paths
+      // (files_with_matches, the default) and counts never are. A small call
+      // still falls through to the project-map injection below, then passes
+      // the threshold check.
+      const headLimit = Number(toolInput.head_limit);
+      const unbounded = !(headLimit > 0) || headLimit > 100;
+      estimatedTokens = toolInput.output_mode === 'content' && unbounded ? THRESHOLD : 0;
+      description = 'Grep: full-repo content search without a small head_limit';
     } else {
       process.exit(0);
     }
@@ -438,8 +488,7 @@ process.stdin.on('end', () => {
     const hasMap = fs.existsSync(projectMap);
     if (hasMap && !fs.existsSync(mapFlag)) {
       try {
-        refreshProjectMap();
-        const mapBody = fs.readFileSync(projectMap, 'utf8').trim();
+        const mapBody = currentProjectMap(projectMap, mapKey).trim();
         const text = [
           `[project-map] Before this broad ${toolName} (no narrower \`path\` set), here is the project's file structure.`,
           'Use it to re-scope: pick the directory that contains your target and pass it as the `path`',
