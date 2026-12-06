@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.431.1] — 2026-12-06
+## [0.431.2] — 2026-12-06
 
 ### Fixed
 - Load governor: `wait <id>` grants a one-shot pass bound to session, cwd and command, so an admitted command is not deferred again.
