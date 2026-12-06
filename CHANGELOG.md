@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.429.1] — 2026-12-06
+
+### Fixed
+- Load governor: `wait <id>` grants a one-shot pass bound to session, cwd and command, so an admitted command is not deferred again.
+- Agent card relay remembers per session that mid-turn text is narrated; tool calls are no longer held once that text left the transcript tail.
+- Dead processes and their session records no longer block completion cards; the oldest live process start is the fail-closed fallback.
+- Full-suite lock is created and taken over atomically, so two sessions cannot both hold it.
+- A subagent's hand-back turn counts as a machine turn (no issue question on the agent's numbers); the matcher is anchored and backtracking-free.
+- Token guard blocks only a repo-wide Grep that lifts its 250-line cap (`head_limit` 0 or above 250); the tracked project map is rendered into a private temp dir; numbers print in en-US grouping.
+- Linked worktrees are detected case-insensitively on Windows; the merge guard allows `--ours/--theirs` on lockfiles and the project map.
+- Upstream slug and ship-verify watcher order no longer depend on readdir order.
+- Project threads are told up front how PRs are opened; result format asks for at most 3 points; the card states a web-UI change needs a browser check.
+- Session grader counts each card refusal under its own rule.
+
 ## [0.429.0] — 2026-12-06
 
 ### Added
