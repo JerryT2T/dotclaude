@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.427.1] — 2026-12-06
+
+### Fixed
+- Session titles: the deferred title sweep is re-checked when its result reaches the session, so a live concept session is no longer renamed offline from a stale scan.
+
+## [0.427.0] — 2026-12-06
+
+### Added
+- Concept pages can be opened minimized without taking focus, for sessions that must not be interrupted (fullscreen game, presentation).
+
+## [0.426.1] — 2026-12-06
+
+### Fixed
+- devops Home: the Week bar keeps the last weekly usage reading until its reset instead of showing "–" once the live file is older than 15 minutes.
+
 ## [0.426.0] — 2026-12-05
 
 ### Fixed
