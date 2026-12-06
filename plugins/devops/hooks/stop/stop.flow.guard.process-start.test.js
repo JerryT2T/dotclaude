@@ -50,7 +50,8 @@ function transcript(dir) {
 function record(dir, startedAt) {
   const sessions = path.join(dir + "-home", ".claude", "sessions");
   fs.mkdirSync(sessions, { recursive: true });
-  fs.writeFileSync(path.join(sessions, "4242.json"), JSON.stringify({ pid: 4242, sessionId: SESSION, startedAt }));
+  // This test process is the hook's parent and alive: records of dead pids are ignored.
+  fs.writeFileSync(path.join(sessions, `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: SESSION, startedAt }));
 }
 
 function stop(dir, extra = {}) {

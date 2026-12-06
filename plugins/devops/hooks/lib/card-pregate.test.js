@@ -444,7 +444,8 @@ describe('card-pregate — work of an earlier process is not running', () => {
   const LAUNCH = Date.parse('2026-12-01T15:23:00.000Z');
   const stampedAgent = at => OPEN_AGENT.split('\n')
     .map(l => JSON.stringify({ ...JSON.parse(l), timestamp: new Date(at).toISOString() })).join('\n');
-  const record = (startedAt, pid = 4242) => {
+  // A live pid (this test process): records of dead processes are ignored.
+  const record = (startedAt, pid = process.pid) => {
     const dir = path.join(home, '.claude', 'sessions');
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, `${pid}.json`), JSON.stringify({ pid, sessionId: sid, startedAt }));
@@ -470,11 +471,25 @@ describe('card-pregate — work of an earlier process is not running', () => {
     expect(check({ ...ok, session_id: sid }, { home, tmp }).refuse).toBe(true);
   });
 
-  test('the latest of several records for the session decides', () => {
+  test('of several live records, the one of the process the hook runs under decides', () => {
     setup({ transcript: stampedAgent(LAUNCH) });
-    record(LAUNCH - 3600_000, 1111);
-    record(LAUNCH + 3600_000, 2222);
+    record(LAUNCH - 3600_000, process.ppid);
+    record(LAUNCH + 3600_000, process.pid);
+    expect(check({ ...ok, session_id: sid }, { home, tmp }).refuse).toBe(true);
+  });
+
+  test('the parent process record started after the launch → not running, despite an older live record', () => {
+    setup({ transcript: stampedAgent(LAUNCH) });
+    record(LAUNCH + 3600_000, process.ppid);
+    record(LAUNCH - 3600_000, process.pid);
     expect(check({ ...ok, session_id: sid }, { home, tmp }).refuse).toBe(false);
+  });
+
+  test('a newer record of a closed second process is ignored: the live launch still refuses', () => {
+    setup({ transcript: stampedAgent(LAUNCH) });
+    record(LAUNCH - 3600_000);
+    record(LAUNCH + 3600_000, 999999);
+    expect(check({ ...ok, session_id: sid }, { home, tmp }).refuse).toBe(true);
   });
 
   test('no session record still refuses', () => {
