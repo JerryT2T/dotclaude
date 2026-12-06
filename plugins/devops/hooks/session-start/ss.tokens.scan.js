@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook ss.tokens.scan
- * @version 0.3.0
+ * @version 0.4.0
  * @event SessionStart
  * @plugin devops
  * @description Scan project for expensive files and update config for the
@@ -143,9 +143,9 @@ const threshold = Math.round(planDefaults.estimatedLimitTokens * planDefaults.co
 const topFile = cfg.expensiveFiles[0];
 if (topFile) {
   process.stderr.write(
-    `[ss.tokens.scan] plan=${plan} threshold=${threshold.toLocaleString()} tokens ` +
+    `[ss.tokens.scan] plan=${plan} threshold=${threshold.toLocaleString('en-US')} tokens ` +
     `(${(planDefaults.confirmThresholdPct * 100).toFixed(0)}% of 200K). ` +
     `Scanned ${allFiles.length} files. ` +
-    `Largest: ${topFile.path} (~${topFile.estimatedTokens.toLocaleString()} tokens)\n`
+    `Largest: ${topFile.path} (~${topFile.estimatedTokens.toLocaleString('en-US')} tokens)\n`
   );
 }

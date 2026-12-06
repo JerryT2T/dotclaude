@@ -68,6 +68,37 @@ describe("everything else passes", () => {
   });
 });
 
+describe("a side pick of generated files (lockfiles, project map) passes", () => {
+  test.each([
+    "git checkout --theirs package-lock.json",
+    "git checkout --ours -- yarn.lock",
+    "git checkout --theirs apps/web/pnpm-lock.yaml packages/x/bun.lockb npm-shrinkwrap.json",
+    "git restore --theirs package-lock.json",
+    "git checkout --theirs package-lock.json .claude/project-map.md && node scripts/gen-project-map.mjs",
+    "git checkout --theirs \"package-lock.json\" && npm install",
+  ])("%s", (cmd) => {
+    expect(main(bash(cmd))).toBeNull();
+  });
+
+  test.each([
+    "git checkout --theirs package-lock.json src/a.ts",
+    "git checkout --theirs package-lock.json public/release-notes.json .claude/project-map.md && node scripts/gen-project-map.mjs",
+    "git checkout --theirs .",
+    "git checkout --theirs",
+    "git checkout --theirs '*.json'",
+    "git checkout --theirs ':(glob)**/package-lock.json'",
+    "git checkout --theirs package-lock.json.bak",
+    "git checkout --theirs docs/project-map.md",
+    "git checkout feat/x --theirs package-lock.json",
+    "git -C /repo checkout --theirs package-lock.json",
+    "git checkout --theirs package-lock.json && git checkout --ours src/a.ts",
+    "git checkout --theirs package-lock.json; git merge -X ours dev",
+  ])("still blocked: %s", (cmd) => {
+    const r = main(bash(cmd));
+    expect(r && r.block).toContain("pre.merge.guard");
+  });
+});
+
 describe("Write over an unmerged file", () => {
   let repo;
   const g = (...a) => execFileSync("git", a, { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });

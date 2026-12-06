@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook pre.ship.guard
- * @version 0.5.0
+ * @version 0.6.0
  * @event PreToolUse
  * @plugin devops
  * @description Block manual PR creation/merging via Bash or PowerShell.
@@ -66,6 +66,10 @@ process.stdin.on('end', () => {
     'The ship pipeline ensures build-ID, safety checks, version bumps, and proper completion cards.',
     '',
   ];
+
+  if (/\bpr\s+create\b/i.test(cmd)) {
+    lines.splice(1, 0, 'The push is fine: the PR comes from the ship step. End on the completion card (`ready`), or run do-ship when asked to ship.');
+  }
 
   if (shipAlive) {
     lines.push(

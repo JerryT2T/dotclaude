@@ -1,6 +1,6 @@
 /**
  * @module card-pregate
- * @version 0.4.1
+ * @version 0.5.0
  * @plugin devops
  * @description stop.flow.guard's payload gates, checked by
  *   render_completion_card BEFORE it renders.
@@ -57,6 +57,7 @@ const {
 const { detectCardHandoff, webGuideInvokedThisTurn } = require('./guide-handoff');
 const validationGaps = require('./validation-gaps');
 const { scanOpenTasksInFile, openTaskNames, withoutOwnShipAgent } = require('./pending-tasks');
+const { processStartOf, launchedByProcess } = require('./process-start');
 const { readSessionFile, sessionFile, writeSessionFile } = require('./session-id');
 const {
   BG_RUN_MAX_MS, parseBackgroundRuns, VERIFICATION_EXEMPT_VARIANTS,
@@ -339,7 +340,12 @@ function check(input, { home, tmp } = {}) {
     const validationPending = readSessionFile('dotclaude-devops-validation-pending', sessionId, EXACT) !== null;
     const transcriptPath = findTranscript(sessionId, home, input && input.cwd);
     const transcript = transcriptPath ? safeReadTranscript(transcriptPath, PENDING_TAIL_BYTES) : '';
-    const openTasks = transcript ? openTaskNames(scanOpenTasksInFile(transcriptPath, PENDING_TAIL_BYTES)) : null;
+    // Work launched before this process started died with it (CLI update, app
+    // restart): no notification will ever close it, so it is not still running.
+    const openTasks = transcript ? openTaskNames(launchedByProcess(
+      scanOpenTasksInFile(transcriptPath, PENDING_TAIL_BYTES, { times: true }),
+      processStartOf(sessionId, { home }),
+    )) : null;
     const verificationOwed = readVerificationOwed(sessionId);
     const writeTools = writeToolsThisTurn(transcript, input && input.cwd);
     // #617: no transcript → whether the guide ran is unknown, so no nudge.

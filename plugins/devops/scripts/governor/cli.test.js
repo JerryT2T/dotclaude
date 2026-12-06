@@ -17,7 +17,7 @@ const writeState = (o) => S.writeState(p, { pressure: { priority: [], over: [] }
 describe('governor wait', () => {
   it('E: waits while the resource presses, prints the culprit once, exit 0 when admitted and drops the entry', async () => {
     const clock = { t: 1e12 };
-    const e = Q.newEntry({ command: 'docker build .', cwd: dir, now: clock.t });
+    const e = Q.newEntry({ command: 'docker build .', cwd: dir, sessionId: 'A', now: clock.t });
     Q.save(p.queue, e);
     const pressed = { pressure: { priority: [], over: ['ram'] }, culprit: { ram: { text: 'RAM: OneDrive.Sync.Service.exe 33.0 GB' } } };
     writeState({ heartbeat: clock.t, ...pressed });
@@ -28,6 +28,27 @@ describe('governor wait', () => {
     expect(lines.filter((l) => l.startsWith('waiting:'))).toEqual(['waiting: RAM: OneDrive.Sync.Service.exe 33.0 GB [budget:ram]']);
     expect(lines[lines.length - 1]).toMatch(/^admitted after 30s/);
     expect(Q.list(p.queue)).toEqual([]);
+    // Admission grants a one-shot pass for exactly that command of the entry's session and cwd.
+    expect(fs.readdirSync(p.passes)).toHaveLength(1);
+    const own = { session: 'A', cwd: dir };
+    expect(S.takePass(p, { ...own, command: 'docker build -t x .' }, clock.t, 120000)).toBe(false);
+    expect(S.takePass(p, { ...own, session: 'B', command: 'docker build .' }, clock.t, 120000)).toBe(false);
+    expect(S.takePass(p, { ...own, command: 'docker build .' }, clock.t + 1000, 120000)).toBe(true);
+    expect(S.takePass(p, { ...own, command: 'docker build .' }, clock.t + 1000, 120000)).toBe(false); // one shot
+  });
+
+  it('wait --command admits without a pass (no session to bind it to); a timeout writes none either', async () => {
+    const clock = { t: 1e12 };
+    writeState({ heartbeat: clock.t });
+    const lines = [];
+    const o = { p, cfg: loadConfig(p), now: () => clock.t, sleep: async (ms) => { clock.t += ms; }, out: (l) => lines.push(l) };
+    expect(await waitFor({ ...o, command: ' npm test ', timeoutMs: 20000 })).toBe(0);
+    expect(lines[lines.length - 1]).toMatch(/^admitted \(/);
+    expect(fs.existsSync(p.passes) ? fs.readdirSync(p.passes) : []).toEqual([]);
+    writeState({ heartbeat: clock.t, pressure: { priority: ['gpu'], over: [] }, priorityBy: 'c:/games/foo' });
+    const o2 = { ...o, sleep: async (ms) => { clock.t += ms; writeState({ heartbeat: clock.t, pressure: { priority: ['gpu'], over: [] }, priorityBy: 'c:/games/foo' }); } };
+    expect(await waitFor({ ...o2, command: 'ffmpeg -i a.mp4 b.mkv', timeoutMs: 10000, pollMs: 5000 })).toBe(2);
+    expect(fs.existsSync(p.passes) ? fs.readdirSync(p.passes) : []).toEqual([]);
   });
 
   it('E: exit 2 on timeout, 1 for an unknown id; --command needs no queue entry; durations', async () => {

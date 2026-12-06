@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook prompt.flow.silent-turn
- * @version 0.4.0
+ * @version 0.5.0
  * @event UserPromptSubmit
  * @plugin devops
  * @description Detects background/cron-injected prompts and marks the turn
@@ -69,10 +69,25 @@ function isScheduledTask(prompt) {
  *  such a turn may do real work — just not the user's own prompt. */
 const MACHINE_TURN_PATTERN = /^\s*\[SYSTEM NOTIFICATION|<task-notification>|<channel\s+source=|^\s*<cross-session-message\b/i;
 
+/** A subagent's or teammate's report delivered as its own turn ("Another Claude
+ *  session sent a message: <agent-message …>"), optionally after harness
+ *  <system-reminder> blocks. Its issue numbers and requests are the agent's
+ *  words: prompt.issue.detect asked "Arbeitest du an Issue #1, #13?" from the
+ *  numbered findings of an analyst's hand-back (2026-12-06). */
+// The whole prompt must be the hand-back (user text after it stays a user
+// turn), and each block body is a tempered token that cannot run past its
+// own closing tag — a lazy [\s\S]*? under the outer * backtracked
+// exponentially on many reminder blocks (3.8 s at 24, red-team 2026-12-06).
+const AGENT_MESSAGE_TURN_PATTERN = new RegExp(
+  '^\\s*(?:<system-reminder\\b(?:(?!</system-reminder>)[\\s\\S])*</system-reminder>\\s*)*'
+  + '(?:Another Claude session sent a message:\\s*)?'
+  + '(?:<agent-message\\b(?:(?!</agent-message>)[\\s\\S])*</agent-message>\\s*)+'
+  + '(?:That "other Claude session" is an agent[\\s\\S]*)?$', 'i');
+
 function isMachineTurn(prompt) {
   // SIDE_SESSION_TURN_PATTERN: a prompt made only of side-session notes (a typed
   // prompt with an attached note stays a user turn).
-  return typeof prompt === 'string' && (MACHINE_TURN_PATTERN.test(prompt) || SIDE_SESSION_TURN_PATTERN.test(prompt));
+  return typeof prompt === 'string' && (MACHINE_TURN_PATTERN.test(prompt) || SIDE_SESSION_TURN_PATTERN.test(prompt) || AGENT_MESSAGE_TURN_PATTERN.test(prompt));
 }
 
 // Guarded so prompt.flow.title-work can require the detectors without a
@@ -124,4 +139,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { isSilent, isScheduledTask, isMachineTurn, SILENT_PATTERNS, SCHEDULED_TASK_PATTERN, MACHINE_TURN_PATTERN, SIDE_SESSION_TURN_PATTERN };
+module.exports = { isSilent, isScheduledTask, isMachineTurn, SILENT_PATTERNS, SCHEDULED_TASK_PATTERN, MACHINE_TURN_PATTERN, SIDE_SESSION_TURN_PATTERN, AGENT_MESSAGE_TURN_PATTERN };

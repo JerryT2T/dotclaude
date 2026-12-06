@@ -172,6 +172,30 @@ describe("upstreamSlug", () => {
     expect(upstreamSlug(home)).toBe(FALLBACK_SLUG);
   });
 
+  test("two marketplaces ship devops → the canonical dotclaude one wins, whatever the listing order", () => {
+    const home = path.join(tmp, "home-two-marketplaces");
+    const mp = (dir, owner) => write(
+      path.join(home, ".claude", "plugins", "marketplaces", dir, ".claude-plugin", "marketplace.json"),
+      JSON.stringify({ name: dir, owner: { name: owner }, plugins: [{ name: "devops" }] }),
+    );
+    // "afork" sorts before "dotclaude" alphabetically: plain readdir order on
+    // NTFS would pick the fork.
+    mp("afork", "someone");
+    mp("dotclaude", "Jerry0022");
+    expect(upstreamSlug(home)).toBe("Jerry0022/dotclaude");
+  });
+
+  test("two non-canonical marketplaces → the alphabetically first, deterministically", () => {
+    const home = path.join(tmp, "home-two-forks");
+    const mp = (dir, owner) => write(
+      path.join(home, ".claude", "plugins", "marketplaces", dir, ".claude-plugin", "marketplace.json"),
+      JSON.stringify({ name: dir, owner: { name: owner }, plugins: [{ name: "devops" }] }),
+    );
+    mp("zfork", "zed");
+    mp("bfork", "bee");
+    expect(upstreamSlug(home)).toBe("bee/bfork");
+  });
+
   test("falls back when no marketplaces directory exists", () => {
     expect(upstreamSlug(path.join(tmp, "empty-home"))).toBe(FALLBACK_SLUG);
   });

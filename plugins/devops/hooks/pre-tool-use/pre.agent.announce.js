@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook pre.agent.announce
- * @version 0.4.0
+ * @version 0.5.0
  * @event PreToolUse
  * @plugin devops
  * @matcher Agent
@@ -283,10 +283,10 @@ function progressUpdatesModel(model, env = process.env) {
  * proof and outranks the opt-out env (lib/agent-card-relay.js
  * `narrationSeen`); without one, the model and the env decide.
  */
-function progressUpdatesSession(transcriptPath, env = process.env) {
+function progressUpdatesSession(transcriptPath, env = process.env, sessionId = null) {
   try {
     const relay = require('../lib/agent-card-relay');
-    if (relay.narrationSeen(relay.readTail(transcriptPath))) return true;
+    if (relay.narrationSticky(relay.readTail(transcriptPath), sessionId)) return true;
   } catch { /* fall back to the model */ }
   return progressUpdatesModel(sessionModel(transcriptPath), env);
 }
@@ -305,7 +305,8 @@ function announceText(card, progressUpdates) {
       'reaches the user only as a rephrased progress summary, so a card written before your next tool ' +
       'call does not arrive verbatim. When the turn ends with the completion card, its pending field ' +
       'names the agents instead. Agents launched in one message each hand you a card that grows by one ' +
-      'row: show only the LAST card of the message:\n' +
+      'row: show only the LAST card of the message. This card never ends a work turn: end it with ' +
+      'render_completion_card, whose pending field names these agents and replaces this card:\n' +
       card
     );
   }
@@ -314,7 +315,8 @@ function announceText(card, progressUpdates) {
     'tool call if you would otherwise stay silent), also under the Quiet output style. Agents ' +
     'launched in one message each hand you a card that grows by one row: show only the LAST ' +
     'card of the message — it lists them all; never a prose summary in its place. Until it is shown, ' +
-    'your next tool call is held back once (pre.agent.relay):\n' +
+    'your next tool call is held back once (pre.agent.relay). This card never ends a work turn: end it ' +
+    'with render_completion_card, whose pending field names these agents:\n' +
     card
   );
 }
@@ -344,7 +346,7 @@ function main() {
       process.stdout.write(JSON.stringify({
         hookSpecificOutput: {
           hookEventName: 'PreToolUse',
-          additionalContext: announceText(card, progressUpdatesSession(hook.transcript_path)) + (marker ? `\n${marker}` : ''),
+          additionalContext: announceText(card, progressUpdatesSession(hook.transcript_path, process.env, hook.session_id)) + (marker ? `\n${marker}` : ''),
         },
       }));
       process.exit(0);

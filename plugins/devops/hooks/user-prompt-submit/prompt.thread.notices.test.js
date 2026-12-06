@@ -25,6 +25,16 @@ describe("decide", () => {
   });
 });
 
+describe("prNotice", () => {
+  test("thread gets the PR line once; Desktop / quiet gets nothing", () => {
+    expect(hook.prNotice({ mode: "on", said: false })).toBe(hook.PR_LINE);
+    expect(hook.PR_LINE).toMatch(/gh pr create/);
+    expect(hook.prNotice({ mode: "on", said: true })).toBeNull();
+    expect(hook.prNotice({ mode: "off", said: false })).toBeNull();
+    expect(hook.prNotice({ mode: "quiet", said: false })).toBeNull();
+  });
+});
+
 describe("hint and blockCheck texts", () => {
   const base = { mode: "on", projectId: "chan_T1", remote: false, checked: false, value: "local-first", version: 1, lang: "en", pluginRoot: "/pr" };
   test("the setup hint names the real places and no project Plugins tab (de + en)", () => {

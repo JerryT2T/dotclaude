@@ -51,6 +51,8 @@ function run(dir, sid, toolName, toolInput) {
     cwd: dir,
     input: JSON.stringify({ tool_name: toolName, tool_input: toolInput, session_id: sid }),
     encoding: "utf8",
+    // A loaded machine must not turn the 5 s generation budget into a stale map.
+    env: { ...process.env, DEVOPS_PROJECT_MAP_TIMEOUT_MS: "60000" },
   });
   let context = "";
   try { context = JSON.parse(res.stdout).hookSpecificOutput.additionalContext; } catch { /* no JSON = nothing injected */ }
@@ -58,7 +60,10 @@ function run(dir, sid, toolName, toolInput) {
 }
 
 const sid = () => `mapguard-${crypto.randomUUID()}`;
-const grep = (dir, s, p) => run(dir, s, "Grep", p === undefined ? { pattern: "ab" } : { pattern: "ab", path: p });
+// A broad content Grep: priced at the tool cap, so it gets the map and never blocks.
+const grep = (dir, s, p) => run(dir, s, "Grep", p === undefined
+  ? { pattern: "ab", output_mode: "content" }
+  : { pattern: "ab", output_mode: "content", path: p });
 
 
 describe("pre.tokens.guard — project map is current when injected", () => {
@@ -115,5 +120,74 @@ describe("pre.tokens.guard — a path at the project root is repo-wide", () => {
       expect(r.status).toBe(0);
       expect(r.context).toBe("");
     }
+  });
+});
+
+describe("pre.tokens.guard — a tracked map is never rewritten in the working tree", () => {
+  function trackedProject() {
+    const dir = project();
+    execFileSync("git", ["add", ".claude/project-map.md"], { cwd: dir, stdio: "pipe" });
+    return dir;
+  }
+
+  test("broad Grep injects a regenerated map; the tracked file stays byte-identical", () => {
+    const dir = trackedProject();
+    const file = path.join(dir, ".claude", "project-map.md");
+    const before = fs.readFileSync(file);
+    const r = grep(dir, sid());
+    expect(r.status).toBe(0);
+    expect(r.context).toContain("[project-map]");
+    // map tracked → 4 tracked files (src/a.js, src/b.js, README.md, the map)
+    expect(r.context).toContain("4 tracked files");
+    expect(r.context).not.toContain("291 tracked files");
+    expect(fs.readFileSync(file).equals(before)).toBe(true);
+    const status = execFileSync("git", ["status", "--porcelain", "--", ".claude/project-map.md"], { cwd: dir, encoding: "utf8" });
+    expect(status.trim()).toBe("A  .claude/project-map.md");
+  });
+
+  test("untracked map is still refreshed in place", () => {
+    const dir = project();
+    grep(dir, sid());
+    expect(fs.readFileSync(path.join(dir, ".claude", "project-map.md"), "utf8")).toContain("3 tracked files");
+  });
+});
+
+describe("pre.tokens.guard — repo-wide Grep blocks only when its output can be large", () => {
+  // The first broad search of a session gets the map; burn it so the second call shows the verdict.
+  function verdict(input) {
+    const dir = project();
+    const s = sid();
+    const first = run(dir, s, "Grep", { pattern: "ab", ...input });
+    expect(first.status).toBe(0);
+    expect(first.context).toContain("[project-map]");
+    return run(dir, s, "Grep", { pattern: "ab", ...input }).status;
+  }
+
+  test.each([
+    ["no output_mode (files_with_matches default)", {}],
+    ["files_with_matches", { output_mode: "files_with_matches" }],
+    ["count", { output_mode: "count" }],
+    ["content with head_limit 50", { output_mode: "content", head_limit: 50 }],
+    ["content with head_limit 100", { output_mode: "content", head_limit: 100 }],
+    ["content without head_limit (tool cap 250 lines)", { output_mode: "content" }],
+    ["content with head_limit 250", { output_mode: "content", head_limit: 250 }],
+  ])("%s → passes", (_, input) => {
+    expect(verdict(input)).toBe(0);
+  });
+
+  test.each([
+    ["content with head_limit 0", { output_mode: "content", head_limit: 0 }],
+    ["content with head_limit 500", { output_mode: "content", head_limit: 500 }],
+    ["files_with_matches with head_limit 0 (uncapped)", { output_mode: "files_with_matches", head_limit: 0 }],
+    ["count with head_limit 0 (uncapped)", { output_mode: "count", head_limit: 0 }],
+  ])("%s → blocks", (_, input) => {
+    expect(verdict(input)).toBe(2);
+  });
+
+  test("a small first broad Grep still gets the map injected", () => {
+    const dir = project();
+    const r = run(dir, sid(), "Grep", { pattern: "ab", output_mode: "count" });
+    expect(r.status).toBe(0);
+    expect(r.context).toContain("[project-map]");
   });
 });
