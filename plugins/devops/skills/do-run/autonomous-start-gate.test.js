@@ -132,3 +132,92 @@ describe("a burn never opens the autonomous start gate — its own Step 1 was th
     for (const text of [BURN, COMPOSITE]) expect(text).not.toMatch(/reason G3|3-minute start\s+confirmation/);
   });
 });
+
+// 2026-12-06: the bedtime round ("gute Nacht") was a dialog with a documented
+// limit — "an unanswered base call waits". The user who says good night is the
+// one most likely to be gone before the dialog shows, so the run never started.
+// The round is text now: cron first, turn ended, the reply or the cron resolves.
+describe("the bedtime round is text with an autostart — never a dialog", () => {
+  const norm = (s) => s.replace(/\r\n/g, "\n");
+  const SKILL = norm(read("SKILL.md"));
+  const QUESTIONS = norm(read("deep-knowledge", "questions.md"));
+  const round = section(QUESTIONS, "## Bedtime round");
+  const auto = norm(AUTO);
+
+  test("the router's preset row and Step 3 send the round to text", () => {
+    const presets = section(SKILL, "## Step 1", "## Step 2");
+    expect(presets).toMatch(/\*\*The round is text, never a dialog\*\*/);
+    expect(presets).toContain("`deep-knowledge/questions.md` § Bedtime round");
+    expect(presets).not.toMatch(/the base call gets the 3-minute autostart/);
+    expect(section(SKILL, "## Step 3 — Base call", "## Step 4")).toMatch(/Under\s+`sleep` this call is never opened/);
+  });
+
+  test("the known limit is gone and the reason is named", () => {
+    expect(QUESTIONS).not.toMatch(/Known limit: an unanswered base call waits/);
+    expect(round).toMatch(/\*\*text\s+with a 3-minute autostart, never a dialog\*\*/);
+    expect(round).toMatch(/a scheduled prompt fires only into an idle session/);
+  });
+
+  test("cron first, then the round as the turn's last text, then reply or cron", () => {
+    const arm = round.indexOf("**Arm the autostart first.**");
+    const ask = round.indexOf("**Ask as the turn's last text, then end the turn.**");
+    const resolve = round.indexOf("**Resolve.**");
+    expect(arm).toBeGreaterThan(-1);
+    expect(ask).toBeGreaterThan(arm);
+    expect(resolve).toBeGreaterThan(ask);
+    expect(round).toMatch(/Ohne Antwort starte ich um <HH:MM> mit dem Standard\./);
+    expect(round).toMatch(/\*\*A reply that asks instead of answering\*\* → answer in text, re-arm the\s+cron fresh/);
+    expect(round).toMatch(/\*\*No dialog while the autostart is armed, and none after it\.\*\*/);
+  });
+
+  test("a timeout switches nothing on: the first option of every question is the Standard", () => {
+    // the rule covers every question that can appear (F5, Durchgänge included), the block shows three
+    expect(round).toMatch(/In each question the first option carries\s+`\(Standard\)` instead of `\(Recommended\)`/);
+    expect(round).toMatch(/desktop=no, shutdown=no, autoResume=yes, ship=manual/);
+    expect(round).toMatch(/no shutdown, no desktop takeover, no burn/);
+    expect(round).toMatch(/a · Prompt umsetzen \(Standard\)/);
+    expect(round).toMatch(/a · Ship manuell \(Standard\)/);
+    expect(round).toMatch(/a · 🟢 PC anlassen · ➕ Resume \(Standard\)/u);
+    expect(round).not.toMatch(/PC ausmachen \(Standard\)/);
+    expect(round).not.toMatch(/\(Recommended\) —/);
+  });
+
+  test("the autostart prompt arms the run contract through the machine-prompt parser", async () => {
+    const { createRequire } = await import("node:module");
+    const RC = createRequire(import.meta.url)("../../hooks/lib/run-contract.js");
+    const prompt = round.match(/^\s*(AUTONOMOUS_AUTOSTART: bedtime timeout[^\n]+)$/m);
+    expect(prompt, "autostart prompt template").toBeTruthy();
+    const fields = RC.parseMachinePrompt(prompt[1].replace("<prompt|audit>", "prompt").replace("<on|off>", "off"));
+    expect(fields).toMatchObject({ mode: "prompt", flow: "autonomous", ship: "manual", passes: ["harden", "polish"], strict: false });
+    expect(RC.parseMachinePrompt(prompt[1].replace("<prompt|audit>", "audit")).mode).toBe("audit");
+    expect(prompt[1]).toMatch(/gate=bedtime\./);
+    expect(prompt[1]).toMatch(/shutdown=no, autoResume=yes/);
+    // a reply has no machine prompt behind it: the router arms through the CLI
+    expect(round).toMatch(/run-contract\.js arm --mode <prompt\|audit\|backlog>\s+--flow autonomous --ship <auto\|manual> --passes harden,polish/);
+  });
+
+  test("autonomous mode asks nothing under sleep: handler, permission audit, start gate", () => {
+    const handler = section(auto, "## Step 0.1", "## Step 0.2");
+    expect(handler).toMatch(/\*\*With `gate=bedtime`\*\* the prompt is the timeout of the router's bedtime\s+round/);
+    expect(handler).toMatch(/skip only\s+Steps 1–2 and continue with Step 0\.7/);
+    expect(section(auto, "## Step 0.7", "## Step 1 —")).toMatch(/\*\*Under `sleep`\*\* \(the router's bedtime round, answered or timed out\) ask\s+nothing and apply nothing/);
+    const step4 = section(auto, "## Step 4 — Start", "### 4b");
+    expect(step4).toMatch(/\*\*Under `sleep`\*\* \(the router's bedtime round\) this step opens no gate/);
+    expect(step4).toMatch(/Neither does a run\s+under `sleep`/);
+  });
+
+  test("a backlog preset uses the presence cron as the round's autostart, without a shutdown", () => {
+    expect(round).toMatch(/A backlog\s+preset → the autostart is backlog mode's presence cron instead/);
+    // armed before the round is written: a round nobody answers must still start the backlog (ship review)
+    expect(round).toMatch(/fetch, trust gate and cron arm \*\*now, before\s+this round is written\*\*/);
+    const step1 = section(norm(BACKLOG), "## Step 1 — Fetch & Select", "1. **Fetch open milestones");
+    expect(step1).toMatch(/The router's bedtime round \(`sleep`[\s\S]*?its Standard counts until a\s+reply names another option: `shutdown=no`/);
+    expect(step1).toMatch(/the selection \(step 2\) opens only after a reply to it/);
+  });
+
+  test("nothing left to do and the mid-run comment ask in text too", () => {
+    expect(round).toMatch(/\*\*Nothing left to do\*\* \("Rest machen wir morgen"\) → no run, so no autostart:\s+ask F6 alone, as the turn's last text/);
+    expect(round).toMatch(/Without a reply the PC stays on and nothing is armed/);
+    expect(round).toMatch(/\*\*Mid-run comment\.\*\*[\s\S]*as the turn's last text — the\s+running work wakes the session again, a dialog would hold it/);
+  });
+});

@@ -152,6 +152,10 @@ given when this cron is armed — the router asks Q1/Q2 before F3/F4):
   (`🔴 PC ausmachen` → `yes`, every `🟢 PC anlassen` option → `no`). F6 gated out by
   the router (no resume foreseeable, no shutdown preset) counts as answered
   with its default `🟢 PC anlassen · ➖ Resume` (no 5h window: `🟢 PC anlassen`) → `no`.
+- The router's bedtime round (`sleep`, `../deep-knowledge/questions.md`
+  § Bedtime round) → F6 is part of that round and its Standard counts until a
+  reply names another option: `shutdown=no`. This cron is that round's
+  autostart; the selection (step 2) opens only after a reply to it.
 - No router answer (legacy direct entry) → `shutdown=yes`.
 
 **Re-arm** it (delete + recreate at a fresh `now + 3min`) after **every** answered

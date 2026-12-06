@@ -189,37 +189,8 @@ one line only when it matters ("Desktop bleibt frei · PC bleibt an").
   A resume phrase preset lands on `🟢 PC anlassen`. A `window` segment —
   an unverified Ultra account included — or unknown usage → the three
   options.
-- **Bedtime (`sleep` preset, a skill trigger — no hook).** A first-person
-  "ich gehe ins Bett", "geh schlafen", "gute Nacht", "going to bed" — not
-  a message ABOUT bedtime or this trigger — → the user answers once and
-  leaves: F6 (and F5 when its gate passes) move INTO the base call, Q3 is
-  dropped (Flexibel), Q2 shows only its `Autonom · …` options — at most
-  four questions, one `AskUserQuestion`. Nothing left to do ("Rest machen
-  wir morgen") → ask F6 alone: `🔴` →
-  `node "{PLUGIN_ROOT}/scripts/bedtime-shutdown.js" start` — the Home pane's
-  "🛏 Ins Bett gehen": a detached watcher powers the PC off once no session
-  works any more, the person is away and no busy job runs
-  (`modes/autonomous.md` Step 8a/8a-bis/8b without a session staying awake;
-  `… cancel` stops it); say in one line whom it waits for (the JSON's
-  `active` names); `➕ Resume` → arm the
-  `autonomous-resume-schedule.js` cron (`modes/autonomous.md` Step 4);
-  `➖ Resume` or `🟢 PC anlassen` (no 5h window) → nothing.
-  The rest of the bedtime prompt (tasks, constraints, content
-  instructions, a named skill such as /do-ship or /do-learn) is the task:
-  written verbatim to `.claude/run-task.md` before the base call (SKILL.md
-  Step 1) and binding for the whole run — the base call never re-asks or
-  shortens it. Known limit: an unanswered base call waits — the run
-  starts only once the user answered it.
-  **Mid-run comment.** Said as an aside while work already runs (agents
-  spawned, a run or background task open) → no restart, no base call:
-  every running agent and task keeps going; new tasks or constraints in
-  the message are appended to `.claude/run-task.md` and the running work's
-  task list, never dropped; ask F6 alone (plus the Q2
-  `Autonom · Ship …` pair when the ship decision is still open) and fold
-  the answer into the running work — from then on no more questions,
-  `🔴` arms the fail-safe timer + watchdog (`modes/autonomous.md` Steps
-  4d/5.0) and shuts down after the work through Step 8; `➕ Resume` arms
-  the resume cron.
+- **Bedtime (`sleep` preset).** F6 always passes its gate there and is part
+  of the bedtime round, which is asked in text — § Bedtime round below.
 - **Phrase presets (Step 1).** "PC danach aus", "fahr den PC runter",
   "shutdown" → F6 = `🔴 PC ausmachen`; "resume nach dem Limit",
   "weitermachen nach dem Reset" → F6 = `🟢 PC anlassen · ➕ Resume`
@@ -243,3 +214,116 @@ GATE: `$SHUTDOWN=yes` ⇒ `$AUTO_RESUME=no`). F3/F4 labels are data, exempt from
 milestones and loose issues exist than the call has room for, the rest of
 the selection continues in `modes/backlog.md` Step 1.2 — the tool's
 four-question cap is the only reason for a second follow-up.
+
+## Bedtime round
+
+The `sleep` preset (SKILL.md Step 1; a skill trigger, no hook): a
+first-person "ich gehe ins Bett", "geh schlafen", "gute Nacht", "going to
+bed" — not a message ABOUT bedtime or this trigger. The user answers once and
+leaves, or is gone before the first question shows. So the round is **text
+with a 3-minute autostart, never a dialog**: an open `AskUserQuestion` keeps
+the turn open, and a scheduled prompt fires only into an idle session — a
+dialog nobody answers would hold the run until morning.
+
+The rest of the bedtime prompt (tasks, constraints, content instructions, a
+named skill such as /do-ship or /do-learn) is the task: written verbatim to
+`.claude/run-task.md` first (SKILL.md Step 1) and binding for the whole run —
+the round never re-asks or shortens it.
+
+**What the round holds.** The base call's questions, built by its rules
+(conditions, presets, fixed option order), with three changes: Q3 is dropped
+(Flexibel; Strikt when armed), Q2 keeps only its ship half — the flow is
+Autonom —, and F6 (plus F5 when its gate passes) is part of it. A preset
+drops its question as always. In each question the first option carries
+`(Standard)` instead of `(Recommended)`: the click-through answer, and the
+one the autostart takes. Nothing is switched on by a timeout that the user
+did not ask for — no shutdown, no desktop takeover, no burn.
+
+1. **Arm the autostart first.** `CronCreate`, `recurring: false`, at `now +
+   3 minutes` (cron expression as in `modes/autonomous.md` Step 4b); keep the
+   job id. The prompt carries every Standard and every preset:
+
+   ```
+   AUTONOMOUS_AUTOSTART: bedtime timeout reached, nobody answered. gate=bedtime. Start do-run autonomous mode with: task=<goal>, taskFile=.claude/run-task.md, mode=implement, kind=<prompt|audit>, desktop=no, shutdown=no, autoResume=yes, ship=manual, passes=harden,polish, strict=<on|off>, branch=<current-branch>.
+   ```
+
+   Presets change their value: a ship wish → `ship=auto`; "PC danach aus" →
+   `shutdown=yes, autoResume=no`; no 5h window → `autoResume=no`; an audit
+   preset → `kind=audit` (F1 and F2 take their first options). A backlog
+   preset → the autostart is backlog mode's presence cron instead: run
+   `modes/backlog.md` Step 1's fetch, trust gate and cron arm **now, before
+   this round is written** — with this round's Standards, so `shutdown=no`.
+   Only its selection dialog waits for a reply to this round, and a reply
+   re-arms that cron as backlog mode says instead of deleting it.
+2. **Ask as the turn's last text, then end the turn.** Questions are numbered
+   in the order shown, options lettered; wording and order are the base
+   call's and F5 / F6's (no 5h window: F6's two options). One line above
+   names what a preset already settled.
+
+   ```
+   **Gute Nacht.** Ich arbeite autonom weiter. Antworte nur, was anders sein soll, z. B. „2b 3c“.
+
+   **1 · Was?**
+   a · Prompt umsetzen (Standard) — Den Auftrag aus deinem Prompt implementieren.
+   b · Audit — Voller Qualitätsaudit mit Belegen.
+   c · Backlog — Offene Milestones / Issues abarbeiten.
+
+   **2 · Ship?**
+   a · Ship manuell (Standard) — Das Ergebnis bleibt auf dem Branch, du shippst danach selbst.
+   b · Ship automatisch — Ist alles grün, läuft am Ende do-ship.
+
+   **3 · PC danach?**
+   a · 🟢 PC anlassen · ➕ Resume (Standard) — PC bleibt an; nach dem 5h-Reset werden hängende Worktrees mit »weiter« angestoßen.
+   b · 🟢 PC anlassen · ➖ Resume — PC bleibt an; kein automatischer Anstoß.
+   c · 🔴 PC ausmachen — PC fährt nach Abschluss herunter; wartet auf andere laufende Sessions.
+
+   Ohne Antwort starte ich um <HH:MM> mit dem Standard.
+   ```
+3. **Resolve.** The next prompt is the user's reply or the cron.
+   - **A reply** ("2b 3c", "ship automatisch, PC aus", a sentence) →
+     `CronDelete` the autostart. What it names is taken, everything else
+     keeps its Standard; what else it says belongs to the task: append it to
+     `.claude/run-task.md`. No base call arms the run contract, so arm it
+     (SKILL.md Step 5b): `run-contract.js arm --mode <prompt|audit|backlog>
+     --flow autonomous --ship <auto|manual> --passes harden,polish
+     [--strict]`. Then Step 4's follow-up only for Audit (F1 + F2) or Backlog
+     (F3 / F4) — the user just answered, so that one dialog is theirs — and
+     Step 6. Budget verbrennen picked → record the PC answer for the burn
+     (`burn-activity.js pc --set=<off|on> --source=answer`); `modes/burn.md`
+     Step 1 then has nothing left to ask.
+   - **A reply that asks instead of answering** → answer in text, re-arm the
+     cron fresh (`CronDelete`, `CronCreate` at `now + 3 minutes`), name the
+     new start time in the last line, end the turn.
+   - **No reply** → the cron fires and `modes/autonomous.md` Step 0.1 starts
+     the run with the Standards (`gate=bedtime`). The prompt arms the run
+     contract by itself.
+
+   **No dialog while the autostart is armed, and none after it.** Under
+   `sleep` autonomous mode asks nothing either: its permission audit logs
+   the suggestions, its start gate stays shut (`modes/autonomous.md` Steps
+   0.7 and 4).
+
+**Nothing left to do** ("Rest machen wir morgen") → no run, so no autostart:
+ask F6 alone, as the turn's last text, with the lettered options above and
+without a start line. Without a reply the PC stays on and nothing is armed.
+A reply: `🔴` → `node "{PLUGIN_ROOT}/scripts/bedtime-shutdown.js" start` —
+the Home pane's "🛏 Ins Bett gehen": a detached watcher powers the PC off
+once no session works any more, the person is away and no busy job runs
+(`modes/autonomous.md` Step 8a/8a-bis/8b without a session staying awake;
+`… cancel` stops it); say in one line whom it waits for (the JSON's `active`
+names). `➕ Resume` → arm the `autonomous-resume-schedule.js` cron
+(`modes/autonomous.md` Step 4e). `➖ Resume` or `🟢 PC anlassen` (no 5h
+window) → nothing. A PC phrase in the prompt answers it without the question.
+
+**Mid-run comment.** Said as an aside while work already runs (agents
+spawned, a run or background task open) → no restart, no round, no
+autostart: every running agent and task keeps going; new tasks or
+constraints in the message are appended to `.claude/run-task.md` and the
+running work's task list, never dropped. Ask F6 alone (plus question 2,
+Ship, when the ship decision is still open) as the turn's last text — the
+running work wakes the session again, a dialog would hold it. Without a
+reply the Standards hold; a reply is folded into the running work whenever
+it comes. From then on no more questions. `🔴` arms the fail-safe timer +
+watchdog (`modes/autonomous.md` Steps 4d/5.0) and shuts down after the work
+through Step 8; `➕ Resume` — the Standard, so armed when asking — arms the
+resume cron, and `➖ Resume` or `🔴` deletes it again.

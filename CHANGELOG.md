@@ -5,6 +5,11 @@
 ### Changed
 - Home pane: the bedtime banner lists what it still waits for per repo, one line each ("dotclaude – 2 Sitzungen"), instead of worktree and session names.
 
+## [0.434.1] — 2026-12-06
+
+### Fixed
+- The bedtime round of `/do-run` ("gute Nacht") is asked in text now. It was one dialog, and an open dialog holds every scheduled prompt, so the 3-minute autostart could not fire and the run never started when nobody answered. Without a reply the run starts with the first option of every question; a timeout never switches on a shutdown, a desktop takeover or a burn. Under `sleep` autonomous mode opens no further dialog either (permission audit, start gate).
+
 ## [0.434.0] — 2026-12-06
 
 ### Added
