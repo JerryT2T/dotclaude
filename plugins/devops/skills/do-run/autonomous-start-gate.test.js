@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const read = (...p) => fs.readFileSync(path.join(here, ...p), "utf8");
 const AUTO = read("modes", "autonomous.md");
+const BACKLOG = read("modes", "backlog.md");
 const BURN = read("modes", "burn.md");
 const COMPOSITE = read("modes", "burn", "deep-knowledge", "composite-prompt.md");
 
@@ -45,21 +46,36 @@ describe("autonomous Step 4 — direct start unless a gate reason applies", () =
     expect(decide).toMatch(/Post-Confirmation Lockout is active from this line on/);
   });
 
-  test("the gate keeps its timeout safety: cron before the question, both options, re-arm", () => {
-    expect(gate.indexOf("CronCreate")).toBeGreaterThan(-1);
-    expect(gate.indexOf("CronCreate")).toBeLessThan(gate.indexOf("AskUserQuestion"));
+  // 2026-12-06: a scheduled prompt fires only into an idle session, and an open
+  // AskUserQuestion keeps the turn open — the gate's dialog held its own
+  // three-minute autostart until somebody answered. The gate asks in text now.
+  test("the gate keeps its timeout safety: cron first, then the question in text with the turn ended", () => {
+    const cron = gate.indexOf("CronCreate");
+    const ask = gate.search(/\*\*ask in text, never as a\s+dialog\*\*/);
+    expect(cron).toBeGreaterThan(-1);
+    expect(ask).toBeGreaterThan(cron);
     expect(gate).toContain("AUTONOMOUS_AUTOSTART:");
-    expect(gate).toMatch(/<Grund aus 4a, eine Zeile>/);
-    expect(gate).toContain('label: "Jetzt starten"');
-    expect(gate).toContain('label: "Später starten"');
+    expect(gate).toMatch(/a scheduled\s+prompt fires only into an idle session/);
+    expect(gate).toMatch(/the turn's\s+\*\*last text\*\* and end the turn/);
+    expect(gate).not.toMatch(/header: "Start"|label: "/);
+    expect(gate).toMatch(/\*\*Start\?\*\* <Grund aus 4a, eine Zeile>\./);
+    expect(gate).toMatch(/1 · Jetzt starten \(Standard\)/);
+    expect(gate).toMatch(/2 · Später starten/);
+    expect(gate).toMatch(/Ohne Antwort starte ich um <HH:MM> automatisch\./);
+    expect(resolve).toMatch(/The next prompt is the user's reply or the cron/);
     expect(resolve).toMatch(/CronDelete\(\$TIMEOUT_JOB_ID\)/);
-    expect(resolve).toMatch(/Re-arm guard/);
+    // any reply that is not the start re-arms: a question never lets the old timer run out under the user
+    expect(resolve).toMatch(/\*\*"Später starten"\*\* \("2", or any other reply: a question, a remark\)/);
+    expect(resolve).toMatch(/\*\*No dialog while the autostart is armed\.\*\*/);
+    expect(resolve).not.toMatch(/Re-arm guard/);
   });
 
-  test("the autostart handler (Step 0.1) still exists for the gate path", () => {
+  test("the autostart handler (Step 0.1) starts at once — a cron that fired met no open dialog", () => {
     const autostart = section(AUTO, "## Step 0.1", "## Step 0.2");
     expect(autostart).toMatch(/3-minute timeout of the Step 4b start gate firing/);
-    expect(autostart).toMatch(/Pending-question guard/);
+    expect(autostart).toMatch(/\*\*The cron fired, so nobody answered\.\*\*/);
+    expect(autostart).toMatch(/A scheduled prompt reaches only an\s+idle session/);
+    for (const text of [AUTO, BACKLOG]) expect(text).not.toMatch(/Pending-question guard|pending-question guard|Autostart verschoben/);
   });
 
   test("every place that arms on the start names the direct start too", () => {
