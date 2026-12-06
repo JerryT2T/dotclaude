@@ -288,6 +288,10 @@ referencing its deep-knowledge — do NOT duplicate that prose here.
    force-push. `$SHIP=manual` means no ship in this run: Step 4
    leaves each issue committed on its own branch (not pushed, issue and
    milestone stay open, item reported as `ready`). Not asked again.
+   A run that should leave "branch + PR, review in the morning" (no merge, no
+   release) opens the PR with `mcp__plugin_devops_dotclaude__ship_open_pr`
+   `{cwd, title, body, ready, assignees, reviewers}` — never `gh pr create`,
+   which the ship-guard blocks (#1320). Subagents use the same tool.
 3. **Shutdown / resume — answered by the router.** Autonom → its follow-up F6
    ("PC danach": `🟢 PC anlassen · ➕ Resume` / `🟢 PC anlassen · ➖ Resume` /
    `🔴 PC ausmachen`; without a 5h window `🟢 PC anlassen` / `🔴 PC ausmachen`,

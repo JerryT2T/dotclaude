@@ -45,6 +45,7 @@ import { schema as promoteSchema, handler as promoteHandler } from "./tools/prom
 import { schema as cleanupSchema, handler as cleanupHandler } from "./tools/cleanup.js";
 import { schema as hygieneSchema, handler as hygieneHandler } from "./tools/hygiene.js";
 import { schema as runSchema, handler as runHandler } from "./tools/run.js";
+import { schema as openPrSchema, handler as openPrHandler } from "./tools/open-pr.js";
 
 export const TOOLS = {
   ship_preflight: [preflightSchema, preflightHandler],
@@ -55,6 +56,7 @@ export const TOOLS = {
   ship_cleanup: [cleanupSchema, cleanupHandler],
   ship_hygiene: [hygieneSchema, hygieneHandler],
   ship_run: [runSchema, runHandler],
+  ship_open_pr: [openPrSchema, openPrHandler],
 };
 
 function fail(code, message) {
