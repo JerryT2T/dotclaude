@@ -65,8 +65,8 @@ export const SHIP_TIMEOUTS_MS = {
   ship_promote: 20 * MIN,
   ship_cleanup: 10 * MIN,
   ship_hygiene: 10 * MIN,
-  // preflight + build + release + cleanup in one call (build 25 + CI watch 40 + rest)
-  ship_run: 90 * MIN,
+  // turn wait + preflight + build + release + cleanup in one call (turn wait 40 + build 25 + release 55 + rest)
+  ship_run: 130 * MIN,
 };
 
 const TOOLS = [

@@ -92,5 +92,11 @@ describe("helpers", () => {
     expect(outcomeOf({ success: false })).toBe("blocked");
     expect(outcomeOf({ success: true })).toBe("success");
     expect(extrasOf("ship_release", { checks: { waitedMs: 7000 } })).toEqual({ checksWaitMs: 7000 });
+    // a blocked release still says how long it waited for the landing lock
+    expect(extrasOf("ship_release", { success: false, landingLock: { waitedMs: 600_000, outcome: "timeout" } })).toEqual({ landingWaitMs: 600_000, landingOutcome: "timeout" });
+    // ship_run: the turn wait, from the final result or from the partial of a decision point
+    expect(extrasOf("ship_run", { ok: true, turn: { waitedMs: 95_000, outcome: "waited", position: 2 } })).toEqual({ turnWaitMs: 95_000, turnOutcome: "waited" });
+    expect(extrasOf("ship_run", { ok: false, needs: "turn-wait", partial: { turn: { waitedMs: 2_400_000, outcome: "timeout" } } })).toEqual({ turnWaitMs: 2_400_000, turnOutcome: "timeout" });
+    expect(extrasOf("ship_run", { ok: true })).toEqual({});
   });
 });

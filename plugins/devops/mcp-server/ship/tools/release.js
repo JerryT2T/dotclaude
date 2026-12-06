@@ -8,6 +8,7 @@ import { execFileSync } from "node:child_process";
 import { gitArgs, gitTry, currentBranch, headShort, dirtyState, isWorktree, isRebasedOnto, fileOverlap, syncLocalBranch, treeOf, detectDefaultBranch, NETWORK_TIMEOUT } from "../lib/git.js";
 import { getRemoteTagRest, createPR, mergePR, findExistingPR, watchPRChecks, deleteRemoteBranch, markPRReady, DEFAULT_CHECKS_TIMEOUT_SEC } from "../lib/github.js";
 import { acquireLandingLock, LANDING_LOCK_TTL_MS, LANDING_LOCK_HEARTBEAT_MS } from "../lib/landing-lock.js";
+import { beatShipTurns } from "../lib/ship-turn.js";
 import { channelFields } from "../lib/channel-state.js";
 import { classifyFailedChecks } from "../lib/ci-account-limits.js";
 import { restoreWorkflows, stillCovered, resumedLine } from "../lib/ci-workflow-guard.js";
@@ -630,7 +631,7 @@ export async function handler(params) {
       lock.refresh();
       // The wait polls; every round refreshes the landing lock, so a long CI run no longer
       // lets the lock's heartbeat lapse and a waiting ship take it over mid-run.
-      const onTick = () => lock.refresh();
+      const onTick = () => { lock.refresh(); beatShipTurns(); };
       let checkResult = watchPRChecks(pr.number, opts, quota
         ? { timeoutSec: Math.min(checksTimeoutSec, 60), noChecksGraceMs: 0, onTick }
         : { timeoutSec: checksTimeoutSec, onTick });

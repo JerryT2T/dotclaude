@@ -103,7 +103,10 @@ Handle the need, then call `ship_run` again with the same params (plus what `res
 | `checks-failed` | real red checks → `ship-blocked` with names + links. `ciQuotaDecisionNeeded` → ask the user (skip-checks / wait), re-call with `quotaDecision`; never `skipChecks` on your own (`deep-knowledge/release-results.md` § Account-limited CI) |
 | `release-failed` | `ship-blocked` with `detail.error`; `prLeftOpen` names the open draft |
 | `land-refused` | `landPr` only: the PR is not an eligible Dependabot PR — report `detail.reason`, land nothing, never fall back to `gh pr merge` |
+| `turn-wait` | other ships of this repo are ahead (`detail.position`, `detail.ahead`) and the wait hit its bound; this ship's place is kept. Re-call with the same params. Never build, merge or push by hand meanwhile, and never pass `shipTurn: false` to jump the order |
 | `tool-error` | re-call once; again → the fallback pipeline from the stage named |
+
+**One ship of a repo at a time, in the order they came.** `ship_run` takes a place in the repo's turn order before its preflight (`lib/ship-turn.js`; result `turn { outcome, waitedMs, position }`). A ship that is not first waits without building — the progress lines name its place — and then builds once, on a base no other ship moves under it. Ships of other repos never wait on each other. The place survives the quick round trips (`codex-judgment` 10 min, `bump-required` / `uncommitted-work` 3 min, `turn-wait`); every other decision point gives it back, so answer those three without detours.
 
 **Never retry a merged release.** `ship_run` reads `merged` first and never calls release again for a landed merge; never call `ship_release` yourself after a `merged` result either (double-ship).
 

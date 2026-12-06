@@ -51,7 +51,11 @@ export function outcomeOf(result) {
   return "success";
 }
 
-/** Tool-specific extras: build → per-step ms, testsReused, lock wait; release → checks wait. */
+/**
+ * Tool-specific extras: build → per-step ms, testsReused, lock wait; release → checks wait and the landing
+ * lock; ship_run → the wait for the repo's ship turn. A blocked or stopped call records them too — a ship
+ * that waited and then gave up is exactly the one whose wait has to be visible.
+ */
 export function extrasOf(tool, result) {
   const out = {};
   try {
@@ -68,6 +72,18 @@ export function extrasOf(tool, result) {
       const c = result.checks || result.checkResult || {};
       const wait = c.waitedMs ?? c.elapsedMs ?? c.durationMs;
       if (Number.isFinite(wait)) out.checksWaitMs = wait;
+      const lock = result.landingLock;
+      if (lock && Number.isFinite(lock.waitedMs)) {
+        out.landingWaitMs = lock.waitedMs;
+        if (lock.outcome) out.landingOutcome = lock.outcome;
+      }
+    }
+    if (tool === "ship_run") {
+      const turn = result.turn || (result.partial && result.partial.turn);
+      if (turn && Number.isFinite(turn.waitedMs)) {
+        out.turnWaitMs = turn.waitedMs;
+        if (turn.outcome) out.turnOutcome = turn.outcome;
+      }
     }
   } catch { /* extras are optional */ }
   return out;
