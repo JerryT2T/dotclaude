@@ -325,6 +325,37 @@ describe("pending-arm fallback (spec B)", () => {
     expect(RC.readContract(dir)).toMatchObject({ source: "router", flow: "autonomous", ship: "auto", strict: true, passes: [] });
   });
 
+  test("#1319: under a fallback contract a subagent's edit and commit pass with a note; the parent stays gated", () => {
+    RC.markPendingArm(dir, { args: "burn" });
+    const sub = run("Edit", { file_path: f("src/a.js") }, { agent_id: "agent-1" });
+    expect(sub.code).toBe(0);
+    expect(sub.stdout).toContain("only the parent session can meet it");
+    expect(sub.stdout).toContain('Skill(\\"devops:auto-agents\\")');
+    expect(RC.readContract(dir)).toMatchObject({ source: "fallback" });
+    expect(run("Bash", { command: "git commit -m x" }, { agent_id: "agent-1" }).code).toBe(0);
+    const parent = run("Edit", { file_path: f("src/a.js") });
+    expect(parent.code).toBe(2);
+    expect(parent.stderr).toContain("devops:auto-agents");
+  });
+
+  test("#1319: a contract the router armed still gates a subagent's edit", () => {
+    armPrompt();
+    expect(run("Edit", { file_path: f("src/a.js") }, { agent_id: "agent-1" }).code).toBe(2);
+  });
+
+  test("#1319: a fallback arm at a root that is no git repo owes no Harden / Polish", () => {
+    const plain = fs.mkdtempSync(path.join(os.tmpdir(), "rc-plain-"));
+    try {
+      fs.mkdirSync(path.join(plain, ".claude"), { recursive: true });
+      RC.markPendingArm(plain, { args: "burn" });
+      spawnSync(process.execPath, [HOOK], {
+        input: JSON.stringify({ cwd: plain, hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: { file_path: path.join(plain, "x", "a.js") } }),
+        cwd: plain, encoding: "utf8", env: ENV,
+      });
+      expect(RC.readContract(plain)).toMatchObject({ source: "fallback", passes: [] });
+    } finally { fs.rmSync(plain, { recursive: true, force: true }); }
+  });
+
   test("a marker older than 2 h is ignored", () => {
     RC.markPendingArm(dir, { now: Date.now() - 3 * 3600_000 });
     expect(run("Edit", { file_path: f("src/a.js") }).code).toBe(0);

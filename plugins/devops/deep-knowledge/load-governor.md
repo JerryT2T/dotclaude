@@ -162,7 +162,15 @@ MCP servers are never throttled. Concept:
    deferred at as a drift reminder, and Claude re-runs the ones still needed
    under normal permissions. Entries expire after 24 h. The gate's refusal
    names the culprit (`Pressed: RAM: OneDrive.Sync.Service.exe 33.0 GB`) and
-   the queue id, and tells Claude how to wait: `node "<plugin>/scripts/governor/cli.js" wait <id>`
+   the queue id. **Nothing wakes a session that has ended** (2026-12-06): a
+   `wait` running as a background task dies with its session process (a
+   Remote Control session ends when idle, also with the task still running),
+   and the `ready` notice only rides the next prompt. A game kept a backlog
+   ship deferred for hours; when it closed, nothing continued until the person
+   wrote „weiter“. So a turn that ends on a deferred step says so in its reply
+   and checklist ("continues on your next message once the load allows"),
+   never a promise to continue on its own; an automatic restart of an ended
+   session is #1295's open decision. How Claude waits: `node "<plugin>/scripts/governor/cli.js" wait <id>`
    (usable with Bash `run_in_background`). `wait` polls the same `admit` rule
    as the gate, bounded (default 15 min, `--timeout 30m`), prints what it
    waits for whenever that changes, and exits 0 when admitted (the entry is

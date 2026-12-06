@@ -36,12 +36,12 @@ after a working session, with nothing committed yet. Those edits ARE the ship:
 
 Untracked files never land here; they keep § Dirty tree from untracked files.
 
-`detail.files` may name `.claude/rules/devops.md`: preflight wrote and staged
-the managed working-rules file of the repo (`checks[].name == "cloud-rules"`,
-`scripts/cloud-rules.js`) so cloud threads, which load no plugin, follow the
-same branch, commit and result rules. It belongs to this work commit — stage it
-with the rest and do not undo it. On a clean tree preflight commits it itself
-as `chore(rules): …` on the shipping branch. Switch: devops-config
+A `cloud-rules` check (`checks[].name == "cloud-rules"`, `scripts/cloud-rules.js`)
+with a warning means the repo's managed working-rules file `.claude/rules/devops.md`
+is missing or out of date. Preflight only reports it (#1321): it never writes,
+stages or commits the file on the shipping branch, so a feature PR carries only
+its own change. Name it as an open point; the file lands on its own (its own
+commit or PR via `scripts/cloud-rules.js write`). Switch: devops-config
 `cloud.rulesFile`.
 
 ## Merge loop
