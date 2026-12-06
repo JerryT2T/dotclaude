@@ -71,6 +71,12 @@ describe("pageFacts / buildResumeOffer", () => {
     expect(hint).toContain("the page URL http://localhost:9/docs/concepts/x.html");
     expect(hint).not.toMatch(/step3-open-browser\.md, http:\/\/localhost:9\/\)/);
   });
+
+  test("a ? or # in the page path is encoded, not read as query or fragment (#1323)", () => {
+    const state = { port: 9, html_path: "docs/concepts/a?b#c.html", slug: "x", started_at: iso(1 * H) };
+    const hint = buildOfferHint(state, buildResumeOffer(state, null, PAGE));
+    expect(hint).toContain("the page URL http://localhost:9/docs/concepts/a%3Fb%23c.html");
+  });
 });
 
 describe("session start with an unfinished concept (bridge dead, page present)", () => {
