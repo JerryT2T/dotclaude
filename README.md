@@ -1,6 +1,6 @@
 # dotclaude
 
-**Version: 0.431.2**
+**Version: 0.432.0**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 
@@ -669,7 +669,7 @@ SessionStart  ──>  UserPromptSubmit  ──>  PreToolUse  ──>  PostToolU
 - `post.worktree.enter` — Carries this session's live do-run contract along when the session moves from the rep…
 - `post.backup.routine` — Backs up a RECURRING routine right after it was created or changed — a Desktop schedu…
 - `post.test.record` — Records a green FULL vitest run Claude made by hand (`npm test`, `npx vitest run`, no…
-- `post.test.release` — Releases the machine-wide full-suite lock (lib/full-suite-lock) that pre.test.fullgua…
+- `post.test.release` — Releases the project's full-suite lock (lib/full-suite-lock) that pre.test.fullguard…
 
 #### Stop — runs when Claude finishes responding
 

@@ -49,6 +49,10 @@ load: { lockWaitMs, lockGaveUp, holder: { pid, cwd } | null, cpuBusyPct, loadAvg
 
 Relay `load.note` to the user — it is the "why did this take so long" answer.
 
+`loadWait` (the step waited for a free machine before it started) and `limitStretched`
+(a limit raised in place under load) are separate fields: [quality-gates.md](quality-gates.md)
+§ Machine load.
+
 Before the suite starts, a live foreign lock holder or CPU ≥ 85 % busy yields
 `preRunWarning: { holder, heldMs, cpuBusyPct, usualMs, eta, note }` (also on the server's
 stderr; `test-record-cli.js run` prints the same note to stderr). The ETA is the usual green

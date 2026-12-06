@@ -166,6 +166,21 @@ describe('checkSurvival — deletions, renames, versions', () => {
     expect(r.lost.some((h) => h.file.endsWith('hooks.json'))).toBe(false);
   });
 
+  test('the project map and files marked devops-generated are not losses; an unmarked sibling is', () => {
+    const notes = (n) => `{\n  "releases": ["v${n}"]\n}\n`;
+    const map = (n) => `# Project map\n- file-${n}.js\n`;
+    const anchor = setup({
+      '.gitattributes': 'public/release-notes.json devops-generated\n',
+      'public/release-notes.json': notes(1), 'public/other.json': notes(1), '.claude/project-map.md': map(1),
+    });
+    commit('main', { 'public/release-notes.json': notes(2), 'public/other.json': notes(2), '.claude/project-map.md': map(2) }, 'chore(release): v2');
+    const own = commit('feat', { 'public/release-notes.json': notes(3), 'public/other.json': notes(3), '.claude/project-map.md': map(3) }, 'feat: mine');
+    const cand = takeOurs();
+    const r = S.checkSurvival({ cwd: repo, anchor, upstream: 'main', candidate: cand, own });
+    expect(r.ok).toBe(true);
+    expect(r.lost.map((h) => h.file)).toEqual(['public/other.json']);
+  });
+
   test('normalizeLine blanks a count between its markers only', () => {
     expect(S.normalizeLine('a <!--devops:count:x-->12<!--/devops:count:x--> b'))
       .toBe(S.normalizeLine('a <!--devops:count:x-->99<!--/devops:count:x--> b'));

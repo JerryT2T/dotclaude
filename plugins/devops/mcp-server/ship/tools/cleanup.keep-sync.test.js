@@ -23,6 +23,7 @@ vi.mock("../lib/worktree.js", () => ({ dirtySessionWorktrees: vi.fn(() => []) })
 vi.mock("../lib/sentinel.js", () => ({ clearSentinel: vi.fn() }));
 vi.mock("../lib/lockout-marker.js", () => ({ clearLockoutMarker: vi.fn(() => false) }));
 vi.mock("../lib/landing-lock.js", () => ({ releaseLandingLockFor: vi.fn(() => false) }));
+vi.mock("../lib/ship-turn.js", () => ({ leaveShipTurnFor: vi.fn(() => 0) }));
 vi.mock("../lib/repo-mode.js", () => ({
   detectRepoMode: vi.fn(() => "git"),
   refusesGitWrites: () => false,

@@ -33,6 +33,7 @@ export const schema = z.object({
   base: z.string().optional().describe("Base branch to ship into. Omit to auto-detect: parent branch (from sub-branch naming) or the repository's default branch (origin/HEAD, typically 'main' or 'master')."),
   outOfBandGlobs: z.array(z.string()).nullable().default(null).describe("Override globs for out-of-band deploy detection (#243): paths a code merge does NOT deploy (DB migrations, edge/serverless functions). Omit/null for the defaults (**/migrations/**, supabase/migrations/**, supabase/functions/**). do-ship passes these from the ship-extension reference.md `outOfBandDeploy:` field."),
   earlyPush: z.boolean().default(false).describe("Start CI while the local gates still run: when the repo is ready, needs no rebase and has a remote, push the branch (force-with-lease) and open a DRAFT PR. Result: earlyPr { number, url, existing? } and earlyPush { pushed, error? }. ship_release marks the draft ready and takes over; a ship that ends blocked leaves the draft open (release result prLeftOpen). Never fatal: push rejected, gh missing or an existing PR only yield earlyPush.error / earlyPr.existing."),
+  autoPush: z.boolean().default(true).describe("Push the unpushed commits of the ship's own branch instead of failing the all-pushed gate. false = look only: unpushed commits are reported (check all-pushed: deferred) and neither pushed nor counted as an error. ship_run passes false for the check it runs while the ship still waits for its turn, so a waiting ship never starts CI."),
   validation: z.preprocess(
     v => { if (typeof v !== "string") return v; try { return JSON.parse(v); } catch { return v; } },
     z.array(z.object({
@@ -45,6 +46,24 @@ export const schema = z.object({
   cwd: z.string().describe("Working directory of the target repo (required — must be passed by the caller)"),
   versionFiles: versionFilesSchema,
 });
+
+/**
+ * Push the ship's own branch when it carries unpushed commits. A plain push, never forced:
+ * a remote branch that moved rejects it and the gate reports that. Never the base or a
+ * default branch. Never throws.
+ * @returns {{pushed: boolean, count?: number, error?: string}}
+ */
+export function pushOwnBranch({ branch, base, defaultBranch = null, cwd, count = null }) {
+  if (!branch || branch === "HEAD" || branch === base || branch === defaultBranch || /^(main|master)$/.test(branch)) {
+    return { pushed: false, error: `${branch || "detached HEAD"} is not a ship branch` };
+  }
+  try {
+    gitArgs(["push", "-u", "origin", branch], { cwd, timeout: NETWORK_TIMEOUT });
+    return { pushed: true, count };
+  } catch (e) {
+    return { pushed: false, error: String(e.stderr || e.message || e).slice(0, 300).trim() };
+  }
+}
 
 /**
  * Early draft PR (earlyPush): push the branch and open a draft PR so CI starts
@@ -344,12 +363,22 @@ export async function handler(params) {
   if (noAheadError) errors.push(noAheadError);
   checks.push({ name: "commits-ahead", value: ahead, ok: ahead > 0 });
 
-  // 7. Unpushed commits (hard gate — must be 0 before shipping; skip when no remote)
-  const unpushed = noRemote ? null : unpushedCommits(opts);
-  if (!noRemote && unpushed !== null && unpushed > 0) {
-    errors.push(`${unpushed} unpushed commit(s) — push before shipping`);
+  // 7. Unpushed commits (must be 0 before shipping; skip when no remote). The ship's own
+  //    branch is pushed here instead of ending the ship: 38 ships in two weeks stopped at
+  //    this gate only to be restarted after a plain `git push`.
+  let unpushed = noRemote ? null : unpushedCommits(opts);
+  let autoPushed = null;
+  const pushDeferred = params.autoPush === false && !noRemote && unpushed !== null && unpushed > 0;
+  if (!pushDeferred && !noRemote && unpushed !== null && unpushed > 0) {
+    autoPushed = pushOwnBranch({ branch, base, defaultBranch, cwd, count: unpushed });
+    if (autoPushed.pushed) {
+      unpushed = unpushedCommits(opts);
+    }
+    if (unpushed !== null && unpushed > 0) {
+      errors.push(`${unpushed} unpushed commit(s) — push before shipping${autoPushed.error ? ` (automatic push failed: ${autoPushed.error})` : ""}`);
+    }
   }
-  checks.push({ name: "all-pushed", value: unpushed, ok: unpushed === 0 || unpushed === null, ...(noRemote && { skipped: true, reason: "no-remote" }) });
+  checks.push({ name: "all-pushed", value: unpushed, ok: unpushed === 0 || unpushed === null || pushDeferred, ...(pushDeferred && { deferred: true }), ...(autoPushed && autoPushed.pushed && { autoPushed: autoPushed.count, warning: `${autoPushed.count} unpushed commit(s) pushed to origin/${branch}` }), ...(noRemote && { skipped: true, reason: "no-remote" }) });
 
   // 8. Base branch ahead check (skip when no remote — nothing to compare against)
   if (!noRemote) {

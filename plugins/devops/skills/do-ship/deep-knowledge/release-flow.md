@@ -19,8 +19,8 @@ Create a pull request via the GitHub API:
 
 ## Pre-Merge CI Checks Gate
 
-Between PR creation and merge, `ship_release` waits for `gh pr checks --watch`
-to finish (default 10-min timeout). See `quality-gates.md → Pre-Merge CI Checks Gate`.
+Between PR creation and merge, `ship_release` waits for the PR's checks: as long
+as they are pending and none is red, 30 min at most. See `quality-gates.md → Pre-Merge CI Checks Gate`.
 
 - **green** → continue to merge
 - **failed / timeout** → return success: false, do NOT merge, render `ship-blocked` card

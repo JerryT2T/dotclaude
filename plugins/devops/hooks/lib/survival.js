@@ -18,7 +18,9 @@
  *     line also exists elsewhere in the upstream file).
  *   Trivial lines (brackets, punctuation, < 3 chars) and project-version lines
  *   (`"version":`, version badges, lock files) are ignored: a re-bump is not
- *   a loss.
+ *   a loss. Files the ship rewrites itself (lib/generated-files: the project
+ *   map, hooks.json, anything marked `devops-generated` in .gitattributes) are
+ *   skipped whole: the base's re-generation is not a loss either (#1278).
  *
  *   Every lost hunk gets a deterministic region verdict against the own
  *   side's diff `git diff <anchor> <own>` (`own` = the intent snapshot taken
@@ -59,6 +61,7 @@
 
 const { execFileSync } = require('child_process');
 const crypto = require('crypto');
+const { generatedSet } = require('./generated-files');
 
 const TIMEOUT = 15000;
 const MAX_HUNKS = 400;
@@ -70,8 +73,6 @@ const VERDICTS = Object.freeze(['unseen-lost', 'moved', 'same-aspect-candidate',
 const DECISION_VERDICTS = Object.freeze(['same-aspect-candidate', 'overlap-candidate']);
 
 const LOCK_FILE_RE = /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml)$/;
-/** Files a generator rewrites on every build: a re-generation is not a loss (#1278). */
-const GENERATED_FILE_RE = /(^|\/)plugins\/devops\/hooks\/hooks\.json$/;
 /** `<!--devops:count:K-->N<!--/devops:count:K-->` — gen-readme-sections.mjs rewrites N on every build. */
 const COUNT_MARKER_RE = /(<!--devops:count:([^>]+?)-->)[\s\S]*?(<!--\/devops:count:\2-->)/g;
 const VERSION_LINE_RE = /\*\*Version:|badge\/version-|img\.shields\.io\/[^\s)]*version/i;
@@ -247,9 +248,13 @@ function checkSurvival({ cwd, anchor, upstream, candidate = 'HEAD', own = null }
     if (a === u) return base;
     const diff = git(['diff', '--no-color', '--no-ext-diff', '-U0', '-M', a, u], cwd, false);
     if (diff === null) return { ok: false, reason: 'diff-failed' };
-    const files = parseDiff(diff).filter((f) => {
+    const parsed = parseDiff(diff);
+    // Files the ship rewrites itself (generator output, or marked `devops-generated` in
+    // .gitattributes): the base's re-generation is not a loss, the build writes them again.
+    const generated = generatedSet(cwd, parsed.map((f) => f.newPath || f.oldPath || ''));
+    const files = parsed.filter((f) => {
       const p = f.newPath || f.oldPath || '';
-      return !LOCK_FILE_RE.test(p) && !GENERATED_FILE_RE.test(p);
+      return !LOCK_FILE_RE.test(p) && !generated.has(p);
     });
     const read = makeReader(cwd);
     const renames = renameMap(cwd, u, c);

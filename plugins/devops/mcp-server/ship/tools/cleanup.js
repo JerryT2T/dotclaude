@@ -12,6 +12,7 @@ import { dirtySessionWorktrees } from "../lib/worktree.js";
 import { clearSentinel } from "../lib/sentinel.js";
 import { clearLockoutMarker } from "../lib/lockout-marker.js";
 import { releaseLandingLockFor } from "../lib/landing-lock.js";
+import { leaveShipTurnFor } from "../lib/ship-turn.js";
 import { detectRepoMode, refusesGitWrites, probeTimeoutError } from "../lib/repo-mode.js";
 
 const require = createRequire(import.meta.url);
@@ -169,6 +170,9 @@ export async function handler(params) {
   // A landing lock this branch still holds (release crashed before its finally).
   let landingLockReleased = false;
   try { landingLockReleased = releaseLandingLockFor(cwd, { branch }); } catch { /* never blocks cleanup */ }
+  // Its place in the repo's turn order too (parked at a decision point, or a crash leftover):
+  // a ship that ended must not hold up the ships behind it.
+  try { leaveShipTurnFor(cwd, { branch }); } catch { /* never blocks cleanup */ }
   const lockFields = landingLockReleased ? { landingLockReleased: true } : {};
 
   // Keep-mode (also every ship-blocked exit): skip all destructive cleanup.

@@ -77,7 +77,7 @@ vi.mock("../lib/github.js", () => ({
 // `blocked` it is given matter here (the lib has its own suite).
 vi.mock("../lib/cloud-rules.js", () => ({ cloudRulesStep: vi.fn(() => null) }));
 
-import { handler } from "./preflight.js";
+import { handler, pushOwnBranch } from "./preflight.js";
 import { cloudRulesStep } from "../lib/cloud-rules.js";
 import { gitArgs } from "../lib/git.js";
 import { createPR, findExistingPR } from "../lib/github.js";
@@ -86,7 +86,7 @@ import * as guardLib from "../lib/ci-workflow-guard.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isWorktree, fileOverlap, dirtyState, gitTry, branchExists, parkedConceptPaths } from "../lib/git.js";
+import { isWorktree, fileOverlap, dirtyState, gitTry, branchExists, parkedConceptPaths, unpushedCommits } from "../lib/git.js";
 import { dirtySessionWorktrees } from "../lib/worktree.js";
 import { scanConflictMarkers } from "../lib/conflict-markers.js";
 import { detectRepoMode } from "../lib/repo-mode.js";
@@ -567,5 +567,39 @@ describe("ship_preflight - concept pages landed (#952)", () => {
   test("gitignored concept (absent from status, nothing parked) -> none", async () => {
     dirtyState.mockReturnValue({ dirty: false, modified: [], untracked: [], lines: [] });
     expect(warn(await handler({ cwd: CWD }))).toBeUndefined();
+  });
+});
+
+describe("ship_preflight - unpushed commits are pushed, not refused", () => {
+  test("own branch with unpushed commits -> plain push, gate green, warning", async () => {
+    unpushedCommits.mockReturnValueOnce(2).mockReturnValueOnce(0);
+    const r = await handler({ cwd: CWD });
+    expect(gitArgs).toHaveBeenCalledWith(["push", "-u", "origin", "feat/topic"], expect.objectContaining({ cwd: CWD }));
+    expect(checkByName(r, "all-pushed")).toMatchObject({ ok: true, value: 0, autoPushed: 2 });
+    expect(r.warnings.some((w) => /2 unpushed commit\(s\) pushed to origin\/feat\/topic/.test(w))).toBe(true);
+    expect(r.ready).toBe(true);
+  });
+  test("rejected push -> the gate stays red and names the push error", async () => {
+    unpushedCommits.mockReturnValue(3);
+    gitArgs.mockImplementationOnce(() => { throw Object.assign(new Error("push failed"), { stderr: "! [rejected] feat/topic -> feat/topic (fetch first)" }); });
+    const r = await handler({ cwd: CWD });
+    expect(r.ready).toBe(false);
+    expect(r.errors.some((e) => /3 unpushed commit\(s\)/.test(e) && /automatic push failed: .*rejected/.test(e))).toBe(true);
+    unpushedCommits.mockReturnValue(0);
+  });
+  test("autoPush: false -> looks only: nothing pushed, no error, the check says deferred", async () => {
+    unpushedCommits.mockReturnValue(2);
+    gitArgs.mockClear();
+    const r = await handler({ cwd: CWD, autoPush: false });
+    expect(gitArgs.mock.calls.some(([a]) => Array.isArray(a) && a[0] === "push")).toBe(false);
+    expect(checkByName(r, "all-pushed")).toMatchObject({ ok: true, value: 2, deferred: true });
+    expect(r.errors.some((e) => /unpushed/.test(e))).toBe(false);
+    unpushedCommits.mockReturnValue(0);
+  });
+  test("never pushes a default branch or the base", () => {
+    expect(pushOwnBranch({ branch: "main", base: "main", cwd: CWD }).pushed).toBe(false);
+    expect(pushOwnBranch({ branch: "develop", base: "main", defaultBranch: "develop", cwd: CWD }).pushed).toBe(false);
+    expect(pushOwnBranch({ branch: "HEAD", base: "main", cwd: CWD }).pushed).toBe(false);
+    expect(gitArgs).not.toHaveBeenCalled();
   });
 });

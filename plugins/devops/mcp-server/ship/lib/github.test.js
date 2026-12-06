@@ -6,7 +6,7 @@ vi.mock("node:child_process", () => ({
 }));
 
 import { execSync, execFileSync } from "node:child_process";
-import { createPR, mergePR, findExistingPR, watchPRChecks, deleteRemoteBranch, markPRReady, readPRForLand, landEligibility, restMode, resetRestMode } from "./github.js";
+import { createPR, mergePR, findExistingPR, watchPRChecks, isTransientProbeError, DEFAULT_CHECKS_TIMEOUT_SEC, deleteRemoteBranch, markPRReady, readPRForLand, landEligibility, restMode, resetRestMode } from "./github.js";
 
 // The GraphQL (`gh pr …`) path is the default; a cloud session (CLAUDE_CODE_REMOTE) or a GraphQL 403 switches to REST (#1202).
 const ENV_KEYS = ["CLAUDE_CODE_REMOTE", "DEVOPS_GH_REST"];
@@ -278,7 +278,7 @@ describe("watchPRChecks", () => {
   // AFTER the initial probe. A single probe cannot tell that apart from "no
   // CI configured at all"; the grace window rides it out before deciding.
   describe("no-checks grace window (#508)", () => {
-    test("first probe reports no checks, a later probe lists checks -> resolves via watch, never no-checks", () => {
+    test("first probe reports no checks, a later probe lists checks -> resolved by polling, never no-checks", () => {
       const checksJson = JSON.stringify([{ bucket: "pass", state: "SUCCESS", name: "build", workflow: "CI" }]);
       let plainProbeCalls = 0;
       execFileSync.mockImplementation((bin, args) => {
@@ -312,31 +312,30 @@ describe("watchPRChecks", () => {
       expect(plainProbeCalls).toBeGreaterThanOrEqual(2);
     });
 
-    test("the grace wait is deducted from the --watch ceiling (AUD-C045)", () => {
-      const checksJson = JSON.stringify([{ bucket: "pass", state: "SUCCESS", name: "build", workflow: "CI" }]);
+    test("the grace wait runs against the same budget as the check wait (AUD-C045)", () => {
+      const pending = JSON.stringify([{ bucket: "pending", state: "IN_PROGRESS", name: "build", workflow: "CI" }]);
       let clock = 0;
       let probes = 0;
-      let watchTimeout = null;
-      execFileSync.mockImplementation((bin, args, o) => {
+      execFileSync.mockImplementation((bin, args) => {
         if (args[1] === "view") throw new Error("not found");
-        if (args.includes("--watch")) { watchTimeout = o.timeout; return ""; }
         probes++;
         if (probes <= 3) {
           const err = new Error("no checks");
           err.stderr = Buffer.from("no checks reported");
           throw err;
         }
-        return checksJson;
+        return pending;
       });
-      watchPRChecks(42, undefined, {
+      const result = watchPRChecks(42, undefined, {
         timeoutSec: 600,
         noChecksGraceMs: 120_000,
         noChecksGraceIntervalMs: 40_000,
         sleep: (ms) => { clock += ms; },
         now: () => clock,
       });
-      // three 40 s grace sleeps before the checks appeared → 600 s − 120 s
-      expect(watchTimeout).toBe(480_000);
+      // three 40 s grace sleeps, then 480 s of polling: 600 s in total, never 720 s
+      expect(result.status).toBe("timeout");
+      expect(clock).toBe(600_000);
     });
 
     test("concludes no-checks with a noChecksReason after the grace window elapses with nothing appearing", () => {
@@ -358,6 +357,49 @@ describe("watchPRChecks", () => {
       expect(result.status).toBe("no-checks");
       expect(result.checks).toEqual([]);
       expect(result.noChecksReason).toMatch(/No CI checks reported within/);
+    });
+
+    test("the window ends while GitHub only answers 504: probe-error, never a silent no-checks", () => {
+      let probes = 0;
+      execFileSync.mockImplementation((bin, args) => {
+        if (bin === "gh" && args[0] === "pr" && args[1] === "view") throw new Error("not found"); // no history signal
+        probes++;
+        const err = new Error(probes === 1 ? "no checks" : "504");
+        err.stderr = Buffer.from(probes === 1 ? "no checks reported on the 'feat/x' branch" : "HTTP 504: 504 Gateway Timeout");
+        if (probes > 1) err.status = 1;
+        throw err;
+      });
+      let elapsed = 0;
+      const result = watchPRChecks(42, undefined, {
+        noChecksGraceMs: 30,
+        noChecksGraceIntervalMs: 10,
+        sleep: (ms) => { elapsed += ms; },
+        now: () => elapsed,
+      });
+      expect(result.status).toBe("probe-error");
+      expect(result.error).toMatch(/504/);
+      expect(result.error).toMatch(/without a successful probe/);
+    });
+
+    test("an outage in the middle of the window is ridden out: the last probe answers, so no-checks holds", () => {
+      let probes = 0;
+      execFileSync.mockImplementation((bin, args) => {
+        if (bin === "gh" && args[0] === "pr" && args[1] === "view") throw new Error("not found");
+        probes++;
+        const outage = probes === 2;
+        const err = new Error(outage ? "504" : "no checks");
+        err.stderr = Buffer.from(outage ? "HTTP 504: 504 Gateway Timeout" : "no checks reported on the 'feat/x' branch");
+        if (outage) err.status = 1;
+        throw err;
+      });
+      let elapsed = 0;
+      const result = watchPRChecks(42, undefined, {
+        noChecksGraceMs: 30,
+        noChecksGraceIntervalMs: 10,
+        sleep: (ms) => { elapsed += ms; },
+        now: () => elapsed,
+      });
+      expect(result.status).toBe("no-checks");
     });
 
     test("waits up to the full checks timeout when an earlier commit on the PR carried checks", () => {
@@ -393,78 +435,124 @@ describe("watchPRChecks", () => {
     });
   });
 
-  test("returns passed when watch exits cleanly and all checks are pass", () => {
-    const checks = JSON.stringify([
-      { bucket: "pass", state: "SUCCESS", name: "build", workflow: "CI" },
-      { bucket: "pass", state: "SUCCESS", name: "test", workflow: "CI" },
-    ]);
-    execFileSync
-      .mockReturnValueOnce(checks)  // initial probe
-      .mockReturnValueOnce("")       // watch blocks then exits 0
-      .mockReturnValueOnce(checks);  // final snapshot
-    const result = watchPRChecks(42);
-    expect(result.status).toBe("passed");
-    expect(result.checks).toHaveLength(2);
+  // The wait polls `gh pr checks --json` itself (no `gh pr checks --watch`): it keeps going
+  // while checks are pending and none is red, and rides out transient probe errors.
+  describe("polling loop", () => {
+    const pass = (name = "build") => ({ bucket: "pass", state: "SUCCESS", name, workflow: "CI" });
+    const pend = (name = "build") => ({ bucket: "pending", state: "IN_PROGRESS", name, workflow: "CI" });
+    const fail = (name = "build") => ({ bucket: "fail", state: "FAILURE", name, workflow: "CI", link: "https://x/run/1" });
+    const ghError = (stderr, status = 1) => () => { const e = new Error(stderr); e.status = status; e.stderr = Buffer.from(stderr); throw e; };
+    /** Fake clock + a scripted sequence of probe answers (array = JSON, function = thrown); the last one repeats. */
+    function script(answers) {
+      let clock = 0;
+      let i = 0;
+      execFileSync.mockImplementation((bin, args) => {
+        if (args.includes("--watch")) throw new Error("gh pr checks --watch must not be used");
+        const a = answers[Math.min(i++, answers.length - 1)];
+        return typeof a === "function" ? a() : JSON.stringify(a);
+      });
+      return { opts: (extra = {}) => ({ noChecksGraceMs: 0, sleep: (ms) => { clock += ms; }, now: () => clock, ...extra }), clock: () => clock, probes: () => i };
+    }
+
+    test("all green on the first probe -> passed, no wait", () => {
+      const s = script([[pass("build"), pass("test")]]);
+      const result = watchPRChecks(42, undefined, s.opts());
+      expect(result.status).toBe("passed");
+      expect(result.checks).toHaveLength(2);
+      expect(s.clock()).toBe(0);
+    });
+
+    test("pending, then green -> passed after polling; onTick runs on every round", () => {
+      const s = script([[pend()], [pend()], [pass()]]);
+      const onTick = vi.fn();
+      const result = watchPRChecks(42, undefined, s.opts({ intervalSec: 10, onTick }));
+      expect(result.status).toBe("passed");
+      expect(s.clock()).toBe(20_000);
+      expect(onTick).toHaveBeenCalledTimes(2);
+    });
+
+    test("a throwing onTick never ends the wait", () => {
+      const s = script([[pend()], [pass()]]);
+      expect(watchPRChecks(42, undefined, s.opts({ onTick: () => { throw new Error("heartbeat failed"); } })).status).toBe("passed");
+    });
+
+    test("a red check ends the wait at once, other checks still pending (fail-fast)", () => {
+      const s = script([[pend("build"), pend("test")], [fail("build"), pend("test")]]);
+      const result = watchPRChecks(42, undefined, s.opts());
+      expect(result.status).toBe("failed");
+      expect(result.failed.map((c) => c.name)).toEqual(["build"]);
+      expect(result.pending).toHaveLength(1);
+      expect(result.error).toMatch(/1 check\(s\) failed/);
+      expect(s.clock()).toBe(10_000);
+    });
+
+    test("keeps waiting while pending and nothing red, until the budget is spent -> timeout", () => {
+      const s = script([[pend()]]);
+      const result = watchPRChecks(42, undefined, s.opts({ timeoutSec: 60 }));
+      expect(result.status).toBe("timeout");
+      expect(result.pending).toHaveLength(1);
+      expect(result.error).toMatch(/60s/);
+      expect(s.clock()).toBe(60_000);
+    });
+
+    test("the default budget is 30 minutes", () => {
+      const s = script([[pend()]]);
+      expect(watchPRChecks(42, undefined, s.opts()).status).toBe("timeout");
+      expect(s.clock()).toBe(DEFAULT_CHECKS_TIMEOUT_SEC * 1000);
+      expect(DEFAULT_CHECKS_TIMEOUT_SEC).toBe(1800);
+    });
+
+    test("a 504 in the middle of the wait is ridden out, not reported as a timeout", () => {
+      const s = script([[pend()], ghError("HTTP 504: 504 Gateway Timeout (https://api.github.com/graphql)"), ghError("HTTP 502: Bad Gateway"), [pass()]]);
+      const result = watchPRChecks(42, undefined, s.opts());
+      expect(result.status).toBe("passed");
+      expect(result.watchWarning).toMatch(/2 probe error\(s\) ridden out/);
+    });
+
+    test("504 until the budget is spent -> timeout that names the last probe error (fail closed)", () => {
+      const s = script([[pend("build"), pend("test")], ghError("HTTP 504: 504 Gateway Timeout")]);
+      const result = watchPRChecks(42, undefined, s.opts({ timeoutSec: 120 }));
+      expect(result.status).toBe("timeout");
+      expect(result.pending).toHaveLength(2);
+      expect(result.error).toMatch(/last probe error: .*504/);
+    });
+
+    test("a transient error on the very first probe is retried", () => {
+      const s = script([ghError("HTTP 504: 504 Gateway Timeout"), [pass()]]);
+      expect(watchPRChecks(42, undefined, s.opts()).status).toBe("passed");
+      expect(s.probes()).toBe(2);
+    });
+
+    test("a transient error on every first-probe try -> probe-error after four tries", () => {
+      const s = script([ghError("HTTP 503: Service Unavailable")]);
+      const result = watchPRChecks(42, undefined, s.opts());
+      expect(result.status).toBe("probe-error");
+      expect(s.probes()).toBe(4);
+    });
+
+    test("three non-transient probe errors in a row end the wait as probe-error", () => {
+      const s = script([[pend()], ghError("could not refresh token", 4)]);
+      const result = watchPRChecks(42, undefined, s.opts());
+      expect(result.status).toBe("probe-error");
+      expect(result.error).toMatch(/could not refresh token/);
+      expect(s.probes()).toBe(4);
+    });
+
+    test("an empty answer mid-wait is not 'all green': the last snapshot stands", () => {
+      const s = script([[pend()], [], [pass()]]);
+      const result = watchPRChecks(42, undefined, s.opts());
+      expect(result.status).toBe("passed");
+      expect(s.clock()).toBe(20_000);
+    });
   });
 
-  test("returns failed with details when watch exits non-zero and a check failed", () => {
-    const initial = JSON.stringify([
-      { bucket: "pending", state: "IN_PROGRESS", name: "build", workflow: "CI" },
-    ]);
-    const finalChecks = JSON.stringify([
-      { bucket: "fail", state: "FAILURE", name: "build", workflow: "CI", link: "https://x/run/1" },
-    ]);
-    execFileSync
-      .mockReturnValueOnce(initial)
-      .mockImplementationOnce(() => { const e = new Error("watch failed"); e.status = 1; throw e; })
-      .mockReturnValueOnce(finalChecks);
-    const result = watchPRChecks(42);
-    expect(result.status).toBe("failed");
-    expect(result.failed).toHaveLength(1);
-    expect(result.failed[0].name).toBe("build");
-    expect(result.error).toMatch(/1 check\(s\) failed/);
-  });
-
-  test("returns timeout when watch is killed by ETIMEDOUT", () => {
-    const initial = JSON.stringify([
-      { bucket: "pending", state: "QUEUED", name: "build", workflow: "CI" },
-    ]);
-    execFileSync
-      .mockReturnValueOnce(initial)
-      .mockImplementationOnce(() => { const e = new Error("timeout"); e.code = "ETIMEDOUT"; throw e; })
-      .mockReturnValueOnce(initial);
-    const result = watchPRChecks(42, undefined, { timeoutSec: 60 });
-    expect(result.status).toBe("timeout");
-    expect(result.pending).toHaveLength(1);
-    expect(result.error).toMatch(/60s/);
-  });
-
-  test("treats watch exit-1 without failures as passed (transient noise) ONLY when nothing pending", () => {
-    const initial = JSON.stringify([
-      { bucket: "pass", state: "SUCCESS", name: "build", workflow: "CI" },
-    ]);
-    execFileSync
-      .mockReturnValueOnce(initial)
-      .mockImplementationOnce(() => { const e = new Error("flaky"); e.status = 1; e.stderr = Buffer.from("network blip"); throw e; })
-      .mockReturnValueOnce(initial);
-    const result = watchPRChecks(42);
-    expect(result.status).toBe("passed");
-    expect(result.watchWarning).toMatch(/network blip/);
-  });
-
-  test("returns timeout when watch dies early with checks still pending (fail-closed)", () => {
-    const initial = JSON.stringify([
-      { bucket: "pending", state: "IN_PROGRESS", name: "build", workflow: "CI" },
-      { bucket: "pending", state: "QUEUED", name: "test", workflow: "CI" },
-    ]);
-    execFileSync
-      .mockReturnValueOnce(initial)
-      .mockImplementationOnce(() => { const e = new Error("flake"); e.status = 1; e.stderr = Buffer.from("ws closed"); throw e; })
-      .mockReturnValueOnce(initial);
-    const result = watchPRChecks(42);
-    expect(result.status).toBe("timeout");
-    expect(result.pending).toHaveLength(2);
-    expect(result.error).toMatch(/exited early/);
+  test("isTransientProbeError: 5xx, timeouts and dropped connections only", () => {
+    for (const m of ["HTTP 504: 504 Gateway Timeout", "HTTP 502: Bad Gateway", "spawnSync gh ETIMEDOUT", "read ECONNRESET", "Post \"https://api.github.com/graphql\": net/http: TLS handshake timeout", "API rate limit exceeded"]) {
+      expect(isTransientProbeError(m)).toBe(true);
+    }
+    for (const m of ["could not refresh token", "HTTP 401: Bad credentials", "HTTP 404: Not Found", "no pull requests found", ""]) {
+      expect(isTransientProbeError(m)).toBe(false);
+    }
   });
 
   test("returns probe-error when initial gh call fails for non-pending non-no-checks reason (fail-closed)", () => {

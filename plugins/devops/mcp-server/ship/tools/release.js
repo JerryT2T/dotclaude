@@ -6,8 +6,9 @@
 import { z } from "zod";
 import { execFileSync } from "node:child_process";
 import { gitArgs, gitTry, currentBranch, headShort, dirtyState, isWorktree, isRebasedOnto, fileOverlap, syncLocalBranch, treeOf, detectDefaultBranch, NETWORK_TIMEOUT } from "../lib/git.js";
-import { getRemoteTagRest, createPR, mergePR, findExistingPR, watchPRChecks, deleteRemoteBranch, markPRReady } from "../lib/github.js";
+import { getRemoteTagRest, createPR, mergePR, findExistingPR, watchPRChecks, deleteRemoteBranch, markPRReady, DEFAULT_CHECKS_TIMEOUT_SEC } from "../lib/github.js";
 import { acquireLandingLock, LANDING_LOCK_TTL_MS, LANDING_LOCK_HEARTBEAT_MS } from "../lib/landing-lock.js";
+import { beatShipTurns } from "../lib/ship-turn.js";
 import { channelFields } from "../lib/channel-state.js";
 import { classifyFailedChecks } from "../lib/ci-account-limits.js";
 import { restoreWorkflows, stillCovered, resumedLine } from "../lib/ci-workflow-guard.js";
@@ -95,7 +96,7 @@ export const schema = z.object({
   skipChecks: z.boolean().default(false).describe("Skip the pre-merge CI checks gate. Use only for hot-fixes when CI is broken. Env DEVOPS_SHIP_SKIP_CHECKS=1 also forces skip."),
   quotaDecision: z.enum(["skip-checks", "wait", "revoke"]).optional().describe("The USER's explicit answer to a recorded CI-quota block (#752, kind actions-minutes): skip-checks = merge without checks while the quota is out, wait = do not merge until reset, revoke = forget the stored answer. Stored per GitHub account (owner) until the quota reset — every repo of the account, every session. Pass ONLY after the user answered, never on your own judgement; never applied to a real red check."),
   interactive: z.boolean().default(false).describe("true when the user is present to answer (interactive /do-ship). An Actions-minutes block with no stored answer then returns ciQuotaDecisionNeeded instead of the skipChecks fallback: ask the user, pass the answer as quotaDecision. Default false (autonomous runs keep the local-gate → skipChecks fallback); a live .claude/.ship-lockout marker always counts as autonomous."),
-  checksTimeoutSec: z.number().int().min(30).max(3600).default(600).describe("Max seconds to wait for PR CI checks before merging. Default 10 min."),
+  checksTimeoutSec: z.number().int().min(30).max(3600).default(DEFAULT_CHECKS_TIMEOUT_SEC).describe("Upper bound in seconds of the wait for PR CI checks before merging. Default 30 min. The wait goes on while checks are pending and none is red, and ends at once when one fails; the time the CI suite needs to register does not count against it."),
   tagVerifyAttempts: z.number().int().min(1).max(20).default(4).describe("How often to re-query the remote before declaring the pushed channel tag unverified"),
   tagPollAttempts: z.number().int().min(1).max(30).default(6).describe("Cloud session with .github/workflows/tag-on-version.yml: how often to poll for the CI-created ring tag before handing it to the owner (#1212)"),
   tagPollDelayMs: z.number().int().min(0).max(60_000).default(10_000).describe("Delay between those tag polls"),
@@ -501,12 +502,12 @@ export async function handler(params) {
     // timer cannot fire in. A ship call that dies while the session's MCP
     // server lives on (its pid stays alive) frees the lock after
     // LANDING_LOCK_TTL_MS instead of the whole CI timeout.
-    const checksMs = (checksTimeoutSec ?? 600) * 1000;
+    const checksMs = (checksTimeoutSec ?? DEFAULT_CHECKS_TIMEOUT_SEC) * 1000;
     lock = await acquireLandingLock(cwd, {
       branch, worktree: cwd, enabled: params.landingLock !== false,
       waitMs: (params.landingLockWaitSec ?? 600) * 1000,
       ttlMs: LANDING_LOCK_TTL_MS, heartbeatMs: LANDING_LOCK_HEARTBEAT_MS,
-      maxHoldMs: Math.max(25 * 60_000, checksMs + 10 * 60_000),
+      maxHoldMs: Math.max(25 * 60_000, checksMs + 20 * 60_000), // check wait + suite registration + push/merge
     });
     result.landingLock = { waitedMs: lock.waitedMs, outcome: lock.outcome, ...(lock.reason && { reason: lock.reason }) };
 
@@ -628,16 +629,19 @@ export async function handler(params) {
         else result.quotaDecisionIgnored = "no CI-quota block is recorded for this account — nothing to decide";
       }
       lock.refresh();
+      // The wait polls; every round refreshes the landing lock, so a long CI run no longer
+      // lets the lock's heartbeat lapse and a waiting ship take it over mid-run.
+      const onTick = () => { lock.refresh(); beatShipTurns(); };
       let checkResult = watchPRChecks(pr.number, opts, quota
-        ? { timeoutSec: Math.min(checksTimeoutSec, 60), noChecksGraceMs: 0 }
-        : { timeoutSec: checksTimeoutSec });
+        ? { timeoutSec: Math.min(checksTimeoutSec, 60), noChecksGraceMs: 0, onTick }
+        : { timeoutSec: checksTimeoutSec, onTick });
       if (quota && (checkResult.status === "timeout" || checkResult.status === "no-checks")) {
         // No verdict in the short probe: checks are running or queued after all
         // (a minutes block fails its jobs within seconds), or not registered yet
         // right after the push (the short probe has no #508 grace). Fall back to
         // the full wait — a quota record never merges past an unseen check.
         lock.refresh();
-        checkResult = watchPRChecks(pr.number, opts, { timeoutSec: checksTimeoutSec });
+        checkResult = watchPRChecks(pr.number, opts, { timeoutSec: checksTimeoutSec, onTick });
       }
       lock.refresh();
       // The build left the full suite to CI: a verdict from the OTHER checks alone
@@ -650,18 +654,24 @@ export async function handler(params) {
         // fallen through to a local full run that took 30+ min on a busy machine.
         const graceMs = envMs("DEVOPS_SHIP_SUITE_REGISTER_GRACE_MS", 600_000);
         const stepMs = Math.max(1, envMs("DEVOPS_SHIP_SUITE_REGISTER_INTERVAL_MS", 10_000));
-        const deadline = Math.min(checksStartedAt + graceMs, checksStartedAt + checksTimeoutSec * 1000);
+        // The registration wait has its own budget (the grace above, counted from the moment
+        // the other checks were through) and is not taken from the check wait: 12 of 60 ships
+        // hit the shared 600 s limit while their suite sat in GitHub's queue, was green a
+        // moment later and had to be shipped again. Check wait in total: checksTimeoutSec.
+        const registerFrom = Date.now();
+        const deadline = registerFrom + graceMs;
+        const watchedMs = registerFrom - checksStartedAt;
         const suiteMissing = (r) => (r.status === "passed" || r.status === "no-checks") &&
           !(r.checks || []).some((c) => c && c.name === CI_SUITE_CHECK);
-        let waitedForSuite = false;
+        let registerMs = 0;
         while (suiteMissing(checkResult) && Date.now() < deadline) {
           Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.min(stepMs, Math.max(1, deadline - Date.now())));
-          waitedForSuite = true;
           lock.refresh();
-          const left = Math.max(30, Math.ceil((checksStartedAt + checksTimeoutSec * 1000 - Date.now()) / 1000));
-          checkResult = watchPRChecks(pr.number, opts, { timeoutSec: left, noChecksGraceMs: 0 });
+          registerMs = Date.now() - registerFrom;
+          const left = Math.max(30, Math.ceil((checksTimeoutSec * 1000 - watchedMs) / 1000));
+          checkResult = watchPRChecks(pr.number, opts, { timeoutSec: left, noChecksGraceMs: 0, onTick });
         }
-        if (waitedForSuite) result.suiteRegistrationWaitMs = Date.now() - checksStartedAt;
+        if (registerMs > 0) result.suiteRegistrationWaitMs = Date.now() - checksStartedAt;
       }
       // A red check caused by a GitHub account limit (Actions minutes,
       // artifact storage quota) says nothing about the code. ci-account-limits

@@ -19,8 +19,8 @@ Written by the devops plugin and kept current by it. Your own text goes outside 
 
 ## Result format (when no devops plugin renders the completion card)
 - End every task with one plain-text reply: a heading `✨✨✨ <title> ✨✨✨`, then a line that starts
-  with a status icon (👉 needs you, 🟩 done, 🟥 failed, 🟦 info), then 3-5 numbered points:
-  what works now, what was tested and how, what is open, branch and PR link.
+  with a status icon (👉 needs you, 🟩 done, 🟥 failed, 🟦 info), then at most 3 numbered points:
+  what works now, what was tested and how, what is open (branch and PR link in the last point).
 
 ## Where a thread runs
 - Local threads first. A Claude Project thread (a `<wake …><project …>` prompt) that runs in a cloud

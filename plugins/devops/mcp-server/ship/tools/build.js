@@ -17,8 +17,9 @@ import { findGreen, normalizeCmd, recordResult, treeKey, usualDurationMs } from 
 import { quotaKey, readRecord } from "../lib/ci-quota.js";
 import {
   ciSuiteWorkflowPresent, changedVsBase, decideNarrowedScope, decideTestScope, hasGithubOrigin,
-  MAX_LOCK_EXTENSION_MS, buildLoad, buildPreRunWarning, classifyFailure, createLockWatch, isEnvCleanupFailure, parseFailingTests, parseLockWait, readLockHolder, sampleCpu,
+  BUSY_PCT, MAX_LOCK_EXTENSION_MS, buildLoad, buildPreRunWarning, classifyFailure, createLockWatch, isEnvCleanupFailure, parseFailingTests, parseLockWait, readLockHolder, sampleCpu, withMeasuredWait,
 } from "../lib/test-step.js";
+import * as loadGate from "../lib/load-gate.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -116,6 +117,14 @@ function readmeSectionsScript(cwd) {
 
 /** Per-step limit; the former 120 s stopped full suites under load. */
 export const DEFAULT_STEP_TIMEOUT_SEC = 300;
+/**
+ * The server ends a ship_build call after this long (SHIP_TIMEOUTS_MS.ship_build in server.js). Waiting for a
+ * free machine and a limit raised under load both stay inside it, minus a margin for the build-ID and the result.
+ */
+export const BUILD_CEILING_MS = 25 * 60_000;
+const CEILING_MARGIN_MS = 60_000;
+/** A limit is only raised when at least this much time can be added. */
+const MIN_STRETCH_MS = 30_000;
 
 export const schema = z.object({
   buildCmd: z.string().nullable().default(null).describe("Build command (null = auto-detect from package.json)"),
@@ -123,6 +132,7 @@ export const schema = z.object({
   testCmd: z.string().nullable().default(null).describe("Test command (null = auto-detect from package.json)"),
   stepTimeoutSec: z.number().int().min(30).max(3600).default(DEFAULT_STEP_TIMEOUT_SEC).describe("Per-step limit (build, lint, test) in seconds. Default 300. A step stopped by it fails with failure: 'timeout' and the result names the limit (timeoutHit) — a harness stop, not a red test."),
   buildIdOnly: z.boolean().default(false).describe("Skip build, only compute build-ID"),
+  loadWaitSec: z.number().int().min(0).max(3600).default(loadGate.DEFAULT_LOAD_WAIT_SEC).describe("How long the build, lint and test steps together may wait for a free machine before they start. Each step asks the load governor first (the same admission a shell command passes) and, while CPU, disk or RAM is pressed, waits and asks again every few seconds; the wait never counts against the step limit. After it the step starts anyway. 0 = never wait. Result: loadWait { waitedMs, waits[] }. A step that reaches its limit while the machine is pressed gets its limit doubled in place instead of being stopped (result: limitStretched[]), inside the 25 min call ceiling."),
   reuseGreen: z.boolean().default(true).describe("Skip the test step when a green run of the same testCmd on the identical tree (git tree hash) is recorded and younger than 24 h — the result then carries testsReused. false = always run."),
   ciSuite: z.boolean().nullable().default(null).describe("Does a CI check run the FULL suite on the PR (job `suite`)? null = detect (.github/workflows declares job `suite` + github.com origin). true = assume it, false = never. With a CI suite and no known-exhausted Actions quota, the test step runs only the tests related to the diff (result: testScope \"related\", fullSuiteVia \"ci\"); otherwise the full suite runs locally and is recorded (testScope \"full\", fullSuiteVia \"local\"). An explicit testCmd always runs as given: equal to the detected test script it is the full local suite; any other command is narrowed (testScope \"related\", fullSuiteVia \"ci\", never recorded or reused), so ship_release waits for the CI `suite` check or needs a green full local suite."),
   cwd: z.string().describe("Working directory of the target repo (required — must be passed by the caller)"),
@@ -193,12 +203,18 @@ function capture() {
  * sends no MCP progress), stdout and stderr are kept apart, `progress` gets a
  * heartbeat every 30 s. The step limit does not run while the machine-wide
  * suite-lock holds the run back — it is extended by the measured lock wait
- * (createLockWatch), capped. Resolves, never rejects:
- * { status, signal, stdout, stderr, failure: "timeout"|"output-overflow"|null, error }.
+ * (createLockWatch), capped. At the limit `onLimit({ elapsedMs, limitMs })` is
+ * asked once per reached limit: it returns the milliseconds to add (the
+ * machine is pressed — the step is slow, not stuck) or 0 (stop the step).
+ * Resolves, never rejects:
+ * { status, signal, stdout, stderr, failure: "timeout"|"output-overflow"|null, error, limitSec, stretched }.
  */
-function spawnCapped(cmd, cwd, limitSec, { label = "step", progress = null } = {}) {
+function spawnCapped(cmd, cwd, limitSec, { label = "step", progress = null, onLimit = null } = {}) {
   return new Promise((resolve) => {
     const started = Date.now();
+    let limitMs = limitSec * 1000;
+    const stretched = [];
+    let asking = false;
     const watch = createLockWatch();
     const out = capture();
     const err = capture();
@@ -212,7 +228,7 @@ function spawnCapped(cmd, cwd, limitSec, { label = "step", progress = null } = {
       settled = true;
       clearInterval(tick);
       clearInterval(beat);
-      resolve({ status, signal, stdout: out.text(), stderr: err.text(), failure, error });
+      resolve({ status, signal, stdout: out.text(), stderr: err.text(), failure, error, lockWaitMs: watch.waitedMs(), limitSec: Math.round(limitMs / 1000), stretched });
     };
     const stop = (kind) => {
       if (failure) return;
@@ -234,8 +250,22 @@ function spawnCapped(cmd, cwd, limitSec, { label = "step", progress = null } = {
       watch.feed(String(b));
       if (!err.push(b)) stop("output-overflow");
     });
-    tick = setInterval(() => {
-      if (Date.now() - started > limitSec * 1000 + Math.min(MAX_LOCK_EXTENSION_MS, watch.waitedMs())) stop("timeout");
+    tick = setInterval(async () => {
+      if (asking || failure || settled) return;
+      const elapsedMs = Date.now() - started;
+      if (elapsedMs <= limitMs + Math.min(MAX_LOCK_EXTENSION_MS, watch.waitedMs())) return;
+      if (!onLimit) { stop("timeout"); return; }
+      asking = true;
+      let more = 0;
+      try { more = Number(await onLimit({ elapsedMs, limitMs })) || 0; } catch { more = 0; }
+      asking = false;
+      if (settled || failure) return;
+      if (more > 0) {
+        stretched.push({ fromSec: Math.round(limitMs / 1000), toSec: Math.round((limitMs + more) / 1000) });
+        limitMs += more;
+      } else {
+        stop("timeout");
+      }
     }, TICK_MS);
     if (progress) {
       beat = setInterval(() => {
@@ -262,13 +292,16 @@ function nameFailure(out, failure, limitSec, tail) {
   return out;
 }
 
+/** `limitStretched` for a step whose limit was raised while it ran, else nothing. */
+const stretchNote = (r) => (r.stretched && r.stretched.length ? { limitStretched: r.stretched } : {});
+
 async function run(cmd, cwd, limitSec = DEFAULT_STEP_TIMEOUT_SEC, ctx = {}) {
   const r = await spawnCapped(cmd, cwd, limitSec, ctx);
-  if (!r.error && !r.failure && r.status === 0) return { success: true, output: r.stdout.slice(-2000) }; // tail 2k chars
+  if (!r.error && !r.failure && r.status === 0) return { success: true, output: r.stdout.slice(-2000), ...stretchNote(r) }; // tail 2k chars
   const tail = (r.stderr || r.stdout || r.error?.message || "").slice(-2000);
-  const out = { success: false, output: tail };
+  const out = { success: false, output: tail, ...stretchNote(r) };
   const failure = harnessFailure(r);
-  return failure ? nameFailure(out, failure, limitSec, tail) : out;
+  return failure ? nameFailure(out, failure, r.limitSec ?? limitSec, tail) : out;
 }
 
 /** Tail kept of a red test step's output; failing test names are returned separately and in full. */
@@ -282,11 +315,12 @@ const RED_TAIL = 4000;
 async function runTest(cmd, cwd, limitSec, ctx = {}) {
   const r = await spawnCapped(cmd, cwd, limitSec, { label: "test", ...ctx });
   const full = r.stderr ? `${r.stdout}\n${r.stderr}` : r.stdout;
-  if (!r.error && !r.failure && r.status === 0) return { success: true, output: r.stdout.slice(-2000), full };
+  if (!r.error && !r.failure && r.status === 0) return { success: true, output: r.stdout.slice(-2000), full, ...stretchNote(r) };
   const tail = (full || r.error?.message || "").slice(-RED_TAIL);
-  const out = { success: false, output: tail, full };
+  const out = { success: false, output: tail, full, ...stretchNote(r) };
+  if (r.lockWaitMs > 0) out.lockWaitMs = r.lockWaitMs; // the meter's reading: a stopped run prints no wait line
   const failure = harnessFailure(r);
-  return failure ? nameFailure(out, failure, limitSec, tail) : out;
+  return failure ? nameFailure(out, failure, r.limitSec ?? limitSec, tail) : out;
 }
 
 /** More failing files than this is not load noise worth a second look: the red stands. */
@@ -339,6 +373,7 @@ async function testStep(testCmd, cwd, limitSec, reuseGreen, planScope = null, ct
     if (plan.empty) {
       return { step: { step: "test", cmd: testCmd, success: true, skipped: true, output: plan.reason }, extra: scopeExtra };
     }
+    if (ctx.admit) await ctx.admit("test", plan.cmd);
     const relStarted = Date.now();
     const res = await runTest(plan.cmd, cwd, limitSec, ctx);
     const { full, ...stepRes } = res;
@@ -351,6 +386,7 @@ async function testStep(testCmd, cwd, limitSec, reuseGreen, planScope = null, ct
     return { step, extra };
   }
 
+  if (ctx.admit) await ctx.admit("test", testCmd);
   const holderAtStart = readLockHolder();
   const cpu = await sampleCpu();
   const preRun = buildPreRunWarning({ holder: holderAtStart, cpu, usualMs: usualDurationMs(cwd, testCmd) });
@@ -366,7 +402,7 @@ async function testStep(testCmd, cwd, limitSec, reuseGreen, planScope = null, ct
   const durationMs = Date.now() - started;
   const usualMs = usualDurationMs(cwd, testCmd);
   // A retried step ran twice — its duration says nothing about "slower than usual".
-  const load = buildLoad({ lockWait: parseLockWait(res.full), holderAtStart, cpu, durationMs: retried ? null : durationMs, usualMs });
+  const load = buildLoad({ lockWait: withMeasuredWait(parseLockWait(res.full), res.lockWaitMs), holderAtStart, cpu, durationMs: retried ? null : durationMs, usualMs });
 
   // Under proven load a red full run says little: every file below was green alone
   // when its run went red. Only the failing files get a second run; a real failure
@@ -385,7 +421,7 @@ async function testStep(testCmd, cwd, limitSec, reuseGreen, planScope = null, ct
     }
   }
 
-  const { full, ...stepRes } = res;
+  const { full, lockWaitMs: _meter, ...stepRes } = res;
   const step = { step: "test", cmd: testCmd, ...stepRes, durationMs };
   if (retried) step.retried = retried;
   if (rerun) step.rerunFailed = rerun;
@@ -429,6 +465,8 @@ export async function handler(params, ctx = {}) {
   const { buildIdOnly } = params;
   const limitSec = params.stepTimeoutSec ?? DEFAULT_STEP_TIMEOUT_SEC;
   const progress = ctx.progress ?? null; // MCP progress heartbeat (cli.js -> server); null = none
+  const gate = ctx.loadGate ?? loadGate;
+  const startedAt = Date.now();
 
   if (buildIdOnly) {
     return { success: true, buildId: getBuildId(cwd), skipped: true };
@@ -442,6 +480,57 @@ export async function handler(params, ctx = {}) {
 
   const steps = [];
   let testExtra = {};
+
+  // ── machine load ──────────────────────────────────────────────────────────
+  // Every heavy step asks the load governor before it starts and waits while the machine is pressed; the
+  // answer is asked for again before each step and when a step reaches its limit — the load changes while
+  // a ship runs. All of it stays inside the call's ceiling. A caller that asks for a longer step limit than
+  // the ceiling (ship_run's full-suite run, in-process) moves the ceiling with it.
+  const waitBudgetMs = Math.max(0, (params.loadWaitSec ?? loadGate.DEFAULT_LOAD_WAIT_SEC) * 1000);
+  const deadline = startedAt + Math.max(BUILD_CEILING_MS, limitSec * 1000 + waitBudgetMs) - CEILING_MARGIN_MS;
+  const heavySteps = [buildCmd && "build", lintCmd && "lint", testCmd && "test"].filter(Boolean);
+  /** The step limits still to come after `step`, so an earlier step never spends a later one's time. */
+  const laterMs = (step) => Math.max(0, heavySteps.length - 1 - heavySteps.indexOf(step)) * limitSec * 1000;
+  let waitLeftMs = waitBudgetMs;
+  const loadWaits = [];
+  const stretches = [];
+  const loadWarnings = [];
+  const admit = async (step, cmd) => {
+    try {
+      const room = Math.max(0, Math.min(waitLeftMs, deadline - Date.now() - limitSec * 1000 - laterMs(step)));
+      const w = await gate.waitForLoad(cmd, { step, maxWaitMs: room, progress });
+      if (!w || !(w.waitedMs > 0 || w.outcome === "timeout")) return;
+      waitLeftMs = Math.max(0, waitLeftMs - (w.waitedMs || 0));
+      loadWaits.push({ step, waitedMs: w.waitedMs || 0, outcome: w.outcome, ...(w.reason && { reason: w.reason }) });
+      if (w.outcome === "timeout") {
+        loadWarnings.push({ step, warning: `the machine was still under load after ${fmtDur(w.waitedMs || 0)} (${w.text || w.reason || "pressed"}) — ${step} started anyway` });
+      }
+    } catch { /* never hold a step back on a gate error */ }
+  };
+  const onLimit = (step) => async ({ limitMs }) => {
+    const grant = Math.min(limitMs, deadline - Date.now() - laterMs(step));
+    if (grant < MIN_STRETCH_MS) return 0;
+    let load = gate.machinePressed();
+    if (load === null || load === undefined) {
+      // No governor on this machine: measure the CPU the way the test step's load note does.
+      const cpu = await sampleCpu();
+      load = cpu && cpu.busyPct != null && cpu.busyPct >= BUSY_PCT
+        ? { pressed: true, reason: `cpu:${cpu.busyPct}%`, text: `CPU ${cpu.busyPct}% busy` }
+        : { pressed: false };
+    }
+    if (!load.pressed) return 0;
+    const fromSec = Math.round(limitMs / 1000);
+    const toSec = Math.round((limitMs + grant) / 1000);
+    stretches.push({ step, fromSec, toSec, reason: load.reason || "pressed" });
+    if (progress) progress(`${step}: reached the ${fromSec} s limit while the machine is under load (${load.text || load.reason}) — limit raised to ${toSec} s`);
+    return grant;
+  };
+  const stepCtx = (step) => ({ label: step, progress, onLimit: onLimit(step) });
+  /** loadWait / limitStretched for the result, on every exit. */
+  const loadFields = () => ({
+    ...(loadWaits.length ? { loadWait: { waitedMs: loadWaits.reduce((n, w) => n + w.waitedMs, 0), waits: loadWaits } } : {}),
+    ...(stretches.length ? { limitStretched: stretches } : {}),
+  });
 
   // Generator failures are non-fatal to the build, but MUST NOT be swallowed
   // silently — a stale index that never regenerates is exactly the F5 bug.
@@ -480,19 +569,21 @@ export async function handler(params, ctx = {}) {
 
   // Build (skip if no build script detected/provided)
   if (buildCmd) {
-    const buildResult = await run(buildCmd, cwd, limitSec, { label: "build", progress });
+    await admit("build", buildCmd);
+    const buildResult = await run(buildCmd, cwd, limitSec, stepCtx("build"));
     steps.push({ step: "build", cmd: buildCmd, ...buildResult });
     if (!buildResult.success) {
-      return { success: false, buildId: null, steps, failedAt: "build", ...timeoutNote("build", buildResult), warnings: genWarnings };
+      return { success: false, buildId: null, steps, failedAt: "build", ...timeoutNote("build", buildResult), ...loadFields(), warnings: [...genWarnings, ...loadWarnings] };
     }
   }
 
   // Lint
   if (lintCmd) {
-    const lintResult = await run(lintCmd, cwd, limitSec, { label: "lint", progress });
+    await admit("lint", lintCmd);
+    const lintResult = await run(lintCmd, cwd, limitSec, stepCtx("lint"));
     steps.push({ step: "lint", cmd: lintCmd, ...lintResult });
     if (!lintResult.success) {
-      return { success: false, buildId: null, steps, failedAt: "lint", ...timeoutNote("lint", lintResult), warnings: genWarnings };
+      return { success: false, buildId: null, steps, failedAt: "lint", ...timeoutNote("lint", lintResult), ...loadFields(), warnings: [...genWarnings, ...loadWarnings] };
     }
   }
 
@@ -514,11 +605,11 @@ export async function handler(params, ctx = {}) {
       : narrowed ? () => decideNarrowedScope({ testCmd, ...ciInputs() }) : null;
     // A narrowed run never reuses a recorded green: it is no full-suite proof either way.
     const reuseGreen = narrowed ? false : params.reuseGreen;
-    const { step: testResult, extra } = await testStep(testCmd, cwd, limitSec, reuseGreen, planScope, { progress });
+    const { step: testResult, extra } = await testStep(testCmd, cwd, limitSec, reuseGreen, planScope, { progress, onLimit: onLimit("test"), admit });
     testExtra = extra;
     steps.push(testResult);
     if (!testResult.success) {
-      return { success: false, buildId: null, steps, failedAt: "test", ...timeoutNote("test", testResult), ...testExtra, warnings: genWarnings };
+      return { success: false, buildId: null, steps, failedAt: "test", ...timeoutNote("test", testResult), ...testExtra, ...loadFields(), warnings: [...genWarnings, ...loadWarnings] };
     }
   }
 
@@ -531,6 +622,7 @@ export async function handler(params, ctx = {}) {
     steps,
     detected: { build: !!buildCmd, lint: !!lintCmd, test: !!testCmd },
     ...testExtra,
-    warnings: genWarnings,
+    ...loadFields(),
+    warnings: [...genWarnings, ...loadWarnings],
   };
 }

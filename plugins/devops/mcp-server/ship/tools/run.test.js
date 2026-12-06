@@ -4,7 +4,7 @@ vi.mock("zod", () => {
   const node = new Proxy(() => node, { get: () => () => node });
   return { z: { object: () => node, string: () => node, boolean: () => node, enum: () => node, number: () => node, array: () => node, preprocess: () => node } };
 });
-import { handler, insertChangelogEntry } from "./run.js";
+import { handler, insertChangelogEntry, prTextDefaults, TURN_PARK_MS } from "./run.js";
 
 const ver = vi.hoisted(() => ({ current: "1.2.3", drift: [], synced: [] }));
 vi.mock("../lib/version.js", () => ({ verifyVersionFiles: () => ({ consistent: !ver.drift.length, mismatches: ver.drift.map((file) => ({ file })) }), updateVersionFiles: (...a) => { ver.synced.push(a); return []; }, readVersion: () => ({ version: ver.current, file: "package.json" }), bumpVersion: (v, b) => (b === "minor" ? "1.3.0" : b === "major" ? "2.0.0" : "1.2.4") }));
@@ -45,8 +45,11 @@ function harness(over = {}, initial = null) {
     },
   };
   const timings = [];
+  // The repo's ship turn: first in line unless a test scripts something else (never the real ticket files).
+  const turn = { outcome: "first", waitedMs: 0, position: 1, ahead: [], held: true, beat: vi.fn(() => true), park: vi.fn(() => true), leave: vi.fn(() => { turn.held = false; return true; }) };
   const deps = {
     tools, checkpoint,
+    turn: vi.fn(async () => turn),
     rebase: vi.fn(() => ({ ok: true, pushed: true })),
     survival: vi.fn(() => ({ ok: true, open: [], lost: [], survivedCount: 3, resolvedCount: 0, anchor: "a1" })),
     recordDecisions: vi.fn(() => ({ written: false, count: 0, committed: false })),
@@ -56,7 +59,7 @@ function harness(over = {}, initial = null) {
     summarize: () => ({ totalMs: 300_000, perTool: { ship_build: 120_000 }, repeats: {}, calls: 6 }),
     now: () => Date.parse("2026-10-26T12:00:00Z"),
   };
-  return { deps, calls, timings, cp: () => cp, names: () => calls.map((c) => c[0]) };
+  return { deps, calls, timings, turn, cp: () => cp, names: () => calls.map((c) => c[0]) };
 }
 
 const DEFAULTS = { majorConfirmed: false, commitMessage: null, acceptGaps: false, interactive: false, skipChecks: false, outOfBandGlobs: null, earlyPush: true, build: {}, codexGate: false, codex: null, queued: false, lang: "de" };
@@ -444,5 +447,161 @@ describe("ship_run — a build step the time limit stopped", () => {
     const res = await handler(P(), h.deps);
     expect(res.needs).toBe("build-red");
     expect(h.calls.filter((c) => c[0] === "ship_build")).toHaveLength(1);
+  });
+});
+
+describe("ship_run — PR title and body are derived when not passed", () => {
+  const log = () => "feat(ship): keep the turn\nfix(ship): typo\nchore(release): v1.3.0";
+  test("a call without body no longer fails the release params", async () => {
+    const h = harness();
+    const res = await handler(P({ body: undefined, title: undefined }), h.deps);
+    expect(res.ok).toBe(true);
+    const rel = h.calls.find((c) => c[0] === "ship_release")[1];
+    expect(typeof rel.title).toBe("string");
+    expect(rel.body).toBe("### Added\n- thing"); // the CHANGELOG entry
+    expect(res.warnings.some((w) => /PR title and body not passed/.test(w))).toBe(true);
+  });
+  test("title: oldest work commit; body: commit list without the release commit", () => {
+    const r = prTextDefaults({ changelogEntry: null }, { cwd: "/repo", base: "main", branch: "feat/x" }, log);
+    expect(r).toEqual({ title: "feat(ship): keep the turn", body: "- feat(ship): keep the turn\n- fix(ship): typo", defaulted: ["title", "body"] });
+  });
+  test("passed values are kept, an empty body is a body", () => {
+    expect(prTextDefaults({ title: "feat: x", body: "" }, { cwd: "/repo", base: "main", branch: "feat/x" }, log)).toEqual({ title: "feat: x", body: "", defaulted: [] });
+  });
+  test("no commits readable -> the branch name", () => {
+    expect(prTextDefaults({}, { cwd: "/repo", base: "main", branch: "feat/x" }, () => null).title).toBe("feat/x");
+  });
+});
+
+describe("ship_run — the repo's ship turn", () => {
+  /** A turn that calls onWait once (the ship is not first) and then resolves with `end`. */
+  const waiting = (h, end = {}) => {
+    h.deps.turn = vi.fn(async (_cwd, opts) => {
+      const verdict = await opts.onWait({ position: 2, ahead: [{ branch: "feat/first" }], waitedMs: 0 });
+      Object.assign(h.turn, verdict === "abort" ? { outcome: "aborted", held: false } : { outcome: "waited", waitedMs: 95_000 }, end);
+      return h.turn;
+    });
+  };
+
+  test("the check during the wait pushes nothing: preflight runs with autoPush off and no early push", async () => {
+    const h = harness();
+    const seen = [];
+    const base = h.deps.tools.ship_preflight[1];
+    h.deps.tools.ship_preflight[1] = async (p) => { seen.push({ earlyPush: p.earlyPush, autoPush: p.autoPush }); return base(p); };
+    waiting(h);
+    const res = await handler(P(), h.deps);
+    expect(res.ok).toBe(true);
+    expect(seen[0]).toEqual({ earlyPush: false, autoPush: false });
+    expect(seen.slice(1).every((p) => p.autoPush !== false)).toBe(true); // at its turn the ship pushes as usual
+  });
+
+  test("is taken before the first preflight and given back right after the merge", async () => {
+    const h = harness();
+    const order = [];
+    h.deps.turn = vi.fn(async () => { order.push("turn"); return h.turn; });
+    const base = h.deps.tools.ship_preflight[1];
+    h.deps.tools.ship_preflight[1] = async (p) => { order.push("preflight"); return base(p); };
+    const cleanup = h.deps.tools.ship_cleanup[1];
+    h.deps.tools.ship_cleanup[1] = async (p) => { order.push(`cleanup:${h.turn.leave.mock.calls.length}`); return cleanup(p); };
+    const res = await handler(P(), h.deps);
+    expect(res.ok).toBe(true);
+    expect(order.slice(0, 2)).toEqual(["turn", "preflight"]);
+    expect(order).toContain("cleanup:1"); // the next ship starts while this one cleans up
+    expect(h.deps.turn.mock.calls[0][1]).toMatchObject({ worktree: "/repo", waitMs: 40 * 60_000 });
+    expect(res.turn).toEqual({ outcome: "first", waitedMs: 0, position: 1 });
+    expect(h.turn.park).not.toHaveBeenCalled();
+  });
+
+  test("a waiting ship runs one preflight without the early push, then the real one when its turn came", async () => {
+    const h = harness();
+    waiting(h);
+    const res = await handler(P(), h.deps);
+    expect(res.ok).toBe(true);
+    const pre = h.calls.filter((c) => c[0] === "ship_preflight").map((c) => c[1].earlyPush);
+    expect(pre).toEqual([false, true]);
+    expect(h.names().filter((n) => n === "ship_build")).toHaveLength(1);
+    expect(res.turn).toMatchObject({ outcome: "waited", waitedMs: 95_000 });
+    expect(res.tests.map((t) => t.method)).toContain("Ship-Reihenfolge");
+  });
+
+  test("a waiting ship that cannot run anyway says so at once and gives its place back", async () => {
+    const h = harness({ ship_preflight: () => ({ ready: false, errors: ["behind and dirty"] }) });
+    waiting(h);
+    const res = await handler(P(), h.deps);
+    expect(res.needs).toBe("preflight-failed");
+    expect(h.calls.filter((c) => c[0] === "ship_preflight")).toHaveLength(1);
+    expect(h.names()).not.toContain("ship_build");
+  });
+
+  test("the wait limit returns turn-wait and never builds", async () => {
+    const h = harness();
+    Object.assign(h.turn, { outcome: "timeout", waitedMs: 2_400_000, position: 3, ahead: [{ branch: "feat/a" }, { branch: "feat/b" }], held: false, parked: true });
+    const res = await handler(P({ turnWaitSec: 2400 }), h.deps);
+    expect(res).toMatchObject({ ok: false, stage: "turn", needs: "turn-wait", detail: { position: 3, waitedMs: 2_400_000, parked: true } });
+    expect(res.detail.ahead).toHaveLength(2);
+    expect(h.names()).toEqual([]);
+    expect(h.deps.turn.mock.calls[0][1].waitMs).toBe(2_400_000);
+  });
+
+  test("a decision point the model answers at once parks the place, every other one gives it back", async () => {
+    const h = harness();
+    const res = await handler(P({ codexGate: true }), h.deps);
+    expect(res.needs).toBe("codex-judgment");
+    expect(h.turn.park).toHaveBeenCalledWith(TURN_PARK_MS["codex-judgment"]);
+    expect(h.turn.leave).not.toHaveBeenCalled();
+    expect(res.partial.turn.parkedForSec).toBe(600);
+
+    const red = harness({ ship_build: () => ({ success: false, steps: [{ step: "test", success: false }] }) });
+    const r2 = await handler(P(), red.deps);
+    expect(r2.needs).toBe("build-red");
+    expect(red.turn.park).not.toHaveBeenCalled();
+    expect(red.turn.leave).toHaveBeenCalledTimes(1);
+  });
+
+  test("shipTurn:false and a merged release skip the turn", async () => {
+    const h = harness();
+    await handler(P({ shipTurn: false }), h.deps);
+    expect(h.deps.turn).not.toHaveBeenCalled();
+    const done = harness({}, { steps: { preflight: true, build: { fullSuiteVia: "ci" }, bump: { bump: "minor", vNew: "1.2.3" }, release: { pr: 42, merged: "main", tag: "alpha/v1.2.3", tagVerified: true } }, base: "main", branch: "feat/x" });
+    await handler(P(), done.deps);
+    expect(done.deps.turn).not.toHaveBeenCalled();
+  });
+});
+
+describe("ship_run — machine load reported by ship_build", () => {
+  test("a step ship_build already gave more time under load is not restarted from zero", async () => {
+    const stretched = { success: false, steps: [{ step: "test", success: false }], failedAt: "test", timeoutHit: { step: "test", limitSec: 1439 }, limitStretched: [{ step: "test", fromSec: 300, toSec: 600, reason: "priority:game.exe" }, { step: "test", fromSec: 600, toSec: 1200, reason: "priority:game.exe" }] };
+    const h = harness({ ship_build: () => stretched });
+    const res = await handler(P(), h.deps);
+    expect(res.needs).toBe("build-red");
+    expect(h.calls.filter((c) => c[0] === "ship_build")).toHaveLength(1);
+    expect(res.partial.buildTimeoutRetries).toBeUndefined();
+    expect(res.partial.machineLoad).toEqual({ waitedMs: 0, stretched: stretched.limitStretched });
+  });
+
+  test("a stretched lint does not stop the retry of a test step that timed out on a free machine", async () => {
+    let n = 0;
+    const h = harness({ ship_build: () => (++n === 1
+      ? { success: false, steps: [{ step: "test", success: false }], failedAt: "test", timeoutHit: { step: "test", limitSec: 300 }, limitStretched: [{ step: "lint", fromSec: 300, toSec: 600, reason: "budget:cpu" }] }
+      : ok.ship_build()) });
+    const res = await handler(P(), h.deps);
+    expect(res.ok).toBe(true);
+    expect(h.calls.filter((c) => c[0] === "ship_build")).toHaveLength(2);
+  });
+
+  test("the wait for a free machine and raised limits show up on the card", async () => {
+    const h = harness({ ship_build: () => ({ ...ok.ship_build(), loadWait: { waitedMs: 150_000, waits: [{ step: "test", waitedMs: 150_000, outcome: "waited" }] }, limitStretched: [{ step: "test", fromSec: 300, toSec: 600, reason: "budget:cpu" }] }) });
+    const res = await handler(P(), h.deps);
+    expect(res.ok).toBe(true);
+    expect(res.machineLoad.waitedMs).toBe(150_000);
+    expect(res.tests).toContainEqual({ method: "PC-Last", result: "2:30 min auf freie Ressourcen gewartet · Zeitlimit 1x unter Last verlängert" });
+    const en = await handler(P({ lang: "en" }), harness({ ship_build: () => ({ ...ok.ship_build(), loadWait: { waitedMs: 150_000, waits: [] } }) }).deps);
+    expect(en.tests).toContainEqual({ method: "Machine load", result: "waited 2:30 min for a free machine" });
+  });
+
+  test("build.loadWaitSec reaches ship_build", async () => {
+    const h = harness();
+    await handler(P({ build: { loadWaitSec: 0 } }), h.deps);
+    expect(h.calls.find((c) => c[0] === "ship_build")[1].loadWaitSec).toBe(0);
   });
 });

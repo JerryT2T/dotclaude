@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   stripAnsi, parseFailingTests, isEnvCleanupFailure, classifyFailure, parseLockWait,
-  readLockHolder, busyPct, sampleCpu, buildLoad, buildPreRunWarning, createLockWatch,
+  readLockHolder, busyPct, sampleCpu, buildLoad, buildPreRunWarning, createLockWatch, withMeasuredWait,
 } from "./test-step.js";
 
 const ESC = String.fromCharCode(27);
@@ -80,6 +80,20 @@ describe("parseLockWait", () => {
   });
   test("no lock lines → null", () => {
     expect(parseLockWait("all green")).toBeNull();
+  });
+});
+
+describe("withMeasuredWait — a run stopped while it waited", () => {
+  const stoppedOutput = "[suite-lock] another full test run is active (pid 4242, C:/repo/a) — waiting for it to finish\n";
+  test("the meter's wall time fills the unknown wait, so the load field and the telemetry carry it", () => {
+    const lw = withMeasuredWait(parseLockWait(stoppedOutput), 290_400);
+    expect(lw).toMatchObject({ waitedMs: 290_400, stopped: true, gaveUp: false, holder: { pid: 4242 } });
+    expect(buildLoad({ lockWait: lw }).lockWaitMs).toBe(290_400);
+  });
+  test("a parsed wait wins; no wait stays no wait", () => {
+    expect(withMeasuredWait({ waitedMs: 75_000, gaveUp: false, holder: null }, 80_000).waitedMs).toBe(75_000);
+    expect(withMeasuredWait(null, 5000)).toBeNull();
+    expect(withMeasuredWait(parseLockWait(stoppedOutput), 0).waitedMs).toBeNull();
   });
 });
 
