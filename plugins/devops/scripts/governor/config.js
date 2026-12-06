@@ -31,23 +31,25 @@ const DEFAULTS = Object.freeze({
     cpuPct: 10, gpuPct: 10, diskBps: 10 * MB, diskOps: 300, contendPct: 60,
     decayMs: 10 * 60000, learnFullscreenMs: 15000, learnMs: 60000, interactiveIdleMs: 120000,
   },
-  // The 80 % rule (always on). Disk = busiest physical disk: active time >= diskActivePct AND slow
+  // The 80 % rule (always on), the same bar for every resource: CPU/GPU > highPct, disk active time
+  // >= diskActivePct, RAM in use >= 100 - ramFreePct. Disk = busiest physical disk: active AND slow
   // (latency > diskLatencyMs OR queue > diskQueue), averaged over diskSmoothMs; ok below diskReleasePct
   // or with latency and queue both under half. RAM paging is averaged over ramSmoothMs.
   budget: {
     highPct: 80, lowPct: 65, smoothMs: 10000, escalateMs: 10000, relaxMs: 30000,
-    diskActivePct: 95, diskReleasePct: 85, diskLatencyMs: 20, diskQueue: 2, diskSmoothMs: 20000,
-    ramFreePct: 15, ramFreeMB: 4096, pagingPerSec: 2500, ramSmoothMs: 30000,
+    diskActivePct: 80, diskReleasePct: 65, diskLatencyMs: 20, diskQueue: 2, diskSmoothMs: 20000,
+    ramFreePct: 20, ramFreeMB: 4096, pagingPerSec: 2500, ramSmoothMs: 30000,
   },
   cap: { cpuPct: 10 },
   // staleMs: state older than this = no watcher (fail open). Must exceed 2 x idleTickMs + the longest tick.
   // slotsUnderPriority: builds/tests allowed at once machine-wide while a CPU/disk priority app runs.
   // reserveMs: an admitted job's expected peak is reserved this long (it is not measured yet).
-  // slotsOverBudget: the same limit while CPU or disk is over the 80 % budget (no priority app needed).
+  // slotsOverBudget: builds/tests allowed at once while ANY resource (CPU, GPU, disk, RAM) is over the
+  // 80 % budget. 0 = none start until the machine is back under it (a running one keeps running).
   // passTtlMs: `cli.js wait <id>` that admits grants a one-shot pass bound to the queue entry's
   // session, cwd and exact command (`wait --command` grants none); the gate
   // honors it this long even when the load is back over the threshold (no wait-admit-refuse loop).
-  admission: { defaultMB: 1024, headroomMB: 4096, staleMs: 60000, slotsUnderPriority: 1, slotsOverBudget: 1, reserveMs: 30000, slotCpuPct: 5, passTtlMs: 120000 },
+  admission: { defaultMB: 1024, headroomMB: 4096, staleMs: 60000, slotsUnderPriority: 1, slotsOverBudget: 0, reserveMs: 30000, slotCpuPct: 5, passTtlMs: 120000 },
   infraGraceMs: 20000,
   selfLoopMs: 60000,
   starvationMs: 30 * 60000,

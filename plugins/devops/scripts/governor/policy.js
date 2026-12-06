@@ -832,7 +832,8 @@ function commandKind(cmd) { return classifyCommand(cmd).kind; }
  * Admission. Fail open: no or stale watcher state → allow. Generators, containers
  * and escapes defer while a resource they load is pressed; builds, tests and
  * browser checks wait for pressure only for the machine-wide slot under a CPU/disk
- * priority app (`admission.slotsUnderPriority`; the watcher caps them if they turn heavy).
+ * priority app (`admission.slotsUnderPriority`) or any resource over budget
+ * (`admission.slotsOverBudget`; the watcher caps them if they turn heavy).
  * Any known kind defers when free RAM minus the reserved peaks of jobs admitted within
  * `admission.reserveMs` (state.admitted) < expected + headroom.
  * @returns {{decision:'allow'|'defer', reason:string, kind:string|null, resources:string[]}}
@@ -855,11 +856,13 @@ function admit({ command, now, state, kinds = {}, cfg }) {
   // Admitted a moment ago and not measured yet: invisible in state.jobs and in the free-RAM reading.
   const recent = (Array.isArray(state.admitted) ? state.admitted : []).filter((a) => a && Number.isFinite(a.at) && now - a.at >= 0 && now - a.at < cfg.admission.reserveMs);
   // Builds and tests share one machine-wide slot while a CPU/disk priority app runs (#1115), and
-  // `slotsOverBudget` while CPU/disk is over the 80 % budget: parallel sessions each starting a full
-  // suite at 100 % CPU made the desktop stutter while every single job stayed under the heavy bar.
+  // `slotsOverBudget` (default 0) while ANY resource is over the 80 % budget: parallel sessions each
+  // starting a full suite at 100 % CPU made the desktop stutter while every single job stayed under
+  // the heavy bar, and a build started on a machine already at 80 % RAM, GPU or disk lagged it the same
+  // way (2026-12-06: "cap every resource at 80 %, whichever it is").
   const slotRes = (list) => (list || []).filter((r) => r === 'cpu' || r === 'disk');
   const prioSlot = slotRes(p.priority);
-  const overSlot = Number.isFinite(cfg.admission.slotsOverBudget) ? slotRes(p.over) : [];
+  const overSlot = Number.isFinite(cfg.admission.slotsOverBudget) ? (p.over || []).filter((r) => RESOURCES.includes(r)) : [];
   if (!c.heavy && (prioSlot.length || overSlot.length)) {
     // Only a job that is a known build/test command or actually burns CPU holds the slot: an
     // idle `governor wait`, shell or `tail -f` never does. An older watcher state without

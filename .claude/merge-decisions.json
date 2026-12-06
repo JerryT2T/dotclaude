@@ -522,6 +522,40 @@
         ]
       }
     ],
+    "plugins/devops/deep-knowledge/load-governor.md›admission›slotsOverBudget": [
+      {
+        "ship": "#1208",
+        "by": "Jerry",
+        "value": "CPU or disk over budget, default 1 slot"
+      },
+      {
+        "ship": "claude/project-thread-uyub9v",
+        "by": "JerryT2T",
+        "value": "any resource over budget, default 0 slots",
+        "decided": true,
+        "at": "2026-12-06T15:42:51.626Z",
+        "hunks": [
+          "498d6b483efa"
+        ]
+      }
+    ],
+    "plugins/devops/deep-knowledge/load-governor.md›orchestration›wave-trigger": [
+      {
+        "ship": "#1208",
+        "by": "Jerry",
+        "value": "CPU over budget"
+      },
+      {
+        "ship": "claude/project-thread-uyub9v",
+        "by": "JerryT2T",
+        "value": "any resource in pressure.over",
+        "decided": true,
+        "at": "2026-12-06T15:42:51.626Z",
+        "hunks": [
+          "5aab018e6fab"
+        ]
+      }
+    ],
     "plugins/devops/deep-knowledge/project-instructions-snippet.md›why-work-locally-first›wording": [
       {
         "ship": "#1219",

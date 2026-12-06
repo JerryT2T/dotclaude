@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.430.1] — 2026-12-06
+## [0.431.1] — 2026-12-06
 
 ### Fixed
 - Load governor: `wait <id>` grants a one-shot pass bound to session, cwd and command, so an admitted command is not deferred again.
@@ -13,6 +13,11 @@
 - Upstream slug and ship-verify watcher order no longer depend on readdir order.
 - Project threads are told up front how PRs are opened; result format asks for at most 3 points; the card states a web-UI change needs a browser check.
 - Session grader counts each card refusal under its own rule.
+
+## [0.431.0] — 2026-12-06
+
+### Changed
+- Load governor: one 80 % bar for every resource. Disk trips at 80 % active time (when slow), RAM at 80 % in use; while CPU, GPU, disk or RAM is over budget no new build, test or ship step starts (`admission.slotsOverBudget` now 0), and agent waves shrink to one implementer.
 
 ## [0.430.0] — 2026-12-06
 
