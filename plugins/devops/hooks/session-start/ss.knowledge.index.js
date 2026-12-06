@@ -197,6 +197,11 @@ function main() {
         fs.unlinkSync(require('../lib/session-id').sessionFile('dotclaude-devops-card-contract-sent', hook.session_id));
       } catch { /* marker already gone */ }
       try { require('../lib/skill-overrides').forgetSeen(hook.session_id); } catch { /* advisory */ }
+      try {
+        // The governor's full defer rules left context too: the next defer explains them once more.
+        const sid = String(hook.session_id || 'nosession').replace(/[^A-Za-z0-9_-]/g, '');
+        fs.unlinkSync(path.join(require('../../scripts/governor/config').paths().home, 'explained', sid)); // pre.governor.gate explainedFile()
+      } catch { /* none sent yet */ }
       // The dispatched docs and pointers left context with the compaction too.
       // So did the docs and the last budget line the dispatcher sent.
       for (const marker of ['dotclaude-dk-injected', 'dotclaude-budget-line-sent']) {

@@ -86,7 +86,7 @@ describe("pre.tokens.guard — a path at the project root is repo-wide", () => {
     ["absolute root", (dir) => dir],
     ["root with trailing separator", (dir) => dir + path.sep],
     ["relative ./", () => "./"],
-  ])("Grep with %s: map on the first call, block on the next, retry proceeds", (_, toPath) => {
+  ])("Grep with %s: map on the first call, never a block after it", (_, toPath) => {
     const dir = project();
     const s = sid();
     const first = grep(dir, s, toPath(dir));
@@ -94,11 +94,8 @@ describe("pre.tokens.guard — a path at the project root is repo-wide", () => {
     expect(first.context).toContain("[project-map]");
 
     const second = grep(dir, s, toPath(dir));
-    expect(second.status).toBe(2);
-    expect(second.stderr).toContain("HIGH TOKEN COST");
-    expect(second.stderr).toContain("project-map.md");
-
-    expect(grep(dir, s, toPath(dir)).status).toBe(0);
+    expect(second.status).toBe(0);
+    expect(second.context).toBe("");
   });
 
   test("Glob '**' scoped to the absolute root counts as repo-wide too", () => {
@@ -107,7 +104,7 @@ describe("pre.tokens.guard — a path at the project root is repo-wide", () => {
     const first = run(dir, s, "Glob", { pattern: "**/*.js", path: dir });
     expect(first.status).toBe(0);
     expect(first.context).toContain("[project-map]");
-    expect(run(dir, s, "Glob", { pattern: "**/*.js", path: dir }).status).toBe(2);
+    expect(run(dir, s, "Glob", { pattern: "**/*.js", path: dir }).status).toBe(0);
   });
 
   test("a subdirectory path stays unguarded (no map, no block)", () => {

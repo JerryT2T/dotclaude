@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.428.0] — 2026-12-06
+
+### Added
+- devops Home: the cost card states devops' share of the whole token use (main thread and subagents weighed apart) and a "Netto ± x %" line, kept out minus own use.
+
+### Changed
+- The token guard no longer blocks broad Grep or Glob searches: measured, each block cost a full extra model round trip to keep out ~180 tokens. The project map still comes along once.
+- The load governor explains its defer rules once per session; later defers are one line.
+- The always-on delegation policy is ~25 % shorter; reasons and finer spawn rules moved to agent-proactivity-details.md.
+
+### Fixed
+- Token log: every call of a long turn is counted (the Stop read only the last 512 KB of the transcript, so devops' share read ~2.3× too high), and subagents get their own measured usage.
+
 ## [0.427.3] — 2026-12-06
 
 ### Fixed
