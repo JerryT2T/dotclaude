@@ -130,6 +130,31 @@ describe("mergeOnto — files the ship rewrites itself", () => {
     expect(chain.map((x) => x.ship)).toEqual(["pr-1", "pr-2", "pr-3"]);
     expect(g("status", "--porcelain")).toBe("");
   });
+
+  test("the base deleted the ledger the branch appended to: the branch's decisions stay", () => {
+    const led = (entries) => `${JSON.stringify({ version: 1, aspects: { "ui.css›.b›color": entries } }, null, 2)}\n`;
+    const e = (ship, value) => ({ ship, by: "t", value, decided: true, at: "2026-12-01T00:00:00.000Z" });
+    commit("main", { ".claude/merge-decisions.json": led([e("pr-1", "blue")]) }, "chore(merge): ledger");
+    g("checkout", "-q", "feat"); g("merge", "-q", "--no-edit", "main");
+    g("checkout", "-q", "main"); g("rm", "-q", ".claude/merge-decisions.json"); g("commit", "-qm", "chore: drop the ledger"); publish();
+    commit("feat", { ".claude/merge-decisions.json": led([e("pr-1", "blue"), e("pr-3", "yellow")]) }, "chore(merge): ours");
+    expect(mergeOnto("main", repo, { fetch: false })).toMatchObject({ ok: true, regenerated: [".claude/merge-decisions.json"] });
+    const chain = JSON.parse(fs.readFileSync(path.join(repo, ".claude/merge-decisions.json"), "utf8")).aspects["ui.css›.b›color"];
+    expect(chain.map((x) => x.ship)).toEqual(["pr-1", "pr-3"]);
+    expect(g("status", "--porcelain")).toBe("");
+  });
+
+  test("the base's ledger does not parse: the branch's decisions stay instead of the broken file", () => {
+    const led = (entries) => `${JSON.stringify({ version: 1, aspects: { "ui.css›.b›color": entries } }, null, 2)}\n`;
+    const e = (ship, value) => ({ ship, by: "t", value, decided: true, at: "2026-12-01T00:00:00.000Z" });
+    commit("main", { ".claude/merge-decisions.json": led([e("pr-1", "blue")]) }, "chore(merge): ledger");
+    g("checkout", "-q", "feat"); g("merge", "-q", "--no-edit", "main");
+    commit("main", { ".claude/merge-decisions.json": "{ broken\n" }, "chore(merge): broken"); publish();
+    commit("feat", { ".claude/merge-decisions.json": led([e("pr-1", "blue"), e("pr-3", "yellow")]) }, "chore(merge): ours");
+    expect(mergeOnto("main", repo, { fetch: false })).toMatchObject({ ok: true, regenerated: [".claude/merge-decisions.json"] });
+    const chain = JSON.parse(fs.readFileSync(path.join(repo, ".claude/merge-decisions.json"), "utf8")).aspects["ui.css›.b›color"];
+    expect(chain.map((x) => x.ship)).toEqual(["pr-1", "pr-3"]);
+  });
 });
 
 describe("swapConflictSides", () => {

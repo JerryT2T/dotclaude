@@ -359,6 +359,49 @@ describe("watchPRChecks", () => {
       expect(result.noChecksReason).toMatch(/No CI checks reported within/);
     });
 
+    test("the window ends while GitHub only answers 504: probe-error, never a silent no-checks", () => {
+      let probes = 0;
+      execFileSync.mockImplementation((bin, args) => {
+        if (bin === "gh" && args[0] === "pr" && args[1] === "view") throw new Error("not found"); // no history signal
+        probes++;
+        const err = new Error(probes === 1 ? "no checks" : "504");
+        err.stderr = Buffer.from(probes === 1 ? "no checks reported on the 'feat/x' branch" : "HTTP 504: 504 Gateway Timeout");
+        if (probes > 1) err.status = 1;
+        throw err;
+      });
+      let elapsed = 0;
+      const result = watchPRChecks(42, undefined, {
+        noChecksGraceMs: 30,
+        noChecksGraceIntervalMs: 10,
+        sleep: (ms) => { elapsed += ms; },
+        now: () => elapsed,
+      });
+      expect(result.status).toBe("probe-error");
+      expect(result.error).toMatch(/504/);
+      expect(result.error).toMatch(/without a successful probe/);
+    });
+
+    test("an outage in the middle of the window is ridden out: the last probe answers, so no-checks holds", () => {
+      let probes = 0;
+      execFileSync.mockImplementation((bin, args) => {
+        if (bin === "gh" && args[0] === "pr" && args[1] === "view") throw new Error("not found");
+        probes++;
+        const outage = probes === 2;
+        const err = new Error(outage ? "504" : "no checks");
+        err.stderr = Buffer.from(outage ? "HTTP 504: 504 Gateway Timeout" : "no checks reported on the 'feat/x' branch");
+        if (outage) err.status = 1;
+        throw err;
+      });
+      let elapsed = 0;
+      const result = watchPRChecks(42, undefined, {
+        noChecksGraceMs: 30,
+        noChecksGraceIntervalMs: 10,
+        sleep: (ms) => { elapsed += ms; },
+        now: () => elapsed,
+      });
+      expect(result.status).toBe("no-checks");
+    });
+
     test("waits up to the full checks timeout when an earlier commit on the PR carried checks", () => {
       const priorChecksCount = 2;
       let plainProbeCalls = 0;

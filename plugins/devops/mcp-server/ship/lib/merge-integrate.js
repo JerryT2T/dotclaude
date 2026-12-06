@@ -81,14 +81,18 @@ function takeUpstream(f, opts) {
   return gitTry(["rm", "-q", "-f", "--", `:/${f}`], opts) !== null;
 }
 
-/** The conflicted decision ledger: the union of both sides, the base's entries first. False when neither side parses. */
+/**
+ * The conflicted decision ledger: the union of both sides, the base's entries first. A side
+ * that is gone (deleted there) or does not parse contributes nothing, so the other side's
+ * decisions stay. False only when neither side parses.
+ */
 function mergeLedgerFile(f, root, opts) {
   const L = ledger();
-  const side = (stage) => { try { return JSON.parse(gitArgs(["show", `:${stage}:${f}`], opts)); } catch { return null; } };
+  const side = (stage) => { try { const v = JSON.parse(gitArgs(["show", `:${stage}:${f}`], opts)); return v && typeof v === "object" ? v : null; } catch { return null; } };
   const theirs = side(3);
   const ours = side(2);
-  if (!theirs || !ours) return false;
-  if (!L.writeLedger(root, L.mergeLedgers(theirs, ours))) return false;
+  if (!theirs && !ours) return false;
+  if (!L.writeLedger(root, L.mergeLedgers(theirs || L.emptyLedger(), ours || L.emptyLedger()))) return false;
   return gitTry(["add", "--", `:/${f}`], opts) !== null;
 }
 

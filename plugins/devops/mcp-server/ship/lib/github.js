@@ -714,6 +714,7 @@ export function watchPRChecks(prNumber, opts, {
     const graceDeadline = now() + waitBudgetMs;
     let waited = false;
     let hardErrors = 0;
+    let lastGraceError = null; // set while the newest probe of the window failed
     while (probe.kind === "no-checks" && now() < graceDeadline) {
       const step = Math.min(noChecksGraceIntervalMs, graceDeadline - now());
       if (step <= 0) break;
@@ -724,10 +725,17 @@ export function watchPRChecks(prNumber, opts, {
       if (next.kind === "probe-error") {
         // Transient: still "nothing registered yet". Anything else must not repeat.
         if (!isTransientProbeError(next.error) && ++hardErrors >= MAX_HARD_PROBE_ERRORS) return { status: "probe-error", error: next.error };
+        lastGraceError = next.error;
         continue;
       }
       hardErrors = 0;
+      lastGraceError = null;
       probe = next;
+    }
+    // The window ended on a failed probe: "no checks" is then the answer from before the
+    // outage, not a finding. Fail closed instead of merging as if no CI were configured.
+    if (probe.kind === "no-checks" && lastGraceError) {
+      return { status: "probe-error", error: `${String(lastGraceError).slice(0, 300)} (the wait for the first check ended without a successful probe)` };
     }
     if (probe.kind === "no-checks") {
       const result = { status: "no-checks", checks: [] };
