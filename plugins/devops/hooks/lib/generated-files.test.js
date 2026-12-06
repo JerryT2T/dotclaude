@@ -20,7 +20,7 @@ afterEach(() => { fs.rmSync(repo, { recursive: true, force: true }); });
 describe('generated-files', () => {
   test('built in: the project map and hooks.json, at any depth, with either slash', () => {
     expect(G.isBuiltinGenerated('.claude/project-map.md')).toBe(true);
-    expect(G.isBuiltinGenerated('sub\.claude\project-map.md')).toBe(true);
+    expect(G.isBuiltinGenerated('sub\\.claude\\project-map.md')).toBe(true);
     expect(G.isBuiltinGenerated('plugins/devops/hooks/hooks.json')).toBe(true);
     expect(G.isBuiltinGenerated('hooks/hooks.json')).toBe(false);
     expect(G.isBuiltinGenerated('docs/project-map.md')).toBe(false);
