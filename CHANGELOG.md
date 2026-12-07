@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.436.0] — 2026-12-07
+
+### Added
+- Load governor: when a deferred command may run again and the session that deferred it has ended, the governor starts that session once more, headless, with a prompt naming the command. Never while the session lives, never twice, only for deferrals up to 6 h old; off with `"resume": { "enabled": false }` in `governor/config.json` (#1295).
+
+### Docs
+- CHANGELOG 0.434.0 lists only its own change.
+
 ## [0.435.0] — 2026-12-06
 
 ### Changed
