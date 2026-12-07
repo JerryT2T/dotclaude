@@ -280,4 +280,43 @@ describe('watcher tick with a fake adapter', () => {
     await w.tick();
     expect(Q.list(p.queue)[0].status).toBe('ready');
   });
+
+  // #1295 Beweis: an entry marked ready while its session is not live resumes that session once
+  // (injected spawn, prompt names the command), and never while the session is still live.
+  it('resumes the session that ended while its command waited: once, never while it is live', async () => {
+    const clock = { t: 0 };
+    const Q = require('./queue');
+    S.writeJson(path.join(p.sessions, 's1.json'), { sessionId: 's1', claudePid: 100, startedAt: 0 });
+    Q.save(p.queue, Q.newEntry({ command: 'npm test', cwd: dir, sessionId: 's1', registered: true, now: 0 }));
+    fs.writeFileSync(p.control, JSON.stringify({ manual: true, at: -1 })); // a priority app presses
+    const spawned = [];
+    writeCfg();
+    const adapter = createFakeAdapter({ samples: [sample(0, [claudeProc()])] });
+    const w = createWatcher({ adapter, p, loadCfg: cfg, now: () => clock.t, deps: { version: '0.246.0', spawnResume: (e) => { spawned.push(e); return { ok: true }; } } });
+    await w.init(null);
+    await w.tick();
+    fs.writeFileSync(p.control, JSON.stringify({ manual: false, at: -1 })); // the game closes, the session still lives
+    for (clock.t = 3000; clock.t <= 9000; clock.t += 3000) { adapter.samples = [sample(clock.t, [claudeProc()])]; await w.tick(); }
+    expect(Q.list(p.queue)[0].status).toBe('ready');
+    expect(spawned).toEqual([]); // live session: the next prompt picks it up, no resume
+    clock.t = 60000; adapter.samples = [sample(clock.t, [])]; await w.tick(); // the session process is gone
+    clock.t = 63000; await w.tick();
+    expect(spawned.length).toBe(1);
+    expect(spawned[0]).toMatchObject({ sessionId: 's1', command: 'npm test' });
+    expect(Q.list(p.queue)[0].resumedAt).toBe(60000);
+  });
+
+  it('never resumes a session the governor never saw registered', async () => {
+    const clock = { t: 0 };
+    const Q = require('./queue');
+    Q.save(p.queue, Q.newEntry({ command: 'npm test', cwd: dir, sessionId: 'ghost', registered: false, now: 0 }));
+    const spawned = [];
+    writeCfg();
+    const adapter = createFakeAdapter({ samples: [sample(0, [])] });
+    const w = createWatcher({ adapter, p, loadCfg: cfg, now: () => clock.t, deps: { version: '0.246.0', spawnResume: (e) => { spawned.push(e); return { ok: true }; } } });
+    await w.init(null);
+    await w.tick();
+    expect(Q.list(p.queue)[0].status).toBe('ready');
+    expect(spawned).toEqual([]);
+  });
 });

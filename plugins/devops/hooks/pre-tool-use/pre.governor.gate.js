@@ -105,7 +105,8 @@ function main(hook, deps = {}) {
   const git = deps.git || ((cc) => { const { gitOut } = require('../lib/git-timeout'); return { branch: gitOut(cc, ['rev-parse', '--abbrev-ref', 'HEAD']), head: gitOut(cc, ['rev-parse', 'HEAD']) }; });
   let g = {};
   try { g = git(cwd) || {}; } catch { g = {}; }
-  const e = Q.newEntry({ command, cwd, branch: g.branch || null, head: g.head || null, sessionId: sid, kind: res.kind, reason: res.reason, now });
+  const registered = require('fs').existsSync(path.join(p.sessions, `${sid}.json`));
+  const e = Q.newEntry({ command, cwd, branch: g.branch || null, head: g.head || null, sessionId: sid, kind: res.kind, reason: res.reason, now, registered });
   const rec = Q.record(p.queue, e, now, cfg);
   log.event('queue-defer', { id: rec.id, kind: rec.kind, reason: res.reason, reused: rec.id !== e.id || undefined });
   S.removeFile(fgFile);
