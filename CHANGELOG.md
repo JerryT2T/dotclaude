@@ -12,15 +12,6 @@
 
 ## [0.434.0] — 2026-12-06
 
-### Added
-- `ship_open_pr`: push the branch and open or update a ready PR for review, without merge or release; the ship guard points to it (#1320).
-
-### Fixed
-- A resumed concept page opens at its page URL; the bridge's bare root redirects to it (#1323).
-- `ship_preflight` reports a missing or outdated cloud rules file instead of committing it on the feature branch (#1321).
-- Subagents can edit under a fallback run contract; a contract armed outside a repo carries no passes (#1319).
-- The ship server says once in plain words when the plugin was swapped mid-session (#1325).
-
 ### Docs
 - Load governor: a deferred step never resumes once its session has ended.
 
