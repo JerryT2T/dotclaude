@@ -23,6 +23,7 @@ const http = require('http');
 const S = require('./state');
 const P = require('./policy');
 const Q = require('./queue');
+const R = require('./resume');
 const { derive } = require('./sample');
 const libraries = require('./libraries');
 
@@ -58,11 +59,12 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
   const ev = (name, fields, level) => logger.event(name, fields, level);
   const libs = deps.libraries || { discover: libraries.discover };
   const unload = deps.unload || unloadOllama;
+  const spawnResume = deps.spawnResume || R.spawnResume;
 
   const st = {
     pid: process.pid, throttles: {}, tracked: {}, prio: {}, budget: {}, last: {}, kinds: {}, notified: {},
     prevSample: null, procsAt: 0, lib: { roots: [], dirs: [], exes: [] }, libAt: 0, startedAt: now(), summaryAt: now(),
-    pressure: { priority: [], over: [] }, priorityBy: null, sys: {}, liveSessions: 0, culprit: {}, hogAt: {},
+    pressure: { priority: [], over: [] }, priorityBy: null, sys: {}, liveSessions: 0, liveIds: new Set(), culprit: {}, hogAt: {},
   };
 
   const save = () => S.writeState(p, {
@@ -101,6 +103,18 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
   // After a helper restart the new helper knows nothing: release every record again (idempotent).
   const reapply = async () => { for (const id of Object.keys(st.throttles)) await release(id, 'helper-restart'); };
 
+  // #1295: a ready entry whose session ended → start that session once more (resume.js decides).
+  // resumedAt is saved BEFORE the spawn: a crash between the two never resumes twice.
+  const resumeEnded = (t, cfg) => {
+    for (const e of Q.list(p.queue)) {
+      if (!R.shouldResume(e, t, cfg, st.liveIds)) continue;
+      Q.save(p.queue, { ...e, resumedAt: t });
+      let r;
+      try { r = spawnResume(e, cfg, p); } catch (err) { r = { ok: false, why: err.message }; }
+      ev(r && r.ok ? 'session-resume' : 'session-resume-failed', { id: e.id, session: e.sessionId, why: (r && r.why) || undefined }, r && r.ok ? undefined : 'error');
+    }
+  };
+
   const notify = (cfg, title, text) => { ev('notify', { title, shown: Boolean(cfg.notify) }); return cfg.notify ? Promise.resolve(adapter.notify(title, text)).catch(() => null) : null; };
 
   async function tick() {
@@ -123,11 +137,13 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
     const sessions = S.readDir(p.sessions);
     const sessionPids = {};
     let liveSessions = 0;
+    const liveIds = new Set(); // a record not (yet) judged dead counts as live: never resume on doubt
     for (const { file, data } of sessions) {
       let c = byPid.get(data.claudePid);
       for (let i = 0; c && !P.isClaudeRoot(c) && i < 10; i++) c = byPid.get(c.ppid); // walk up to the Claude root
       const ok = c && P.isClaudeRoot(c) && (!Number.isFinite(data.claudeStartMs) || Math.abs(c.startMs - data.claudeStartMs) < 2000);
-      if (!ok) { if (t - (data.startedAt || 0) > 30000) S.removeFile(file); continue; }
+      if (!ok) { if (t - (data.startedAt || 0) > 30000) S.removeFile(file); else if (data.sessionId) liveIds.add(data.sessionId); continue; }
+      if (data.sessionId) liveIds.add(data.sessionId);
       if (!Number.isFinite(data.claudeStartMs)) S.writeJson(file, { ...data, claudePid: c.pid, claudeStartMs: c.startMs });
       liveSessions++;
       sessionPids[data.sessionId] = c.pid;
@@ -261,6 +277,8 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
       if (Q.starving(e, t, cfg)) { await notify(cfg, 'Claude command waiting', `"${e.command.slice(0, 60)}" has waited 30 min.`); Q.save(p.queue, { ...e, starvationNotified: true }); }
       else if (noPressure && e.status === 'queued') { Q.save(p.queue, Q.markReady(e, t)); ev('queue-ready', { id: e.id, kind: e.kind }); }
     }
+    st.liveIds = liveIds;
+    resumeEnded(t, cfg);
 
     st.liveSessions = liveSessions;
     const active = Object.keys(st.tracked).length || st.pressure.priority.length || st.pressure.over.length || Object.keys(st.throttles).length;
@@ -288,6 +306,7 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
     const cfg = loadCfg();
     if (!st.pressure.priority.length && !st.pressure.over.length) {
       for (const e of Q.list(p.queue)) if (e.status === 'queued' && !Q.isExpired(e, t, cfg)) Q.save(p.queue, Q.markReady(e, t));
+      resumeEnded(t, cfg);
     }
     for (const id of Object.keys(st.throttles)) await release(id, 'shutdown');
   };

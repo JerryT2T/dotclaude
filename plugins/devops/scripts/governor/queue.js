@@ -17,10 +17,12 @@ const { writeJson, readDir, removeFile } = require('./state');
 
 function newId(now) { return `${now.toString(36)}-${Math.random().toString(36).slice(2, 8)}`; }
 
-function newEntry({ command, cwd, branch, head, sessionId, kind, reason, now }) {
+// registered: the session had a governor record when it deferred — the proof that a later missing
+// record means it ended (resume.js); a session the governor never saw is never resumed.
+function newEntry({ command, cwd, branch, head, sessionId, kind, reason, now, registered }) {
   return {
     id: newId(now), command, cwd: cwd || null, branch: branch || null, head: head || null,
-    sessionId: sessionId || null, kind: kind || null, reason: reason || null,
+    sessionId: sessionId || null, registered: Boolean(registered), kind: kind || null, reason: reason || null,
     created_at: now, status: 'queued', starvationNotified: false,
   };
 }
@@ -53,7 +55,7 @@ function save(dir, e) { writeJson(path.join(dir, `${e.id}.json`), e); }
 /** Record a deferral; the same command + cwd already recorded is reused (back to `queued`), never duplicated. */
 function record(dir, e, now, cfg) {
   const dup = list(dir).find((x) => x.command === e.command && x.cwd === e.cwd && !isExpired(x, now, cfg));
-  const out = dup ? { ...dup, status: 'queued', sessionId: e.sessionId || dup.sessionId, reason: e.reason } : e;
+  const out = dup ? { ...dup, status: 'queued', sessionId: e.sessionId || dup.sessionId, registered: e.registered, reason: e.reason, resumedAt: undefined } : e;
   save(dir, out);
   return out;
 }

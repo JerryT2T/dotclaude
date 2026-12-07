@@ -167,10 +167,18 @@ MCP servers are never throttled. Concept:
    Remote Control session ends when idle, also with the task still running),
    and the `ready` notice only rides the next prompt. A game kept a backlog
    ship deferred for hours; when it closed, nothing continued until the person
-   wrote „weiter“. So a turn that ends on a deferred step says so in its reply
-   and checklist ("continues on your next message once the load allows"),
-   never a promise to continue on its own; an automatic restart of an ended
-   session is #1295's open decision. How Claude waits: `node "<plugin>/scripts/governor/cli.js" wait <id>`
+   wrote „weiter“. Since #1295 the watcher restarts such a session **once**:
+   when an entry turns `ready` and the session that deferred it was registered
+   but has no live record any more, it runs `claude -p --resume <id>` headless
+   in the entry's cwd (prompt on stdin, output in `governor/logs/resume-<id>.log`)
+   with a prompt naming the command (`scripts/governor/resume.js`). Never while
+   the session lives, never twice (`resumedAt`), never for a deferral older than
+   `resume.maxAgeMs` (6 h); off with `"resume": { "enabled": false }`. The
+   headless run has no one to ask, and a Remote Control or Claude Projects
+   session's thread tools may be missing there, so a turn that ends on a
+   deferred step still says in its reply and checklist that the work continues
+   once the load allows, and that the result may only show on the next
+   message. How Claude waits: `node "<plugin>/scripts/governor/cli.js" wait <id>`
    (usable with Bash `run_in_background`). `wait` polls the same `admit` rule
    as the gate, bounded (default 15 min, `--timeout 30m`), prints what it
    waits for whenever that changes, and exits 0 when admitted (the entry is

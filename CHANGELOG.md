@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.436.0] — 2026-12-07
+
+### Added
+- Load governor: when a deferred command may run again and the session that deferred it has ended, the governor starts that session once more, headless, with a prompt naming the command. Never while the session lives, never twice, only for deferrals up to 6 h old; off with `"resume": { "enabled": false }` in `governor/config.json` (#1295).
+
+### Docs
+- CHANGELOG 0.434.0 lists only its own change.
+
 ## [0.435.0] — 2026-12-06
 
 ### Changed
@@ -11,15 +19,6 @@
 - The bedtime round of `/do-run` ("gute Nacht") is asked in text now. It was one dialog, and an open dialog holds every scheduled prompt, so the 3-minute autostart could not fire and the run never started when nobody answered. Without a reply the run starts with the first option of every question; a timeout never switches on a shutdown, a desktop takeover or a burn. Under `sleep` autonomous mode opens no further dialog either (permission audit, start gate).
 
 ## [0.434.0] — 2026-12-06
-
-### Added
-- `ship_open_pr`: push the branch and open or update a ready PR for review, without merge or release; the ship guard points to it (#1320).
-
-### Fixed
-- A resumed concept page opens at its page URL; the bridge's bare root redirects to it (#1323).
-- `ship_preflight` reports a missing or outdated cloud rules file instead of committing it on the feature branch (#1321).
-- Subagents can edit under a fallback run contract; a contract armed outside a repo carries no passes (#1319).
-- The ship server says once in plain words when the plugin was swapped mid-session (#1325).
 
 ### Docs
 - Load governor: a deferred step never resumes once its session has ended.

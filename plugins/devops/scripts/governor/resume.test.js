@@ -1,0 +1,37 @@
+const { shouldResume, resumePrompt, childEnv } = require('./resume');
+const { DEFAULTS, merge } = require('./config');
+
+// #1295: a session that ended while its deferred command waited is started once more, headless.
+const cfg = (over = {}) => merge(DEFAULTS, over);
+const entry = (o = {}) => ({ id: 'q1', command: 'npm test', cwd: '/r', branch: 'feat/x', head: 'abcdef1234', sessionId: 's1', registered: true, status: 'ready', created_at: 0, ...o });
+
+describe('governor resume', () => {
+  it('resumes a ready entry whose registered session is not live', () => {
+    expect(shouldResume(entry(), 1000, cfg(), new Set())).toBe(true);
+  });
+
+  it('never while the session is live, never twice, never unready, never unregistered', () => {
+    expect(shouldResume(entry(), 1000, cfg(), new Set(['s1']))).toBe(false);
+    expect(shouldResume(entry({ resumedAt: 5 }), 1000, cfg(), new Set())).toBe(false);
+    expect(shouldResume(entry({ status: 'queued' }), 1000, cfg(), new Set())).toBe(false);
+    expect(shouldResume(entry({ registered: false }), 1000, cfg(), new Set())).toBe(false);
+  });
+
+  it('never for an unsafe session id, past maxAgeMs, or when switched off', () => {
+    expect(shouldResume(entry({ sessionId: 'a b&c' }), 1000, cfg(), new Set())).toBe(false);
+    expect(shouldResume(entry(), 7 * 3600000, cfg(), new Set())).toBe(false);
+    expect(shouldResume(entry(), 1000, cfg({ resume: { enabled: false } }), new Set())).toBe(false);
+  });
+
+  it('the prompt names the command and the tree, and says nobody can answer', () => {
+    const t = resumePrompt(entry());
+    expect(t).toContain('npm test');
+    expect(t).toContain('feat/x@abcdef12');
+    expect(t).toMatch(/Nobody can answer/);
+  });
+
+  it('the child gets no marker of the session that started the watcher', () => {
+    const env = childEnv({ PATH: 'x', CLAUDECODE: '1', CLAUDE_PID: '5', CLAUDE_CODE_ENTRYPOINT: 'cli' });
+    expect(env).toEqual({ PATH: 'x' });
+  });
+});
