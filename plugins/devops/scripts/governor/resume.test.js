@@ -30,6 +30,26 @@ describe('governor resume', () => {
     expect(t).toMatch(/Nobody can answer/);
   });
 
+  it('concept: resumes once per session and round, never live, never without an id or when off', () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+    const { resumeConcept } = require('./resume');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'govr-'));
+    const p = { home: dir, sessions: path.join(dir, 'sessions'), logs: path.join(dir, 'logs') };
+    const spawned = [];
+    const deps = { p, cfg: cfg(), sessionLive: () => false, spawn: (a) => { spawned.push(a); return { ok: true }; } };
+    try {
+      expect(resumeConcept({ sessionId: 's1', cwd: dir, version: 3, action: 'implement' }, deps)).toEqual({ ok: true });
+      expect(resumeConcept({ sessionId: 's1', cwd: dir, version: 3, action: 'implement' }, deps).why).toBe('already-resumed');
+      expect(resumeConcept({ sessionId: 's1', cwd: dir, version: 4 }, { ...deps, sessionLive: () => true }).why).toBe('session-live');
+      expect(resumeConcept({ sessionId: '', cwd: dir, version: 5 }, deps).why).toBe('no-session');
+      expect(resumeConcept({ sessionId: 's1', cwd: dir, version: 6 }, { ...deps, cfg: cfg({ resume: { enabled: false } }) }).why).toBe('disabled');
+      expect(spawned.length).toBe(1);
+      expect(spawned[0].prompt).toMatch(/round 3, action "implement"/);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+
   it('the child gets no marker of the session that started the watcher', () => {
     const env = childEnv({ PATH: 'x', CLAUDECODE: '1', CLAUDE_PID: '5', CLAUDE_CODE_ENTRYPOINT: 'cli' });
     expect(env).toEqual({ PATH: 'x' });

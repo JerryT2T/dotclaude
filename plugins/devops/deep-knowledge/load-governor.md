@@ -174,6 +174,9 @@ MCP servers are never throttled. Concept:
    with a prompt naming the command (`scripts/governor/resume.js`). Never while
    the session lives, never twice (`resumedAt`), never for a deferral older than
    `resume.maxAgeMs` (6 h); off with `"resume": { "enabled": false }`. The
+   concept watcher uses the same switch: an `OWNER_GONE` with a submission
+   pending resumes the owning session once per round (`resumeConcept`, id from
+   `--session` or `$CLAUDE_CODE_SESSION_ID`, claim under `governor/resumed/`). The
    headless run has no one to ask, and a Remote Control or Claude Projects
    session's thread tools may be missing there, so a turn that ends on a
    deferred step still says in its reply and checklist that the work continues
