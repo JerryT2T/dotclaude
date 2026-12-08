@@ -53,23 +53,96 @@ function childEnv(env = process.env) {
   return out;
 }
 
-/** Default spawn: `<resume.command> -p --resume <id>`, prompt on stdin, output to a log under governor/logs. */
-function spawnResume(e, cfg, p) {
+/**
+ * The executable to start. A detached `cmd.exe /c claude …` exited 1 without a line of output and
+ * never ran the turn (2026-12-07, the first live resume), while the same claude.exe started directly
+ * ran it: on Windows resolve the command to a real .exe on PATH and start it without a shell. Only a
+ * .cmd/.bat shim (npm install) still needs the shell.
+ * @returns {{file:string, shell:boolean}|null}
+ */
+function resolveCommand(cmd, deps = {}) {
+  const platform = deps.platform || process.platform;
+  if (platform !== 'win32') return { file: cmd, shell: false };
+  if (/\.exe$/i.test(cmd) && path.isAbsolute(cmd)) return { file: cmd, shell: false };
+  let hits = [];
+  try {
+    const where = deps.where || ((c) => require('child_process').execFileSync('where.exe', [c], { encoding: 'utf8', windowsHide: true, timeout: 5000 }));
+    hits = String(where(cmd) || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  } catch { return null; }
+  const exe = hits.find((h) => /\.exe$/i.test(h));
+  if (exe) return { file: exe, shell: false };
+  const shim = hits.find((h) => /\.(cmd|bat)$/i.test(h));
+  return shim ? { file: shim, shell: true } : null;
+}
+
+/** `<resume.command> -p --resume <id>` in cwd, prompt on stdin, output to governor/logs/resume-<id>.log. */
+function spawnSession({ sessionId, cwd, prompt }, cfg, p) {
   if (process.env.DOTCLAUDE_GOVERNOR_NO_SPAWN === '1') return { ok: false, why: 'no-spawn' };
-  const cwd = e.cwd && fs.existsSync(e.cwd) ? e.cwd : null;
-  if (!cwd) return { ok: false, why: 'cwd-missing' };
+  if (!SAFE_ID.test(String(sessionId || ''))) return { ok: false, why: 'bad-session-id' };
+  if (!cwd || !fs.existsSync(cwd)) return { ok: false, why: 'cwd-missing' };
+  const bin = resolveCommand(cfg.resume.command);
+  if (!bin) return { ok: false, why: 'command-not-found' };
   const { spawn } = require('child_process');
   fs.mkdirSync(p.logs, { recursive: true });
-  const out = fs.openSync(path.join(p.logs, `resume-${e.sessionId}.log`), 'a');
+  const logFile = path.join(p.logs, `resume-${sessionId}.log`);
+  const out = fs.openSync(logFile, 'a');
   // Only safe tokens reach the command line (the id is checked); the prompt goes over stdin.
-  const child = spawn(cfg.resume.command, ['-p', '--resume', e.sessionId], {
-    cwd, detached: true, stdio: ['pipe', out, out], windowsHide: true, env: childEnv(), shell: process.platform === 'win32',
+  const child = spawn(bin.file, ['-p', '--resume', sessionId], {
+    cwd, detached: true, stdio: ['pipe', out, out], windowsHide: true, env: childEnv(), shell: bin.shell,
   });
+  // The exit code lands in the log: an empty log used to hide a run that never happened.
+  child.on('exit', (code) => { try { fs.appendFileSync(logFile, `\n[resume exit ${code}]\n`); } catch { /* best effort */ } });
   child.on('error', () => {});
-  if (child.stdin) { child.stdin.on('error', () => {}); child.stdin.end(resumePrompt(e)); }
+  if (child.stdin) { child.stdin.on('error', () => {}); child.stdin.end(prompt); }
   child.unref();
   try { fs.closeSync(out); } catch { /* the child holds its own handle */ }
   return { ok: true, pid: child.pid };
 }
 
-module.exports = { shouldResume, resumePrompt, childEnv, spawnResume };
+/** Default spawn for a governor queue entry. */
+function spawnResume(e, cfg, p) {
+  return spawnSession({ sessionId: e.sessionId, cwd: e.cwd, prompt: resumePrompt(e) }, cfg, p);
+}
+
+/** First caller for `key` wins (file created with 'wx'); every later one gets false. */
+function claimOnce(dir, key) {
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, String(key).replace(/[^A-Za-z0-9_.-]/g, '-')), String(Date.now()), { flag: 'wx' });
+    return true;
+  } catch { return false; }
+}
+
+/** The session has a governor record whose Claude process still runs (a resume already happened, or it lives). */
+function sessionLive(p, sessionId) {
+  const S = require('./state');
+  const rec = S.readJson(path.join(p.sessions, `${sessionId}.json`), null);
+  return Boolean(rec && rec.claudePid && S.isAlive(rec.claudePid));
+}
+
+function conceptPrompt({ version, action }) {
+  const what = [version ? `round ${version}` : '', action ? `action "${action}"` : ''].filter(Boolean).join(', ');
+  return `[concept resume] A decision was submitted on your open concept page${what ? ` (${what})` : ''} after this session had ended, `
+    + 'so the concept watcher started this session once more, headless. Read the pending submission back and continue the concept '
+    + 'as auto-concept says (the SessionStart notice names it). Nobody can answer a question in this run: a step that needs a '
+    + 'decision or an approval stays open and goes into your report. If this session reports to a thread or chat and its tools are here, report there as usual.';
+}
+
+/**
+ * #1295, concept side: the owner of a concept watcher is gone and a submission waits. Resume the owning
+ * session once per (session, round): off with resume.enabled false, never when its id is unknown or
+ * unsafe, never when a live process of that session is registered (someone already brought it back).
+ * @returns {{ok:boolean, why?:string}}
+ */
+function resumeConcept({ sessionId, cwd, version, action }, deps = {}) {
+  const { paths, loadConfig } = require('./config');
+  const p = deps.p || paths();
+  const cfg = deps.cfg || loadConfig(p);
+  if (!cfg.resume || !cfg.resume.enabled) return { ok: false, why: 'disabled' };
+  if (!sessionId || !SAFE_ID.test(sessionId)) return { ok: false, why: 'no-session' };
+  if ((deps.sessionLive || sessionLive)(p, sessionId)) return { ok: false, why: 'session-live' };
+  if (!(deps.claimOnce || claimOnce)(path.join(p.home, 'resumed'), `concept-${sessionId}-${version || 0}`)) return { ok: false, why: 'already-resumed' };
+  return (deps.spawn || spawnSession)({ sessionId, cwd, prompt: conceptPrompt({ version, action }) }, cfg, p);
+}
+
+module.exports = { shouldResume, resumePrompt, childEnv, resolveCommand, spawnSession, spawnResume, claimOnce, sessionLive, conceptPrompt, resumeConcept };

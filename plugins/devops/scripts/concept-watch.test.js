@@ -18,7 +18,7 @@ function stateFile(contents) {
  *  seconds) is testable. `stopAfter` ends an otherwise endless loop — the
  *  pulser never gives up on request failures any more — by reporting the
  *  state file gone from that poll on (STATE_GONE after `confirm` polls). */
-function harness({ mode = "watch", port = 8883, state, responses = [], exists = true, grace = 60, interval, stopAfter = Infinity, confirm, beat, beats, spawnSuccessor, order, successor, ownerPid, ownerAlive }) {
+function harness({ mode = "watch", port = 8883, state, responses = [], exists = true, grace = 60, interval, stopAfter = Infinity, confirm, beat, beats, spawnSuccessor, order, successor, ownerPid, ownerAlive, session, resumeConcept }) {
   const calls = [];
   let reason = null;
   let detail = "";
@@ -30,9 +30,12 @@ function harness({ mode = "watch", port = 8883, state, responses = [], exists = 
     ...(confirm === undefined ? {} : { confirm }),
     ...(successor === undefined ? {} : { successor }),
     ...(ownerPid === undefined ? {} : { ownerPid }),
+    ...(session === undefined ? {} : { session }),
   };
   const p = run(opts, {
     ...(ownerAlive === undefined ? {} : { pidAlive: () => ownerAlive() }),
+    resumeConcept: resumeConcept || (() => ({ ok: false, why: "test" })),
+    cwd: () => "/repo",
     exists: () => (typeof exists === "function" ? exists() : exists),
     sleep: async (ms) => { calls.push({ sleep: ms }); clock += ms; },
     now: () => clock,
@@ -1001,6 +1004,32 @@ describe("run — owner liveness (#1246)", () => {
       // The probe never stamps "picked up": no GET /pending, only the owner-gone mark.
       expect(h.requests().map((c) => [c.method, c.reqPath])).toEqual([["POST", "/owner-gone"]]);
     }
+  });
+  test("#1295: a dead owner with a pending submission resumes the owning session once (pulser and waker share one claim)", async () => {
+    const gone = () => ({ ok: true, body: JSON.stringify({ ok: true, pending: true, version: 7, action: "implement" }) });
+    const calls = [];
+    let claimed = false;
+    const resumeConcept = (a) => { calls.push(a); if (claimed) return { ok: false, why: "already-resumed" }; claimed = true; return { ok: true }; };
+    const details = [];
+    for (const mode of ["watch", "pulse"]) {
+      const h = harness({ mode, state: "ok", responses: [gone()], ownerPid: 4242, ownerAlive: () => false, session: "sess-1", resumeConcept });
+      await expect(h.done).resolves.toBe("OWNER_GONE");
+      details.push(h.detail());
+    }
+    expect(calls).toEqual([
+      { sessionId: "sess-1", cwd: "/repo", version: 7, action: "implement" },
+      { sessionId: "sess-1", cwd: "/repo", version: 7, action: "implement" },
+    ]);
+    expect(details).toEqual([" pending=true version=7 action=implement resumed=true", " pending=true version=7 action=implement"]);
+  });
+  test("#1295: nothing pending never resumes", async () => {
+    const calls = [];
+    const h = harness({ mode: "watch", state: "ok", responses: [{ ok: true, body: JSON.stringify({ ok: true, pending: false, version: 3 }) }], ownerPid: 4242, ownerAlive: () => false, session: "sess-1", resumeConcept: (a) => { calls.push(a); return { ok: true }; } });
+    await expect(h.done).resolves.toBe("OWNER_GONE");
+    expect(calls).toEqual([]);
+  });
+  test("parseArgs reads --session", () => {
+    expect(parseArgs(["--mode", "watch", "--session", "abc-1"]).session).toBe("abc-1");
   });
   test("#1295: nothing pending, or an older bridge without /owner-gone, stays a plain OWNER_GONE", async () => {
     for (const res of [{ ok: true, body: JSON.stringify({ ok: true, pending: false, version: 3 }) }, { ok: false, body: "" }]) {

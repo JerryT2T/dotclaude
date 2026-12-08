@@ -68,7 +68,10 @@
  *   A `PENDING_SUBMISSION` line carries `version=N action=<a>` after the reason.
  *   `OWNER_GONE` (the --owner-pid process ended) first POSTs /owner-gone, so the
  *   page says "write in the chat"; with a submission already waiting it reads
- *   `OWNER_GONE pending=true version=N action=<a>` (#1295).
+ *   `OWNER_GONE pending=true version=N action=<a>` (#1295). Then it also resumes
+ *   the owning session once, headless (`--session <id>`, default
+ *   $CLAUDE_CODE_SESSION_ID; scripts/governor/resume.js), and appends
+ *   ` resumed=true` when it started it.
  *
  *   Robustness rules, each one a failure seen on a live bridge (2026-09-20):
  *     - a cleanup verdict (state gone / port changed / page gone) must hold
@@ -172,7 +175,7 @@ function parseArgs(argv) {
     i++;
     // `--dead-after 300` and `--deadAfter 300` are the same option.
     const name = key.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
-    if (name === 'mode' || name === 'state' || name === 'owner' || name === 'gateSession') out[name] = raw;
+    if (name === 'mode' || name === 'state' || name === 'owner' || name === 'gateSession' || name === 'session') out[name] = raw;
     // hasOwn, not `in` — `in` walks the prototype chain, so `--toString 5`
     // would set junk on the options object.
     else if (Object.prototype.hasOwnProperty.call(DEFAULTS, name) || name === 'port') out[name] = Number(raw);
@@ -471,7 +474,17 @@ async function run(opts, deps = {}) {
     if (r.ok && b.pending === true && !foreign(b)) {
       const version = Number.isInteger(b.version) ? ` version=${b.version}` : '';
       const action = typeof b.action === 'string' && /^[a-z-]+$/.test(b.action) ? ` action=${b.action}` : '';
-      return emit('OWNER_GONE', ' pending=true' + version + action);
+      // Nothing is left to wake: start the owning session once more, headless (governor/resume.js).
+      // Pulser and waker both get here; the per-(session, round) claim lets only the first one start it.
+      let resumed = '';
+      try {
+        const res = (io.resumeConcept || require('./governor/resume').resumeConcept)({
+          sessionId: opts.session, cwd: io.cwd ? io.cwd() : process.cwd(),
+          version: Number.isInteger(b.version) ? b.version : 0, action: action ? b.action : '',
+        });
+        if (res && res.ok) resumed = ' resumed=true';
+      } catch { /* best effort: the exit line and the page notice still go out */ }
+      return emit('OWNER_GONE', ' pending=true' + version + action + resumed);
     }
     return emit('OWNER_GONE');
   };
@@ -686,10 +699,12 @@ if (require.main === module) {
   const opts = parseArgs(process.argv.slice(2));
   // Launched from a Bash tool the owner is not on the command line: fall back to the session's pid.
   if (!(opts.ownerPid > 0)) opts.ownerPid = parseInt(process.env.CLAUDE_PID, 10) || 0;
+  // The owning session's id, for a resume once the owner is gone with a submission pending (#1295).
+  if (!opts.session) opts.session = process.env.CLAUDE_CODE_SESSION_ID || process.env.CLAUDE_SESSION_ID || '';
   const err = validate(opts);
   if (err) {
     process.stderr.write(`concept-watch: ${err}\n`);
-    process.stderr.write('usage: concept-watch.js --mode pulse|watch --port <n> --state <abs path> [--owner <token>] [--owner-pid <n>] [--interval 20] [--grace 60] [--liveness 900] [--hold-version <n>] [--gate-session <id>]\n');
+    process.stderr.write('usage: concept-watch.js --mode pulse|watch --port <n> --state <abs path> [--owner <token>] [--owner-pid <n>] [--interval 20] [--grace 60] [--liveness 900] [--hold-version <n>] [--gate-session <id>] [--session <id>]\n');
     process.exit(2);
   }
   // A crash must still announce itself as a reason line, not as a stack trace:
