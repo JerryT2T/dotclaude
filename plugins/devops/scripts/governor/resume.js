@@ -53,18 +53,45 @@ function childEnv(env = process.env) {
   return out;
 }
 
+/**
+ * The executable to start. A detached `cmd.exe /c claude …` exited 1 without a line of output and
+ * never ran the turn (2026-12-07, the first live resume), while the same claude.exe started directly
+ * ran it: on Windows resolve the command to a real .exe on PATH and start it without a shell. Only a
+ * .cmd/.bat shim (npm install) still needs the shell.
+ * @returns {{file:string, shell:boolean}|null}
+ */
+function resolveCommand(cmd, deps = {}) {
+  const platform = deps.platform || process.platform;
+  if (platform !== 'win32') return { file: cmd, shell: false };
+  if (/\.exe$/i.test(cmd) && path.isAbsolute(cmd)) return { file: cmd, shell: false };
+  let hits = [];
+  try {
+    const where = deps.where || ((c) => require('child_process').execFileSync('where.exe', [c], { encoding: 'utf8', windowsHide: true, timeout: 5000 }));
+    hits = String(where(cmd) || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  } catch { return null; }
+  const exe = hits.find((h) => /\.exe$/i.test(h));
+  if (exe) return { file: exe, shell: false };
+  const shim = hits.find((h) => /\.(cmd|bat)$/i.test(h));
+  return shim ? { file: shim, shell: true } : null;
+}
+
 /** `<resume.command> -p --resume <id>` in cwd, prompt on stdin, output to governor/logs/resume-<id>.log. */
 function spawnSession({ sessionId, cwd, prompt }, cfg, p) {
   if (process.env.DOTCLAUDE_GOVERNOR_NO_SPAWN === '1') return { ok: false, why: 'no-spawn' };
   if (!SAFE_ID.test(String(sessionId || ''))) return { ok: false, why: 'bad-session-id' };
   if (!cwd || !fs.existsSync(cwd)) return { ok: false, why: 'cwd-missing' };
+  const bin = resolveCommand(cfg.resume.command);
+  if (!bin) return { ok: false, why: 'command-not-found' };
   const { spawn } = require('child_process');
   fs.mkdirSync(p.logs, { recursive: true });
-  const out = fs.openSync(path.join(p.logs, `resume-${sessionId}.log`), 'a');
+  const logFile = path.join(p.logs, `resume-${sessionId}.log`);
+  const out = fs.openSync(logFile, 'a');
   // Only safe tokens reach the command line (the id is checked); the prompt goes over stdin.
-  const child = spawn(cfg.resume.command, ['-p', '--resume', sessionId], {
-    cwd, detached: true, stdio: ['pipe', out, out], windowsHide: true, env: childEnv(), shell: process.platform === 'win32',
+  const child = spawn(bin.file, ['-p', '--resume', sessionId], {
+    cwd, detached: true, stdio: ['pipe', out, out], windowsHide: true, env: childEnv(), shell: bin.shell,
   });
+  // The exit code lands in the log: an empty log used to hide a run that never happened.
+  child.on('exit', (code) => { try { fs.appendFileSync(logFile, `\n[resume exit ${code}]\n`); } catch { /* best effort */ } });
   child.on('error', () => {});
   if (child.stdin) { child.stdin.on('error', () => {}); child.stdin.end(prompt); }
   child.unref();
@@ -118,4 +145,4 @@ function resumeConcept({ sessionId, cwd, version, action }, deps = {}) {
   return (deps.spawn || spawnSession)({ sessionId, cwd, prompt: conceptPrompt({ version, action }) }, cfg, p);
 }
 
-module.exports = { shouldResume, resumePrompt, childEnv, spawnSession, spawnResume, claimOnce, sessionLive, conceptPrompt, resumeConcept };
+module.exports = { shouldResume, resumePrompt, childEnv, resolveCommand, spawnSession, spawnResume, claimOnce, sessionLive, conceptPrompt, resumeConcept };

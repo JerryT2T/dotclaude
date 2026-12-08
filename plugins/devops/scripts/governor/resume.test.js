@@ -50,6 +50,15 @@ describe('governor resume', () => {
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   });
 
+  it('Windows: starts the real .exe without a shell; only a .cmd shim gets one', () => {
+    const { resolveCommand } = require('./resume');
+    const win = (out) => ({ platform: 'win32', where: () => out });
+    expect(resolveCommand('claude', win('C:\\x\\claude.cmd\r\nC:\\y\\claude.exe\r\n'))).toEqual({ file: 'C:\\y\\claude.exe', shell: false });
+    expect(resolveCommand('claude', win('C:\\x\\claude.cmd\r\n'))).toEqual({ file: 'C:\\x\\claude.cmd', shell: true });
+    expect(resolveCommand('claude', { platform: 'win32', where: () => { throw new Error('INFO: not found'); } })).toBe(null);
+    expect(resolveCommand('claude', { platform: 'linux' })).toEqual({ file: 'claude', shell: false });
+  });
+
   it('the child gets no marker of the session that started the watcher', () => {
     const env = childEnv({ PATH: 'x', CLAUDECODE: '1', CLAUDE_PID: '5', CLAUDE_CODE_ENTRYPOINT: 'cli' });
     expect(env).toEqual({ PATH: 'x' });
