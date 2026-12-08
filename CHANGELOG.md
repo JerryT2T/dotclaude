@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.437.0] — 2026-12-08
+
+### Added
+- A concept decision submitted after its session ended resumes that session once, headless, through the governor's resume switch; the watcher's exit line says ` resumed=true` (#1295).
+
+### Fixed
+- The governor's session resume starts `claude.exe` directly instead of through `cmd.exe`, which exited without running the turn; the resume log now records the exit code.
+
 ## [0.436.0] — 2026-12-07
 
 ### Added
