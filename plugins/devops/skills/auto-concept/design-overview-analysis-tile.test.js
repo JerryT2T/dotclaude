@@ -83,9 +83,14 @@ describe("overview analysis tile", () => {
     expect(rows.map((r) => r.querySelector(".design-ov-qdec-label").textContent)).toEqual(["Motto", "Farbwelt", "Tab-Leiste"]);
     expect(rows[0].querySelector(".design-ov-qdec-line").textContent).toMatch(/Kurze Mottos/);
     expect(rows[0].dataset.done).toBe("false");
-    rows[2].click();
-    await tick();
     const view = document.querySelector('section[data-view="an"]');
+    // A neighbour click only turns the carousel; on the centre tile the row opens its decision.
+    rows[2].click();
+    expect(document.body.dataset.overviewActive).toBe("true");
+    expect(document.querySelector(".design-ov-qslide").dataset.pos).toBe("cur");
+    document.querySelectorAll(".design-ov-qcard .design-ov-qdec")[2].click();
     expect(view.hidden, "the row opened the analysis view").toBe(false);
+    const inst = view.__an;
+    expect(inst.stages[inst.idx].el.dataset.decision, "right at its decision").toBe("d-tabs");
   }, BOOT_TIMEOUT);
 });
