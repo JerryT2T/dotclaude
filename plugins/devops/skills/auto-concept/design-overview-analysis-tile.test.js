@@ -77,6 +77,8 @@ describe("overview analysis tile", () => {
     const topics = [...card.querySelectorAll(".design-ov-qtopic")];
     expect(topics.map((t) => t.querySelector(".design-ov-qtopic-name").textContent)).toEqual(["Ton", "Navigation"]);
     expect(topics[0].querySelector(".design-ov-qtopic-n").textContent).toBe("0/2");
+    expect(card.querySelector(".design-ov-qprogress").textContent, "progress counts decisions").toMatch(/0 von 3/);
+    expect(card.querySelector(".design-quick-qitem").hidden, "the entry repeating the heading is hidden").toBe(true);
     const rows = [...card.querySelectorAll(".design-ov-qdec")];
     expect(rows.map((r) => r.querySelector(".design-ov-qdec-label").textContent)).toEqual(["Motto", "Farbwelt", "Tab-Leiste"]);
     expect(rows[0].querySelector(".design-ov-qdec-line").textContent).toMatch(/Kurze Mottos/);

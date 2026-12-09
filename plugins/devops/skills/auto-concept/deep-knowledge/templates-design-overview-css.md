@@ -442,6 +442,7 @@ body.panel-open .design-quick, body.panel-open .design-header { opacity: 0; poin
   border-top: 1px solid color-mix(in srgb, var(--border-color, #30363d) 70%, transparent);
 }
 .design-ov-qcard .design-quick-qstate { width: 1.1em; height: 1.1em; }
+.design-ov-qcard .design-quick-qitem[hidden] { display: none; }
 /* Analysis digest: claim + potential, then one column per topic with its
    decisions (finding while open, answer once decided). */
 .design-ov-qdigest { display: flex; flex-direction: column; gap: 1rem; padding: 0.25rem 0 0.5rem; }
@@ -458,7 +459,7 @@ body.panel-open .design-quick, body.panel-open .design-header { opacity: 0; poin
   color: var(--text-primary, #e6edf3);
   display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;
 }
-.design-ov-qtopics { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: 0.75rem; }
+.design-ov-qtopics { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 0.75rem; }
 .design-ov-qtopic {
   --c: var(--q);
   display: flex; flex-direction: column; min-width: 0; padding: 0.6rem 0.6rem 0.4rem; border-radius: 12px;

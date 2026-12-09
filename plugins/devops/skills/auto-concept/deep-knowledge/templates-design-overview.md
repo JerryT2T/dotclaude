@@ -1401,18 +1401,28 @@ returns — the single-design page is untouched.
     const card = overviewOf(it)?.querySelector('.design-ov-qcard');
     if (!card) return;
     const qs = questionsOf(it);
-    const open = qs.filter(q => !q.done);
+    const dgs = qs.map(q => analysisDigest(q.v));
+    // Progress counts the decisions of an analysis view (its digest), a
+    // plain view as one: "0 of 1" for a whole analysis said nothing.
+    let total = 0, done = 0;
+    qs.forEach((q, i) => {
+      const decs = dgs[i] ? dgs[i].groups.flatMap(g => g.decs) : null;
+      total += decs ? decs.length : 1;
+      done += decs ? decs.filter(d => d.done).length : (q.done ? 1 : 0);
+    });
     card.innerHTML = '';
-    card.dataset.state = open.length ? 'open' : 'done';
+    card.dataset.state = done < total ? 'open' : 'done';
     const head = el('div', 'design-ov-qhead');
     head.append(el('span', 'design-ov-qmark', '?'), el('strong', '', L.qLabel));
-    card.append(head, el('p', 'design-ov-qprogress', open.length
-      ? L.qProgress.replace('{done}', String(qs.length - open.length)).replace('{n}', String(qs.length))
-      : L.qAllDone), progressBar(qs.length - open.length, qs.length));
+    card.append(head, el('p', 'design-ov-qprogress', done < total
+      ? L.qProgress.replace('{done}', String(done)).replace('{n}', String(total))
+      : L.qAllDone), progressBar(done, total));
     qs.forEach((q, i) => {
-      card.appendChild(questionItem(q, () => goQuestion(q.id), i + 1));
-      const dg = analysisDigest(q.v);
-      if (dg) card.appendChild(questionDigest(q, dg));
+      const item = questionItem(q, () => goQuestion(q.id), i + 1);
+      // A lone entry that only repeats the tile's heading stays out of sight.
+      if (dgs[i] && q.title === L.qLabel) item.hidden = true;
+      card.appendChild(item);
+      if (dgs[i]) card.appendChild(questionDigest(q, dgs[i]));
     });
   }
   // An analysis view hands the overview its digest (templates-analysis-js.md
