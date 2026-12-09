@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.438.0] — 2026-12-09
+
+### Changed
+- Concept pages: the analysis tile in the variant overview previews the potential, the briefing claim and every decision by topic (its finding while open, its answer once decided). Its progress counts decisions, and a decision row opens the analysis right there.
+
 ## [0.437.0] — 2026-12-08
 
 ### Added

@@ -1401,15 +1401,92 @@ returns — the single-design page is untouched.
     const card = overviewOf(it)?.querySelector('.design-ov-qcard');
     if (!card) return;
     const qs = questionsOf(it);
-    const open = qs.filter(q => !q.done);
+    const dgs = qs.map(q => analysisDigest(q.v));
+    // Progress counts the decisions of an analysis view (its digest), a
+    // plain view as one: "0 of 1" for a whole analysis said nothing.
+    let total = 0, done = 0;
+    qs.forEach((q, i) => {
+      const decs = dgs[i] ? dgs[i].groups.flatMap(g => g.decs) : null;
+      total += decs ? decs.length : 1;
+      done += decs ? decs.filter(d => d.done).length : (q.done ? 1 : 0);
+    });
     card.innerHTML = '';
-    card.dataset.state = open.length ? 'open' : 'done';
+    card.dataset.state = done < total ? 'open' : 'done';
     const head = el('div', 'design-ov-qhead');
     head.append(el('span', 'design-ov-qmark', '?'), el('strong', '', L.qLabel));
-    card.append(head, el('p', 'design-ov-qprogress', open.length
-      ? L.qProgress.replace('{done}', String(qs.length - open.length)).replace('{n}', String(qs.length))
-      : L.qAllDone), progressBar(qs.length - open.length, qs.length));
-    qs.forEach((q, i) => card.appendChild(questionItem(q, () => goQuestion(q.id), i + 1)));
+    card.append(head, el('p', 'design-ov-qprogress', done < total
+      ? L.qProgress.replace('{done}', String(done)).replace('{n}', String(total))
+      : L.qAllDone), progressBar(done, total));
+    qs.forEach((q, i) => {
+      const item = questionItem(q, () => goQuestion(q.id), i + 1);
+      // A lone entry that only repeats the tile's heading stays out of sight.
+      if (dgs[i] && q.title === L.qLabel) item.hidden = true;
+      card.appendChild(item);
+      if (dgs[i]) card.appendChild(questionDigest(q, dgs[i]));
+    });
+  }
+  // An analysis view hands the overview its digest (templates-analysis-js.md
+  // `__anDigest`): the tile previews the claim, the potential and every
+  // decision — its finding while open, its answer once decided — instead of a
+  // bare title. Each decision row opens the analysis right at that decision.
+  function analysisDigest(v) {
+    const root = v.matches('[data-analysis]') ? v : v.querySelector('[data-analysis]');
+    if (!root || typeof root.__anDigest !== 'function') return null;
+    try {
+      const dg = root.__anDigest();
+      return dg && dg.groups.some(g => g.decs.length) ? dg : null;
+    } catch (_) { return null; }
+  }
+  function questionDigest(q, dg) {
+    const box = el('div', 'design-ov-qdigest');
+    if (dg.kpi || dg.what) {
+      const brief = el('div', 'design-ov-qbrief');
+      if (dg.kpi) {
+        const k = el('div', 'design-ov-qkpi');
+        k.append(el('strong', '', dg.kpi.value));
+        if (dg.kpi.unit) k.append(el('span', 'design-ov-qkpi-unit', dg.kpi.unit));
+        if (dg.kpi.label) k.append(el('small', '', dg.kpi.label));
+        brief.append(k);
+      }
+      if (dg.what) brief.append(el('p', 'design-ov-qwhat', dg.what));
+      box.append(brief);
+    }
+    const topics = el('div', 'design-ov-qtopics');
+    dg.groups.forEach(g => {
+      if (!g.decs.length) return;
+      const t = el('section', 'design-ov-qtopic');
+      if (g.color) t.style.setProperty('--c', g.color);
+      const done = g.decs.filter(d => d.done).length;
+      const th = el('div', 'design-ov-qtopic-head');
+      if (g.label) th.append(el('span', 'design-ov-qtopic-name', g.label));
+      th.append(el('span', 'design-ov-qtopic-n', done + '/' + g.decs.length));
+      t.append(th);
+      g.decs.forEach(d => {
+        const row = el('button', 'design-ov-qdec');
+        row.type = 'button';
+        row.dataset.state = d.state;
+        row.dataset.done = String(d.done);
+        const txt = el('span', 'design-ov-qdec-text');
+        txt.append(el('span', 'design-ov-qdec-label', d.label));
+        if (d.line) txt.append(el('span', 'design-ov-qdec-line', d.line));
+        row.append(el('span', 'design-quick-qstate', d.done ? '✓' : ''), txt);
+        row.addEventListener('click', () => {
+          goQuestion(q.id);
+          try { d.go(); } catch (_) { /* the analysis opens on its own stage */ }
+        });
+        t.append(row);
+      });
+      topics.append(t);
+    });
+    box.append(topics);
+    return box;
+  }
+  // Decision states inside the analysis views: a flip re-renders the tile.
+  function digestKey(it) {
+    return questionsOf(it).map(q => {
+      const dg = analysisDigest(q.v);
+      return dg ? dg.groups.map(g => g.decs.map(d => d.state).join(',')).join(';') : '';
+    }).join('|');
   }
   function renderSubmitHint(it) {
     const ready = document.getElementById('panel-ready');
@@ -1863,7 +1940,8 @@ returns — the single-design page is untouched.
   let answeredKey = '';
   function onAnswerChange() {
     if (!on()) return;
-    const key = questionsOf(visibleIteration()).map(q => q.done ? 1 : 0).join('');
+    const it = visibleIteration();
+    const key = questionsOf(it).map(q => q.done ? 1 : 0).join('') + '#' + digestKey(it);
     if (key === answeredKey) return;
     answeredKey = key;
     refreshQuestions();
