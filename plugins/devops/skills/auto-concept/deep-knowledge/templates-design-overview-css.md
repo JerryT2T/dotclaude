@@ -442,6 +442,50 @@ body.panel-open .design-quick, body.panel-open .design-header { opacity: 0; poin
   border-top: 1px solid color-mix(in srgb, var(--border-color, #30363d) 70%, transparent);
 }
 .design-ov-qcard .design-quick-qstate { width: 1.1em; height: 1.1em; }
+/* Analysis digest: claim + potential, then one column per topic with its
+   decisions (finding while open, answer once decided). */
+.design-ov-qdigest { display: flex; flex-direction: column; gap: 1rem; padding: 0.25rem 0 0.5rem; }
+.design-ov-qbrief { display: flex; align-items: center; gap: 1.25rem; flex-wrap: wrap; }
+.design-ov-qkpi {
+  display: flex; flex-direction: column; flex: none; padding: 0.6rem 1rem; border-radius: 14px;
+  background: color-mix(in srgb, var(--q) 12%, transparent); color: var(--q); line-height: 1.1;
+}
+.design-ov-qkpi strong { font-size: clamp(1.6rem, 3vw, 3rem); font-weight: 800; letter-spacing: -0.02em; }
+.design-ov-qkpi-unit { font-size: clamp(0.85rem, 1.1vw, 1.1rem); font-weight: 700; }
+.design-ov-qkpi small { margin-top: 0.2rem; font-size: 0.75rem; color: var(--text-secondary, #8b949e); }
+.design-ov-qwhat {
+  flex: 1 1 18rem; margin: 0; font-size: clamp(0.95rem, 1.25vw, 1.3rem); line-height: 1.45;
+  color: var(--text-primary, #e6edf3);
+  display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;
+}
+.design-ov-qtopics { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: 0.75rem; }
+.design-ov-qtopic {
+  --c: var(--q);
+  display: flex; flex-direction: column; min-width: 0; padding: 0.6rem 0.6rem 0.4rem; border-radius: 12px;
+  background: color-mix(in srgb, var(--c) 7%, var(--panel-bg, #161b22));
+  border: 1px solid color-mix(in srgb, var(--c) 30%, transparent); border-top: 3px solid var(--c);
+}
+.design-ov-qtopic-head {
+  display: flex; align-items: baseline; gap: 0.5rem; padding: 0 0.25rem 0.35rem;
+  font-size: 0.75rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--c);
+}
+.design-ov-qtopic-n { margin-left: auto; color: var(--text-secondary, #8b949e); font-variant-numeric: tabular-nums; }
+.design-ov-qdec {
+  display: flex; align-items: flex-start; gap: 0.55rem; width: 100%; padding: 0.45rem 0.25rem;
+  border: 0; border-top: 1px solid color-mix(in srgb, var(--border-color, #30363d) 60%, transparent);
+  background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 6px;
+}
+.design-ov-qdec:hover, .design-ov-qdec:focus-visible { background: color-mix(in srgb, var(--c) 14%, transparent); }
+.design-ov-qdec .design-quick-qstate { flex: none; width: 1em; height: 1em; margin-top: 0.2em; }
+.design-ov-qdec[data-done="true"] .design-quick-qstate { background: var(--success-color, #3fb950); border-color: var(--success-color, #3fb950); }
+.design-ov-qdec-text { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
+.design-ov-qdec-label { font-size: clamp(0.9rem, 1.05vw, 1.05rem); font-weight: 600; }
+.design-ov-qdec-line {
+  font-size: 0.8rem; line-height: 1.35; color: var(--text-secondary, #8b949e);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.design-ov-qdec[data-done="true"] .design-ov-qdec-line { color: var(--success-color, #3fb950); }
+.design-ov-qdec[data-state="dev"] .design-ov-qdec-line { color: var(--q); }
 
 /* ── Submit hint: open questions, never a blocker ── */
 .submit-open-questions {

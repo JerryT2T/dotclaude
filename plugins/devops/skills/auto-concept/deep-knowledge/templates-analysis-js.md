@@ -651,6 +651,31 @@ What the code does, in the order of the file:
     // (touched / issue) - NOT on a click, key or scroll, or paging through it would answer it (the
     // design overview's viewAnswered() asks this hook first).
     if (lite) root.__anAnswered = () => inst.decs.length > 0 && inst.decs.every(st => stateOf(inst, st.el) !== 'open' && stateOf(inst, st.el) !== 'un');
+    // Read-only digest for the design overview's analysis tile: the briefing claim, the potential
+    // and every decision with its state, its finding (open) or its answer (decided), grouped by topic.
+    root.__anDigest = () => {
+      const txt = sel => { const n = root.querySelector(sel); return n ? (n.textContent || '').replace(/\s+/g, ' ').trim() : ''; };
+      let kpi = null;
+      const pot = root.querySelector('[data-briefing-potential]');
+      if (pot) {
+        try { const s = JSON.parse(pot.getAttribute('data-viz-spec') || '{}'); if (s.value != null) kpi = { value: String(s.value), unit: s.unit || '', label: s.label || '' }; } catch (_) { /* text fallback below */ }
+        if (!kpi && pot.textContent.trim()) kpi = { value: pot.textContent.replace(/\s+/g, ' ').trim(), unit: '', label: '' };
+      }
+      const dec = st => {
+        const d = st.el, s = stateOf(inst, d);
+        const done = s === 'ok' || s === 'dev' || s === 'iss';
+        const sit = d.querySelector('[data-situation]');
+        return {
+          id: decId(d), label: d.dataset.label || d.dataset.navLabel || decId(d), state: s, done,
+          line: done ? (s === 'iss' ? stateText('iss') : valueText(d, entryOf(d))) : (sit ? sit.textContent.replace(/\s+/g, ' ').trim() : ''),
+          go: () => go(inst, inst.stages.indexOf(st)),
+        };
+      };
+      const groups = inst.groups.map(g => ({ label: g.label, color: g.color, decs: g.decs.map(dec) }));
+      const loose = inst.decs.filter(st => !st.group).map(dec);
+      if (loose.length) groups.unshift({ label: '', color: '', decs: loose });
+      return { what: txt('[data-briefing-what]'), kpi, groups };
+    };
     root.classList.add('an-enh');
     if (lite) root.classList.add('an-lite');
     const nodes = [...root.querySelectorAll('[data-analysis-briefing], [data-topic], [data-decision][data-decision-mode]')]
