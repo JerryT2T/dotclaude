@@ -66,15 +66,53 @@ describe("AUD-C008: the skill's recovery keeps a queued submit", () => {
     expect(a.api().state().queued).toBe(0);
   });
 
-  test("Senden in the help box fires one event, then is disabled", () => {
+  test("Ich komme nicht weiter sends at once, without another input, and only once", async () => {
     const a = page();
     a.api().setStep(STEP, TOKEN);
-    btn(a, "Ich komme nicht weiter").click();
-    const send = btn(a, "Senden");
-    send.click();
-    send.click();
-    expect(send.disabled).toBe(true);
+    const help = btn(a, "Ich komme nicht weiter");
+    help.click();
+    help.click();
+    expect(a.shadow().querySelector("textarea")).toBeNull();
+    expect(a.shadow().querySelectorAll("input")).toHaveLength(1); // only the comment field
+    expect(help.disabled).toBe(true);
     expect(a.api().state().queued).toBe(1);
+    const ev = await a.api().wait(0, TOKEN);
+    expect(ev).toMatchObject({ type: "help", stepId: "3" });
+    expect(ev.value).toBeUndefined();
+  });
+
+  test("text already typed in the comment field goes along with the help click", async () => {
+    const a = page();
+    a.api().setStep(STEP, TOKEN);
+    const field = a.shadow().querySelector(".comment input");
+    field.value = "  Ich finde den Button nicht ";
+    field.dispatchEvent(new a.w.Event("input", { bubbles: true, composed: true }));
+    btn(a, "Ich komme nicht weiter").click();
+    expect(field.value).toBe("");
+    expect(await a.api().wait(0, TOKEN)).toMatchObject({ type: "help", value: "Ich finde den Button nicht" });
+  });
+});
+
+describe("a value to type always has a copy chip", () => {
+  const chips = (p) => [...p.shadow().querySelectorAll(".chip code")].map((c) => c.textContent);
+
+  test("a code value in the text gets a chip without copy[]", () => {
+    const a = page();
+    a.api().setStep({ ...STEP, text: "Tippe bei **Key**: `ANTHROPIC_API_KEY`" }, TOKEN);
+    expect(chips(a)).toEqual(["ANTHROPIC_API_KEY"]);
+    expect(btn(a, "Kopieren")).toBeTruthy();
+  });
+
+  test("a value already in copy[] is not doubled", () => {
+    const a = page();
+    a.api().setStep({ ...STEP, text: "Name `x`, dann `y`, nochmal `y`", copy: [{ label: "Name", value: "x" }] }, TOKEN);
+    expect(chips(a)).toEqual(["x", "y"]);
+  });
+
+  test("a secret step's file and key names stay plain text", () => {
+    const a = page();
+    a.api().setStep({ ...SECRET_STEP, text: "Landet in `.env` als `GITHUB_TOKEN`." }, TOKEN);
+    expect(chips(a)).toEqual([]);
   });
 });
 
@@ -86,7 +124,7 @@ describe("AUD-C007: the hosting page cannot own the channel", () => {
     expect(d.configurable).toBe(false);
     expect(Object.isFrozen(a.api())).toBe(true);
     a.w.eval('window.claudeGuide = { version: "x" }; try { window.claudeGuide.wait = function () {}; } catch (e) {}');
-    expect(a.api().version).toBe("1.16.0");
+    expect(a.api().version).toBe("1.17.0");
     expect(a.api().wait.length).toBe(2);
   });
 
@@ -107,7 +145,7 @@ describe("AUD-C007: the hosting page cannot own the channel", () => {
   });
 
   test("a page-predefined same-version global yields already-injected (hostile on a fresh document)", () => {
-    const a = page({ pageScript: 'window.claudeGuide = { version: "1.16.0" };' });
+    const a = page({ pageScript: 'window.claudeGuide = { version: "1.17.0" };' });
     expect(a.result).toBe("already-injected");
     expect(a.w.document.querySelector("[id^=wg-host-]")).toBeNull();
   });
@@ -115,7 +153,7 @@ describe("AUD-C007: the hosting page cannot own the channel", () => {
   test("a page-defined configurable global of another version is replaced", () => {
     const a = page({ pageScript: 'window.claudeGuide = { version: "0.0.1", destroy: function () {} };' });
     expect(a.result).toBe("injected");
-    expect(a.api().version).toBe("1.16.0");
+    expect(a.api().version).toBe("1.17.0");
   });
 
   test("the token never reaches page-readable storage", () => {
@@ -218,20 +256,6 @@ describe("AUD-C036: panel keys work, page hotkeys stay blind", () => {
     key(a, input, "Enter");
     expect(await a.api().wait(0, TOKEN)).toMatchObject({ type: "next", name: "token_name", value: "web-guide-test" });
     expect(a.w.__seen).toEqual([]);
-  });
-
-  test("Ctrl+Enter in the help textarea sends it; plain Enter keeps a line break", () => {
-    const a = page();
-    a.api().setStep(STEP, TOKEN);
-    btn(a, "Ich komme nicht weiter").click();
-    const ta = a.shadow().querySelector("textarea.f");
-    ta.focus();
-    expect(key(a, ta, "Enter").defaultPrevented).toBe(false);
-    expect(a.api().state().queued).toBe(0);
-    const ev = new a.w.KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, composed: true, cancelable: true });
-    ta.dispatchEvent(ev);
-    expect(ev.defaultPrevented).toBe(true);
-    expect(a.api().state().queued).toBe(1);
   });
 
   test("Escape inside the panel collapses it", () => {
@@ -376,13 +400,11 @@ describe("polish pass: a same-step re-send after a delivered click", () => {
 describe("the status line says what was sent (web-guide deep check)", () => {
   const status = (p) => p.shadow().querySelector(".status").textContent;
 
-  test("a help question and a confirmed abort each get their own promise", () => {
+  test("a help request and a confirmed abort each get their own promise", () => {
     const a = page();
     a.api().setStep(STEP, TOKEN);
     btn(a, "Ich komme nicht weiter").click();
-    a.shadow().querySelector("textarea.f").value = "Ich finde den Button nicht";
-    btn(a, "Senden").click();
-    expect(status(a)).toContain("Frage gesendet");
+    expect(status(a)).toContain("Hilfe angefordert");
 
     const b = page();
     b.api().setStep(STEP, TOKEN);
@@ -574,22 +596,6 @@ describe("#530: state preserved across a re-render (Fix 2)", () => {
     expect([...a.shadow().querySelectorAll('input[type="checkbox"]')][1].checked).toBe(true);
   });
 
-  test("the help box (open state and typed text) survives a collapse/expand", () => {
-    const a = page();
-    a.api().setStep(STEP, TOKEN);
-    btn(a, "Ich komme nicht weiter").click();
-    a.shadow().querySelector("textarea.f").value = "Wo finde ich den Button?";
-    a.shadow().querySelector("textarea.f").dispatchEvent(new a.w.Event("input", { bubbles: true, composed: true }));
-
-    const key = (p, target, k) => target.dispatchEvent(new p.w.KeyboardEvent("keydown", { key: k, bubbles: true, composed: true, cancelable: true }));
-    key(a, a.shadow().querySelector("textarea.f"), "Escape"); // collapse
-    a.shadow().querySelector("button.fab").dispatchEvent(new a.w.MouseEvent("click", { bubbles: true, detail: 0 })); // expand
-
-    const textarea = a.shadow().querySelector("textarea.f");
-    expect(textarea).toBeTruthy();
-    expect(textarea.value).toBe("Wo finde ich den Button?");
-  });
-
   test("state().sent is false after a re-arm even with a required, empty field", () => {
     const a = page();
     a.api().setStep(SECRET_STEP, TOKEN); // secret is implicitly required, starts empty
@@ -707,8 +713,6 @@ describe("#530: a same-id resend with changed content (Fix 7)", () => {
     const a = page();
     a.api().setStep(STEP, TOKEN);
     btn(a, "Ich komme nicht weiter").click();
-    a.shadow().querySelector("textarea.f").value = "Wo genau?";
-    btn(a, "Senden").click();
     await a.api().wait(0, TOKEN); // Claude drains the help event before answering it
     a.api().setStep({ ...STEP, text: "Der Button heißt jetzt **Neuen Token erzeugen**." }, TOKEN); // same id, answered
     expect(a.shadow().querySelector(".status").textContent).toContain("Hinweis aktualisiert");

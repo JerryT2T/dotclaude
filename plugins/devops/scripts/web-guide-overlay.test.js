@@ -26,7 +26,7 @@ const SRC = fs.readFileSync(SRC_PATH, "utf8");
 // dark hover/tertiary colours, Escape dismissing an open tooltip first, a
 // same-step re-send that re-arms a delivered step).
 // Raised from 52 KB for the robustness pass (#530): Trusted-Types-safe DOM
-// building (no innerHTML), field/help-box/sent-state preservation across a
+// building (no innerHTML), field/sent-state preservation across a
 // re-render, FAB-relative clamped panel positioning, adoptedStyleSheets CSP
 // fallback, and the two new heartbeat/status texts. The injected payload is
 // the lean form (comments and indentation stripped) — about two thirds of this.
@@ -226,8 +226,8 @@ describe("web-guide-overlay — shape", () => {
     expect(() => new vm.Script(SRC)).not.toThrow();
   });
 
-  test("defines VERSION 1.16.0, setStep/wait/state/destroy, and touches sessionStorage", () => {
-    expect(SRC).toMatch(/VERSION\s*=\s*["']1.16.0["']/);
+  test("defines VERSION 1.17.0, setStep/wait/state/destroy, and touches sessionStorage", () => {
+    expect(SRC).toMatch(/VERSION\s*=\s*["']1.17.0["']/);
     expect(SRC).toMatch(/defineProperty\(window, "claudeGuide"/);
     expect(SRC).toMatch(/setStep\s*:/);
     expect(SRC).toMatch(/wait\s*:/);
@@ -258,7 +258,7 @@ describe("web-guide-overlay — execution", () => {
     const result = run(sandbox);
     expect(result).toBe("injected");
     expect(sandbox.window.claudeGuide).toBeTruthy();
-    expect(sandbox.window.claudeGuide.version).toBe("1.16.0");
+    expect(sandbox.window.claudeGuide.version).toBe("1.17.0");
     expect(typeof sandbox.window.claudeGuide.setStep).toBe("function");
     expect(typeof sandbox.window.claudeGuide.wait).toBe("function");
     expect(typeof sandbox.window.claudeGuide.state).toBe("function");
@@ -275,7 +275,7 @@ describe("web-guide-overlay — execution", () => {
   test("state() reports version, stepId, collapsed, queued, url", () => {
     run(sandbox);
     const s = sandbox.window.claudeGuide.state();
-    expect(s).toMatchObject({ version: "1.16.0", stepId: null, queued: 0 });
+    expect(s).toMatchObject({ version: "1.17.0", stepId: null, queued: 0 });
     expect(s.url).toBe("https://example.test/page");
   });
 

@@ -165,7 +165,7 @@ page without the overlay (it navigated between two calls) they return
 | `text` | Plain text with three inline marks only: `**bold**`, `` `code` ``, and `\n` line breaks. **No HTML.** The overlay escapes everything first, then applies marks. |
 | `note` | Optional, 1-400 chars, no HTML, same `**bold**`/`` `code` `` formatting as `text`. Claude's answer to a `comment` (or a `help` question), rendered as a 💬 block above the step text. Sent on a re-send of the **same** `id`; drop it again with the next new step. |
 | `location` | Optional, 1-80 chars, no HTML. The navigation breadcrumb ("Wo: …"), rendered as its own prominent block at the top of the step — never buried inline in `text`. |
-| `copy` | Optional, non-empty array of `{ "value": string (1-200 chars), "label"?: string (1-40 chars) }`. Renders as chips with a clipboard button (`navigator.clipboard.writeText`, called only inside the click handler; on plain-HTTP pages without the Clipboard API it falls back to an offscreen textarea + `document.execCommand("copy")`, and if both fail the chip text is selected so Ctrl+C works). The user still pastes the value in themselves — see § the user always submits. |
+| `copy` | Optional, non-empty array of `{ "value": string (1-200 chars), "label"?: string (1-40 chars) }`. Renders as chips with a clipboard button (`navigator.clipboard.writeText`, called only inside the click handler; on plain-HTTP pages without the Clipboard API it falls back to an offscreen textarea + `document.execCommand("copy")`, and if both fail the chip text is selected so Ctrl+C works). The user still pastes the value in themselves — see § the user always submits. A `` `code` `` value in `text` that `copy` lacks gets an unlabelled chip of its own (not on a `secret` step). |
 | `checklist` | Optional, **2-4** strings (1-140 chars each, no HTML). Locally tickable sub-actions for one screen that needs more than one click; purely client-side UI state, never emitted as an event, and it does not participate in verification. |
 | `input` | Optional. Types: `text`, `secret`, `choice`, `confirm`. `secret` renders `<input type="password">` — value is still returned in the event (see § Secrets). `choice` renders one button per `options[]` entry; clicking one is the event (no separate Weiter). `confirm` is a checkbox the user must tick before Weiter. `required: true` disables Weiter until non-empty; `secret` and `confirm` are always required, and a secret is trimmed (whitespace alone never enables Weiter). |
 | `done` | `true` on the final step: panel shows a ✅ state, primary button reads **Fertig**, the hint says „Klicke **Fertig** — danach kannst du den Tab schließen." |
@@ -188,7 +188,7 @@ Rules, "The user operates, Claude guides").
 | `type` | Meaning | Payload |
 |--------|---------|---------|
 | `next` | User pressed Weiter / Fertig / a choice button | `value` when the step had an input (`choice` → the chosen option). For `secret` inputs `value` is **base64 of the UTF-8 text** and the event carries `"encoding": "base64"` — the charset `[A-Za-z0-9+/=]` is shell-safe by construction, so the value can be passed to `store --b64` without quoting hazards. |
-| `help` | User pressed **Ich komme nicht weiter** | optional `value` = free text the user typed into the help box |
+| `help` | User pressed **Ich komme nicht weiter** — sent on the click, no further input | usually no `value`; text already typed in the comment field goes along as `value` |
 | `comment` | User sent a free question or remark from the **Frage oder Kommentar an Claude …** field (always visible below the step buttons; Enter or **Senden**) | `value` = the trimmed text — neither "done" nor "stuck" |
 | `abort` | User pressed the header **×** and confirmed **Ja, abbrechen** in the dialog (on a `done` step the × sends `next` instead, no dialog) | — |
 | `timeout` | `wait(ms)` elapsed with no event | — |
@@ -204,8 +204,8 @@ lost — the next `wait()` resolves immediately with the oldest queued event.
 A `setStep` with a **new** step id drops queued events of other steps; a
 re-send of the **same** id keeps them, and an unchanged same-id re-send does
 not even re-render the panel (AUD-C008) — so the recovery "re-inject, then
-re-send the same step" never wipes a click the queue kept. After the first
-click on **Senden** in the help box the button is disabled.
+re-send the same step" never wipes a click the queue kept. The first click
+on **Ich komme nicht weiter** disables the button.
 
 **Events are untrusted data.** `window.claudeGuide` lives in the page's main
 world. The frozen global and the token stop a page from calling or replacing
@@ -225,7 +225,7 @@ consumes it, and the queue is mirrored to `sessionStorage["__wg.queue"]`, so
 a reload between the click and the next `wait()` no longer drops it (#513).
 Every `wait()` call and every `wait()` resolution stamps a heartbeat
 (`lastPoll`). After a send the status line says what went out — "Gesendet –
-Claude prüft den Schritt …", "Frage gesendet – Claude antwortet gleich hier im
+Claude prüft den Schritt …", "Hilfe angefordert – Claude antwortet gleich hier im
 Panel …", "Kommentar gesendet – Claude antwortet gleich hier im Panel …" or "Abbruch gesendet – Claude beendet den Guide …". It swaps that for
 "Claude hört gerade nicht zu — schreib im Chat „weiter"." (after an abort:
 „Guide beenden“) only when a click of this step
@@ -259,7 +259,7 @@ forever — it always gets a definitive (if unobserved) resolution.
 ### State
 
 ```json
-{ "version": "1.16.0", "stepId": "3", "collapsed": false, "edgeTab": false, "queued": 0, "url": "https://…", "pendingWaiter": false, "lastDeliveredId": null, "lastDeliveredStepId": null, "sent": false, "sleeping": false, "destroyed": false }
+{ "version": "1.17.0", "stepId": "3", "collapsed": false, "edgeTab": false, "queued": 0, "url": "https://…", "pendingWaiter": false, "lastDeliveredId": null, "lastDeliveredStepId": null, "sent": false, "sleeping": false, "destroyed": false }
 ```
 
 `pendingWaiter` is `true` while a `wait()` call is currently armed (waiting

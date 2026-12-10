@@ -181,7 +181,8 @@ node "{PLUGIN_ROOT}/scripts/web-guide.js" payload step - <<'STEP'
 STEP
 ```
 
-Paste stdout into `javascript_tool`. A non-zero exit lists the schema
+Paste stdout into `javascript_tool`; never hand-write the `setStep()` call — it
+skips validation and `guide status`. A non-zero exit lists the schema
 violations — fix the step, do not bypass the validator. Result `"ok"`;
 `"reinject-needed"` → the page navigated since the last call: Step 4, then
 this step again; `"bad-token"` → re-run Step 3.4 and Step 4 (a fresh
