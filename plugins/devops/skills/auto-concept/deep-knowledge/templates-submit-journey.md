@@ -29,7 +29,7 @@ The bottom of every live panel is ONE row plus ONE status line (CSS in
   left → right (`.journey.jr-build`, 120 ms stagger); remembered per round in
   sessionStorage.
 - The phase is mirrored on `body[data-journey]` (round chip colour) and
-  `#panel-status[data-turn]` (you | rethinking | finalizing | implementing | frozen).
+  `#panel-status[data-turn]` (you | rethinking | staging | finalizing | implementing | frozen).
 
 The split-button markup (`.submit-split`, `#submit-menu`) stays in both
 skeletons as the no-JS source; mountJourney() moves the two buttons into the
@@ -104,7 +104,8 @@ function journeyPhase() {
   const submitted = (typeof _submittedAt === 'number' && _submittedAt > 0)
     || document.body.classList.contains('concept-submitted');
   const action = (typeof _submittedAction === 'string') ? _submittedAction : null;
-  if (submitted) return action === 'implement' ? 'implementing' : (action === 'finalize' ? 'finalizing' : 'rethinking');
+  if (submitted) return action === 'implement' ? 'implementing' : (action === 'finalize' ? 'finalizing'
+    : (action === 'next-stage' ? 'staging' : 'rethinking'));
   return _journeyUnlocked ? 'unlock' : 'you';
 }
 
@@ -247,8 +248,9 @@ function renderJourney() {
   on('.jr-face-impl', phase === 'unlock');
   on('.jr-face-run', phase === 'implementing');
   const show = (sel, yes) => { const n = row.querySelector(sel); if (n) n.hidden = !yes; };
-  // 'finalizing' (close-out submitted) runs like 'rethinking' but never says it.
-  const roundRun = (phase === 'rethinking' || phase === 'finalizing');
+  // 'finalizing' (close-out submitted) and 'staging' (on to another Etappe)
+  // run like 'rethinking' but never say it.
+  const roundRun = (phase === 'rethinking' || phase === 'staging' || phase === 'finalizing');
   show('#submit-iterate-btn', !roundRun);
   show('.jr-round-other', !roundRun);
   show('.jr-round-done', roundRun);
@@ -266,7 +268,8 @@ function renderJourney() {
   const paused = !!(conn && conn.state === 'disconnected');
   if (roundRun) {
     const lab = row.querySelector('.jr-round-run .jr-run-label');
-    if (lab) lab.textContent = phase === 'finalizing' ? '{{panel.journey_finish}}' : '{{panel.journey_rethinking}}';
+    if (lab) lab.textContent = phase === 'finalizing' ? '{{panel.journey_finish}}'
+      : (phase === 'staging' ? '{{panel.journey_staging}}' : '{{panel.journey_rethinking}}');
     paintRunBar(row.querySelector('.jr-round-run'), phase, paused);
   }
   if (phase === 'implementing') paintRunBar(row.querySelector('.jr-impl-run'), phase, paused);

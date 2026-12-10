@@ -81,34 +81,69 @@ describe("Etappen free order — stepper, panes, start control", () => {
   test("the English page boots without script errors and its startable tab names the action", async () => {
     const p = await page({ rounds: rounds(), locale: "en" });
     expect(p.errors).toEqual([]);
-    expect(p.tab("C").dataset.tip).toMatch(/\nClick starts this stage$/);
-    expect(p.tab("A").getAttribute("aria-label")).toMatch(/ · Click: continue with this stage$/);
+    expect(p.tab("C").dataset.tip).toMatch(/\nOpen or start this stage$/);
+    expect(p.tab("A").getAttribute("aria-label")).toMatch(/ · Open this stage or continue with it$/);
     expect(p.$("#submit-implement-btn .jr-ul-txt b").textContent).toBe("Build this stage");
   });
 
-  test("one click on an open non-live tab without rounds sends next-stage (untouched, no confirm, no pane)", async () => {
+  test("#1339: an open non-live tab asks first; only the confirm sends next-stage, exactly once", async () => {
     const p = await page({ rounds: rounds() });
     const c = p.tab("C");
     expect(c.dataset.start).toBe("new");
-    expect(c.dataset.tip).toMatch(/\nKlick startet diese Etappe$/);
-    expect(c.getAttribute("aria-label")).toMatch(/ · Klick startet diese Etappe$/);
+    expect(c.dataset.tip).toMatch(/\nDiese Etappe öffnen oder starten$/);
+    expect(c.getAttribute("aria-label")).toMatch(/ · Diese Etappe öffnen oder starten$/);
     expect(c.hasAttribute("title")).toBe(false);
     c.click();
+    c.click();
     await tick();
-    expect(p.window.__confirms).toBe(0);
+    const sent = () => p.decisions().filter((d) => d && d.action === "next-stage");
+    expect(sent(), "a click on the tab sends nothing").toEqual([]);
+    expect(p.$("#stage-pane").hidden, "it opens the pane").toBe(false);
+    expect(p.$("#stage-ask-text").textContent).toBe("Zu Etappe C · Visuelles Design wechseln? Runde 3 wird damit abgeschickt.");
+    const go = p.$("#stage-ask .stage-ask-go");
+    expect(go.textContent).toBe("Abschicken und wechseln");
+    go.click();
+    go.click();
+    await tick();
+    expect(p.window.__confirms, "no browser dialog").toBe(0);
+    expect(sent()).toHaveLength(1);
     expect(p.last()).toMatchObject({ action: "next-stage", stage: "B", next: "C", untouched: true });
-    expect(p.$("#stage-pane").hidden, "no pane opened on the way").toBe(true);
-    expect(p.$("#stage-start"), "the pane start control is gone").toBeNull();
-    expect(p.res.html).not.toMatch(/\.stage-start\b/);
+    expect(p.$("#stage-ask"), "the question is gone while the submit runs").toBeNull();
+    expect(p.$("#stage-pane").hidden, "back on the live Etappe").toBe(true);
   });
 
-  test("a tab with earlier rounds starts its Etappe with one click too; Enter does the same", async () => {
+  test("#1339: cancel, another tab and a frozen round drop the question without sending", async () => {
+    const p = await page({ rounds: rounds() });
+    p.tab("C").click();
+    p.$("#stage-ask .stage-ask-no").click();
+    expect(p.$("#stage-ask")).toBeNull();
+    expect(p.tab("B").getAttribute("aria-selected")).toBe("true");
+    expect(p.window.document.activeElement).toBe(p.tab("B"));
+    p.tab("C").click();
+    p.tab("A").click();
+    expect(p.$$("#stage-ask"), "one question, for the chosen Etappe").toHaveLength(1);
+    expect(p.$("#stage-ask-text").textContent).toContain("Etappe A · Use Cases");
+    p.tab("B").click();
+    expect(p.$("#stage-ask")).toBeNull();
+    p.tab("C").click();
+    p.window.showIteration("2");
+    expect(p.$("#stage-ask")).toBeNull();
+    await tick();
+    expect(p.decisions().filter((d) => d && d.action === "next-stage")).toEqual([]);
+  });
+
+  test("a tab with earlier rounds asks too, above its rounds; Enter does the same", async () => {
     const p = await page({ rounds: rounds() });
     const a = p.tab("A");
     expect(a.dataset.start).toBe("again");
-    expect(a.dataset.tip).toMatch(/\nKlick: mit dieser Etappe weitermachen$/);
+    expect(a.dataset.tip).toMatch(/\nDiese Etappe öffnen oder weitermachen$/);
     a.focus();
     a.dispatchEvent(new p.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await tick();
+    expect(p.decisions().filter((d) => d && d.action === "next-stage")).toEqual([]);
+    expect(p.$("#stage-pane").firstElementChild.id).toBe("stage-ask");
+    expect(p.$("#stage-pane .stage-round").textContent).toBe("Runde 1");
+    p.$("#stage-ask .stage-ask-go").click();
     await tick();
     expect(p.last()).toMatchObject({ action: "next-stage", stage: "B", next: "A" });
   });
@@ -335,8 +370,12 @@ describe("Etappen free order — browser-check fix round (D1–D6)", () => {
     expect(locked()).toEqual([false, false, false]);
     expect(p.tab("B").disabled, "the live tab is never locked").toBe(false);
     p.tab("C").click();
+    p.$("#stage-ask .stage-ask-go").click();
     await tick();
-    expect(p.window.journeyPhase()).toBe("rethinking");
+    expect(p.window.journeyPhase()).toBe("staging");
+    expect(p.$("#connection-status").textContent).toContain("Nächste Etappe wird vorbereitet");
+    expect(p.$("#submitted-toast .jr-run-label").textContent).toBe("Nächste Etappe wird vorbereitet");
+    expect(p.$(".jr-round-run .jr-run-label").textContent).toBe("Wechsel");
     expect(locked()).toEqual([true, true, true]);
     const sent = p.decisions().length;
     p.tab("A").click();
@@ -346,9 +385,10 @@ describe("Etappen free order — browser-check fix round (D1–D6)", () => {
     expect(locked()).toEqual([false, false, false]);
   });
 
-  test("D3: passing an untouched round over asks no confirm; the round goes out as it stands", async () => {
+  test("D3: an untouched round passed over goes out as it stands", async () => {
     const p = await page({ rounds: rounds() });
     p.tab("C").click();
+    p.$("#stage-ask .stage-ask-go").click();
     await tick();
     expect(p.window.__confirms).toBe(0);
     const body = p.last();

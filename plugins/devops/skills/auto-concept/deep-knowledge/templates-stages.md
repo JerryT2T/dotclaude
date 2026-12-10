@@ -27,7 +27,7 @@ Payloads (all through the normal submit path):
 
 | Action | Payload additions |
 |---|---|
-| `next-stage` (one click on an open, non-live Etappe's tab, or "Nächste Etappe ›") | `{stage: "<live>", next: "<any open id ≠ live>"}`, plus `untouched: true` when the live round was left without one change |
+| `next-stage` (confirmed in the pane of an open, non-live Etappe's tab, or "Nächste Etappe ›") | `{stage: "<live>", next: "<any open id ≠ live>"}`, plus `untouched: true` when the live round was left without one change |
 | `implement` (staged concept, live regular round) | `{stage: "<live>"}` |
 | `finalize` of a stage report | `{stage: "<id>", stages: [{id, route: "open"\|"issue"\|"drop"}], next: "<id>"\|null, final: true\|false}` — `stages` lists the other Etappen still `open`; with `final: false` also `ship: {run: false}` and `disposition: null` |
 | `finalize` of an untagged report / any concept without Etappen | none — today's payload, byte for byte |
@@ -77,7 +77,7 @@ Only with Etappen:
   none is cut. ‹ › are plain glyphs in their own gutters beside the row,
   shown on hover or keyboard focus only, and only when the row overflows.
   Roving tabindex: ←/→/Home/End move focus, Enter/Space act like a click
-  (`activateStageTab()`: start a startable Etappe, else open its pane). On
+  (`activateStageTab()`: open the Etappe's pane). On
   every panel open the tab of the visible round's Etappe is selected and
   scrolled into view.
 - **Tab content**: the visible round's Etappe → today's nav (design screen
@@ -88,21 +88,24 @@ Only with Etappen:
   "🏁 <Etappenname>" row (`.stage-report`, a jump like any round; in the
   visible Etappe's 🕘 area when the report is not the round on screen). An
   issue / dropped Etappe shows its state word as one quiet line. No counters.
-- **One-click start** (user decision: „Ein Klick auf die Etappe in der
-  Leiste startet ihre nächste Runde“): in the LIVE view (live round is a
-  regular round, no frozen round on screen) a click on the tab of an OPEN
-  Etappe that is not the live one submits
+- **Start with a question** (#1339, user decision 2026-12-10, replaces the
+  one-click start): in the LIVE view (live round is a regular round, no
+  frozen round on screen) the tab of an OPEN Etappe that is not the live one
+  opens its pane like any other tab and sends nothing. The pane leads with
+  `#stage-ask` ("Zu Etappe C · … wechseln? Runde 3 wird damit abgeschickt."):
+  "Abschicken und wechseln" submits
   `submitWithAction('next-stage', {stage: <live>, next: <that id>})` through
   the normal submit path — with or without earlier rounds in that Etappe —
-  so the live round's answers go with it. No pane, no second control, no
-  confirm (nor for "Nächste Etappe ›"): the untouched round is sent with its
+  so the live round's answers go with it; "Abbrechen" goes back to the
+  visible Etappe, and so does any running submit. "Nächste Etappe ›" names
+  its action and asks nothing. The untouched round is sent with its
   fields as they stand (authored defaults, no comments) and marked
   `untouched: true`, so the defaults are not read as answers. Such a tab
-  (`data-start="new" | "again"`) says what the click does BEFORE it: its
-  tooltip and aria-label end with "Klick startet diese Etappe" / "Klick: mit
-  dieser Etappe weitermachen", and a small accent ▶ sits on its node on hover
+  (`data-start="new" | "again"`) says what the click offers BEFORE it: its
+  tooltip and aria-label end with "Diese Etappe öffnen oder starten" / "Diese
+  Etappe öffnen oder weitermachen", and a small accent ▶ sits on its node on hover
   / keyboard focus (always on touch screens). Every other tab opens its pane
-  as before: the live Etappe, a built / issue / dropped one, any tab on a
+  without the question: the live Etappe, a built / issue / dropped one, any tab on a
   frozen round's view, any tab while the live round is a final report (there
   "Weiter mit" in the close-out decides) — `stageCanStart()`. The startable
   tabs and "Nächste Etappe ›" are disabled while a submit runs and re-armed
@@ -262,7 +265,20 @@ body[data-staged]:not(.viewing-frozen) #panel-here-rounds-list { display: none !
 .stage-older[hidden] { display: none; }
 .stage-ahead { margin: 0.5rem 0.6rem; font-size: 0.8rem; color: var(--text-secondary, #8b949e); }
 
-/* Startable tab (one click starts it): an accent ▶ at the node's top-left,
+/* The question that starts an open Etappe, on top of its pane (_stAsk). */
+.stage-ask { margin: 0.2rem 0.2rem 0.6rem; padding: 0.6rem 0.7rem; border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--accent-color, #58a6ff) 45%, transparent);
+  background: color-mix(in srgb, var(--accent-color, #58a6ff) 9%, transparent); }
+.stage-ask-text { margin: 0 0 0.5rem; font-size: 0.82rem; line-height: 1.35; color: var(--text-color, #e6edf3); }
+.stage-ask-row { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.stage-ask-row button { padding: 5px 12px; border-radius: 999px; font: inherit; font-size: 0.78rem; font-weight: 600; cursor: pointer; }
+.stage-ask-go { color: #fff; background: var(--accent-color, #58a6ff); border: 1px solid var(--accent-color, #58a6ff); }
+.stage-ask-go:hover { background: color-mix(in srgb, var(--accent-color, #58a6ff) 85%, var(--text-color, #c9d1d9)); }
+.stage-ask-no { color: var(--text-secondary, #8b949e); background: none; border: 1px solid var(--border-color, #30363d); }
+.stage-ask-no:hover { color: var(--text-color, #e6edf3); }
+.stage-ask-row button:focus-visible { outline: 2px solid var(--accent-color, #58a6ff); outline-offset: 2px; }
+
+/* Startable tab (its pane asks whether to start it): an accent ▶ at the node's top-left,
    on hover / keyboard focus — always on touch screens, which have no hover.
    Distinct from the "open, has rounds" ring; disabled while a submit runs. */
 .stage-tab[data-start]::after {

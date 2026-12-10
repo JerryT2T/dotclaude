@@ -6,7 +6,7 @@
    "übermittelt" box and its hint: round toggle — wire — lock — wire — 🤖
    Umsetzung — wire — 🏁 Abschluss. mountJourney() builds it and adopts
    #submit-iterate-btn / #submit-implement-btn as the toggles' fill halves;
-   renderJourney() writes .journey[data-phase] = you | rethinking | unlock |
+   renderJourney() writes .journey[data-phase] = you | rethinking | staging | unlock |
    implementing. Unlock never transform-scales anything: the two toggles trade
    flex-grow (the sum stays 1, so 🏁 and its wire do not move) while their
    faces cross-fade — the outgoing face is gone before the width moves, the
@@ -199,6 +199,7 @@ body.viewing-frozen .journey, body.viewing-final .journey { display: none; }
    left pale text on a pale panel. */
 .panel-status[data-turn="you"] .status-turn { color: color-mix(in srgb, var(--jr-you) 70%, var(--text-color, #fff)); }
 .panel-status[data-turn="rethinking"] .status-line,
+.panel-status[data-turn="staging"] .status-line,
 .panel-status[data-turn="finalizing"] .status-line,
 .panel-status[data-turn="implementing"] .status-line { color: color-mix(in srgb, var(--jr-ai) 75%, var(--text-color, #fff)); }
 /* The steps list stays the data model of the counter (x/y + tooltip); its

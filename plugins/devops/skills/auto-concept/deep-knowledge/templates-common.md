@@ -103,10 +103,12 @@ must see their own language. The locale hint is authoritative.
 | `panel.turn_rethinking` | rethinking | überdenkt |
 | `panel.turn_implementing` | implementing | setzt um |
 | `panel.turn_finalizing` | closing out | schließt ab |
+| `panel.turn_staging` | Preparing the next stage | Nächste Etappe wird vorbereitet |
 | `panel.status_reconnecting` | reconnecting… | verbinde… |
 | `panel.status_owner_gone` | sent, but nobody is answering — write “continue” in the chat | übermittelt, aber niemand antwortet — schreib „weiter“ im Chat |
 | `panel.journey_label` | Round progress | Rundenverlauf |
 | `panel.journey_rethinking` | Rethinking | Rethinking |
+| `panel.journey_staging` | Switching | Wechsel |
 | `panel.journey_implement` | Implementation | Umsetzung |
 | `panel.journey_finish` | Close-out | Abschluss |
 | `panel.journey_lock` | Enough rounds? Implement now | Genug Runden? Jetzt umsetzen |
@@ -164,8 +166,11 @@ must see their own language. The locale hint is authoritative.
 | `stage.state_built`            | Built                          | Gebaut |
 | `stage.state_issue`            | Filed as an issue              | Als Issue angelegt |
 | `stage.state_dropped`          | Dropped                        | Gestrichen |
-| `stage.tab_start`              | Click starts this stage        | Klick startet diese Etappe |
-| `stage.tab_start_again`        | Click: continue with this stage | Klick: mit dieser Etappe weitermachen |
+| `stage.tab_start`              | Open or start this stage       | Diese Etappe öffnen oder starten |
+| `stage.tab_start_again`        | Open this stage or continue with it | Diese Etappe öffnen oder weitermachen |
+| `stage.ask`                    | Move on to stage {next} · {name}? This sends round {n}. | Zu Etappe {next} · {name} wechseln? Runde {n} wird damit abgeschickt. |
+| `stage.ask_go`                 | Send and move on               | Abschicken und wechseln |
+| `stage.ask_cancel`             | Cancel                         | Abbrechen |
 | `stage.other_rounds`           | Rounds of other stages         | Runden anderer Etappen |
 | `stage.implement`              | Build this stage               | Diese Etappe umsetzen |
 | `stage.implement_sub`          | this stage only, the concept stays open | nur diese Etappe, das Concept bleibt offen |

@@ -331,7 +331,7 @@ function _setCacheHints(visible) {
 //   heartbeat still connecting              → 👉 Du bist dran · verbindet…
 //   otherwise                               → 👉 Du bist dran · gespeichert
 // The turn half (.status-turn, created on first render) and
-// #panel-status[data-turn] = you | rethinking | finalizing | implementing | frozen feed the
+// #panel-status[data-turn] = you | rethinking | staging | finalizing | implementing | frozen feed the
 // journey row (§ Submit → Journey row); data-status keeps its six values.
 // The raw heartbeat stays on #connection-status[data-state] (written by
 // checkClaudeConnection); the draft phase comes from § State Persistence
@@ -349,6 +349,7 @@ function renderPanelStatus() {
   const frozen = document.body.classList.contains('viewing-frozen');
   const implementing = submitted && typeof _submittedAction === 'string' && _submittedAction === 'implement';
   const finalizing = submitted && typeof _submittedAction === 'string' && _submittedAction === 'finalize';
+  const staging = submitted && typeof _submittedAction === 'string' && _submittedAction === 'next-stage';
   const closed = document.body.classList.contains('concept-closed');
   let status, glyph, text, turn = '', turnKey;
   if (closed) {
@@ -365,13 +366,14 @@ function renderPanelStatus() {
     // "🤖 überdenkt · gespeichert" / "🤖 setzt um · gespeichert" — the save
     // half says "verbinde…" while the bridge is away.
     status = 'submitted'; glyph = '🤖';
-    turn = implementing ? '{{panel.turn_implementing}}' : (finalizing ? '{{panel.turn_finalizing}}' : '{{panel.turn_rethinking}}');
+    turn = implementing ? '{{panel.turn_implementing}}' : (finalizing ? '{{panel.turn_finalizing}}'
+      : (staging ? '{{panel.turn_staging}}' : '{{panel.turn_rethinking}}'));
     // #1295: nobody owns the bridge any more — no "verbinde…" that never
     // ends: the user has to wake Claude from the chat.
     const ownerGone = typeof _ownerGone !== 'undefined' && _ownerGone === true;
     text = ownerGone ? '{{panel.status_owner_gone}}'
       : conn === 'disconnected' ? '{{panel.status_reconnecting}}' : '{{panel.status_working}}';
-    turnKey = implementing ? 'implementing' : (finalizing ? 'finalizing' : 'rethinking');
+    turnKey = implementing ? 'implementing' : (finalizing ? 'finalizing' : (staging ? 'staging' : 'rethinking'));
   } else {
     glyph = '👉'; turn = '{{panel.turn_you}}'; turnKey = 'you';
     if (conn === 'disconnected') {
@@ -485,7 +487,7 @@ function refreshStatusToast() {
   const you = toast.querySelector('.jr-toast-you');
   const fl = toast.querySelector('.jr-float');
   const round = _liveRound();
-  const running = _toastMode === 'status' && (phase === 'rethinking' || phase === 'finalizing' || phase === 'implementing');
+  const running = _toastMode === 'status' && (phase === 'rethinking' || phase === 'staging' || phase === 'finalizing' || phase === 'implementing');
   toast.dataset.mode = running ? phase : (_toastMode === 'new-round' ? 'new-round' : 'you');
   // The close-out is no round: its cap says "Close-out", never "Round n".
   if (cap) cap.textContent = _toastMode === 'new-round' ? '{{panel.toast_new_round}}'
@@ -495,7 +497,8 @@ function refreshStatusToast() {
     if (running) {
       const lab = run.querySelector('.jr-run-label');
       if (lab) lab.textContent = phase === 'implementing' ? '{{panel.journey_implement}}'
-        : (phase === 'finalizing' ? '{{panel.journey_finish}}' : '{{panel.journey_rethinking}}');
+        : (phase === 'finalizing' ? '{{panel.journey_finish}}'
+          : (phase === 'staging' ? '{{panel.turn_staging}}' : '{{panel.journey_rethinking}}'));
       if (typeof paintRunBar === 'function') paintRunBar(run, phase, away);
     }
   }

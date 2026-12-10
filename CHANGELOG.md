@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.438.2] — 2026-12-11
+
+### Fixed
+- **Concept pages: an Etappe tab asks before it sends.** Clicking an open Etappe opens it with the question whether to move on; only "Abschicken und wechseln" sends the current round (#1339).
+- **Concept pages: moving to another Etappe has its own status.** The page says the next Etappe is being prepared instead of "Rethinking" (#1340).
+
 ## [0.438.1] — 2026-12-10
 
 ### Fixed
