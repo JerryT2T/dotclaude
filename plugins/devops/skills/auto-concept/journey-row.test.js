@@ -220,6 +220,32 @@ describe("close-out (finalize) never says Rethinking", () => {
   });
 });
 
+describe("#1340: next-stage never says Rethinking", () => {
+  test("panel, journey and toast name the stage switch; everything locks like a round", () => {
+    const p = page({ round: "3" });
+    p.submit("next-stage");
+    expect(p.$("#journey").dataset.phase).toBe("staging");
+    expect(p.$("#panel-status").dataset.turn).toBe("staging");
+    expect(p.$(".status-turn").textContent).toBe("panel.turn_staging");
+    expect(p.$(".jr-round-run").hidden).toBe(false);
+    expect(p.$(".jr-round-run .jr-run-label").textContent).toBe("panel.journey_staging");
+    expect(p.$("#jr-lock").disabled).toBe(true);
+    const t = p.$("#submitted-toast");
+    expect(t.dataset.mode).toBe("staging");
+    expect(t.querySelector(".jr-toast-run").hidden).toBe(false);
+    expect(t.querySelector(".jr-run-label").textContent).toBe("panel.turn_staging");
+    expect(p.window.document.body.textContent).not.toContain("panel.journey_rethinking");
+    expect(p.window.document.body.textContent).not.toContain("panel.turn_rethinking");
+  });
+  test("locale row in both languages, busy phase and CSS wired", () => {
+    const row = md.split("\n").find((l) => l.startsWith("| `panel.turn_staging`"));
+    expect(row).toContain("Nächste Etappe wird vorbereitet");
+    expect(row).toContain("Preparing the next stage");
+    expect(fnSource("_stBusyPhase")).toContain("'staging'");
+    expect(cssSource).toContain('.panel-status[data-turn="staging"] .status-line');
+  });
+});
+
 describe("status toast — the same pill", () => {
   test("in flight: caption Runde n + the run bar, no open button", () => {
     const p = page({ round: "3" });

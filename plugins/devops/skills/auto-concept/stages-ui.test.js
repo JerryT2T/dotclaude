@@ -115,7 +115,7 @@ describe("Etappen — staged concept", () => {
     expect(row.textContent).toBe("iteration.tab 4");
   });
 
-  test("tabs: arrow keys move focus, Enter acts like a click (opens a pane, or starts an open Etappe)", () => {
+  test("tabs: arrow keys move focus, Enter acts like a click (opens a pane, which asks for an open Etappe)", () => {
     const stages = STAGES.map((s) => (s.id === "A" ? { ...s, state: "built" } : s));
     const p = page({ rounds: STAGED, stages });
     const tabs = () => p.$$("#stage-tabs .stage-tab");
@@ -128,7 +128,8 @@ describe("Etappen — staged concept", () => {
     expect(p.$(".panel-nav-scroll").dataset.stageView).toBe("other");
     tabs()[2].focus();
     key("Enter");
-    expect(p.window.eval("submitted"), "open C: one key starts it").toEqual([["next-stage", { stage: "B", next: "C" }]]);
+    expect(p.window.eval("submitted"), "open C: one key only opens its question").toEqual([]);
+    expect(p.$("#stage-ask-text").textContent).toBe("stage.ask");
   });
 
   test("finished Etappe: newest round's TOC + 🕘 for the earlier ones", () => {
@@ -153,13 +154,15 @@ describe("Etappen — staged concept", () => {
     expect(p.$('section[data-iteration="1"]').hidden).toBe(false);
   });
 
-  test("an open Etappe without rounds starts with one click on its tab, no pane, no 'later' line", () => {
+  test("#1339: an open Etappe without rounds asks in its pane, confirm starts it, no 'later' line", () => {
     const p = page({ rounds: STAGED });
     const c = p.$$("#stage-tabs .stage-tab")[2];
     expect(c.dataset.tip).toBe("stage.not_started\nstage.tab_start");
     c.click();
+    expect(p.window.eval("submitted")).toEqual([]);
+    expect(p.$("#stage-pane").hidden).toBe(false);
+    p.$("#stage-ask .stage-ask-go").click();
     expect(p.window.eval("submitted")).toEqual([["next-stage", { stage: "B", next: "C" }]]);
-    expect(p.$("#stage-pane").hidden).toBe(true);
     expect(p.$("#stage-pane .stage-ahead")).toBeNull();
   });
 

@@ -306,16 +306,41 @@ function revealStageTab(tab) {
   else if (r > sc.scrollLeft + sc.clientWidth) sc.scrollLeft = r - sc.clientWidth;
 }
 
-// One click on an OPEN, non-live Etappe in the live view starts its next
-// round (next-stage, the live round's answers go with it). Every other tab
-// only opens its pane.
+// A tab only ever OPENS its Etappe's pane. The pane of an OPEN, non-live
+// Etappe in the live view carries the question that starts it (_stAsk).
 function activateStageTab(id) {
-  if (stageCanStart(id)) {
-    if (_stBusy()) return;
-    if (typeof submitWithAction === 'function') submitWithAction('next-stage', { stage: _stLiveStage(), next: id });
-    return;
-  }
+  if (stageCanStart(id) && _stBusy()) return;
   selectStageTab(id);
+}
+// "Zu Etappe C · … wechseln? Runde 3 wird damit abgeschickt." — confirm sends
+// next-stage (the live round's answers go with it), cancel goes back.
+function _stAsk(id) {
+  const s = conceptStages().stages.find(x => x.id === id) || { id };
+  const live = _stLive();
+  const box = _stEl('div', 'stage-ask');
+  box.id = 'stage-ask';
+  box.setAttribute('role', 'group');
+  box.setAttribute('aria-labelledby', 'stage-ask-text');
+  const text = _stEl('p', 'stage-ask-text', '{{stage.ask}}'.replace('{next}', s.id)
+    .replace('{n}', live ? live.dataset.iteration : '').replace('{name}', () => s.name || ''));
+  text.id = 'stage-ask-text';
+  const go = _stEl('button', 'stage-ask-go', '{{stage.ask_go}}');
+  const no = _stEl('button', 'stage-ask-no', '{{stage.ask_cancel}}');
+  go.type = no.type = 'button';
+  go.addEventListener('click', () => {
+    if (_stBusy() || !stageCanStart(id)) return;
+    if (typeof submitWithAction === 'function') submitWithAction('next-stage', { stage: _stLiveStage(), next: id });
+  });
+  no.addEventListener('click', () => {
+    const back = _stStageOf(_stVisibleRound());
+    selectStageTab(back);
+    const t = document.querySelector('#stage-tabs .stage-tab[aria-selected="true"]');
+    if (t) t.focus();
+  });
+  const row = _stEl('div', 'stage-ask-row');
+  row.append(go, no);
+  box.append(text, row);
+  return box;
 }
 function selectStageTab(id) {
   _stageSelected = id;
@@ -430,6 +455,7 @@ function renderStagePane() {
   }
   scroll.dataset.stageView = 'other';
   pane.hidden = false;
+  if (stageCanStart(sel) && !_stBusy()) pane.appendChild(_stAsk(sel));
   const stateLine = _stStateLine(sel);
   if (stateLine && _stStateRaw(sel) !== 'built') pane.appendChild(_stEl('p', 'stage-ahead', stateLine));
   if (report) pane.appendChild(_stReportRow(report));
@@ -448,7 +474,7 @@ function _stReportRow(sec) {
   return b;
 }
 
-// May this Etappe be started by a click on its tab? Only an OPEN Etappe that is not
+// May this Etappe be started from its tab's pane? Only an OPEN Etappe that is not
 // the live one, and only from the live regular round (a frozen view and a
 // live final report never start anything — there the close-out decides).
 function stageCanStart(id) {
@@ -459,14 +485,13 @@ function stageCanStart(id) {
   if (_stStateRaw(id) !== 'open') return false;
   return id !== _stLiveStage();
 }
-// The way to READ a startable Etappe's rounds without starting it: its tab
-// now starts it, so the live Etappe's 🕘 area lists them ("Runden anderer
-// Etappen"); a jump opens the round frozen, where every tab opens its pane.
+// The live Etappe's 🕘 area also lists the rounds of the startable Etappen
+// ("Runden anderer Etappen"); a jump opens the round frozen.
 function _stOtherOpenRounds() {
   return _stRounds().filter(r => r.dataset.stage && stageCanStart(r.dataset.stage));
 }
 function _stBusyPhase(phase) {
-  return phase === 'rethinking' || phase === 'finalizing' || phase === 'implementing';
+  return phase === 'rethinking' || phase === 'staging' || phase === 'finalizing' || phase === 'implementing';
 }
 function _stBusy() {
   return _stBusyPhase(typeof journeyPhase === 'function' ? journeyPhase() : 'you');
@@ -476,6 +501,8 @@ function _stBusy() {
 function syncStageControls(phase) {
   const busy = _stBusyPhase(phase);
   document.querySelectorAll('#stage-tabs .stage-tab[data-start], #jr-next-stage').forEach(b => { b.disabled = busy; });
+  // A running submit answers the start question: back to the visible Etappe.
+  if (busy && document.getElementById('stage-ask')) selectStageTab(_stStageOf(_stVisibleRound()));
 }
 
 // The next OPEN Etappe after the live one, in list order, wrapping around.

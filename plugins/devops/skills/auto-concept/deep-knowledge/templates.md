@@ -6,7 +6,7 @@ Index of the concept engine reference: the three templates (decision, design, fr
 
 | # | Part | Lines | Sections |
 |---|---|---|---|
-| 01 | [templates-common.md](templates-common.md) | 373 | The three templates (overview) · UI Locale |
+| 01 | [templates-common.md](templates-common.md) | 488 | The three templates (overview) · UI Locale |
 | 02 | [templates-common-structure.md](templates-common-structure.md) | 626 | Common Structure (all templates) |
 | 03 | [templates-panel.md](templates-panel.md) | 585 | Panel Chrome (all templates) — markup and CSS |
 | 04 | [templates-panel-chrome-js.md](templates-panel-chrome-js.md) | 368 | Panel Chrome JS (page-level wiring, dock focus/auto-grow) + shared tip/field tokens CSS |
@@ -33,7 +33,7 @@ Index of the concept engine reference: the three templates (decision, design, fr
 | 25 | [templates-panel-state.md](templates-panel-state.md) | 560 | Decision Panel State CSS |
 | 26 | [templates-panel-state-2.md](templates-panel-state-2.md) | 577 | Decision Panel State CSS (continued) |
 | 27 | [templates-panel-state-3.md](templates-panel-state-3.md) | 386 | Decision Panel State CSS (continued) |
-| 28 | [templates-panel-state-4.md](templates-panel-state-4.md) | 302 | Decision Panel State CSS (continued) — journey row, status toast |
+| 28 | [templates-panel-state-4.md](templates-panel-state-4.md) | 303 | Decision Panel State CSS (continued) — journey row, status toast |
 | 29 | [templates-persistence.md](templates-persistence.md) | 599 | State Persistence (localStorage + TTL) |
 | 30 | [templates-persistence-2.md](templates-persistence-2.md) | 110 | State Persistence (localStorage + TTL) (continued) |
 | 31 | [templates-persistence-comments.md](templates-persistence-comments.md) | 126 | Persist Warning Banner CSS · Comment Slot Injection |
@@ -45,9 +45,9 @@ Index of the concept engine reference: the three templates (decision, design, fr
 | 37 | [templates-submit-js.md](templates-submit-js.md) | 526 | Two-Button Submit — JS |
 | 38 | [templates-submit-js-2.md](templates-submit-js-2.md) | 569 | Two-Button Submit — JS (continued) |
 | 39 | [templates-submit-js-3.md](templates-submit-js-3.md) | 282 | Two-Button Submit — JS (continued) |
-| 40 | [templates-submit-journey.md](templates-submit-journey.md) | 543 | Journey row · Panel State Reset · Submit Progress Steps |
+| 40 | [templates-submit-journey.md](templates-submit-journey.md) | 567 | Journey row · Panel State Reset · Submit Progress Steps |
 | 41 | [templates-utilities.md](templates-utilities.md) | 503 | App Tooltips · Theme Toggle · Neural Backdrop |
-| 42 | [templates-heartbeat.md](templates-heartbeat.md) | 597 | Claude Connection Heartbeat (HTTP Bridge) |
+| 42 | [templates-heartbeat.md](templates-heartbeat.md) | 681 | Claude Connection Heartbeat (HTTP Bridge) |
 | 43 | [templates-rounds.md](templates-rounds.md) | 447 | Iteration Tabs |
 | 44 | [templates-final-report.md](templates-final-report.md) | 513 | Final Report Panel · Design System |
 | 45 | [templates-final-report-review.md](templates-final-report-review.md) | 120 | Final Report Panel (continued) · The review button — "Abweichungen vom Konzept zeigen" · The review round |
@@ -57,8 +57,8 @@ Index of the concept engine reference: the three templates (decision, design, fr
 | 49 | [templates-analysis-js.md](templates-analysis-js.md) | 551 | Template: analysis — Engine UI JS (palette, stages, stepper, choreography) |
 | 50 | [templates-analysis-composer.md](templates-analysis-composer.md) | 591 | Template: analysis — Engine UI JS, composer and note store (the restored draft, attachments of a message, send) |
 | 51 | [templates-analysis-js-2.md](templates-analysis-js-2.md) | 609 | Template: analysis — Engine UI JS (continued) |
-| 52 | [templates-stages.md](templates-stages.md) | 332 | Etappen (stages) — contract, panel head name, round row, stepper tabs, next-stage station · CSS |
-| 53 | [templates-stages-js.md](templates-stages-js.md) | 599 | Etappen JS (stepper, panes, start control, journey row, stage report naming) |
+| 52 | [templates-stages.md](templates-stages.md) | 348 | Etappen (stages) — contract, panel head name, round row, stepper tabs, next-stage station · CSS |
+| 53 | [templates-stages-js.md](templates-stages-js.md) | 626 | Etappen JS (stepper, panes, start control, journey row, stage report naming) |
 | 54 | [templates-stages-free-js.md](templates-stages-free-js.md) | 221 | Etappen — the close-out of a stage report ("Offene Etappen", continue vs final) JS |
 | 55 | [templates-voice-js.md](templates-voice-js.md) | 449 | Voice input — mic buttons, notes voice mode (JS + CSS) |
 
