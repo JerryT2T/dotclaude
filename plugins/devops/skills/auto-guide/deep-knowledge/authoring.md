@@ -23,8 +23,9 @@ is in [protocol.md](protocol.md); this file is about *content*.
   abbrechen?" dialog). Minimising is a FAB click or Escape.
 - Imperative, no preamble: "Klicke auf **Generate new token**." not
   "Als Nächstes müsstest du bitte …".
-- Quote values the user has to type in `` `code` ``: "Trage als Name
-  `web-guide-test` ein."
+- A value the user has to type goes into `copy`, never only inline. `` `code` ``
+  in `text` marks such a value (the overlay gives it a chip if `copy` lacks it);
+  names that are only mentioned are **bold**.
 - The first step tells the user what the guide will achieve in one line;
   the final step (`done: true`) lists what now exists and where each collected
   value went.
@@ -36,6 +37,11 @@ is in [protocol.md](protocol.md); this file is about *content*.
 | `location` | The step needs the user somewhere specific and the exact path isn't obvious from context ("Wo: Account → API tokens → Create Token"). Put the navigation target here, not as inline bold text in `text`. | Repeat what `title` already says, or describe the *action* (that's `text`). |
 | `copy` | A value the project already knows and the user has to type verbatim on the site (a name, a scope string, a URL). One chip per value; the user clicks the clipboard button (works on plain-HTTP pages too via an execCommand fallback; if both copy paths fail the chip text is selected) and pastes it themselves. | Put a `secret` value here — chips are plain text and not for tokens/keys the user is generating on the page. |
 | `checklist` | A single screen has 2-4 sub-actions the user should tick off before moving on (e.g. three scope checkboxes on a token-creation form) — keeps it **one step**, `index` doesn't advance for each checkbox. | Use it for the *primary* action of the step (that's the input/Weiter button), or for anything Claude needs to verify — checklist items are local UI state only, never an event. |
+
+**"Type it by hand" is never a step.** A secret sitting in the clipboard is no
+reason to drop the chip: order the actions instead — paste the secret first,
+then copy the key name — or put the chip values in the step before the secret
+is copied.
 
 **The user always submits.** Enter, Submit, Create and every other page-side
 commit action belongs to the user. `copy` chips save a retype, never a click;
@@ -63,7 +69,8 @@ the current `index` with a new `id`.
 
 ## Handling `help`
 
-When the user says they are stuck:
+The click on „Ich komme nicht weiter" sends at once and usually carries no text —
+work out the problem from the page, never ask back "what is wrong?":
 
 1. Query the page via sync `javascript_tool` (visible headings, buttons, links, `location.href`) — see what they see.
 2. Rewrite the **same** step (same `id`): describe the location more

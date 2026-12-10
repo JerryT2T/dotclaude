@@ -27,7 +27,7 @@
   var nativeObjectCreate = Object.create;
   var nativeDefineProperty = Object.defineProperty;
 
-  var VERSION = "1.16.0";
+  var VERSION = "1.17.0";
   // AUD-C007: per-guide channel token, substituted by `web-guide.js payload
   // inject` (32 hex chars). setStep()/wait() must pass it and every event
   // echoes it, so a page script can neither push steps nor steal events.
@@ -92,7 +92,7 @@
   var pingKey = null, sleeping = false, pingedAt = 0;
 
   var currentStep = null, collapsed = true, edgeTab = false, pos = { right: 24, bottom: 24 };
-  var eventQueue = [], pendingWaiter = null, helpOpen = false, abortConfirm = false;
+  var eventQueue = [], pendingWaiter = null, abortConfirm = false;
   var heartbeatTimer = null, activeBtns = [];
   var statusEl = null, spinnerEl = null, waitLabelEl = null, lastPoll = Date.now();
   // #529: a pendingWaiter belongs to a `javascript_tool`/CDP eval that has its
@@ -113,8 +113,8 @@
   // Field state preserved across a re-render of the SAME step id (collapse,
   // expand, edge-tab toggle, Escape) — render() always rebuilds the DOM, so
   // typed/ticked values live here instead of in the (destroyed) elements.
-  var savedValues = {}, savedChecklist = [], savedHelpText = "", savedCommentText = "";
-  var commentSubmit = null, helpSubmit = null, confirmBtns = [], headCloseBtn = null;
+  var savedValues = {}, savedChecklist = [], savedCommentText = "";
+  var commentSubmit = null, confirmBtns = [], headCloseBtn = null;
 
   function isNum(n) {
     return typeof n === "number" && isFinite(n);
@@ -275,6 +275,20 @@
       last = re.lastIndex;
     }
     if (last < text.length) container.appendChild(document.createTextNode(text.slice(last)));
+  }
+
+  // Every `code` value of a working step's text is one the user has to type, so
+  // it gets a copy chip even when the author forgot (or skipped) `copy`. Not on
+  // a secret step: there `code` names the file and key the value goes to.
+  function chipsFor(step) {
+    var chips = (step.copy || []).slice();
+    if (step.input && step.input.type === "secret") return chips;
+    var re = /`([^`]+)`/g, m;
+    while ((m = re.exec(String(step.text ?? "")))) {
+      var value = m[1];
+      if (!chips.some((c) => c.value === value)) chips.push({ value: value });
+    }
+    return chips;
   }
 
   // Clears a container without touching innerHTML (Trusted Types).
@@ -710,7 +724,7 @@
   // names the end instead.
   var SENT_TEXT = {
     next: "Gesendet – Claude prüft den Schritt …",
-    help: "Frage gesendet – Claude antwortet gleich hier im Panel …",
+    help: "Hilfe angefordert – Claude antwortet gleich hier im Panel …",
     comment: "Kommentar gesendet – Claude antwortet gleich hier im Panel …",
     abort: "Abbruch gesendet – Claude beendet den Guide …",
   };
@@ -843,44 +857,6 @@
     return btn;
   }
 
-  // #530: split from the button's click handler so a re-render can restore
-  // an already-open help box (with its typed text) instead of leaving
-  // helpOpen === true while no box exists in the (rebuilt) DOM — which used
-  // to make "Ich komme nicht weiter" a permanent no-op until the next setStep.
-  function buildHelpBox(container, emit, opts) {
-    opts = opts || {};
-    var wrap = document.createElement("div");
-    wrap.style.marginTop = "8px";
-    var textarea = mk("textarea", "f");
-    textarea.rows = 2;
-    textarea.placeholder = "Was hakt?";
-    textarea.setAttribute("aria-label", "Was hakt?");
-    if (opts.initialText) textarea.value = opts.initialText;
-    textarea.addEventListener("input", function () { savedHelpText = textarea.value; });
-    wrap.appendChild(textarea);
-    var sendBtn = makeButton("Senden", "primary", function () {
-      if (sendBtn.disabled) return;
-      sendBtn.disabled = true; // AUD-C008: one help event per click, not per double-click
-      emit("help", undefined, textarea.value || undefined);
-      helpOpen = false;
-      savedHelpText = "";
-    });
-    wrap.appendChild(sendBtn);
-    helpSubmit = { input: textarea, btn: sendBtn }; // R4a: Ctrl/Cmd+Enter sends the multi-line help text
-    container.appendChild(wrap);
-    if (opts.focus) {
-      try {
-        textarea.focus();
-      } catch {}
-    }
-  }
-
-  function openHelpBox(container, emit) {
-    if (helpOpen) return;
-    helpOpen = true;
-    buildHelpBox(container, emit, { focus: true });
-  }
-
   function buildCommentRow(emit) {
     var row = mk("div", "comment");
     var field = mk("input", "f");
@@ -967,7 +943,6 @@
     waitLabelEl = null;
     enterSubmit = null;
     commentSubmit = null;
-    helpSubmit = null;
     confirmBtns = [];
     if (collapsed || edgeTab) abortConfirm = false;
     clearHeartbeat();
@@ -1112,9 +1087,10 @@
 
       // #514: copyable values as chips with a clipboard button — the user
       // still pastes them in themselves, the guide never fills the page.
-      if (currentStep.copy && currentStep.copy.length) {
+      var chips = chipsFor(currentStep);
+      if (chips.length) {
         var copyWrap = mk("div", "copylist");
-        currentStep.copy.forEach(function (c) {
+        chips.forEach(function (c) {
           var chip = mk("div", "chip");
           var codeEl = mk("code", null, c.value);
           chip.appendChild(codeEl);
@@ -1302,16 +1278,17 @@
         if (!focusTarget) focusTarget = submitBtn;
       }
 
+      // One click sends: asking for text first would only duplicate the comment
+      // field below. Text already typed there goes along instead of being lost.
       var helpBtn = makeButton("Ich komme nicht weiter", "secondary", function () {
-        openHelpBox(body, emit);
+        if (helpBtn.disabled) return;
+        var typed = savedCommentText.trim();
+        savedCommentText = "";
+        if (commentSubmit) commentSubmit.input.value = "";
+        emit("help", undefined, typed || undefined);
       });
       foot.appendChild(helpBtn);
       activeBtns.push(helpBtn);
-
-      // Fix 2: the help box survives a re-render — same open/closed state,
-      // same typed text — instead of helpOpen staying true with no box left
-      // in the (rebuilt) DOM, which made the button a silent no-op.
-      if (helpOpen) buildHelpBox(body, emit, { initialText: savedHelpText });
     }
 
     panel.appendChild(foot);
@@ -1428,9 +1405,6 @@
     } else if (e.key === "Enter" && commentSubmit && shadow.activeElement === commentSubmit.input) {
       if (typeof e.preventDefault === "function") e.preventDefault();
       if (!commentSubmit.btn.disabled) commentSubmit.btn.click();
-    } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && helpSubmit && shadow.activeElement === helpSubmit.input) {
-      if (typeof e.preventDefault === "function") e.preventDefault();
-      if (!helpSubmit.btn.disabled) helpSubmit.btn.click();
     } else if (e.key === "Enter" && enterSubmit && shadow.activeElement === enterSubmit.input) {
       if (typeof e.preventDefault === "function") e.preventDefault();
       if (!enterSubmit.btn.disabled) enterSubmit.btn.click();
@@ -1509,8 +1483,6 @@
         savedValues = {};
         savedChecklist = [];
       }
-      helpOpen = false;
-      savedHelpText = "";
       abortConfirm = false;
       // AUD-C008: drop only events of another step — a queued click on this
       // very step is still the user's answer.
@@ -1663,7 +1635,6 @@
       awaitingResponse = false;
       savedValues = {};
       savedChecklist = [];
-      savedHelpText = "";
       try {
         sessionStorage.removeItem(STORAGE_KEY);
       } catch {}
