@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.438.1] — 2026-12-10
+
+### Fixed
+- **Web guide: the help click sends at once.** "Ich komme nicht weiter" no longer opens a second text box; text already typed in the comment field goes along.
+- **Web guide: every value to type has a copy button.** A value the step names only inline gets its own copy chip, and a secret in the clipboard is no longer a reason to have the user type by hand.
+
 ## [0.438.0] — 2026-12-09
 
 ### Changed
