@@ -277,6 +277,64 @@ describe("AUD-C036: panel keys work, page hotkeys stay blind", () => {
   });
 });
 
+// #1351: a site modal (Radix DismissableLayer + FocusScope, as on Supabase)
+// listens on document for pointerdown/focusin outside its content and for
+// focusout to an outside relatedTarget. Panel clicks must not trip either.
+describe("#1351: panel clicks leave the site's open dialog alone", () => {
+  const DIALOG_PAGE = [
+    "window.__dismissed = []; window.__refocus = 0;",
+    "var dlg = document.createElement('div'); dlg.id = 'dlg';",
+    "dlg.appendChild(document.createElement('input')); document.body.appendChild(dlg);",
+    "['pointerdown', 'mousedown', 'click', 'focusin'].forEach(function (t) {",
+    "  document.addEventListener(t, function (e) { if (!dlg.contains(e.target)) window.__dismissed.push(t); });",
+    "});",
+    "document.addEventListener('focusout', function (e) {",
+    "  if (e.relatedTarget && !dlg.contains(e.relatedTarget)) window.__refocus++;",
+    "});",
+  ].join("\n");
+  const mouse = (p, target, type) => target.dispatchEvent(
+    new p.w.MouseEvent(type, { bubbles: true, composed: true, cancelable: true, detail: 1 }));
+
+  test("pointer and click events inside the panel never reach document", () => {
+    const a = page({ pageScript: DIALOG_PAGE });
+    a.api().setStep(STEP, TOKEN);
+    const head = a.shadow().querySelector(".head");
+    ["pointerdown", "mousedown", "mouseup", "click"].forEach((t) => mouse(a, head, t));
+    expect(a.w.__dismissed).toEqual([]);
+    // The panel's own handlers still run: a click on Weiter queues its event.
+    btn(a, "Weiter").click();
+    expect(a.api().state().queued).toBe(1);
+    expect(a.w.__dismissed).toEqual([]);
+  });
+
+  test("a click on the page outside the dialog still reaches document", () => {
+    const a = page({ pageScript: DIALOG_PAGE });
+    a.api().setStep(STEP, TOKEN);
+    mouse(a, a.w.document.body, "pointerdown");
+    expect(a.w.__dismissed).toEqual(["pointerdown"]);
+  });
+
+  test("focus moving from the dialog into a panel field trips no focus trap", () => {
+    const a = page({ pageScript: DIALOG_PAGE });
+    a.api().setStep({ ...STEP, input: { type: "text", name: "token_name", label: "Name" } }, TOKEN);
+    a.w.document.querySelector("#dlg input").focus();
+    a.shadow().querySelector("input.f").focus();
+    expect(a.w.__dismissed).toEqual([]);
+    expect(a.w.__refocus).toBe(0);
+  });
+
+  test("destroy() removes the <html> focusout guard", () => {
+    const a = page({ pageScript: DIALOG_PAGE });
+    a.api().setStep(STEP, TOKEN);
+    const html = a.w.document.documentElement;
+    const removed = [];
+    const orig = html.removeEventListener.bind(html);
+    html.removeEventListener = (t, fn, o) => { removed.push(t); return orig(t, fn, o); };
+    a.api().destroy(TOKEN);
+    expect(removed).toContain("focusout");
+  });
+});
+
 describe("AUD-C037: a secret is never persisted", () => {
   test("a secret submitted with no waiter stays in memory only, and a reload asks again", async () => {
     const a = page();
