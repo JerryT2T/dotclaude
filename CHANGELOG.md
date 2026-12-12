@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.438.3] — 2026-12-12
+
+### Fixed
+- **Home: the Statistik tab fits on one screen.** "Was devops dir abgenommen hat" lists its facts as compact rows instead of one boxed tile each, so "Was es kostet" shows without scrolling in the side pane on Full HD, WQHD and 4K.
+
 ## [0.438.2] — 2026-12-11
 
 ### Fixed
