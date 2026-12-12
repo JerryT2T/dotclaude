@@ -1350,27 +1350,27 @@ export function statModel(d: InfoData | null): { wins: StatFact[]; cost: StatCos
       key: 'shipped',
       value: String(sh.branches7),
       label: sh.branches7 === 1 ? 'Auslieferung ohne Handarbeit' : 'Auslieferungen ohne Handarbeit',
-      sub: `Build, Tests, Changelog, Version, Release und Aufräumen in einem Lauf${repos > 1 ? ` · ${repos} Projekte` : ''}`,
+      sub: `Build, Tests, Changelog, Release in einem Lauf${repos > 1 ? ` · ${repos} Projekte` : ''}`,
     })
   }
   if (sh && (sh.stopped7 || 0) > 0) {
-    wins.push({ key: 'stopped', value: String(sh.stopped7), label: 'Rote Builds aufgehalten', sub: 'Build, Lint oder Tests schlugen fehl: nichts davon ging raus' })
+    wins.push({ key: 'stopped', value: String(sh.stopped7), label: 'Rote Builds aufgehalten', sub: 'Build, Lint oder Tests rot: nichts ging raus' })
   }
   if (sh && sh.reused7 > 0) {
-    wins.push({ key: 'reused', value: String(sh.reused7), label: sh.reused7 === 1 ? 'Testlauf gespart' : 'Testläufe gespart', sub: 'der Stand war schon grün getestet' })
+    wins.push({ key: 'reused', value: String(sh.reused7), label: sh.reused7 === 1 ? 'Testlauf gespart' : 'Testläufe gespart', sub: 'Stand war schon grün getestet' })
   }
   const by = d.overhead ? d.overhead.blocksBy : undefined
   const git = sumOf(by, GIT_GUARDS)
   if (git > 0) {
-    wins.push({ key: 'git', value: String(git), label: git === 1 ? 'Riskanter Git-Schritt abgefangen' : 'Riskante Git-Schritte abgefangen', sub: 'Commit auf main, Merge am Ship vorbei, Löschen ohne Bestätigung' })
+    wins.push({ key: 'git', value: String(git), label: git === 1 ? 'Riskanter Git-Schritt abgefangen' : 'Riskante Git-Schritte abgefangen', sub: 'Commit auf main, Merge am Ship vorbei, ungefragtes Löschen' })
   }
   const load = sumOf(by, LOAD_GUARDS)
   if (load > 0) {
-    wins.push({ key: 'load', value: String(load), label: 'PC vor Überlast geschützt', sub: 'schwere Läufe warteten auf freie Leistung, Endlosschleifen gestoppt' })
+    wins.push({ key: 'load', value: String(load), label: 'PC vor Überlast geschützt', sub: 'schwere Läufe warteten, Endlosschleifen gestoppt' })
   }
   if (d.api && d.api.runs7 > 0) {
     const usd = d.api.usd7.toFixed(2).replace('.', ',')
-    wins.push({ key: 'api', value: `${usd} $`, label: 'Nebenarbeit aufs API-Guthaben', sub: `${d.api.runs7} ${d.api.runs7 === 1 ? 'Lauf' : 'Läufe'}, die dein Abo-Limit nicht belasteten` })
+    wins.push({ key: 'api', value: `${usd} $`, label: 'Nebenarbeit aufs API-Guthaben', sub: `${d.api.runs7} ${d.api.runs7 === 1 ? 'Lauf' : 'Läufe'} ohne Last auf dein Abo-Limit` })
   }
   const t = d.tokens || null
   const b = d.benefit
@@ -1867,17 +1867,21 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
       </Box>
     )
     const winsCard = wins.length ? (
+      // One list row per fact (value and label on one line, the basis under it), no boxed tile each: the six
+      // tiles alone filled a Full HD side pane, so the tab scrolled before "Was es kostet" (2026-12-12).
       <Box key="home-stat-wins" flexDirection="column" rowGap={1} borderStyle="round" borderColor={HEAD.on.border} backgroundColor={HEAD.on.bg} paddingX={2} paddingY={1}>
         <Box flexDirection="row" alignItems="center">
           <Text bold>Was devops dir abgenommen hat</Text>
           <Box flexGrow={1} />
           <Text dimColor size="footnote">letzte 7 Tage</Text>
         </Box>
-        <Box key="home-stat-grid" flexDirection="row" flexWrap="wrap" columnGap={1} rowGap={1}>
+        <Box key="home-stat-grid" flexDirection="column" rowGap={1}>
           {wins.map(f => (
-            <Box key={`tile-${f.key}`} flexDirection="column" flexGrow={1} minWidth={20} borderStyle="round" borderColor={GROUP_BORDER} backgroundColor={GROUP_BG} paddingX={1} paddingY={1}>
-              <Text bold size="heading" tabular color={HEAD.on.dot}>{f.value}</Text>
-              <Text>{f.label}</Text>
+            <Box key={`tile-${f.key}`} flexDirection="column">
+              <Box flexDirection="row" alignItems="center" columnGap={1}>
+                <Text bold tabular color={HEAD.on.dot}>{f.value}</Text>
+                <Text>{f.label}</Text>
+              </Box>
               {f.sub ? <Text dimColor size="footnote">{f.sub}</Text> : null}
             </Box>
           ))}
