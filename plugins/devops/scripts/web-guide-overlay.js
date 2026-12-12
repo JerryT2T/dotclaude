@@ -1425,9 +1425,29 @@
     host.addEventListener(type, onHostKey);
   });
 
+  // #1351: a panel click must not reach the page's outside-click and focus-trap
+  // listeners on document (Radix DismissableLayer/FocusScope, outside-click
+  // hooks): they see the host, "outside" their dialog, and close the site's
+  // modal or pull focus back (Supabase "Generate token"). Stopped at the host
+  // after the panel's own handlers ran; capture listeners still see it.
+  var CLICK_TYPES = ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "dblclick",
+    "auxclick", "contextmenu", "touchstart", "touchend", "focusin", "focusout"];
+  function stopAtHost(e) {
+    e.stopPropagation();
+  }
+  CLICK_TYPES.forEach(function (type) {
+    host.addEventListener(type, stopAtHost);
+  });
+  // Focus leaving a site dialog for the panel: its focusout fires on the
+  // dialog, not on us, so it is stopped on <html> before document's trap sees it.
+  function onRootFocusOut(e) {
+    if (e.relatedTarget === host) e.stopPropagation();
+  }
+
   function mount() {
     destroyed = false;
     document.documentElement.appendChild(host);
+    document.documentElement.addEventListener("focusout", onRootFocusOut);
     window.addEventListener("resize", onResize);
     KEY_TYPES.forEach(function (type) {
       window.addEventListener(type, onWinKeyCap, true);
@@ -1619,6 +1639,7 @@
     destroy: function (token) {
       if (!authorized(token)) return "bad-token";
       if (host.parentNode) host.parentNode.removeChild(host);
+      document.documentElement.removeEventListener("focusout", onRootFocusOut);
       window.removeEventListener("resize", onResize);
       KEY_TYPES.forEach(function (type) {
         window.removeEventListener(type, onWinKeyCap, true);
