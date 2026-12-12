@@ -93,7 +93,7 @@ Count **time**, not calls: note when the last real event arrived.
 | `{"type":"reinject-needed"}` | The page navigated between calls → § Navigation and redirects. |
 | `{"type":"bad-token"}` | The overlay holds another token (the marker was cleared or deleted — an expired marker keeps its token). `W guide active`, Step 4 (reload the tab first if the answer is `already-injected`), then 5b with the same step. |
 | Tool error `CDP … Runtime.evaluate timed out` | Usually the tab is **hidden**. Probe `JSON.stringify({hidden: document.hidden, state: window.claudeGuide && window.claudeGuide.state()})`: `claudeGuide` missing → Step 4; the probe itself fails → retry once, then Step 7 · aborted. Otherwise drain a possibly stranded event with `W payload wait 0` and treat its result like any other row here. |
-| Tool error containing `navigated or closed` | `tabs_context_mcp`: the tab is gone → Step 7 · closed (after the done step: done). Present → § Navigation and redirects. |
+| Tool error containing `navigated or closed` | `tabs_context_mcp`: the tab is gone → § Tab lost mid-guide (after the done step: done). Present → § Navigation and redirects. |
 | Any other tool error | Retry once; on the second failure Step 7 · aborted with the error. |
 
 **Hidden tab.** A real `wait(30000)` against a hidden tab (Edge minimised or
@@ -159,13 +159,30 @@ Before the first 5c of every turn that continues a running guide:
 
 | Probe | Action |
 |-------|--------|
-| errors | `tabs_context_mcp` first: tab gone → Step 7 · closed; present → § Navigation and redirects. |
+| errors | `tabs_context_mcp` first: tab gone → § Tab lost mid-guide; present → § Navigation and redirects. |
 | `claudeGuide` undefined | Step 4, then 5b with the last step, then 5c. |
 | `destroyed: true` | 5b directly — `setStep` mounts the overlay again. |
 | `stepId` differs from the last step | 5b with the last step. |
 | `stepId` matches, `queued > 0` | The panel collected an event while nobody listened: drain with `W payload wait 0`, treat it like a 5c result. |
 | `stepId` matches, `queued: 0`, `sent: true` | The user's last click reached a `wait()` nobody read: re-send the same step (5b) — the overlay re-arms it and says „Claude hat deinen letzten Klick nicht erhalten – bitte noch einmal." — then 5c. |
 | `stepId` matches, `queued: 0`, `sent: false` | Straight to 5c. |
+
+## Tab lost mid-guide
+
+Claude in Chrome can dissolve its tab group on its own: twice right after the
+user clicked "Add secret" on GitHub (a form submit that navigates, #1353).
+The user's tab still exists but is out of reach, so every call fails with
+`navigated or closed` and `tabs_context_mcp` no longer lists `$TAB_ID`. Before
+the done step this is not the user ending the guide, so bring it back:
+
+1. `tabs_context_mcp({ createIfEmpty: true })`; the new tab becomes `$TAB_ID`
+   (Step 3.1 rules).
+2. `navigate` it to the last URL the guide saw (the last `state().url`, else the
+   current step's page), let it settle, `W guide active`, Step 4.
+3. 5b with the current step, same `id`, `note`: „Claude hat den Tab neu
+   geöffnet – bitte hier weitermachen und den alten Tab schließen." Then 5c.
+
+Once per step: the same step losing its tab again → Step 7 · closed.
 
 ## Questions in the chat during a guide
 
@@ -212,6 +229,6 @@ as the last chat text of the end report.
 | End | What to do |
 |-----|-----------|
 | **done** | `next` from the Fertig button, or the tab closed after the done step was shown. Step 6. |
-| **closed** | The tab closed before the done step. Clear the marker (Step 6.2), report per Step 6.3: which step was last, what is still missing — never claim the goal is reached. |
+| **closed** | The tab closed before the done step and § Tab lost mid-guide could not bring it back. Clear the marker (Step 6.2), report per Step 6.3: which step was last, what is still missing — never claim the goal is reached. |
 | **aborted** | The user pressed × and confirmed „Ja, abbrechen" (the panel says „Abbruch gesendet – Claude beendet den Guide …"), or a tool failed twice. `W payload destroy` if possible, clear the marker, report incl. the error. |
 | **paused** | 20 min without a real event when the guide cannot sleep (§ Sleeping: `ping-unavailable`), or a sleeping guide's listener timed out after 24 h. Send a step with the current `index`, a new `id`, title „Guide pausiert", text „Ich warte gerade nicht aktiv. Schreib im Chat „weiter", wenn du weitermachen willst." — keep the overlay and the marker (its token stays valid), run `W guide pause` (sets `paused` on the marker so the stop guard lets the turn end), report in chat at which step the guide paused and how to resume, end the turn. „weiter" later resumes via § Resuming in a new turn. |

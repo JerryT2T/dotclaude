@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.438.6] — 2026-12-12
+
+### Fixed
+- **Web guide: a lost Chrome tab group no longer ends the guide.** When Claude in Chrome drops its tab group mid-step (seen right after "Add secret" on GitHub), the guide reopens the page in a new tab and shows the same step again, with a note to close the old tab (#1353).
+
 ## [0.438.5] — 2026-12-12
 
 ### Fixed
