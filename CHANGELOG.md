@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.438.8] — 2026-12-12
+
+### Fixed
+- Home pane: the bed button in the tab row is now a full-size icon-only chip at tab-button height instead of a shrunken "Ins Bett" sliver; the tooltip keeps the words.
+
 ## [0.438.7] — 2026-12-12
 
 ### Fixed
