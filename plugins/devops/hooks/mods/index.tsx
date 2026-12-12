@@ -1831,6 +1831,7 @@ export const register: Register = on => {
           /* no Fable bar */
         }
       }
+      const measuredAt = await $.clock.now()
       await update($, budget, prev => ({
         fiveHour: b.fiveHour ?? (prev ? prev.fiveHour : null),
         weekly: b.weekly ?? (prev ? prev.weekly : null),
@@ -1843,7 +1844,7 @@ export const register: Register = on => {
         contextTokens: b.contextTokens ?? (prev ? prev.contextTokens ?? null : null),
         contextWindow: b.contextWindow ?? (prev ? prev.contextWindow ?? null : null),
         // Only a reading that carried a window stamps the time: a newer usage-live.json then wins (budgetForBand).
-        measuredAt: b.weekly != null || b.fiveHour != null ? await $.clock.now() : (prev ? prev.measuredAt ?? null : null),
+        measuredAt: b.weekly != null || b.fiveHour != null ? measuredAt : (prev ? prev.measuredAt ?? null : null),
       }))
     }
     return measured

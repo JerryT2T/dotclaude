@@ -257,7 +257,6 @@ describe("maybeRefreshUsage — a dead snapshot starts one detached scraper", ()
     expect(maybeRefreshUsage(b, { home: h, nowMs: NOW, env: {}, pluginRoot: root, unattended: true, maxAgeMinutes: 2 })).toBe(true);
     await waitFor(path.join(root, "scripts", "called.json"));
     expect(JSON.parse(fs.readFileSync(path.join(root, "scripts", "called.json"), "utf8"))).toEqual(["--quiet", "--no-login"]);
-    clearMarker();
   });
 
   test("second call inside the cooldown does nothing — parallel sessions and every prompt must not stack scrapers", () => {
