@@ -260,18 +260,18 @@ test('home: the bed chip names its next action in words and is wide enough to ta
     expect(c.tip).not.toBe(c.label)
     expect(c.label).not.toContain('⏳')
   }
-  const chip = bedChipSvg('Ins Bett', 'idle')
-  expect(chip.width).toBeGreaterThanOrEqual(90) // the old bare icon was 26 px, its blank Button about 24
-  expect(chip.height).toBe(34)
-  expect(chip.source).toContain('Ins Bett')
-  expect(bedChipSvg('Abbrechen', 'armed').source).toContain('#d29922')
-  expect(bedChipSvg('Ins Bett', 'ask').source).toContain('stroke="#f0efec"')
+  const chip = bedChipSvg('idle')
+  expect(chip.width).toBeGreaterThanOrEqual(40) // the old bare icon was 26 px and took a press only on a sliver
+  expect(chip.height).toBe(34) // as tall as the tab buttons
+  expect(chip.source).not.toContain('<text') // the icon alone: the tooltip and the alt text carry the words
+  expect(bedChipSvg('armed').source).toContain('#d29922')
+  expect(bedChipSvg('ask').source).toContain('stroke="#f0efec"')
 })
 
 test('home: a drawn control lights in its own shape on hover, the same size, only brighter', () => {
   for (const [rest, lit] of [
     [chipSvg('🧹 3 Aufräumen'), chipSvg('🧹 3 Aufräumen', false, true)],
-    [bedChipSvg('Ins Bett', 'ask'), bedChipSvg('Ins Bett', 'ask', true)],
+    [bedChipSvg('ask'), bedChipSvg('ask', true)],
   ] as const) {
     expect(lit.width).toBe(rest.width)
     expect(lit.height).toBe(rest.height)
