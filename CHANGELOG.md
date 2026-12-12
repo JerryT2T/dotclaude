@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.438.4] — 2026-12-12
+
+### Fixed
+- **Web guide: clicking the panel no longer closes the site's own dialog.** Clicks and focus inside the guide panel stay out of the page's outside-click and focus-trap handlers, so a modal such as Supabase's "Generate token" stays open while the user works through the step (#1351).
+
 ## [0.438.3] — 2026-12-12
 
 ### Fixed
