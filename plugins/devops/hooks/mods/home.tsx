@@ -6,7 +6,7 @@
  * with its state dot (no text while on; "Aus · …" names the off level), the band's budget bars for EVERY window the
  * account has (bandBars), and the on/off switch, whose menu (Diese Sitzung · Projekt · Alle Projekte · Einschalten) is an absolute
  * overlay that never pushes content; a press on the head or anywhere outside closes it. Tabs Übersicht · Einstellungen ·
- * Statistik, with the bed chip (icon + "Ins Bett", which opens a confirm banner; see bedControl) and ↻ on the right.
+ * Statistik, with the bed chip (the icon alone, which opens a confirm banner; see bedControl) and ↻ on the right.
  * While scripts/bedtime-shutdown.js is armed the chip gives way to an amber banner under the tabs, on every tab: whom
  * it waits for, and its own "Abbrechen". Übersicht has two sections, each head naming what it counts (2026-12-03):
  * SITZUNGEN · alle Projekte, chips with count and state word (0 = dim info), counted from the live sidebar mark (see
@@ -1283,23 +1283,21 @@ export function bedSvg(color: string): string {
 }
 
 /**
- * The bed control of the tab row as one chip: the bed icon and the word of `bedControl`, chip-sized (the 26 px bare
- * icon took a press only on a sliver of itself, since its blank Button was three braille blanks wide). `ask` rings it,
- * `armed` draws it amber, `busy` dims it. `lit` = its hover state.
+ * The bed control of the tab row: the bed icon alone on a chip as tall as the tab buttons (2026-12-12: the chip with
+ * the words "Ins Bett" was shrunk by the narrow pane's tab row to an unreadable sliver; the tooltip and the alt text
+ * carry the words). Wide enough that its blank Button takes a press over the whole chip. `ask` rings it, `armed`
+ * draws it amber, `busy` dims it. `lit` = its hover state.
  */
-export function bedChipSvg(label: string, tone: BedTone, lit = false): { source: string; width: number; height: number } {
+export function bedChipSvg(tone: BedTone, lit = false): { source: string; width: number; height: number } {
   const ink = tone === 'armed' ? STATE_COLOR.waiting : tone === 'busy' ? HEAD_TEXT.off : '#e8e6e3'
-  const width = 12 + 20 + 8 + estimateTextWidth(label, HEAD_PX, false) + 14
+  const width = 46
   const height = 34
   const ring = tone === 'ask' ? `stroke="${SPOT}" stroke-width="1.5"` : tone === 'armed' ? `stroke="${STATE_COLOR.waiting}" stroke-width="1"` : 'stroke="none"'
-  const style = `fill:${ink};font-family:${CARD_FONT};font-size:${HEAD_PX}px;font-weight:500;`
   return {
     source: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">` +
       `<rect x="0.75" y="0.75" width="${width - 1.5}" height="${height - 1.5}" rx="8" fill="${lit ? CHIP_BG_LIT : CHIP_BG}" ${ring}/>` +
-      `<svg x="12" y="7" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="${ink}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` +
-      '<path d="M3 5v14"/><path d="M3 15h18v4"/><path d="M21 15v-2.5a2.5 2.5 0 0 0-2.5-2.5H11v5"/><circle cx="7" cy="12" r="1.8"/></svg>' +
-      // The colour as a per-element style, not a `<style>` sheet: a sheet would reach sibling drawings on a surface that inlines them.
-      `<text x="40" y="23" style="${style}">${xmlText(label)}</text></svg>`,
+      `<svg x="11" y="5" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="${ink}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` +
+      '<path d="M3 5v14"/><path d="M3 15h18v4"/><path d="M21 15v-2.5a2.5 2.5 0 0 0-2.5-2.5H11v5"/><circle cx="7" cy="12" r="1.8"/></svg></svg>',
     width,
     height,
   }
@@ -1727,8 +1725,8 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
    *   whatever the row's height. `up` is the default: everything above was drawn first and lies under the card. Only
    *   the head's own row opens downwards (above it is the pane's top) and stays within the head card.
    */
-  const tip = (key: string, child: any) => (
-    <Box key={key} position="relative" flexDirection="row" alignItems="center" hover={{ scope: tipScope(key) }}>
+  const tip = (key: string, child: any, fixed = false) => (
+    <Box key={key} position="relative" flexDirection="row" alignItems="center" {...(fixed ? { flexShrink: 0 } : {})} hover={{ scope: tipScope(key) }}>
       {child}
     </Box>
   )
@@ -1904,10 +1902,10 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
       {tabBtn('stats', 'Statistik')}
       <Box flexGrow={1} />
       {armed ? null : tip('home-bed-wrap', (
-        <Box {...spot('bed')}>
-          {pressImg('home-bed-btn', bedChipSvg(bedCtl.label, bedCtl.tone), bedChipSvg(bedCtl.label, bedCtl.tone, true), bedCtl.label, () => { menuOpen = false; pressBedChip($, ctx, armed) })}
+        <Box flexShrink={0} {...spot('bed')}>
+          {pressImg('home-bed-btn', bedChipSvg(bedCtl.tone), bedChipSvg(bedCtl.tone, true), bedCtl.label, () => { menuOpen = false; pressBedChip($, ctx, armed) })}
         </Box>
-      ))}
+      ), true)}
       {tip('home-refresh-wrap', (
         pressImg('home-refresh', icon(refreshSvg(ICON_COLOR), ICON_TOP), icon(refreshSvg(ICON_LIT), ICON_TOP), 'Aktualisieren', () => { menuOpen = false; usageKickAt = 0; kickUsage($, ctx, USAGE_MAX_AGE_MIN.press, now); if (tab === 'settings') { loadBrowsers($, now, true); loadStyle($, now, true); loadApiCredit($, now, true); void threadsOn($).then(on => { if (on) loadThreads($, now, true) }) } refreshHome($, ctx, true) })
       ))}
