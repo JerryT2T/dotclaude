@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.438.7] — 2026-12-12
+
+### Fixed
+- **devops Home: current usage figures.** Home now fetches a fresh usage reading (login-free) when opened, on the first draw after the app restarts, on ↻ and every 10 minutes while open, and a reading newer than the session's own last measure wins for Week and Fable. An idle session no longer freezes the bars, and an out-of-cycle limit reset shows up within about a minute.
+
 ## [0.438.6] — 2026-12-12
 
 ### Fixed

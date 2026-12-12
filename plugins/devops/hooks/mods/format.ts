@@ -259,12 +259,28 @@ export function bandWindowsCurrent(b: Budget | null, nowMs: number): { weekly: b
  * past its reset reads 0 % (rolled over) and a missing one stays empty (the "–" bar).
  */
 export function budgetForBand(b: Budget | null, live: unknown, nowMs: number): Budget | null {
-  const cur = bandWindowsCurrent(b, nowMs)
+  // A reading of usage-live.json taken after this session's last own measure is the newer truth: the session's stored
+  // budget freezes while it idles (an idle session's Home showed 16 % / 11 % while the app said 17 % / 14 %, after an
+  // out-of-cycle reset, 2026-12-12), and the file is refreshed machine-wide (scraper, other sessions).
+  const newer = liveIsNewer(b, live)
+  const cur = newer ? { weekly: false, fiveHour: false } : bandWindowsCurrent(b, nowMs)
   if (cur.weekly && cur.fiveHour) return rollBudget(b, nowMs)
-  const out = budgetFromLive(b, cur, live, nowMs)
+  let out = budgetFromLive(b, cur, live, nowMs)
+  if (newer && out) {
+    const f = fableFromLive(live, nowMs)
+    out = { ...out, fable: f ? f.pct : null, fableResetsAt: f ? f.resetsAt : null }
+  }
   // No 5-hour window on this account (plan.js 'none'): the band draws no 5h bar instead of an empty "–" one.
   if (typeof (out ? out.fiveHour : null) !== 'number' && fiveHourNoneFromLive(live)) return { ...(out || { fiveHour: null, weekly: null, context: null }), fiveHourNone: true }
   return out
+}
+
+/** The usage-live.json reading was taken after the stored budget's own measure (`measuredAt`); unknown either way → false. */
+export function liveIsNewer(b: Budget | null, live: unknown): boolean {
+  const at = b && typeof b.measuredAt === 'number' && Number.isFinite(b.measuredAt) ? b.measuredAt : null
+  if (at == null || !live || typeof live !== 'object') return false
+  const ts = Date.parse(String((live as { timestamp?: unknown }).timestamp || ''))
+  return Number.isFinite(ts) && ts > at
 }
 
 function budgetFromLive(b: Budget | null, cur: { weekly: boolean; fiveHour: boolean }, live: unknown, nowMs: number): Budget | null {
