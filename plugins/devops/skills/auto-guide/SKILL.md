@@ -280,7 +280,7 @@ with `done: true` — what was created, where each value went — and wait for
 
 | End | What to do |
 |-----|-----------|
-| **closed** | The tab closed before the done step. Clear the guide-active marker (Step 6.2) and report per Step 6.3. |
+| **closed** | The tab closed before the done step and recovery.md § Tab lost mid-guide could not bring it back. Clear the guide-active marker (Step 6.2) and report per Step 6.3. |
 | **aborted** | User pressed × and confirmed „Ja, abbrechen", or a tool failed twice. `destroy()` if possible, clear the guide-active marker (Step 6.2), report per Step 6.3 incl. the error. |
 | **sleeping** | 10 min without a real event: `payload sleep`, `listen --guide` in the background, end the turn with one line; the panel click wakes the session (recovery.md § Sleeping). Not an end — the guide continues on the wake. |
 | **paused** | 20 min without a real event when the guide cannot sleep, or a sleeping guide's listener timed out (24 h): show the „Guide pausiert" step, keep overlay and marker, run `W guide pause` (the stop guard otherwise blocks the turn end once, #619), report where it paused and that „weiter" in the chat resumes it (recovery.md § Ends). |

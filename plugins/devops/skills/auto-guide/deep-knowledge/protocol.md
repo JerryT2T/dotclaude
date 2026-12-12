@@ -324,7 +324,7 @@ inject (idempotent)  →  setStep(n)  →  wait(30000) ─┬─ timeout  → wa
                                                      ├─ abort    → destroy(), end
                                                      └─ eval error "navigated or closed"
                                                            → tabs_context_mcp
-                                                              ├─ tab gone   → end (user closed the tab)
+                                                              ├─ tab gone   → reopen once per step (recovery.md § Tab lost mid-guide)
                                                               └─ tab alive  → re-inject, setStep(n) again, wait
 ```
 
