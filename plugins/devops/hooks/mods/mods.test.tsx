@@ -18,6 +18,7 @@ import {
   batchViewFrom,
   budgetFrom,
   budgetBars,
+  markerLevel,
   bandBars,
   bandBarsRelevant,
   budgetBarSvg,
@@ -2372,10 +2373,12 @@ test('footer line: "devops" beside the engine modes; a press opens the devops Ho
   expect(await home.find({ type: 'Text', text: /^≈ 12 %$/ })).toBeDefined() // the cost as a weighted share of the token log
   expect(await home.find({ key: 'home-stat-detail' })).toBeUndefined() // the detail waits behind „mehr“
   await home.press({ key: 'home-stat-more' })
-  expect(await home.find({ key: 'home-stat-balance' })).toBeDefined() // the circa balance stays, in the cost card
-  expect(await home.find({ type: 'Text', text: /^≈ \+13 k$/ })).toBeDefined() // 3 Grep blocks capped at 7,5 k − 1 released − 2 k own
+  // With the token log the net is a signed share of the use (#1324), drawn in place of the circa token balance.
+  expect(await home.find({ key: 'home-stat-netpct' })).toBeDefined()
+  expect(await home.find({ key: 'home-stat-balance' })).toBeUndefined()
+  expect(await home.find({ type: 'Text', text: /^≈ \+3,9 %$/ })).toBeDefined()
   expect(await home.find({ key: 'home-stat-kept' })).toBeDefined()
-  expect(await home.find({ type: 'Text', text: /^Ferngehalten ≈ 15 k: 3 große Suchen/ })).toBeDefined()
+  expect(await home.find({ type: 'Text', text: /^Ferngehalten ≈ 400: 3 Suchen und Lesezugriffe angehalten/ })).toBeDefined()
   expect(await home.find({ type: 'Text', text: /Suchen eingegrenzt/ })).toBeUndefined()
   expect(await home.find({ type: 'Text', text: /devops 9.9.9/ })).toBeDefined()
   // The ⏻ in the head owns on/off now (C17): no switch row in any tab.
@@ -3906,4 +3909,19 @@ test('backlog block: shown only for a due, fresh entry of this repo, matched by 
   expect(backlogFrom({ repos: [{ ...entry, at: '2026-11-25T08:00:00Z' }] }, 'C:/r/app', NOW_B)).toBeNull() // older than 72 h
   expect(backlogFrom({ repos: [entry] }, 'C:/r/other', NOW_B)).toBeNull()
   expect(backlogFrom(null, 'C:/r/app', NOW_B)).toBeNull()
+})
+
+test('a used-up window (100 %) is red unless its reset is near: Home, band and card bars alike', () => {
+  const t0 = 1_000_000_000_000
+  // The reported case: Fable at 100 % with 16 h 35 m left (≈ 90 % of the week elapsed, within the pace tolerance).
+  const b = { weekly: 63, weeklyResetsAt: t0 + (16 * 60 + 35) * 60_000, fable: 100, fableResetsAt: t0 + (16 * 60 + 35) * 60_000, fiveHour: 100, fiveHourResetsAt: t0 + 2 * 3_600_000 } as any
+  const lvl = (bars: Array<{ label: string; level: string }>) => Object.fromEntries(bars.map(x => [x.label, x.level]))
+  expect(lvl(bandBars(b, t0))).toEqual({ Wk: 'white', Fb: 'red', '5h': 'red' })
+  expect(lvl(budgetBars(b, t0))).toMatchObject({ Fb: 'red', '5h': 'red' })
+  // Near the reset (≤ 3 h weekly, ≤ 1 h five-hour) the tolerance logic decides again.
+  const near = { ...b, fableResetsAt: t0 + 2 * 3_600_000, fiveHourResetsAt: t0 + 30 * 60_000 }
+  expect(lvl(bandBars(near, t0))).toMatchObject({ Fb: 'white', '5h': 'white' })
+  // Below 100 % nothing changes.
+  expect(lvl(bandBars({ ...b, fable: 99 }, t0)).Fb).toBe('white')
+  expect(markerLevel(100, 50)).toBe('red')
 })

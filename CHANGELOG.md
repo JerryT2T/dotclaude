@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.438.5] — 2026-12-12
+
+### Fixed
+- Usage bars: a window at 100 % is red unless its reset is near (3 h weekly/Fable, 1 h for 5h), in Home, the band and the completion card.
+- Home: load steps give up after 20 s, so the Übersicht tab no longer stays on "Lädt …".
+
+## [0.438.4] — 2026-12-12
+
+### Fixed
+- **Web guide: clicking the panel no longer closes the site's own dialog.** Clicks and focus inside the guide panel stay out of the page's outside-click and focus-trap handlers, so a modal such as Supabase's "Generate token" stays open while the user works through the step (#1351).
+
 ## [0.438.3] — 2026-12-12
 
 ### Fixed

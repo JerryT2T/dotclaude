@@ -332,7 +332,18 @@ function elapsedOf(resetMinutes: number | null, windowMin: number): number {
   return resetMinutes != null ? ((windowMin - resetMinutes) / windowMin) * 100 : 0
 }
 
-export function markerLevel(pct: number, elapsedPct: number): BudgetBar['level'] {
+/**
+ * A used-up window (≥ 100 %) is red whatever the pace, unless its reset is this close: the tolerance logic only applies
+ * there (and below 100 %). Weekly windows: 3 h; the 5-hour window: 1 h (its own "near reset").
+ */
+export const EXHAUSTED_NEAR_RESET_MIN = { week: 180, fiveHour: 60 } as const
+
+export function markerLevel(pct: number, elapsedPct: number, resetMinutes?: number | null, windowMin: number = WINDOW_WK_MIN): BudgetBar['level'] {
+  if (resetMinutes !== undefined && pct >= 100) {
+    const near = windowMin <= WINDOW_5H_MIN ? EXHAUSTED_NEAR_RESET_MIN.fiveHour : EXHAUSTED_NEAR_RESET_MIN.week
+    if (resetMinutes == null || resetMinutes > near) return 'red'
+  }
+  if (resetMinutes === null) return 'white' // no reset known: no pace verdict
   const diff = pct - elapsedPct
   if (diff <= 10) return 'white'
   if (diff <= 25) return 'yellow'
@@ -364,7 +375,7 @@ export function bandBars(b: Budget | null, now: number): BudgetBar[] {
     if (typeof pct !== 'number' || !Number.isFinite(pct)) return { label, pct: 0, elapsedPct: 0, level: 'white', watermark: '–', short: '–', empty: true }
     const r = minsTo(resetsAt)
     const e = elapsedOf(r, windowMin)
-    return { label, pct, elapsedPct: e, level: r == null ? 'white' : markerLevel(pct, e), watermark: formatResetSpaced(r), short: formatResetShort(r) }
+    return { label, pct, elapsedPct: e, level: markerLevel(pct, e, r, windowMin), watermark: formatResetSpaced(r), short: formatResetShort(r) }
   }
   const bars = [make('Wk', b?.weekly, b?.weeklyResetsAt, WINDOW_WK_MIN)]
   if (b && typeof b.fable === 'number' && b.fable > 0) bars.push(make('Fb', b.fable, b.fableResetsAt, WINDOW_WK_MIN))
@@ -383,7 +394,7 @@ export function budgetBars(b: Budget | null, now: number): BudgetBar[] {
     if (typeof pct !== 'number' || !Number.isFinite(pct)) return
     const r = minsTo(resetsAt)
     const e = elapsedOf(r, WINDOW_WK_MIN)
-    const level = markerLevel(pct, e)
+    const level = markerLevel(pct, e, r, WINDOW_WK_MIN)
     if (r != null && (level !== 'white' || r <= WEEKLY_SHOW_BEFORE_RESET_MIN)) {
       bars.push({ label, pct, elapsedPct: e, level, watermark: formatResetSpaced(r) })
     }
@@ -394,7 +405,7 @@ export function budgetBars(b: Budget | null, now: number): BudgetBar[] {
     const r = minsTo(b.fiveHourResetsAt)
     const e = elapsedOf(r, WINDOW_5H_MIN)
     if (!(b.fiveHour < 50 && (r == null || r > 60))) {
-      bars.push({ label: '5h', pct: b.fiveHour, elapsedPct: e, level: r == null ? 'white' : markerLevel(b.fiveHour, e), watermark: formatResetSpaced(r) })
+      bars.push({ label: '5h', pct: b.fiveHour, elapsedPct: e, level: markerLevel(b.fiveHour, e, r, WINDOW_5H_MIN), watermark: formatResetSpaced(r) })
     }
   }
   return bars

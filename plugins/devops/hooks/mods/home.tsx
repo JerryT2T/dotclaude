@@ -599,20 +599,56 @@ async function batches($: EngineInterface): Promise<Record<string, string>> {
   }
 }
 
+/** A load step that never answers must not keep the pane on "Lädt …" for good: it gives up after this long. */
+const LOAD_STEP_TIMEOUT_MS = 20_000
+
+class StepTimeout extends Error {}
+
+/** `p`, or a StepTimeout after `ms` (the engine clock, so a busy machine cannot strand the snapshot). */
+function within<T>($: EngineInterface, p: Promise<T>, ms = LOAD_STEP_TIMEOUT_MS): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let done = false
+    try {
+      $.clock.after(ms, () => {
+        if (!done) {
+          done = true
+          reject(new StepTimeout())
+        }
+      })
+    } catch {
+      /* no timer: the step decides alone */
+    }
+    p.then(
+      v => {
+        if (!done) {
+          done = true
+          resolve(v)
+        }
+      },
+      e => {
+        if (!done) {
+          done = true
+          reject(e)
+        }
+      },
+    )
+  })
+}
+
 async function load($: EngineInterface, ctx: HomeCtx): Promise<void> {
   const home = await homeDir($)
   let sessions: HomeSession[] = []
   let error = ''
   try {
-    const res = await $.mcp.call('ccd_session_mgmt', 'list_sessions', { limit: 80 })
+    const res = await within($, $.mcp.call('ccd_session_mgmt', 'list_sessions', { limit: 80 }))
     if (res.isError) error = textOf(res).slice(0, 160) || 'list_sessions fehlgeschlagen'
     else sessions = sessionsFrom(textOf(res))
-  } catch {
-    error = 'Sitzungsliste nicht erreichbar (nur in der Desktop-App)'
+  } catch (err) {
+    error = err instanceof StepTimeout ? 'Sitzungsliste antwortet nicht. ↻ versucht es noch einmal.' : 'Sitzungsliste nicht erreichbar (nur in der Desktop-App)'
   }
   const cleanup = home ? cleanupFrom(await readJson($, `${home}/.claude/orphan-report.json`)) : {}
   const live = home ? await readJson($, `${home}/.claude/usage-live.json`) : null
-  const info = await ctx.loadInfo().catch(() => null)
+  const info = await within($, ctx.loadInfo()).catch(() => null)
   const at = await $.clock.now()
   const bed = bedFrom(home ? await readJson($, `${home}/.claude/bedtime-shutdown.json`) : null, at)
   // D1: the tour comes on the first open of this machine, until it was finished or skipped once.
@@ -769,7 +805,7 @@ export function refreshHome($: EngineInterface, ctx: HomeCtx, force = false): vo
   void (async () => {
     let loaded = false
     try {
-      await cleanAllCheck($).catch(() => undefined)
+      await within($, cleanAllCheck($)).catch(() => undefined)
       const now = await $.clock.now()
       if (force || !snap || now - snap.at >= STALE_MS) {
         // No snapshot yet = the pane's first draw since the mod loaded (also after the app was reopened).

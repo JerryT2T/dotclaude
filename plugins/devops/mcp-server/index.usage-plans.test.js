@@ -180,3 +180,18 @@ describe("plan lookup on the card side (R9)", () => {
     expect(usagePlanId(null)).toBe("unknown");
   });
 });
+
+describe("used-up window is red unless the reset is near", () => {
+  const FB = (pct, reset) => ({ scoped: [{ name: "Fable", pct, resetInMinutes: reset }] });
+  const lv = (m) => Object.fromEntries(m.bars.map((b) => [b.label, b.level]));
+  test("Fable 100 % with 16 h 35 m left is red, and shows", () => {
+    expect(lv(buildBudgetModel(snap("Ultra", IDLE5, { pct: 63, resetInMinutes: 995 }, FB(100, 995)), 1, 1, ""))).toMatchObject({ Fb: "red" });
+  });
+  test("within 3 h of the reset the tolerance decides again", () => {
+    expect(lv(buildBudgetModel(snap("Ultra", IDLE5, { pct: 63, resetInMinutes: 120 }, FB(100, 120)), 1, 1, "")).Fb).toBe("white");
+  });
+  test("5h at 100 % is red with 2 h left, white within the last hour", () => {
+    expect(lv(buildBudgetModel(snap("Max", { pct: 100, resetInMinutes: 120 }, WK), 1, 1, ""))["5h"]).toBe("red");
+    expect(lv(buildBudgetModel(snap("Max", { pct: 100, resetInMinutes: 30 }, WK), 1, 1, ""))["5h"]).toBe("white");
+  });
+});

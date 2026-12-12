@@ -1102,8 +1102,20 @@ function budgetGlyphBar(pct, elapsedPct, width = BUDGET_BAR_WIDTH) {
   return bar;
 }
 
+/**
+ * A used-up window (>= 100 %) is red whatever the pace, unless its reset is
+ * this close: only there (and below 100 %) the tolerance below applies.
+ * Weekly windows: 3 h; the 5-hour window: 1 h.
+ */
+const EXHAUSTED_NEAR_RESET_MIN = { week: 180, fiveHour: 60 };
+
 /** Marker colour by usage-minus-time in percentage points (§ 2.4). */
-function markerLevel(pct, elapsedPct) {
+function markerLevel(pct, elapsedPct, resetMinutes, windowMin = WINDOW_WK_MIN) {
+  if (resetMinutes !== undefined && pct >= 100) {
+    const near = windowMin <= WINDOW_5H_MIN ? EXHAUSTED_NEAR_RESET_MIN.fiveHour : EXHAUSTED_NEAR_RESET_MIN.week;
+    if (resetMinutes == null || resetMinutes > near) return 'red';
+  }
+  if (resetMinutes === null) return 'white'; // no reset known: no pace verdict
   const diff = pct - elapsedPct;
   if (diff <= 10) return 'white';
   if (diff <= 25) return 'yellow';
@@ -1124,7 +1136,7 @@ function omitWindow(pct, resetMinutes) {
 const WEEKLY_SHOW_BEFORE_RESET_MIN = 1440;
 function omitWeeklyWindow(pct, elapsedPct, resetMinutes) {
   if (resetMinutes == null) return true; // no reset known: no pace, no last-day rule
-  if (markerLevel(pct || 0, elapsedPct) !== 'white') return false;
+  if (markerLevel(pct || 0, elapsedPct, resetMinutes ?? null, WINDOW_WK_MIN) !== 'white') return false;
   return resetMinutes == null || resetMinutes > WEEKLY_SHOW_BEFORE_RESET_MIN;
 }
 
@@ -1159,7 +1171,7 @@ function buildBudgetModel(usageData, delta5h, deltaWk, healthLine, lang = 'de') 
   if (w) {
     const elapsedWk = elapsedOf(w.resetInMinutes, WINDOW_WK_MIN);
     if (!omitWeeklyWindow(w.pct, elapsedWk, w.resetInMinutes)) {
-      const level = markerLevel(w.pct, elapsedWk);
+      const level = markerLevel(w.pct, elapsedWk, w.resetInMinutes ?? null, WINDOW_WK_MIN);
       if (level !== 'white') warn = true;
       bars.push({
         label: 'Wk', pct: w.pct, elapsedPct: elapsedWk, level,
@@ -1172,7 +1184,7 @@ function buildBudgetModel(usageData, delta5h, deltaWk, healthLine, lang = 'de') 
   for (const l of usedScopedLimits(usageData)) {
     const elapsedFb = elapsedOf(l.resetInMinutes, WINDOW_WK_MIN);
     if (omitWeeklyWindow(l.pct, elapsedFb, l.resetInMinutes)) continue;
-    const level = markerLevel(l.pct, elapsedFb);
+    const level = markerLevel(l.pct, elapsedFb, l.resetInMinutes ?? null, WINDOW_WK_MIN);
     if (level !== 'white') warn = true;
     bars.push({
       label: 'Fb', pct: l.pct, elapsedPct: elapsedFb, level,
@@ -1183,7 +1195,7 @@ function buildBudgetModel(usageData, delta5h, deltaWk, healthLine, lang = 'de') 
   // Order is always Wk -> Fb -> 5h.
   if (fw.applies && !omitWindow(fw.pct, fw.resetInMinutes)) {
     // No pace verdict without a known reset (the bar still draws, never as ahead of time).
-    const level = fw.resetInMinutes == null ? 'white' : markerLevel(fw.pct, elapsed5h);
+    const level = markerLevel(fw.pct, elapsed5h, fw.resetInMinutes ?? null, WINDOW_5H_MIN);
     if (level !== 'white') warn = true;
     bars.push({
       label: '5h', pct: fw.pct, elapsedPct: elapsed5h, level,

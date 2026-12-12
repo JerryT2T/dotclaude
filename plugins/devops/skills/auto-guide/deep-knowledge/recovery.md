@@ -69,6 +69,16 @@ refused as left to the user. The block stands; the panel just lives elsewhere:
 
 Everything else (waiting, hidden tab, sleeping, ends) is unchanged.
 
+## Site dialog closes when the panel is touched
+
+The overlay keeps its pointer and focus events from reaching the page's
+`document` listeners (#1351), so a site modal (Radix on Supabase, outside-click
+hooks) stays open while the user works the panel. A page that listens in the
+**capture** phase still sees those clicks. When a `help` or comment reports
+the dialog closing on a panel click: re-send the step (5b) with the action
+inside the dialog first and a `confirm` at the end, and tell the user to collapse
+the panel with **»** while in the dialog and reopen it for **Weiter**.
+
 ## Waiting (5c) — every result
 
 Count **time**, not calls: note when the last real event arrived.
