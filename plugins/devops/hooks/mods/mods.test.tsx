@@ -23,6 +23,7 @@ import {
   budgetBarSvg,
   fableFromLive,
   budgetForBand,
+  liveIsNewer,
   restoredCardText,
   rollBudget,
   windowsFromLive,
@@ -3584,6 +3585,21 @@ test('oq-band-bars: the band draws only the budgetBars-relevant windows (compact
   const rel = bandBarsRelevant(busy, NOW)
   expect(rel.map(x => x.label)).toEqual(['5h'])
   expect(rel[0].short).toBeDefined()
+})
+
+test('2026-12-12 idle session: a usage-live.json reading newer than the stored measure wins Wk and Fable; an older one does not', () => {
+  const measuredAt = NOW - 20 * 60_000
+  // The session's last own measure (before an out-of-cycle reset and further use elsewhere).
+  const stored = { weekly: 16, weeklyResetsAt: NOW + 18 * 3_600_000, fiveHour: null, context: 40, fable: 11, fableResetsAt: NOW + 18 * 3_600_000, measuredAt }
+  const reading = (ageMs: number) => ({ timestamp: new Date(NOW - ageMs).toISOString(), session: { pct: 0, resetInMinutes: null }, weekly: { pct: 17, resetInMinutes: 1080 }, scoped: [{ name: 'Fable', pct: 14, resetInMinutes: 1080 }] })
+  expect(liveIsNewer(stored, reading(60_000))).toBe(true)
+  expect(budgetForBand(stored, reading(60_000), NOW)).toMatchObject({ weekly: 17, fable: 14, context: 40 })
+  // Older than the measure: the stored figures stand.
+  expect(liveIsNewer(stored, reading(30 * 60_000))).toBe(false)
+  expect(budgetForBand(stored, reading(30 * 60_000), NOW)).toMatchObject({ weekly: 16, fable: 11 })
+  // A stored budget from before measuredAt existed keeps its old behaviour.
+  const { measuredAt: _drop, ...legacy } = stored
+  expect(liveIsNewer(legacy, reading(60_000))).toBe(false)
 })
 
 test('#1204 budget after a resume: a fresh usage-live.json fills empty windows, a pre-reset window reads 0 %, no fresh source keeps the dash', () => {

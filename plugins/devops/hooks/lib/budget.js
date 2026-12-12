@@ -324,9 +324,12 @@ function readBudget({ home = os.homedir(), nowMs = Date.now(), env = process.env
  * FAILURE_BACKOFF_MS is not retried — a logged-out profile would otherwise
  * relaunch Edge every 5 min.
  */
-function maybeRefreshUsage(b, { home = os.homedir(), nowMs = Date.now(), env = process.env, pluginRoot = null, unattended = false } = {}) {
+function maybeRefreshUsage(b, { home = os.homedir(), nowMs = Date.now(), env = process.env, pluginRoot = null, unattended = false, maxAgeMinutes = null } = {}) {
   if (!b || b.override) return false;
-  const aged = b.ageMinutes != null && b.refreshDueMinutes != null && b.ageMinutes >= b.refreshDueMinutes;
+  // `maxAgeMinutes`: a viewer (the Home pane on open) wants figures no older than this, whatever the class rules say —
+  // only a fresh reading shows an out-of-cycle reset or another session's use (2026-12-12).
+  const wanted = maxAgeMinutes != null && (b.ageMinutes == null || b.ageMinutes >= maxAgeMinutes);
+  const aged = wanted || (b.ageMinutes != null && b.refreshDueMinutes != null && b.ageMinutes >= b.refreshDueMinutes);
   if (!(b.stale || b.expired || aged)) return false;
   if (!b.expired && b.resetInMinutes != null && b.resetInMinutes <= RESET_IMMINENT_MIN) return false;
   if (b.refreshFailed && b.failedAgeMs != null && b.failedAgeMs < FAILURE_BACKOFF_MS) return false;

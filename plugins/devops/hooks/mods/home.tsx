@@ -33,6 +33,16 @@ import type { BudgetBar, InfoRow, Locale } from './format'
 export const HOME_PANE = 'devops-home'
 const STORE_BATCH = 'homeBatch'
 const STALE_MS = 20_000
+/**
+ * How old the usage figures may be before Home starts a login-free scrape (scripts/usage-refresh.js): on opening the
+ * pane (also the first draw after the app was reopened, the mod reloads then), on ↻, and while it stays open. The
+ * engine reports no app focus or window visibility, so these are the moments Home can see (2026-12-12).
+ */
+export const USAGE_MAX_AGE_MIN = { open: 2, press: 1, open_tick: 10 } as const
+/** One usage-refresh call from the pane per minute at most; the scrape's own machine-wide cooldown still holds. */
+const USAGE_KICK_MS = 60_000
+/** A started scrape takes ~10–60 s: Home reloads after these delays to show its result. */
+const USAGE_RELOAD_MS = [30_000, 75_000]
 const WEEK_MIN = 7 * 24 * 60
 const CONFIRM_PCT = 85
 /** Twin of scripts/bedtime-shutdown.js STALE_MS: a waiting state not updated this long has no watcher behind it. */
@@ -762,6 +772,8 @@ export function refreshHome($: EngineInterface, ctx: HomeCtx, force = false): vo
       await cleanAllCheck($).catch(() => undefined)
       const now = await $.clock.now()
       if (force || !snap || now - snap.at >= STALE_MS) {
+        // No snapshot yet = the pane's first draw since the mod loaded (also after the app was reopened).
+        if (paneOpen) kickUsage($, ctx, snap ? USAGE_MAX_AGE_MIN.open_tick : USAGE_MAX_AGE_MIN.open, now)
         loaded = true
         await load($, ctx)
       }
@@ -771,6 +783,33 @@ export function refreshHome($: EngineInterface, ctx: HomeCtx, force = false): vo
       loading = false
     }
     if (loaded) $.ui.invalidate('ui.render')
+  })()
+}
+
+let usageKickAt = 0
+
+/** Starts a scrape when the figures are older than `maxAgeMin`, then reloads the pane twice to pick its result up. */
+export function kickUsage($: EngineInterface, ctx: HomeCtx, maxAgeMin: number, now: number): void {
+  if (usageKickAt && now - usageKickAt < USAGE_KICK_MS && now >= usageKickAt) return
+  usageKickAt = now || 1
+  void (async () => {
+    let started = false
+    try {
+      const r = await $.process.run(['node', `${$.plugin.root}/scripts/usage-refresh.js`, '--max-age-min', String(maxAgeMin), '--json'], { timeoutMs: BROWSER_TIMEOUT_MS })
+      started = r.exitCode === 0 && /"started"\s*:\s*true/.test(String(r.stdout || ''))
+    } catch {
+      started = false
+    }
+    if (!started) return
+    for (const ms of USAGE_RELOAD_MS) {
+      try {
+        $.clock.after(ms, () => {
+          if (paneOpen) refreshHome($, ctx, true)
+        })
+      } catch {
+        /* the next tick reloads */
+      }
+    }
   })()
 }
 
@@ -799,6 +838,7 @@ export async function toggleHome($: EngineInterface, ctx: HomeCtx): Promise<bool
   }
   paneOpen = true
   await $.ui.open({ id: HOME_PANE, title: '🏠 devops Home', focus: true })
+  kickUsage($, ctx, USAGE_MAX_AGE_MIN.open, await $.clock.now())
   refreshHome($, ctx, true)
   return true
 }
@@ -1833,7 +1873,7 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
         </Box>
       ))}
       {tip('home-refresh-wrap', (
-        pressImg('home-refresh', icon(refreshSvg(ICON_COLOR), ICON_TOP), icon(refreshSvg(ICON_LIT), ICON_TOP), 'Aktualisieren', () => { menuOpen = false; if (tab === 'settings') { loadBrowsers($, now, true); loadStyle($, now, true); loadApiCredit($, now, true); void threadsOn($).then(on => { if (on) loadThreads($, now, true) }) } refreshHome($, ctx, true) })
+        pressImg('home-refresh', icon(refreshSvg(ICON_COLOR), ICON_TOP), icon(refreshSvg(ICON_LIT), ICON_TOP), 'Aktualisieren', () => { menuOpen = false; usageKickAt = 0; kickUsage($, ctx, USAGE_MAX_AGE_MIN.press, now); if (tab === 'settings') { loadBrowsers($, now, true); loadStyle($, now, true); loadApiCredit($, now, true); void threadsOn($).then(on => { if (on) loadThreads($, now, true) }) } refreshHome($, ctx, true) })
       ))}
       {armed ? null : tipCard('home-bed-wrap', bedCtl.tip, { right: true })}
       {tipCard('home-refresh-wrap', s ? `${agoText(now - s.at)} aktualisiert` : 'Lädt …', { right: true })}

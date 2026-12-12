@@ -27,6 +27,8 @@ export type Budget = {
   contextWindow?: number | null
   /** The account has no 5-hour window: none delivered now and none ever (plan.js fiveHourWindow 'none', e.g. a verified Ultra plan). The band then draws no 5h bar. */
   fiveHourNone?: boolean
+  /** When this session's own measure (session.measure) delivered the windows, epoch ms; a newer usage-live.json wins over it. */
+  measuredAt?: number | null
 }
 
 /** copies: undecided safety copies (parked ≥ 3 days); optional so a value stored before it still reads. */

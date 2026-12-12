@@ -244,6 +244,22 @@ describe("maybeRefreshUsage — a dead snapshot starts one detached scraper", ()
     expect(JSON.parse(fs.readFileSync(path.join(root, "scripts", "called.json"), "utf8"))).toEqual(["--quiet", "--login-prompt"]);
   });
 
+  test("maxAgeMinutes: a viewer's wish refreshes a young-but-not-due reading login-free; a fresher one stays (Home pane, 2026-12-12)", async () => {
+    clearMarker();
+    const root = stubRoot();
+    // 15 % of a week, 15 min old: the class rules see no reason to refresh, an out-of-cycle reset would go unseen.
+    const h = withProfile(home({
+      "usage-live.json": { timestamp: iso(NOW - 15 * 60_000), session: { pct: 0, resetInMinutes: null }, weekly: { pct: 15, resetInMinutes: 1126 }, plan: "Ultra", scoped: [{ name: "Fable", pct: 11, resetInMinutes: 1126 }] },
+    }));
+    const b = read(h);
+    expect(maybeRefreshUsage(b, { home: h, nowMs: NOW, env: {}, pluginRoot: root })).toBe(false);
+    expect(maybeRefreshUsage(b, { home: h, nowMs: NOW, env: {}, pluginRoot: root, maxAgeMinutes: 20 })).toBe(false);
+    expect(maybeRefreshUsage(b, { home: h, nowMs: NOW, env: {}, pluginRoot: root, unattended: true, maxAgeMinutes: 2 })).toBe(true);
+    await waitFor(path.join(root, "scripts", "called.json"));
+    expect(JSON.parse(fs.readFileSync(path.join(root, "scripts", "called.json"), "utf8"))).toEqual(["--quiet", "--no-login"]);
+    clearMarker();
+  });
+
   test("second call inside the cooldown does nothing — parallel sessions and every prompt must not stack scrapers", () => {
     const root = stubRoot();
     const h = dead();

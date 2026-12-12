@@ -95,7 +95,6 @@ import {
   budgetForBand,
   bandLastCardFile,
   restoredCardText,
-  bandWindowsCurrent,
   budgetLine,
   cardFromResult,
   checksFrom,
@@ -1188,12 +1187,11 @@ async function readJson($: EngineInterface, path: string): Promise<unknown> {
   }
 }
 
-// #1204: usage-live.json is read only when the stored budget lacks a window (right after a resume), at most every 30 s.
+// #1204: usage-live.json is read at most every 10 s (a 300-byte file; Home's scrape result shows within seconds). It fills a window the stored budget lacks (right after a resume)
+// and wins over the stored one when its reading is newer than this session's last measure (an idle session, 2026-12-12).
 let liveCache: { at: number; live: unknown } | null = null
-const LIVE_CACHE_MS = 30_000
+const LIVE_CACHE_MS = 10_000
 async function bandBudget($: EngineInterface, stored: Budget | null, now: number): Promise<Budget | null> {
-  const cur = bandWindowsCurrent(stored, now)
-  if (cur.weekly && cur.fiveHour) return budgetForBand(stored, null, now)
   if (!liveCache || now - liveCache.at > LIVE_CACHE_MS || now < liveCache.at) {
     let live: unknown = null
     try {
@@ -1844,6 +1842,8 @@ export const register: Register = on => {
         fableResetsAt: b.fableResetsAt ?? null,
         contextTokens: b.contextTokens ?? (prev ? prev.contextTokens ?? null : null),
         contextWindow: b.contextWindow ?? (prev ? prev.contextWindow ?? null : null),
+        // Only a reading that carried a window stamps the time: a newer usage-live.json then wins (budgetForBand).
+        measuredAt: b.weekly != null || b.fiveHour != null ? await $.clock.now() : (prev ? prev.measuredAt ?? null : null),
       }))
     }
     return measured
