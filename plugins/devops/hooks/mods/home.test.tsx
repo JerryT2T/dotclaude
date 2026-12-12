@@ -326,8 +326,9 @@ test('home: Statistik leads with what devops did, measured, and states its cost 
   expect(signedTokens(177_000, 'de')).toBe('+177 k')
   expect(barPct(1, 4)).toBe(25)
   expect(barPct(1, 1000)).toBe(2) // a non-zero side never vanishes
-  // No hook rollup: no balance, no invented net.
-  expect(statModel({ ...d, overhead: null }).cost?.balance ?? null).toBeNull()
+  // No hook rollup: the token log alone carries the own use (#1324); with neither there is no cost, no invented net.
+  expect(statModel({ ...d, overhead: null }).cost!.balance).toEqual({ kept: 200_000, own: 300_000, net: -100_000 })
+  expect(statModel({ ...d, overhead: null, tokens: null }).cost).toBeNull()
   // Main thread and subagents weighed apart; the share is of the whole use.
   const both = statModel({ ...d, tokens: { ...d.tokens, mainCtx: 300_000, subCtx: 100_000, ctx: 400_000, subFresh: 4_000_000, subRead: 100_000_000, subOut: 1_000_000, skipped: 5000 } }).cost!
   const subIn = 1.25 * 4_000_000 + 0.1 * 100_000_000
@@ -337,7 +338,7 @@ test('home: Statistik leads with what devops did, measured, and states its cost 
   expect(both.subShare).toBeGreaterThan(0)
   const bothDetail = costDetail(both, 'de')
   expect(bothDetail[1]).toMatch(/^Subagenten sind \d+ % deines Verbrauchs und zählen mit; im Hauptthread allein 4,5 %\.$/)
-  expect(bothDetail.some(l => l.startsWith('Ausgelassen: ≈ 5,0 k Tokens'))).toBe(true)
+  expect(bothDetail.some(l => l.startsWith('Ausgelassen: ≈ 5 k Tokens'))).toBe(true)
   // Without the token log: the hook output in tokens, no invented share.
   const old = statModel({ ...d, tokens: null }).cost
   expect(old).toMatchObject({ own: 923_000, pct: null, netPct: null })

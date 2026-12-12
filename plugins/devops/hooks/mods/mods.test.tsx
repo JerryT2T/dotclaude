@@ -2371,10 +2371,12 @@ test('footer line: "devops" beside the engine modes; a press opens the devops Ho
   expect(await home.find({ type: 'Text', text: /^≈ 12 %$/ })).toBeDefined() // the cost as a weighted share of the token log
   expect(await home.find({ key: 'home-stat-detail' })).toBeUndefined() // the detail waits behind „mehr“
   await home.press({ key: 'home-stat-more' })
-  expect(await home.find({ key: 'home-stat-balance' })).toBeDefined() // the circa balance stays, in the cost card
-  expect(await home.find({ type: 'Text', text: /^≈ \+13 k$/ })).toBeDefined() // 3 Grep blocks capped at 7,5 k − 1 released − 2 k own
+  // With the token log the net is a signed share of the use (#1324), drawn in place of the circa token balance.
+  expect(await home.find({ key: 'home-stat-netpct' })).toBeDefined()
+  expect(await home.find({ key: 'home-stat-balance' })).toBeUndefined()
+  expect(await home.find({ type: 'Text', text: /^≈ \+3,9 %$/ })).toBeDefined()
   expect(await home.find({ key: 'home-stat-kept' })).toBeDefined()
-  expect(await home.find({ type: 'Text', text: /^Ferngehalten ≈ 15 k: 3 große Suchen/ })).toBeDefined()
+  expect(await home.find({ type: 'Text', text: /^Ferngehalten ≈ 400: 3 Suchen und Lesezugriffe angehalten/ })).toBeDefined()
   expect(await home.find({ type: 'Text', text: /Suchen eingegrenzt/ })).toBeUndefined()
   expect(await home.find({ type: 'Text', text: /devops 9.9.9/ })).toBeDefined()
   // The ⏻ in the head owns on/off now (C17): no switch row in any tab.
