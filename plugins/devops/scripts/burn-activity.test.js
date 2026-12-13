@@ -136,6 +136,10 @@ describe("the PC question is asked once per activity", () => {
     expect(r).toMatchObject({ kept: true, watcherKept: true, pc: { choice: "off" } });
     expect(ba.pc({ set: "on", source: "answer", quote: "mach alles leer", session: "A", ...opts(2, { watcher }) })).toMatchObject({ watcherKept: true, pc: { choice: "off" } });
     expect(ba.pc({ set: "on", source: "answer", quote: "PC anlassen", session: "A", stopWatcher: () => true, ...opts(3, { watcher }) })).toMatchObject({ pc: { choice: "on", source: "answer" }, watcherCancelled: true });
+    // with nothing recorded yet, the watcher's "off" is stored, so the next session does not ask again
+    const w = pjoin(dir, "w.json");
+    ba.pc({ set: "on", source: "preset", session: "A", ...opts(0, { file: w, watcher }) });
+    expect(ba.join({ session: "B", ...opts(1, { file: w }) })).toMatchObject({ askPc: false, pc: { choice: "off", source: "watcher" } });
   });
 
   test("an armed shutdown watcher is a standing PC-off decision", () => {

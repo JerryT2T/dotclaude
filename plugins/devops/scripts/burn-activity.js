@@ -245,7 +245,15 @@ function setDecision(key, choices, { set, source = 'answer', quote, session, now
     // An armed shutdown watcher is somebody's "PC aus" of tonight: only the
     // user's explicit word turns it into "on".
     if (key === 'pc' && set === 'on' && source !== 'answer' && armed()) {
-      return { ok: true, pc: a.pc || { choice: 'off', by: 'bedtime-shutdown', at: iso(now), source: 'watcher' }, changed: false, kept: true, watcherKept: true, ...(downgraded ? { downgraded: { from: 'answer', reason: 'no-explicit-quote' } } : {}) };
+      // Record the watcher's standing "off" when nothing is recorded yet, so a
+      // later join reads it instead of asking the PC question again.
+      if (!a.pc) {
+        a.pc = { choice: 'off', by: 'bedtime-shutdown', at: iso(now), source: 'watcher' };
+        a.ask = null;
+        a.updatedAt = iso(now);
+        write(a);
+      }
+      return { ok: true, pc: a.pc, changed: false, kept: true, watcherKept: true, ...(downgraded ? { downgraded: { from: 'answer', reason: 'no-explicit-quote' } } : {}) };
     }
     const r = decide(a[key], { choice: set, by: session || null, at: iso(now), source });
     a[key] = r.value;
