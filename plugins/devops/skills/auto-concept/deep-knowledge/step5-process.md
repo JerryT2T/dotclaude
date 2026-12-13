@@ -116,10 +116,20 @@ instead, there is no starting point to pick.
   still applied — a liked detail of a non-favourite moves into the
   favourite; a criticism of it is a thing to avoid. Never drop a remark
   because it was written on a design that lost.
-- **`favorite` null** → no starting point was chosen. Decide from the
-  comments: keep every design on (refined per its notes) when the remarks do
-  not prefer one, or consolidate into one design when they point that way —
-  and say which and why in the round's intro.
+- **`favorite` null** → no starting point was chosen. Read the feedback
+  (comments, annotation answers, pins) per design:
+  - feedback on **≥ 2 designs** → **merge-lock**: the next round is ONE
+    consolidated design, mandatory, labelled "So würde ich es bauen" (en:
+    "How I would build it"). Its section carries `data-consolidated`, each
+    adopted part `data-source-design="<design>" data-source-quote="<the
+    owner's comment, verbatim>"` (rendered as a source mark), and a
+    `data-decision="d-confirm"` (confirm · pick design 1 · pick design 2 …,
+    NOT preselected) which keeps #submit-implement-btn locked until answered
+    (templates-stages-free-js.md § Consolidation round). An `implement`
+    payload from a page without the lock in this situation does NOT
+    implement: append the consolidation round instead and say why.
+  - feedback on **at most one** design → keep every design on (refined per
+    its notes) and say so in the round's intro.
 - **`userPins[]`** are the user's own Ctrl + click comments, each tied to a
   spot: read them **per screen**, `design` + `screen` name the page, `x` / `y`
   (percent of the screen's content box, from the top-left) and `target`
@@ -274,6 +284,12 @@ external systems change** — with one difference: the next round belongs to `ne
 
 ## 5b · implement steps 1–4
 
+0. **Merge-lock check.** A design-round submission with `favorite: null` and
+   feedback on ≥ 2 designs (§ 5a → Favourite and user pins) is not
+   implemented, even as an `implement` payload: append the consolidation
+   round (`data-consolidated`) as in iterate steps 3–5 and stop. Only a
+   consolidated round whose `d-confirm` was answered is built.
+
 1. **Summarize** what was selected/rejected/commented. **Mappings:** the
    assignment IS the spec — generate the component / view / data projection
    per target with exactly the assigned items in `order`, never quietly
@@ -356,6 +372,32 @@ external systems change** — with one difference: the next round belongs to `ne
      object its hover label and link target.
    - **Gaps are shortfalls.** Every `partial` / `not done` line becomes a Fund
      with data-oq-origin="shortfall" and its reason (§ Open points admission gate).
+   - **Runtime prerequisites per package (#1361).** Before dispatch, the
+     brief lists for each package what it needs to run for a real person, not
+     only for its tests: a signed-in user, client ids or secrets, admin
+     switches, a launcher or tray entry, seed data. A prerequisite that lives
+     in another package of this order is a dependency (wave order). One that
+     lives in an **open Etappe** of a staged concept, or in no package at all,
+     is never left to chance: stub it in this order (a minimal local stand-in,
+     named in the report) or put it in front of the person before dispatching.
+     A built stage that cannot be used without an unbuilt one is the failure
+     this prevents (`step5-stages.md` § Etappen · build and close out one at a time).
+   - **Side sessions do not skip the close-out (#1361).** When the work runs
+     in other sessions (side sessions, threads, worktree agents), this session
+     stays the coordinator: it collects their results, runs the independent
+     check above on the merged result, and appends the final report itself,
+     with before/after screenshots of each concept screen against the built
+     one and the review button („Abweichungen vom Konzept zeigen“). Green
+     tests in each session are not the report.
+   - **First run on fresh data before „fertig“ (#1361).** The final report
+     walks the owner's first run: start the app the way the person will
+     (launcher, not the dev command), on fresh data (empty profile, new
+     database, no seeded test user), through the concept's main flow. Each
+     step it passes is evidence; each step it cannot pass (no sign-in, no
+     launcher, private values on a shared screen, a screen unlike the mock)
+     is a shortfall. Where a fresh start is not possible here (no device, an
+     external account), the report names the step as a 👉 point instead of
+     claiming it works.
 
    **Design concepts: build to the mocks, prove parity (#935).** A design
    concept's approved behaviour lives in its round fragments — the mock

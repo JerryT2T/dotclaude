@@ -585,6 +585,7 @@ describe("session side — record, digest, mark", () => {
     expect(r.next).toMatch(/MANDATORY/);
     expect(r.next).toMatch(/CronCreate/);
     expect(r.next).toMatch(/§ Wake/);
+    expect(r.next).toMatch(/in 5 min/); // learned 2026-12-13: the first check must come soon
     const src = fs.readFileSync(path.join(__dirname, "concept-artifact.js"), "utf8");
     expect(src).not.toMatch(/no crons/i);
   });
@@ -642,6 +643,21 @@ describe("session side — record, digest, mark", () => {
     expect(buildArtifactHints(dir)).toMatch(/Open artifact concept 2026-x .* at https:\/\/claude\.ai\/artifact\/0f3a9c2e/);
     run({ cmd: "close", page: "docs/concepts/2026-x.html", root: dir });
     expect(buildArtifactHints(dir)).toBe("");
+  });
+
+  test("mark refuses to close an implement order before the page shows its result (learned 2026-12-13)", () => {
+    const page = "docs/concepts/2026-impl.html";
+    fs.mkdirSync(path.join(dir, "docs", "concepts"), { recursive: true });
+    fs.writeFileSync(path.join(dir, page), '<section data-iteration="1"></section><section data-iteration="2"></section>');
+    const f = path.join(dir, ".claude", "concepts", "2026-impl", "artifact.json");
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, JSON.stringify({ slug: "2026-impl", page, url: null, open: true, processed: [], implement_order: { id: "s2", doc_id: "s2", round: "2" } }));
+    const early = run({ cmd: "mark", page, ids: "s2", root: dir });
+    expect(early.ok).toBe(false);
+    expect(early.reason).toMatch(/final report/);
+    expect(JSON.parse(fs.readFileSync(f, "utf8")).processed).toEqual([]);
+    fs.writeFileSync(path.join(dir, page), '<section data-iteration="1"></section><section data-iteration="2"></section><section data-iteration="3" data-final-report></section>');
+    expect(run({ cmd: "mark", page, ids: "s2", root: dir })).toMatchObject({ ok: true, processed: ["s2"] });
   });
 
   test("the session-start hint skips stale, foreign and malformed records", () => {

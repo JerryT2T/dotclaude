@@ -235,6 +235,8 @@ const flags = atom({ plugin: 'devops', key: 'flags' } as const, { noticesShown: 
 // Redraw clock of the Agents pane while a subagent runs.
 const tick = atom({ plugin: 'devops', key: 'tick' } as const, 0, { shape: 'tick-1' })
 // Passive Spike 1 (docs/dev/mods.md): the first request of a main turn after a long pause.
+// #1343: the finished-card heading this session last reported to its parent — one note per outcome, not per re-render.
+const parentNoted = atom({ plugin: 'devops', key: 'parentNoted' } as const, '' as string, { shape: 'parent-noted-1' })
 const spike = atom({ plugin: 'devops', key: 'spike' } as const, { lastMainEnd: 0, armed: null } as SpikeWatch, { shape: 'spike-1' })
 const TICK_MS = 5000
 // Band look: the card's lilac › and amber, the divider and rail of the concept (rounds/02.html).
@@ -726,6 +728,30 @@ async function probeParentOfSelf($: EngineInterface): Promise<{ parent: string; 
     return { parent, name }
   } catch {
     return null
+  }
+}
+
+/**
+ * #1343: a side session whose card turns green (shipped, released, delivered, done) tells its parent, so a parent that
+ * only waited on it (`👉 ➜ 🔗`) renders a fresh card and turns green too. The app wakes a parent only for side-session
+ * turns it started itself; a turn the person drove in the side session's own chat (typing "ship" there) used to leave
+ * the parent stale until someone wrote in it. The parent decides from its own linked-session state (another side
+ * session still open, an own mandatory step) — this note only gives it the turn. One note per outcome heading; no
+ * parent, an older app or a failed send stays silent.
+ */
+async function notifyParentOfFinish($: EngineInterface, heading: string): Promise<void> {
+  try {
+    const outcome = noteSafe(heading.replace(/^(?:🟩|👉|⏳|🟥|🟦)\s*/u, ''))
+    if (!outcome || (await read($, parentNoted)) === outcome) return
+    const parent = await probeParentOfSelf($)
+    if (!parent) return
+    await update($, parentNoted, () => outcome)
+    await $.mcp.call('ccd_session_mgmt', 'send_message', {
+      session_id: parent.parent,
+      message: `<side-sessions-event>Side session finished: ${parent.name || 'unnamed'} — ${outcome}</side-sessions-event>`,
+    })
+  } catch {
+    /* no parent tool, older app: the note is a courtesy */
   }
 }
 
@@ -1685,6 +1711,7 @@ export const register: Register = on => {
         if (isShippedCard(view)) await update($, settled, () => true)
         if (isReleaseCard(view)) await update($, released, () => ({ line: releaseLine(view.heading), at: view.at }))
         if (view.title) await update($, lastCard, () => ({ title: view.title, at: view.at }))
+        if (isShippedCard(view)) await notifyParentOfFinish($, view.heading)
         const text = recapCardText(view)
         if (text) {
           const at = await $.clock.now()

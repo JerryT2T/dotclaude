@@ -232,8 +232,9 @@ const DECISION_TOOL = 'mcp__hearthbot__request_decision';
 function threadQuestionText(renameCall) {
   return [
     `${MARKER} BLOCKED: this is a Claude Projects thread — AskUserQuestion has no card here.`,
-    `Clickable first: when ${DECISION_TOOL} is in your tool list (deferred → load it with ToolSearch "select:${DECISION_TOOL}"), ask each single-choice question with that card — options in the skill's order, the recommended one first — and the person's pick arrives as the answer. Multi-select questions, more questions than the card holds, or the tool missing or refused → the numbered reply below.`,
-    'Otherwise ask in the thread as ONE message:',
+    `Clickable first: when ${DECISION_TOOL} is in your tool list (deferred → load it with ToolSearch "select:${DECISION_TOOL}"), put EACH question on its own card — several questions → several cards, options in the skill's order, the recommended one first — and the person's picks arrive as the answers. A multi-select question becomes a single-choice card: the recommended combination (e.g. "Alle") first, the single items after it.`,
+    'No such tool in this session (or refused) → hand the questions to the coordinator instead of typing a list: ONE send_message to "@parent" (visibility "sent_to_shared_agent"; or message_coordinator) with the questions and options verbatim and the request to put each question on its own decision card for the person and relay the picks back; then end the turn. The person asked for clickable choices, not a text list (2026-12-13).',
+    'Only when no coordinator route works either, ask in the thread as ONE message:',
     `1. ${require('./project-thread').POST_TOOL} with the questions numbered 1., 2., … — each with its options lettered a), b), … (the recommended one first, marked "(recommended)"), short, no other text — and in the SAME message ${renameCall}.`,
     "2. Then end the turn: no further text, no tool calls. The person's next message is the answer (\"1a 2b\", a number, a letter or free text); do not ask again, read it as given. The next prompt's title step puts the ⏳ head back.",
     'A skill that asked with AskUserQuestion (do-run router, auto-concept, …) keeps its question texts and options exactly as written — only the channel changes. Rename failing or missing: skip it silently. Do not mention this to the person.',

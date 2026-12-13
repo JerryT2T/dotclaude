@@ -272,7 +272,7 @@ function record(opts) {
     ...(prev.url ? { release: 'This redeploy is the next round: digest a fresh submissions listing, mark --ids <markIds>, then send ops.unacked as one ArtifactData batch, so every waiting view switches to the new round.' } : {}),
     // Nothing else wakes the session on a submit. Named here because this is
     // the last step every publisher runs.
-    next: 'MANDATORY before the turn ends: arm ONE read-back check (send_later if you have it, else a one-shot CronCreate) in 20 min, doubling the gap while nothing came but never past 30 min and with no stop while the page is open (artifact-fallback.md § Wake), and tell the person once to say here when they have decided.',
+    next: 'MANDATORY before the turn ends: arm ONE read-back check (send_later if you have it, else a one-shot CronCreate) in 5 min (a person who submits right away must not wait 20 min), doubling the gap while nothing came (5, 10, 20) but never past 30 min and with no stop while the page is open (artifact-fallback.md § Wake), and tell the person once to say here when they have decided.',
   };
 }
 
@@ -283,11 +283,33 @@ function protocolHint(rec) {
   return PROTOCOL_HINT;
 }
 
+/**
+ * True when the built page holds a final report or a round after `round`.
+ * An unreadable page or an unknown round counts as true: the guard only stops
+ * a mark it can prove early, never one it cannot judge.
+ */
+function hasRoundAfter(page, root, round) {
+  const n = Number(round);
+  if (!Number.isFinite(n)) return true;
+  let html;
+  try { html = fs.readFileSync(path.resolve(root || process.cwd(), page), 'utf8'); } catch { return true; }
+  if (/\sdata-final-report[\s=>]/.test(html)) return true;
+  return [...html.matchAll(/data-iteration="(\d+)"/g)].some((m) => Number(m[1]) > n);
+}
+
 function mark(opts) {
   if (!opts.page || !opts.ids) return { ok: false, reason: 'mark needs --page and --ids' };
   // No record (a thread that never ran record): start one, the ids matter more than the url.
   const rec = readRecord(opts.page, opts.root) || { slug: slugOf(opts.page), page: String(opts.page).replace(/\\/g, '/'), url: null, open: true, processed: [] };
   const ids = String(opts.ids).split(',').map((s) => s.trim()).filter(Boolean);
+  // An implement order is processed only once its result is on the page: a
+  // `_processed_at` releases the waiting panel and reloads every open view, so
+  // marking it before the final report (or the next round) is built shows the
+  // person the same round again, open to submit, instead of "in Umsetzung".
+  const pending = rec.implement_order;
+  if (pending && !opts.force && (ids.includes(pending.id) || ids.includes(pending.doc_id)) && !hasRoundAfter(opts.page, opts.root, pending.round)) {
+    return { ok: false, reason: `implement order ${pending.id} (round ${pending.round}) is not done on the page: build and publish the final report (or the next round) first, then mark. --force only to drop the order.` };
+  }
   const set = new Set(rec.processed || []);
   ids.forEach((id) => set.add(id));
   rec.processed = [...set].slice(-500);

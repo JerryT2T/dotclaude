@@ -262,9 +262,10 @@ with an overview table carrying a recommendation column and jump links
    takes — the usual case) or `"topics"`. Only on `alternatives` the
    user may star one design as **Favourite** (`favorite` in the payload,
    optional, at most one): it is the starting point of the next round, and
-   comments on the other designs are still applied; without one Claude
-   decides from the comments (step5-process.md § 5a → Favourite and user
-   pins).
+   comments on the other designs are still applied; without one and with
+   feedback on ≥ 2 designs the next round is ONE consolidated design, never
+   a pick by Claude (step5-process.md § 5a → Favourite and user pins,
+   merge-lock).
 
    **Orthogonality — a view never re-asks the design choice.** The call
    *between* the designs is made in the 💬 dock (per-design and per-screen
@@ -275,6 +276,27 @@ with an overview table carrying a recommendation column and jump links
    distinguish them ("sidebar as in A" vs "tabs as in B"), as its
    alternatives; it never argues for or against one design in its prose;
    and it never pre-decides a design through its default selection.
+
+## 1a · One design axis per round
+
+   The designs of one `alternatives` round differ at exactly ONE declared
+   node of the visual hierarchy (page > region/panel > element), named in
+   `data-design-axis="…"` on the iteration section and in the round intro
+   ("This round varies: …"). Everything else is held identical.
+
+   - **Hierarchical.** Everything BELOW the axis node may differ freely, as
+     much as the concept wants: axis = the whole page → anything below may
+     differ; axis = a menu panel → its elements differ in any number;
+     axis = one button → only the button differs and its surrounding panel
+     is shown for review only. In doubt the axis is the whole page.
+   - **Siblings are not varied together.** Independent regions or topics at
+     the same level (the horizontal axis) never vary in one round: each
+     becomes its own Etappe, built one after the other. Up to 7 Etappen;
+     more than 7 → aggregate to a higher level (a region instead of its
+     elements).
+   - A design that differs at a second, unrelated node breaks the rule:
+     the owner then answers a different topic per design and no design can
+     be chosen. Gate V10 warns when the axis is not declared.
 
 ## 1a · Orthogonality test
 

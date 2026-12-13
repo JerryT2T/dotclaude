@@ -1240,6 +1240,10 @@ function findDesignAuthoringWarnings(html) {
       warnings.push({ kind: 'overview-set', at: g.at,
         why: `iteration ${g.n}: ${g.designs.length} designs but ${set ? `data-design-set="${set}" is neither "alternatives" nor "topics"` : 'no data-design-set'} — set "alternatives" when the designs answer the same thing (favourite ☆ on), "topics" when they show different topics (templates-design-views.md § Variant overview)` });
     }
+    if (set && set.trim() === 'alternatives' && !(attrOf(g.tag, 'data-design-axis') || '').trim()) {
+      warnings.push({ kind: 'overview-axis', at: g.at,
+        why: `iteration ${g.n}: ${g.designs.length} "alternatives" designs but no data-design-axis — name the ONE node of the visual hierarchy (whole page / panel / element) at which they differ; everything else is held identical (step1-templates.md § 1a · One design axis per round)` });
+    }
     for (const d of g.designs) {
       const missing = [];
       const motto = attrOf(d.tag, 'data-design-motto');

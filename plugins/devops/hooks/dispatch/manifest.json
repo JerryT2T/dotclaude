@@ -287,7 +287,8 @@
       },
       {
         "hooks": [
-          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/post-tool-use/post.design.remind.js\"" }
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/post-tool-use/post.design.remind.js\"" },
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/post-tool-use/post.api.cache.js\"", "timeout": 5 }
         ],
         "matcher": "Edit|Write"
       },
@@ -359,6 +360,12 @@
           { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/post-tool-use/post.test.release.js\"", "timeout": 5, "commandFilter": "\\b(?:npm|vitest)\\b" }
         ],
         "matcher": "Bash|PowerShell"
+      },
+      {
+        "hooks": [
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/post-tool-use/post.tools.omitted.js\"", "timeout": 5 }
+        ],
+        "matcher": "^mcp__(?!ccd_|plugin_devops_|hearthbot__)"
       }
     ],
     "PostToolUseFailure": [

@@ -1484,7 +1484,9 @@ const HEADINGS = {
         ? c.unmet + (c.unmet === 1 ? ' unerfüllter Anforderung' : ' unerfüllten Anforderungen')
         : c.n + (c.n === 1 ? ' teilweise erfüllter Anforderung' : ' teilweise erfüllten Anforderungen')}?`,
     'ship-blocked': (c) => `${c.reason} umgehen und trotzdem shippen?`,
-    'ship-successful': (c) => !c.ring
+    'ship-successful': (c) => c.untagged
+      ? `${c.ver} → ${c.base} — gemergt, kein Release-Tag.`
+      : !c.ring
       ? `${c.ver} → ${c.base}${c.shipTail}.`
       : c.landed === 'stable' ? `${c.ver} — stable.`
         : c.landed === 'beta' ? `${c.ver} — nach Stable promoten?`
@@ -1529,7 +1531,9 @@ const HEADINGS = {
         ? c.unmet + (c.unmet === 1 ? ' unmet requirement' : ' unmet requirements')
         : c.n + (c.n === 1 ? ' partially met requirement' : ' partially met requirements')}?`,
     'ship-blocked': (c) => `Bypass ${c.reason} and ship anyway?`,
-    'ship-successful': (c) => !c.ring
+    'ship-successful': (c) => c.untagged
+      ? `${c.ver} → ${c.base} — merged, no release tag.`
+      : !c.ring
       ? `${c.ver} → ${c.base}${c.shipTail}.`
       : c.landed === 'stable' ? `${c.ver} — stable.`
         : c.landed === 'beta' ? `${c.ver} — promote to stable?`
@@ -1566,6 +1570,20 @@ const HEADINGS = {
  * HEADINGS key that writes the sentence. One function for both surfaces, so
  * title and CTA cannot drift.
  */
+/**
+ * #1356: a merged ship that created NO ring tag (`delivery.ship.tag: null`,
+ * the ship result's `tagSkipped` — e.g. bump none). One place for every
+ * path: such a ship never reads "Released Alpha" and offers nothing to promote.
+ */
+function shipUntagged(delivery) {
+  return !!(delivery && delivery.ship && delivery.ship.tag === null);
+}
+
+/** The ship landed on the ring ladder: a promote stage, a remote, and a tag. */
+function shipOnRing(delivery, state) {
+  return !!delivery.promote && state.mode !== 'git-no-remote' && !shipUntagged(delivery);
+}
+
 function cardHead(input, key, delivery, state) {
   const plan = linkedPlanFor(input, key, 'de');
   if (plan && plan.head) return { id: plan.head.id, mandatory: plan.head.mandatory, hkey: 'linked', plan };
@@ -1575,7 +1593,8 @@ function cardHead(input, key, delivery, state) {
   const hkey = fileDone ? 'done-files'
     : key === 'ready' && isLocalDone(input) ? 'done-local' : noShip ? key + '-local' : key;
   const id = titleStateForKey(hkey, {
-    ring: !!delivery.promote && state.mode !== 'git-no-remote',
+    ring: shipOnRing(delivery, state),
+    untagged: shipUntagged(delivery),
     landed: delivery.promote && delivery.promote.current,
     // Ship + promote in one run: the merge happened in THIS run (state.merged);
     // a promote-only card carries the ladder (and often delivery.ship) but no merge.
@@ -2092,7 +2111,9 @@ function decisionContext(input, key, delivery, state, lang) {
     shipTail: one ? [one.tag, one.channel].filter(Boolean).map(s => ' · ' + s).join('') : '',
     // AUD-C015: a ship without a remote has no channel tags to move —
     // promote.js needs origin — so no ring heading and no Promote buttons.
-    ring: !!delivery.promote && state.mode !== 'git-no-remote',
+    ring: shipOnRing(delivery, state),
+    // #1356: merged without a ring tag — the heading says so instead of "Released Alpha".
+    untagged: shipUntagged(delivery),
     base: (delivery.ship && delivery.ship.base) || state.merged || 'main',
     n: redCount || unmetCount || 1,
     // What the ready-red heading names: red tests first, else unmet
@@ -2139,6 +2160,8 @@ function buildContextLine(input, key, delivery, lang) {
   if (key === 'aborted' && input.cta && input.cta.info) return '› ' + input.cta.info;
   // Paused (#548): the one thing left to say is how to pick it up again.
   if (key === 'paused') return '› ' + pausedResumeLine(input.pause, lang);
+  // #1356: why Promote is missing on a merged ship without a ring tag.
+  if ((key === 'ship-successful' || key === 'ship-successful-kept') && shipUntagged(delivery)) return '› ' + untaggedNote(delivery, lang);
   // A page built for the user to try is the one place to go — linked like the concept page.
   if (isPreviewUrl(input.preview)) return '› ' + input.preview.trim();
   // #693: the close-out happens on the page — its URL is the one place to go.
@@ -2147,6 +2170,18 @@ function buildContextLine(input, key, delivery, lang) {
     return url ? '› ' + url : '';
   }
   return '';
+}
+
+/** The context line of a merged ship without a ring tag (#1356): the reason and the one fix. */
+function untaggedNote(delivery, lang) {
+  const raw = String((delivery.ship && delivery.ship.tagSkipReason) || '').trim();
+  const bumpNone = !raw || /bump:?\s*none/i.test(raw);
+  if (lang === 'en') {
+    const why = bumpNone ? 'bump none left the version unchanged, so no ring tag was created' : raw.replace(/[.\s]+$/, '');
+    return `No Promote: ${why}. To release, bump the version (or tag the component) and ship again.`;
+  }
+  const why = bumpNone ? 'bump none ließ die Version unverändert, daher kein Ring-Tag' : raw.replace(/[.\s]+$/, '');
+  return `Kein Promote: ${why}. Für ein Release die Version bumpen (oder die Komponente taggen) und erneut shippen.`;
 }
 
 /** Decision keys with nothing to decide — no buttons even when otherwise clickable. */
@@ -3749,6 +3784,8 @@ server.registerTool(
           ship: z.object({
             version: z.string(),
             base: z.string().optional(),
+            tag: z.string().nullable().optional().describe("The ring tag the ship created (ship_run / ship_release result `tag`). null = merged WITHOUT a tag (`tagSkipped`, e.g. bump none): the heading says no release tag and nothing to promote, never 'Released Alpha' (#1356). Omit when unknown."),
+            tagSkipReason: z.string().optional().describe("With tag: null — the result's `tagSkipReason` (or `tagWarning`), shown as the card's context line."),
             components: z.array(z.object({
               name: z.string().describe("Display name, e.g. 'Desktop app'."),
               version: z.string().describe("The component's own version."),

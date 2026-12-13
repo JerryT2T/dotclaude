@@ -260,6 +260,22 @@ describe("document pins · eye, ? badges, frozen, design regression", () => {
     expect(document.querySelector(".dpin-hint").hidden).toBe(true);
   }, BOOT_TIMEOUT);
 
+  test("#1348: on a decision round the hint shows once per browser; a Ctrl shortcut disarms at once", async () => {
+    const { window, document } = await boot(fixture("decision"));
+    key(window, document.body, { key: "Control", code: "ControlLeft", ctrlKey: true });
+    expect(document.querySelector(".dpin-hint").hidden).toBe(false);
+    // Ctrl+C is a shortcut, not the note gesture: armed state and pill go.
+    key(window, document.body, { key: "c", code: "KeyC", ctrlKey: true });
+    expect(document.body.classList.contains("dpin-armed")).toBe(false);
+    expect(document.querySelector(".dpin-hint").hidden).toBe(true);
+    key(window, document.body, { key: "Control", code: "ControlLeft" }, "keyup");
+    // Second press: the gesture still arms (crosshair), the pill stays away.
+    key(window, document.body, { key: "Control", code: "ControlLeft", ctrlKey: true });
+    expect(document.body.classList.contains("dpin-armed")).toBe(true);
+    expect(document.querySelector(".dpin-hint").hidden).toBe(true);
+    expect(window.localStorage.getItem("concept-dpin-hint-seen")).toBe("1");
+  }, BOOT_TIMEOUT);
+
   test("a frozen round shows its baked pins read-only; entries without an anchor are ignored", async () => {
     const html = fixture("decision").replace(
       /(<section id="iter-1"[^>]*>)/,

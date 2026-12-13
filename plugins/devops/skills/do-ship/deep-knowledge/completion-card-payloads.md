@@ -169,6 +169,12 @@ gate block names each undeployed artifact — so a merged-but-undeployed ship is
 **only for ring-model projects**; `ship.components` when Step 1's `components` hint is non-empty
 (multi-app repo): § Delivery track.
 
+**Ship without a ring tag (#1356).** Pass the result's `tag` as `delivery.ship.tag`. When the
+result says `tagSkipped` / `tag: null` (bump `none`, a deliberate `tag: null`), pass
+`ship: { version, base, tag: null, tagSkipReason: <result.tagSkipReason || result.tagWarning> }`:
+the heading then reads "gemergt, kein Release-Tag" under a `Merged` head, the context line says why
+Promote is missing, and no promote button is drawn — never "Released Alpha" for a ship nothing tagged.
+
 ## Session archive conditions
 
 For the `[SESSION ARCHIVE]` block of a merged card in the Desktop app:

@@ -207,7 +207,11 @@ report surface; jargon, file paths and numbers only in the 🛠 fold. Top → bo
    route → § Try-it sign-in (#933).**
 4. **"Was es aushält"** — `.fr-holds`: at most three requirement bars (below).
 5. **Prüftiefe** — `.fr-depth`: visible at once, what passed last and what was not
-   done next. The whole ladder is the tooltip (below). **Design implement (#935):**
+   done next. The whole ladder is the tooltip (below). **Erster Start (#1361):**
+   the top rung of every implement report is the owner's first run on fresh data
+   (launcher, empty profile, the main flow; `step5-process.md` § 5b · implement
+   steps 1–4); test results alone never reach it, and a step that failed or could
+   not run is a shortfall or a 👉 point. **Design implement (#935):**
    the parity checklist goes into the "🛠 Für Entwickler" fold as one line per
    checklist item with its parity status (`met` / `partial` / `unmet`) and the
    evidence (screenshot pair, sampled frame); a geometry line (#1229) shows

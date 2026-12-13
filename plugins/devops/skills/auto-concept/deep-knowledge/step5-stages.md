@@ -36,6 +36,11 @@ closed stage.
 - **Brief** = `briefs/implement-<id>.md`, built from that Etappe's baked
   rounds only. Reality check, `auto-agents`, acceptance table and the
   independent check as for every implement.
+- **Prerequisites in open Etappen (#1361).** The brief's runtime
+  prerequisites (`step5-process.md` § 5b · implement steps 1–4) are checked
+  against the other Etappen: a sign-in, account or admin switch this Etappe
+  needs but an open Etappe owns is stubbed in this order or asked before
+  dispatch, never left for the first run to discover.
 - **Commit** the built Etappe on the session branch before the report goes
   out, so the next Etappe's merge of main and reality check start clean.
 - **Report** = a final-report round with `data-final-report data-stage="<id>"`

@@ -250,6 +250,9 @@
         "post.design.remind"
       ],
       [
+        "post.api.cache"
+      ],
+      [
         "post.run.contract"
       ],
       [
@@ -287,6 +290,9 @@
       ],
       [
         "post.test.release"
+      ],
+      [
+        "post.tools.omitted"
       ]
     ],
     "PostToolUse:fast": [

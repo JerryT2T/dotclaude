@@ -159,6 +159,11 @@ const TOPIC_MAP = [
     patterns: [/\bdesktop.*test/i, /\bcomputer.?use.*test/i, /\bvisual.*ui.*test/i],
   },
   {
+    file: 'prompt-cache.md',
+    specificity: 2,
+    patterns: [/\bprompt.?cache/i, /\bcache.?hit.?rate/i, /\bcache_control\b/i, /\bcache.?(?:breaker|miss)/i],
+  },
+  {
     file: 'fact-verification.md',
     specificity: 2,
     patterns: [/\bfact.*verif/i, /\bfakten.*pr[uü]f/i, /\bclaim.*check/i],

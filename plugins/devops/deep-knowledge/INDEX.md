@@ -51,6 +51,7 @@ Quick-reference for all deep-knowledge topics. Read this FIRST to find the right
 | [preview-testing.md](preview-testing.md) | Built-in Browser Pane — Capabilities & Limits | Canonical reference for the Desktop **built-in browser pane** |
 | [project-instructions-snippet.md](project-instructions-snippet.md) | Claude Project — text for the project instructions | The one source of the text a Claude Project's instructions (Project settings ... |
 | [project-setup.md](project-setup.md) | Project Setup — Repo Hygiene | How to audit or initialize a project's repository structure: .gitignore, LICE... |
+| [prompt-cache.md](prompt-cache.md) | Prompt Cache — rules for code that calls the Claude API | Applies to any project code that sends requests to the Claude API |
 | [readme-standards.md](readme-standards.md) | README Standards | How to create, rewrite or substantially update a README.md: a polished, moder... |
 | [responsive-testing.md](responsive-testing.md) | Responsive Testing — Multi-Viewport Verification | Multi-device web apps require verification at phone, tablet, and desktop |
 | [run-contract.md](run-contract.md) | Run Contract — what the user chose in do-run is enforced, not hoped for | A hook records the answers to `do-run`'s questions and refuses the tool call ... |

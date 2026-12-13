@@ -219,3 +219,87 @@ document.addEventListener('change', e => {
   if (typeof updateCloseoutButton === 'function') updateCloseoutButton();
 });
 ```
+
+## Consolidation round
+
+A round marked `data-consolidated` is the ONE consolidated design that follows
+a design round submitted without a favourite but with feedback on ≥ 2 designs
+(step5-process.md § 5a → merge-lock). Two engine duties:
+
+1. **Implement lock.** While the live round is `[data-consolidated]` and its
+   `[data-decision="d-confirm"]` has no checked option (the author writes it
+   with NOT preselected: "confirm" / "pick design 1" / "pick design 2" / …),
+   `#submit-implement-btn` is `aria-disabled="true"` (a native `disabled` would
+   swallow the hover that shows the tooltip) with the reason in `data-tip`; a
+   capture-phase guard stops click / Enter / Space on it. Answering the
+   decision unlocks it; other rounds are untouched.
+2. **Source marks.** Every `[data-source-design]` part gets a small chip
+   "aus {design}" (`data-source-quote` = the owner's comment, verbatim). The
+   chip is a `<button>` (keyboard-operable, `data-tip`), a click toggles the
+   verbatim quote under the part.
+
+```javascript
+// ── Consolidation round: merge-lock + source marks ──
+function _consLive() {
+  const s = document.querySelector('section[data-iteration][data-active]');
+  return s && s.hasAttribute('data-consolidated') ? s : null;
+}
+function consolidationLocked() {
+  const s = _consLive();
+  if (!s) return false;
+  const d = s.querySelector('[data-decision="d-confirm"]');
+  if (!d) return true;   // a consolidated round without its confirm decision never implements
+  return !d.querySelector('input:checked');
+}
+function renderConsolidation() {
+  const btn = document.getElementById('submit-implement-btn');
+  if (btn) {
+    const lock = consolidationLocked();
+    if (lock) {
+      if (btn.dataset.consTip == null) btn.dataset.consTip = btn.dataset.tip || '';
+      btn.setAttribute('aria-disabled', 'true');
+      btn.dataset.tip = '{{consolidate.locked}}';
+    } else if (btn.getAttribute('aria-disabled') === 'true' && btn.dataset.consTip != null) {
+      btn.removeAttribute('aria-disabled');
+      if (btn.dataset.consTip) btn.dataset.tip = btn.dataset.consTip; else delete btn.dataset.tip;
+      delete btn.dataset.consTip;
+    }
+  }
+  const s = _consLive();
+  if (!s) return;
+  s.querySelectorAll('[data-source-design]:not([data-src-ready])').forEach(part => {
+    part.setAttribute('data-src-ready', '');
+    const design = part.getAttribute('data-source-design');
+    const quote = part.getAttribute('data-source-quote') || '';
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'src-mark';
+    chip.textContent = '↗ ' + design;
+    chip.dataset.tip = '{{consolidate.source}}'.replace('{design}', design).replace('{quote}', quote);
+    chip.setAttribute('aria-label', '{{consolidate.source_open}}');
+    chip.setAttribute('aria-expanded', 'false');
+    const box = document.createElement('span');
+    box.className = 'src-quote';
+    box.hidden = true;
+    box.textContent = quote;
+    chip.addEventListener('click', () => {
+      box.hidden = !box.hidden;
+      chip.setAttribute('aria-expanded', String(!box.hidden));
+    });
+    part.append(chip, box);
+  });
+}
+(function bootConsolidation() {
+  const guard = e => {
+    const b = e.target && e.target.closest && e.target.closest('#submit-implement-btn');
+    if (!b || b.getAttribute('aria-disabled') !== 'true') return;
+    if (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault(); e.stopImmediatePropagation();
+  };
+  ['click', 'keydown'].forEach(t => document.addEventListener(t, guard, true));
+  document.addEventListener('change', renderConsolidation);
+  setInterval(renderConsolidation, 500);   // round switches and the heartbeat re-enabling the buttons
+  if (document.readyState !== 'loading') renderConsolidation();
+  else document.addEventListener('DOMContentLoaded', renderConsolidation);
+})();
+```
