@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.439.0] — 2026-12-13
+
+### Added
+- auto-concept design rounds vary one declared axis in the visual hierarchy (page, panel or element); sibling topics become Etappen (#1362)
+- Scattered feedback without a favourite leads to one consolidated design; implement stays locked until the owner confirms, and adopted parts show where they came from (#1362)
+- Implement plans list runtime prerequisites per package, and the final report records the owner's first run on fresh data (#1361)
+- Prompt-cache knowledge for code that calls the Claude API (#1350)
+- A connector's "results omitted" notice is treated as a finding (#1349)
+
+### Fixed
+- The completion card says "Merged" for a ship without a ring tag (#1356)
+- The Ctrl note hint on decision pages shows once per browser (#1348)
+- The parent session is told when a side session finishes in its own chat (#1343)
+- Claude Project threads put each start question on its own decision card
+- Artifact concept pages are checked for submissions after 5 minutes
+- An implement order on an artifact concept page stays open until its final report is published
+
 ## [0.438.10] — 2026-12-13
 
 ### Fixed
