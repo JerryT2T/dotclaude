@@ -232,6 +232,12 @@ Step 5a/5b are done:
    brief is the agent's only view of the conversation, so a nuance missing
    here is missing on the page. It covers:
    - the template, what this round must ask or show, and why;
+   - for a design round: the ONE axis it varies (step1-templates.md § 1a ·
+     One design axis per round; `data-design-axis`, named in the intro,
+     everything else identical); for a merge-lock round: the line
+     `consolidate`, the per-design comments verbatim and which design each
+     adopted part comes from (`data-consolidated`, `data-source-design`,
+     `data-source-quote`, unpreselected `d-confirm`);
    - the user's feedback in their own words: comments verbatim, decisions as a
      list;
    - attachment paths (screenshots: the agent opens them);

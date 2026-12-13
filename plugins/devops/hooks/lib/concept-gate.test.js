@@ -1094,6 +1094,14 @@ describe("design-round differentiation (validation-gate.md V7 / V8 / P34)", () =
   const round = (designs, set = "alternatives") => `<section data-iteration="1" data-iteration-template="design" data-design-set="${set}">${designs.join("")}</section>`;
   const detail = (text) => `<h2>Detail</h2><p>${text} with a long enough explanation to be compared</p>`;
 
+  test("V10 (#1362): an alternatives round must declare data-design-axis (warning)", () => {
+    const ds = [design("d1", [screen("Home", body())]), design("d2", [screen("Home", body("<p>x</p>"))])];
+    const kinds = (h) => findDesignAuthoringWarnings(h).map((x) => x.kind);
+    expect(kinds(round(ds))).toContain("overview-axis");
+    expect(kinds(round(ds).replace("data-design-set", "data-design-axis=\"page\" data-design-set"))).not.toContain("overview-axis");
+    expect(kinds(round(ds, "topics"))).not.toContain("overview-axis");
+  });
+
   test("V7: any data-design-overlay is warned about (the card is always bottom-left)", () => {
     const html = round([design("d1", [screen("Home", body())], ' data-design-overlay="tr"'), design("d2", [screen("Home", body("<p>x</p>"))])]);
     const w = findDesignAuthoringWarnings(html).filter((x) => x.kind === "overview-overlay");

@@ -76,6 +76,13 @@ bridge protocol and every message to the user.
 
 ## Rules
 
+- Design round: the alternatives vary exactly ONE declared axis
+  (`data-design-axis`, named in the intro), everything else identical, below
+  the axis node anything may differ (step1-templates.md § 1a · One design axis
+  per round). A brief marked `consolidate` asks for ONE design labelled
+  "So würde ich es bauen" / "How I would build it" with `data-consolidated`,
+  source marks (`data-source-design`, `data-source-quote` verbatim) on each
+  adopted part and an unpreselected `data-decision="d-confirm"`.
 - Variant mottos/traits (`data-design-motto`/`-traits`): name the concrete UI
   thing in plain words first, flair only on top, no replacing metaphor
   (step2-generate.md "Variant copy").

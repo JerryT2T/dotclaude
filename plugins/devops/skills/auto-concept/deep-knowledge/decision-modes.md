@@ -240,6 +240,10 @@ All checkable while writing; several are gate warnings.
 
 - **Only the recommendation is a label.** ★ on the option, reason in its
   tooltip. "Gilt für" is quiet text; no impact, status, type or id chips.
+- **Exception: the consolidation confirm.** The `d-confirm` decision of a
+  `data-consolidated` round is NOT preselected: its unanswered state is what
+  keeps the implement button locked (templates-stages-free-js.md §
+  Consolidation round).
 - **Preselection = recommendation, always.** In every mode the recommended
   answer is already set (gate A2). No "nothing preselected because the impact
   is high" — the untouched rule below covers click-through instead.

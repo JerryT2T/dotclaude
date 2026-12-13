@@ -528,9 +528,34 @@ body:has(.draft-offline-strip:not([hidden])) .submitted-toast { bottom: 4.75rem;
 }
 
 #submit-iterate-btn:disabled,
-#submit-implement-btn:disabled {
+#submit-implement-btn:disabled,
+#submit-implement-btn[aria-disabled="true"] {
   opacity: 0.5;
   cursor: not-allowed;
 }
+
+/* Consolidation round (data-consolidated): the source marks of the adopted
+   parts. A small pin-look chip (tokens only) that opens the owner's comment
+   verbatim. See templates-stages-free-js.md § Consolidation round. */
+.src-mark {
+  display: inline-flex; align-items: center; gap: 0.25rem;
+  margin-left: 0.4rem; padding: 0 0.45rem; min-height: 1.35rem;
+  border: 1px solid var(--anno-accent, var(--accent-color));
+  border-radius: 999px;
+  background: var(--anno-bubble-bg, var(--panel-bg));
+  color: var(--anno-accent, var(--accent-color));
+  font: inherit; font-size: 0.75rem; line-height: 1.2; cursor: pointer;
+}
+.src-mark:hover, .src-mark:focus-visible, .src-mark[aria-expanded="true"] {
+  background: var(--anno-accent, var(--accent-color));
+  color: var(--panel-bg);
+}
+.src-quote {
+  display: block; margin-top: 0.3rem; padding: 0.4rem 0.6rem;
+  border-left: 3px solid var(--anno-accent, var(--accent-color));
+  background: var(--anno-bubble-bg, var(--panel-bg));
+  color: var(--text-color); font-size: 0.85rem; white-space: pre-wrap;
+}
+.src-quote[hidden] { display: none; }
 ```
 

@@ -116,10 +116,20 @@ instead, there is no starting point to pick.
   still applied — a liked detail of a non-favourite moves into the
   favourite; a criticism of it is a thing to avoid. Never drop a remark
   because it was written on a design that lost.
-- **`favorite` null** → no starting point was chosen. Decide from the
-  comments: keep every design on (refined per its notes) when the remarks do
-  not prefer one, or consolidate into one design when they point that way —
-  and say which and why in the round's intro.
+- **`favorite` null** → no starting point was chosen. Read the feedback
+  (comments, annotation answers, pins) per design:
+  - feedback on **≥ 2 designs** → **merge-lock**: the next round is ONE
+    consolidated design, mandatory, labelled "So würde ich es bauen" (en:
+    "How I would build it"). Its section carries `data-consolidated`, each
+    adopted part `data-source-design="<design>" data-source-quote="<the
+    owner's comment, verbatim>"` (rendered as a source mark), and a
+    `data-decision="d-confirm"` (confirm · pick design 1 · pick design 2 …,
+    NOT preselected) which keeps #submit-implement-btn locked until answered
+    (templates-stages-free-js.md § Consolidation round). An `implement`
+    payload from a page without the lock in this situation does NOT
+    implement: append the consolidation round instead and say why.
+  - feedback on **at most one** design → keep every design on (refined per
+    its notes) and say so in the round's intro.
 - **`userPins[]`** are the user's own Ctrl + click comments, each tied to a
   spot: read them **per screen**, `design` + `screen` name the page, `x` / `y`
   (percent of the screen's content box, from the top-left) and `target`
@@ -273,6 +283,12 @@ external systems change** — with one difference: the next round belongs to `ne
    reload-required action, like `iterate`).
 
 ## 5b · implement steps 1–4
+
+0. **Merge-lock check.** A design-round submission with `favorite: null` and
+   feedback on ≥ 2 designs (§ 5a → Favourite and user pins) is not
+   implemented, even as an `implement` payload: append the consolidation
+   round (`data-consolidated`) as in iterate steps 3–5 and stop. Only a
+   consolidated round whose `d-confirm` was answered is built.
 
 1. **Summarize** what was selected/rejected/commented. **Mappings:** the
    assignment IS the spec — generate the component / view / data projection
