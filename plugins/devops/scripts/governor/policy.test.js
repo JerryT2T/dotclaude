@@ -420,6 +420,14 @@ describe('24 h review: host tree, background tools, culprits', () => {
     expect(P.isClaudeDesktop({ name: 'claude.exe', path: 'C:/Users/J/AppData/Roaming/Claude/claude-code/2/x/claude.exe' })).toBe(false);
     expect(P.isClaudeDesktop({ name: 'node.exe', path: DESK })).toBe(false);
   });
+  it('A: the MSIX folder with a publisher prefix (AnthropicPBC.Claude_…) is the Desktop app, never a Claude root', () => {
+    // 2026-12-13: the main Claude.exe under AnthropicPBC.Claude_ counted as a Claude root,
+    // so its GPU process became a "job" and was capped while a game had priority.
+    const MSIX = 'C:\\Program Files\\WindowsApps\\AnthropicPBC.Claude_19.9903.1.0_x64__fnn82j28hfe8t\\app\\Claude.exe';
+    expect(P.isClaudeDesktop({ name: 'Claude.exe', path: MSIX })).toBe(true);
+    expect(P.isClaudeRoot({ name: 'Claude.exe', path: MSIX, cmd: `"${MSIX}"` })).toBe(false);
+    expect(P.isClaudeDesktop({ name: 'Claude.exe', path: 'C:\\Program Files\\WindowsApps\\Foo.NotClaude_1.0_x64__p\\app\\Claude.exe' })).toBe(false);
+  });
   it('A: host tree = Desktop processes + non-OS ancestors of a Claude root + all descendants; OS parents never', () => {
     const isOs = (x) => /^C:\/Windows\//i.test(x.path || '');
     const procs = [

@@ -7,7 +7,7 @@
  *   priority/budget → plan → apply. Every throttle is recorded in state.json
  *   BEFORE the OS call and removed ONLY after a successful release — a crash,
  *   a failed orphan revert or a failed release keeps it for the next attempt.
- *   Exits when no session, no Claude job, no throttle and no pressure remain,
+ *   Exits when no session, no Claude job and no throttle remain (pressure alone keeps nothing alive),
  *   after marking deferred commands ready and releasing everything.
  *
  *   `--revert-only`: take the lock, reverse recorded throttles, exit (used by
@@ -115,7 +115,15 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
     }
   };
 
-  const notify = (cfg, title, text) => { ev('notify', { title, shown: Boolean(cfg.notify) }); return cfg.notify ? Promise.resolve(adapter.notify(title, text)).catch(() => null) : null; };
+  // No toast while a foreign app holds priority: that app is a game or whatever the user works in, and a
+  // toast over it (or one naming it as the culprit) is the disturbance the governor exists to prevent
+  // (2026-12-13: "Wardogs is slowing this PC" popped up in the game itself). Logged, never shown.
+  const notify = (cfg, title, text) => {
+    const quiet = Object.keys((st.prio && st.prio.active) || {}).length > 0;
+    const shown = Boolean(cfg.notify) && !quiet;
+    ev('notify', { title, shown, ...(quiet && cfg.notify ? { why: 'priority-app' } : {}) });
+    return shown ? Promise.resolve(adapter.notify(title, text)).catch(() => null) : null;
+  };
 
   async function tick() {
     const cfg = loadCfg();
@@ -311,9 +319,11 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
     for (const id of Object.keys(st.throttles)) await release(id, 'shutdown');
   };
 
-  // Stay alive while anything could still need us: a session, a job, a throttle, or active pressure.
+  // Stay alive while anything could still need us: a session, a job or a throttle. Pressure alone is not
+  // enough: with Claude closed there is nothing to yield, and a watcher kept alive by a running game only
+  // went on toasting about it (2026-12-13). The next session's gate starts it again.
   const canExit = () => st.liveSessions === 0 && !Object.keys(st.tracked).length && !Object.keys(st.throttles).length
-    && !st.pressure.priority.length && !st.pressure.over.length && now() - st.startedAt > 60000;
+    && now() - st.startedAt > 60000;
 
   return { st, init, reapply, tick, drain, save, release, canExit };
 }

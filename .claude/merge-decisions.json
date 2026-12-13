@@ -1050,6 +1050,18 @@
         ]
       }
     ],
+    "plugins/devops/hooks/lib/browser-choice.js›openCommand›signature": [
+      {
+        "ship": "claude/project-thread-kf9trt",
+        "by": "Jerry",
+        "value": "openCommand keeps minimized and adds busy (game → minimized); doc comment extended",
+        "decided": true,
+        "at": "2026-12-13T14:47:23.016Z",
+        "hunks": [
+          "e6207765f6db"
+        ]
+      }
+    ],
     "plugins/devops/hooks/lib/cloud-update.js›STEPS›value": [
       {
         "ship": "#1265",

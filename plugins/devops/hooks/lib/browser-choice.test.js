@@ -84,6 +84,31 @@ describe("openCommand", () => {
       .toEqual(["/c", "start", '""', "/min", `"${CHROME}"`, '"u"']);
   });
 
+  test("a game holding governor priority always opens minimized (2026-12-13: a page stole focus from a fullscreen game)", () => {
+    expect(lib.openCommand({ id: "edge", exe: EDGE }, "u", { platform: "win32", busy: "game.exe" }).args)
+      .toEqual(["/c", "start", '""', "/min", "msedge", '"u"']);
+    expect(lib.openCommand({ id: "edge", exe: EDGE }, "u", { platform: "win32", busy: null }).args)
+      .toEqual(["/c", "start", '""', "msedge", '"u"']);
+    expect(lib.openCommand({ id: "edge", exe: EDGE }, "u", { platform: "darwin", busy: "game" }).args.slice(0, 1)).toEqual(["-g"]);
+  });
+
+  test("governor-busy: priority wins, RAM next, stale or missing state says nothing", () => {
+    const busy = require("./governor-busy");
+    const fs = require("fs"), os = require("os"), path = require("path");
+    const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "gb-")), "state.json");
+    const now = 1_800_000_000_000;
+    const put = (o) => fs.writeFileSync(f, JSON.stringify({ heartbeat: now - 1000, ...o }));
+    put({ pressure: { priority: ["cpu"], over: ["ram"] }, priorityBy: "game.exe" });
+    expect(busy.priorityApp({ now, file: f })).toBe("game.exe");
+    put({ pressure: { priority: [], over: ["ram"] } });
+    expect(busy.busyReason({ now, file: f })).toBe("ram");
+    expect(busy.priorityApp({ now, file: f })).toBe(null);
+    put({ heartbeat: now - busy.FRESH_MS - 1, pressure: { priority: ["cpu"] }, priorityBy: "game.exe" });
+    expect(busy.busyReason({ now, file: f })).toBe(null);
+    expect(busy.busyReason({ now, file: f + ".gone" })).toBe(null);
+    expect(busy.busyReason({ now, env: { DOTCLAUDE_GOVERNOR_BUSY_OFF: "1" } })).toBe(null);
+  });
+
   test("Windows: a URL cmd would read as syntax starts the executable itself, no shell", () => {
     for (const url of ['http://x/"&calc&"', "http://x/%CD%B0", "file:///C:/a b.html", "http://x/?a=1&b=2", "http://x/^y"]) {
       expect(lib.openCommand({ id: "edge", exe: EDGE }, url, { platform: "win32", minimized: true })).toEqual({ cmd: EDGE, args: [url], verbatim: false, show: true });

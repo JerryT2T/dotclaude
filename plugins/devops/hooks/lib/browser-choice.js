@@ -149,12 +149,17 @@ function systemOpenCommand(url, platform = process.platform) {
  * The spawn that opens `url` in `browser` (a resolveBrowser() result or an
  * installedBrowsers() entry). Windows goes through `start` so the launcher
  * returns at once; `minimized` adds `/min` there, and `open -g` (no activation) on
- * macOS (best effort; Linux has no portable equivalent).
+ * macOS (best effort; Linux has no portable equivalent). While a foreign app
+ * holds governor priority (a game in front) it is always minimized; `busy`
+ * overrides that check (tests).
  * Spawn with `spawnOptions(plan)`.
  * @returns {{cmd:string, args:string[], verbatim:boolean, show?:boolean}|null} null for in-app: no process can open the Desktop app's pane
  */
-function openCommand(browser, url, { platform = process.platform, minimized = false } = {}) {
+function openCommand(browser, url, { platform = process.platform, minimized = false, busy } = {}) {
   if (!browser || browser.id === IN_APP) return null;
+  // A game or another foreign app holds the screen (load governor priority):
+  // never pull the user out of it — the page opens minimized (2026-12-13).
+  if (!minimized) minimized = Boolean(busy !== undefined ? busy : require('./governor-busy').priorityApp());
   const def = BROWSERS.find((b) => b.id === browser.id);
   if (!def) return null;
   if (platform === 'win32') {

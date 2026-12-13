@@ -483,6 +483,33 @@ describe("gate — the decision before every spawn", () => {
     expect(g.reason).toBe("lanes-full");
   });
 
+  test("a game holding priority caps the burn at one lane (2026-12-13)", () => {
+    const busy = { env: { pcBusy: "priority:wardogsclient-win64-shipping.exe" } };
+    const s = bp.claimTask(stateFor(plan, queue, u0), "p0", NOW);
+    expect(s.lanes).toBe(2);
+    const g = bp.gate(s, fresh({}), NOW, null, busy);
+    expect(g.decision).toBe("wait");
+    expect(g.reason).toBe("pc-busy");
+    expect(g.pcBusy).toBe("priority:wardogsclient-win64-shipping.exe");
+    // with no lane in flight the one allowed lane still runs
+    expect(bp.gate(stateFor(plan, queue, u0), fresh({}), NOW, null, busy).decision).toBe("spawn");
+  });
+
+  test("governorBusy reads priority, then RAM, and ignores a stale watcher", () => {
+    const fs = require("fs"), os = require("os"), path = require("path");
+    const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "gov-")), "state.json");
+    const put = (o) => fs.writeFileSync(f, JSON.stringify({ heartbeat: NOW - 1000, ...o }));
+    put({ pressure: { priority: ["cpu"], over: [] }, priorityBy: "game.exe" });
+    expect(bp.governorBusy(NOW, f)).toBe("priority:game.exe");
+    put({ pressure: { priority: [], over: ["ram"] } });
+    expect(bp.governorBusy(NOW, f)).toBe("ram");
+    put({ pressure: { priority: [], over: ["cpu"] } });
+    expect(bp.governorBusy(NOW, f)).toBe(null);
+    put({ heartbeat: NOW - 10 * 60000, pressure: { priority: ["cpu"], over: [] }, priorityBy: "game.exe" });
+    expect(bp.governorBusy(NOW, f)).toBe(null);
+    expect(bp.governorBusy(NOW, f + ".missing")).toBe(null);
+  });
+
   test("H4: unreadable usage holds twice, then goes blind — one lane, half the budget, 1.5× estimates", () => {
     let s = stateFor(plan, queue, u0);
     const blind = fresh({ cached: true });
