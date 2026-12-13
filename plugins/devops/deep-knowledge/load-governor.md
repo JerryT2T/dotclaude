@@ -47,7 +47,7 @@ MCP servers are never throttled. Concept:
    Claude Code CLI; processes that start with a session (and MCP servers) are
    infrastructure. A job is the subtree of one tool call. The app **hosting**
    Claude is the host — never priority, never learned: every process of the
-   Desktop app (recognised by `Claude.exe` under `\WindowsApps\Claude_*`, any
+   Desktop app (recognised by `Claude.exe` under `\WindowsApps\[<publisher>.]Claude_*`, e.g. `AnthropicPBC.Claude_…`, any
    version, so an app update never makes it foreign), every non-OS ancestor
    of a Claude root (VS Code, a terminal, an IDE — never `explorer.exe` or
    other OS processes), **everything those started** (e.g. the Vite/esbuild
@@ -201,6 +201,14 @@ merge, heavy steps wait for the window, and a Claude-started process is never
 raised in priority. Rules: `agent-orchestration.md` § Parallel implementers
 per wave item 7, `autonomous-execution.md` § Safety Guardrails.
 
+Code that starts work or windows on its own reads the same signal through
+`hooks/lib/governor-busy.js` (`busyReason` / `priorityApp`, stale after 2 min):
+the **burn gate** caps every burn session at one lane while a foreign app holds
+priority or RAM is over budget (`wait` reason `pc-busy`), and **every browser
+open** through `browser-choice.openCommand` is minimized while a foreign app
+holds priority, so a concept page never pulls the user out of a fullscreen
+game (2026-12-13: burn ran extra lanes under a game, a page took focus).
+
 ## Reading a governor block
 
 The refusal starts with `[governor HH:MM]` (local time) and says it is a
@@ -222,6 +230,12 @@ Per-process CPU (`Get-Process`, Task Manager) misses both — short-lived and
 protected processes never show up. Count new processes over ~5 s instead and
 group them by parent command line; that names the spawning job. Never kill a
 process to fix it without the user's yes.
+
+RAM near zero with no Claude job heavy: rank by **private** memory
+(`PrivateMemorySize64`), not working set — a paged-out background service
+(e.g. an elevated ML worker under Task Scheduler, no readable command line)
+holds gigabytes of commit while its working set looks small. Its parent chain
+(`svchost -k netsvcs` = Schedule) and the project's install scripts name it.
 
 ## Commands
 

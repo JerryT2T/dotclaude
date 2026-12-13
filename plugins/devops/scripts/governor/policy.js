@@ -159,6 +159,14 @@ function isBackgroundTool(key, name) {
 // ---------------------------------------------------------------------------
 
 /**
+ * Install folders of the Claude Desktop app. The MSIX package folder is
+ * `WindowsApps\<publisher>.Claude_<version>…` (today `AnthropicPBC.Claude_19.9903…`);
+ * older builds used a bare `Claude_…`. Missing the publisher prefix made the
+ * Desktop app a Claude root, so its GPU process was throttled as a job (2026-12-13).
+ */
+const DESKTOP_PATH = /[\\/](windowsapps[\\/](?:[^\\/]*\.)?claude_|anthropicclaude[\\/])|\/applications\/claude\.app\//i;
+
+/**
  * The Claude Code CLI process. The Claude Desktop app (Electron, also
  * `Claude.exe`) is NOT a root: its renderers and GPU process are the user's app.
  */
@@ -167,7 +175,7 @@ function isClaudeRoot(p) {
   if (/@anthropic-ai[\\/]claude-code[\\/]/i.test(cmd)) return true; // the installed CLI path, not `npm i -g @anthropic-ai/claude-code`
   if (!/^claude(\.exe)?$/i.test(p.name || '')) return false;
   if (/--type=/.test(cmd)) return false;
-  return !/[\\/](windowsapps[\\/]claude_|anthropicclaude[\\/])|\/applications\/claude\.app\//i.test(String(p.path || ''));
+  return !DESKTOP_PATH.test(String(p.path || ''));
 }
 
 /**
@@ -177,7 +185,7 @@ function isClaudeRoot(p) {
  */
 function isClaudeDesktop(p) {
   if (!/^claude(\.exe)?$/i.test(p.name || '')) return false;
-  return /[\\/](windowsapps[\\/]claude_|anthropicclaude[\\/])|\/applications\/claude\.app\//i.test(String(p.path || ''));
+  return DESKTOP_PATH.test(String(p.path || ''));
 }
 
 /**

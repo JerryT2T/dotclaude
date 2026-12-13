@@ -1472,6 +1472,7 @@ function gate(state, usage, nowMs, calibration, { claim = true, env = {} } = {})
   const common = {
     adjusted, rearmResumeCron: rearm,
     ...(foreign.count ? { foreign: foreign.count } : {}),
+    ...(env.pcBusy ? { pcBusy: env.pcBusy } : {}),
     ...(burnActive ? { keepPct: round1(keepBase), budgetLeftPct: round1(budgetLeft) } : {}),
   };
 
@@ -1498,11 +1499,15 @@ function gate(state, usage, nowMs, calibration, { claim = true, env = {} } = {})
     return askRound(why, hint, common);
   };
   // A free lane takes a queued task first — the round is asked for while it runs.
-  const lanesFull = s.inFlight.length >= s.lanes;
+  // A foreign app holding priority (a game) or RAM over the load governor's
+  // budget: one lane at most. The governor only caps jobs already running;
+  // every extra lane still starts an agent and its builds (2026-12-13).
+  const laneLimit = env.pcBusy ? Math.min(s.lanes, 1) : s.lanes;
+  const lanesFull = s.inFlight.length >= laneLimit;
   const pick = lanesFull ? null : s.queue.find((t) => !conflicts(t) && fitsBudget(t) && fitsWindow(t));
-  if (!pick && canRefill && s.queue.length < s.lanes) return refillOut('queue-short');
+  if (!pick && canRefill && s.queue.length < laneLimit) return refillOut('queue-short');
 
-  if (lanesFull) return out('wait', { reason: 'lanes-full', ...common });
+  if (lanesFull) return out('wait', { reason: laneLimit < s.lanes && s.inFlight.length < s.lanes ? 'pc-busy' : 'lanes-full', ...common });
 
   if (pick) {
     const profile = taskProfile(pick, runProfile);
@@ -2198,10 +2203,16 @@ function machineEnv(session, file, s, now) {
   try {
     const b = ba.beat({ session, state: file, status: s.status === 'draining' ? 'draining' : 'running', lanes: s.lanes, lanesBusy: s.inFlight.length, queue: s.queue.length, now });
     const f = ba.foreignSessions({ session, now });
-    return { burnSessions: b.running, peerBusyLanes: b.peerBusyLanes || 0, foreign: f.count, foreignNames: f.names, pc: b.pc ? b.pc.choice : null };
+    const pcBusy = governorBusy(now);
+    return { burnSessions: b.running, peerBusyLanes: b.peerBusyLanes || 0, foreign: f.count, foreignNames: f.names, pc: b.pc ? b.pc.choice : null, ...(pcBusy ? { pcBusy } : {}) };
   } catch {
     return {};
   }
+}
+
+/** What the load governor says about the PC (hooks/lib/governor-busy.js); `file` for tests. */
+function governorBusy(now, file) {
+  return require('../hooks/lib/governor-busy').busyReason({ now, file });
 }
 
 /** Tell the activity what the gate decided: paused until when, still running, done. */
@@ -2925,7 +2936,7 @@ function stateOp(op, id, file, opts, now, finishUsage) {
 
 
 module.exports = {
-  removeStaleLock, retarget, rederiveTarget,
+  removeStaleLock, retarget, rederiveTarget, governorBusy,
   STATE_VERSION, RESERVE_PCT, LANE_CAP, SESSION_RESERVE_PCT, MIN_SPENDABLE_PCT, MIN_OFFER_PCT,
   UPLIFT_FLOOR, USAGE_FRESH_MIN, HOLD_LIMIT, SESSION_PER_WEEKLY_DEFAULT, BLIND_FRACTION, BLIND_SAFETY, PROFILES, PROFILE_ORDER, SIZE_WEIGHT, PLAN_CAPACITY,
   MACHINE_LANE_CAP, KEEP_PACE_FACTOR, WINDOW_TARGET_PCT, WINDOW_SMALL_PCT, WINDOW_STOP_PCT, WEEK_FLOOR_PCT, MIN_KEEP_PCT, NIGHT_HOURS, HORIZON_MAX_MIN,
