@@ -389,6 +389,31 @@ describe("laneTarget — as many lanes as the target needs in the time there is"
     expect(lanes(noWindow({ weeklyUsed: 50 }), { skew: 2 })).toBe(1);
   });
 
+  test("no window: a measured weekly lane rate replaces the estimate — upward too (2026-12-13)", () => {
+    // the estimate said 3 %/h per lane, the night measured 0.6: one lane left 5 points unburnt
+    expect(lanes(noWindow({ weeklyUsed: 88 }), { keepPct: 1 })).toBe(1);
+    expect(lanes(noWindow({ weeklyUsed: 88 }), { keepPct: 1, weekRate: 0.6 })).toBe(3);
+    expect(lanes(noWindow({ weeklyUsed: 50 }), { weekRate: 12 })).toBe(1);
+  });
+
+  test("weekRatePerLane: week lost over the lane-hours in flight, once there is enough of both", () => {
+    const H = 3600000;
+    const start = NOW - 4 * H;
+    const s = {
+      plan: { remainingAtStart: 12, startedAt: new Date(start).toISOString() },
+      done: [
+        { claimedAt: new Date(start).toISOString(), landedAt: new Date(start + 2 * H).toISOString() },
+        { claimedAt: new Date(start - H).toISOString(), landedAt: new Date(start + H).toISOString() },
+      ],
+      inFlight: [{ claimedAt: new Date(NOW - H).toISOString() }],
+    };
+    // 2 + 1 (clipped at the start) + 1 lane-hours, 2 points lost
+    expect(bp.weekRatePerLane(s, { weeklyRemaining: 10 }, NOW)).toBeCloseTo(0.5, 5);
+    expect(bp.weekRatePerLane(s, { weeklyRemaining: 12 }, NOW)).toBeNull();
+    expect(bp.weekRatePerLane({ ...s, done: [], inFlight: [{ claimedAt: new Date(NOW - H).toISOString() }] }, { weeklyRemaining: 10 }, NOW)).toBeNull();
+    expect(bp.weekRatePerLane({ done: [] }, { weeklyRemaining: 10 }, NOW)).toBeNull();
+  });
+
   test("burn sessions share the account and never exceed the machine's lanes together", () => {
     const u = usage({ sessionUsed: 10, sessionResetMin: 30 });
     expect(lanes(u, { env: { burnSessions: 2 } })).toBe(Math.floor(bp.MACHINE_LANE_CAP / 2));

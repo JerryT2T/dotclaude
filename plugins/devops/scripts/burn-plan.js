@@ -123,6 +123,7 @@ const REFILL_STALE_MIN = 60;      // a refill round that never reported back is 
 const REFILL_STALE_LIMIT = 2;     // …and from this many in a row a lost round counts as an empty one
 const QA_EVERY = 4;               // landed tasks between two full QA runs
 const BENCH_MIN_TASKS = 3;        // a generator is judged once this many of its tasks ended
+const WEEK_RATE_MIN_LANE_HOURS = 1.5; // lane-hours behind a measured weekly lane rate
 const SKEW_MAX = 3;               // estimates are corrected upward by at most this factor
 const SKEW_MIN_EST_PCT = 2;       // …and only once this much estimated spend is behind the run
 const AUTOSTART_MIN_SEC = 60;     // the unanswered question starts the burn after 60–119 s
@@ -588,7 +589,7 @@ function foreignReserve(env, cal) {
  * (`env.burnSessions`), and together they never run more than
  * MACHINE_LANE_CAP lanes.
  */
-function laneTarget({ usage, keepPct, horizonAt, nowMs, profile, cal, laneCap = LANE_CAP, windowRate, skew = 1, env = {} }) {
+function laneTarget({ usage, keepPct, horizonAt, nowMs, profile, cal, laneCap = LANE_CAP, windowRate, weekRate, skew = 1, env = {} }) {
   const share = Math.max(1, Math.floor(env.burnSessions || 1));
   const cap = Math.max(1, Math.min(laneCap, Math.floor(MACHINE_LANE_CAP / share)));
   const foreign = foreignReserve(env, cal);
@@ -603,7 +604,11 @@ function laneTarget({ usage, keepPct, horizonAt, nowMs, profile, cal, laneCap = 
     const hoursHorizon = horizonAt ? (Date.parse(horizonAt) - nowMs) / 3600000 : NIGHT_HOURS;
     const hours = Math.max(0.25, Math.min(hoursWeek, hoursHorizon));
     const room = Math.max(0, usage.weeklyRemaining - keepPct - foreign.weekPct);
-    need = room / (laneHourly(profile, cal) * Math.max(1, skew) * hours) / share;
+    // A measured weekly rate per lane replaces the estimate in BOTH
+    // directions: an estimate four times too high kept a whole night on one
+    // lane and stopped 5 points short of the target (2026-12-13).
+    const perLane = isPos(weekRate) ? weekRate : laneHourly(profile, cal) * Math.max(1, skew);
+    need = room / (perLane * hours) / share;
   }
   return clamp(Math.ceil(need) || 1, 1, cap);
 }
@@ -1135,6 +1140,31 @@ function sessionRatePerLane(s, profile, cal) {
 }
 
 /**
+ * Weekly percent one busy lane really takes per hour in this run: what the
+ * week lost since the plan started, over the lane-hours this run's tasks
+ * were in flight (landed ones from claim to land, running ones until now).
+ * Null until WEEK_RATE_MIN_LANE_HOURS lane-hours and one whole percent lie
+ * behind it — the usage reading has whole-percent steps. Account-wide spend,
+ * so another session's work makes the rate higher and the burn more careful.
+ */
+function weekRatePerLane(s, usage, nowMs) {
+  if (!s.plan || typeof s.plan.remainingAtStart !== 'number' || !usage || !Number.isFinite(usage.weeklyRemaining)) return null;
+  const startMs = Date.parse(s.plan.startedAt);
+  if (!Number.isFinite(startMs)) return null;
+  let laneMs = 0;
+  const span = (t, endMs) => {
+    const from = Math.max(startMs, Date.parse(t.claimedAt));
+    if (Number.isFinite(from) && Number.isFinite(endMs) && endMs > from) laneMs += endMs - from;
+  };
+  for (const t of s.done || []) if (t.landedAt) span(t, Date.parse(t.landedAt));
+  for (const t of s.inFlight || []) span(t, nowMs);
+  const laneHours = laneMs / 3600000;
+  const observed = s.plan.remainingAtStart - usage.weeklyRemaining;
+  if (laneHours < WEEK_RATE_MIN_LANE_HOURS || !(observed >= 1)) return null;
+  return observed / laneHours;
+}
+
+/**
  * How far the estimates are off, from this run's own numbers: what the week
  * really lost since the plan started, over what the landed tasks (and half
  * of each task in flight) were estimated to cost. Never below 1 — an
@@ -1411,11 +1441,12 @@ function gate(state, usage, nowMs, calibration, { claim = true, env = {} } = {})
 
   // --- lanes: re-sized to reach the target, every call ---
   const { rate, source: rateSource } = sessionRatePerLane(s, s.profile, cal);
+  const weekRate = burnActive && usage.hasWindow === false ? weekRatePerLane(s, usage, nowMs) : null;
   let adjusted = null;
   if (burnActive) {
     const want = laneTarget({
       usage, keepPct: keepBase, horizonAt: s.target && s.target.horizonAt, nowMs, profile: s.profile, cal,
-      laneCap: s.laneCap || LANE_CAP, windowRate: rate, skew, env,
+      laneCap: s.laneCap || LANE_CAP, windowRate: rate, weekRate, skew, env,
     });
     if (want !== s.lanes) {
       adjusted = { lanes: want, from: s.lanes };
@@ -2904,7 +2935,7 @@ module.exports = {
   inFlightCost, modelOverrides, taskHours, sessionRatePerLane, sortQueue, normalizeTask, offer, derivePlan,
   newState, claimTask, updateInFlight, landTask, requeueTask, failTask, pauseState, burnOff,
   finishState, setResumePolicy, enterDrain, gate, applyResume,
-  deriveHorizon, deriveKeep, deriveTarget, laneTarget, foreignReserve, costSkew,
+  deriveHorizon, deriveKeep, deriveTarget, laneTarget, foreignReserve, costSkew, weekRatePerLane,
   newRefill, enqueueTasks, recordQa, generatorOf, generatorStats, benchedGenerators, nextGenerator, isRefill, taskKey,
   buildReport, formatReport, parseChoice,
   calibrationSamples, recordCalibration,
