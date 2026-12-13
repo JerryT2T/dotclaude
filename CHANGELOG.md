@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.438.10] — 2026-12-13
+
+### Fixed
+- Burn runs at most one lane while a game (or another foreign app) holds load-governor priority or RAM is over budget.
+- Pages the plugin opens no longer take focus while a foreign app holds priority — they open minimized.
+- The load governor recognises the Claude Desktop app under `WindowsApps\AnthropicPBC.Claude_…` and no longer throttles its GPU process.
+- No governor toasts while a game holds priority, and the watcher exits once Claude is closed instead of staying alive for the game.
+
 ## [0.438.9] — 2026-12-13
 
 ### Fixed
