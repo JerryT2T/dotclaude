@@ -149,17 +149,36 @@ describe('watcher tick with a fake adapter', () => {
     expect(fs.existsSync(p.learned)).toBe(false);
   });
 
-  it('R6: stays alive while pressure is active, exits once everything is idle', async () => {
+  it('R6: pressure alone keeps no watcher alive once Claude is closed (2026-12-13)', async () => {
     const clock = { t: 0 };
     fs.writeFileSync(p.control, JSON.stringify({ manual: true, at: -1 }));
     const adapter = createFakeAdapter({ samples: [sample(0, [])] });
     const w = mkWatcher(adapter, clock);
     await w.init(null);
+    clock.t = 30000; await w.tick();
+    expect(w.canExit()).toBe(false); // the first minute always stays
     clock.t = 120000; await w.tick();
-    expect(w.canExit()).toBe(false);
-    fs.writeFileSync(p.control, JSON.stringify({ manual: false, at: -1 }));
-    clock.t = 125000; await w.tick();
+    expect(w.st.pressure.priority.length).toBeGreaterThan(0);
     expect(w.canExit()).toBe(true);
+  });
+
+  it('no toast while a foreign app holds priority; the same toast shows once it is gone (2026-12-13)', async () => {
+    const Q = require('./queue');
+    const run = async (manual) => {
+      for (const f of fs.existsSync(p.queue) ? fs.readdirSync(p.queue) : []) fs.rmSync(path.join(p.queue, f));
+      const clock = { t: 0 };
+      writeCfg({ notify: true });
+      fs.writeFileSync(p.control, JSON.stringify({ manual, at: -1 }));
+      fs.mkdirSync(p.queue, { recursive: true });
+      Q.save(p.queue, { id: 'q1', command: 'npm test', cwd: 'C:/x', status: 'queued', created_at: 0 });
+      const adapter = createFakeAdapter({ samples: [] });
+      const w = createWatcher({ adapter, p, loadCfg: cfg, now: () => clock.t, deps: { version: '0.246.0', log: () => {} } });
+      await w.init(null);
+      clock.t = 31 * 60000; adapter.samples = [sample(clock.t, [])]; await w.tick();
+      return adapter.calls.filter((c) => c[0] === 'notify').length;
+    };
+    expect(await run(true)).toBe(0);
+    expect(await run(false)).toBe(1);
   });
 
   it('self-check: `priority on` after an earlier `stop` never shuts a running watcher down (separate stopAt)', () => {

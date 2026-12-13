@@ -25,7 +25,9 @@ MCP servers are never throttled. Concept:
 
 1. **SessionStart** writes `~/.claude/governor/sessions/<id>.json` with the
    session's Claude Code pid (`CLAUDE_PID`, exported by Claude Code) and
-   starts the watcher detached. A second watcher exits at once (lock file; a
+   starts the watcher detached; it exits once no session, no Claude job and no
+   throttle remain — pressure alone (a running game) keeps it alive no longer,
+   the next session's gate restarts it. A second watcher exits at once (lock file; a
    holder is taken over only when its pid is dead — an unknown start time is
    never treated as reuse; a newer plugin version asks the running one to hand
    over). A session expires when its claude pid is gone. On start the watcher
@@ -99,6 +101,10 @@ MCP servers are never throttled. Concept:
      resource over budget past a clear bar (CPU/GPU ≥ 2× the foreign
      threshold, disk ≥ `foreign.diskOps` IO/s, RAM ≥ 20 % of physical memory)
      gets one toast per app per hour (`notify`, logged as `hog`).
+   - **No toast while a foreign app holds priority** — not a hog, not
+     "Claude command waiting", not "Claude yields to …": that app is the game
+     or the work in front of the user, and a toast over it is the disturbance
+     itself. The event is logged with `shown:false, why:"priority-app"`.
 5. **Plan**: on priority every heavy job on that resource yields at once —
    CPU generators are paused, everything else (servers, foreground, builds,
    GPU generators — flagged `requeue`) is capped (CPU hard cap 10 %,
