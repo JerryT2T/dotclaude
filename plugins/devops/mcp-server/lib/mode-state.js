@@ -118,7 +118,7 @@ export function stripTitlePrefix(title) {
  * starts with (title = CTA). `ctx` carries what the key alone cannot tell:
  *
  * @param {string} key decision key (`resolveCardKey` + the question / local overrides)
- * @param {{ ring?: boolean, landed?: string, shipInRun?: boolean, activity?: string, pauseReason?: string }} [ctx]
+ * @param {{ ring?: boolean, untagged?: boolean, landed?: string, shipInRun?: boolean, activity?: string, pauseReason?: string }} [ctx]
  * @returns {string} a TITLE_SCHEME.STATES id
  */
 export function titleStateForKey(key, ctx = {}) {
@@ -137,6 +137,8 @@ export function titleStateForKey(key, ctx = {}) {
     case "ship-successful":
     case "ship-successful-kept":
     case "ship-successful-closeout": {
+      // #1356: merged without a ring tag — never "Released Alpha".
+      if (ctx.untagged) return "merged";
       const landed = ctx.ring ? String(ctx.landed || "") : "";
       return landed === "stable" ? "released-stable" : landed === "beta" ? "released-beta" : "released-alpha";
     }

@@ -39,7 +39,7 @@ approval — so Testing left the approval swap (see below).
 |---|---|
 | work | `⏳ ➜ 🚀` (Shipping), `⏳ ➜ 🧪` (Testing), `⏳ ➜ 🤖🤖🤖` (Team — pending background work: real agents only), `⏳ ➜ 🔗` (Linked — the parent's own work is done, marked side sessions, handoff or deliver, still run), `⏳ ➜ 🧭` (Concept — iterating/implementing), `⏳ ➜ 🤖` (Solo — generic) |
 | user | `👉 ➜ 🧭` (Concept — page waits), `👉 ➜ 🔗` (Linked — a side session, handoff or deliver, waits on you), `👉 ➜ 📚` (Batch), `👉 ➜ 🧪` (Test), `👉 ➜ 📦` (Ready, Files), `👉 ➜ ❓` (Question), `👉 ➜ ⚠️` (Red tests, Unverified, Not deployed), `👉 ➜ 🚧` (Blocked), `👉 ➜ ⚡` (Interrupted, see F5) |
-| done | `🟩 ➜ 🚀` (Released Alpha — merged ship; Released Beta / Stable — ship and promote in one run; a sub shows its true result too, `🔗 🟩 ➜ 🚀`), `🟩 ➜ 🎊` (Beta / Stable — promote only), `🟩 ➜ 📦` (Committed; Delivered — a side session delivered its part, the parent ships), `🟩 ➜ ✨` (Started), `🟩 ➜ 📊` (Analysis), `🟩 ➜ 🖥️` (System — work outside the repo); never "LIVE" |
+| done | `🟩 ➜ 🚀` (Released Alpha — merged ship; Merged — merged without a ring tag, e.g. bump none; Released Beta / Stable — ship and promote in one run; a sub shows its true result too, `🔗 🟩 ➜ 🚀`), `🟩 ➜ 🎊` (Beta / Stable — promote only), `🟩 ➜ 📦` (Committed; Delivered — a side session delivered its part, the parent ships), `🟩 ➜ ✨` (Started), `🟩 ➜ 📊` (Analysis), `🟩 ➜ 🖥️` (System — work outside the repo); never "LIVE" |
 | aborted | `🟥 ➜ 📦` (generic), `🟥 ➜ 🚀` (Ship), `🟥 ➜ 🎊` (Promote), `🟥 ➜ 🧪` (Test), `🟥 ➜ 🧭` (Concept), `🟥 ➜ 📚` (Batch), `🟥 ➜ 📊` (Analysis), `🟥 ➜ 🤖🤖🤖` (Team) |
 | paused | `🟦 ➜ ✋` (Paused), `🟦 ➜ 🔋` (Limit), `🟦 ➜ 🔌` (Restart), `🟦 ➜ 💻` (Reboot) |
 | offline | `🔴 ➜ 🧭` (Concept — set by `ss.title.sweep` only, see F5 after a crash) |

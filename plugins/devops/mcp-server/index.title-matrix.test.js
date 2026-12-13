@@ -102,6 +102,7 @@ const CASES = [
   // ship
   ["ship-blocked", { variant: "ship-blocked", cta: { reason: "Preflight" } }, ["👉", "Blocked", "🚧"]],
   ["ship-successful plain merge (no ring)", { variant: "ship-successful", state: SHIPPED, delivery: { ship: { version: "0.1.0" } } }, ["🟩", "Released Alpha", "🚀"]],
+  ["ship-successful untagged (bump none, #1356)", { variant: "ship-successful", state: SHIPPED, delivery: { ...ring("alpha"), ship: { version: "0.1.0", base: "main", tag: null, tagSkipReason: "bump none" } } }, ["🟩", "Merged", "🚀"]],
   ["ship-successful ring alpha (optional promote)", { variant: "ship-successful", state: SHIPPED, delivery: ring("alpha") }, ["🟩", "Released Alpha", "🚀"]],
   ["ship-successful ring + open point (mandatory)", { variant: "ship-successful", state: SHIPPED, delivery: ring("alpha"), open: OPEN }, ["👉", "Released Alpha", "🚀"]],
   ["ship-successful ring + userFinalTest (mandatory)", { variant: "ship-successful", state: SHIPPED, delivery: ring("alpha"), userFinalTest: FINAL }, ["👉", "Released Alpha", "🚀"]],

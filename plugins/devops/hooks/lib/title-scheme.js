@@ -105,6 +105,8 @@ const STATES = Object.freeze({
   // A merged ship — ring alpha or a plain merge without a ring — reads
   // "Released Alpha" (F3: one term everywhere; 2.3 added "Released").
   'released-alpha': ['done', 'Released Alpha', '🚀'],
+  // #1356: merged, but no ring tag was created (bump none) — nothing released.
+  merged: ['done', 'Merged', '🚀'],
   'released-beta': ['done', 'Released Beta', '🚀'],
   'released-stable': ['done', 'Released Stable', '🚀'],
   'promoted-beta': ['done', 'Beta', '🎊'],
