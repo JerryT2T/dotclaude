@@ -1,0 +1,137 @@
+<section data-iteration="2" data-iteration-template="decision" data-analysis="full" data-baked>
+  <script type="application/json" data-frozen-feedback>{"general":{"attachments":[],"text":""},"fidelity":"off"}</script>
+
+  <section id="briefing-2" data-analysis-briefing data-nav-label="Briefing">
+    <p data-briefing-what>#1361 ist umgesetzt, #1344 liegt als #1362 im Backlog und wird erst gebaut, wenn du es hier freigibst. Diese Runde zeigt an einem Beispiel, worum es geht.</p>
+    <p data-briefing-why>Ohne Regel kann Claude aus verstreutem Feedback eine Richtung bauen, die du nie gewählt hast.</p>
+    <div data-briefing-potential data-viz="kpi" data-viz-spec='{"value":"3","unit":"Fragen","label":"Achsen-Regel · Sammel-Design · Aussehen"}'>3 Fragen</div>
+    <a data-briefing-topic="t-1344" data-share="100">#1344 im Beispiel</a>
+    <p data-briefing-duration>≈ 4 min</p>
+    <div data-alevel="1" data-title="Briefing">
+      <div data-slot="short"><div data-viz="kpi" data-viz-spec='{"value":"1","unit":"Achse","label":"pro Runde statt vier gemischter Themen"}'></div></div>
+      <div data-slot="long">
+        <p><strong>So lief es beim Autor:</strong> Eine Runde zeigte drei Designs. Sie unterschieden sich gleichzeitig in vier Dingen: Einstieg, Lage des Panels, Schublade und den Analysefragen.</p>
+        <div data-viz="matrix" data-viz-spec='{"rows":["Einstieg","Panel","Schublade","Fragen"],"cols":["Design A","Design B","Design C"],"cells":[["Menü am Namen","Button oben","Wischgeste"],["rechts","unten","rechts"],["ja","nein","ja"],["kurz","lang","kurz"]]}'></div>
+        <p>Der Besitzer kommentierte bei A den Einstieg, bei B das Panel und bei C die Schublade. Einen Favoriten nannte er nicht. Gebaut wurde am Ende „Menü am Namen“ aus A, mit Teilen, die er gar nicht gemeint hatte.</p>
+        <p><strong>Was #1344 ändert:</strong> (a) Die drei Designs einer Runde unterscheiden sich nur in einer genannten Sache, alles andere bleibt gleich. (b) Kommt Feedback auf mehrere Designs ohne Favorit, zeigt die nächste Runde ein einziges Sammel-Design „So würde ich es bauen“, und „Umsetzen“ ist gesperrt, bis du es bestätigst.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="t-1344" data-topic data-nav-label="#1344 im Beispiel">
+    <div data-alevel="2" data-title="#1344 im Beispiel">
+      <div data-slot="short"><p>Drei Fragen: ob die Achsen-Regel gilt, was nach gemischtem Feedback passiert und wie das Sammel-Design aussieht.</p></div>
+      <div data-slot="long"><p>Nichts davon ist gebaut. Deine Antworten werden der Inhalt von #1362; danach setzt ein Backlog-Lauf es um.</p></div>
+    </div>
+
+    <section id="d-axis" data-nav-label="Eine Achse" data-decision="d-axis" data-decision-mode="single"
+             data-label="Eine Achse pro Runde" data-rec="rule"
+             data-rec-why="Nur wenn die Designs sich in einer Sache unterscheiden, ist dein Klick auf ein Design eine klare Antwort."
+             data-applies-to="#1362 · Design-Runden, concept-author-Brief" data-finding="f-axis" data-no-example="Beispiel steht im Briefing (Tabelle A/B/C)">
+      <p data-applies>Gilt für: #1362 · Design-Runden, concept-author-Brief</p>
+      <p data-situation>Heute dürfen drei Designs sich in beliebig vielen Dingen unterscheiden. Dann beantwortet man pro Design ein anderes Thema statt eines zu wählen.</p>
+      <h3 data-question>Sollen die Designs einer Runde sich nur in einer Sache unterscheiden?</h3>
+      <div data-options>
+        <label data-opt="rule" data-recommended>
+          <input type="radio" name="dm-d-axis" value="rule" checked>
+          <span data-opt-label>Ja, eine Achse pro Runde</span>
+          <span data-opt-consequence>Die Runde nennt oben die Achse („Diese Runde: wo sitzt das Panel“); alles andere ist in A, B und C gleich. Weitere Themen kommen in spätere Runden oder in die Analyse-Ansicht.</span>
+        </label>
+        <label data-opt="hint">
+          <input type="radio" name="dm-d-axis" value="hint">
+          <span data-opt-label>Nur benennen, nicht erzwingen</span>
+          <span data-opt-consequence>Designs dürfen sich weiter in mehreren Dingen unterscheiden, aber die Runde listet die Unterschiede oben auf.</span>
+        </label>
+        <label data-opt="keep">
+          <input type="radio" name="dm-d-axis" value="keep">
+          <span data-opt-label>So lassen wie heute</span>
+          <span data-opt-consequence>Keine Änderung an den Design-Runden.</span>
+        </label>
+      </div>
+      <textarea data-comment="d-axis-note" placeholder="Notiz (optional)">Allerdings hierarchich, das heißt wenn es die ganze seite ist die anders ist, dann darf darunter alles beliebige anders sein, oder z. B. ein Menü pnanel was anderes ist, dann die elemente darunter bleiebig viele anders oder gleich sein. Aber auf der horizontalen ebene dann aber auf die etappen aufzubauen. bis zu 7 etappen, ansonsten höher aggregieren. Aber es darf natürlöich auch sein, dass nur ein button anders ist und davon das panel nur reviewed wird in dem concept. 
+ 
+Also flexibel mit den einschränkungen und hierarchisch visuelld arunter so viel wie das cooncpet will untershciedlich, im zweifelsfall die gesamte seite</textarea>
+      <input type="hidden" name="dm-d-axis-none" value="">
+      <input type="hidden" name="dm-d-axis-hes" value="">
+      <input type="hidden" name="dm-d-axis-touched" value="1">
+      <input type="hidden" name="dm-d-axis-issue" value="">
+      <input type="hidden" name="dm-d-axis-epic" value="">
+      <div data-alevel="3" data-title="Eine Achse pro Runde">
+        <div data-slot="short"><div data-viz="kpi" data-viz-spec='{"value":"S","unit":"Aufwand","label":"Regel im Autoren-Brief plus Gate-Prüfung"}'></div></div>
+        <div data-slot="long"><p>Kosten: Ein Konzept mit vier offenen Design-Themen braucht eher mehr Runden. Die Etappen-Logik trennt unabhängige Themen heute schon.</p></div>
+      </div>
+    </section>
+
+    <section id="d-merge" data-nav-label="Sammel-Design" data-decision="d-merge" data-decision-mode="single"
+             data-label="Gemischtes Feedback ohne Favorit" data-rec="merge-lock"
+             data-rec-why="Genau dieser Schritt fehlte beim Autor: Claude hat die Richtung selbst gewählt und gleich gebaut."
+             data-applies-to="#1362 · Step 5 iterate/implement" data-finding="f-merge" data-no-example="Ablaufregel, kein eigenes Bild">
+      <p data-applies>Gilt für: #1362 · Step 5 iterate/implement</p>
+      <p data-situation>Heute darf Claude ohne Favorit alle Designs weiterführen oder selbst zusammenlegen, und „Umsetzen“ bleibt klickbar.</p>
+      <h3 data-question>Was passiert, wenn du mehrere Designs kommentierst, aber keins wählst?</h3>
+      <div data-options>
+        <label data-opt="merge-lock" data-recommended>
+          <input type="radio" name="dm-d-merge" value="merge-lock" checked>
+          <span data-opt-label>Sammel-Design, Umsetzen gesperrt</span>
+          <span data-opt-consequence>Die nächste Runde zeigt ein einziges Design „So würde ich es bauen“. „Umsetzen“ ist ausgegraut, bis du es bestätigst oder doch eins der alten wählst.</span>
+        </label>
+        <label data-opt="merge-warn">
+          <input type="radio" name="dm-d-merge" value="merge-warn">
+          <span data-opt-label>Sammel-Design, Umsetzen mit Warnung</span>
+          <span data-opt-consequence>Wie oben, aber „Umsetzen“ bleibt klickbar und fragt einmal nach: „Kein Design bestätigt, trotzdem bauen?“</span>
+        </label>
+        <label data-opt="keep">
+          <input type="radio" name="dm-d-merge" value="keep">
+          <span data-opt-label>So lassen wie heute</span>
+          <span data-opt-consequence>Claude entscheidet weiter selbst, ob es weiterführt oder zusammenlegt.</span>
+        </label>
+      </div>
+      <textarea data-comment="d-merge-note" placeholder="Notiz (optional)"></textarea>
+      <input type="hidden" name="dm-d-merge-none" value="">
+      <input type="hidden" name="dm-d-merge-hes" value="">
+      <input type="hidden" name="dm-d-merge-touched" value="1">
+      <input type="hidden" name="dm-d-merge-issue" value="">
+      <input type="hidden" name="dm-d-merge-epic" value="">
+      <div data-alevel="3" data-title="Gemischtes Feedback ohne Favorit">
+        <div data-slot="short"><div data-viz="kpi" data-viz-spec='{"value":"M","unit":"Aufwand","label":"Regel, Button-Sperre in der Seite, Eval"}'></div></div>
+        <div data-slot="long"><p>Die Sperre gilt nur für diesen Fall. Wer einen Favoriten nennt oder nur ein Design kommentiert, kann wie heute direkt umsetzen.</p></div>
+      </div>
+    </section>
+
+    <section id="d-look" data-nav-label="Aussehen" data-decision="d-look" data-decision-mode="single"
+             data-label="So sieht das Sammel-Design aus" data-rec="sourced"
+             data-rec-why="Du siehst auf einen Blick, welches deiner Feedbacks wo gelandet ist, und erkennst eine falsche Deutung sofort."
+             data-applies-to="#1362 · Design-Runde nach gemischtem Feedback" data-finding="f-look" data-no-example="Varianten sind in den Optionen beschrieben">
+      <p data-applies>Gilt für: #1362 · Design-Runde nach gemischtem Feedback</p>
+      <p data-situation>Das Sammel-Design übernimmt Teile aus A, B und C. Offen ist, wie sichtbar das ist.</p>
+      <h3 data-question>Wie soll das Sammel-Design seine Herkunft zeigen?</h3>
+      <div data-options>
+        <label data-opt="sourced" data-recommended>
+          <input type="radio" name="dm-d-look" value="sourced" checked>
+          <span data-opt-label>Mit Herkunfts-Marken</span>
+          <span data-opt-consequence>Jeder übernommene Teil trägt eine kleine Marke („aus A · dein Kommentar: Menü am Namen“); ein Klick zeigt deinen Kommentar im Wortlaut.</span>
+        </label>
+        <label data-opt="list">
+          <input type="radio" name="dm-d-look" value="list">
+          <span data-opt-label>Liste neben dem Design</span>
+          <span data-opt-consequence>Das Design bleibt sauber, daneben steht eine Liste „Übernommen aus deinem Feedback“.</span>
+        </label>
+        <label data-opt="plain">
+          <input type="radio" name="dm-d-look" value="plain">
+          <span data-opt-label>Nur das Design</span>
+          <span data-opt-consequence>Ein normales Design mit Titel „So würde ich es bauen“, ohne Herkunftsangaben.</span>
+        </label>
+      </div>
+      <textarea data-comment="d-look-note" placeholder="Notiz (optional)"></textarea>
+      <input type="hidden" name="dm-d-look-none" value="">
+      <input type="hidden" name="dm-d-look-hes" value="">
+      <input type="hidden" name="dm-d-look-touched" value="1">
+      <input type="hidden" name="dm-d-look-issue" value="">
+      <input type="hidden" name="dm-d-look-epic" value="">
+      <div data-alevel="3" data-title="So sieht das Sammel-Design aus">
+        <div data-slot="short"><div data-viz="kpi" data-viz-spec='{"value":"S–M","unit":"Aufwand","label":"Marken nutzen die vorhandenen Anmerkungs-Pins"}'></div></div>
+        <div data-slot="long"><p>Die Herkunfts-Marken bauen auf den Anmerkungs-Pins der Design-Runden auf, die es schon gibt.</p></div>
+      </div>
+    </section>
+  </section>
+</section>

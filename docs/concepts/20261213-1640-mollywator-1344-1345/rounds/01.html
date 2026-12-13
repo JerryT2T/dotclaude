@@ -1,0 +1,112 @@
+<section data-iteration="1" data-iteration-template="decision" data-analysis="full" data-baked>
+  <script type="application/json" data-frozen-feedback>{"general":{"attachments":[],"text":""},"fidelity":"off"}</script>
+
+  <section id="briefing" data-analysis-briefing data-nav-label="Briefing">
+    <p data-briefing-what>Zwei offene Issues vom 12.12. stammen von Mollywator, der keine Schreibrechte im Repo hat. Der Backlog-Lauf hat sie deshalb nicht umgesetzt. Beide kommen aus derselben echten Sitzung: ein gestuftes Design-Konzept, dessen Umsetzung am Ende nicht zu dem passte, was der Besitzer im Kopf hatte.</p>
+    <p data-briefing-why>Ein fremdes Issue setzt kein Lauf unbeaufsichtigt um. Deine Wahl hier entscheidet, ob es als eigenes Issue in den nächsten Lauf kommt, mit Antwort geschlossen wird oder liegen bleibt.</p>
+    <div data-briefing-potential data-viz="kpi" data-viz-spec='{"value":"2","unit":"Issues","label":"beide plausibel, im Kern ungelöst"}'>2 Issues</div>
+    <a data-briefing-topic="t-issues" data-share="100">Die zwei Issues</a>
+    <p data-briefing-duration>≈ 3 min</p>
+    <div data-alevel="1" data-title="Briefing">
+      <div data-slot="short"><div data-viz="kpi" data-viz-spec='{"value":"2","unit":"Features","label":"Design-Runden · Implement-Abnahme"}'></div></div>
+      <div data-slot="long">
+        <div data-viz="bars" data-viz-spec='{"items":[{"label":"#1344 Eine Achse pro Runde (Aufwand)","value":2},{"label":"#1345 Abnahme vor fertig (Aufwand)","value":4}],"unit":"Aufwand 1–5"}'></div>
+        <p>#1344 schärft, wie Design-Alternativen gebaut und Rückmeldungen ohne Favorit gelesen werden. #1345 ergänzt den Implement-Schritt um eine Abnahme gegen die Mockups und einen ersten Lauf auf frischen Daten, auch wenn die Arbeit in Side-Sessions lief.</p>
+        <p>Geprüft in <code>skills/auto-concept</code>: Für #1344 gibt es nur eine weiche Regel (ohne Favorit „konsolidieren, wenn die Kommentare dahin zeigen“, step5-process.md); eine Achse pro Runde und eine Sperre für „Jetzt umsetzen“ fehlen. Für #1345 gibt es weder eine Erststart-Prüfung noch Laufzeit-Voraussetzungen pro Paket. Keins der beiden enthält Anweisungen an Claude außerhalb des normalen Issue-Formats.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="t-issues" data-topic data-nav-label="Die zwei Issues">
+    <div data-alevel="2" data-title="Die zwei Issues">
+      <div data-slot="short"><p>Ein kleiner Regel-Umbau und ein mittlerer Ausbau des Implement-Schritts, beide aus einem belegten Fehlschlag.</p></div>
+      <div data-slot="long">
+        <p>Übernehmen heißt: ich lege ein eigenes Issue mit Verweis auf das Original an, das Original wird mit Dank und Link geschlossen. Dann darf der nächste Backlog-Lauf es umsetzen.</p>
+      </div>
+    </div>
+
+    <section id="d-1344" data-nav-label="#1344 Eine Achse" data-decision="d-1344" data-decision-mode="single"
+             data-label="#1344 Eine Achse pro Runde" data-rec="carry-over"
+             data-rec-why="Belegter Fehlschlag (gebaut wurde eine Richtung, die der Besitzer nie gewählt hat), kleiner Umbau an Regeln, die es halb schon gibt."
+             data-applies-to="#1344 · auto-concept Design-Runden, Step 5 iterate/implement, concept-author-Brief" data-finding="f-1344" data-no-example="Autorenregel und Button-Sperre, kein eigenes Bild">
+      <p data-applies>Gilt für: #1344 · auto-concept Design-Runden, Step 5 iterate/implement, concept-author-Brief</p>
+      <p data-situation>Drei Alternativen einer Runde unterschieden sich in mehreren Themen zugleich. Der Besitzer beantwortete pro Design ein Thema, nannte keinen Favoriten, und die Umsetzung wählte aus dem gemischten Feedback eine Richtung, die nicht seine war. Heute erlaubt die Regel ohne Favorit beides: alle Designs weiterführen oder konsolidieren.</p>
+      <h3 data-question>Was passiert mit #1344?</h3>
+      <div data-options>
+        <label data-opt="carry-over" data-recommended>
+          <input type="radio" name="dm-d-1344" value="carry-over" checked>
+          <span data-opt-label>Als eigenes Issue übernehmen</span>
+          <span data-opt-consequence>Neues Issue: eine erklärte Achse pro Runde; ohne Favorit und mit Feedback auf 2+ Designs folgt ein konsolidiertes Design „So würde ich es bauen“, Umsetzen erst nach Bestätigung.</span>
+        </label>
+        <label data-opt="carry-over-small">
+          <input type="radio" name="dm-d-1344" value="carry-over-small">
+          <span data-opt-label>Nur die Achsen-Regel übernehmen</span>
+          <span data-opt-consequence>Alternativen variieren genau eine Achse; die Umsetzen-Sperre bleibt weg. Kleiner, aber der zweite Teil des Fehlschlags bleibt offen.</span>
+        </label>
+        <label data-opt="close-reply">
+          <input type="radio" name="dm-d-1344" value="close-reply">
+          <span data-opt-label>Mit Antwort schließen</span>
+          <span data-opt-consequence>Dank und Begründung im Issue, keine Umsetzung.</span>
+        </label>
+        <label data-opt="ask-author">
+          <input type="radio" name="dm-d-1344" value="ask-author">
+          <span data-opt-label>Beim Autor nachfragen</span>
+          <span data-opt-consequence>Ich formuliere eine Rückfrage als Kommentar; du schickst sie ab.</span>
+        </label>
+      </div>
+      <textarea data-comment="d-1344-note" placeholder="Notiz (optional)">OK; DAS will ich auf jeden fall inhaltlich und design technisch reviewen, ich verstehe da noch nicht das anliegen von 1344</textarea>
+      <input type="hidden" name="dm-d-1344-none" value="">
+      <input type="hidden" name="dm-d-1344-hes" value="{&quot;ms&quot;:23932,&quot;revisits&quot;:0,&quot;median&quot;:33520}">
+      <input type="hidden" name="dm-d-1344-touched" value="1">
+      <input type="hidden" name="dm-d-1344-issue" value="">
+      <input type="hidden" name="dm-d-1344-epic" value="">
+      <div data-alevel="3" data-title="#1344 Eine Achse pro Runde">
+        <div data-slot="short"><div data-viz="kpi" data-viz-spec='{"value":"S–M","unit":"Aufwand","label":"Autorenregel, Step-5-Regel, Button-Sperre, Eval"}'></div></div>
+        <div data-slot="long"><p>Risiko: eine Achse pro Runde kann mehr Runden bedeuten. Abhilfe: die Runde nennt die Achse im Intro, und die Etappen-Logik trennt unabhängige Themen ohnehin schon.</p></div>
+      </div>
+    </section>
+
+    <section id="d-1345" data-nav-label="#1345 Abnahme" data-decision="d-1345" data-decision-mode="single"
+             data-label="#1345 Abnahme vor fertig" data-rec="carry-over"
+             data-rec-why="Der Fehlschlag war teuer und sichtbar (kein Login, kein Starter, private Werte auf dem öffentlichen Bildschirm), und heute prüft kein Schritt den ersten echten Lauf."
+             data-applies-to="#1345 · auto-concept Step 5 implement, Abschlussbericht, step5-stages" data-finding="f-1345" data-no-example="Ablaufregel im Implement-Schritt, kein eigenes Bild">
+      <p data-applies>Gilt für: #1345 · auto-concept Step 5 implement, Abschlussbericht, step5-stages</p>
+      <p data-situation>Ein gestuftes Konzept wurde in sechs Side-Sessions umgesetzt, jede grün auf eigenen Testdaten. Nach dem Merge fehlte der Login (er lag in einer offenen Etappe), es gab keinen Starter, und die Bildschirme wichen von den Mockups ab. Der Abschlussbericht und die Abweichungs-Prüfung kamen nie, weil die Arbeit außerhalb der koordinierenden Session lief.</p>
+      <h3 data-question>Was passiert mit #1345?</h3>
+      <div data-options>
+        <label data-opt="carry-over" data-recommended>
+          <input type="radio" name="dm-d-1345" value="carry-over" checked>
+          <span data-opt-label>Als eigenes Issue übernehmen</span>
+          <span data-opt-consequence>Neues Issue: Abschlussbericht mit Vorher/Nachher gegen die Konzept-Screens auch bei Side-Sessions, Laufzeit-Voraussetzungen pro Paket mit Warnung bei offenen Etappen, Erststart auf frischen Daten vor „fertig“.</span>
+        </label>
+        <label data-opt="carry-over-small">
+          <input type="radio" name="dm-d-1345" value="carry-over-small">
+          <span data-opt-label>Nur Bericht und Abweichungs-Prüfung übernehmen</span>
+          <span data-opt-consequence>Der Koordinator schreibt den Bericht auch nach Side-Sessions; Voraussetzungen und Erststart bleiben weg.</span>
+        </label>
+        <label data-opt="close-reply">
+          <input type="radio" name="dm-d-1345" value="close-reply">
+          <span data-opt-label>Mit Antwort schließen</span>
+          <span data-opt-consequence>Dank und Begründung im Issue, keine Umsetzung.</span>
+        </label>
+        <label data-opt="ask-author">
+          <input type="radio" name="dm-d-1345" value="ask-author">
+          <span data-opt-label>Beim Autor nachfragen</span>
+          <span data-opt-consequence>Ich formuliere eine Rückfrage als Kommentar; du schickst sie ab.</span>
+        </label>
+      </div>
+      <textarea data-comment="d-1345-note" placeholder="Notiz (optional)">ok, ja das kannst du so machen
+
+brauche dazu keine weitere analyse</textarea>
+      <input type="hidden" name="dm-d-1345-none" value="">
+      <input type="hidden" name="dm-d-1345-hes" value="{&quot;ms&quot;:43108,&quot;revisits&quot;:0,&quot;median&quot;:33520}">
+      <input type="hidden" name="dm-d-1345-touched" value="1">
+      <input type="hidden" name="dm-d-1345-issue" value="">
+      <input type="hidden" name="dm-d-1345-epic" value="">
+      <div data-alevel="3" data-title="#1345 Abnahme vor fertig">
+        <div data-slot="short"><div data-viz="kpi" data-viz-spec='{"value":"M","unit":"Aufwand","label":"Implement-Plan, Bericht, Stages-Regel, Eval"}'></div></div>
+        <div data-slot="long"><p>Risiko: ein Erststart braucht frische Daten und eine startbare App; wo das nicht geht, nennt der Bericht die Lücke als 👉-Punkt statt still „fertig“ zu melden.</p></div>
+      </div>
+    </section>
+  </section>
+</section>
