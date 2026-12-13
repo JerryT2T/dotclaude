@@ -356,6 +356,32 @@ external systems change** — with one difference: the next round belongs to `ne
      object its hover label and link target.
    - **Gaps are shortfalls.** Every `partial` / `not done` line becomes a Fund
      with data-oq-origin="shortfall" and its reason (§ Open points admission gate).
+   - **Runtime prerequisites per package (#1361).** Before dispatch, the
+     brief lists for each package what it needs to run for a real person, not
+     only for its tests: a signed-in user, client ids or secrets, admin
+     switches, a launcher or tray entry, seed data. A prerequisite that lives
+     in another package of this order is a dependency (wave order). One that
+     lives in an **open Etappe** of a staged concept, or in no package at all,
+     is never left to chance: stub it in this order (a minimal local stand-in,
+     named in the report) or put it in front of the person before dispatching.
+     A built stage that cannot be used without an unbuilt one is the failure
+     this prevents (`step5-stages.md` § Etappen · build and close out one at a time).
+   - **Side sessions do not skip the close-out (#1361).** When the work runs
+     in other sessions (side sessions, threads, worktree agents), this session
+     stays the coordinator: it collects their results, runs the independent
+     check above on the merged result, and appends the final report itself,
+     with before/after screenshots of each concept screen against the built
+     one and the review button („Abweichungen vom Konzept zeigen“). Green
+     tests in each session are not the report.
+   - **First run on fresh data before „fertig“ (#1361).** The final report
+     walks the owner's first run: start the app the way the person will
+     (launcher, not the dev command), on fresh data (empty profile, new
+     database, no seeded test user), through the concept's main flow. Each
+     step it passes is evidence; each step it cannot pass (no sign-in, no
+     launcher, private values on a shared screen, a screen unlike the mock)
+     is a shortfall. Where a fresh start is not possible here (no device, an
+     external account), the report names the step as a 👉 point instead of
+     claiming it works.
 
    **Design concepts: build to the mocks, prove parity (#935).** A design
    concept's approved behaviour lives in its round fragments — the mock
