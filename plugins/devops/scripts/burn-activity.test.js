@@ -38,7 +38,7 @@ describe("the PC question is asked once per activity", () => {
 
   test("the recorded answer is what every later session reads", () => {
     ba.join({ session: "A", ...opts(0) });
-    expect(ba.pc({ set: "on", source: "answer", session: "A", ...opts(1) })).toMatchObject({ changed: true, pc: { choice: "on", by: "A", source: "answer" } });
+    expect(ba.pc({ set: "on", source: "answer", quote: "PC anlassen", session: "A", ...opts(1) })).toMatchObject({ changed: true, pc: { choice: "on", by: "A", source: "answer" } });
     const b = ba.join({ session: "B", ...opts(30) });
     expect(b.askPc).toBe(false);
     expect(b.pc).toMatchObject({ choice: "on", source: "answer" });
@@ -48,7 +48,7 @@ describe("the PC question is asked once per activity", () => {
     ba.join({ session: "A", ...opts(0) });
     ba.pc({ set: "off", source: "default", session: "A", ...opts(2) });
     expect(ba.pc({ ...opts(3) }).pc).toMatchObject({ choice: "off", source: "default" });
-    const answered = ba.pc({ set: "on", source: "answer", session: "B", ...opts(4) });
+    const answered = ba.pc({ set: "on", source: "answer", quote: "PC anlassen", session: "B", ...opts(4) });
     expect(answered).toMatchObject({ changed: true, kept: false });
     const late = ba.pc({ set: "off", source: "default", session: "C", ...opts(5) });
     expect(late).toMatchObject({ changed: false, kept: true });
@@ -58,7 +58,7 @@ describe("the PC question is asked once per activity", () => {
   test("two words of the user: the later one counts — 'doch anlassen' is an answer too", () => {
     ba.join({ session: "A", ...opts(0) });
     ba.pc({ set: "off", source: "answer", session: "A", ...opts(1) });
-    expect(ba.pc({ set: "on", source: "answer", session: "B", ...opts(2) })).toMatchObject({ changed: true, pc: { choice: "on", by: "B" } });
+    expect(ba.pc({ set: "on", source: "answer", quote: "PC anlassen", session: "B", ...opts(2) })).toMatchObject({ changed: true, pc: { choice: "on", by: "B" } });
     // a prompt's phrase is weaker than a given answer, and replaces an earlier phrase
     expect(ba.pc({ set: "off", source: "preset", session: "C", ...opts(3) }).pc.choice).toBe("on");
     ba.hardness({ set: "all", source: "preset", session: "A", ...opts(4) });
@@ -90,7 +90,7 @@ describe("the PC question is asked once per activity", () => {
     ba.join({ session: "A", ...opts(0) });
     expect(ba.pc({ set: "off", source: "default", session: "A", stopWatcher, ...opts(2) }).watcherCancelled).toBeUndefined();
     // the answer comes after the minute: the burn runs, the watcher is armed
-    expect(ba.pc({ set: "on", source: "answer", session: "A", stopWatcher, ...opts(5) })).toMatchObject({ changed: true, watcherCancelled: true });
+    expect(ba.pc({ set: "on", source: "answer", quote: "PC anlassen", session: "A", stopWatcher, ...opts(5) })).toMatchObject({ changed: true, watcherCancelled: true });
     expect(stopped).toBe(1);
     expect(ba.pc({ set: "on", source: "default", session: "B", stopWatcher, ...opts(6) }).watcherCancelled).toBeUndefined();
     expect(ba.pc({ set: "off", source: "answer", session: "A", stopWatcher, ...opts(7) }).watcherCancelled).toBeUndefined();
@@ -103,10 +103,43 @@ describe("the PC question is asked once per activity", () => {
     // …while "PC anlassen" in a later prompt is the explicit word: it replaces an earlier answer and stops the watcher
     const e = pjoin(dir, "e.json");
     ba.pc({ set: "off", source: "answer", session: "A", stopWatcher, ...opts(0, { file: e }) });
-    expect(ba.pc({ set: "on", source: "answer", session: "B", stopWatcher, ...opts(1, { file: e }) })).toMatchObject({ pc: { choice: "on", by: "B" }, kept: false, watcherCancelled: true });
+    expect(ba.pc({ set: "on", source: "answer", quote: "PC anlassen", session: "B", stopWatcher, ...opts(1, { file: e }) })).toMatchObject({ pc: { choice: "on", by: "B" }, kept: false, watcherCancelled: true });
     expect(stopped).toBe(2);
     // a test or dry run on its own file never touches the machine's watcher
-    expect(ba.pc({ set: "on", source: "answer", session: "A", ...opts(8) }).watcherCancelled).toBe(false);
+    expect(ba.pc({ set: "on", source: "answer", quote: "PC anlassen", session: "A", ...opts(8) }).watcherCancelled).toBe(false);
+  });
+
+  test("an 'on' answer without the user's words naming the PC is a preset and stops no watcher (2026-12-12)", () => {
+    let stopped = 0;
+    const stopWatcher = () => { stopped += 1; return true; };
+    ba.join({ session: "A", ...opts(0) });
+    // "mach die 100 % voll" was read as "PC anlassen" and cancelled the bedtime watcher
+    const r = ba.pc({ set: "on", source: "answer", quote: "mach die 100% voll!", session: "A", stopWatcher, ...opts(1) });
+    expect(r).toMatchObject({ pc: { choice: "on", source: "preset" }, downgraded: { from: "answer" } });
+    expect(r.watcherCancelled).toBeUndefined();
+    expect(ba.pc({ set: "on", source: "answer", session: "A", stopWatcher, ...opts(2) }).downgraded).toBeTruthy();
+    expect(stopped).toBe(0);
+    // the user's own word still counts — and picking option 2 of the question is one
+    for (const quote of ["PC anlassen", "lass den PC an", "2", "der Rechner bleibt an", "keep the PC on"]) {
+      const f = pjoin(dir, `q${stopped}.json`);
+      expect(ba.pc({ set: "on", source: "answer", quote, session: "A", stopWatcher, ...opts(0, { file: f }) })).toMatchObject({ pc: { source: "answer" }, watcherCancelled: true });
+    }
+    expect(stopped).toBe(5);
+    // "off" answers need no quote
+    expect(ba.pc({ set: "off", source: "answer", session: "A", ...opts(3) }).downgraded).toBeUndefined();
+  });
+
+  test("while a shutdown watcher is armed, only the user's explicit word turns the PC decision to 'on'", () => {
+    const watcher = () => true;
+    ba.join({ session: "A", ...opts(0, { watcher }) });
+    const r = ba.pc({ set: "on", source: "preset", session: "A", ...opts(1, { watcher }) });
+    expect(r).toMatchObject({ kept: true, watcherKept: true, pc: { choice: "off" } });
+    expect(ba.pc({ set: "on", source: "answer", quote: "mach alles leer", session: "A", ...opts(2, { watcher }) })).toMatchObject({ watcherKept: true, pc: { choice: "off" } });
+    expect(ba.pc({ set: "on", source: "answer", quote: "PC anlassen", session: "A", stopWatcher: () => true, ...opts(3, { watcher }) })).toMatchObject({ pc: { choice: "on", source: "answer" }, watcherCancelled: true });
+    // with nothing recorded yet, the watcher's "off" is stored, so the next session does not ask again
+    const w = pjoin(dir, "w.json");
+    ba.pc({ set: "on", source: "preset", session: "A", ...opts(0, { file: w, watcher }) });
+    expect(ba.join({ session: "B", ...opts(1, { file: w }) })).toMatchObject({ askPc: false, pc: { choice: "off", source: "watcher" } });
   });
 
   test("an armed shutdown watcher is a standing PC-off decision", () => {
@@ -133,7 +166,7 @@ describe("what counts as the same activity", () => {
 
   test("the next evening is a new activity and asks again", () => {
     const a = ba.join({ session: "A", ...opts(0) });
-    ba.pc({ set: "on", source: "answer", session: "A", ...opts(1) });
+    ba.pc({ set: "on", source: "answer", quote: "PC anlassen", session: "A", ...opts(1) });
     ba.leave({ session: "A", ...opts(60) });
     const b = ba.join({ session: "B", ...opts(24 * 60) });
     expect(b).toMatchObject({ fresh: true, pc: null, askPc: true });

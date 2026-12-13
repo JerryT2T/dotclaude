@@ -289,7 +289,7 @@ did not ask for — no shutdown, no desktop takeover, no burn.
      [--strict]`. Then Step 4's follow-up only for Audit (F1 + F2) or Backlog
      (F3 / F4) — the user just answered, so that one dialog is theirs — and
      Step 6. Budget verbrennen picked → record the PC answer for the burn
-     (`burn-activity.js pc --set=<off|on> --source=answer`); `modes/burn.md`
+     (`burn-activity.js pc --set=<off|on> --source=answer --quote="<the reply>"`); `modes/burn.md`
      Step 1 then has nothing left to ask.
    - **A reply that asks instead of answering** → answer in text, re-arm the
      cron fresh (`CronDelete`, `CronCreate` at `now + 3 minutes`), name the
