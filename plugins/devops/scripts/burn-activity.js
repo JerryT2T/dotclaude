@@ -34,7 +34,11 @@
  * CLI (stdout: one JSON object):
  *   burn-activity.js join    --session=ID [--state=<BURN-STATE.json>] [--project=<dir>]
  *       → { ok, id, fresh, pc, hardness, peers, askPc }   askPc: this session asks the PC question
- *   burn-activity.js pc      [--set=off|on --source=answer|default|preset] [--session=ID]
+ *   burn-activity.js pc      [--set=off|on --source=answer|default|preset] [--quote="<the user's words>"] [--session=ID]
+ *       `--set=on --source=answer` needs --quote with the user's own words naming
+ *       the PC ("PC anlassen", "bleibt an", option 2 of the question). Without
+ *       one it is recorded as `preset` (`downgraded` in the output) and stops
+ *       no shutdown watcher; while a watcher is armed a non-answer "on" is kept off.
  *   burn-activity.js hardness [--set=expiring|all --source=answer|default|preset] [--session=ID]
  *   burn-activity.js leave   --session=ID
  *   burn-activity.js status
@@ -72,6 +76,14 @@ const SOURCES = new Set(['answer', 'default', 'preset', 'watcher']);
  */
 const USER_SOURCES = new Set(['answer', 'preset']);
 const SOURCE_RANK = { default: 0, watcher: 1, preset: 2, answer: 3 };
+/**
+ * The user's words that really say "keep the PC on" — or pick option 2 of the
+ * PC question. A burn session once read "mach die 100 % voll" as "PC
+ * anlassen", recorded it as an answer and so stopped the bedtime watcher the
+ * user had armed minutes before (2026-12-12): an answer now has to show them.
+ */
+const KEEP_ON_RE = /an\s?lassen|lass\s+(ihn|es|den\s+(pc|rechner|computer))\s+an\b|anbleiben|bleibt\s+an|nicht\s+aus(machen|schalten)\b|nicht\s+(herunter|runter)\s?fahren|keep\s+(it|the\s+(pc|computer|machine))\s+on|leave\s+(it|the\s+(pc|computer|machine))\s+on|don'?t\s+shut|no\s+shutdown|^\s*(2|option\s*2|🟢.*)\s*[.!]?\s*$/i;
+const quotesKeepOn = (quote) => typeof quote === 'string' && KEEP_ON_RE.test(quote);
 
 const activityFile = (env = process.env) => env.DEVOPS_BURN_ACTIVITY || path.join(os.homedir(), '.claude', 'burn-activity.json');
 
@@ -210,26 +222,37 @@ function join({ session, state, project, now = clockMs(), file = activityFile(),
   });
 }
 
-function setDecision(key, choices, { set, source = 'answer', session, now = clockMs(), file = activityFile(), alive = liveSessionIds(), stopWatcher } = {}) {
+function setDecision(key, choices, { set, source = 'answer', quote, session, now = clockMs(), file = activityFile(), alive = liveSessionIds(), stopWatcher, watcher } = {}) {
   // Only the machine's own activity file may stop the machine's watcher — never a dry run or a test on another file.
-  const stop = stopWatcher || (!process.env.DEVOPS_BURN_ACTIVITY && file === activityFile() ? cancelWatcher : () => false);
+  const own = !process.env.DEVOPS_BURN_ACTIVITY && file === activityFile();
+  const stop = stopWatcher || (own ? cancelWatcher : () => false);
+  const armed = watcher || (own ? watcherArmed : () => false);
   if (set === undefined) {
     const a = read(file);
     return { ok: true, [key]: a ? a[key] : null };
   }
   if (!choices.has(set)) throw new Error(`--set must be ${[...choices].join('|')}, got "${set}"`);
   if (!SOURCES.has(source)) throw new Error(`--source must be ${[...SOURCES].join('|')}, got "${source}"`);
+  // "PC an" as an answer needs the user's words: an inference from a prompt
+  // is a preset, whatever the caller called it.
+  const downgraded = key === 'pc' && set === 'on' && source === 'answer' && !quotesKeepOn(quote);
+  if (downgraded) source = 'preset';
   return locked(file, (write) => {
     // Yesterday's activity decides nothing today: a decision recorded before
     // the first `join` of the evening starts the new activity itself.
     let a = read(file);
     if (!activityLive(a, now, alive)) a = fresh(now);
+    // An armed shutdown watcher is somebody's "PC aus" of tonight: only the
+    // user's explicit word turns it into "on".
+    if (key === 'pc' && set === 'on' && source !== 'answer' && armed()) {
+      return { ok: true, pc: a.pc || { choice: 'off', by: 'bedtime-shutdown', at: iso(now), source: 'watcher' }, changed: false, kept: true, watcherKept: true, ...(downgraded ? { downgraded: { from: 'answer', reason: 'no-explicit-quote' } } : {}) };
+    }
     const r = decide(a[key], { choice: set, by: session || null, at: iso(now), source });
     a[key] = r.value;
     if (key === 'pc') a.ask = null;
     a.updatedAt = iso(now);
     write(a);
-    const out = { ok: true, [key]: a[key], changed: r.changed, kept: a[key].choice !== set };
+    const out = { ok: true, [key]: a[key], changed: r.changed, kept: a[key].choice !== set, ...(downgraded ? { downgraded: { from: 'answer', reason: 'no-explicit-quote' } } : {}) };
     // "PC anlassen" from the user while a shutdown watcher waits (a default
     // taken a minute earlier, another session's start): the watcher goes —
     // in code, so no session has to remember it. Only on the explicit word:
@@ -398,7 +421,7 @@ function cli(argv) {
   const str = (v) => (typeof v === 'string' ? v : undefined);
   switch (cmd) {
     case 'join': return join({ session, state: str(o.state), project: str(o.project) || process.cwd() });
-    case 'pc': return pc({ set: str(o.set), source: str(o.source), session });
+    case 'pc': return pc({ set: str(o.set), source: str(o.source), quote: str(o.quote), session });
     case 'hardness': return hardness({ set: str(o.set), source: str(o.source), session });
     case 'leave': return leave({ session });
     case 'status': return status();
@@ -411,7 +434,7 @@ function cli(argv) {
 
 module.exports = {
   VERSION, BEAT_FRESH_MS, BEAT_BUSY_MS, RESUME_OVERDUE_MS, GRACE_MS, ASK_CLAIM_MS,
-  activityFile, read, sessionLive, liveSessions, activityLive, decide,
+  KEEP_ON_RE, quotesKeepOn, activityFile, read, sessionLive, liveSessions, activityLive, decide,
   join, pc, hardness, beat, leave, burnSessionIds, pendingBurns, foreignSessions, status, cli,
 };
 

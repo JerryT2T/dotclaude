@@ -152,7 +152,9 @@ describe("the scheduler doc matches the implementation", () => {
     for (const doc of [conveyor, refillDoc]) expect(doc).toContain("B state enqueue --round=<round> --queue=@");
     expect(composite).toContain("state enqueue --round=<round aus dem Gate>");
     // the PC named in so many words is the user's explicit word; a phrase that only implies it stops no watcher
-    expect(burn).toMatch(/the PC named in so many words: .*`burn-activity\.js pc --set=<off\\\|on> --source=answer`/);
+    expect(burn).toMatch(/the PC named in so many words: .*`burn-activity\.js pc --set=<off\\\|on> --source=answer --quote="<their words, verbatim>"`/);
+    // a budget wish is no PC answer (2026-12-12: "mach die 100 % voll" stopped the bedtime watcher)
+    expect(burn).toMatch(/A wish about the budget .* is no PC answer at all/);
     expect(burn).toMatch(/a phrase that only implies it: .*--source=preset` — never replaces an explicit word, never stops a watcher/);
     // the steps that must survive a compaction are in the composite prompt too (redteam 14)
     for (const k of ["stop", "retryCron", "rearmResumeCron", "retarget", "lastCall: true", "NIE state finish", "bedtime-shutdown.js cancel", "CronDelete"]) {

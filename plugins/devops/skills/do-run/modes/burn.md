@@ -134,7 +134,7 @@ asked: not how hard, not which sources, not the plan.
 
    | The prompt says | Record |
    |---|---|
-   | the PC named in so many words: "PC danach aus", "fahr den PC runter", "shutdown" · "PC anlassen", "PC bleibt an" | `burn-activity.js pc --set=<off\|on> --source=answer` — the user's explicit word: it replaces an earlier answer of this evening, and "anlassen" stops a waiting shutdown watcher |
+   | the PC named in so many words: "PC danach aus", "fahr den PC runter", "shutdown" · "PC anlassen", "PC bleibt an" | `burn-activity.js pc --set=<off\|on> --source=answer --quote="<their words, verbatim>"` — the user's explicit word: it replaces an earlier answer of this evening, and "anlassen" stops a waiting shutdown watcher. A wish about the budget ("mach die 100 % voll", "alles leer") says nothing about the PC: it is no PC answer at all. An "on" whose quote does not name the PC comes back `downgraded` to a preset and stops nothing |
    | a phrase that only implies it: a bedtime phrase ("ich gehe ins Bett", "gute Nacht") · "ich bin gleich wieder da" | `burn-activity.js pc --set=<off\|on> --source=preset` — never replaces an explicit word, never stops a watcher |
    | "alles leer", "komplett aufbrauchen", "bis 100 %", "Woche leer machen", "nichts übrig lassen" | `burn-activity.js hardness --set=all --source=preset` — the week goes down to its last percent |
    | "bis zum Reset", "für N Stunden" | `--horizon=reset` / `--horizon=<N>` for `init` in Step 2 |
@@ -187,7 +187,7 @@ asked: not how hard, not which sources, not the plan.
 5. **Resolve.** The next prompt is the user's reply or the cron.
    - A reply ("1", "2", "aus", "anlassen", "2b", a sentence) → `CronDelete`
      the autostart job. PC answer → `burn-activity.js pc --set=<off|on>
-     --source=answer`. What else the reply says belongs to the task: append
+     --source=answer --quote="<the reply, verbatim>"`. What else the reply says belongs to the task: append
      it to `.claude/run-task.md`. Then Step 2.
    - "Erst ~10 Min. klären" → `burn-plan.js brief --discuss` gives the
      ten-minute `autostart`: arm it, then talk — in text, each turn ended.
@@ -196,7 +196,7 @@ asked: not how hard, not which sources, not the plan.
    - No reply → the cron fires `BURN_AUTOSTART:` → Step 0.3.
    - **An answer after the start still counts.** The user answers the PC
      question minutes later, or changes their mind: record it the same way
-     (`--source=answer` — of two words of the user the later one counts).
+     (`--source=answer --quote="<their words>"` — of two words of the user the later one counts).
      "PC anlassen" stops a waiting shutdown watcher by itself
      (`watcherCancelled`), and every running burn follows the decision at
      its next gate call (`retarget`).
