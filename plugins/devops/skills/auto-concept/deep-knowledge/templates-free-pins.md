@@ -63,7 +63,11 @@ touched. **Pins are not draggable** in a document (the anchor is the block).
   it (tooltip key `H`). `?`
   shows the same badge overlay as everywhere, plus the example pin
   "Ctrl + click" (`wireChromeHotkeys()`, via `window.documentPinsActive()`).
-  While Ctrl is held a hint pill names the gesture.
+  While Ctrl is held a hint pill names the gesture — on a design round's
+  question view every time; on a `decision` / `free` round and the final
+  report only once per browser (`localStorage` `concept-dpin-hint-seen`), and
+  it fades after 2.5 s there (#1348). Ctrl pressed with another key (a
+  shortcut) disarms at once.
 
 ```javascript
 (function wireDocumentPins() {
@@ -521,11 +525,25 @@ touched. **Pins are not draggable** in a document (the anchor is the block).
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(place);
 
   // ── Ctrl + click (and long press) ────────────────────────────────────
-  let hint = null;
+  let hint = null, hintTimer = 0;
+  // #1348: on a decision / free round the note gesture is a side feature, not
+  // the page's own interaction — the hint pill shows once per browser (first
+  // use) and fades after a moment; only a design round's question view keeps
+  // it for every Ctrl press. Ctrl used for a shortcut (Ctrl+C, Ctrl+Tab …)
+  // disarms at once, so a missed keyup never leaves it floating over the
+  // submit buttons.
+  const HINT_SEEN = 'concept-dpin-hint-seen', HINT_MS = 2500;
+  const hintAlways = () => { const it = liveIt(); return !!it && templateOf(it) === 'design'; };
+  const hintSeen = () => { try { return localStorage.getItem(HINT_SEEN) === '1'; } catch (e) { return false; } };
+  const markHintSeen = () => { _guardedSetItem(HINT_SEEN, '1'); };
   const fieldFocused = t => !!(t && t.closest && t.closest('textarea, input, select, [contenteditable=""], [contenteditable="true"], #feedback-dock, .anno-bubble, .upin-editor'));
   function armed(on) {
     body.classList.toggle('dpin-armed', on);
+    clearTimeout(hintTimer);
     if (!on) { if (hint) hint.hidden = true; return; }
+    const always = hintAlways();
+    if (!always && hintSeen()) return;
+    if (!always) markHintSeen();
     if (!hint) {
       hint = el('div', 'dpin-hint');
       hint.setAttribute('role', 'status');
@@ -533,6 +551,7 @@ touched. **Pins are not draggable** in a document (the anchor is the block).
       body.appendChild(hint);
     }
     hint.hidden = false;
+    if (!always) hintTimer = setTimeout(() => { if (hint) hint.hidden = true; }, HINT_MS);
   }
   const usable = () => {
     const it = liveIt();
@@ -540,6 +559,7 @@ touched. **Pins are not draggable** in a document (the anchor is the block).
   };
   document.addEventListener('keydown', e => {
     if ((e.key === 'Control' || e.key === 'Meta') && !e.repeat && usable() && !fieldFocused(e.target)) armed(true);
+    else if ((e.ctrlKey || e.metaKey) && e.key !== 'Control' && e.key !== 'Meta' && body.classList.contains('dpin-armed')) armed(false);
   });
   document.addEventListener('keyup', e => { if (e.key === 'Control' || e.key === 'Meta') armed(false); });
   window.addEventListener('blur', () => armed(false));
