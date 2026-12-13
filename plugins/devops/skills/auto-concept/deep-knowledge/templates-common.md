@@ -179,8 +179,8 @@ must see their own language. The locale hint is authoritative.
 | `stage.co_issue`               | file as issue                  | als Issue anlegen |
 | `stage.co_drop`                | drop                           | streichen |
 | `consolidate.locked`           | Confirm the consolidated design or pick one of the earlier designs first | Erst den zusammengeführten Entwurf bestätigen oder einen der früheren Entwürfe wählen |
-| `consolidate.source`           | from {design} · your comment: {quote} | aus {design} · dein Kommentar: {quote} |
-| `consolidate.source_open`      | Show your comment              | Deinen Kommentar zeigen |
+| `consolidate.source`           | from {design} · your note: {quote}     | aus {design} · deine Notiz: {quote} |
+| `consolidate.source_open`      | Show your note                 | Deine Notiz zeigen |
 | `stage.co_next`                | Continue with                  | Weiter mit |
 | `stage.co_go`                  | Close stage and continue       | Etappe abschließen und weiter |
 | `stage.co_go_hint`             | Closes this stage without a release; the concept goes on with the chosen stage. Everything built ships once, when no stage is left open. | Schließt diese Etappe ohne Release ab; das Concept geht mit der gewählten Etappe weiter. Ausgeliefert wird alles Gebaute einmal, wenn keine Etappe mehr offen ist. |

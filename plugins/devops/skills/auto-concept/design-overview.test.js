@@ -600,7 +600,7 @@ describe("bake + gate", () => {
   });
 
   test("≥2 designs without motto / traits / icon / data-design-set → warnings, never a failure; one design or a complete set → none", () => {
-    const it = (designs, set = ' data-design-set="alternatives"') => `<section data-iteration="1" data-iteration-template="design"${set}>${designs}</section>`;
+    const it = (designs, set = ' data-design-set="alternatives" data-design-axis="page"') => `<section data-iteration="1" data-iteration-template="design"${set}>${designs}</section>`;
     const bare = it('<section data-design="a" data-nav-label="A"></section><section data-design="b"></section>', "");
     const w = gate.findDesignAuthoringWarnings(bare);
     expect(w.map((x) => x.kind)).toEqual(["overview-set", "overview-authoring", "overview-authoring"]);

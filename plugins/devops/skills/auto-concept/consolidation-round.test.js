@@ -69,7 +69,7 @@ describe("consolidation round (#1362)", () => {
     const chip = p.$("#part .src-mark");
     const quote = p.$("#part .src-quote");
     expect(chip.tagName).toBe("BUTTON");
-    expect(chip.dataset.tip).toBe("aus A · dein Kommentar: Menü am Namen");
+    expect(chip.dataset.tip).toBe("aus A · deine Notiz: Menü am Namen");
     expect(quote.hidden).toBe(true);
     chip.click();
     expect(quote.hidden).toBe(false);
