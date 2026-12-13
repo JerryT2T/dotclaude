@@ -81,6 +81,16 @@ describe("ship-successful without a ring tag (#1356)", () => {
     expect(mod.outcomeTitlePrefix(p)).toMatch(/^🟩 ➜ 🚀 $/u);
   });
 
+  test("kept ship without a ring tag: heading says Merged, never Released Alpha", async () => {
+    const p = input("en");
+    p.session_id = "test-untag-kept";
+    p.state = { ...SHIPPED, kept: true };
+    const text = await cardText(p);
+    const heading = text.split("\n").find((l) => l.startsWith("## "));
+    expect(heading).toMatch(/Merged/);
+    expect(heading).not.toMatch(/Released|Alpha|promote/);
+  });
+
   test("a non-bump-none skip reason is shown as given", () => {
     const p = input("en");
     p.delivery.ship.tagSkipReason = "tag: null — shipped without a ring tag.";
