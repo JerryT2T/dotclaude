@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.438.9] — 2026-12-13
+
+### Fixed
+- **Burn: the bedtime watcher can no longer be cancelled by a guess.** A "keep the PC on" decision only counts as the user's answer when their own words naming the PC come with it (`--quote`); an inferred one is a preset, stops no shutdown watcher, and an armed watcher keeps the PC decision off. Before, "mach die 100 % voll" cancelled a bedtime shutdown armed minutes earlier.
+- **Burn: lanes follow the measured spend on plans without a 5-hour window.** Once 1.5 lane-hours lie behind a run, the weekly percent one lane really takes per hour sizes the lanes, upward too. A night that ran on one lane and stopped 5 points short of its target would have scaled to four.
+
 ## [0.438.8] — 2026-12-12
 
 ### Fixed
