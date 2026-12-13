@@ -142,8 +142,9 @@ in this order of preference:
   "tell me here when you have decided".
 - **A check while the session lives:** after posting the link, arm one
   read-back check — `send_later` where the thread has it, else `CronCreate`
-  (session-scoped). Start at 20 minutes and double the gap each time nothing
-  came (20, 40 min), capped at 30 minutes — never a longer gap, and no stop
+  (session-scoped). Start at 5 minutes and double the gap each time nothing
+  came (5, 10, 20 min), capped at 30 minutes (a person who submits right
+  away waited 20 minutes for the first check, 2026-12-13) — never a longer gap, and no stop
   while the page is open (the record's `open` flag, cleared by the close-out).
   A check that finds nothing ends its turn without a reply (`no_reply_needed`
   in a thread). A restarted session re-arms it from the session-start hint, on
