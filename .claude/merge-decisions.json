@@ -299,6 +299,18 @@
         ]
       }
     ],
+    "ask-title.js›threadQuestionText›wording": [
+      {
+        "ship": "claude/thread-backlog-1213",
+        "by": "JerryT2T",
+        "value": "upstream clickable-first rule kept and extended with the coordinator route (learning)",
+        "decided": true,
+        "at": "2026-12-13T17:22:23.195Z",
+        "hunks": [
+          "f36132dec84b"
+        ]
+      }
+    ],
     "branch-fix.js›exports›list": [
       {
         "ship": "claude/project-thread-iv58su",
@@ -320,6 +332,18 @@
         "at": "2026-11-22T11:50:45.243Z",
         "hunks": [
           "a5ca71a05669"
+        ]
+      }
+    ],
+    "completion-card-design.md›ship-successful row›titles": [
+      {
+        "ship": "claude/thread-backlog-1213",
+        "by": "JerryT2T",
+        "value": "upstream row kept, Merged variant added (#1356)",
+        "decided": true,
+        "at": "2026-12-13T17:22:23.195Z",
+        "hunks": [
+          "92db1ce05f39"
         ]
       }
     ],
@@ -2526,6 +2550,18 @@
         ]
       }
     ],
+    "project-threads.md›skill-wants-to-ask row›routing": [
+      {
+        "ship": "claude/thread-backlog-1213",
+        "by": "JerryT2T",
+        "value": "upstream row extended: coordinator cards before the numbered reply (learning)",
+        "decided": true,
+        "at": "2026-12-13T17:22:23.195Z",
+        "hunks": [
+          "73d723c99ea8"
+        ]
+      }
+    ],
     "prompt.flow.title-work.js›exports›promptTopic": [
       {
         "ship": "claude/batch-850ace",
@@ -2547,6 +2583,30 @@
         "at": "2026-11-17T16:22:07.924Z",
         "hunks": [
           "b2dfc77cc7bc"
+        ]
+      }
+    ],
+    "session-title-scheme.md›Side sessions›paragraph": [
+      {
+        "ship": "claude/thread-backlog-1213",
+        "by": "JerryT2T",
+        "value": "upstream paragraph kept, sub-finish note appended (#1343)",
+        "decided": true,
+        "at": "2026-12-13T17:22:23.195Z",
+        "hunks": [
+          "07dc48cda393"
+        ]
+      }
+    ],
+    "session-title-scheme.md›done row›states": [
+      {
+        "ship": "claude/thread-backlog-1213",
+        "by": "JerryT2T",
+        "value": "upstream row kept, Merged state added (#1356)",
+        "decided": true,
+        "at": "2026-12-13T17:22:23.195Z",
+        "hunks": [
+          "d35ed8d612ee"
         ]
       }
     ],
