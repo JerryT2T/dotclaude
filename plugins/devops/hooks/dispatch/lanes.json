@@ -287,6 +287,9 @@
       ],
       [
         "post.test.release"
+      ],
+      [
+        "post.tools.omitted"
       ]
     ],
     "PostToolUse:fast": [

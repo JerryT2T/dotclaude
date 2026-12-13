@@ -53,6 +53,22 @@ Example: "React has 45% market share (StateOfJS 2025, confirmed by StackOverflow
 - **Numbers that seem too round** (e.g., "exactly 50% faster") → suspicious, verify extra carefully
 - **Failure causes** → an earlier governor block reason is a snapshot, not evidence for a later failure: fresh evidence or "cause unverified" (`load-governor.md` § Reading a governor block)
 
+## Omitted results
+
+A tool result that says it left items out — Gmail's `account_mail_notice`, an
+`omittedContent` field, "N results were hidden", "left out of these results", a
+truncation marker — is evidence about the answer, never noise (#1349):
+
+- When the target may be among the omitted items, say so in the answer and ask
+  for it another way (screenshot, paste, another source). Never conclude
+  "not found" and never present the next-best hit as "the latest" / "the one".
+- An ambiguous referent is read in every plausible sense before answering:
+  "Claudes Mail" / "die Mail von Claude" covers mails sent by Claude **and** mails
+  from Anthropic / Claude services (`no-reply@…anthropic.com`, `email.claude.com`).
+
+The hook `post.tools.omitted` repeats this rule the moment a connector result
+carries such a notice.
+
 ## When NOT to verify
 
 - Common knowledge that doesn't need citation (e.g., "JavaScript runs in browsers")
