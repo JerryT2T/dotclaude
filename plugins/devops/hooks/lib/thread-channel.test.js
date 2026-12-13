@@ -75,6 +75,14 @@ describe("C1 — AskUserQuestion in a thread is redirected to a numbered reply",
     expect(card).toBeLessThan(r.stderr.indexOf("numbered"));
   });
 
+  test("without the card tool the questions go to the coordinator as cards before any numbered reply (learned 2026-12-13)", () => {
+    const r = run(ASK, [user(PERSON, "2026-11-22T10:00:00Z"), rename("⏳ ➜ 🤖 Fix login")], input);
+    const coord = r.stderr.indexOf('send_message to "@parent"');
+    expect(coord).toBeGreaterThan(r.stderr.indexOf("mcp__hearthbot__request_decision"));
+    expect(coord).toBeLessThan(r.stderr.indexOf("numbered"));
+    expect(r.stderr).toContain("EACH question on its own card");
+  });
+
   test("a thread that never renamed asks the model to prefix the title it sees", () => {
     const r = run(ASK, [user(PERSON, "2026-11-22T10:00:00Z")], input);
     expect(r.status).toBe(2);
