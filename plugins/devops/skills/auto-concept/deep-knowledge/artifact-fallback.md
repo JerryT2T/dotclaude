@@ -108,6 +108,14 @@ the session stops halfway.
    left the submission open and simply reads it again; one that stops after
    mark finds the writes in the next digest's `ops.unacked`.
    A re-`record` after a redeploy repeats this as its `release` field.
+   **An implement is done only on the page (2026-12-13):** its "next round"
+   is the final report. Until that report is published the submission stays
+   picked up, not processed — the page then shows the work as running.
+   `mark` refuses an implement order earlier, because a `_processed_at`
+   without a new round reloads the person onto the same round, open to
+   submit again. Every `_picked_up_at` / `_processed_at` write comes from a
+   digest's `ops`, never typed by hand: the digest is what records the
+   implement order this guard reads.
    **`protocolHint` in a `build` or `record` result** means the plugin was
    updated while this session ran and the read-back steps you remember from
    earlier in it are stale (#1241): drop them, re-read this section and

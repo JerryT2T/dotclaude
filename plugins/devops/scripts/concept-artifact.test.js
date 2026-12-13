@@ -645,6 +645,21 @@ describe("session side — record, digest, mark", () => {
     expect(buildArtifactHints(dir)).toBe("");
   });
 
+  test("mark refuses to close an implement order before the page shows its result (learned 2026-12-13)", () => {
+    const page = "docs/concepts/2026-impl.html";
+    fs.mkdirSync(path.join(dir, "docs", "concepts"), { recursive: true });
+    fs.writeFileSync(path.join(dir, page), '<section data-iteration="1"></section><section data-iteration="2"></section>');
+    const f = path.join(dir, ".claude", "concepts", "2026-impl", "artifact.json");
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, JSON.stringify({ slug: "2026-impl", page, url: null, open: true, processed: [], implement_order: { id: "s2", doc_id: "s2", round: "2" } }));
+    const early = run({ cmd: "mark", page, ids: "s2", root: dir });
+    expect(early.ok).toBe(false);
+    expect(early.reason).toMatch(/final report/);
+    expect(JSON.parse(fs.readFileSync(f, "utf8")).processed).toEqual([]);
+    fs.writeFileSync(path.join(dir, page), '<section data-iteration="1"></section><section data-iteration="2"></section><section data-iteration="3" data-final-report></section>');
+    expect(run({ cmd: "mark", page, ids: "s2", root: dir })).toMatchObject({ ok: true, processed: ["s2"] });
+  });
+
   test("the session-start hint skips stale, foreign and malformed records", () => {
     const put = (slug, rec) => { fs.mkdirSync(path.join(dir, ".claude", "concepts", slug), { recursive: true }); fs.writeFileSync(path.join(dir, ".claude", "concepts", slug, "artifact.json"), JSON.stringify(rec)); };
     const now = Date.parse("2026-11-23T12:00:00Z");
