@@ -424,7 +424,7 @@ function digestDocs({ submissions, drafts, processed = [], now = Date.now() }) {
   return {
     ok: true,
     count: { stored: subs.length, open: open.length, process: process.length },
-    process: process.map((d) => ({ id: d.sid, doc_id: d.id, iteration: d.data.iteration, action: d.data.action, by: d.data._by || '', tab: d.data._tab || '', stored_at: d.data._artifactStoredAt || null })),
+    process: process.map((d) => ({ id: d.sid, doc_id: d.id, iteration: d.data.iteration, action: d.data.action, by: d.data._by || '', tab: d.data._tab || '', stored_at: d.data._artifactStoredAt || null, wake: d.data._wake || null })),
     superseded: superseded.map((d) => ({ id: d.sid, doc_id: d.id, iteration: d.data.iteration, by: d.data._by || d.data._tab || '' })),
     rounds: roundList,
     lateEdits,

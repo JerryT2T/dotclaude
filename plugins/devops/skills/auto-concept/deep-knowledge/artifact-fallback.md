@@ -137,8 +137,17 @@ in this order of preference:
   runtime contract's `comments.d.ts` (0.2.99): `anchorFor(el)` resolves a
   Promise, `sendToClaude` works for the artifact's Editors only and from the
   viewer's own recent gesture (the submit click), so a Contributor's submit
-  gets no wake. Not yet observed live; the wrapper still feature-detects each
-  function.
+  gets no wake. First live test (phone, 2026-12-14, #1285): the submit was
+  stored but no comment reached the session: the artifact wake reaches cloud
+  sessions only (publish result `wake.reason: "no_address"`, the `watch`
+  tool says "Only a cloud session can be woken"). A local or Remote Control
+  thread relies on the read-back check below and the page's hint. The wrapper stores the outcome on the
+  submission as `_wake` (`sent`, `state:<canSendToClaude>`, `no-anchor`,
+  `no-capability`, `error:<code>`), the digest names it per entry (`wake`),
+  and a reload keeps the page's no-wake hint while the round is unpicked.
+  Name a `wake` other than `sent` once in the reply. A processed submission
+  of the round the page still shows stays sent on a reload: a `_processed_at`
+  without a new round never reopens it.
 - **`session_device_bound`:** the durable wake subscription cannot register for
   a cloud session bound to the desktop it started from ("activity on the
   artifact can't wake it"), and the comment wake may be unavailable too.

@@ -187,6 +187,28 @@ describe("submissions — nothing is overwritten, nothing is acked unstored", ()
       expect(boom.a.notes).toHaveLength(1);
     });
 
+    test("#1285: the wake outcome is stored on the submission", async () => {
+      const ok = await submit(mockComments());
+      expect(ok.store.col("submissions")[0]._wake).toBe("sent");
+      const off = await submit(mockComments("no_session"));
+      expect(off.store.col("submissions")[0]._wake).toBe("state:no_session");
+      const refused = await submit(mockComments("available", { sendToClaude: vi.fn(async () => { throw { code: "consent_required" }; }) }));
+      expect(refused.store.col("submissions")[0]._wake).toBe("error:consent_required");
+    });
+
+    test("#1285: a reload while the round waits unwoken shows the hint again", async () => {
+      const seed = async (extra) => {
+        const store = makeStore();
+        await store.db.collection("submissions").doc("w-9").set({ submitted: true, iteration: 1, submission_id: "w-9", _storedAtMs: 1, _wake: "state:no_session", ...extra });
+        const v = viewer(store);
+        await v.get("/decisions");
+        await flush();
+        return v;
+      };
+      expect((await seed({})).notes.map((x) => x.textContent)).toContain("Kommt keine Reaktion, schreib im Thread „abgeschickt“");
+      expect((await seed({ _picked_up_at: "x" })).notes).toHaveLength(0);
+    });
+
     test("a refused write (507) wakes nobody", async () => {
       const c = mockComments();
       const store = makeStore();
@@ -550,6 +572,13 @@ describe("drafts — two people typing at once", () => {
 describe("pickDecision", () => {
   test("an explicit submitted:false is never offered as in flight", () => {
     expect(pickDecision([{ submitted: false, _storedAtMs: 9 }, { submitted: true, _storedAtMs: 1, submission_id: "a" }]).submission_id).toBe("a");
+  });
+
+  test("#1285: a processed submission of the round the page still shows stays sent, a newer round reopens", () => {
+    const done = [{ submitted: true, iteration: "1", submission_id: "a", _storedAtMs: 5, _processed_at: "2026-12-14T20:14:00Z" }];
+    expect(pickDecision(done, 0, 1)).toMatchObject({ submission_id: "a", submitted: true, _processed_at: "2026-12-14T20:14:00Z" });
+    expect(pickDecision(done, 0, 2).submitted).toBe(false);
+    expect(pickDecision(done, 0).submitted).toBe(false); // no round known: as before
   });
 });
 
