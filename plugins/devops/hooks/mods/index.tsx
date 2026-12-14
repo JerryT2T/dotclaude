@@ -328,6 +328,12 @@ const TOKEN_LOG = '/.claude/devops-token-log.jsonl'
 const MCP_SERVER = 'dotclaude'
 /** A green dot is re-checked against the MCP server this often (at a turn's start); a red one after every tool call. */
 const MCP_RECHECK_MS = 5 * 60_000
+/**
+ * Right after a session start the server is usually still booting (3–4 s), so its first answer is `not connected`
+ * whatever the reason says (#1364). A negative answer at start is asked again after these gaps before the line turns
+ * red; a session that sits idle after start has no turn or tool call that would ask again.
+ */
+const MCP_BOOT_RETRY_MS = [5_000, 15_000, 30_000]
 const INFO_WIDTH = 64
 // The line under the prompt was drawn on this surface: the plain status line would only repeat it.
 let hintDrawn = false
@@ -338,6 +344,7 @@ let statusCleared = false
 let savingsMtime = -1
 let mcpCheckedAt = 0
 let echoTimer: { cancel: () => void } | null = null
+let mcpBootTimer: { cancel: () => void } | null = null
 
 /** A file's text, or null when it is missing or over the engine's read limit (4 MiB): its row is then left out. */
 async function readText($: EngineInterface, path: string): Promise<string | null> {
@@ -365,7 +372,7 @@ async function refreshStatus($: EngineInterface): Promise<void> {
  * Is the plugin's MCP server connected? A call that cannot answer, or that does not know the server's name
  * (`unlisted`), leaves the state as it was: unknown is never "not active".
  */
-async function checkMcp($: EngineInterface): Promise<void> {
+async function checkMcp($: EngineInterface, boot = MCP_BOOT_RETRY_MS.length): Promise<void> {
   let connected: boolean
   try {
     mcpCheckedAt = await $.clock.now()
@@ -375,10 +382,25 @@ async function checkMcp($: EngineInterface): Promise<void> {
   } catch {
     return
   }
+  if (connected) cancelMcpBoot()
+  else if (boot < MCP_BOOT_RETRY_MS.length) {
+    // Still in the boot window: ask again later, the state stays unknown (never red) until the retries are used up.
+    cancelMcpBoot()
+    mcpBootTimer = $.clock.after(MCP_BOOT_RETRY_MS[boot], () => {
+      mcpBootTimer = null
+      void checkMcp($, boot + 1).catch(() => undefined)
+    })
+    return
+  }
   if ((await read($, health)).mcp !== connected) {
     await update($, health, h => ({ ...h, mcp: connected }))
     await refreshStatus($)
   }
+}
+
+function cancelMcpBoot(): void {
+  mcpBootTimer?.cancel()
+  mcpBootTimer = null
 }
 
 /** After a main tool call: did the hooks leave a telemetry record for it? HOOK_MISS_LIMIT misses in a row = not running. */
@@ -1513,7 +1535,8 @@ export const register: Register = on => {
     footerModes = 0
     savingsMtime = -1
     await checkSavings($, await homeDir($), null).catch(() => undefined)
-    await checkMcp($).catch(() => undefined)
+    cancelMcpBoot()
+    await checkMcp($, 0).catch(() => undefined)
     await refreshStatus($).catch(() => undefined)
     await rearmWakes($).catch(() => undefined)
     await restoreCard($)

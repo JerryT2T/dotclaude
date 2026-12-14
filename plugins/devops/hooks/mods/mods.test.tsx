@@ -2867,10 +2867,26 @@ test('last benefit: a new narrowed line after a guarded tool call reads beside t
   expect(seen.prompts).toEqual([])
 })
 
+// #1364: the MCP boot retries run on clock.after; each wait resolves when the test fires it.
+function bootTimers(on: any) {
+  const timers: Array<{ ms: number; fn: () => void }> = []
+  on('clock.after', (_: unknown, e: { ms: number }) => new Promise(resolve => timers.push({ ms: e.ms, fn: () => resolve({ value: undefined }) })))
+  const boot = () => timers.filter(t => [5_000, 15_000, 30_000].includes(t.ms))
+  const settle = async () => { for (let i = 0; i < 5000; i++) await Promise.resolve() }
+  /** Fire every MCP boot retry in turn, each one arming the next. */
+  const drain = async () => { for (let n = 0; n < 3; n++) { const t = boot()[n]; if (!t) break; t.fn(); await settle() } }
+  return { timers, boot, settle, drain }
+}
+
 test('not active: a disconnected MCP server turns the dot red and names the reason', async ($, on) => {
   const { seen } = engine(on, { files: LOG_FILES })
+  const t = bootTimers(on)
   on('mcp.connect', () => ({ value: { isConnected: false, reason: 'failed', message: 'The server failed to start.' } }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  // Still in the boot window: no verdict yet (#1364); red once the retries at 5, 15 and 30 s found it down too.
+  expect(seen.status.at(-1)).toBe('🟢 active')
+  await t.drain()
+  expect(t.boot().map(b => b.ms)).toEqual([5_000, 15_000, 30_000])
   expect(seen.status.at(-1)).toBe('🔴 not active · MCP server not connected')
   const hint = await $.ui.mount({ ...MODE, surface: 'desktop' })
   const word = JSON.stringify(await hint.find({ type: 'Text', text: /^devops$/ }))
@@ -2882,17 +2898,35 @@ test('not active: a disconnected MCP server turns the dot red and names the reas
 
 test('MCP check: an unknown server name is no verdict (stays green); a red dot is asked again after a tool call and recovers', async ($, on) => {
   const { seen } = engine(on, { files: LOG_FILES })
+  const t = bootTimers(on)
   let answer: Record<string, unknown> = { isConnected: false, reason: 'unlisted', message: 'No server of that name.' }
   on('mcp.connect', () => ({ value: answer }))
   on('tool.call', () => ({ result: {}, text: 'ok' }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   expect(seen.status.at(-1)).toBe('🟢 active')
-  // The server is still starting when the session begins: red, then connected a moment later.
+  // A server that stays down past the boot retries turns red ...
   answer = { isConnected: false, reason: 'failed', message: 'Still starting.' }
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await t.drain()
   expect(seen.status.at(-1)).toBe('🔴 not active · MCP server not connected')
   answer = { isConnected: true, server: 'plugin:devops:dotclaude' }
   await $.tool.call({ tool: 'Edit', file_path: 'a.txt' } as any)
+  expect(seen.status.at(-1)).toBe('🟢 active')
+})
+
+test('MCP check (#1364): a server still booting at session start connects 5 s later without any tool call: never red', async ($, on) => {
+  const { seen } = engine(on, { files: LOG_FILES })
+  const t = bootTimers(on)
+  let answer: Record<string, unknown> = { isConnected: false, reason: 'failed', message: 'Still starting.' }
+  on('mcp.connect', () => ({ value: answer }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect(seen.status.at(-1)).toBe('🟢 active')
+  expect(t.boot().map(b => b.ms)).toEqual([5_000])
+  answer = { isConnected: true, server: 'plugin:devops:dotclaude' }
+  t.boot()[0].fn()
+  await t.settle()
+  expect(t.boot().length).toBe(1) // connected: no further retry armed
+  expect(seen.status.join('|')).not.toMatch(/🔴/)
   expect(seen.status.at(-1)).toBe('🟢 active')
 })
 
