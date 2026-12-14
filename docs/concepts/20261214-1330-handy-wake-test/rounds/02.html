@@ -1,0 +1,23 @@
+<section data-iteration="2" data-iteration-template="decision">
+  <section id="d-wake2" data-nav-label="Wake-Test 2" data-decision="d-wake2" data-decision-mode="single"
+           data-label="Handy-Wake-Test 2" data-rec="works"
+           data-rec-why="Wähle einfach die erste Option und schick ab: der Test misst nur, ob die Session aufwacht."
+           data-applies-to="#1285 · Artifact-Konzeptseite, Kommentar-Wake (#1198)" data-no-example="Reiner Funktionstest, kein Bild">
+    <p data-applies>Gilt für: #1285 · Artifact-Konzeptseite, Kommentar-Wake (#1198)</p>
+    <p data-situation>Runde 1 kam um 21:13 an. Wenn du hier auf dem Handy eine Option wählst und abschickt, soll die Session im Projekt-Thread von selbst aufwachen und dir antworten. Notiere dir die Uhrzeit beim Abschicken.</p>
+    <h3 data-question>Wie läuft der Test?</h3>
+    <div data-options>
+      <label data-opt="works" data-recommended>
+        <input type="radio" name="dm-d-wake2" value="works" checked>
+        <span data-opt-label>Test abschicken</span>
+        <span data-opt-consequence>Die Session soll aufwachen, die Entscheidung lesen und im Thread mit der gemessenen Zeit antworten.</span>
+      </label>
+      <label data-opt="second">
+        <input type="radio" name="dm-d-wake2" value="second">
+        <span data-opt-label>Zweiter Testlauf</span>
+        <span data-opt-consequence>Dasselbe noch einmal, um die Zeit ein zweites Mal zu messen.</span>
+      </label>
+    </div>
+    <textarea data-comment="d-wake2-note" placeholder="Notiz (optional), z. B. die Uhrzeit beim Abschicken"></textarea>
+  </section>
+</section>
