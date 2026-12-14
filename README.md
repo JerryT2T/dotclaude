@@ -1,6 +1,6 @@
 # dotclaude
 
-**Version: 0.440.1**
+**Version: 0.441.0**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 
@@ -26,7 +26,7 @@ keep git clean, block risky moves and stop context waste.
 - **Runs while you are away** — `/do-run` works off a backlog, a task or the leftover weekly budget, and ships each item
 - **Per-project tuning** — extend any skill with a `reference.md`, no fork
 
-<!--devops:count:hooks-->126<!--/devops:count:hooks--> hooks ·
+<!--devops:count:hooks-->127<!--/devops:count:hooks--> hooks ·
 <!--devops:count:skills-->15<!--/devops:count:skills--> skills ·
 <!--devops:count:agents-->11<!--/devops:count:agents--> agents ·
 ~0.7M tokens/week overhead (1–4 % of a Max plan), paid back 1.5–6× by the
@@ -382,6 +382,7 @@ a plain node script, no Claude call — to one target: a **private** GitHub repo
 Desktop), an `rclone` remote (Google Drive, OneDrive, S3 …) or your own command.
 
 - **Versions:** the last 14 days with changes plus the first state of each of the last 4 weeks; older ones are deleted only after a successful delivery, and in a folder target only inside folders carrying the `.claude-home-backup` marker.
+- **Where secrets live:** `~/.claude/key-portals.md` lists per project which portals hold or issued a secret (GitHub Actions, Vercel, local env files, Supabase, Google Cloud, Windows credentials …) — never a value or a name. Creating a secret (`gh secret set`, `vercel env add`, a web guide …) records it at once; the backup run rescans once a day.
 - **Routines:** creating or changing a recurring routine (Desktop scheduled task or cloud routine) offers a backup right away — or runs it silently with `homeBackup.onRoutineChange auto`.
 
 - **Never included:** `.credentials.json`, `*token*` / `*secret*` / `*credential*` / `.env` files, transcripts, caches, `plugins/`, browser profiles, logs.
@@ -527,7 +528,7 @@ A different stack: extend the skills per project — see [Customize](#customize)
 </details>
 
 <details>
-<summary><strong>Hooks</strong> — <!--devops:count:hooks-->126<!--/devops:count:hooks--> hooks by lifecycle and by category</summary>
+<summary><strong>Hooks</strong> — <!--devops:count:hooks-->127<!--/devops:count:hooks--> hooks by lifecycle and by category</summary>
 
 ```
 SessionStart  ──>  UserPromptSubmit  ──>  PreToolUse  ──>  PostToolUse  ──>  Stop
@@ -671,6 +672,7 @@ SessionStart  ──>  UserPromptSubmit  ──>  PreToolUse  ──>  PostToolU
 - `post.backup.routine` — Backs up a RECURRING routine right after it was created or changed — a Desktop schedu…
 - `post.test.record` — Records a green FULL vitest run Claude made by hand (`npm test`, `npx vitest run`, no…
 - `post.test.release` — Releases the project's full-suite lock (lib/full-suite-lock) that pre.test.fullguard…
+- `post.secrets.inventory` — Keeps the secret inventory (scripts/secret-inventory.js, ~/.claude/key-portals.json)…
 - `post.tools.omitted` — When a connector's result says it left items out (Gmail's `account_mail_notice`, an `…
 
 #### Stop — runs when Claude finishes responding
@@ -832,6 +834,7 @@ SessionStart  ──>  UserPromptSubmit  ──>  PreToolUse  ──>  PostToolU
 - `post.backup.routine` *(PostToolUse)*
 - `post.test.record` *(PostToolUse)*
 - `post.test.release` *(PostToolUse)*
+- `post.secrets.inventory` *(PostToolUse)*
 - `post.tools.omitted` *(PostToolUse)*
 - `stop.hook.hardend` *(Stop)*
 <!--/devops:block:hook-categories-->
@@ -870,7 +873,7 @@ plugins/
 │   ├── .claude-plugin/plugin.json ← Plugin manifest (SemVer, tags v0.x.y)
 │   ├── .mcp.json                  ← MCP servers: completion card, ship, issues
 │   ├── CONVENTIONS.md             ← Naming, versioning, extension rules
-│   ├── hooks/                     ← <!--devops:count:hooks-->126<!--/devops:count:hooks--> hooks (JS) registered in hooks/dispatch/manifest.json
+│   ├── hooks/                     ← <!--devops:count:hooks-->127<!--/devops:count:hooks--> hooks (JS) registered in hooks/dispatch/manifest.json
 │   ├── skills/                    ← <!--devops:count:skills-->15<!--/devops:count:skills--> skill definitions (SKILL.md)
 │   ├── agents/                    ← <!--devops:count:agents-->11<!--/devops:count:agents--> agent definitions
 │   ├── mcp-server/                ← Card renderer + Desktop widget, ship tools, issue matching

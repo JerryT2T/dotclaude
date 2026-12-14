@@ -189,6 +189,14 @@ const SCHEMA = Object.freeze({
       type: 'enum', default: 'ask', globalOnly: true, values: Object.freeze(['ask', 'auto', 'off']),
       doc: 'When a recurring routine is created or changed: ask = offer a backup once per session, auto = back up silently right away, off = only the daily run.',
     }),
+    portalInventory: Object.freeze({
+      type: 'boolean', default: true, globalOnly: true,
+      doc: 'The backup run refreshes ~/.claude/key-portals.json/.md once a day: per project, which portals hold or issued a secret (GitHub Actions, Vercel, local env files, Windows credentials …) — never a value or a name (scripts/secret-inventory.js).',
+    }),
+    inventoryRoots: Object.freeze({
+      type: 'list', default: Object.freeze([]), globalOnly: true,
+      doc: 'Comma-separated folders whose repos the secret inventory scans (the folder and its direct children). Empty: wipWatch.roots, else every project Claude Code has worked in.',
+    }),
   }),
   // Machine-wide: which browsers exist is a fact of the machine. The values
   // mirror SETTING_VALUES in ./browser-choice.js (a test keeps both in step).
