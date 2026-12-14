@@ -3,16 +3,43 @@
   "action": "implement",
   "favorite": null,
   "decisions": [
-    { "id": "variant-json", "label": "Design 1", "evaluation": "include" },
-    { "id": "variant-sqlite", "label": "Design 2", "evaluation": "include" },
-    { "id": "variant-markdown", "label": "Design 3", "evaluation": "include" }
+    {
+      "id": "design-1",
+      "label": "Design 1",
+      "evaluation": "include"
+    },
+    {
+      "id": "design-2",
+      "label": "Design 2",
+      "evaluation": "include"
+    },
+    {
+      "id": "design-3",
+      "label": "Design 3",
+      "evaluation": "include"
+    }
   ],
   "comments": {
-    "general": { "text": "", "attachments": [] },
+    "general": {
+      "text": "",
+      "attachments": []
+    },
     "items": [
-      { "id": "variant-json-note", "text": "Das Menü am Namen finde ich gut.", "attachments": [] },
-      { "id": "variant-sqlite-note", "text": "Die Suche oben rechts ist besser als bei den anderen.", "attachments": [] },
-      { "id": "variant-markdown-note", "text": "Die Farbe gefällt mir hier am besten.", "attachments": [] }
+      {
+        "id": "design-1-note",
+        "text": "Das Menü am Namen finde ich gut.",
+        "attachments": []
+      },
+      {
+        "id": "design-2-note",
+        "text": "Die Suche oben rechts ist besser als bei den anderen.",
+        "attachments": []
+      },
+      {
+        "id": "design-3-note",
+        "text": "Die Farbe gefällt mir hier am besten.",
+        "attachments": []
+      }
     ]
   },
   "userPins": [],
