@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.441.1] — 2026-12-14
+
+### Fixed
+- Concept artifact page in a project thread: a submission is picked up within 5 minutes, the read-back check no longer backs off to 30 minutes (#1285)
+
 ## [0.441.0] — 2026-12-14
 
 ### Added
