@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.441.0] — 2026-12-14
+
+### Added
+- Secret inventory (`~/.claude/key-portals.md`, part of the home backup): per project, which portals hold or issued a secret — never a value or a name. Recorded the moment a secret is created (`gh secret set`, `vercel env add`, `wrangler secret put`, web guide `store --portal` …) and rescanned by the daily backup run (`homeBackup.portalInventory`, `homeBackup.inventoryRoots`).
+- Web guide: every created secret is recorded in the inventory and the done step shows it as an info line.
+
 ## [0.440.1] — 2026-12-14
 
 ### Fixed

@@ -36,7 +36,8 @@
  *   home-backup.js setup --target drive            Google Drive for Desktop folder, detected
  *   home-backup.js setup --target rclone --remote <name>:<folder>
  *   home-backup.js setup --target command --command "<shell command>"
- *   home-backup.js run                           the scheduled job
+ *   home-backup.js run                           the scheduled job (also refreshes the secret
+ *                                                inventory key-portals.json, once a day)
  *   home-backup.js scan                          dry run of both scans
  *   home-backup.js status                        switches, job, last result
  *   home-backup.js disable                       unregister job, switch off
@@ -88,6 +89,8 @@ const ALLOWLIST = [
   'output-styles/', 'agents/', 'skills/', 'commands/', 'scripts/', 'scheduled-tasks/', 'routine-snapshots/', 'projects/',
   // configuration only — devops-hygiene.json & co. are machine state that changes every day
   'statusline*.js', 'statusline*.sh', 'statusline*.ps1', 'delegation.json', 'devops-config.json',
+  // where secrets live (portal + project, never a value or name) — scripts/secret-inventory.js
+  'key-portals.json', 'key-portals.md',
 ];
 const PLUGIN_SYNCED = ['skills/synced/'];
 const NEVER_DIRS = [
@@ -753,6 +756,10 @@ function runBackup(opts = {}) {
     return { code: 0, status: 'busy', lines: [] };
   }
   try {
+    // the secret inventory rides along: refreshed at most once a day, never blocks the backup
+    if (opts.inventory && s.portalInventory) {
+      try { require('./secret-inventory').refreshIfDue({ home: ctx.home }); } catch { /* the next run retries */ }
+    }
     let result;
     for (let pass = 0; pass < 3; pass++) {
       fs.rmSync(rerun, { force: true });
@@ -982,7 +989,7 @@ function main(argv = process.argv.slice(2)) {
   const { command, ...setupArgs } = args;
   const handlers = {
     setup: () => setup(setupArgs),
-    run: () => runBackup(),
+    run: () => runBackup({ inventory: true }),
     scan: () => scanDryRun(),
     status: () => status(),
     disable: () => disable(),

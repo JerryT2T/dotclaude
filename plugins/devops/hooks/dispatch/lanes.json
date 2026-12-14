@@ -292,6 +292,9 @@
         "post.test.release"
       ],
       [
+        "post.secrets.inventory"
+      ],
+      [
         "post.tools.omitted"
       ]
     ],
@@ -428,6 +431,9 @@
     ],
     "pre.merge.guard": [
       "hooks/lib/knowledge-anchor.js"
+    ],
+    "post.secrets.inventory": [
+      "scripts/wip-watch.js"
     ],
     "stop.git.sync": [
       "hooks/lib/git-sync-bg.js",

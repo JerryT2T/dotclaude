@@ -357,7 +357,8 @@
       {
         "hooks": [
           { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/post-tool-use/post.test.record.js\"", "timeout": 40, "commandFilter": "\\b(?:npm|vitest)\\b" },
-          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/post-tool-use/post.test.release.js\"", "timeout": 5, "commandFilter": "\\b(?:npm|vitest)\\b" }
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/post-tool-use/post.test.release.js\"", "timeout": 5, "commandFilter": "\\b(?:npm|vitest)\\b" },
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/post-tool-use/post.secrets.inventory.js\"", "timeout": 10, "commandFilter": "\\b(?:secret|secrets|env\\s+add|env:set|config:set|variables|cmdkey|StoredCredential)\\b" }
         ],
         "matcher": "Bash|PowerShell"
       },
