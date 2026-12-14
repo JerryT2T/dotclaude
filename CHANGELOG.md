@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.440.1] — 2026-12-14
+
+### Fixed
+- Concept artifact page: a sent round stays shown as sent after Claude processed it, instead of reopening empty (#1285)
+- Concept artifact page: the wake outcome is stored with each submission and the "schreib im Thread" hint stays after a reload (#1285)
+
 ## [0.440.0] — 2026-12-14
 
 ### Added
