@@ -546,6 +546,13 @@ let apiCredit: boolean | null = null
 let apiCreditAt = 0
 let apiCreditLoading = false
 let apiCreditSaving = ''
+let cfgProject = ''
+let cfgData: Record<string, SettingEntry> | null = null
+let cfgFor = ''
+let cfgAt = 0
+let cfgLoading = false
+let cfgSaving = ''
+let cfgFrustrated: Promise<boolean> | null = null
 let openInfo = ''
 let confirmFor = ''
 const CLEANUP_KEY = '__cleanup__'
@@ -1520,6 +1527,107 @@ export function apiCreditLabel(on: boolean): string {
 }
 export const API_CREDIT_INFO = 'Nur lesende Nebenarbeit (Recherche, Reviews) läuft zuerst auf dem API-Guthaben deiner Console-Organisation, der Plan ist der Fallback. Standard: Aus. Wirkt auf alle Projekte.'
 
+/** One boolean devops setting as the Einstellungen tab shows it: the effective value and what each layer's file holds by itself. */
+export type SettingEntry = { value: boolean; source: 'project' | 'global' | 'default'; project?: boolean; global?: boolean }
+/** The segment a setting stands on: its own project value, else the global one, else inherited (nothing set in either file). */
+export type SettingScope = 'project' | 'global' | 'inherit'
+/** The boolean keys the pane exposes (never a globalOnly key, never `apiCredit.contextEditing`, a tuning knob). German label and ⓘ text per key. */
+export const SETTING_ROWS: { key: string; label: string; info: string }[] = [
+  { key: 'cleanup.autoClean', label: 'Automatisch aufräumen', info: 'Räumt Branches und Worktrees, die nachweislich gelandet sind, am Sitzungsende von selbst auf.' },
+  { key: 'cleanup.nudge', label: 'Aufräum-Hinweis', info: 'Weist darauf hin, wenn sich viel Aufräumbares angesammelt hat.' },
+  { key: 'concept.roundAgent', label: 'Konzept-Runden per Agent', info: 'Lässt Konzept-Runden von einem Hintergrund-Agenten vorbereiten statt im Chat.' },
+  { key: 'cloud.rulesFile', label: 'Regeln für Cloud-Sitzungen', info: 'Schreibt die devops-Arbeitsregeln in .claude/rules, damit auch Cloud-Sitzungen sie lesen.' },
+  { key: 'deployParity.enabled', label: 'Deploy-Abgleich', info: 'Prüft vor dem Ship, ob das Deploy dem Stand im Repo entspricht.' },
+  { key: 'ship.archiveAfterShip', label: 'Nach dem Ship archivieren', info: 'Archiviert die Sitzung, sobald der Ship durch ist.' },
+  { key: 'workspace.ownWorktree', label: 'Eigener Worktree je Sitzung', info: 'Jede Sitzung arbeitet in einem eigenen Worktree statt im Hauptordner.' },
+  { key: 'frustratedMode.suggest', label: 'Hilfe bei festgefahrenen Sitzungen', info: 'Bietet eine Analyse an, wenn eine Sitzung festzuhängen scheint (nur im Alpha-Kanal).' },
+]
+/** `devops-config.js list --json --scopes` → the exposed keys' entries; null when it is not that output. */
+export function settingsFrom(text: string): Record<string, SettingEntry> | null {
+  try {
+    const j = JSON.parse(text) as { values?: any; sources?: any; scopes?: { project?: any; global?: any } }
+    if (!j || typeof j !== 'object' || !j.values || !j.sources || !j.scopes) return null
+    const out: Record<string, SettingEntry> = {}
+    for (const { key } of SETTING_ROWS) {
+      const [sec, k] = key.split('.')
+      const value = j.values[sec]?.[k]
+      if (typeof value !== 'boolean') return null
+      const src = j.sources[key]
+      const e: SettingEntry = { value, source: src === 'project' || src === 'global' ? src : 'default' }
+      if (typeof j.scopes.project?.[key] === 'boolean') e.project = j.scopes.project[key]
+      if (typeof j.scopes.global?.[key] === 'boolean') e.global = j.scopes.global[key]
+      out[key] = e
+    }
+    return out
+  } catch {
+    return null
+  }
+}
+export function settingScope(e: SettingEntry): SettingScope {
+  return e.project !== undefined ? 'project' : e.source === 'global' ? 'global' : 'inherit'
+}
+/**
+ * The `devops-config.js` calls for a press, in order: the An/Aus switch writes where the value lives (project, else
+ * global); a scope button moves it. Moving a project value to Global also removes the project override, or it would
+ * keep winning and the press would change nothing on screen.
+ */
+export function settingArgs(key: string, e: SettingEntry, press: { on: boolean } | { scope: SettingScope }): string[][] {
+  if ('scope' in press) {
+    if (press.scope === 'inherit') return [['unset', key, '--project']]
+    if (press.scope === 'project') return [['set', key, String(e.value), '--project']]
+    const g = ['set', key, String(e.value), '--global']
+    return e.project !== undefined ? [g, ['unset', key, '--project']] : [g]
+  }
+  return [['set', key, String(press.on), settingScope(e) === 'project' ? '--project' : '--global']]
+}
+
+async function cfgScript($: EngineInterface, args: string[], project: string): Promise<string | null> {
+  try {
+    const r = await $.process.run(['node', `${$.plugin.root}/scripts/devops-config.js`, ...args, '--cwd', project], { timeoutMs: BROWSER_TIMEOUT_MS })
+    return r.exitCode === 0 ? String(r.stdout || '') : null
+  } catch {
+    return null
+  }
+}
+
+/** The devops-config rows for the chosen project; same cache rule as the other rows, a project change or ↻ asks now. */
+function loadSettings($: EngineInterface, project: string, now: number, force = false): void {
+  if (!project || cfgLoading) return
+  if (!force && cfgFor === project && cfgAt && now - cfgAt < (cfgData ? BROWSER_FRESH_MS : STALE_MS)) return
+  cfgLoading = true
+  cfgFor = project
+  cfgAt = now || 1
+  void (async () => {
+    const out = await cfgScript($, ['list', '--json', '--scopes'], project)
+    const d = out === null ? null : settingsFrom(out)
+    if (cfgFor === project) cfgData = d
+    cfgLoading = false
+    $.ui.invalidate('ui.render')
+  })()
+}
+
+function pickSetting($: EngineInterface, project: string, key: string, press: { on: boolean } | { scope: SettingScope }): void {
+  const e = cfgData?.[key]
+  if (!e || cfgSaving) return
+  cfgSaving = key
+  $.ui.invalidate('ui.render')
+  void (async () => {
+    let ok = true
+    for (const args of settingArgs(key, e, press)) if (ok) ok = (await cfgScript($, args, project)) !== null
+    const out = ok ? await cfgScript($, ['list', '--json', '--scopes'], project) : null
+    const d = out === null ? null : settingsFrom(out)
+    if (d && cfgFor === project) cfgData = d
+    if (!ok || !d) $.ui.toast('Einstellung konnte nicht gespeichert werden.', { timeoutMs: 8000 })
+    cfgSaving = ''
+    $.ui.invalidate('ui.render')
+  })()
+}
+
+function frustratedOn($: EngineInterface): Promise<boolean> {
+  if (!cfgFrustrated) cfgFrustrated = featureAllowed($, 'frustrated-mode').catch(() => false)
+  return cfgFrustrated
+}
+
 export function styleLabel(s: OutputStyle): string {
   return s === 'Quiet' ? 'Quiet' : 'Standard'
 }
@@ -1907,7 +2015,7 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
         </Box>
       ), true)}
       {tip('home-refresh-wrap', (
-        pressImg('home-refresh', icon(refreshSvg(ICON_COLOR), ICON_TOP), icon(refreshSvg(ICON_LIT), ICON_TOP), 'Aktualisieren', () => { menuOpen = false; usageKickAt = 0; kickUsage($, ctx, USAGE_MAX_AGE_MIN.press, now); if (tab === 'settings') { loadBrowsers($, now, true); loadStyle($, now, true); loadApiCredit($, now, true); void threadsOn($).then(on => { if (on) loadThreads($, now, true) }) } refreshHome($, ctx, true) })
+        pressImg('home-refresh', icon(refreshSvg(ICON_COLOR), ICON_TOP), icon(refreshSvg(ICON_LIT), ICON_TOP), 'Aktualisieren', () => { menuOpen = false; usageKickAt = 0; kickUsage($, ctx, USAGE_MAX_AGE_MIN.press, now); if (tab === 'settings') { loadBrowsers($, now, true); loadStyle($, now, true); loadApiCredit($, now, true); if (cfgProject) loadSettings($, cfgProject, now, true); void threadsOn($).then(on => { if (on) loadThreads($, now, true) }) } refreshHome($, ctx, true) })
       ))}
       {armed ? null : tipCard('home-bed-wrap', bedCtl.tip, { right: true })}
       {tipCard('home-refresh-wrap', s ? `${agoText(now - s.at)} aktualisiert` : 'Lädt …', { right: true })}
@@ -2016,6 +2124,10 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
     loadBrowsers($, now)
     loadStyle($, now)
     loadApiCredit($, now)
+    const known = s ? s.model.projects : []
+    if (!cfgProject || !known.some(p => p.path === cfgProject)) cfgProject = (known.find(p => p.path === here) ?? known[0])?.path ?? ''
+    loadSettings($, cfgProject, now)
+    const frustratedShown = await frustratedOn($)
     const br = browsers
     const note = br ? browserNote(br) : ''
     const threadsShown = await threadsOn($)
@@ -2061,6 +2173,41 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
             : <Text key="home-apicredit-none" dimColor>{apiCreditLoading ? 'Lädt …' : 'Einstellung nicht lesbar. ↻ versucht es noch einmal.'}</Text>}
         </Box>
       ) : null,
+    )
+
+    const cfgRows = SETTING_ROWS.filter(r => r.key !== 'frustratedMode.suggest' || frustratedShown).map(r => {
+      const e = cfgData?.[r.key]
+      const id = `cfg-${r.key}`
+      const cur = e ? settingScope(e) : 'inherit'
+      return (
+        <Box key={`home-${id}`} flexDirection="column" rowGap={1}>
+          <Box key={`home-${id}-line`} position="relative" flexDirection="row" alignItems="center" columnGap={1}>
+            <Text size="heading">{r.label}</Text>
+            {iBtn(id)}
+            <Box flexGrow={1} />
+            <Text size="heading" dimColor>{e ? apiCreditLabel(e.value) : cfgLoading ? '…' : '–'}</Text>
+            {iCard(id, r.info)}
+          </Box>
+          {iNote(id, r.info)}
+          {e ? (
+            <Box key={`home-${id}-seg`} flexDirection="row" flexWrap="wrap" columnGap={2} rowGap={1} paddingLeft={2}>
+              {seg(`home-${id}-v`, [{ id: 'off', label: 'Aus' }, { id: 'on', label: 'An' }], e.value ? 'on' : 'off', cfgSaving === r.key ? (e.value ? 'off' : 'on') : '', v => pickSetting($, cfgProject, r.key, { on: v === 'on' }))}
+              {seg(`home-${id}-s`, [{ id: 'inherit', label: 'Erbt' }, { id: 'project', label: 'Projekt' }, { id: 'global', label: 'Global' }], cur, '', sc => pickSetting($, cfgProject, r.key, { scope: sc as SettingScope }))}
+            </Box>
+          ) : null}
+        </Box>
+      )
+    })
+    const cfgGroup = group(
+      'home-cfg', 'devops-Einstellungen',
+      known.length === 0 ? <Text key="home-cfg-none" dimColor>Keine Projekte bekannt.</Text> : (
+        <Box key="home-cfg-project" flexDirection="column" rowGap={1}>
+          <Text dimColor size="footnote">Projekt</Text>
+          {seg('home-cfg-project', known.map(p => ({ id: p.path, label: p.name })), cfgProject, '', id => { cfgProject = id; cfgData = null; openInfo = ''; loadSettings($, id, now, true); redraw() })}
+        </Box>
+      ),
+      cfgData || known.length === 0 ? null : <Text key="home-cfg-loading" dimColor>{cfgLoading ? 'Lädt …' : 'Einstellungen nicht lesbar. ↻ versucht es noch einmal.'}</Text>,
+      ...cfgRows,
     )
 
     let projects: any = null
@@ -2129,7 +2276,7 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
         <Text dimColor>›</Text>
       </Button>,
     )
-    return frame(general, projects, help, foot)
+    return frame(general, cfgGroup, projects, help, foot)
   }
 
   // ── Übersicht (C10–C12, D1/D2; regrouped 2026-12-03) ──

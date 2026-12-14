@@ -74,7 +74,7 @@ function warnInvalid(args, onlyKey) {
 }
 
 function parseArgs(argv) {
-  const out = { positional: [], cwd: process.cwd(), scope: null, json: false };
+  const out = { positional: [], cwd: process.cwd(), scope: null, json: false, scopes: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--cwd') out.cwd = argv[++i];
@@ -82,6 +82,7 @@ function parseArgs(argv) {
     else if (a === '--project') out.scope = 'project';
     else if (a === '--global') out.scope = 'global';
     else if (a === '--json') out.json = true;
+    else if (a === '--scopes') out.scopes = true;
     else out.positional.push(a);
   }
   return out;
@@ -92,10 +93,38 @@ function fail(msg) {
   process.exit(1);
 }
 
+/**
+ * `--scopes`: what each layer's file holds by itself, `{project, global}` → `{"section.key": value}` for the
+ * keys that layer sets as a real boolean or number. A missing file, a wrong-typed hand edit or a project-level
+ * globalOnly key is left out, so it reads as "not set here".
+ */
+function rawScopes(files) {
+  const out = { project: {}, global: {} };
+  for (const scope of ['project', 'global']) {
+    let data = null;
+    try {
+      data = JSON.parse(fs.readFileSync(files[scope], 'utf8'));
+    } catch {
+      continue;
+    }
+    if (!data || typeof data !== 'object') continue;
+    for (const fullKey of cfg.listKeys()) {
+      const { section, key, spec } = cfg.specOf(fullKey);
+      if (spec.globalOnly && scope === 'project') continue;
+      const sec = data[section];
+      const raw = sec && typeof sec === 'object' ? sec[key] : undefined;
+      if (typeof raw === spec.type) out[scope][fullKey] = raw;
+    }
+  }
+  return out;
+}
+
 function list(args) {
   const { values, sources, files } = cfg.load(args.cwd);
   if (args.json) {
-    process.stdout.write(JSON.stringify({ values, sources, files }, null, 2) + '\n');
+    const out = { values, sources, files };
+    if (args.scopes) out.scopes = rawScopes(files);
+    process.stdout.write(JSON.stringify(out, null, 2) + '\n');
     return;
   }
   const lines = [`project: ${files.project}`, `global:  ${files.global}`, ''];

@@ -4,6 +4,7 @@ import { expect, test } from 'claude-code/testing'
 import { agoText, batchPrompt, bedFrom, cleanupAllPrompt, sessionKind, bedLines, bedText, cleanupFrom, prereqSummary, homeModel, infoTiles, isBatchTitle, kindOf, needsConfirm, paceWord, projectOf, ringSvgSource, ringsFrom, resetText, sessionsFrom } from './home'
 import { apiCreditFrom, apiCreditLabel, barLabel, barPct, bedChipSvg, bedControl, bedSvg, costDetail, costShare, newestOf, offText, pctText, prereqWord, signedPct, signedTokens, statModel, styleFrom, styleLabel, tourDone, TOUR_STEPS } from './home'
 import { blankLabel, chipSvg, deepLinkCommands, gearSvg, refreshSvg, scopeText, switchSvg, textSvg } from './home'
+import { SETTING_ROWS, settingArgs, settingScope, settingsFrom } from './home'
 import { browserNote, browsersFrom, prereqRows, THREAD_REQUEST_NOTE, threadCopyFrom, threadCopyNote, threadMeaning, threadProjectLabel, threadProjectName, threadsFrom, versionAtLeast, versionFrom } from './home'
 
 const rows = [
@@ -412,4 +413,35 @@ test('home: the all-projects 🧹 brief lists every repo with open items, the mo
   expect(t).toContain('git branch -d (never -D)')
   expect(t).toContain('## Braucht deine Entscheidung')
   expect(homeModel([], { 'P:/Projects/b': 2 }, {}).cleanupBy).toEqual({ 'P:/Projects/b': 2 })
+})
+
+const cfgJson = (over: Record<string, unknown> = {}) => JSON.stringify({
+  values: { cleanup: { autoClean: true, nudge: false }, concept: { roundAgent: true }, cloud: { rulesFile: true }, deployParity: { enabled: false }, ship: { archiveAfterShip: true }, workspace: { ownWorktree: true }, frustratedMode: { suggest: true } },
+  sources: { 'cleanup.autoClean': 'project', 'cleanup.nudge': 'global', 'concept.roundAgent': 'default' },
+  scopes: { project: { 'cleanup.autoClean': false }, global: { 'cleanup.nudge': false } },
+  ...over,
+})
+
+test('home settings: the parser reads value, source and each layer; anything else is null', () => {
+  const m = settingsFrom(cfgJson())!
+  expect(m['cleanup.autoClean']).toEqual({ value: true, source: 'project', project: false })
+  expect(m['cleanup.nudge']).toEqual({ value: false, source: 'global', global: false })
+  expect(m['concept.roundAgent']).toEqual({ value: true, source: 'default' })
+  expect(settingsFrom('not json')).toBe(null)
+  expect(settingsFrom(JSON.stringify({ values: {}, sources: {} }))).toBe(null)
+  expect(settingsFrom(cfgJson({ values: {} }))).toBe(null)
+})
+
+test('home settings: scope mapping and the arguments a press sends', () => {
+  const m = settingsFrom(cfgJson())!
+  expect(settingScope(m['cleanup.autoClean'])).toBe('project')
+  expect(settingScope(m['cleanup.nudge'])).toBe('global')
+  expect(settingScope(m['concept.roundAgent'])).toBe('inherit')
+  expect(settingArgs('cleanup.autoClean', m['cleanup.autoClean'], { on: true })).toEqual([['set', 'cleanup.autoClean', 'true', '--project']])
+  expect(settingArgs('cleanup.nudge', m['cleanup.nudge'], { on: true })).toEqual([['set', 'cleanup.nudge', 'true', '--global']])
+  expect(settingArgs('concept.roundAgent', m['concept.roundAgent'], { on: false })).toEqual([['set', 'concept.roundAgent', 'false', '--global']])
+  expect(settingArgs('cleanup.nudge', m['cleanup.nudge'], { scope: 'project' })).toEqual([['set', 'cleanup.nudge', 'false', '--project']])
+  expect(settingArgs('cleanup.autoClean', m['cleanup.autoClean'], { scope: 'inherit' })).toEqual([['unset', 'cleanup.autoClean', '--project']])
+  expect(settingArgs('cleanup.autoClean', m['cleanup.autoClean'], { scope: 'global' })).toEqual([['set', 'cleanup.autoClean', 'true', '--global'], ['unset', 'cleanup.autoClean', '--project']])
+  expect(settingArgs('cleanup.nudge', m['cleanup.nudge'], { scope: 'global' })).toEqual([['set', 'cleanup.nudge', 'false', '--global']])
 })
