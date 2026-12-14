@@ -929,8 +929,10 @@ function recordInventory({ cwd, user, key, portal }) {
       const common = r.status === 0 ? r.stdout.trim() : '';
       project = common && path.basename(common) === '.git' ? path.basename(path.dirname(common)) : path.basename(cwd);
     }
-    inv.record({ project, portal: inv.PORTAL.envFile, kind: 'store', name: key, source: 'guide' });
-    if (portal) inv.record({ project, portal, kind: 'issuer', source: 'guide' });
+    const entries = inv.record({ project, portal: inv.PORTAL.envFile, kind: 'store', name: key, source: 'guide' });
+    if (portal) entries.push(...inv.record({ project, portal, kind: 'issuer', source: 'guide' }));
+    const portals = [...new Set(entries.filter((e) => e.kind === 'issuer').map((e) => e.portal))];
+    process.stdout.write(`inventory: ${project} \u2192 ${portals.length ? portals.join(', ') : inv.PORTAL.envFile} (~/.claude/${inv.MD_FILE})\n`);
   } catch {
     // the inventory is a convenience — never fail a store over it
   }

@@ -248,13 +248,18 @@ This is the one standard probe — do not write ad-hoc probes for what it shows.
   node "{PLUGIN_ROOT}/scripts/web-guide.js" store --file <path> --key <KEY> --b64 <value> --portal "<portal>"
   ```
 
-  `--portal` names the site that issued the secret in plain words (e.g.
-  `Supabase`, `Google Cloud Console`): `store` then records project + portal
-  in the secret inventory (home-backup.md § Secret inventory — never the
-  value or the key name). A guide that creates a secret the user keeps
-  elsewhere (an OAuth client, a key pasted into a portal's settings, a GitHub
-  secret) records it the same way once `$GOAL` is reached:
-  `node "{PLUGIN_ROOT}/scripts/secret-inventory.js" record --project <repo folder> --portal "<portal>" --purpose "<what for>"`.
+  **Secret inventory — mandatory.** `--portal` is required: the site that
+  issued the secret in plain words (e.g. `Supabase`, `Google Cloud Console`).
+  `store` then records project + portal in the secret inventory
+  (`~/.claude/key-portals.md`, home-backup.md § Secret inventory — never the
+  value or the key name) and prints `inventory: <project> → <portal>`. Every
+  guide that creates a secret anywhere — also one that never passes through
+  `store` (an OAuth client, a key pasted straight into another portal's
+  settings, a GitHub secret, a key the user keeps in a password manager) —
+  records it once `$GOAL` is reached, before the done step:
+  `node "{PLUGIN_ROOT}/scripts/secret-inventory.js" record --project <repo folder> --portal "<portal>" --purpose "<what for>"`
+  (one call per portal that now holds a secret; a portal-wide key with no
+  project → `--project "(dieser PC)"`).
 
   `<path>` must be inside the project (the CLI refuses paths outside CWD,
   symlinks, git-tracked files and — inside a git repo — files that are not
@@ -267,7 +272,10 @@ This is the one standard probe — do not write ad-hoc probes for what it shows.
   Claude does NOT click, type, or submit on the site: the user is the operator.
 
 Then author step *n+1* (5a). When `$GOAL` is reached, send the final step
-with `done: true` — what was created, where each value went — and wait for
+with `done: true` — what was created, where each value went, and as its
+last line the info `🔐 Im Secret-Inventar eingetragen: <project> → <portal>`
+(one per recorded portal; the user sees there where the secret is listed) —
+and wait for
 `next` (the Fertig button) or a closed tab; either one is **done**.
 
 ## Step 6 — Wrap up
@@ -279,8 +287,9 @@ with `done: true` — what was created, where each value went — and wait for
    guide-active marker so `stop.flow.guard` goes back to its normal card
    requirement for this session's next turn.
 3. Report in chat (locale per `[ui-locale: …]`): what exists now on the site,
-   every non-secret value collected, and for each secret only
-   `<KEY> → <file>`. If the guide ended early (abort / closed tab), say which
+   every non-secret value collected, for each secret only `<KEY> → <file>`,
+   and the info line `🔐 Secret-Inventar: <project> → <portal>` for every
+   inventory entry this guide recorded (`~/.claude/key-portals.md`). If the guide ended early (abort / closed tab), say which
    step was last and what is still missing — never claim the goal is reached.
 4. The completion card renders through the normal stop flow.
 

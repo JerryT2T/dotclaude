@@ -577,7 +577,9 @@ describe("CLI: store", () => {
     expect(r.code).toBe(0);
     expect(r.stdout).not.toContain("sekret-value");
     expect(r.stderr).not.toContain("sekret-value");
-    expect(r.stdout.trim()).toBe(`stored MY_TOKEN → ${file}`);
+    expect(r.stdout.trim().split("\n")[0]).toBe(`stored MY_TOKEN → ${file}`);
+    expect(r.stdout).toMatch(/^inventory: .+ → Lokale env-Datei/m);
+    expect(r.stdout).not.toContain("MY_TOKEN →  ");
 
     const content = fs.readFileSync(file, "utf8");
     expect(content).toBe("MY_TOKEN=sekret-value\n");
