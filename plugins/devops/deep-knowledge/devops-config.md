@@ -234,6 +234,8 @@ the committed ship extension (`deployParity:` block in the project's
 | `keepDays` | `14` | Newest state plus older versions, one per day, from this many days; older ones are deleted — only after a successful delivery. |
 | `keepWeeks` | `4` | Weekly anchors: the first state of each of the last N ISO weeks is kept on top of `keepDays`. `0` = off. |
 | `onRoutineChange` | `ask` | Recurring routine created/changed: `ask` once per session, `auto` back up silently, `off` daily run only. |
+| `portalInventory` | `true` | The backup run refreshes `~/.claude/key-portals.md` once a day: per project, which portals hold or issued a secret — never a value or a name (`scripts/secret-inventory.js`). |
+| `inventoryRoots` | empty | Folders the secret inventory scans (folder + direct children). Empty: `wipWatch.roots`, else every project Claude Code worked in. |
 
 Never set `enabled`, `target` or the destinations with `set`: "richte
 Home-Backup ein" → `scripts/home-backup.js setup …` (creates/checks the target,

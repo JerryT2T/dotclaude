@@ -32,7 +32,7 @@
  *   pause <seconds>                   → sleeps 1-55s, then prints "paused Ns";
  *     used between hidden-tab drains instead of a bare shell `sleep` (the
  *     Bash tool forbids that; `Bash(node *)` is allowed)
- *   store --file <path> --key <KEY> [--b64 <value>] [--user]
+ *   store --file <path> --key <KEY> [--b64 <value>] [--user] [--portal <portal>]
  *                                      → upserts KEY=<value> into a dotenv
  *     file; value is base64-decoded from --b64 or read from stdin. Inside a
  *     git work tree, refuses (exit 1, nothing written) unless the target is
@@ -60,7 +60,7 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawnSync } = require('child_process');
 const {
   markGuideActive, clearGuideActive, pauseGuide, touchGuideToken, readGuideToken, recordGuideStep, getGuideStatus,
   sleepGuide, readPingKey,
@@ -114,7 +114,7 @@ const USAGE = `usage:
                                                         sleep(key) eval)
   node web-guide.js pause <seconds>                    (1-55, prints
                                                         "paused Ns")
-  node web-guide.js store --file <path> --key <KEY> [--b64 <value>] [--user]
+  node web-guide.js store --file <path> --key <KEY> [--b64 <value>] [--user] [--portal <portal>]
                                                         (value read from
                                                         stdin if --b64 is
                                                         omitted)
@@ -750,6 +750,7 @@ function parseStoreArgs(argv) {
     else if (argv[i] === '--key') opts.key = argv[++i];
     else if (argv[i] === '--b64') opts.b64 = argv[++i];
     else if (argv[i] === '--user') opts.user = true;
+    else if (argv[i] === '--portal') opts.portal = argv[++i];
   }
   return opts;
 }
@@ -811,7 +812,7 @@ function isInsideGitWorkTree(cwd, runner = execFileSync) {
 }
 
 function store(argv) {
-  const { file, key, b64, user } = parseStoreArgs(argv);
+  const { file, key, b64, user, portal } = parseStoreArgs(argv);
 
   if (!file) {
     process.stderr.write('missing --file\n');
@@ -911,6 +912,28 @@ function store(argv) {
   }
 
   process.stdout.write(`stored ${key} \u2192 ${absFile}\n`);
+  recordInventory({ cwd, user, key, portal });
+}
+
+/**
+ * Secret inventory (scripts/secret-inventory.js): project + where the value
+ * now lives + the portal that issued it. Key name only derives the issuer;
+ * the value never leaves this function's caller. Best-effort.
+ */
+function recordInventory({ cwd, user, key, portal }) {
+  try {
+    const inv = require('./secret-inventory.js');
+    let project = '(Claude/devops)';
+    if (!user) {
+      const r = spawnSync('git', ['-C', cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
+      const common = r.status === 0 ? r.stdout.trim() : '';
+      project = common && path.basename(common) === '.git' ? path.basename(path.dirname(common)) : path.basename(cwd);
+    }
+    inv.record({ project, portal: inv.PORTAL.envFile, kind: 'store', name: key, source: 'guide' });
+    if (portal) inv.record({ project, portal, kind: 'issuer', source: 'guide' });
+  } catch {
+    // the inventory is a convenience — never fail a store over it
+  }
 }
 
 // ---------------------------------------------------------------------------

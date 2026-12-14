@@ -41,6 +41,21 @@ The run lock is considered stale after 40 minutes.
 
 **Token cost:** the daily run and every routine-triggered run cost nothing. Only the one-time setup conversation costs tokens — well under 0.1 % of a Pro plan's weekly usage — plus, with `onRoutineChange ask`, one line once per session.
 
+## Secret inventory — where secrets live (`key-portals.md`)
+
+`scripts/secret-inventory.js` keeps `~/.claude/key-portals.json` + a readable `key-portals.md` (both in the backup allowlist): per project, which portal **holds** a secret (GitHub Actions / Dependabot secrets, Vercel env, a local env file, a `.secrets` folder, Windows credentials) and which portal **issued** it (Supabase, Google Cloud Console, Stripe, Anthropic Console …, derived from the secret's name prefix). Stored: project, portal, kind, a count, purpose (optional), first/last seen, source. **Never a value, never a secret's name** — names are read in memory only to derive the issuer.
+
+Kept current without a model:
+
+| When | What |
+|---|---|
+| a Bash/PowerShell call creates a secret | hook `post.secrets.inventory` records it: `gh secret set`, `vercel env add`, `wrangler secret put`, `supabase secrets set`, `fly secrets set`, `firebase functions:secrets:set`, `gcloud secrets create`, `netlify env:set`, `railway variables --set`, `heroku config:set`, `cmdkey /add` |
+| auto-guide stores a key | `web-guide.js store … --portal <portal>` records the env file and the issuing portal |
+| a skill creates a secret on a portal no command shows (an OAuth client in Google Cloud, a key on a provider dashboard) | `node "{PLUGIN_ROOT}/scripts/secret-inventory.js" record --project <repo folder> --portal "<portal>" [--purpose "<what for>"] [--name <KEY>]` — `--name` only derives the issuer |
+| the backup run (`home-backup.js run`) | refreshes by scanning at most once per 20 h (`homeBackup.portalInventory`, default on): `gh secret list` per GitHub repo, `vercel env ls` (CLI installed; else the entry says `ungeprüft`), env files at the top level and one folder below (not `*.example`), `.secrets/`, OAuth client JSON files, `~/.claude/*.env`, `cmdkey /list` |
+
+Roots: `homeBackup.inventoryRoots`, else `wipWatch.roots`, else every project Claude Code worked in (the folder and its direct children; session worktrees skipped). A scanned entry the next scan no longer finds stays with `entfernt <date>` (the history of where secrets were created); recorded entries are never dropped by a scan, and a project whose scan failed (gh error) keeps its entries. "Wo haben wir überall Secrets?" → `secret-inventory.js list`; refresh now → `secret-inventory.js scan`.
+
 ## Routine changes (hook `post.backup.routine`)
 
 When a **recurring** routine is created or changed — a Desktop scheduled task with a `cronExpression`, or a cloud routine (`RemoteTrigger` create/update with a cron schedule) — the hook reacts. One-time tasks (`fireAt`, `run_once_at`), ad-hoc tasks and session crons (`CronCreate`) are skipped. A cloud routine lives only on the server, so its last known JSON is written to `~/.claude/routine-snapshots/cloud/<id>.json` first (the secret scan applies to it).

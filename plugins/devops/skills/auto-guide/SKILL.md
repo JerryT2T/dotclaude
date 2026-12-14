@@ -245,8 +245,16 @@ This is the one standard probe — do not write ad-hoc probes for what it shows.
   yourself and never quote user text into a shell command:
 
   ```bash
-  node "{PLUGIN_ROOT}/scripts/web-guide.js" store --file <path> --key <KEY> --b64 <value>
+  node "{PLUGIN_ROOT}/scripts/web-guide.js" store --file <path> --key <KEY> --b64 <value> --portal "<portal>"
   ```
+
+  `--portal` names the site that issued the secret in plain words (e.g.
+  `Supabase`, `Google Cloud Console`): `store` then records project + portal
+  in the secret inventory (home-backup.md § Secret inventory — never the
+  value or the key name). A guide that creates a secret the user keeps
+  elsewhere (an OAuth client, a key pasted into a portal's settings, a GitHub
+  secret) records it the same way once `$GOAL` is reached:
+  `node "{PLUGIN_ROOT}/scripts/secret-inventory.js" record --project <repo folder> --portal "<portal>" --purpose "<what for>"`.
 
   `<path>` must be inside the project (the CLI refuses paths outside CWD,
   symlinks, git-tracked files and — inside a git repo — files that are not

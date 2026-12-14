@@ -61,7 +61,7 @@
     "PostToolUseFailure": [
       {
         "hooks": [
-          { "type": "command", "command": "command -v node >/dev/null 2>&1 || { echo '{\"systemMessage\":\"devops inactive: node/git missing\"}'; exit 0; }; [ -f \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch/dispatch.js\" ] || { [ -n \"${CLAUDE_PLUGIN_ROOT}\" ] && [ -d \"$(dirname \"${CLAUDE_PLUGIN_ROOT}\")\" ] && { echo '{\"systemMessage\":\"devops was updated — restart the session\"}'; exit 0; }; }; node \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch/dispatch.js\" PostToolUseFailure", "timeout": 10 }
+          { "type": "command", "command": "command -v node >/dev/null 2>&1 || { echo '{\"systemMessage\":\"devops inactive: node/git missing\"}'; exit 0; }; [ -f \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch/dispatch.js\" ] || { [ -n \"${CLAUDE_PLUGIN_ROOT}\" ] && [ -d \"$(dirname \"${CLAUDE_PLUGIN_ROOT}\")\" ] && { echo '{\"systemMessage\":\"devops was updated — restart the session\"}'; exit 0; }; }; node \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch/dispatch.js\" PostToolUseFailure", "timeout": 15 }
         ],
         "matcher": "Bash|PowerShell|^(?!(?:Read|Glob|Grep)$|mcp__ccd_)"
       },

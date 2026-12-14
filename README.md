@@ -382,6 +382,7 @@ a plain node script, no Claude call — to one target: a **private** GitHub repo
 Desktop), an `rclone` remote (Google Drive, OneDrive, S3 …) or your own command.
 
 - **Versions:** the last 14 days with changes plus the first state of each of the last 4 weeks; older ones are deleted only after a successful delivery, and in a folder target only inside folders carrying the `.claude-home-backup` marker.
+- **Where secrets live:** `~/.claude/key-portals.md` lists per project which portals hold or issued a secret (GitHub Actions, Vercel, local env files, Supabase, Google Cloud, Windows credentials …) — never a value or a name. Creating a secret (`gh secret set`, `vercel env add`, a web guide …) records it at once; the backup run rescans once a day.
 - **Routines:** creating or changing a recurring routine (Desktop scheduled task or cloud routine) offers a backup right away — or runs it silently with `homeBackup.onRoutineChange auto`.
 
 - **Never included:** `.credentials.json`, `*token*` / `*secret*` / `*credential*` / `.env` files, transcripts, caches, `plugins/`, browser profiles, logs.
