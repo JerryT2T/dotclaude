@@ -5494,7 +5494,8 @@ html[data-theme="light"] .an-att-i { box-shadow: 0 6px 18px rgba(31,35,40,.18); 
 [data-analysis] [data-briefing-potential] .an-kpi-l { display: none; }
 .an-big > small { font-size: 22px; letter-spacing: 0; font-weight: 600; -webkit-text-fill-color: var(--an-mu); }
 [data-analysis] [data-briefing-what], .an-claim { order: 3; max-width: 600px; margin: 8px auto 0; font-size: 17px; font-weight: 400; letter-spacing: 0; line-height: 1.5; color: var(--an-tx2); }
-[data-analysis] [data-briefing-why] { order: 4; max-width: 560px; margin: 8px auto 0; font-size: 14px; color: var(--an-mu); }
+/* the why line stays in the markup for the gate (A1) and for readers of the source, but the briefing hero shows only the claim (#1369) */
+[data-analysis] [data-briefing-why] { display: none; }
 .an-chips { order: 5; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; width: 100%; margin-top: 28px; text-align: left; }
 /* a note sent on the briefing sits after the topic cards (every other child carries an order; an unordered box would jump to the top, above the eyebrow) */
 .an-brief > .an-notes { order: 6; align-self: stretch; margin-top: 28px; }
@@ -5510,7 +5511,6 @@ html[data-theme="light"] .an-att-i { box-shadow: 0 6px 18px rgba(31,35,40,.18); 
 .an-first.an-brief > * { animation: an-in 1s cubic-bezier(.22,.8,.24,1) both; }
 .an-first.an-brief > [data-briefing-potential] { animation-delay: .7s; }
 .an-first.an-brief > [data-briefing-what] { animation-delay: 1.6s; }
-.an-first.an-brief > [data-briefing-why] { animation-delay: 2.2s; }
 .an-first.an-brief > .an-chips { animation-delay: 2.9s; }
 .an-first.an-brief > .an-eyebrow { animation-delay: 0s; }
 /* closing: a devops message (an "Abschluss" meta line like every question's) introduces the list */
@@ -6082,7 +6082,8 @@ html .feedback-dock .feedback-section textarea[data-attachable] { padding-right:
       </header>
 
       <main>
-<section data-iteration="1" data-iteration-template="decision" id="iter-1" data-active>
+<section data-iteration="1" data-iteration-template="decision" data-baked id="iter-1" hidden>
+  <script type="application/json" data-frozen-feedback>{"general":{"attachments":[],"text":""}}</script>
   <section id="d-wake" data-nav-label="Wake-Test" data-decision="d-wake" data-decision-mode="single"
            data-label="Handy-Wake-Test" data-rec="works"
            data-rec-why="Wähle einfach die erste Option und schick ab: der Test misst nur, ob die Session aufwacht."
@@ -6092,17 +6093,41 @@ html .feedback-dock .feedback-section textarea[data-attachable] { padding-right:
     <h3 data-question>Wie läuft der Test?</h3>
     <div data-options>
       <label data-opt="works" data-recommended>
-        <input type="radio" name="dm-d-wake" value="works" checked>
+        <input type="radio" name="dm-d-wake" value="works" checked disabled>
         <span data-opt-label>Test abschicken</span>
         <span data-opt-consequence>Die Session soll aufwachen, die Entscheidung lesen und im Thread mit der gemessenen Zeit antworten.</span>
       </label>
       <label data-opt="second">
-        <input type="radio" name="dm-d-wake" value="second">
+        <input type="radio" name="dm-d-wake" value="second" disabled>
         <span data-opt-label>Zweiter Testlauf</span>
         <span data-opt-consequence>Dasselbe noch einmal, um die Zeit ein zweites Mal zu messen.</span>
       </label>
     </div>
-    <textarea data-comment="d-wake-note" placeholder="Notiz (optional), z. B. die Uhrzeit beim Abschicken"></textarea>
+    <textarea data-comment="d-wake-note" placeholder="Notiz (optional), z. B. die Uhrzeit beim Abschicken" readonly disabled></textarea>
+  </section>
+</section>
+
+<section data-iteration="2" data-iteration-template="decision" id="iter-2" data-active>
+  <section id="d-wake2" data-nav-label="Wake-Test 2" data-decision="d-wake2" data-decision-mode="single"
+           data-label="Handy-Wake-Test 2" data-rec="works"
+           data-rec-why="Wähle einfach die erste Option und schick ab: der Test misst nur, ob die Session aufwacht."
+           data-applies-to="#1285 · Artifact-Konzeptseite, Kommentar-Wake (#1198)" data-no-example="Reiner Funktionstest, kein Bild">
+    <p data-applies>Gilt für: #1285 · Artifact-Konzeptseite, Kommentar-Wake (#1198)</p>
+    <p data-situation>Runde 1 kam um 21:13 an. Wenn du hier auf dem Handy eine Option wählst und abschickt, soll die Session im Projekt-Thread von selbst aufwachen und dir antworten. Notiere dir die Uhrzeit beim Abschicken.</p>
+    <h3 data-question>Wie läuft der Test?</h3>
+    <div data-options>
+      <label data-opt="works" data-recommended>
+        <input type="radio" name="dm-d-wake2" value="works" checked>
+        <span data-opt-label>Test abschicken</span>
+        <span data-opt-consequence>Die Session soll aufwachen, die Entscheidung lesen und im Thread mit der gemessenen Zeit antworten.</span>
+      </label>
+      <label data-opt="second">
+        <input type="radio" name="dm-d-wake2" value="second">
+        <span data-opt-label>Zweiter Testlauf</span>
+        <span data-opt-consequence>Dasselbe noch einmal, um die Zeit ein zweites Mal zu messen.</span>
+      </label>
+    </div>
+    <textarea data-comment="d-wake2-note" placeholder="Notiz (optional), z. B. die Uhrzeit beim Abschicken"></textarea>
   </section>
 </section>
 </main>
@@ -6193,7 +6218,8 @@ html .feedback-dock .feedback-section textarea[data-attachable] { padding-right:
              <section data-iteration="N">, appended by string edit
              (iteration-rules.md § Iteration append checklist). -->
         <nav class="iteration-tabs" role="tablist" aria-label="Runden">
-<button class="iteration-tab" role="tab" data-iteration="1" aria-selected="true" aria-controls="iter-1">Runde 1</button>
+<button class="iteration-tab" role="tab" data-iteration="1" aria-selected="false" aria-controls="iter-1">Runde 1</button>
+<button class="iteration-tab" role="tab" data-iteration="2" aria-selected="true" aria-controls="iter-2">Runde 2</button>
 </nav>
 
         <!-- Section TOC — auto-populated from EVERY top-level <section id="..."

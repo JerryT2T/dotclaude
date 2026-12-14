@@ -101,9 +101,12 @@ function mergeDrafts(docs, pageVersion) {
  * not processed yet; once all are processed, the newest one as
  * `submitted: false` carrying its `_processed_at` (so a waiting panel is
  * released and a reload does not veil a finished round again); `{}` before
- * the first submit.
+ * the first submit. A processed submission of the round this page still shows
+ * as its newest (`liveRound`, the highest `data-iteration` on the page) stays
+ * `submitted`: a `_processed_at` without a new round must never reopen that
+ * round as if nothing was sent (phone test #1285, 2026-12-14).
  */
-function pickDecision(list, releasedAt) {
+function pickDecision(list, releasedAt, liveRound) {
   var all = (list || []).filter(function (d) { return d && typeof d === 'object'; });
   all.sort(function (a, b) { return (Number(b._storedAtMs) || 0) - (Number(a._storedAtMs) || 0); });
   var rel = Number(releasedAt) || 0;
@@ -113,7 +116,9 @@ function pickDecision(list, releasedAt) {
   if (!all.length) return {};
   var copy = {};
   Object.keys(all[0]).forEach(function (k) { copy[k] = all[0][k]; });
-  copy.submitted = false;
+  var live = Number(liveRound) || 0;
+  var own = Number(all[0].iteration) || 0;
+  copy.submitted = !!(live && own && own >= live && all[0].submitted !== false);
   return copy;
 }
 
@@ -171,27 +176,29 @@ function installConceptArtifact(win, opts) {
     }
     return commentsPromise;
   }
-  // Resolves true only when the comment was handed to the session. Anything
-  // else (capability off, no anchor, a throwing API) is "no wake confirmed".
+  // Resolves 'sent' only when the comment was handed to the session; else the
+  // reason (capability off, the canSendToClaude state, no anchor, the error
+  // code). It is stored on the submission as `_wake`, so the session sees why
+  // nothing woke it and a reloaded page keeps the hint (#1285).
   function wakeClaude(data) {
     try {
       return getComments().then(function (c) {
-        if (!c || typeof c.canSendToClaude !== 'function' || typeof c.sendToClaude !== 'function') return false;
+        if (!c || typeof c.canSendToClaude !== 'function' || typeof c.sendToClaude !== 'function') return 'no-capability';
         return Promise.resolve(c.canSendToClaude()).then(function (state) {
-          if (state !== 'available') return false;
+          if (state !== 'available') return 'state:' + String(state);
           var action = String((data && data.action) || 'submit');
           var round = data && data.iteration != null ? ' of round ' + data.iteration : '';
           var text = 'Concept page submitted: action "' + action + '"' + round + '. Read the decisions from the artifact store (submissions) and continue.';
           // anchorFor resolves a Promise (runtime contract comments.d.ts); the
           // target needs a real anchor, so no anchor means no wake.
-          if (typeof c.anchorFor !== 'function' || !doc || !doc.body) return false;
+          if (typeof c.anchorFor !== 'function' || !doc || !doc.body) return 'no-anchor';
           return Promise.resolve(c.anchorFor(doc.body)).then(function (anchor) {
-            if (!anchor) return false;
-            return Promise.resolve(c.sendToClaude({ anchor: anchor, text: text })).then(function () { return true; });
+            if (!anchor) return 'no-anchor';
+            return Promise.resolve(c.sendToClaude({ anchor: anchor, text: text })).then(function () { return 'sent'; });
           });
         });
-      }).catch(function () { return false; /* the wake is best effort */ });
-    } catch (e) { return Promise.resolve(false); }
+      }).catch(function (e) { return 'error:' + String((e && e.code) || 'thrown'); /* the wake is best effort */ });
+    } catch (e) { return Promise.resolve('error:thrown'); }
   }
   // No wake confirmed after a stored submit: the page says what to do instead
   // of letting the person wait on a session that was never told (#1257).
@@ -265,17 +272,37 @@ function installConceptArtifact(win, opts) {
           data._tab = LOAD;
           if (by) data._by = by;
           return serial(SUBS + '/' + id, function () { return once(function () { return ref.set(data); }); })
-            .then(function () { wakeClaude(data).then(function (ok) { if (!ok) showNoWakeHint(); }); return reply(200, { durable: true }); });
+            .then(function () {
+              wakeClaude(data).then(function (wake) {
+                if (wake !== 'sent') showNoWakeHint();
+                try {
+                  if (typeof ref.update === 'function') serial(SUBS + '/' + id, function () { return ref.update({ _wake: wake }); }).catch(function () {});
+                } catch (e) { /* diagnostics only */ }
+              });
+              return reply(200, { durable: true });
+            });
         });
       }).catch(function (e) { return reply(507, { durable: false, reason: codeOf(e) }); });
     });
   }
+  // The newest round this page shows: the highest data-iteration in its DOM.
+  function liveRound() {
+    try {
+      if (!doc || typeof doc.querySelectorAll !== 'function') return 0;
+      var n = 0;
+      Array.prototype.forEach.call(doc.querySelectorAll('section[data-iteration]'), function (el) {
+        var v = Number(el.getAttribute('data-iteration')) || 0;
+        if (v > n) n = v;
+      });
+      return n;
+    } catch (e) { return 0; }
+  }
   function readDecisions() {
     return getDb().then(function (d) {
       if (!d) throw new TypeError('concept-artifact: no artifact db');
-      if (subsCache) return pickDecision(subsCache, releasedAt);
+      if (subsCache) return pickDecision(subsCache, releasedAt, liveRound());
       return once(function () { return d.collection(SUBS).get(); }).then(function (snap) {
-        return pickDecision((snap.docs || []).map(function (x) { return x.data(); }), releasedAt);
+        return pickDecision((snap.docs || []).map(function (x) { return x.data(); }), releasedAt, liveRound());
       });
     });
   }
@@ -429,7 +456,12 @@ function installConceptArtifact(win, opts) {
     var list = (snap.docs || []).map(function (x) { return x.data(); });
     var before = subsCache;
     subsCache = list;
-    if (subsBoot) { subsBoot = false; return; }
+    if (subsBoot) {
+      subsBoot = false;
+      // A reload while a sent round waits: the hint stays while nobody picked it up and no wake was confirmed.
+      if (list.some(function (d) { return d && d.submitted !== false && !d._picked_up_at && !d._processed_at && d._wake && d._wake !== 'sent'; })) showNoWakeHint();
+      return;
+    }
     // Someone else sent the live round: show this view as sent too, so it
     // waits for the next round instead of sending a second, diverging one.
     var known = {};
