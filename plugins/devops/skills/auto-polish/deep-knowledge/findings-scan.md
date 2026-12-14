@@ -52,7 +52,7 @@ Spawn parallel `devops:scout` agents (single message, multiple Agent calls):
 8. **Standing UI rules (`$UI_RULES`)** — R0–R8, each with a static and a
    runtime half. `{PLUGIN_ROOT}/deep-knowledge/ui-defaults.md` (loaded in Step 0) is the
    single source for what each half checks — work from it, not from memory:
-   R0 app style · R1 tooltips (app-styled, Info/Label delay tiers) · R2a
+   R0 app style · R1 tooltips (app-styled, four categories: none / Label / Info / click-only Help) · R2a
    dropdowns styled · R2b uniform menu items · R3 spacing · R4a keyboard operability · R4b hotkeys (essential elements only) ·
    R5 scrollbars · R6 platform matrix (Windows / Linux desktop, Android /
    iOS tablet, Android / iOS phone — design, UX and function on each) ·

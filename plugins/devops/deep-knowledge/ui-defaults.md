@@ -76,45 +76,68 @@ No rule repeats it.
   word in every language. A tooltip that has other text next to the key
   ("Cockpit [1]", "Senden [Enter]") needs no prefix. Why: a bare keycap does
   not say what it is.
-- **Delay — two tiers, long is the default, plus help buttons:**
+- **Tooltip categories — four, chosen from the element (#1366):**
 
-  | Tier | Delay | Use when |
-  |---|---|---|
-  | **Info** (default) | 1500 ms | The element can be understood and operated without the tooltip: descriptions, hotkey hints (R4b), tips, tutorial-style explanations |
-  | **Label** | 500 ms | Only when one criterion holds: (a) the tooltip is the element's only name — an icon-only control whose icon is not a universal convention; (b) it shows content that is cut off on screen (truncated text) or a value the user is inspecting (chart point); (c) it says why a control is disabled or unavailable |
-  | **Help** | 0 ms | The element exists only to show the tooltip — an info "i" / "?" button. The one case that opens instantly on hover |
+  | # | Category | Opens | Use when |
+  |---|---|---|---|
+  | 0 | **None** | — | The visible text already says it: no tooltip, or only what the label lacks (its hotkey, a description) |
+  | 1 | **Label** | 500 ms | The tooltip is the element's only name (an icon-only or symbol-only control), it shows content that is cut off on screen (truncated text) or a value the user is inspecting (chart point), or it says why a control is disabled or unavailable |
+  | 2 | **Info** | 1500 ms | Optional extra detail: the element can be understood and operated without it — descriptions, hotkey hints (R4b), tips, tutorial-style explanations |
+  | 3 | **Help** | on click only | An info "i" / "?" icon that exists only to show its text. Never opens on hover |
 
-  Both tiers: once a tooltip has closed, the next one opens **instantly** when
+  **Default from the element** (a call site that names no category): Label
+  when the tooltip text equals the element's `aria-label`, or the host shows
+  no letter or digit (an icon, a symbol, ✕ included); else Info. An explicit
+  category on the call site (`data-tip-tier` or the component's prop) always
+  wins. Why: icon-only buttons without an explicit tier got the long delay,
+  although the tooltip is their only name.
+
+  **Help behaviour:** opens at once on click, tap, Enter or Space and toggles
+  on the next one; closes on an outside click, Escape or Tab; never opens or
+  closes on hover; the trigger sets `aria-expanded`. A bare `<span>` host
+  gets a keyboard path (`role="button"`, `tabindex="0"`, Enter/Space), and
+  the click never reaches an enclosing link or row action
+  (`preventDefault` + `stopPropagation`).
+
+  Label and Info: once a tooltip has closed, the next one opens **instantly** when
   another trigger is entered within 300 ms (skip delay); keyboard focus opens
   the tooltip instantly; the pointer can move onto the tooltip without it
   closing, and it stays until hover/focus leaves or Escape is pressed (WCAG
   2.2 SC 1.4.13 — dismissible, hoverable, persistent); on touch it opens on
-  long-press, never on the tap that triggers the action. The tiers live in
-  the tooltip component (default Info); call sites pick a tier, never a raw
-  delay number. A project may change the two values (`tooltip.delay`, §
-  Project override), not the rule that Info is the default and Label needs a
-  criterion.
+  long-press, never on the tap that triggers the action. The categories live
+  in the tooltip component (default from the element, as above); call sites
+  pick a category, never a raw delay number. A project may change the two
+  delay values (`tooltip.delay`, § Project override), not the categories or
+  the default rule. Help has no delay.
 
-  Why these values: the tiers map the two schools of existing systems onto
+  Why these delay values: Label and Info map the two schools of existing systems onto
   content. Systems that treat a tooltip as the label open fast (Windows
   `TTDT_INITIAL` 500 ms; NN/g: wait 0.3–0.5 s before revealing hover
   content); systems that treat it as supplementary help open late (React Aria
   `TooltipTrigger` 1500 ms). The skip delay is Radix's `skipDelayDuration`
   (300 ms). None of the checked systems uses 2 s.
-- **Static (delay):** a finding when a tooltip that meets none of (a)–(c) uses
-  the Label tier or a short delay, when the Help tier sits on anything but a
-  tooltip-only button, when a call site sets a raw delay number, or when the
-  tooltip component does not carry the tiers.
+- **Static (category):** a finding when a tooltip that is no Label case uses
+  the Label category or a short delay; when a Label case (only name,
+  `aria-label` equal, symbol-only host) runs on Info without an explicit
+  category; when Help sits on anything but a tooltip-only icon, opens on
+  hover, is a CSS-only hover bubble, lacks `aria-expanded`, sits on a span
+  without a keyboard path, or lets its click reach an enclosing link; when a
+  tooltip repeats what the visible text already says (category 0); when a call
+  site sets a raw delay number; or when the tooltip component does not carry
+  the categories.
 - **Static (content):** a finding when a tooltip's text equals the element's
   visible label, when siblings of one group mix tooltip kinds, or when a
   tooltip renders only a key without `Hotkey: ` or other text.
 - **Runtime:** an Info tooltip opens at ~1.5 s and a Label tooltip at ~0.5 s
   (±150 ms); the next tooltip opens instantly within the skip window; focus
-  opens it; the pointer can move onto it; Escape closes it.
+  opens it; the pointer can move onto it; Escape closes it. A Help icon opens
+  nothing on hover, opens at once on click and on Enter/Space, and closes on
+  Escape, an outside click and Tab.
 - **Fix policy:** report-only. An auto-fix may add a tooltip only when its text
   is mechanically derivable from an existing label (`aria-label`, visible
   neighbour label, i18n key) — through the app's tooltip component, never
-  `title`. Never invent help text; the tier is a design judgement.
+  `title`. Never invent help text. An auto-fix may set the Label category where the
+  default rule above derives it; choosing Help stays a design judgement.
 
 ### 2 · Dropdowns and menus
 
@@ -455,7 +478,7 @@ section:
 ## UI rules
 - disable: R2b, R4b         # rule ids: R0, R1, R2a, R2b, R3, R4a, R4b, R5, R6, R7, R8 (static halves); a bare R2 / R4 disables both halves — a disabled rule is named on the ship card
 - tooltip.mechanisms: appTooltip, <HelpHint>
-- tooltip.delay: info 1200, label 400   # ms, the two R1 tier values; project beats user-global
+- tooltip.delay: info 1200, label 400   # ms, the R1 Info and Label delays; project beats user-global
 - hotkey.mechanisms: useShortcut(, data-hotkey
 - hotkey.display: hover        # R4b hint default: hover (Info-tier reveal) | inline (key marked in the word)
 - hotkey.essential: search, new-project   # extra global commands that must carry a hotkey
