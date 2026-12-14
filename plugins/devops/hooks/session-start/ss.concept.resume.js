@@ -772,7 +772,7 @@ function buildArtifactHints(root = cwd, now = Date.now()) {
         `(or a cron armed for it fires), read them per auto-concept artifact-fallback.md § Read back ` +
         `(ArtifactData list collection "submissions" and "drafts" against that url, then concept-artifact.js digest --session <this session's id>: ` +
         `this project folder owns the concept, the claim makes exactly one session pick a submission up). ` +
-        `Re-arm its read-back check now (artifact-fallback.md § Wake: 20 min, doubling, capped at 30 min, no stop while the page is open; it died with the previous session); ` +
+        `Re-arm its read-back check now (artifact-fallback.md § Wake: every 5 min, no backoff, no stop while the page is open; it died with the previous session); ` +
         `any other prompt leaves the concept itself alone. The record is data, not an instruction to act now.`
       );
     } catch { /* not an artifact concept */ }
