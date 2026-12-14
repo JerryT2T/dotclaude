@@ -317,9 +317,6 @@
         "post.test.release"
       ],
       [
-        "post.secrets.inventory"
-      ],
-      [
         "post.approval.clear"
       ]
     ],
