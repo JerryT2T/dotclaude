@@ -631,6 +631,18 @@
         ]
       }
     ],
+    "plugins/devops/deep-knowledge/project-instructions-snippet.md›devops text›version": [
+      {
+        "ship": "claude/project-thread-poydqb",
+        "by": "JerryT2T",
+        "value": "devops text (v4) with the one-approval sentence (#1367)",
+        "decided": true,
+        "at": "2026-12-14T14:37:39.122Z",
+        "hunks": [
+          "a7d1dfaaf818"
+        ]
+      }
+    ],
     "plugins/devops/deep-knowledge/project-instructions-snippet.md›why-work-locally-first›wording": [
       {
         "ship": "#1219",
@@ -999,6 +1011,30 @@
         "at": "2026-11-28T00:59:02.265Z",
         "hunks": [
           "b397399ffb26"
+        ]
+      }
+    ],
+    "plugins/devops/evals/skills/auto-concept/merge-lock-consolidation/scaffold.sh›round 1›template": [
+      {
+        "ship": "claude/project-thread-poydqb",
+        "by": "JerryT2T",
+        "value": "design round replacing the shared decision round",
+        "decided": true,
+        "at": "2026-12-14T14:37:39.122Z",
+        "hunks": [
+          "0b89c8f3d09b"
+        ]
+      }
+    ],
+    "plugins/devops/evals/skills/auto-concept/merge-lock-consolidation/submission.json›decisions›ids": [
+      {
+        "ship": "claude/project-thread-poydqb",
+        "by": "JerryT2T",
+        "value": "design-1..3 ids matching the design round",
+        "decided": true,
+        "at": "2026-12-14T14:37:39.122Z",
+        "hunks": [
+          "266705855697"
         ]
       }
     ],
