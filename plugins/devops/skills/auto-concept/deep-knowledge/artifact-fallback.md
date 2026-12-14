@@ -140,8 +140,10 @@ in this order of preference:
   gets no wake. First live test (phone, 2026-12-14, #1285): the submit was
   stored but no comment reached the session: the artifact wake reaches cloud
   sessions only (publish result `wake.reason: "no_address"`, the `watch`
-  tool says "Only a cloud session can be woken"). A local or Remote Control
-  thread relies on the read-back check below and the page's hint. The wrapper stores the outcome on the
+  tool says "Only a cloud session can be woken"). A Claude Project
+  thread, local or cloud, is never woken (a project cloud thread's `watch`
+  also answers `no_address`, 2026-12-14): it relies on the read-back check
+  below and the page's hint. The wrapper stores the outcome on the
   submission as `_wake` (`sent`, `state:<canSendToClaude>`, `no-anchor`,
   `no-capability`, `error:<code>`), the digest names it per entry (`wake`),
   and a reload keeps the page's no-wake hint while the round is unpicked.
@@ -158,10 +160,12 @@ in this order of preference:
   that continues the concept) → § Read back. The post with the link says once:
   "tell me here when you have decided".
 - **A check while the session lives:** after posting the link, arm one
-  read-back check — `send_later` where the thread has it, else `CronCreate`
-  (session-scoped). Start at 5 minutes and double the gap each time nothing
-  came (5, 10, 20 min), capped at 30 minutes (a person who submits right
-  away waited 20 minutes for the first check, 2026-12-13) — never a longer gap, and no stop
+  read-back check — a recurring session-scoped `CronCreate` every 5
+  minutes, or `send_later` re-armed at 5 minutes after each check. A fixed
+  5 minutes, no backoff: no Claude Project thread can be woken by the page,
+  neither a local nor a cloud one (`watch` answers `not_armed` /
+  `no_address` in a project cloud thread, 2026-12-14, #1285), so this check
+  is the wake and a submission waits at most 5 minutes. No stop
   while the page is open (the record's `open` flag, cleared by the close-out).
   A check that finds nothing ends its turn without a reply (`no_reply_needed`
   in a thread). A restarted session re-arms it from the session-start hint, on

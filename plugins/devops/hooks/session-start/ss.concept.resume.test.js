@@ -301,7 +301,7 @@ describe("buildArtifactHints - the read-back check re-arms while the page is ope
     const open = root(rec(true));
     const closed = root(rec(false));
     try {
-      expect(buildArtifactHints(open)).toMatch(/capped at 30 min, no stop while the page is open/);
+      expect(buildArtifactHints(open)).toMatch(/every 5 min, no backoff, no stop while the page is open/);
       expect(buildArtifactHints(closed)).toBe("");
     } finally {
       fs.rmSync(open, { recursive: true, force: true });

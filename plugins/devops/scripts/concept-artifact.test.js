@@ -614,7 +614,7 @@ describe("session side — record, digest, mark", () => {
     expect(r.next).toMatch(/MANDATORY/);
     expect(r.next).toMatch(/CronCreate/);
     expect(r.next).toMatch(/§ Wake/);
-    expect(r.next).toMatch(/in 5 min/); // learned 2026-12-13: the first check must come soon
+    expect(r.next).toMatch(/every 5 min, no backoff/); // #1285: no project thread is woken by the page, the check is the wake
     const src = fs.readFileSync(path.join(__dirname, "concept-artifact.js"), "utf8");
     expect(src).not.toMatch(/no crons/i);
   });
