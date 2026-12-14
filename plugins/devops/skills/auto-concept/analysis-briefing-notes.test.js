@@ -45,6 +45,11 @@ describe('analysis notes position', () => {
     expect(Math.max(...orders)).toBeGreaterThan(0);
     expect(+notes[1]).toBeGreaterThan(Math.max(...orders));
   });
+  it('briefing CSS: the why line is hidden under the hero, the claim stays (#1369)', () => {
+    expect(CSS).toMatch(/\[data-analysis\] \[data-briefing-why\] \{ display: none; \}/);
+    expect(CSS).not.toMatch(/\[data-briefing-why\] \{ animation-delay/);
+    expect(CSS).toMatch(/\[data-analysis\] \[data-briefing-what\], \.an-claim \{ order: 3;/);
+  });
   it('decision stage: the note box still sits right before its .an-foot', () => {
     const { document, renderNotes } = setup('<section class="an-stage"><div class="q">Q</div><div class="an-foot">Weiter</div></section>');
     const st = { kind: 'dec', el: document.querySelector('section') };
