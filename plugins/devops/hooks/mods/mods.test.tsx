@@ -2930,6 +2930,22 @@ test('MCP check (#1364): a server still booting at session start connects 5 s la
   expect(seen.status.at(-1)).toBe('🟢 active')
 })
 
+test('MCP check (#1364): a tool call inside the boot window gives no verdict either: never red before the retries ran', async ($, on) => {
+  const { seen } = engine(on, { files: LOG_FILES })
+  const t = bootTimers(on)
+  let answer: Record<string, unknown> = { isConnected: false, reason: 'failed', message: 'Still starting.' }
+  on('mcp.connect', () => ({ value: answer }))
+  on('tool.call', () => ({ result: {}, text: 'ok' }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  for (let i = 0; i < 3; i++) await $.tool.call({ tool: 'Edit', file_path: 'a.txt' } as any)
+  expect(seen.status.join('|')).not.toMatch(/🔴/)
+  answer = { isConnected: true, server: 'plugin:devops:dotclaude' }
+  t.boot()[0].fn()
+  await t.settle()
+  expect(seen.status.join('|')).not.toMatch(/🔴/)
+  expect(seen.status.at(-1)).toBe('🟢 active')
+})
+
 test('hook telemetry switched off (the file is never fresh): no number of tool calls turns the dot red', async ($, on) => {
   const { seen } = engine(on, { files: LOG_FILES })
   on('fs.stat', (_: unknown, e: { path: string }) => {

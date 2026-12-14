@@ -391,7 +391,7 @@ async function checkMcp($: EngineInterface, boot = MCP_BOOT_RETRY_MS.length): Pr
       void checkMcp($, boot + 1).catch(() => undefined)
     })
     return
-  }
+  } else if (mcpBootTimer) return // a turn or tool check inside the boot window gives no verdict either: the retry decides
   if ((await read($, health)).mcp !== connected) {
     await update($, health, h => ({ ...h, mcp: connected }))
     await refreshStatus($)
