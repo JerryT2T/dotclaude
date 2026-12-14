@@ -15,7 +15,8 @@
 [data-analysis] [data-briefing-potential] .an-kpi-l { display: none; }
 .an-big > small { font-size: 22px; letter-spacing: 0; font-weight: 600; -webkit-text-fill-color: var(--an-mu); }
 [data-analysis] [data-briefing-what], .an-claim { order: 3; max-width: 600px; margin: 8px auto 0; font-size: 17px; font-weight: 400; letter-spacing: 0; line-height: 1.5; color: var(--an-tx2); }
-[data-analysis] [data-briefing-why] { order: 4; max-width: 560px; margin: 8px auto 0; font-size: 14px; color: var(--an-mu); }
+/* the why line stays in the markup for the gate (A1) and for readers of the source, but the briefing hero shows only the claim (#1369) */
+[data-analysis] [data-briefing-why] { display: none; }
 .an-chips { order: 5; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; width: 100%; margin-top: 28px; text-align: left; }
 /* a note sent on the briefing sits after the topic cards (every other child carries an order; an unordered box would jump to the top, above the eyebrow) */
 .an-brief > .an-notes { order: 6; align-self: stretch; margin-top: 28px; }
@@ -31,7 +32,6 @@
 .an-first.an-brief > * { animation: an-in 1s cubic-bezier(.22,.8,.24,1) both; }
 .an-first.an-brief > [data-briefing-potential] { animation-delay: .7s; }
 .an-first.an-brief > [data-briefing-what] { animation-delay: 1.6s; }
-.an-first.an-brief > [data-briefing-why] { animation-delay: 2.2s; }
 .an-first.an-brief > .an-chips { animation-delay: 2.9s; }
 .an-first.an-brief > .an-eyebrow { animation-delay: 0s; }
 /* closing: a devops message (an "Abschluss" meta line like every question's) introduces the list */

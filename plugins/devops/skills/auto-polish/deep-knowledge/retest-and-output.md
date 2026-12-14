@@ -6,8 +6,9 @@ The verification run and the concept page of a full `/auto-polish` pass. `SKILL.
 
 Before the re-test, when a browser tool is available, run the **runtime
 halves** of the standing UI rules (Step 4 #8) over the scope: time an Info
-and a Label tooltip against their tiers (plus the 300 ms skip delay and
-focus-open), open each changed tooltip, menu and scroll container and
+and a Label tooltip against their delays (plus the 300 ms skip delay and
+focus-open), check that a Help icon opens only on click / Enter / Space and
+closes on Escape, outside click and Tab, open each changed tooltip, menu and scroll container and
 compare it to a card/dialog of the app in every theme (R0/R5), measure touch
 targets on the phone viewport, tab-walk every changed view (focus order,
 Escape/Enter/arrows, focus ring), and walk every changed view on each target

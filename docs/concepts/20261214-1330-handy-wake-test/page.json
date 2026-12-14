@@ -1,0 +1,8 @@
+{
+  "title": "Handy-Wake-Test",
+  "subtitle": "Prüft, ob eine Entscheidung vom Handy die Session weckt (#1285)",
+  "locale": "de",
+  "mode": "decision",
+  "pageVersion": "2026-12-14T13:27:19",
+  "lastBuild": "c17b2c663301fb288cb0844b49cf8d16aa7511052eb791030297f1d3be7d3790"
+}

@@ -33,7 +33,7 @@ the gate never depend on it.
 ```html
 <section data-iteration="1" data-iteration-template="decision" data-analysis="full" data-active>
 
-  <!-- Briefing: eyebrow (the analysis title) -> huge potential number -> one claim sentence -> top-3 topic cards -> "N Fragen · Los geht's · ≈ X min". Required: what, why, potential. -->
+  <!-- Briefing: eyebrow (the analysis title) -> huge potential number -> one claim sentence -> top-3 topic cards -> "N Fragen · Los geht's · ≈ X min". Required: what, why, potential; the why line is not shown under the hero (#1369), it stays for the gate. -->
   <section id="briefing" data-analysis-briefing data-nav-label="Briefing">
     <p data-briefing-what>1-2 sentences: what was analysed and found.</p>
     <p data-briefing-why>One sentence: why it matters now.</p>

@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.440.0] — 2026-12-14
+
+### Added
+- Home pane: devops settings as on/off toggles with a project or global scope, plus an inherit option (#1368)
+- UI defaults: four tooltip categories (None, Label, Info, Help) with a click-only help icon (#1366)
+- Concept: phone wake test page for the artifact concept path (#1285)
+
+### Fixed
+- Mods: the MCP status retries during the server's boot instead of showing red at once (#1364)
+- Project threads: a device step's approval is asked once, naming the action (#1367)
+- Concept: the why line under the Briefing hero is no longer shown (#1369)
+- Evals: the merge-lock-consolidation case now sends its design submission against a design round
+
 ## [0.439.1] — 2026-12-13
 
 ### Added

@@ -103,7 +103,7 @@ paths/links, branch, and `open_questions` — you cannot ask the user.
 - Keep **project docs** current: when your work adds a flow, changes a user journey, or alters the design system/tokens in ways users or developers rely on, update the affected `docs/`, README prose, or design-system docs in the same change (proportional — trivial changes need none). See `{PLUGIN_ROOT}/deep-knowledge/documentation-maintenance.md`. Project docs only, not code comments (code-defaults.md still applies).
 - **The standing UI rules are the floor under every design system.** Read
   `{PLUGIN_ROOT}/deep-knowledge/ui-defaults.md` (R0 app style for every
-  element and every rule, app-styled tooltips with an Info/Label delay tier,
+  element and every rule, app-styled tooltips in one of the four R1 categories (none, Label, Info, click-only Help),
   dropdowns styled and uniform, consistent spacing per component type, hotkeys
   only on essential elements (navigation, primary action, variant choice) with
   a mnemonic or `1`–`9` key and a hover-revealed app-styled hint,

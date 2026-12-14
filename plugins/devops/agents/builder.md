@@ -70,7 +70,8 @@ Work in checkpoints: commit `wip(<scope>): <what>` after every green sub-step an
 - Read `{PLUGIN_ROOT}/deep-knowledge/ui-defaults.md` before writing any UI —
   the standing UI rules (R0: everything in the app's own style, never the
   browser/OS default look — part of every rule; tooltips through the app's
-  styled tooltip component with the Info/Label delay tiers, never `title`;
+  styled tooltip component with the four R1 categories (none, Label, Info,
+  click-only Help), never `title`;
   dropdowns styled with the app's tokens and uniform per menu; same component
   → same spacing tokens; every flow keyboard-operable, hotkeys only on essential
   elements (navigation, primary action, variant choice as `1`–`9`) with a key

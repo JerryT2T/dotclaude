@@ -135,6 +135,9 @@ describe("post.design.remind (hook)", () => {
     expect(context).toContain("part of every rule");
     expect(context).toContain("never a native title");
     expect(context).toContain("Info 1500 ms (default), Label 500 ms");
+    expect(context).toContain("none when the visible text says it");
+    expect(context).toContain("Help = click-only");
+    expect(context).not.toMatch(/instant for an info/);
     expect(context).toContain("R5 scrollbars");
     expect(context).toContain("R6 platform matrix");
     expect(context).toContain("R7 wording: decide consciously");
