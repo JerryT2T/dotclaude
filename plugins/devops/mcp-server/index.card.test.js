@@ -1681,6 +1681,28 @@ describe("render_completion_card — web hand-off in the card payload (#506)", (
     expect(consumePendingHandoff("test-guide-handoff-open")).toBe("Supabase");
   });
 
+  test("a missing API key offers the guide, not Nachbessern; guide none keeps Nachbessern (#1371)", async () => {
+    const item = {
+      text: "E-Mail-Erinnerungen bleiben aus, bis SENDGRID_API_KEY als Edge-Function-Secret gesetzt ist",
+      reply: "Richte bitte SendGrid für die E-Mail-Erinnerungen ein.",
+    };
+    const mod = await import("./index.js");
+    const { buttonsFor } = await import("./lib/card-widget.js");
+    const labels = (open) => {
+      const d = mod.buildDecisionBlock({ variant: "ready", summary: "x", open }, "de", "ready", {}, { mode: "git" });
+      return buttonsFor(d.buttonsKey, "de", { replies: d.replies, noShip: d.noShip, guideHandoff: d.guideHandoff }).map((x) => x.label);
+    };
+    const guided = labels([item]);
+    expect(guided).toContain("Web-Guide starten");
+    expect(guided).not.toContain("Nachbessern");
+    const mixed = labels([item, { text: "Auch in Y?", reply: "Ja, auch in Y." }]);
+    expect(mixed).toContain("Web-Guide starten");
+    expect(mixed).toContain("Nachbessern");
+    const none = labels([{ ...item, guide: "none" }]);
+    expect(none).not.toContain("Web-Guide starten");
+    expect(none).toContain("Nachbessern");
+  });
+
   test("a pending card keeps the hand-off (AUD-C042)", async () => {
     const { createRequire } = await import("node:module");
     const { consumePendingHandoff } = createRequire(import.meta.url)("../hooks/lib/guide-pending.js");

@@ -7,6 +7,8 @@ import {
   detectCardHandoff,
   replyHandoff,
   setupStepHandoff,
+  unguidedCredentialItem,
+  openItemGuideService,
   hasHandoffSentence,
   matchService,
   hasNumberedUiSteps,
@@ -624,5 +626,74 @@ describe("detectCardHandoff — setup steps in unknown web UIs (#905)", () => {
     expect(setupStepHandoff("Add the badge from https://github.com/acme/repo to the README")).toBeNull();
     expect(setupStepHandoff("Install the package from https://www.npmjs.com/package/foo")).toBeNull();
     expect(setupStepHandoff("Install it as described on https://docs.example.com/setup")).toBeNull();
+  });
+});
+
+describe("a card item that waits for a missing credential (#1371)", () => {
+  const item = {
+    text: "E-Mail-Erinnerungen bleiben aus, bis SENDGRID_API_KEY als Edge-Function-Secret gesetzt ist",
+    reply: "Richte bitte SendGrid für die E-Mail-Erinnerungen ein.",
+  };
+  const hit = (open) => detectCardHandoff({ open: [open] });
+
+  test("the reported payload is a SendGrid step", () => {
+    expect(hit(item)).toEqual({ service: "SendGrid" });
+    expect(hit(item.text)).toEqual({ service: "SendGrid" });
+    expect(detectCardHandoff({ userFinalTest: [item.text] })).toEqual({ service: "SendGrid" });
+    expect(openItemGuideService(item)).toBe("SendGrid");
+  });
+
+  test("de + en wordings, the variable names the service", () => {
+    for (const t of [
+      "STRIPE_SECRET_KEY fehlt noch",
+      "STRIPE_SECRET_KEY muss noch gesetzt werden",
+      "Der API-Key von Stripe ist noch nicht hinterlegt",
+      "Payments stay off until STRIPE_API_KEY is set",
+      "STRIPE_SECRET_KEY is not yet configured",
+      "The Stripe API key is still missing",
+    ]) expect(hit(t), t).toEqual({ service: "Stripe" });
+  });
+
+  test("an unknown provider is no hand-off, but is named for the author", () => {
+    expect(hit("ACME_API_KEY fehlt")).toBeNull();
+    expect(unguidedCredentialItem({ open: [{ text: "ACME_API_KEY fehlt" }] })).toBe("ACME_API_KEY fehlt");
+    expect(unguidedCredentialItem({ userFinalTest: [{ action: "Client-Secret von Acme anlegen" }] })).toBe("Client-Secret von Acme anlegen");
+    expect(unguidedCredentialItem({ open: [{ text: "ACME_API_KEY fehlt", guide: "web", service: "Acme" }] })).toBeNull();
+    expect(hit({ text: "ACME_API_KEY fehlt", guide: "web", service: "Acme" })).toEqual({ service: "Acme" });
+  });
+
+  test('guide: "none" wins over every wording', () => {
+    const none = { ...item, guide: "none" };
+    expect(hit(none)).toBeNull();
+    expect(openItemGuideService(none)).toBeNull();
+    expect(unguidedCredentialItem({ open: [{ text: "ACME_API_KEY fehlt", guide: "none" }] })).toBeNull();
+    expect(hit({ text: "API-Token in Cloudflare anlegen", reply: "Führ mich per Web-Guide durch Cloudflare", guide: "none" })).toBeNull();
+    expect(detectCardHandoff({
+      open: [none],
+      validation: [{ requirement: "Mails", status: "partial", waitsOn: "user", evidence: "SendGrid API-Key anlegen" }],
+    })).toBeNull();
+  });
+
+  test("no hit: usage, design tokens, set already, set or offered by Claude, a CLI command", () => {
+    for (const t of [
+      "Der Token-Verbrauch fehlt in der Übersicht",
+      "Design-Tokens für den Dark Mode sind noch nicht gesetzt",
+      "SENDGRID_API_KEY ist gesetzt, die Mails laufen",
+      "Ich habe ACME_API_KEY als Secret hinterlegt",
+      "Soll ich ACME_API_KEY als Secret setzen?",
+      "`gh secret set ACME_API_KEY` ausführen, es fehlt im Repo",
+      "`ACME_API_KEY=test` fehlt in der Beispieldatei",
+      "Im API-Key-Dialog fehlt der Abstand",
+      "PRIMARY_KEY fehlt in der Tabelle",
+      "JWT secret wird aus der Config gelesen, Test fehlt",
+      "Secret im Vault rotieren, fehlt noch ein Runbook",
+      "Once the secret scanner is added, we can merge",
+    ]) {
+      expect(hit(t), t).toBeNull();
+      expect(unguidedCredentialItem({ open: [t] }), t).toBeNull();
+    }
+    // The reply is addressed to Claude: it never makes the item a user step.
+    const offer = { text: "Soll ich das Secret setzen?", reply: "Ja, setze das Secret." };
+    expect(unguidedCredentialItem({ open: [offer] })).toBeNull();
   });
 });
