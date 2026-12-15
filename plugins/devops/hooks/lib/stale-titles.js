@@ -1,6 +1,6 @@
 /**
  * @module stale-titles
- * @version 0.5.0
+ * @version 0.6.0
  * @description Finds sessions whose sidebar title still says ⏳ although no
  *   Claude process works on them any more — left behind when the Desktop app
  *   or Claude Code crashed or was quit mid-turn, so no Stop hook (F5) could
@@ -32,6 +32,11 @@
  *   0.5.0 — stillStale (#1299): the scan's list is re-checked when it is
  *   delivered; a session that ran since the scan or whose bridge is back
  *   keeps its title.
+ *
+ *   0.6.0 (#1375): a session that finished in a headless resume has a kept
+ *   title (lib/title-pending): the one its card demanded and nobody could set.
+ *   While the sidebar still shows the title it was meant to replace, that kept
+ *   title is the right-hand side instead of Interrupted.
  */
 
 const fs = require('fs');
@@ -198,12 +203,15 @@ function bridgeAlive(roots, { registryDir, bootMs, isAlive = pidAlive } = {}) {
  *     isAlive?: (pid: number) => boolean } }} [o]
  *   `seen` maps session id → transcript mtime already reported; an unchanged
  *   one is skipped so every session start does not repeat the sweep.
+ *   `pending` maps session id → kept title (lib/title-pending); `dropPending`
+ *   is called for an entry the sidebar title has overtaken.
  * @returns {{ sessionId: string, title: string, next: string, mtimeMs: number, jsonl: string }[]}
  */
 function findStaleTitles({
   root = path.join(os.homedir(), '.claude', 'projects'),
   governorDir = path.join(os.homedir(), '.claude', 'governor', 'sessions'),
   selfId = '', now = Date.now(), idleMs = IDLE_MS, seen = {}, bridge = {},
+  pending = {}, dropPending = () => {},
 } = {}) {
   const newest = new Map();
   let slugs;
@@ -226,9 +234,20 @@ function findStaleTitles({
   }
   const out = [];
   for (const [sessionId, { sidecar, tm, jsonl }] of newest) {
-    if (now - tm < idleMs || seen[sessionId] === tm) continue;
+    const kept = Object.hasOwn(pending, sessionId) ? pending[sessionId] : null;
+    if (!kept && (now - tm < idleMs || seen[sessionId] === tm)) continue;
     let title;
     try { title = JSON.parse(fs.readFileSync(sidecar, 'utf8')).customTitle; } catch { continue; }
+    if (kept && title !== kept.from) dropPending(sessionId);
+    if (now - tm < idleMs || seen[sessionId] === tm) continue;
+    // The turn ended properly, only its title could not be set: no governor or
+    // limit check. A kept concept title still needs its page to be reachable.
+    if (kept && title === kept.from && !kept.prompted) {
+      const red = offlineFor(kept.title);
+      const next = red && !bridgeAlive(conceptRoots(sessionId, jsonl, bridge.tmpDir), bridge) ? red : kept.title;
+      out.push({ sessionId, title, next, mtimeMs: tm, jsonl });
+      continue;
+    }
     // A concept page whose bridge is gone cannot reach Claude: say so in red,
     // whether the page waited (👉) or Claude was working on it (⏳).
     const offline = offlineFor(title);

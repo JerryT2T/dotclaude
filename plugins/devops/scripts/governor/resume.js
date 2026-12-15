@@ -76,19 +76,22 @@ function resolveCommand(cmd, deps = {}) {
 }
 
 /** `<resume.command> -p --resume <id>` in cwd, prompt on stdin, output to governor/logs/resume-<id>.log. */
-function spawnSession({ sessionId, cwd, prompt }, cfg, p) {
+function spawnSession({ sessionId, cwd, prompt }, cfg, p, deps = {}) {
   if (process.env.DOTCLAUDE_GOVERNOR_NO_SPAWN === '1') return { ok: false, why: 'no-spawn' };
   if (!SAFE_ID.test(String(sessionId || ''))) return { ok: false, why: 'bad-session-id' };
   if (!cwd || !fs.existsSync(cwd)) return { ok: false, why: 'cwd-missing' };
   const bin = resolveCommand(cfg.resume.command);
   if (!bin) return { ok: false, why: 'command-not-found' };
-  const { spawn } = require('child_process');
+  const spawn = deps.spawn || require('child_process').spawn;
+  const { HEADLESS_ENV } = require('../../hooks/lib/title-pending');
   fs.mkdirSync(p.logs, { recursive: true });
   const logFile = path.join(p.logs, `resume-${sessionId}.log`);
   const out = fs.openSync(logFile, 'a');
+  // The marker tells the hooks that this run has no Desktop app tools: a title it cannot set is kept (#1375).
   // Only safe tokens reach the command line (the id is checked); the prompt goes over stdin.
   const child = spawn(bin.file, ['-p', '--resume', sessionId], {
-    cwd, detached: true, stdio: ['pipe', out, out], windowsHide: true, env: childEnv(), shell: bin.shell,
+    cwd, detached: true, stdio: ['pipe', out, out], windowsHide: true, shell: bin.shell,
+    env: { ...childEnv(), [HEADLESS_ENV]: '1' },
   });
   // The exit code lands in the log: an empty log used to hide a run that never happened.
   child.on('exit', (code) => { try { fs.appendFileSync(logFile, `\n[resume exit ${code}]\n`); } catch { /* best effort */ } });

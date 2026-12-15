@@ -44,12 +44,12 @@ function cardTranscript(dir, title) {
   return file;
 }
 
-function stop(dir, transcriptPath, extra = {}) {
+function stop(dir, transcriptPath, extra = {}, env = {}) {
   const tmp = dir + "-tmp";
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [STOP_HOOK], {
       cwd: dir,
-      env: { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp },
+      env: { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp, DEVOPS_TITLE_PENDING_DIR: path.join(tmp, "pending"), ...env },
     });
     let out = "";
     child.stdout.setEncoding("utf8");
@@ -126,4 +126,60 @@ describe("stop.flow.guard — the card's demanded title must be applied (#1090)"
       cleanup(dir);
     }
   });
+});
+
+describe("stop.flow.guard — a headless resume keeps the title it cannot set (#1375)", () => {
+  const TEAM = "⏳ ➜ 🤖🤖🤖 X";
+  const SHIPPED = "🟩 ➜ 🚀 X";
+  const HEADLESS = { DOTCLAUDE_HEADLESS_RESUME: "1" };
+  const entryPath = (dir) => path.join(dir + "-tmp", "pending", `${SESSION}.json`);
+  const entry = (dir) => { try { return JSON.parse(fs.readFileSync(entryPath(dir), "utf8")); } catch { return null; } };
+  const keep = (dir, e) => {
+    fs.mkdirSync(path.dirname(entryPath(dir)), { recursive: true });
+    fs.writeFileSync(entryPath(dir), JSON.stringify({ at: Date.now(), ...e }));
+  };
+  /** A turn that ended without a card. */
+  const plainTranscript = (dir, title) => {
+    const file = path.join(dir, "p.jsonl");
+    fs.writeFileSync(file, [
+      { type: "user", message: { role: "user", content: [{ type: "text", text: "wie ist der Stand?" }] } },
+      { type: "custom-title", customTitle: title, sessionId: SESSION },
+      { type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Alles fertig und geshippt." }] } },
+    ].map((l) => JSON.stringify(l)).join("\n") + "\n");
+    return file;
+  };
+  const run = async (fn) => { const dir = project(); try { await fn(dir); } finally { cleanup(dir); } };
+
+  test("card demands a title → no block, the title is kept with the one it replaces", () => run(async (dir) => {
+    renderedCard(dir, SHIPPED);
+    expect((await stop(dir, cardTranscript(dir, TEAM), {}, HEADLESS)).trim()).toBe("");
+    expect(entry(dir)).toMatchObject({ from: TEAM, title: SHIPPED });
+    expect(fs.existsSync(flagPath(dir, "card-title"))).toBe(false);
+  }));
+
+  test("a demanded title that still says ⏳ is not kept and drops an older one", () => run(async (dir) => {
+    keep(dir, { from: TEAM, title: SHIPPED });
+    renderedCard(dir, "⏳ ➜ 🤖 X");
+    expect((await stop(dir, cardTranscript(dir, TEAM), {}, HEADLESS)).trim()).toBe("");
+    expect(entry(dir)).toBeNull();
+  }));
+
+  test("a headless turn without a card keeps Interrupted instead of blocking", () => run(async (dir) => {
+    expect((await stop(dir, plainTranscript(dir, "⏳ ➜ 🤖 X"), {}, HEADLESS)).trim()).toBe("");
+    expect(entry(dir)).toMatchObject({ from: "⏳ ➜ 🤖 X", title: "👉 ➜ ⚡ X" });
+  }));
+
+  test("back on the Desktop, a card-less turn applies the kept title, not Interrupted, and uses it up", () => run(async (dir) => {
+    keep(dir, { from: "⏳ ➜ 🤖 X", title: SHIPPED, prompted: true });
+    const out = await stop(dir, plainTranscript(dir, "⏳ ➜ 🤖 X"));
+    expect(JSON.parse(out).reason).toContain(`title:${JSON.stringify(SHIPPED)}`);
+    expect(entry(dir)).toBeNull();
+  }));
+
+  test("a newer Desktop card replaces the kept title", () => run(async (dir) => {
+    keep(dir, { from: TEAM, title: SHIPPED, prompted: true });
+    renderedCard(dir, "👉 ➜ 📦 X");
+    expect((await stop(dir, cardTranscript(dir, "👉 ➜ 📦 X"))).trim()).toBe("");
+    expect(entry(dir)).toBeNull();
+  }));
 });

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook ss.title.sweep
- * @version 0.4.0
+ * @version 0.5.0
  * @event SessionStart
  * @plugin devops
  * @description Fixes sidebar titles a crash or an app quit left on ⏳. A turn
@@ -27,6 +27,9 @@
  *   concept whose bridge is back, is left out — a concept session returns to
  *   the same `👉 ➜ 🧭` title after every turn, so the old title alone proved
  *   nothing and a live concept was renamed 🔴 offline.
+ *   0.5.0 (#1375): a session that finished in a headless resume gets the title
+ *   its card demanded (lib/title-pending), not Interrupted. A headless run
+ *   itself never sweeps: it cannot rename, and would only mark the list as seen.
  */
 
 require('../lib/plugin-guard');
@@ -61,7 +64,7 @@ function buildContext(stale) {
   return [
     '[ss.title.sweep] Desktop app only, once, silently, in this turn\'s first tool batch: these sessions still',
     'show ⏳ although their transcript has been idle — the app or Claude Code was closed or crashed mid-turn —',
-    'a usage limit cut their turn (🟦 ➜ 🔋),',
+    'a usage limit cut their turn (🟦 ➜ 🔋), they finished in a background run that could not rename them,',
     'or they show a concept page whose bridge server is gone (🔴: resuming the session reconnects it).',
     `Call mcp__ccd_session_mgmt__list_sessions {limit: 50}; for every row with isRunning:false whose title`,
     'equals a left-hand title below, call mcp__ccd_session_mgmt__set_session_title {session_id: <its sessionId>,',
@@ -78,7 +81,8 @@ function scan(hook) {
   const file = seenPath();
   const seen = readSeen(file);
   const { findStaleTitles } = require('../lib/stale-titles');
-  const stale = findStaleTitles({ selfId, seen });
+  const { readAllPending, dropPending } = require('../lib/title-pending');
+  const stale = findStaleTitles({ selfId, seen, pending: readAllPending(), dropPending });
   if (stale.length) try { fs.writeFileSync(file, JSON.stringify(nextSeen(seen, stale))); } catch { /* best effort */ }
   return stale;
 }
@@ -104,7 +108,7 @@ function finalize(data, o = {}) {
 if (require.main === module) {
   try {
     const { hook } = require('../lib/hook-input').sessionCwd();
-    if (!require('../lib/deferred-results').deferOrRun({ name: 'title-sweep', script: __filename, input: hook ? JSON.stringify(hook) : '' })) {
+    if (!require('../lib/title-pending').isHeadless() && !require('../lib/deferred-results').deferOrRun({ name: 'title-sweep', script: __filename, input: hook ? JSON.stringify(hook) : '' })) {
       if (process.env.DEVOPS_DEFERRED_PHASE === 'bg') process.stdout.write(deferredPayload(hook || {}));
       else {
         const reply = main(hook || {});

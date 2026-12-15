@@ -1,3 +1,6 @@
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const { shouldResume, resumePrompt, childEnv } = require('./resume');
 const { DEFAULTS, merge } = require('./config');
 
@@ -62,5 +65,27 @@ describe('governor resume', () => {
   it('the child gets no marker of the session that started the watcher', () => {
     const env = childEnv({ PATH: 'x', CLAUDECODE: '1', CLAUDE_PID: '5', CLAUDE_CODE_ENTRYPOINT: 'cli' });
     expect(env).toEqual({ PATH: 'x' });
+  });
+
+  it('marks the child as headless, for the queue and the concept resume alike (#1375)', () => {
+    const { spawnSession, resumeConcept } = require('./resume');
+    const { isHeadless } = require('../../hooks/lib/title-pending');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gov-headless-'));
+    const before = process.env.DOTCLAUDE_GOVERNOR_NO_SPAWN;
+    delete process.env.DOTCLAUDE_GOVERNOR_NO_SPAWN;
+    try {
+      const envs = [];
+      const spawn = (file, args, o) => { envs.push(o.env); return { pid: 1, on() {}, unref() {} }; };
+      const cfg = { resume: { enabled: true, command: process.execPath } };
+      const p = { home: dir, logs: path.join(dir, 'logs'), sessions: path.join(dir, 'sessions') };
+      expect(spawnSession({ sessionId: 'abc', cwd: dir, prompt: 'x' }, cfg, p, { spawn })).toEqual({ ok: true, pid: 1 });
+      const viaConcept = resumeConcept({ sessionId: 'abc', cwd: dir, version: 2 }, { p, cfg, spawn: (s, c, pp) => spawnSession(s, c, pp, { spawn }) });
+      expect(viaConcept.ok).toBe(true);
+      expect(envs.map((e) => isHeadless(e))).toEqual([true, true]);
+      expect(isHeadless(process.env)).toBe(false);
+    } finally {
+      if (before !== undefined) process.env.DOTCLAUDE_GOVERNOR_NO_SPAWN = before;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

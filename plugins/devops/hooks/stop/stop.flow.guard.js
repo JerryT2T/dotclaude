@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook stop.flow.guard
- * @version 0.16.0
+ * @version 0.17.0
  * @event Stop
  * @plugin devops
  * @description Per-turn completion card + validation enforcement (the validation
@@ -83,6 +83,10 @@
  *   opens with an instruction to render from that file — a compaction may
  *   have dropped the subagent's reply, and a card rebuilt from memory
  *   downgrades the ship to `ready`.
+ *
+ *   Headless resume (0.17.0, #1375): a run of governor/resume.js has no title
+ *   tool, so neither title gate blocks there; the demanded title is kept
+ *   (lib/title-pending) and ss.title.sweep applies it from a Desktop session.
  */
 
 require('../lib/plugin-guard');
@@ -119,6 +123,7 @@ const { interruptedTitle, staleWorkTitle, lastTitlePrefix, lastSettledTitlePrefi
 /** Per-session marker of a pending F5 rename — the follow-up stop passes. */
 const INTERRUPT_FLAG = 'interruptTitle';
 const turnState = require('../lib/turn-state');
+const titlePending = require('../lib/title-pending');
 
 /**
  * The block reason that renames a card-less turn's bare `⏳ ` title (F5):
@@ -508,6 +513,10 @@ process.stdin.on('end', () => {
     }
   }
 
+  // #1375: a headless resume has no title tool. A block for a title would only
+  // cost an empty turn, so the title is kept for the next Desktop session.
+  const headless = titlePending.isHeadless();
+  const keptTitle = silent ? null : titlePending.readPending(sessionId);
   let interruptBlock = false;
   if (decision.action !== 'block' && !silent && !scheduledTask && !guideActive) {
     const asked = turnState.get(sessionId, INTERRUPT_FLAG) !== null;
@@ -528,11 +537,15 @@ process.stdin.on('end', () => {
       // a typed task that never got a card is unfinished, not settled.
       const settled = (notificationTurn && transcript && lastNotificationCompleted(transcript) && cardSinceTypedPrompt(transcript))
         ? lastSettledTitlePrefix(transcript) : null;
-      const next = (notificationTurn && transcript)
+      let next = (notificationTurn && transcript)
         ? staleWorkTitle(current, lastTitlePrefix(transcript) || settled)
         : interruptedTitle(current);
+      // The ⏳ is left over from a headless run that finished: its title is the true one.
+      if (next && keptTitle && keptTitle.from === current) next = keptTitle.title;
       let marked = false;
-      if (next) {
+      if (next && headless) {
+        titlePending.keepPending(sessionId, { from: current, title: next });
+      } else if (next) {
         try { turnState.set(sessionId, INTERRUPT_FLAG, next); marked = true; } catch { /* unwritable marker → no block (see below) */ }
       }
       // No marker, no block: without it the follow-up stop could block again.
@@ -557,8 +570,12 @@ process.stdin.on('end', () => {
   if (titleFlag) {
     try { fs.unlinkSync(titleFlag.filePath); } catch { /* already gone */ }
     if (cardRendered && !silent) {
-      const reason = titleMismatchReason(String(titleFlag.content || ''), readCurrentTitle(hook.transcript_path));
-      if (reason) {
+      const demanded = String(titleFlag.content || '');
+      const current = readCurrentTitle(hook.transcript_path);
+      const reason = titleMismatchReason(demanded, current);
+      if (headless) {
+        titlePending.keepPending(sessionId, { from: current, title: demanded });
+      } else if (reason) {
         decision.action = 'block';
         decision.reason = reason;
         decision.gates = ['title-mismatch'];
@@ -566,6 +583,9 @@ process.stdin.on('end', () => {
       }
     }
   }
+
+  // A Desktop turn end settles the title itself: a kept one is used up.
+  if (keptTitle && !headless && (decision.action !== 'block' || interruptBlock)) titlePending.dropPending(sessionId);
 
   if (decision.action === 'block') {
     // Claude Code interprets JSON stdout for Stop hooks:
