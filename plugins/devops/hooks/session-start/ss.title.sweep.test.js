@@ -4,6 +4,7 @@ import os from "os";
 import path from "path";
 import { findStaleTitles, interruptedFor, limitFor, offlineFor } from "../lib/stale-titles.js";
 import { buildContext, nextSeen, finalize } from "./ss.title.sweep.js";
+import { keepPending, readPending, readAllPending, markPrompted, dropPending, TTL_MS } from "../lib/title-pending.js";
 import { spawnSync } from "child_process";
 import { fileURLToPath } from "url";
 
@@ -274,9 +275,72 @@ describe("ss.title.sweep context", () => {
   });
 });
 
+describe("#1375 a title a headless resume could not set", () => {
+  const TEAM = "⏳ ➜ 🤖🤖🤖 X";
+  const SHIPPED = "🟩 ➜ 🚀 X";
+  let dir;
+  beforeEach(() => { dir = path.join(tmp, "pending"); });
+  const sweep = (o = {}) => find({ pending: readAllPending({ dir }), dropPending: (id) => dropPending(id, { dir }), ...o });
+
+  test("the rename list carries the demanded title, not Interrupted; after the rename the entry is gone", () => {
+    session("C--r-app", "gov", TEAM, 30);
+    keepPending("gov", { from: TEAM, title: SHIPPED }, { dir });
+    const stale = sweep();
+    expect(stale.map((s) => [s.title, s.next])).toEqual([[TEAM, SHIPPED]]);
+    expect(buildContext(stale)).toContain(`${JSON.stringify(TEAM)} → ${JSON.stringify(SHIPPED)}`);
+    expect(readPending("gov", { dir })).not.toBeNull();
+    session("C--r-app", "gov", SHIPPED, 1);
+    expect(sweep()).toEqual([]);
+    expect(readPending("gov", { dir })).toBeNull();
+  });
+
+  test("a rename by the user or a newer state wins and drops the entry", () => {
+    session("C--r-app", "gov", "👉 ➜ 📦 X", 30);
+    keepPending("gov", { from: TEAM, title: SHIPPED }, { dir });
+    expect(sweep()).toEqual([]);
+    expect(readPending("gov", { dir })).toBeNull();
+  });
+
+  test("another prompt since then that crashed reads Interrupted again", () => {
+    session("C--r-app", "gov", TEAM, 30);
+    keepPending("gov", { from: TEAM, title: SHIPPED }, { dir });
+    markPrompted("gov", { dir });
+    expect(sweep().map((s) => s.next)).toEqual(["👉 ➜ ⚡ X"]);
+  });
+
+  test("a kept concept title whose page is gone reads offline", () => {
+    session("C--r-app", "con", "⏳ ➜ 🧭 Page", 30);
+    const roots = path.join(root, "C--r-app", "con.jsonl");
+    fs.writeFileSync(roots, JSON.stringify({ cwd: tmp }) + "\n");
+    fs.utimesSync(roots, new Date(NOW - 30 * MIN), new Date(NOW - 30 * MIN));
+    keepPending("con", { from: "⏳ ➜ 🧭 Page", title: "👉 ➜ 🧭 Page" }, { dir });
+    const none = { registryDir: path.join(tmp, "none"), tmpDir: tmp };
+    expect(sweep({ bridge: none }).map((s) => s.next)).toEqual(["🔴 ➜ 🧭 Page"]);
+    keepPending("con", { from: "⏳ ➜ 🧭 Page", title: "🟩 ➜ 🚀 Page" }, { dir });
+    expect(sweep({ bridge: none }).map((s) => s.next)).toEqual(["🟩 ➜ 🚀 Page"]);
+  });
+
+  test("already reported, running a moment ago: not listed again", () => {
+    session("C--r-app", "gov", TEAM, 30);
+    keepPending("gov", { from: TEAM, title: SHIPPED }, { dir });
+    expect(sweep({ seen: { gov: NOW - 30 * MIN } })).toEqual([]);
+    session("C--r-app", "gov", TEAM, 1);
+    expect(sweep()).toEqual([]);
+    expect(readPending("gov", { dir })).not.toBeNull();
+  });
+
+  test("expired, broken and unsafe entries are never read", () => {
+    keepPending("old", { from: TEAM, title: SHIPPED }, { dir, now: Date.now() - TTL_MS - 1 });
+    fs.writeFileSync(path.join(dir, "bad.json"), "{");
+    expect(keepPending("../x", { from: TEAM, title: SHIPPED }, { dir })).toBe(false);
+    expect(readAllPending({ dir })).toEqual({});
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+});
+
 describe("the scan runs detached", () => {
   const HOOK = path.join(path.dirname(fileURLToPath(import.meta.url)), "ss.title.sweep.js");
-  const runPhase = (phase) => {
+  const runPhase = (phase, extra = {}) => {
     const sess = path.join(tmp, ".claude", "projects", "slug");
     const id = "11111111-1111-1111-1111-111111111111";
     fs.mkdirSync(path.join(sess, id), { recursive: true });
@@ -284,7 +348,7 @@ describe("the scan runs detached", () => {
     fs.writeFileSync(path.join(sess, id + ".jsonl"), "{}\n");
     const old = new Date(Date.now() - 60 * MIN);
     fs.utimesSync(path.join(sess, id + ".jsonl"), old, old);
-    const env = { ...process.env, HOME: tmp, USERPROFILE: tmp, TEMP: tmp, TMP: tmp, TMPDIR: tmp, DEVOPS_TITLE_SWEEP_SEEN: path.join(tmp, "seen.json") };
+    const env = { ...process.env, HOME: tmp, USERPROFILE: tmp, TEMP: tmp, TMP: tmp, TMPDIR: tmp, DEVOPS_TITLE_SWEEP_SEEN: path.join(tmp, "seen.json"), ...extra };
     delete env.DEVOPS_DEFERRED_PHASE;
     if (phase) env.DEVOPS_DEFERRED_PHASE = phase;
     return spawnSync(process.execPath, [HOOK], { encoding: "utf8", input: JSON.stringify({ session_id: "other" }), env, cwd: tmp }).stdout;
@@ -298,5 +362,9 @@ describe("the scan runs detached", () => {
     expect(finalize(data)).toMatch(/^\[ss\.title\.sweep\][\s\S]*"⏳ ➜ 🤖 Stale" → "👉 ➜ ⚡ Stale"/u);
     fs.rmSync(path.join(tmp, "seen.json"), { force: true });
     expect(runPhase("inline")).toMatch(/^\[ss\.title\.sweep\]/);
+    // #1375: a headless resume cannot rename, so it must not use the list up.
+    fs.rmSync(path.join(tmp, "seen.json"), { force: true });
+    expect(runPhase("inline", { DOTCLAUDE_HEADLESS_RESUME: "1" })).toBe("");
+    expect(fs.existsSync(path.join(tmp, "seen.json"))).toBe(false);
   }, 30_000);
 });

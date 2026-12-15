@@ -146,6 +146,17 @@ like any outcome, and `ss.concept.resume` relaunches the bridge. The scan runs d
 of that session, not with its start. Nothing runs before a session is started, and an
 interrupted session asks nothing by itself: it waits for the user's next prompt.
 
+**Headless resume (#1375).** A session the load governor or the concept watcher
+resumes runs as `claude -p --resume` and has no Desktop title tool
+(`DOTCLAUDE_HEADLESS_RESUME=1`, set by `scripts/governor/resume.js`). There the Stop
+hook asks for no title; it keeps the demanded one in
+`~/.claude/title-pending/<session>.json` with the title it replaces
+(`hooks/lib/title-pending.js`). The next `ss.title.sweep` of a Desktop session lists
+that title instead of `👉 ➜ ⚡`, as long as the sidebar still shows the replaced one; a
+rename or a newer card drops the entry. A title that itself says ⏳ is never kept. A
+prompt in that session retires the entry for the sweep; if its turn ends without a
+card, the Stop hook applies the kept title. A headless run never sweeps itself.
+
 **Counting sessions reads the live state, not the title (2026-12-05).** A title keeps
 its last glyph after the turn ended, the process stopped or the person read it — F5
 repairs only ⏳, and only on the next start. Anything that counts or lists sessions by

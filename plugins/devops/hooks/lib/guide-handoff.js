@@ -1,6 +1,6 @@
 /**
  * @module guide-handoff
- * @version 0.7.0
+ * @version 0.8.0
  * @description Detection + pending-hint state for stop.guide.handoff —
  *   decides whether the turn's own final answer hands the user a manual,
  *   click-through job on an external website/dashboard instead of invoking
@@ -42,6 +42,13 @@
  *   from the MCP completion server so a hit there renders a live "Web-Guide
  *   starten" button instead of only a pending hint.
  *
+ *   #1371 (0.8.0): an `open`/`userFinalTest` item that says a credential is
+ *   still missing ("bis SENDGRID_API_KEY gesetzt ist") is a website step, too,
+ *   although it carries no creation verb (`credentialStep`). With a known
+ *   service it counts as a hand-off; without one the card pregate asks the
+ *   author to declare it (`unguidedCredentialItem`). `guide: "none"` on an
+ *   `open` item declares that no website step is meant.
+ *
  *   Pending hint: when the hand-off sits in a turn that already ends with
  *   the card, stop.guide.handoff must not block (that would force a second
  *   card, stop.flow.guard's "card last" contract). It records the service via
@@ -82,6 +89,7 @@ const SERVICE_PATTERNS = [
     name: 'Twitch Developer Console',
     re: /\bdev\.twitch\.tv\b|\btwitch[-\s]?(?:apps?|client[-\s]?(?:id|secret)s?|developer|dev\s+console|console)\b|\b(?:apps?|client)\s+(?:at|bei|auf|on)\s+twitch\b/i,
   },
+  { name: 'SendGrid', re: /\bsendgrid\b/i },
   { name: 'cron-job.org', re: /\bcron-job\.org\b/i },
   // "Neon" alone is too common a word (colour, sign) — only counts near its
   // Postgres/database context (#519, StretchTimer: Vercel Marketplace → Neon).
@@ -185,6 +193,9 @@ const IMPERATIVE_RE = new RegExp(
 );
 
 const CREDENTIAL_NOUN_RE = new RegExp(CREDENTIAL_NOUN_RE_SRC.map(wordAlt).join('|'), 'iu');
+/** #1371: an environment variable that holds a credential (`SENDGRID_API_KEY`).
+ *  Case-sensitive, and never a bare `…_KEY` (`PRIMARY_KEY`). */
+const ENV_CREDENTIAL_RE = /(?<![\p{L}\p{N}_])[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*_(?:API_KEY|SECRET_KEY|ACCESS_KEY|SECRET|TOKEN)(?![\p{L}\p{N}_])/u;
 const CREATION_VERB_RE = new RegExp(CREATION_VERB_RE_SRC.map(wordAlt).join('|'), 'iu');
 
 /**
@@ -268,7 +279,7 @@ function hasHandoffSentence(text) {
     if (SELF_PERFORMED_RE.test(sentence) || isOfferQuestion(sentence)) continue;
     const service = matchService(sentence);
     if (!service || !service.named) continue;
-    if (!CREDENTIAL_NOUN_RE.test(sentence)) continue;
+    if (!CREDENTIAL_NOUN_RE.test(sentence) && !ENV_CREDENTIAL_RE.test(sentence)) continue;
     if (!CREATION_VERB_RE.test(sentence)) continue;
     return { service: service.name };
   }
@@ -418,6 +429,95 @@ function userWaitingValidation(validation) {
     .filter(Boolean);
 }
 
+/** #1371: credential words of a card item. Never a bare "token" (token usage,
+ *  design tokens) and never the first half of a compound ("API-Key-Dialog"). */
+const CARD_CREDENTIAL_RE = new RegExp(
+  wordAlt([
+    String.raw`api[-\s]?(?:keys?|tokens?|schlüssel)`, String.raw`client[-\s]?secrets?`,
+    String.raw`access[-\s]?tokens?`, String.raw`secrets?`,
+  ].join('|')) + String.raw`(?!-\p{L}|\s+(?:scann|sauce|manage|store))`,
+  'iu'
+);
+
+/** #1371: the credential is not there yet (de+en). */
+const CREDENTIAL_STATE = String.raw`(?:gesetzt|hinterlegt|eingetragen|konfiguriert|vorhanden|set|configured|added|provided)`;
+const MISSING_CREDENTIAL_RE = new RegExp(
+  [
+    wordAlt('bis|sobald|until|once') + String.raw`[^.!?\n]*?` + wordAlt(CREDENTIAL_STATE),
+    wordAlt('nicht|not') + String.raw`\s+(?:yet\s+)?` + wordAlt(CREDENTIAL_STATE),
+    wordAlt(String.raw`(?:muss|müssen)\s+(?:noch|erst)`) + String.raw`[^.!?\n]*?` + wordAlt(CREDENTIAL_STATE),
+    wordAlt('fehlt|fehlen') + String.raw`(?!\s+nicht)`,
+    wordAlt(String.raw`(?:is|are|still)\s+missing`),
+  ].join('|'),
+  'iu'
+);
+
+/** `KEY=value` in backticks, or a CLI that sets the secret: no website step. */
+const CLI_SECRET_RE = /`[^`\n]*=[^`\n]*`|(?<![\p{L}\p{N}_])(?:gh|supabase|vercel|wrangler|npx|fly|heroku)\s[^.!?\n]*?(?:secrets?|env|config)(?::|\s+)(?:set|add|put)(?![\p{L}\p{N}_])/iu;
+
+/** An `open` item whose author declared that no website step is meant. */
+function declaresNoGuide(item) {
+  return !!item && typeof item === 'object' && !Array.isArray(item) && item.guide === 'none';
+}
+
+/** The known service a credential item is about: its variable's own name
+ *  first ("SENDGRID_API_KEY"), then the item's text, then its reply. */
+function credentialService(sentence, text, reply) {
+  const env = sentence.match(ENV_CREDENTIAL_RE);
+  for (const source of [env ? env[0].replace(/_/g, ' ') : '', text, reply]) {
+    const known = matchService(source);
+    if (known && known.named) return known.name;
+  }
+  return null;
+}
+
+/**
+ * #1371: a card item that waits for a credential the user has to fetch from a
+ * provider's website. Only the item's own text is judged: its `reply` is
+ * addressed to Claude ("Ja, setz das Secret") and only helps name the service.
+ * @param {unknown} item
+ * @returns {{service: string|null}|null}
+ */
+function credentialStep(item) {
+  if (declaresNoGuide(item) || (item && typeof item === 'object' && (item.kind === 'cleanup' || item.kind === 'ship-foreign'))) return null;
+  const text = itemText(item);
+  for (const sentence of splitSentences(text)) {
+    // A variable name is unmistakable; a plain "secret" only counts with the
+    // rest of its own clause ("Secret wird gelesen, Test fehlt" is no step).
+    const part = ENV_CREDENTIAL_RE.test(sentence) ? sentence
+      : sentence.split(/[,;:]\s|\s[–—]\s/).find(c => CARD_CREDENTIAL_RE.test(c)
+        && (MISSING_CREDENTIAL_RE.test(c) || CREATION_VERB_RE.test(c)));
+    if (!part) continue;
+    if (SELF_PERFORMED_RE.test(sentence) || isOfferQuestion(sentence) || CLI_SECRET_RE.test(sentence)) continue;
+    if (!MISSING_CREDENTIAL_RE.test(part) && (!CREATION_VERB_RE.test(part) || BACKTICK_LOCAL_RE.test(sentence))) continue;
+    const reply = item && typeof item === 'object' && typeof item.reply === 'string' ? item.reply : '';
+    return { service: credentialService(sentence, text, reply) };
+  }
+  return null;
+}
+
+/**
+ * #1371: the first `open`/`userFinalTest` item that waits for a credential of
+ * a service the plugin does not know — the card cannot tell whether a guide
+ * fits, so the author has to say so.
+ * @returns {string|null} the item's text
+ */
+function unguidedCredentialItem(card) {
+  for (const item of [...asList(card && card.open), ...asList(card && card.userFinalTest)]) {
+    const step = !(item && item.guide === 'web') && credentialStep(item);
+    if (step && !step.service) return itemText(item).split('\n')[0];
+  }
+  return null;
+}
+
+/** #1371: the service an `open` item itself hands over — declared, or a
+ *  missing credential. The guide button answers it, not Nachbessern. */
+function openItemGuideService(item) {
+  if (declaresNoGuide(item)) return null;
+  const hit = replyHandoff(item) || credentialStep(item);
+  return hit ? hit.service : null;
+}
+
 /** Leading assent before a prepared reply's trigger ("Ja, …", "Yes, …"). */
 const REPLY_ASSENT = String.raw`(?:(?:ja|jo|yes|yeah|ok(?:ay)?|gerne?|bitte|please)[,!.]?\s+)*`;
 
@@ -514,15 +614,20 @@ function replyHandoff(item) {
 function detectCardHandoff(card) {
   // #742: an open item whose own reply asks for the guide is an explicit
   // author-declared hand-off, independent of the text heuristics.
-  for (const item of asList(card && card.open)) {
+  const open = asList(card && card.open);
+  // #1371: an author who declared "no website step" settled the requirement
+  // that waits on the same answer, too.
+  const settled = open.some(declaresNoGuide);
+  for (const item of open) {
+    if (declaresNoGuide(item)) continue;
     const hit = replyHandoff(item);
     if (hit) return hit;
   }
   const lists = [
     asList(card && card.userFinalTest),
-    asList(card && card.open),
+    open.filter(item => !declaresNoGuide(item)),
     asList(card && card.userTest),
-    userWaitingValidation(card && card.validation),
+    settled ? [] : userWaitingValidation(card && card.validation),
   ];
   for (const list of lists) {
     const texts = list.map(itemText).filter(Boolean);
@@ -537,6 +642,10 @@ function detectCardHandoff(card) {
       const hit = detectWebHandoff(text) || setupStepHandoff(text);
       if (hit) return hit;
     }
+  }
+  for (const item of [...open, ...asList(card && card.userFinalTest)]) {
+    const step = credentialStep(item);
+    if (step && step.service) return { service: step.service };
   }
   return null;
 }
@@ -667,6 +776,9 @@ module.exports = {
   detectCardHandoff,
   setupStepHandoff,
   replyHandoff,
+  credentialStep,
+  unguidedCredentialItem,
+  openItemGuideService,
   webGuideInvokedThisTurn,
   HANDLED_PREFIX,
   readHandledServices,

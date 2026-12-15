@@ -209,7 +209,7 @@ export function validateCardInput(params) {
     : !isObj(o) ? "must be a string or { text, reply? }"
     : !isStr(o.text) ? "text must be a string"
     : o.reply !== undefined && !isStr(o.reply) ? "reply must be a string"
-    : o.guide !== undefined && o.guide !== "web" ? 'guide must be "web"'
+    : o.guide !== undefined && o.guide !== "web" && o.guide !== "none" ? 'guide must be "web" or "none"'
     : o.service !== undefined && !isStr(o.service) ? "service must be a string"
     : null);
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.441.2] — 2026-12-15
+
+### Fixed
+- Session title: work finished by a headless resume shows its real result in the sidebar instead of staying on the hourglass or reading Interrupted (#1375)
+- Completion card: an open point that waits for a missing API key or secret offers the web guide instead of Nachbessern; `guide: "none"` declares that no website step is meant (#1371)
+
 ## [0.441.1] — 2026-12-14
 
 ### Fixed

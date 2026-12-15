@@ -353,6 +353,24 @@ describe('card-pregate — web hand-off without the guide (#617)', () => {
     expect(check({ ...webStep, session_id: sid }, { home, tmp }).refuse).toBe(false);
   });
 
+  test('check: an open credential item is refused once, whatever the author answers (#1371)', () => {
+    const turn = [prompt('bau die Mails'), toolUse('t1', 'Edit', { file_path: 'a.js' })].join('\n');
+    const card = (item) => check({ ...ok, open: [item], session_id: sid }, { home, tmp });
+    setup({ transcript: turn });
+    const known = { text: 'Mails bleiben aus, bis SENDGRID_API_KEY gesetzt ist', reply: 'Richte bitte SendGrid ein.' };
+    const unknown = { text: 'ACME_API_KEY fehlt', reply: 'Ja, bitte.' };
+    for (const item of [known, unknown]) {
+      const first = card(item);
+      expect(first.refuse).toBe(true);
+      expect(first.text).toMatch(/guide: "web"/);
+      expect(first.text).toMatch(/guide: "none"/);
+      expect(card({ ...item, guide: 'web', service: 'X' }).refuse).toBe(false);
+      expect(card(item).refuse).toBe(true);
+      expect(card({ ...item, guide: 'none' }).refuse).toBe(false);
+      expect(card({ ...item, guide: 'none' }).refuse).toBe(false);
+    }
+  });
+
   test('check: no transcript → no nudge (unknown whether the guide ran)', () => {
     setup();
     expect(check({ ...webStep, session_id: sid }, { home, tmp }).refuse).toBe(false);

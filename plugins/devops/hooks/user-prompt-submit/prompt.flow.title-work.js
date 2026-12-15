@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook prompt.flow.title-work
- * @version 0.12.0
+ * @version 0.13.0
  * @event UserPromptSubmit
  * @plugin devops
  * @description Marks a session as "being worked on" in the sidebar: on the
@@ -101,6 +101,9 @@
  *   Desktop instruction — nobody sees that session's sidebar title. The hook is
  *   silent there, or (feature project-threads) names the `rename_thread` call
  *   that puts the head on the thread's own title.
+ *
+ *   0.13.0 (#1375): a prompt retires the title a headless resume kept for this
+ *   session (lib/title-pending), so a crash of the new turn reads Interrupted.
  */
 
 require('../lib/plugin-guard');
@@ -252,6 +255,7 @@ if (require.main === module) {
     let hook;
     try { hook = JSON.parse(inputData); } catch { process.exit(0); }
     if (!shouldMark(hook)) process.exit(0);
+    try { require('../lib/title-pending').markPrompted(hook.session_id); } catch { /* fail open */ }
     if (!runOnce(ONCE_KEY, hook.session_id)) process.exit(0);
     const prompt = hook.prompt || hook.user_message || hook.message || '';
     const origin = thread.promptFields(hook).prompt_origin;

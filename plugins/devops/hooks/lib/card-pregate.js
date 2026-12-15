@@ -52,9 +52,9 @@ const path = require('path');
 const crypto = require('crypto');
 const {
   titleStatusWordViolation, buildTitleStatusWordReason, buildValidationReason,
-  buildValidationGapsReason, buildPendingReason, buildGuideHandoffReason, safeReadTranscript, PENDING_TAIL_BYTES,
+  buildValidationGapsReason, buildPendingReason, buildGuideHandoffReason, buildGuideUndeclaredReason, safeReadTranscript, PENDING_TAIL_BYTES,
 } = require('./card-guard');
-const { detectCardHandoff, webGuideInvokedThisTurn } = require('./guide-handoff');
+const { detectCardHandoff, unguidedCredentialItem, webGuideInvokedThisTurn } = require('./guide-handoff');
 const validationGaps = require('./validation-gaps');
 const { scanOpenTasksInFile, openTaskNames, withoutOwnShipAgent } = require('./pending-tasks');
 const { processStartOf, launchedByProcess } = require('./process-start');
@@ -264,11 +264,12 @@ function buildAnalysisWriteReason(tools) {
  *   check is owed and no test runs in the background (flags); null = not owed
  * @param {string[]} ctx.writeTools — write-type tools used this turn (#624)
  * @param {null|{ service?: string }} ctx.guideHandoff — web hand-off in the payload (#617)
+ * @param {null|string} ctx.unguidedCredential — an open credential item of an unknown provider (#1371)
  * @param {boolean} ctx.guideInvoked — auto-guide ran this turn (#617)
  * @returns {string[]} one reason per failed gate (card-guard wording)
  */
 function findings(input, { validationPending = false, openTasks = null, verificationOwed = null, writeTools = [],
-  guideHandoff = null, guideInvoked = false } = {}) {
+  guideHandoff = null, unguidedCredential = null, guideInvoked = false } = {}) {
   const out = [];
   const word = titleStatusWordViolation(String(input.summary || ''));
   if (word) out.push(buildTitleStatusWordReason(word));
@@ -298,6 +299,7 @@ function findings(input, { validationPending = false, openTasks = null, verifica
   }
 
   if (guideHandoff && !guideInvoked) out.push(buildGuideHandoffReason(guideHandoff.service));
+  else if (unguidedCredential && !guideInvoked) out.push(buildGuideUndeclaredReason(unguidedCredential));
 
   const waiting = userWaitWithoutOpen(input);
   if (waiting.length) out.push(buildUserQuestionReason(waiting));
@@ -350,15 +352,18 @@ function check(input, { home, tmp } = {}) {
     const writeTools = writeToolsThisTurn(transcript, input && input.cwd);
     // #617: no transcript → whether the guide ran is unknown, so no nudge.
     const guideHandoff = transcript ? detectCardHandoff(input) : null;
-    const guideInvoked = guideHandoff ? webGuideInvokedThisTurn(transcript) : false;
-    const reasons = findings(input, { validationPending, openTasks, verificationOwed, writeTools, guideHandoff, guideInvoked });
+    const unguidedCredential = transcript && !guideHandoff ? unguidedCredentialItem(input) : null;
+    const guideInvoked = guideHandoff || unguidedCredential ? webGuideInvokedThisTurn(transcript) : false;
+    const reasons = findings(input, { validationPending, openTasks, verificationOwed, writeTools, guideHandoff, unguidedCredential, guideInvoked });
 
     const file = tmp ? path.join(tmp, `${REFUSED_PREFIX}-${sessionId}`) : sessionFile(REFUSED_PREFIX, sessionId);
     if (reasons.length === 0) {
       try { fs.unlinkSync(file); } catch { /* none */ }
       return { refuse: false, dismissed: dismissedNames(input, openTasks) };
     }
-    const sig = crypto.createHash('sha1').update(reasons.join('\n')).digest('hex');
+    // The guide question is asked once: the author who answers it with
+    // `guide: "web"` must not meet it again in the other wording (#1371).
+    const sig = crypto.createHash('sha1').update(reasons.map(r => (r.includes('(#617)') ? 'guide' : r)).join('\n')).digest('hex');
     let prev = null;
     try { prev = fs.readFileSync(file, 'utf8').trim(); } catch { /* first time */ }
     if (prev === sig) {

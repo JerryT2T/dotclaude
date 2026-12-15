@@ -1300,6 +1300,19 @@ function buildGuideHandoffReason(service) {
     'Per agent-proactivity § "Proactive `auto-guide` for web hand-offs": start `/auto-guide` (Web-Guide) for that step,',
     'or offer it in one line, instead of handing the user a bare step list. Then render again —',
     'the card shows the "Web-Guide starten" button; if the step really needs no guide, the same call renders on the next try.',
+    GUIDE_DECLARE_HINT,
+  ].join('\n');
+}
+
+/** How an author settles the question on the item itself (#1371). */
+const GUIDE_DECLARE_HINT = 'Say it on the `open` item: `guide: "web"` (with `service`) offers the guide whatever the wording, `guide: "none"` means no website step.';
+
+/** An open credential item whose provider the plugin does not know (#1371). */
+function buildGuideUndeclaredReason(item) {
+  return [
+    `[stop.flow.guard] An open point waits for a credential, but does not say whether the user fetches it on a website: "${String(item).slice(0, 120)}" (#617).`,
+    'Run `/auto-guide` (Web-Guide) for it, or offer it. Then render again.',
+    GUIDE_DECLARE_HINT,
   ].join('\n');
 }
 
@@ -1443,6 +1456,7 @@ module.exports = {
   decideAction,
   buildBlockReason,
   buildGuideHandoffReason,
+  buildGuideUndeclaredReason,
   buildGuideLoopReason,
   renderLadderLines,
   offlineRendererPath,

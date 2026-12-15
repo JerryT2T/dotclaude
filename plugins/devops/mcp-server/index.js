@@ -1753,12 +1753,13 @@ const OPEN_REPLY_FALLBACK = {
  * A point without its own `reply` gets a plain "yes" to its text: the card
  * assumes the user wants every point tackled. A promotion point (a skipped
  * promotion, a guard error, a promote reply) adds nothing: the card's Promote
- * buttons are the way to act on it, never Nachbessern (2026-10-30).
+ * buttons are the way to act on it, never Nachbessern (2026-10-30). Nor does a
+ * point the card's own "Web-Guide starten" button answers (#1371).
  */
 function openReplies(input, lang) {
   const F = OPEN_REPLY_FALLBACK[lang] || OPEN_REPLY_FALLBACK.de;
   // Cleanup hints (kind "cleanup") are no rework: their replies ride on Aufräumen (cleanupReplies).
-  return normalizeOpenItems(input.open).filter(it => !isPromotionPoint(it) && !it.cleanup && !it.ship).map(it => {
+  return normalizeOpenItems(withoutGuideItems(input)).filter(it => !isPromotionPoint(it) && !it.cleanup && !it.ship).map(it => {
     if (it.reply) return it.reply;
     const text = it.text.replace(/\s+$/, '');
     return /\?$/.test(text) ? F.question(text) : F.point(text.replace(/[.!]$/, ''));
@@ -2214,6 +2215,18 @@ function detectGuideHandoff(input) {
     });
   } catch {
     return null;
+  }
+}
+
+/** Open points without the ones the card's guide button already answers. */
+function withoutGuideItems(input) {
+  const handoff = Array.isArray(input.open) && detectGuideHandoff(input);
+  if (!handoff) return input.open;
+  try {
+    const { openItemGuideService } = cjsRequire(join(PLUGIN_ROOT, 'hooks', 'lib', 'guide-handoff.js'));
+    return input.open.filter(it => openItemGuideService(it) !== handoff.service);
+  } catch {
+    return input.open;
   }
 }
 
@@ -3578,7 +3591,7 @@ server.registerTool(
       "(4) Background work still running → `pending`; finished or not yours → `pendingDismissed` (≥ 20 characters why). " +
       "(5) `analysis` only if nothing was written anywhere (no edit, agent, DB write, deploy, push). " +
       "(6) A requirement waiting on the user, a CVE/GHSA/npm-audit finding or an unmet requirement needs an `open` item with `reply`. " +
-      "(7) A manual website step for the user needs the web guide run first. " +
+      "(7) A manual website step for the user needs the web guide run first; an `open` item about a missing key or secret says `guide: \"web\"` or `\"none\"`. " +
       "(8) `cwd` with forward slashes (C:/…), never backslashes. " +
       "The result is hidden in a collapsed UI element: copy the returned markdown VERBATIM, character-for-character, " +
       "every emoji and symbol, as your own text response (relayed MCP output is exempt from emoji-avoidance rules). " +
@@ -3696,7 +3709,7 @@ server.registerTool(
             pr: z.union([z.string(), z.number()]).transform(String).optional().describe("With kind 'ship-foreign': the PR number."),
             ownerSession: z.string().optional().describe("With kind 'ship-foreign': the session id (list_sessions) that owns the PR's branch; omit when none does."),
             dependabot: z.boolean().optional().describe("With kind 'ship-foreign': a Dependabot PR (never shipped unattended, never part of 'Alle shippen'). Also detected from the text."),
-            guide: z.enum(["web"]).optional().describe("'web' = this point is a manual step on a website the user wants walked through (log in, upload, API key, portal setting): the card shows 'Web-Guide starten' for it, whatever the wording."),
+            guide: z.enum(["web", "none"]).optional().describe("'web' = this point is a manual step on a website the user wants walked through (log in, upload, API key, portal setting): the card shows 'Web-Guide starten' for it, whatever the wording. 'none' = no website step is meant, although the point names a key or secret."),
             service: z.string().optional().describe("With guide: the site or service the guide opens (e.g. 'Discord Developer Portal'). Optional; read from text/reply otherwise."),
           }),
         ])).optional(),

@@ -245,7 +245,12 @@ alpha **v0.179.0** › beta v0.176.0 (−3) › stable v0.170.0 (−9 · 12 d)
   so does a reply opening with "Ja, …"/"Yes, …", and a bare "Führ mich durch
   …" when the item names a known web service. The explicit form is
   `open[].guide: "web"` (optional `service`): it renders "Web-Guide starten"
-  whatever the wording — use it for every offer question (#1084).
+  whatever the wording — use it for every offer question (#1084). An item
+  that waits for a missing credential ("bis SENDGRID_API_KEY gesetzt ist",
+  "ACME_API_KEY fehlt") counts without a setup verb (#1371): with a known
+  service it gets the button and leaves Nachbessern, with an unknown one the
+  render is refused once until the item says `guide: "web"` or
+  `guide: "none"` (no website step meant, no button).
   Heuristics read each item alone (#900; numbered lists span items); a setup
   verb with a URL, UI path or „label“ counts for unknown web UIs (#905). Still
   declare every manual website step as an `open` item with that `reply`.
