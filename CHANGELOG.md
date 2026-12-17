@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.441.3] — 2026-12-17
+
+### Fixed
+- Stable gate: the MCP criterion counts only tool calls that were really blocked, so reading the gate's docs or code no longer fails a promotion
+- Stable gate: the suite criterion finds the CI run on the merged pull request when its files are identical to the candidate, and requires the full suite instead of accepting any green check
+
 ## [0.441.2] — 2026-12-15
 
 ### Fixed
