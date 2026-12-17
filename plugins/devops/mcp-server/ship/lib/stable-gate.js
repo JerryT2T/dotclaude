@@ -22,6 +22,14 @@ export const LATENCY_DAYS = 3;
 export const LATENCY_MAX_MS = 500;
 export const QUIET_TOPIC_RE = /\b(ship|card|hooks?)\b|completion[- ]card/i;
 export const STALE_MARKER = "MCP SERVER STALE";
+/**
+ * Start of the error a tool call gets when pre.mcp.health blocked it. Only this
+ * counts as a stale hit: the bare marker also stands in promote.md, in this
+ * file and in the gate's own refusal, and reading one of those is no incident.
+ */
+const STALE_BLOCK_RE = /^PreToolUse:mcp__\S+ hook error: [\s\S]*?\]:\s+⚠️ +MCP SERVER STALE — /;
+/** Name of the check that stands for the full test suite (ci-suite.yml). */
+export const SUITE_CHECK = "suite";
 const BUG_LABELS = ["type:bug", "bug"];
 
 const fail = (id, detail) => ({ id, ok: false, detail });
@@ -61,8 +69,8 @@ export function checkQuiet({ issues, now }) {
 }
 
 /**
- * mcp: no open "MCP server stale" issue, and no `MCP SERVER STALE` hit in local
- * transcripts since max(now-72h, candidate commit time) — sessions started after
+ * mcp: no open "MCP server stale" issue, and no tool call blocked with
+ * `MCP SERVER STALE` in local transcripts since max(now-72h, candidate commit time) — sessions started after
  * the candidate existed run its code. Limit: sessions of other machines are not
  * visible; the commit time stands in for "plugin version >= candidate".
  */
@@ -74,20 +82,39 @@ export function checkMcp({ issues, staleHits, candidateTimeMs, now }) {
     const since = Math.max(now - QUIET_HOURS * HOUR, candidateTimeMs || 0);
     const hits = staleHits(since);
     return hits > 0
-      ? fail("mcp", `${hits}x "${STALE_MARKER}" in lokalen Transcripts seit dem Kandidaten`)
+      ? fail("mcp", `${hits} Tool-Aufrufe mit "${STALE_MARKER}" blockiert seit dem Kandidaten (lokale Transcripts)`)
       : pass("mcp", `kein "${STALE_MARKER}" seit dem Kandidaten (nur lokale Transcripts)`);
   });
 }
 
-/** suite: every check-run of the exact candidate SHA is green, and there is at least one. */
-export function checkSuite({ checkRuns, sha }) {
+/**
+ * suite: the full test suite is green on the candidate's content, and no other
+ * recorded check is red. CI runs on pull requests only, so the merge commit
+ * itself carries no `suite` check: then the checks of the PR it came from
+ * count, provided the PR head has the identical git tree (same files, byte for
+ * byte). `prHead(sha)` returns { number, sha, tree, candidateTree } or null.
+ */
+export function checkSuite({ checkRuns, prHead, sha }) {
   return guard("suite", () => {
-    const runs = checkRuns(sha) || [];
-    if (!runs.length) return fail("suite", `kein aufgezeichneter Testlauf für ${sha.slice(0, 12)}`);
-    const bad = runs.filter((r) => r.status !== "completed" || !["success", "skipped", "neutral"].includes(r.conclusion));
+    const short = sha.slice(0, 12);
+    const hasSuite = (list) => list.some((r) => r.name === SUITE_CHECK);
+    let runs = checkRuns(sha) || [];
+    let where = short;
+    if (!hasSuite(runs)) {
+      const pr = prHead ? prHead(sha) : null;
+      if (!pr) return fail("suite", `kein Suite-Lauf für ${short} und kein gemergter PR dazu`);
+      if (!pr.tree || pr.tree !== pr.candidateTree) {
+        return fail("suite", `kein Suite-Lauf für ${short}; PR #${pr.number} hat einen anderen Dateistand`);
+      }
+      runs = [...runs, ...(checkRuns(pr.sha) || [])];
+      where = `PR #${pr.number} (${pr.sha.slice(0, 12)}, gleicher Dateistand)`;
+      if (!hasSuite(runs)) return fail("suite", `kein Suite-Lauf auf ${where}`);
+    }
+    const bad = runs.filter((r) => r.status !== "completed" || !["success", "skipped", "neutral"].includes(r.conclusion)
+      || (r.name === SUITE_CHECK && r.conclusion !== "success"));
     return bad.length
-      ? fail("suite", `${bad.length}/${runs.length} Checks nicht grün auf ${sha.slice(0, 12)}: ${bad.map((r) => r.name).join(", ")}`)
-      : pass("suite", `${runs.length} Checks grün auf ${sha.slice(0, 12)}`);
+      ? fail("suite", `${bad.length}/${runs.length} Checks nicht grün auf ${where}: ${bad.map((r) => r.name).join(", ")}`)
+      : pass("suite", `${runs.length} Checks grün auf ${where}`);
   });
 }
 
@@ -147,15 +174,37 @@ export function defaultDeps({ cwd, sha, now = Date.now() }) {
     const out = ghRun(["api", `repos/{owner}/{repo}/commits/${s}/check-runs`, "--paginate", "--jq", ".check_runs[] | {name, status, conclusion}"], cwd);
     return out.split("\n").filter(Boolean).map((l) => JSON.parse(l));
   };
+  const prHead = (s) => {
+    const prs = JSON.parse(ghRun(["api", `repos/{owner}/{repo}/commits/${s}/pulls`], cwd) || "[]");
+    const pr = prs.find((p) => p.merged_at && p.merge_commit_sha === s);
+    if (!pr) return null;
+    const tree = (c) => ghRun(["api", `repos/{owner}/{repo}/git/commits/${c}`, "--jq", ".tree.sha"], cwd).trim();
+    return { number: pr.number, sha: pr.head.sha, tree: tree(pr.head.sha), candidateTree: tree(s) };
+  };
   const tel = createRequire(import.meta.url)("../../../hooks/lib/hook-telemetry.js");
   const rollup = () => JSON.parse(readFileSync(tel.rollupPath(process.env.DEVOPS_HOOK_TELEMETRY || join(homedir(), ".claude", "devops-hook-telemetry.jsonl")), "utf8"));
   const staleHits = (sinceMs) => countStaleHits(join(homedir(), ".claude", "projects"), sinceMs);
   let candidateTimeMs = 0;
   try { candidateTimeMs = Number(execFileSync("git", ["show", "-s", "--format=%ct", sha], { windowsHide: true, cwd, encoding: "utf8" }).trim()) * 1000 || 0; } catch { /* unknown: 72 h window only */ }
-  return { issues, checkRuns, rollup, percentile: tel.percentile, staleHits, candidateTimeMs, sha, now };
+  return { issues, checkRuns, prHead, rollup, percentile: tel.percentile, staleHits, candidateTimeMs, sha, now };
 }
 
-/** Count marker lines timestamped >= sinceMs in transcripts modified since then. Bounded: files > 100 MB skipped. */
+/** True for a transcript line that records a tool call pre.mcp.health really blocked, at or after sinceMs. */
+function isStaleBlock(line, sinceMs) {
+  if (!line.includes(STALE_MARKER)) return false;
+  let entry;
+  try { entry = JSON.parse(line); } catch { return false; }
+  if (entry.type !== "user" || Date.parse(entry.timestamp) < sinceMs) return false;
+  const content = entry.message?.content;
+  if (!Array.isArray(content)) return false;
+  return content.some((b) => {
+    if (b?.type !== "tool_result" || b.is_error !== true) return false;
+    const text = Array.isArray(b.content) ? b.content.map((c) => c?.text || "").join("\n") : String(b.content || "");
+    return STALE_BLOCK_RE.test(text);
+  });
+}
+
+/** Count real stale blocks since sinceMs in transcripts modified since then. Bounded: files > 100 MB skipped. */
 export function countStaleHits(root, sinceMs) {
   if (!existsSync(root)) return 0;
   let hits = 0;
@@ -170,9 +219,7 @@ export function countStaleHits(root, sinceMs) {
         const st = statSync(p);
         if (st.mtimeMs < sinceMs || st.size > 100 * 1024 * 1024) continue;
         for (const line of readFileSync(p, "utf8").split("\n")) {
-          if (!line.includes(STALE_MARKER)) continue;
-          const m = /"timestamp":"([^"]+)"/.exec(line);
-          if (!m || Date.parse(m[1]) >= sinceMs) hits++;
+          if (isStaleBlock(line, sinceMs)) hits++;
         }
       } catch { /* unreadable file: skip */ }
     }

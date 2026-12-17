@@ -51,26 +51,75 @@ describe("mcp", () => {
 });
 
 describe("countStaleHits", () => {
-  test("counts only marker lines at/after since", () => {
+  const SINCE = Date.parse("2026-11-20T00:00:00Z");
+  const BLOCK = "PreToolUse:mcp__plugin_devops_dotclaude__ship_run hook error: [command hook 2]: \n⚠️  MCP SERVER STALE — dotclaude\n────";
+  const result = (content, o = {}) => JSON.stringify({
+    type: o.type || "user", timestamp: o.ts || "2026-11-27T00:00:00Z",
+    message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t", is_error: o.err ?? true, content }] },
+  });
+  const count = (...lines) => {
     const root = mkdtempSync(join(tmpdir(), "sg-"));
     mkdirSync(join(root, "p"));
-    writeFileSync(join(root, "p", "a.jsonl"), [
-      `{"timestamp":"2026-11-27T00:00:00Z","x":"MCP SERVER STALE"}`,
-      `{"timestamp":"2026-11-01T00:00:00Z","x":"MCP SERVER STALE"}`,
-      `{"timestamp":"2026-11-27T00:00:00Z","x":"fine"}`,
-    ].join("\n"));
-    expect(countStaleHits(root, Date.parse("2026-11-20T00:00:00Z"))).toBe(1);
-    expect(countStaleHits(join(root, "none"), 0)).toBe(0);
+    writeFileSync(join(root, "p", "a.jsonl"), lines.join("\n"));
+    return countStaleHits(root, SINCE);
+  };
+  test("counts blocked tool calls at/after since, string and block content", () => {
+    expect(count(
+      result(BLOCK),
+      result([{ type: "text", text: BLOCK.replace("\n", "") }]),
+      result(BLOCK, { ts: "2026-11-01T00:00:00Z" }),
+      result("fine"),
+    )).toBe(2);
+    expect(countStaleHits(join(tmpdir(), "sg-does-not-exist"), 0)).toBe(0);
+  });
+  test("reading the gate docs, its code or its refusal is no hit", () => {
+    expect(count(
+      result("| `mcp` | no `MCP SERVER STALE` in local transcripts |", { err: false }),
+      result("console.error(`⚠️  MCP SERVER STALE — ${serverName}`);\nexit 1"),
+      result('FAIL mcp: 4x "MCP SERVER STALE" in lokalen Transcripts'),
+      result(`grep output:\n${BLOCK}`, { err: false }),
+      JSON.stringify({ type: "assistant", timestamp: "2026-11-27T00:00:00Z", message: { content: [{ type: "tool_use", input: { command: "grep 'MCP SERVER STALE'" } }] } }),
+      result(BLOCK, { type: "api-request-blob" }),
+      "MCP SERVER STALE not json",
+    )).toBe(0);
   });
 });
 
 describe("suite", () => {
   const SHA = "a".repeat(40);
-  test("pass all green", () => expect(checkSuite({ sha: SHA, checkRuns: () => [{ name: "t", status: "completed", conclusion: "success" }] }).ok).toBe(true));
-  test("fail: none recorded", () => expect(checkSuite({ sha: SHA, checkRuns: () => [] }).ok).toBe(false));
-  test("fail: a red or pending check", () => {
-    expect(checkSuite({ sha: SHA, checkRuns: () => [{ name: "t", status: "completed", conclusion: "failure" }] }).ok).toBe(false);
-    expect(checkSuite({ sha: SHA, checkRuns: () => [{ name: "t", status: "in_progress", conclusion: null }] }).ok).toBe(false);
+  const HEAD = "c".repeat(40);
+  const run = (name, conclusion = "success", status = "completed") => ({ name, status, conclusion });
+  const pr = (o = {}) => () => ({ number: 12, sha: HEAD, tree: "t1", candidateTree: "t1", ...o });
+  const on = (map) => (s) => map[s] || [];
+  test("pass: suite recorded on the commit itself, PR not asked", () => {
+    const prHead = () => { throw new Error("must not be called"); };
+    expect(checkSuite({ sha: SHA, prHead, checkRuns: on({ [SHA]: [run("suite")] }) }).ok).toBe(true);
+  });
+  test("pass: merge commit without checks uses the PR head with the same tree", () => {
+    const r = checkSuite({ sha: SHA, prHead: pr(), checkRuns: on({ [HEAD]: [run("suite"), run("shard", "skipped")] }) });
+    expect(r.ok).toBe(true);
+    expect(r.detail).toContain("PR #12");
+  });
+  test("a release run alone on the commit is no suite", () => {
+    const direct = { [SHA]: [run("release")] };
+    expect(checkSuite({ sha: SHA, prHead: () => null, checkRuns: on(direct) }).ok).toBe(false);
+    expect(checkSuite({ sha: SHA, prHead: pr(), checkRuns: on({ ...direct, [HEAD]: [run("suite")] }) }).ok).toBe(true);
+  });
+  test("fail: PR head with another or unknown tree", () => {
+    const checkRuns = on({ [HEAD]: [run("suite")] });
+    expect(checkSuite({ sha: SHA, prHead: pr({ tree: "t2" }), checkRuns }).ok).toBe(false);
+    expect(checkSuite({ sha: SHA, prHead: pr({ tree: "", candidateTree: "" }), checkRuns }).ok).toBe(false);
+  });
+  test("fail: no PR, no suite on the PR head, or the PR lookup throws", () => {
+    expect(checkSuite({ sha: SHA, checkRuns: () => [] }).ok).toBe(false);
+    expect(checkSuite({ sha: SHA, prHead: pr(), checkRuns: on({ [HEAD]: [run("posix-only")] }) }).ok).toBe(false);
+    expect(checkSuite({ sha: SHA, prHead: () => { throw new Error("gh down"); }, checkRuns: () => [] }).ok).toBe(false);
+  });
+  test("fail: a red, pending or skipped suite, or any other red check", () => {
+    for (const bad of [[run("suite", "failure")], [run("suite", null, "in_progress")], [run("suite", "skipped")], [run("suite"), run("posix-only", "failure")]]) {
+      expect(checkSuite({ sha: SHA, prHead: pr(), checkRuns: on({ [HEAD]: bad }) }).ok).toBe(false);
+      expect(checkSuite({ sha: SHA, checkRuns: on({ [SHA]: bad }) }).ok).toBe(false);
+    }
   });
 });
 
