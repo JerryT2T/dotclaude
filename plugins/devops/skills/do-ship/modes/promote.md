@@ -133,8 +133,8 @@ tags anything (`mcp-server/ship/lib/stable-gate.js`):
 |---|---|
 | `bugs` | no open issue labelled `type:bug` / `bug` |
 | `quiet` | no NEW bug issue on ship / card / hooks in the last 72 h |
-| `mcp` | no open "MCP server stale" issue and no `MCP SERVER STALE` in local transcripts since the candidate's commit time (limit: this machine only) |
-| `suite` | every GitHub check-run on exactly this SHA is green (none recorded = fail) |
+| `mcp` | no open "MCP server stale" issue and no tool call blocked with `MCP SERVER STALE` in local transcripts since the candidate's commit time (this machine only; reading the text in docs or code does not count) |
+| `suite` | the `suite` check is green and no other check is red, on this SHA or, as CI runs on PRs only, on the head of the PR it was merged from when both have the identical git tree (no `suite` found = fail) |
 | `latency` | median hook dispatch (PreToolUse and PostToolUse, last 3 UTC days, `~/.claude/devops-hook-telemetry-daily.json`) ≤ 0.5 s (the median's histogram bucket ends at or below 500 ms) |
 
 Any failure (or an unreadable signal) refuses the promote; the result's `error`
