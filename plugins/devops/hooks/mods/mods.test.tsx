@@ -2600,7 +2600,7 @@ test('home: the all-projects 🧹 starts its subagent at once, no prompt box, an
   expect(seen.prompts).toEqual([])
   await remount()
   expect(await home.find({ key: 't-clean-all-btn' })).toBeUndefined()
-  expect(JSON.stringify(await home.find({ key: 'home-acts' }))).toContain('räumt auf')
+  expect(JSON.stringify(await home.find({ key: 'home-acts' }))).toContain('räumt alle auf')
   // A second press while it runs starts nothing; once the subagent ended the chip takes a press again.
   agents[0].status = 'completed'
   await home.unmount()
@@ -3848,6 +3848,34 @@ test('opt-out via the Home menu: "Projekt" merges settings.local.json (keeps key
   expect(settings!.text).toMatch(/^\{\n {2}"/) // 2-space indent
   expect(optWrites(seen).find(w => w.path.endsWith('/.claude/devops-optout.json'))).toBeUndefined() // no style memo any more
   expect(seen.toasts.some(t => /off for this project/.test(t))).toBe(true)
+})
+
+test('Home → Einstellungen: the devops row lists Diese Sitzung · Projekt · Überall with Aus / An and the Claude Code note; "Aus" on Überall writes the global flag', async ($, on) => {
+  const { seen } = engine(on, { files: LOG_FILES })
+  on('session.id', () => ({ value: 'sid-opt' }))
+  on('session.root', () => ({ value: 'P:/Projects/demo' }))
+  await $.session.start({ cwd: 'P:/Projects/demo', surface: 'desktop', isInteractive: true })
+  const mount = () => $.ui.mount({ ...pane('devops-home', 'devops Home'), surface: 'desktop' } as any)
+  let home = await mount()
+  await home.press({ key: 'home-tab-settings' })
+  await home.unmount()
+  home = await mount()
+  expect(JSON.stringify(await home.find({ key: 'home-row-optout' }))).toMatch(/An ›/)
+  await home.press({ key: 'home-row-optout' })
+  await home.unmount()
+  home = await mount()
+  const levels = JSON.stringify(await home.find({ key: 'home-optlevels' }))
+  expect(levels).toMatch(/Diese Sitzung/)
+  expect(levels).toMatch(/Projekt demo/)
+  expect(levels).toMatch(/Überall/)
+  expect(levels).toMatch(/\/plugin/)
+  expect(JSON.stringify(await home.find({ key: 'home-opt-global-v-on' }))).toMatch(/✓ An/)
+  await home.press({ key: 'home-opt-global-v-off' })
+  for (let j = 0; j < 400; j++) await Promise.resolve()
+  await new Promise(r => setTimeout(r, 20))
+  await home.unmount()
+  expect(optWrites(seen).some(w => w.path.endsWith('/.claude/devops-optout/global.json'))).toBe(true)
+  expect(optWrites(seen).some(w => w.path.endsWith(OPT_SETTINGS))).toBe(false)
 })
 
 test('opt-out chip: project off shows only "devops · off (project)" + switch on; the popup in its ON form runs the writer (project)', async ($, on) => {
