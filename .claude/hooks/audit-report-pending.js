@@ -35,6 +35,11 @@ function pendingNotice(stateDir, now = Date.now()) {
   if (!fs.existsSync(path.join(info.dir, 'results.json'))) return null;
   const created = Date.parse(info.createdAt);
   if (Number.isFinite(created) && now - created > MAX_AGE_MS) return null;
+  // Already recorded (a --record from a copy of the run dir leaves the marker behind).
+  try {
+    const last = JSON.parse(fs.readFileSync(path.join(stateDir, 'last.json'), 'utf8'));
+    if (last && last.ranAt && last.ranAt === info.createdAt) return null;
+  } catch { /* no last.json: not recorded */ }
   return [
     `[plugin-audit] A finished audit of v${info.version || '?'} is waiting for its report: ${info.dir}`,
     'Before the user\'s request, WITHOUT asking: run .claude/skills/plugin-audit/SKILL.md steps 2-5 for that directory',

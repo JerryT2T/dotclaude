@@ -33,6 +33,13 @@ describe('pendingNotice', () => {
     const old = new Date(NOW - MAX_AGE_MS - 1000).toISOString();
     expect(pendingNotice(setup({ pending: { createdAt: old } }).state, NOW)).toBeNull();
   });
+  test('a run already recorded in last.json is silent', () => {
+    const { state } = setup({ pending: {} });
+    writeFileSync(join(state, 'last.json'), JSON.stringify({ version: '0.441.3', ranAt: '2026-12-17T22:22:50Z' }));
+    expect(pendingNotice(state, NOW)).toBeNull();
+    writeFileSync(join(state, 'last.json'), JSON.stringify({ version: '0.380.0', ranAt: '2026-11-16T22:21:11Z' }));
+    expect(pendingNotice(state, NOW)).not.toBeNull();
+  });
   test('an unreadable marker is silent, never a crash', () => {
     const { state } = setup({ pending: null });
     writeFileSync(join(state, 'report-pending.json'), 'not json');
