@@ -103,7 +103,7 @@ scratchpad), write that folder's `.claude/concept-active.json` (`html_path:
 *Miteinbeziehen* becomes an issue via **auto-issue** or is implemented, as the user
 chooses in the page. The report is ONLY interactive — there is no static fallback.
 No live session (ship ran headless)? `audit.js --trigger ship` already wrote
-`report-pending.json`; the next session opens the page on its first prompt.
+`report-pending.json`; the project hook `.claude/hooks/audit-report-pending.js` (SessionStart) tells the next session to open it.
 
 ## Step 5 — Record
 
