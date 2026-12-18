@@ -4,7 +4,7 @@
  *
  * Layout = mock r2d1 "Budget-Kopf" (concept docs/concepts/20261127-2035-devops-home-neu, round 2). A head card: "devops"
  * with its state dot (no text while on; "Aus · …" names the off level), the band's budget bars for EVERY window the
- * account has (bandBars), and the on/off switch, whose menu (Diese Sitzung · Projekt · Alle Projekte · Einschalten) is an absolute
+ * account has (bandBars), and the on/off switch, whose menu (Diese Sitzung · Projekt · Überall · Einschalten) is an absolute
  * overlay that never pushes content; a press on the head or anywhere outside closes it. Tabs Übersicht · Einstellungen ·
  * Statistik, with the bed chip (the icon alone, which opens a confirm banner; see bedControl) and ↻ on the right.
  * While scripts/bedtime-shutdown.js is armed the chip gives way to an amber banner under the tabs, on every tab: whom
@@ -546,6 +546,8 @@ let apiCredit: boolean | null = null
 let apiCreditAt = 0
 let apiCreditLoading = false
 let apiCreditSaving = ''
+/** The devops on/off level a press in Einstellungen is writing ('' = none). */
+let optSaving = ''
 let cfgProject = ''
 let cfgData: Record<string, SettingEntry> | null = null
 let cfgFor = ''
@@ -1183,6 +1185,22 @@ const BAR_VALUE_W = 9
 
 export type HomeOpt = { on: boolean; sessionOff: boolean; projectOff: boolean; globalOff: boolean }
 
+export type OptLevel = 'session' | 'project' | 'global'
+
+/**
+ * The levels devops can switch itself off on, narrowest first, as Einstellungen lists them. "Überall" is the
+ * devops-own flag in the user folder: it holds for this user in every project and keeps Home, so one press brings
+ * devops back (hooks/lib/devops-optout.js). Claude Code's own level above it, the plugin disabled in /plugin, is no
+ * press here: it unloads Home with the rest (OPT_CLAUDE_CODE_NOTE).
+ */
+export const OPT_LEVELS: readonly { id: OptLevel; label: string; hint: string }[] = [
+  { id: 'session', label: 'Diese Sitzung', hint: 'Nur hier, bis die Sitzung endet.' },
+  { id: 'project', label: 'Projekt', hint: 'Nur für dich in diesem Projekt (.claude/settings.local.json).' },
+  { id: 'global', label: 'Überall', hint: 'Für deinen Benutzer in allen Projekten. Home bleibt, ein Klick schaltet zurück.' },
+]
+
+export const OPT_CLAUDE_CODE_NOTE = 'Ganz aus in Claude Code: /plugin → devops deaktivieren. Dann verschwindet auch Home; zurück geht es nur über /plugin.'
+
 /** C1: nothing while devops is on (the green dot says it); off names the level that switched it off. */
 export function offText(o: HomeOpt, project: string): string {
   if (o.on) return ''
@@ -1635,7 +1653,7 @@ export function styleLabel(s: OutputStyle): string {
 /** D2: the five tour steps in the order of decision r2-d-tut-points; `target` names the element it rings. */
 export const TOUR_STEPS = [
   { target: 'head', title: 'Wozu devops Home?', text: 'Dein Startpunkt für devops: was auf dich wartet, wie viel Budget bleibt, und alle devops-Einstellungen an einem Ort.' },
-  { target: 'power', title: 'An und aus', text: 'Der Schalter schaltet devops aus: für diese Sitzung, für dieses Projekt oder für alle Projekte. Home bleibt da, ein Klick schaltet zurück.' },
+  { target: 'power', title: 'An und aus', text: 'Der Schalter schaltet devops aus: für diese Sitzung, für dieses Projekt oder überall. Home bleibt da, ein Klick schaltet zurück. Alle Ebenen auch unter Einstellungen.' },
   { target: 'chips', title: 'Ein Klick springt hinein', text: '„Sitzungen“ zählt über alle Projekte: 👉 öffnet die Sitzung, die am längsten wartet, ⏳ die neueste laufende, 🟩 archiviert die fertigen, 🧹 räumt alle Projekte auf. Graue Zahlen sind nur Info.' },
   { target: 'bed', title: 'Ins Bett', text: '„Ins Bett“ schaltet den PC aus, sobald keine Sitzung mehr arbeitet. Du bestätigst vorher mit „Ja, ins Bett“; solange er wartet, zeigt ein Kasten unter den Tabs, worauf, mit „Abbrechen“.' },
   { target: 'batch', title: 'Je Projekt', text: '„Projekte“ zeigt jedes Projekt einzeln, deins zuerst mit 🧹 zum Aufräumen. ＋ Batch startet dort eine Sitzung, die nur Notizen sammelt; umgesetzt wird später in einem Rutsch.' },
@@ -1948,7 +1966,7 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
   const levels = [
     { id: 'session' as const, label: 'Diese Sitzung', isOff: opt.sessionOff },
     { id: 'project' as const, label: `Projekt ${hereName}`, isOff: opt.projectOff },
-    { id: 'global' as const, label: 'Alle Projekte', isOff: opt.globalOff },
+    { id: 'global' as const, label: 'Überall', isOff: opt.globalOff },
   ]
   // C4/C5: an overlay above the content (absolute, nothing moves). A Button cannot hold a Box, so no full-pane click
   // catcher exists: the gear, the switch again, the tabs, the bed, ↻ and every action chip close it.
@@ -2146,8 +2164,35 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
         {info ? iCard(info.id, info.text) : null}
       </Box>
     )
+    // devops on/off per level: the same three levels as the head's switch, each with its own Aus / An, and the one level
+    // devops cannot offer itself (unloading the plugin in Claude Code, which takes Home away too) as a note.
+    const pickOpt = (id: OptLevel, mode: 'on' | 'off') => {
+      if (optSaving) return
+      optSaving = id
+      redraw()
+      void ctx.switchOpt(mode, id).finally(() => { optSaving = ''; redraw() })
+    }
     const general = group(
       'home-general', 'Allgemein',
+      row('optout', 'devops', opt.on ? 'An' : offText(opt, hereName)),
+      shown.has('optout') ? (
+        <Box key="home-optlevels" flexDirection="column" rowGap={1} paddingLeft={2}>
+          {OPT_LEVELS.map(l => {
+            const isOff = l.id === 'session' ? opt.sessionOff : l.id === 'project' ? opt.projectOff : opt.globalOff
+            return (
+              <Box key={`home-opt-${l.id}`} flexDirection="column" rowGap={0}>
+                <Box flexDirection="row" alignItems="center" columnGap={1} flexWrap="wrap">
+                  <Text>{l.id === 'project' ? `${l.label} ${hereName}` : l.label}</Text>
+                  <Box flexGrow={1} />
+                  {seg(`home-opt-${l.id}-v`, [{ id: 'off', label: 'Aus' }, { id: 'on', label: 'An' }], isOff ? 'off' : 'on', optSaving === l.id ? (isOff ? 'on' : 'off') : '', v => { if ((v === 'off') !== isOff) pickOpt(l.id, v as 'on' | 'off') })}
+                </Box>
+                <Text key={`home-opt-${l.id}-hint`} dimColor size="footnote">{l.hint}</Text>
+              </Box>
+            )
+          })}
+          <Text key="home-opt-cc" dimColor size="footnote">{OPT_CLAUDE_CODE_NOTE}</Text>
+        </Box>
+      ) : null,
       row('browser', 'Browser', br ? br.effective.label : '…'),
       shown.has('browser') ? (
         br ? (
@@ -2311,7 +2356,8 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
   ]
   const cleanAllBusy = busy.get(CLEANUP_ALL_KEY)
   const cleanAllRuns = cleanAllBusy === 'starting' || cleanAllBusy === 'started'
-  const cleanAllText = cleanAllRuns ? '🧹 räumt auf …' : `🧹 ${nC} aufräumen`
+  // Says it covers every project (the row of this project below cleans only here), so the two never read as duplicates.
+  const cleanAllText = cleanAllRuns ? '🧹 räumt alle auf …' : nC ? `🧹 Alle Projekte aufräumen (${nC})` : '🧹 nichts aufzuräumen'
   const sessions = section('home-sessions', 'Sitzungen', 'alle Projekte', [
     <Box key="home-acts" position="relative" flexDirection="row" flexWrap="wrap" alignItems="center" columnGap={1} rowGap={1} {...spot('chips')}>
       {chip('t-wait', `👉 ${nW} ${plural(nW, 'wartet', 'warten')}`, nW ? open1(m.waiting[0]) : null)}
@@ -2327,7 +2373,7 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
   const projectRow = (p: HomeProject) => {
     const b = busy.get(p.path)
     const isHere = p.path === here
-    const cleanText = isHere && cleanBusy === 'starting' ? '🧹 startet …' : isHere && cleanBusy === 'started' ? '🧹 Plan läuft' : isHere ? `🧹 ${p.cleanup} aufräumen` : `🧹 ${p.cleanup}`
+    const cleanText = isHere && cleanBusy === 'starting' ? '🧹 startet …' : isHere && cleanBusy === 'started' ? '🧹 Plan läuft' : isHere ? `🧹 ${p.cleanup} hier aufräumen` : `🧹 ${p.cleanup}`
     // [key, count, chip text, tip, press]; a 0 is left out of a row, it would only repeat the summary's dim zeros.
     const parts: [string, number, string, string, (() => void) | null][] = [
       [`pc-wait-${p.path}`, p.waiting, `👉 ${p.waiting}`, 'Neueste wartende Sitzung öffnen', open1(newestOf(m.waiting, p.path))],
