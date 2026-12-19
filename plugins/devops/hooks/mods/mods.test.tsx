@@ -4094,3 +4094,27 @@ test('a used-up window (100 %) is red unless its reset is near: Home, band and c
   expect(lvl(bandBars({ ...b, fable: 99 }, t0)).Fb).toBe('white')
   expect(markerLevel(100, 50)).toBe('red')
 })
+
+test("pace both ways: behind the time counts like ahead, from the window's second half on; the bar glows either way", () => {
+  const WK = 7 * 24 * 60
+  // Ahead: > 10 yellow, > 25 red, whenever.
+  expect(markerLevel(71, 60, 4000, WK)).toBe('yellow')
+  expect(markerLevel(86, 60, 4000, WK)).toBe('red')
+  // Behind in the second half (reset <= 3.5 d): > 10 mint, > 25 green; <= 10 white.
+  expect(markerLevel(49, 60, 4000, WK)).toBe('mint')
+  expect(markerLevel(34, 60, 4000, WK)).toBe('green')
+  expect(markerLevel(51, 60, 4000, WK)).toBe('white')
+  // Behind in the first half: no verdict (Monday low usage says nothing).
+  expect(markerLevel(2, 30, 6000, WK)).toBe('white')
+  // A behind-pace weekly window shows on the card / band, like an ahead one.
+  const t0 = 1_000_000_000_000
+  const b = { weekly: 20, weeklyResetsAt: t0 + 2 * 24 * 3_600_000, fiveHour: null } as any
+  expect(budgetBars(b, t0).map(x => [x.label, x.level])).toEqual([['Wk', 'green']])
+  const svg = budgetBarSvg(budgetBars(b, t0)[0])
+  expect(svg).toContain('fill="#3b426a"')
+  expect(svg).toMatch(/<linearGradient id="pg-Wk-220-12-20-green" x1="0" x2="1"[^>]*><stop offset="0" stop-color="#7bc98f" stop-opacity="0.7"\/>/)
+  expect(svg).toContain('dur="1.2s"')
+  expect(svg).toContain('fill="#7bc98f"/></svg>') // the marker itself
+  const white = budgetBarSvg({ label: 'Wk', pct: 50, elapsedPct: 50, level: 'white', watermark: '2 d' })
+  expect(white).not.toContain('linearGradient')
+})

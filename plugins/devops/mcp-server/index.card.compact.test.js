@@ -136,14 +136,14 @@ describe("budget line — omission and glyph-bar fallback (§ 2.4)", () => {
   const fresh = () => new Date().toISOString();
 
   test("both windows < 50% and > 1h from reset → the line is omitted entirely", () => {
-    const usage = { timestamp: fresh(), session: { pct: 20, resetInMinutes: 200 }, weekly: { pct: 10, resetInMinutes: 5000 } };
+    const usage = { timestamp: fresh(), session: { pct: 20, resetInMinutes: 200 }, weekly: { pct: 10, resetInMinutes: 6000 } }; // first half: no behind-pace signal
     const model = buildBudgetModel(usage, 0, 0, "");
     expect(model.omitted).toBe(true);
     expect(renderBudgetLineMd(model)).toBe("");
   });
 
   test("one window over the threshold → only that window renders", () => {
-    const usage = { timestamp: fresh(), session: { pct: 62, resetInMinutes: 273 }, weekly: { pct: 10, resetInMinutes: 5000 } };
+    const usage = { timestamp: fresh(), session: { pct: 62, resetInMinutes: 273 }, weekly: { pct: 10, resetInMinutes: 6000 } };
     const model = buildBudgetModel(usage, 0, 0, "");
     expect(model.omitted).toBe(false);
     expect(model.bars.map((b) => b.label)).toEqual(["5h"]);
@@ -170,7 +170,7 @@ describe("budget line — omission and glyph-bar fallback (§ 2.4)", () => {
 
   test("weekly within 24 h of the reset → shown regardless of pace", () => {
     expect(wkLabels({ pct: 30, resetInMinutes: 1440 })).toEqual(["Wk"]);
-    expect(wkLabels({ pct: 30, resetInMinutes: 1441 })).toEqual([]);
+    expect(wkLabels({ pct: 80, resetInMinutes: 1441 })).toEqual([]); // on pace (30 % here would be behind it: green, shown)
   });
 
   test("terminal fallback uses ▰ (elapsed) / │ (usage marker) / ▱ (left) glyphs", () => {

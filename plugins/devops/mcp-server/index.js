@@ -1109,7 +1109,7 @@ function budgetGlyphBar(pct, elapsedPct, width = BUDGET_BAR_WIDTH) {
  */
 const EXHAUSTED_NEAR_RESET_MIN = { week: 180, fiveHour: 60 };
 
-/** Marker colour by usage-minus-time in percentage points (§ 2.4). */
+/** Marker colour by usage-minus-time in percentage points (§ 2.4), both directions. */
 function markerLevel(pct, elapsedPct, resetMinutes, windowMin = WINDOW_WK_MIN) {
   if (resetMinutes !== undefined && pct >= 100) {
     const near = windowMin <= WINDOW_5H_MIN ? EXHAUSTED_NEAR_RESET_MIN.fiveHour : EXHAUSTED_NEAR_RESET_MIN.week;
@@ -1117,9 +1117,15 @@ function markerLevel(pct, elapsedPct, resetMinutes, windowMin = WINDOW_WK_MIN) {
   }
   if (resetMinutes === null) return 'white'; // no reset known: no pace verdict
   const diff = pct - elapsedPct;
-  if (diff <= 10) return 'white';
-  if (diff <= 25) return 'yellow';
-  return 'red';
+  if (diff > 25) return 'red';
+  if (diff > 10) return 'yellow';
+  // Behind the pace counts the same (mint / green), but only from the window's
+  // second half: early in the week a low usage says nothing.
+  if (resetMinutes != null && resetMinutes <= windowMin / 2) {
+    if (-diff > 25) return 'green';
+    if (-diff > 10) return 'mint';
+  }
+  return 'white';
 }
 
 /** A window is omitted while it is both < 50 % used AND > 1 h from reset. */

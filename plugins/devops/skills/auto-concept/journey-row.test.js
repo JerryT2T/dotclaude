@@ -114,11 +114,13 @@ describe("journey row — markup and phases", () => {
     expect(p.$("#journey").dataset.phase).toBe("rethinking");
     expect(p.$("#submit-iterate-btn").hidden).toBe(true);
     expect(p.$(".jr-round-run").hidden).toBe(false);
-    expect(p.$(".jr-round-run .jr-count").textContent).toBe("1/2");
+    expect(p.$(".jr-round-run .jr-count").textContent).toBe("1/3");
     expect(p.$(".jr-round-run .jr-count").dataset.tip).toBe("panel.journey_step");
     expect(p.$("#jr-lock").disabled).toBe(true);
     p.window._setStep("received", "done", "✓");
-    expect(p.$(".jr-round-run .jr-count").textContent).toBe("2/2");
+    // Picked up but the new round is not live yet: never a full bar.
+    expect(p.$(".jr-round-run .jr-count").textContent).toBe("2/3");
+    expect(p.$(".jr-round-run .jr-run-done").style.width).toBe("67%");
   });
 
   test("unlock cannot be toggled while a round is in flight", () => {
@@ -256,7 +258,7 @@ describe("status toast — the same pill", () => {
     expect(t.querySelector("button")).toBeNull();
     expect(t.querySelector(".jr-toast-cap").textContent).toBe("panel.toast_round".replace("{n}", "3"));
     expect(t.querySelector(".jr-run").hidden).toBe(false);
-    expect(t.querySelector(".jr-count").textContent).toBe("1/2");
+    expect(t.querySelector(".jr-count").textContent).toBe("1/3");
     expect(t.querySelector(".jr-float").hidden).toBe(true);
   });
   test("disconnected while 🤖 runs: dimmed bar + floating verbinde…", () => {
