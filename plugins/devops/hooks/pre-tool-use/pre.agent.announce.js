@@ -79,8 +79,9 @@ function friendlyModel(id) {
   return m[3] ? `${m[1]} ${m[2]}.${m[3]}` : `${m[1]} ${m[2]}`;
 }
 
-/** The session's current model id from the transcript tail, or null. */
-function sessionModel(transcriptPath) {
+/** The session's current model id: the hook payload's `model` (Claude Code 2.1.345+), else the transcript tail, or null. */
+function sessionModel(transcriptPath, hookModel) {
+  if (typeof hookModel === 'string' && /^claude-/.test(hookModel)) return hookModel;
   if (!transcriptPath) return null;
   let fd;
   try {
@@ -103,14 +104,14 @@ function sessionModel(transcriptPath) {
  * The effective `model · effort` of a spawn. An invocation override shows as
  * `default → override`, for the model and for the effort alike.
  */
-function resolve(input, cwd, transcriptPath) {
+function resolve(input, cwd, transcriptPath, hookModel) {
   const file = findAgentFile(input.subagent_type || 'general-purpose', cwd);
   const fm = (file && readFrontmatter(file)) || {};
   const base = fm.model || 'inherit';
   const override = typeof input.model === 'string' && input.model ? input.model : null;
 
   const inheritedLabel = () => {
-    const id = sessionModel(transcriptPath);
+    const id = sessionModel(transcriptPath, hookModel);
     return id ? `${friendlyModel(id)} (session)` : 'session model';
   };
   const label = (m) => (m === 'inherit' ? inheritedLabel() : m);
@@ -130,13 +131,13 @@ function resolve(input, cwd, transcriptPath) {
  * else the session's model id; `inherit` when that is unknown) - one token,
  * no spaces, for the audit marker.
  */
-function effectiveModel(input, cwd, transcriptPath) {
+function effectiveModel(input, cwd, transcriptPath, hookModel) {
   const override = typeof input.model === 'string' && input.model ? input.model : null;
   if (override) return override;
   const file = findAgentFile(input.subagent_type || 'general-purpose', cwd);
   const fm = (file && readFrontmatter(file)) || {};
   if (fm.model && fm.model !== 'inherit') return fm.model;
-  return sessionModel(transcriptPath) || 'inherit';
+  return sessionModel(transcriptPath, hookModel) || 'inherit';
 }
 
 /**
@@ -144,16 +145,16 @@ function effectiveModel(input, cwd, transcriptPath) {
  * transcript's hook context): `[agent-model] id=<tool_use_id> type=<t> model=<m>`.
  * Null without a tool_use_id - nothing to join the spawn on.
  */
-function modelMarker(input, cwd, transcriptPath, toolUseId) {
+function modelMarker(input, cwd, transcriptPath, toolUseId, hookModel) {
   if (!toolUseId) return null;
   const type = String(input.subagent_type || 'general-purpose').replace(/\s+/g, '_');
-  const model = effectiveModel(input, cwd, transcriptPath).replace(/\s+/g, '_');
+  const model = effectiveModel(input, cwd, transcriptPath, hookModel).replace(/\s+/g, '_');
   return `[agent-model] id=${toolUseId} type=${type} model=${model} (audit marker - do not show)`;
 }
 
-function buildLine(input, cwd, transcriptPath) {
+function buildLine(input, cwd, transcriptPath, hookModel) {
   const type = input.subagent_type || 'general-purpose';
-  const { model, effort } = resolve(input, cwd, transcriptPath);
+  const { model, effort } = resolve(input, cwd, transcriptPath, hookModel);
   const mode = input.run_in_background === false ? 'foreground' : 'background';
   const desc = String(input.description || '').replace(/\s+/g, ' ').trim();
   return `→ Agent ${type} · ${model} · ${effort} · ${mode}${desc ? ` — ${desc}` : ''}`;
@@ -202,9 +203,9 @@ function batchInputs(input, transcriptPath, toolUseId) {
 }
 
 /** The agent card for this spawn and the ones launched with it. */
-function buildCard(input, cwd, transcriptPath, toolUseId, lang) {
+function buildCard(input, cwd, transcriptPath, toolUseId, lang, hookModel) {
   const agents = batchInputs(input, transcriptPath, toolUseId).map((inp) => {
-    const { model, effort } = resolve(inp, cwd, transcriptPath);
+    const { model, effort } = resolve(inp, cwd, transcriptPath, hookModel);
     return {
       type: inp.subagent_type || 'general-purpose',
       description: inp.description,
@@ -234,12 +235,12 @@ function strictWillBlock(cwd, prompt) {
 }
 
 /** True when pre.agent.model refuses this spawn (it runs in parallel). */
-function modelGateWillRefuse(input, cwd, transcriptPath, toolUseId) {
+function modelGateWillRefuse(input, cwd, transcriptPath, toolUseId, hookModel) {
   try {
     const file = findAgentFile(input.subagent_type || 'general-purpose', cwd);
     const fm = (file && readFrontmatter(file)) || {};
     const text = require('../lib/agent-card-relay').readTail(transcriptPath);
-    return require('../lib/agent-model-gate').wouldRefuse(input, fm.model || null, text, toolUseId);
+    return require('../lib/agent-model-gate').wouldRefuse(input, fm.model || null, text, toolUseId, hookModel);
   } catch {
     return false;
   }
@@ -336,13 +337,13 @@ function main() {
       const cwd = hook.cwd || process.cwd();
       const prompt = typeof input.prompt === 'string' ? input.prompt : '';
       if (strictWillBlock(cwd, prompt)) process.exit(0);
-      if (modelGateWillRefuse(input, cwd, hook.transcript_path, hook.tool_use_id)) process.exit(0);
+      if (modelGateWillRefuse(input, cwd, hook.transcript_path, hook.tool_use_id, hook.model)) process.exit(0);
       if (shipDelegateWillRefuse(prompt, hook.transcript_path)) process.exit(0);
       if (apiCreditWillRefuse(input, cwd, hook.transcript_path, hook.tool_use_id)) process.exit(0);
 
-      const card = buildCard(input, cwd, hook.transcript_path, hook.tool_use_id, sessionLang(hook.session_id));
+      const card = buildCard(input, cwd, hook.transcript_path, hook.tool_use_id, sessionLang(hook.session_id), hook.model);
       let marker = null;
-      try { marker = modelMarker(input, cwd, hook.transcript_path, hook.tool_use_id); } catch { /* card still goes out */ }
+      try { marker = modelMarker(input, cwd, hook.transcript_path, hook.tool_use_id, hook.model); } catch { /* card still goes out */ }
       process.stdout.write(JSON.stringify({
         hookSpecificOutput: {
           hookEventName: 'PreToolUse',

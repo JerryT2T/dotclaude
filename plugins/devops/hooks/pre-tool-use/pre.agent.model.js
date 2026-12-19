@@ -44,7 +44,7 @@ function main(hook) {
   const file = announce.findAgentFile(input.subagent_type || 'general-purpose', cwd);
   const fm = (file && announce.readFrontmatter(file)) || {};
   const text = require('../lib/agent-card-relay').readTail(hook.transcript_path);
-  if (gate.wouldRefuse(input, fm.model || null, text, hook.tool_use_id)) return { block: gate.refusalText(input, text) };
+  if (gate.wouldRefuse(input, fm.model || null, text, hook.tool_use_id, hook.model)) return { block: gate.refusalText(input, text, hook.model) };
   const hint = gate.locateHint(input);
   return hint ? { context: hint } : null;
 }
