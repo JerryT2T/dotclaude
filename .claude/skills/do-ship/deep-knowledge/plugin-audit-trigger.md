@@ -35,7 +35,8 @@ via `/auto-issue`, which is a later turn after the restart anyway.
    --trigger ship` prints this as a `[plugin-audit] Next …` line after its
    summary, so the completion notice carries it. If
    the session is already over, `audit.js` left `report-pending.json` in the audit
-   state dir; the next session opens the report on its first prompt.
+   state dir; the SessionStart hook `.claude/hooks/audit-report-pending.js` tells
+   the next session to open the report (a skill text alone never fired).
 
 **Delegated ship (`--delegated`): the parent owns the audit.** A background task
 belongs to the agent that started it, and its completion notice goes to that agent
