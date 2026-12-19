@@ -320,6 +320,9 @@
         "post.test.release"
       ],
       [
+        "post.bash.repeatfail"
+      ],
+      [
         "post.approval.clear"
       ]
     ],
