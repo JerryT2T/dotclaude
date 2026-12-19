@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.443.1] — 2026-12-19
+
+### Fixed
+- Load governor: when a headless resume runs without thread or chat tools, its report now reaches the person. The session's next prompt relays it once, and two or more runs in a row come together.
+- Plugin audit (source repo): a finished audit whose session ended before the report was opened is picked up at the next session start.
+
 ## [0.443.0] — 2026-12-19
 
 ### Added
