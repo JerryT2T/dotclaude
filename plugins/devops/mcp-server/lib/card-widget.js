@@ -681,7 +681,7 @@ export function cardWidgetData(model, repoUrl = "") {
     bu = {
       bars: (Array.isArray(b.bars) ? b.bars : []).map((bar) => ({
         lb: bar.label, p: bar.pct, e: bar.elapsedPct,
-        lv: bar.level === "red" || bar.level === "yellow" ? bar.level : undefined,
+        lv: bar.level && bar.level !== "white" ? bar.level : undefined,
         wm: nz(bar.watermark), tp: nz(bar.tooltip),
       })),
       ch: nz(b.contextHealth),

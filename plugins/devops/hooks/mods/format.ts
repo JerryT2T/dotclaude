@@ -316,7 +316,8 @@ export type BudgetBar = {
   label: '5h' | 'Wk' | 'Fb'
   pct: number
   elapsedPct: number
-  level: 'white' | 'yellow' | 'red'
+  /** Pace verdict: yellow / red = ahead of time, mint / green = clearly behind it (budget left unused). */
+  level: 'white' | 'yellow' | 'red' | 'mint' | 'green'
   watermark: string
   /** Hours-only reset text for the narrow band bar ("19 h", "45 m"); the full text stays in `watermark` / the alt. */
   short?: string
@@ -345,9 +346,14 @@ export function markerLevel(pct: number, elapsedPct: number, resetMinutes?: numb
   }
   if (resetMinutes === null) return 'white' // no reset known: no pace verdict
   const diff = pct - elapsedPct
-  if (diff <= 10) return 'white'
-  if (diff <= 25) return 'yellow'
-  return 'red'
+  if (diff > 25) return 'red'
+  if (diff > 10) return 'yellow'
+  // Behind the pace counts the same, but only from the window's second half: early in the week a low usage says nothing.
+  if (resetMinutes != null && resetMinutes <= windowMin / 2) {
+    if (-diff > 25) return 'green'
+    if (-diff > 10) return 'mint'
+  }
+  return 'white'
 }
 
 /** "3 h 39 m" / "6 d 20 h" — the watermark inside a bar. */
@@ -430,7 +436,33 @@ export function budgetGlyphBar(pct: number, elapsedPct: number, width = BUDGET_B
   return bar
 }
 
-const BAR = { w: 220, h: 12, track: '#2b2d3a', fill: '#4a5384', watermark: '#7d84a8', white: '#ffffff', yellow: '#e6c36a', red: '#e07a7a' }
+// fill: the elapsed-time lilac, 20 % darker than the first #4a5384 so the usage signal stands out (owner, 2026-12-19).
+const BAR = { w: 220, h: 12, track: '#2b2d3a', fill: '#3b426a', watermark: '#7d84a8', white: '#ffffff', yellow: '#e6c36a', red: '#e07a7a', mint: '#b8e6c4', green: '#7bc98f' }
+
+/**
+ * The pace signal of one bar ("Schimmer"): the gap between the usage marker and the time edge glows in the level's colour,
+ * strongest at the marker, and breathes; a halo pulses around the marker. Clearly off pace (yellow / mint) every 2.4 s,
+ * strongly off (red / green) every 1.2 s. White: nothing.
+ */
+function paceSignalSvg(bar: BudgetBar, W: number, x: number, fillW: number, y: number, bh: number, h: number, rx: number): string {
+  if (bar.empty || bar.level === 'white') return ''
+  const c = BAR[bar.level]
+  const dur = bar.level === 'red' || bar.level === 'green' ? '1.2s' : '2.4s'
+  const under = bar.level === 'mint' || bar.level === 'green'
+  const from = under ? x + 3 : fillW
+  const to = under ? fillW : x
+  // Ids unique per bar: several bars inline in one document share one id space (a shared "pg" painted every gap in
+  // the first bar's colour).
+  const id = `${bar.label}-${W}-${bh}-${Math.round(bar.pct)}-${bar.level}`
+  const breathe = (lo: string, hi: string) => `<animate attributeName="opacity" values="${lo};${hi};${lo}" dur="${dur}" repeatCount="indefinite"/>`
+  const gap = to - from > 0
+    ? `<linearGradient id="pg-${id}" x1="${under ? 0 : 1}" x2="${under ? 1 : 0}" y1="0" y2="0"><stop offset="0" stop-color="${c}" stop-opacity="0.7"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></linearGradient>` +
+      `<clipPath id="pb-${id}"><rect x="0" y="${y}" width="${W}" height="${bh}" rx="${rx}"/></clipPath>` +
+      `<rect x="${from}" y="${y}" width="${to - from}" height="${bh}" fill="url(#pg-${id})" clip-path="url(#pb-${id})" opacity="0.4">${breathe('0.4', '1')}</rect>`
+    : ''
+  const halo = `<rect x="${x - 3}" y="0" width="9" height="${h}" rx="4" fill="${c}" opacity="0">${breathe('0', '0.45')}</rect>`
+  return gap + halo
+}
 
 /** The card's bar as SVG: lilac time fill with the moving sheen, usage marker, reset watermark. */
 export function budgetBarSvg(bar: BudgetBar, opts: { width?: number; compact?: boolean; thick?: boolean } = {}): string {
@@ -450,6 +482,7 @@ export function budgetBarSvg(bar: BudgetBar, opts: { width?: number; compact?: b
     `<rect x="0" y="${y}" width="${fillW}" height="${bh}" rx="${rx}" fill="${BAR.fill}"/>` +
     `<g clip-path="url(#f)"><rect x="-24" y="${y}" width="24" height="${bh}" fill="#ffffff" fill-opacity="0.12">` +
     `<animate attributeName="x" from="-24" to="${W}" dur="4s" repeatCount="indefinite"/></rect></g>` +
+    paceSignalSvg(bar, W, x, fillW, y, bh, h, rx) +
     `<text x="${W - 6}" y="${y + bh - 2 - (opts.thick ? 1 : 0)}" text-anchor="end" font-size="${opts.thick ? 12 : 11}" font-family="system-ui,sans-serif" fill="${BAR.watermark}">${mark}</text>` +
     (bar.empty ? '' : `<rect x="${x}" y="0" width="3" height="${h}" rx="2" fill="${BAR[bar.level]}"/>`) +
     `</svg>`

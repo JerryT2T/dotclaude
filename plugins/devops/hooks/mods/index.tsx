@@ -244,6 +244,8 @@ const spike = atom({ plugin: 'devops', key: 'spike' } as const, { lastMainEnd: 0
 const TICK_MS = 5000
 // Band look: the card's lilac › and amber, the divider and rail of the concept (rounds/02.html).
 const AMBER = '#e6c36a'
+/** The light green of a bar clearly behind its time (budget left unused); STATUS_GREEN is the strong step. */
+const MINT = '#b8e6c4'
 const VIOLET = '#9d8cd6'
 const DIVIDER = '#353535'
 const RAIL_WIDTH = 30
@@ -582,10 +584,13 @@ function statusWordEl($: EngineInterface, c: { Box: any; Button: any; Text: any 
  */
 function footerBarEl(bar: BudgetBar, c: { Text: any }) {
   const { Text } = c
-  const tone = bar.level === 'red' ? { color: STATUS_RED } : bar.level === 'yellow' ? { color: AMBER } : { dimColor: true }
+  const tone = bar.level === 'red' ? { color: STATUS_RED } : bar.level === 'yellow' ? { color: AMBER }
+    : bar.level === 'green' ? { color: STATUS_GREEN } : bar.level === 'mint' ? { color: MINT } : { dimColor: true }
+  // The slot draws no animation: an arrow names the direction instead (▲ ahead of time, ▼ behind it).
+  const dir = bar.level === 'red' || bar.level === 'yellow' ? '▲' : bar.level === 'green' || bar.level === 'mint' ? '▼' : ''
   return (
     <Text key={`footer-bar-${bar.label}`} {...tone}>
-      {`${bar.label} ${Math.round(bar.pct)}%`}
+      {`${bar.label} ${Math.round(bar.pct)}%${dir}`}
     </Text>
   )
 }
