@@ -215,7 +215,8 @@ function interruptedTitle(current) {
 function staleWorkTitle(current, terminalPrefix = null) {
   if (typeof current !== 'string') return null;
   const kind = classify(current);
-  if (kind !== 'work' && kind !== 'shipping' && kind !== 'process' && kind !== 'approval') return null;
+  // A 🧘 load wait with nothing left running watches nothing any more.
+  if (kind !== 'work' && kind !== 'shipping' && kind !== 'process' && kind !== 'approval' && kind !== 'load-wait') return null;
   if ((hasSubMark(current) ? current.slice(SUB_LEN) : current).startsWith(CONCEPT_WORKING_PREFIX)) return null;
   const r = rest(current);
   return r ? clampTitle(carrySubMark(current, (terminalPrefix || INTERRUPTED_PREFIX) + r)) : null;
@@ -236,7 +237,7 @@ function lastTitlePrefix(text) {
   while ((m = re.exec(text)) !== null) last = m[1];
   if (!last || !last.trim()) return null;
   const kind = classify(last + 'x');
-  return kind === 'plain' || kind === 'work' || kind === 'process' || kind === 'shipping' ? null : last;
+  return kind === 'plain' || kind === 'work' || kind === 'process' || kind === 'shipping' || kind === 'load-wait' ? null : last;
 }
 
 /**

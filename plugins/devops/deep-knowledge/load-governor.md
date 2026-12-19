@@ -194,6 +194,11 @@ MCP servers are never throttled. Concept:
    dropped; Claude re-runs the same command itself under normal
    permissions — the gate checks it again, it is never bypassed), 2 on
    timeout, 1 for an unknown id. `wait` itself is a light command for the gate.
+   While a deferral of the session is open, its title's status reads **🧘**
+   (`🧘 ➜ 🧪 X`): Claude watches the load and carries on by itself — not ⏳,
+   not a pause. The gate's refusal carries the rename, `post.governor.clear`
+   puts ⏳ back once the session's queue entries are gone
+   (`session-title-scheme.md` § A command waits for resources).
 
 ## Orchestration behaviour
 

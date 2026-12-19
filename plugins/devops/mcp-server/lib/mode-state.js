@@ -249,7 +249,9 @@ function variantOutcome(params) {
  * becomes `null` ("leave it"). A ship-ending card (`SHIP_ENDING_VARIANTS`)
  * and an unknown current title keep the rules above.
  *
- * Pending background work outranks the outcome: `⏳ ➜ 🤖🤖🤖 `.
+ * Pending background work outranks the outcome: `⏳ ➜ 🤖🤖🤖 `. While the
+ * title says 🧘 (a command waits for the load governor) and work is still
+ * pending, the 🧘 head stays: Claude watches the load and carries on by itself.
  * Otherwise the outcome is `deps.outcome(params)` — the card computes it from
  * the same decision key its CTA heading uses (title = CTA) — or, without it,
  * the variant's state.
@@ -260,7 +262,9 @@ function variantOutcome(params) {
  * @returns {string|null|{ owned: string|null, other: string|null }}
  */
 export function titlePrefixFor(params, { hasPending, hasConcept, outcome, current = null }) {
-  const outcomeOf = (pending) => (pending ? SESSION_PREFIX.agents : (outcome || variantOutcome)(params));
+  const loadWait = typeof current === "string" && S.classify(current) === "load-wait"
+    ? S.leadingPrefix(current).prefix : null;
+  const outcomeOf = (pending) => (pending ? loadWait || SESSION_PREFIX.agents : (outcome || variantOutcome)(params));
   const shipRunning = typeof current === "string" && S.classify(current) === "shipping"
     && !SHIP_ENDING_VARIANTS.has(params.variant);
   const waiting = shipRunning ? null : SESSION_PREFIX["concept-waiting"];

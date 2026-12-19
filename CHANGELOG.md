@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.443.0] — 2026-12-19
+
+### Added
+- Session and thread title: new status 🧘 while a command waits for the load governor to free resources (e.g. a game has priority); Claude watches the load and continues by itself, then the title goes back to ⏳
+
 ## [0.442.0] — 2026-12-19
 
 ### Added
