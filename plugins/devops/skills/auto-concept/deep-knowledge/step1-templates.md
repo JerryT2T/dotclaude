@@ -153,6 +153,18 @@ with an overview table carrying a recommendation column and jump links
    designs, naming the element that differs: the overview then shows it as a
    looping, zoomed demo instead of a static duplicate.
 
+   **The overview previews of a round never look alike** — the overview is
+   where the reviewer first tells the variants apart. The gate only compares
+   markup, so a difference in CSS alone (colour, glow, animation) slips past
+   it. Name the **smallest** element that differs: a full-width row zooms
+   barely (about 1.07×) and the cards stay identical, one bar or button fills
+   the card. When the difference is not the whole preview, the engine dims
+   the rest around it (veil, `data-veil`). Before handing the page over, look
+   at the overview of each variant once (screenshot, centre slide): two cards
+   that read the same are a fix before the hand-over. Why: in a real round all
+   three cards looked identical and the user had to open each variant to see
+   what differed.
+
    **Sub-variants — a round varies the main design, or one sub-element alone.**
    When only a sub-element (one sub-page, one component) differs between the
    candidates and everything else would be copied, that sub-variant becomes the

@@ -211,9 +211,9 @@ const CARD_RESULT =
 const MEASURE = {
   context: { window: 200000, tokens: 170000, percent: 85 },
   rateLimits: [
-    // 5h: 72 % used, 2 h to reset (60 % of the window gone) → 12 pp ahead → yellow; Wk: 3 d to reset, on pace → omitted.
+    // 5h: 72 % used, 2 h to reset (60 % of the window gone) → 12 pp ahead → yellow; Wk: 57 % with 3 d to reset, on pace → omitted.
     { kind: 'five_hour', percentUsed: 72, resetsAt: new Date(NOW + 2 * 3_600_000).toISOString() },
-    { kind: 'seven_day', percentUsed: 18, resetsAt: new Date(NOW + 3 * 86_400_000).toISOString() },
+    { kind: 'seven_day', percentUsed: 57, resetsAt: new Date(NOW + 3 * 86_400_000).toISOString() },
   ],
   changed: ['context', 'rateLimits'],
 }
@@ -532,8 +532,8 @@ test('spike command runs one fork without effort and logs the cache fields', asy
     cache_read_share: 0.99,
     five_hour_before: 72,
     five_hour_after: 72,
-    weekly_before: 18,
-    weekly_after: 18,
+    weekly_before: 57,
+    weekly_after: 57,
   })
   expect(r.text).toMatch(/cache read 99000/)
 })
@@ -3710,7 +3710,7 @@ test('budget bars: Wk, Fb, 5h in that order; Fable follows the weekly show rule;
   const b = { fiveHour: 80, weekly: 80, context: null, fiveHourResetsAt: NOW + 3_600_000, weeklyResetsAt: NOW + 3 * 86_400_000, fable: 70, fableResetsAt: NOW + 3 * 86_400_000 }
   expect(budgetBars(b, NOW).map(x => x.label)).toEqual(['Wk', 'Fb', '5h'])
   // Fable on pace and more than a day from the reset: omitted like Wk; zero or unknown: no bar.
-  expect(budgetBars({ ...b, fable: 5, weekly: 5 }, NOW).map(x => x.label)).toEqual(['5h'])
+  expect(budgetBars({ ...b, fable: 57, weekly: 57 }, NOW).map(x => x.label)).toEqual(['5h'])
   expect(budgetBars({ ...b, fable: 0 }, NOW).map(x => x.label)).toEqual(['Wk', '5h'])
   expect(budgetBars({ ...b, fable: null }, NOW).map(x => x.label)).toEqual(['Wk', '5h'])
   const live = (scoped: unknown, ts = new Date(NOW - 60_000).toISOString()) => ({ timestamp: ts, scoped })
@@ -4083,7 +4083,7 @@ test('backlog block: shown only for a due, fresh entry of this repo, matched by 
 test('a used-up window (100 %) is red unless its reset is near: Home, band and card bars alike', () => {
   const t0 = 1_000_000_000_000
   // The reported case: Fable at 100 % with 16 h 35 m left (≈ 90 % of the week elapsed, within the pace tolerance).
-  const b = { weekly: 63, weeklyResetsAt: t0 + (16 * 60 + 35) * 60_000, fable: 100, fableResetsAt: t0 + (16 * 60 + 35) * 60_000, fiveHour: 100, fiveHourResetsAt: t0 + 2 * 3_600_000 } as any
+  const b = { weekly: 85, weeklyResetsAt: t0 + (16 * 60 + 35) * 60_000, fable: 100, fableResetsAt: t0 + (16 * 60 + 35) * 60_000, fiveHour: 100, fiveHourResetsAt: t0 + 2 * 3_600_000 } as any
   const lvl = (bars: Array<{ label: string; level: string }>) => Object.fromEntries(bars.map(x => [x.label, x.level]))
   expect(lvl(bandBars(b, t0))).toEqual({ Wk: 'white', Fb: 'red', '5h': 'red' })
   expect(lvl(budgetBars(b, t0))).toMatchObject({ Fb: 'red', '5h': 'red' })
@@ -4093,4 +4093,31 @@ test('a used-up window (100 %) is red unless its reset is near: Home, band and c
   // Below 100 % nothing changes.
   expect(lvl(bandBars({ ...b, fable: 99 }, t0)).Fb).toBe('white')
   expect(markerLevel(100, 50)).toBe('red')
+})
+
+test("pace both ways: behind the time counts like ahead, from the window's second half on; the bar glows either way", () => {
+  const WK = 7 * 24 * 60
+  // Ahead: > 10 yellow, > 25 red, whenever.
+  expect(markerLevel(71, 60, 4000, WK)).toBe('yellow')
+  expect(markerLevel(86, 60, 4000, WK)).toBe('red')
+  // Behind in the second half (reset <= 3.5 d): > 10 mint, > 25 green; <= 10 white.
+  expect(markerLevel(49, 60, 4000, WK)).toBe('mint')
+  expect(markerLevel(34, 60, 4000, WK)).toBe('green')
+  expect(markerLevel(51, 60, 4000, WK)).toBe('white')
+  // Behind in the first half: no verdict (Monday low usage says nothing).
+  expect(markerLevel(2, 30, 6000, WK)).toBe('white')
+  // A behind-pace weekly window shows on the card / band, like an ahead one.
+  const t0 = 1_000_000_000_000
+  const b = { weekly: 20, weeklyResetsAt: t0 + 2 * 24 * 3_600_000, fiveHour: null } as any
+  expect(budgetBars(b, t0).map(x => [x.label, x.level])).toEqual([['Wk', 'green']])
+  const svg = budgetBarSvg(budgetBars(b, t0)[0])
+  expect(svg).toContain('fill="#3b426a"')
+  expect(svg).toMatch(/<linearGradient id="pg-Wk-220-12-20-green" x1="0" x2="1"[^>]*><stop offset="0" stop-color="#7bc98f" stop-opacity="0.7"\/>/)
+  expect(svg).toContain('--pace-dur:1.2s')
+  // Reduced motion leaves the signal static: CSS animation with a media query, no SMIL on the pace rects.
+  expect(svg).toContain('@media (prefers-reduced-motion:reduce){.pace-gap,.pace-halo{animation:none}')
+  expect(svg).not.toMatch(/<rect class="pace-[^>]*>\s*<animate/)
+  expect(svg).toContain('fill="#7bc98f"/></svg>') // the marker itself
+  const white = budgetBarSvg({ label: 'Wk', pct: 50, elapsedPct: 50, level: 'white', watermark: '2 d' })
+  expect(white).not.toContain('linearGradient')
 })

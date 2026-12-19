@@ -833,10 +833,33 @@ describe("cardWidgetHtml", () => {
     }), "");
     const sheen = html.match(/<span class="card-sheen" style="([^"]*)"/)[1];
     expect(sheen).toContain("width:40%");
-    expect(sheen).toContain("background:#4a5384");
+    expect(sheen).toContain("background:#3b426a");
     expect(sheen).toContain("overflow:hidden");
     expect(html.match(/class="card-sheen"/g)).toHaveLength(1); // the fill alone carries the sweep
     expect(html).toContain("width:24px;background:rgba(255,255,255,.12)");
+  });
+
+  test("pace signal: a gap glows between marker and time edge, both directions, strong steps faster", () => {
+    const html = cardWidgetHtml(baseModel({
+      budget: { omitted: false, warn: true, contextHealth: "", bars: [
+        { label: "Wk", pct: 20, elapsedPct: 60, level: "green", watermark: "2 d", tooltip: "t" },
+        { label: "Fb", pct: 75, elapsedPct: 60, level: "yellow", watermark: "2 d", tooltip: "t" },
+        { label: "5h", pct: 40, elapsedPct: 40, level: "white", watermark: "3 h", tooltip: "t" },
+      ] },
+    }), "");
+    const gaps = [...html.matchAll(/<span class="card-pace"( data-strong)? style="([^"]*)"/g)];
+    expect(gaps).toHaveLength(2); // white draws none
+    // Behind (green): from the marker up to the time edge, strongest at the marker, twice as fast.
+    expect(gaps[0][1]).toBe(" data-strong");
+    expect(gaps[0][2]).toContain("left:20%;top:0;bottom:0;width:40%");
+    expect(gaps[0][2]).toContain("linear-gradient(90deg,color-mix(in srgb,#7bc98f 70%,transparent),transparent)");
+    // Ahead (yellow): from the time edge to the marker, gradient mirrored.
+    expect(gaps[1][1]).toBeUndefined();
+    expect(gaps[1][2]).toContain("left:60%;top:0;bottom:0;width:15%");
+    expect(gaps[1][2]).toContain("linear-gradient(270deg,color-mix(in srgb,#e6c36a 70%");
+    expect(html.match(/class="card-halo"/g)).toHaveLength(2);
+    expect(html).toContain("@keyframes card-halo");
+    expect(html).toContain("@media (prefers-reduced-motion:reduce){.card-pace,.card-halo{animation:none}}");
   });
 
   test("no emoji on the buttons — Tabler icons only, per the design contract", () => {

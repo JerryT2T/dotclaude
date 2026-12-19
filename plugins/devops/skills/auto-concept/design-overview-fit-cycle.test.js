@@ -93,4 +93,11 @@ describe("overview preview fit shows what differs (bundle B4)", () => {
     expect(md).toMatch(/data-ov-demo selector matches nothing/);
     expect(md).toMatch(/const huge = dw >= 0\.9/);
   });
+  test("veil: a small differing part dims the rest of the centre card", () => {
+    expect(md).toMatch(/vw \* vh < 0\.55 \* w \* h\) \{\s*\n\s*p\.dataset\.veil = 'true';/);
+    expect(md).toMatch(/p\.style\.setProperty\('--dz-ov-fw', vw\.toFixed\(1\) \+ 'px'\);/);
+    expect(md).toMatch(/\} else \{\s*\n\s*delete p\.dataset\.veil;/);
+    expect(md).toMatch(/\.design-ov-preview\[data-veil="true"\]::after \{/);
+    expect(md).toMatch(/\.design-ov-slide:not\(\[data-pos="cur"\]\) \.design-ov-preview\[data-veil="true"\]::after \{ opacity: 0; \}/);
+  });
 });

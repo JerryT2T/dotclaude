@@ -113,10 +113,21 @@ Replaces the fenced meter. Last line of block 1 — under the pipeline line;
 it is the card's footer, not part of the evidence.
 
 - **Bar = elapsed time of the window, marker = usage.** Fill colour is the
-  accent lilac (`#4a5384` on the widget), track `#2b2d3a`. The marker is a
+  accent lilac (`#3b426a` on the widget, 20 % darker than the first `#4a5384` so the
+  usage signal stands out), track `#2b2d3a`. The marker is a
   3 px bar, taller than the track (−6 px top/bottom), drawn above every label.
-- Marker colour by `usage − time` in percentage points: ≤ 10 white · ≤ 25
-  yellow (`#e6c36a`) · > 25 red (`#e07a7a`). The track never changes colour.
+- Marker colour by `usage − time` in percentage points, both directions treated
+  alike: ahead > 10 yellow (`#e6c36a`) · > 25 red (`#e07a7a`); behind > 10 mint
+  (`#b8e6c4`) · > 25 green (`#7bc98f`), behind only in the window's second half
+  (a weekly reset under 3.5 days: early in the week low usage says nothing);
+  otherwise white. The track never changes colour.
+- **Pace signal** (any colour but white, concept `20261219-1330-usage-pace-signal`,
+  design „Schimmer“): the gap between the marker and the time edge glows in the
+  marker colour, strongest at the marker, fading toward the edge, clipped to the
+  bar, and breathes; a halo pulses around the marker. Yellow / mint every 2.4 s,
+  red / green every 1.2 s; still under `prefers-reduced-motion`. Card, band and
+  Home draw it; the footer (text only) colours the number and adds ▲ (ahead) / ▼
+  (behind).
 - Remaining time as a **watermark** inside the track, right-aligned, dim
   (`#7d84a8`), 10 px: `3 h 39 m` / `6 d 20 h`.
 - Labels `5h` / `Wk` before each bar; nothing after the bar. Percent, delta
@@ -131,14 +142,14 @@ it is the card's footer, not part of the evidence.
   `Fb`: a scoped weekly limit (Fable, read from `limits[]` of the usage
   response, so only on plans that have one) follows the SAME rule as `Wk` and
   shows only while its percent is above 0.
-  `Wk`: once usage runs > 10 pp ahead of elapsed time (the yellow marker
-  threshold — the user must see they are ahead of the linear weekly pace)
+  `Wk`: once usage runs > 10 pp off elapsed time, ahead or (second half) behind
+  (the yellow / mint threshold — the user must see the pace either way)
   or in the last 24 h before reset, whatever the pace. Absolute weekly
   percent alone never shows it, and a weekly reset that is not known shows
   nothing (it is never read as 100 % elapsed). With neither window due, the line is
   **omitted entirely**.
 - Terminal / markdown fallback: `5h ▰▰▰▰▰▰▰│▱▱▱▱▱▱ 3 h 39 m   Wk ▰▰│▱▱▱▱▱▱ 6 d 20 h`
-  (▰ = time, │ = usage); a yellow/red condition is written as a leading `⚠`.
+  (▰ = time, │ = usage); any colour but white is written as a leading `⚠`.
 - Context health: from the tool-call threshold on, `🧠 1180 Calls` sits dim
   at the right end of the budget line. Below the threshold nothing. It is a
   depth indicator, not a `/compact` advice: a large-context ship runs in a
