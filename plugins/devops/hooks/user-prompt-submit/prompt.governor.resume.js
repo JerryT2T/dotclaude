@@ -35,13 +35,23 @@ function main(hook) {
   const liveSessions = new Set(S.readDir(p.sessions).map((x) => x.data.sessionId).filter(Boolean));
   const sessionId = String(hook.session_id || '').replace(/[^A-Za-z0-9_-]/g, '');
   const out = [];
+  // Fixed instruction prose in full once per session, one short line afterwards.
+  // The report relay and the command list below are always printed in full.
+  let told = false;
+  try {
+    const { sessionFile } = require('../lib/session-id');
+    require('fs').writeFileSync(sessionFile('dotclaude-devops-governor-resume-told', sessionId), '1', { flag: 'wx' });
+  } catch { told = true; }
   const report = require('../../scripts/governor/resume').takeReport(p, sessionId, now);
   if (report) {
     const at = new Date(report.at);
     const hhmm = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
-    out.push(`[governor] At ${hhmm} the governor resumed this session headless, after a deferred command could run again. `
-      + 'That run had no thread or chat tools, so the person has NOT seen its report. Relay it in this reply first '
-      + '(in a Claude Projects thread: post it), checked against the tree as it is now, then answer the new prompt. Its final output:\n'
+    const lead = told
+      ? `[governor] Headless resume at ${hhmm}; the person has NOT seen its report. Relay it first (same rules as before), then answer. Its final output:\n`
+      : `[governor] At ${hhmm} the governor resumed this session headless, after a deferred command could run again. `
+        + 'That run had no thread or chat tools, so the person has NOT seen its report. Relay it in this reply first '
+        + '(in a Claude Projects thread: post it), checked against the tree as it is now, then answer the new prompt. Its final output:\n';
+    out.push(lead
       + report.text.split('\n').map((l) => `  | ${l}`).join('\n'));
   }
   const ready = Q.readyFor(Q.list(p.queue), now, cfg, { cwd, sessionId, liveSessions });
@@ -52,7 +62,10 @@ function main(hook) {
     return `  - ${e.command}${drift}`;
   });
   require('../../scripts/governor/log').hookLogger(p, cfg, 'resume').event('queue-inject', { session: sessionId, n: ready.length, ids: ready.map((e) => e.id) });
-  out.push(`[governor] ${ready.length} deferred command(s) can run again — resources are free. Re-run the ones still needed, under normal permissions:\n${lines.join('\n')}`);
+  const head = told
+    ? `[governor] ${ready.length} deferred command(s) can run again; re-run the ones still needed:`
+    : `[governor] ${ready.length} deferred command(s) can run again — resources are free. Re-run the ones still needed, under normal permissions:`;
+  out.push(`${head}\n${lines.join('\n')}`);
   return out.join('\n\n');
 }
 
