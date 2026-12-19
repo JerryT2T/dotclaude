@@ -43,7 +43,8 @@ function resumePrompt(e) {
     + `The resources are free again, so the governor started this session once more, headless.${tree}\n`
     + 'Continue the work that waited for this command: re-run it unchanged, then finish the task as you would have. '
     + 'Nobody can answer a question in this run: a step that needs a decision or an approval stays open and goes into your report. '
-    + 'If this session reports to a thread or chat and its tools are here, report there as usual.';
+    + 'If this session reports to a thread or chat and its tools are here, report there as usual; '
+    + 'if they are missing, make your final reply that report: the session\'s next prompt relays it to the person.';
 }
 
 /** Environment for the child: no markers of the session that started the watcher. */
@@ -86,6 +87,8 @@ function spawnSession({ sessionId, cwd, prompt }, cfg, p, deps = {}) {
   const { HEADLESS_ENV } = require('../../hooks/lib/title-pending');
   fs.mkdirSync(p.logs, { recursive: true });
   const logFile = path.join(p.logs, `resume-${sessionId}.log`);
+  let offset = 0;
+  try { offset = fs.statSync(logFile).size; } catch { /* first run */ }
   const out = fs.openSync(logFile, 'a');
   // The marker tells the hooks that this run has no Desktop app tools: a title it cannot set is kept (#1375).
   // Only safe tokens reach the command line (the id is checked); the prompt goes over stdin.
@@ -99,7 +102,52 @@ function spawnSession({ sessionId, cwd, prompt }, cfg, p, deps = {}) {
   if (child.stdin) { child.stdin.on('error', () => {}); child.stdin.end(prompt); }
   child.unref();
   try { fs.closeSync(out); } catch { /* the child holds its own handle */ }
+  recordReport(p, sessionId, { logFile, offset, at: Date.now() });
   return { ok: true, pid: child.pid };
+}
+
+/*
+ * The headless run's report (2026-12-19). A resumed Claude Projects / Remote Control session has no
+ * thread tools in `-p`, so its final reply only lands in the log: the tests ran, the branch was
+ * pushed, and the person saw nothing until they asked why the work never continued. The spawn leaves
+ * a marker (log + offset); the session's next prompt takes the report once and hands it to Claude
+ * (prompt.governor.resume), which relays it where the person can see it.
+ */
+const REPORT_WAIT_MS = 2 * 3600000;
+const REPORT_MAX_CHARS = 2000;
+
+function reportDir(p) { return path.join(p.home, 'reports'); }
+
+/** An earlier report not relayed yet keeps its offset: two headless runs in a row are relayed together. */
+function recordReport(p, sessionId, rec) {
+  try {
+    const file = path.join(reportDir(p), `${sessionId}.json`);
+    let prev = null;
+    try { prev = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* none pending */ }
+    if (prev && prev.logFile === rec.logFile && Number.isFinite(prev.offset)) rec = { ...rec, offset: prev.offset };
+    fs.mkdirSync(reportDir(p), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(rec));
+  } catch { /* advisory: only the relay of the report is lost */ }
+}
+
+/**
+ * Take the unrelayed report of a headless run of `sessionId`, once. Null while the run still works
+ * (no exit line yet, under REPORT_WAIT_MS), when nothing is pending, or when the run printed nothing.
+ * @returns {{at:number, text:string}|null}
+ */
+function takeReport(p, sessionId, now = Date.now()) {
+  if (!SAFE_ID.test(String(sessionId || ''))) return null;
+  const file = path.join(reportDir(p), `${sessionId}.json`);
+  let rec;
+  try { rec = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
+  let log = '';
+  try { log = fs.readFileSync(rec.logFile, 'utf8').slice(rec.offset || 0); } catch { /* gone: nothing to relay */ }
+  const exited = /\[resume exit [^\]]*\]/.test(log);
+  if (!exited && now - (rec.at || 0) < REPORT_WAIT_MS) return null;
+  try { fs.unlinkSync(file); } catch { /* another prompt took it */ return null; }
+  let text = log.split(/\[resume exit [^\]]*\]/).map((t) => t.trim()).filter(Boolean).join('\n\n');
+  if (text.length > REPORT_MAX_CHARS) text = `…${text.slice(-REPORT_MAX_CHARS)}`;
+  return text ? { at: rec.at || 0, text } : null;
 }
 
 /** Default spawn for a governor queue entry. */
@@ -128,7 +176,8 @@ function conceptPrompt({ version, action }) {
   return `[concept resume] A decision was submitted on your open concept page${what ? ` (${what})` : ''} after this session had ended, `
     + 'so the concept watcher started this session once more, headless. Read the pending submission back and continue the concept '
     + 'as auto-concept says (the SessionStart notice names it). Nobody can answer a question in this run: a step that needs a '
-    + 'decision or an approval stays open and goes into your report. If this session reports to a thread or chat and its tools are here, report there as usual.';
+    + 'decision or an approval stays open and goes into your report. If this session reports to a thread or chat and its tools are here, report there as usual; '
+    + 'if they are missing, make your final reply that report: the session\'s next prompt relays it to the person.';
 }
 
 /**
@@ -148,4 +197,4 @@ function resumeConcept({ sessionId, cwd, version, action }, deps = {}) {
   return (deps.spawn || spawnSession)({ sessionId, cwd, prompt: conceptPrompt({ version, action }) }, cfg, p);
 }
 
-module.exports = { shouldResume, resumePrompt, childEnv, resolveCommand, spawnSession, spawnResume, claimOnce, sessionLive, conceptPrompt, resumeConcept };
+module.exports = { recordReport, takeReport, shouldResume, resumePrompt, childEnv, resolveCommand, spawnSession, spawnResume, claimOnce, sessionLive, conceptPrompt, resumeConcept };
