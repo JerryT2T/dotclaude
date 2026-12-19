@@ -142,6 +142,8 @@ import {
   TITLE_CLAMP,
   liveBatchHeading,
   startsTypedTurn,
+  isThreadPrompt,
+  isThreadTool,
   isHintCard,
   isFailedStatus,
   isWatcherCommand,
@@ -249,6 +251,8 @@ const HINTS_WIDTH = 56
 // The batch row's unfolded list shows this many notes, then "+N more".
 const BATCH_LIST_MAX = 12
 const POPOVER_BG = '#262626'
+/** The compact (thread) band: the running step shows at most this many characters, the row stays one line in ~450 px. */
+const SLIM_STEP_CLAMP = 48
 let ticker: { cancel: () => void } | null = null
 // #1103 / Spike 4: the armed wake timers of this module instance; the due times themselves live in $.state.
 const wakeTimers = new Map<string, { cancel: () => void }>()
@@ -308,6 +312,9 @@ const NO_RECAP: RecapState = { card: null, shown: null }
 const recap = atom({ plugin: 'devops', key: 'recap' } as const, NO_RECAP, { shape: 'recap-1' })
 // The last completion card of this prompt's turn (its template part, no answer) and what the turn is doing now.
 const card = atom({ plugin: 'devops', key: 'card' } as const, null as CardView | null, { shape: 'card-1' })
+// This session is a Claude Projects thread (a wake / relay prompt or a thread tool call was seen): the band draws its
+// compact form, the thread side panel is narrow and the thread's own card widget already carries the card.
+const inThread = atom({ plugin: 'devops', key: 'inThread' } as const, false, { shape: 'in-thread-1' })
 const NO_PROGRESS: Progress = { steps: [], activity: '', startedAt: 0 }
 const progress = atom({ plugin: 'devops', key: 'progress' } as const, NO_PROGRESS, { shape: 'progress-1' })
 
@@ -1651,6 +1658,7 @@ export const register: Register = on => {
     const started = await next(e)
     if (e.agentId === undefined && (await open($))) {
       const now = await $.clock.now()
+      if (isThreadPrompt(e.text) && !(await read($, inThread))) await update($, inThread, () => true)
       if (startsTypedTurn(e as { text?: string; isMeta?: unknown; origin?: { kind?: string } | null })) {
         if ((await read($, card)) !== null) await persistCard($, null)
         await update($, card, () => null)
@@ -1683,6 +1691,7 @@ export const register: Register = on => {
     const gateOpen = main && (await open($))
     if (gateOpen) {
       const input = e as unknown as Record<string, unknown>
+      if (isThreadTool(tool) && !(await read($, inThread))) await update($, inThread, () => true)
       // New work after a ship: an edit, or a plan with open steps, ends the "settled" state.
       if (/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(tool)) await update($, settled, () => false)
       const act = activityOf(tool, input)
@@ -2215,6 +2224,9 @@ export const register: Register = on => {
     // Desktop: the card's animated SVG (bars, hourglass, ring) at a fixed size; the terminal has no Svg, so glyphs.
     const desktop = e.surface !== 'terminal'
     const Svg = desktop ? ($.ui.resolve(e) as { Svg?: any }).Svg : null
+    // A Claude Projects thread's side panel is narrow: the compact band below, and no fixed-width cards.
+    const thread = desktop && (await read($, inThread))
+    const wide = desktop && !thread
     // The card's type scale as far as the mod API has one: title/heading 16 px medium, points 14 px, time 12 px tabular.
     const S: Record<string, any> = desktop
       ? {
@@ -2278,7 +2290,7 @@ export const register: Register = on => {
     ) : null
     // #1105: the return recap, once, above everything else; ✕ or the next typed prompt removes it.
     const recapEl = rc ? (
-      <Box key="devops-recap" flexDirection="row" alignItems="flex-start" columnGap={1} paddingX={1} borderStyle="round" borderColor={DIVIDER} {...(desktop ? { width: INFO_WIDTH } : {})}>
+      <Box key="devops-recap" flexDirection="row" alignItems="flex-start" columnGap={1} paddingX={1} borderStyle="round" borderColor={DIVIDER} {...(wide ? { width: INFO_WIDTH } : {})}>
         <Text {...S.small}>{rc.source === 'fork' ? '↩︎' : '↩︎ 🗂'}</Text>
         <Box flexDirection="column" flexGrow={1}>
           {rc.text.split(String.fromCharCode(10)).map((line, i) => (
@@ -2309,7 +2321,7 @@ export const register: Register = on => {
       const rows = infoRows(infoData, loc)
       return (
         <Box key="devops-info-row" flexDirection="row">
-          <Box key="devops-info" flexDirection="column" rowGap={1} paddingX={1} borderStyle="round" borderColor={DIVIDER} {...(desktop ? { width: INFO_WIDTH } : {})}>
+          <Box key="devops-info" flexDirection="column" rowGap={1} paddingX={1} borderStyle="round" borderColor={DIVIDER} {...(wide ? { width: INFO_WIDTH } : {})}>
             <Box key="info-top" flexDirection="row" alignItems="center" columnGap={1}>
               <Text color={ok ? STATUS_GREEN : STATUS_RED}>●</Text>
               <Text bold>{`devops ${tr(loc, ok ? 'stActive' : 'stInactive')}`}</Text>
@@ -2468,6 +2480,58 @@ export const register: Register = on => {
         </Box>
       </Box>
     )
+
+    // --- Claude Projects thread (Desktop side panel, ~450 px): one slim row instead of card column + rail + bars row ---
+    // The thread's own card widget sits right above in the transcript with title, heading, points, buttons and usage, so the
+    // band drops the whole card part (its title image shrank to unreadable size there, Ship showed twice). What the thread
+    // cannot show stays: the running step, the context ring, the usage numbers (the footer's text form, no bars with reset
+    // labels), the cleanup / backlog chips and Compact. Occasional rows (recap, concept offer, info, batch, cleanup run) as before.
+    if (thread) {
+      const haltText = idle ? haltedLine(halt, loc) : ''
+      const usage = bandBarsRelevant(b, now)
+      return (
+        <Box key="band" flexDirection="column" rowGap={1}>
+          {recapEl}
+          {offerEl}
+          {optEl}
+          {infoEl}
+          {batchEl}
+          {runEl}
+          <Box key="slim" flexDirection="row" alignItems="center" columnGap={2} flexWrap="wrap">
+            {!hintDrawn && statusWordEl($, { Box, Button, Text }, isActive(hl), inactiveReason(hl, loc), 'devops-word-wrap')}
+            {w ? (
+              <Box key="slim-working" flexDirection="row" alignItems="center" columnGap={1} flexShrink={1}>
+                {Svg ? <Svg source={hourglassSvg()} alt={tr(loc, 'working')} width={HOURGLASS_SIZE} height={HOURGLASS_SIZE} isInteractive /> : <Text>⏳</Text>}
+                <Text {...S.small}>{clampText(w.head, SLIM_STEP_CLAMP)}</Text>
+              </Box>
+            ) : haltText ? (
+              <Text key="slim-halt" {...S.small}>{haltText}</Text>
+            ) : null}
+            <Box flexGrow={1} />
+            {ring !== null && (
+              <Box key="slim-ring" flexDirection="row" alignItems="center" columnGap={1} flexShrink={0}>
+                {Svg && <Svg source={ringSvg(ring, advised, RING_CHIP_SIZE)} alt={tr(loc, 'ringAlt', { p: ring })} width={RING_CHIP_SIZE} height={RING_CHIP_SIZE} isInteractive />}
+                <Text {...S.small} {...(advised ? { color: AMBER } : {})}>{`${ring}%`}</Text>
+              </Box>
+            )}
+            {usage.length > 0 && footerUsageEl(usage, { Box, Text }, 'slim-usage')}
+            {bv && <Button key="backlog-fold" plain label={`📋 ${bv.open} ${bfold ? '▾' : '▸'}`} onPress={btoggle} />}
+            {cv && <Button key="cleanup-fold" plain label={`🧹 ${cv.n} ${folded ? '▾' : '▸'}`} onPress={toggle} />}
+            {compactBtn}
+          </Box>
+          {cv && folded && (
+            <Box key="cleanup-popover" flexDirection="column" paddingX={1} borderStyle="round" borderColor={DIVIDER} backgroundColor={POPOVER_BG}>
+              {detail}
+            </Box>
+          )}
+          {bv && bfold && (
+            <Box key="backlog-popover" flexDirection="column" paddingX={1} borderStyle="round" borderColor={DIVIDER} backgroundColor={POPOVER_BG}>
+              {backlogDetail}
+            </Box>
+          )}
+        </Box>
+      )
+    }
 
     // --- idle: one slim row; the batch chip sits left, the ring + 🧹 right; the expanded breakdown is its own right-aligned column ---
     if (idle) {
