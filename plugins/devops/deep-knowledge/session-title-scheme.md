@@ -30,6 +30,7 @@ approval — so Testing left the approval swap (see below).
 |---|---|
 | `⏳` | Claude works (shipping, V&V running, background agents pending, concept iterating/implementing, generic Solo work) |
 | `🧘` | Claude watches the load: a command waits for the load governor (a game has priority, a resource is over the 80 % budget) and Claude carries on by itself once resources are free — no stop, not your move |
+| `🔥` | Claude works inside an open `/do-run burn` — ⏳'s twin, every ⏳ head reads 🔥 while the burn runs (see § Burn) |
 | `👉` | Your move: the card carries a MANDATORY user step, or something waits for your approval (question, plan, tool permission) |
 | `🟩` | Done, nothing mandatory left (not ✅) |
 | `🟥` | Aborted |
@@ -118,6 +119,27 @@ session by itself. The Home pane counts 🧘 as running. 🧘 exists only in the
 current grammar (no worded or legacy form). Rules: `hooks/lib/load-wait-title.js`,
 `title-scheme.js` (`loadWaitTitle`, `loadWaitRestoredTitle`, classify →
 `'load-wait'`).
+
+**A burn runs → 🔥 (3.2, user pick 2026-12-19: "burn läuft").** While this
+session's `/do-run burn` is open (`BURN-STATE.json` at the project root,
+`status` running or draining, `sessionId` this session — `burnPhase`,
+`hooks/lib/burn-state.js`), every ⏳ head carries 🔥 in its status slot,
+activity kept: `⏳ ➜ 🤖🤖🤖 X` → `🔥 ➜ 🤖🤖🤖 X`. It means what ⏳ means, so
+classify() reads 🔥 heads like their ⏳ twins and every rule for ⏳ (stale
+sweep → Interrupted, limit → 🔋, Home counts it running) holds for 🔥.
+Who sets it: `prompt.flow.title-work` from the `/do-run burn` prompt itself
+(`isBurnPrompt` — no state file exists yet) and on every marking prompt while
+the run is open, on a machine turn too; the card swaps the ⏳ of its pending
+head (`burnTitlePrefix`, mode-state.js). A user prompt after the burn puts a
+stale 🔥 back to ⏳ (`unburnTitle`). Approval, load-wait and question swaps
+restore plain ⏳; the next card or marking prompt brings the 🔥 back. The burn's
+closing `ready` card, rendered within 3 hours of `state finish` (the passes and a ship run in between) with no
+mandatory step and nothing pending, ends 🟩 (`done-burn` → Committed, heading
+"Burn fertig — alles gelandet, Ship wenn du willst.") instead of `👉 ➜ 📦`:
+the ship is an offer, not the user's move (`modes/burn.md` § Ending green).
+🔥 exists only in the current grammar. Rules: `title-scheme.js` (`burnTitle`,
+`unburnTitle`, `burnPrefix`, `BURN_PREFIX`), `session-title.js` (`nextTitle`
+`burn`).
 
 **The 👉-vs-🟩 rule** is decided by content, not by variant name: a
 mandatory user step (an open point or question, a required userTest, a

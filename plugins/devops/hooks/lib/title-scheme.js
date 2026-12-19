@@ -1,6 +1,6 @@
 /**
  * @module title-scheme
- * @version 3.1.0
+ * @version 3.2.0
  * @description The ONE table behind the session title and the completion
  *   card's CTA heading (concept 2026-10-21 "title-iconography").
  *
@@ -50,6 +50,14 @@
  *   pre.governor.gate, post.governor.clear). classify() reads those heads as
  *   'load-wait'. Current grammar only — 🧘 never had a worded or legacy form.
  *
+ *   Burn (3.2): while a `/do-run burn` run of this session is open, every ⏳
+ *   head carries 🔥 in its status slot instead (`🔥 ➜ 🤖🤖🤖 X`, user pick
+ *   2026-12-19: "burn läuft"). It means exactly what ⏳ means — Claude works —
+ *   so classify() reads 🔥 heads like their ⏳ twins ('work', 'shipping',
+ *   'process'). `burnTitle` / `unburnTitle` swap the slot; the title-work
+ *   hook and the card decide when (hooks/lib/burn-state.js `burnPhase`).
+ *   Current grammar only, like 🧘.
+ *
  *   Sub marker (2.8): a linked side session's title starts with `🔗 ` in front
  *   of its normal head; the parent's waiting heads (`⏳/👉 ➜ 🔗 Linked`) are
  *   states, the marker is not (`carrySubMark`).
@@ -77,6 +85,8 @@ const STATUS = Object.freeze({
   // 🧘 (3.1): Claude watches the load and continues on its own once resources
   // are free — not a stop, not the user's move (user pick 2026-12-19).
   load: '🧘',
+  // 🔥 (3.2): Claude works inside an open /do-run burn — ⏳'s twin (user pick 2026-12-19).
+  burn: '🔥',
   user: '👉',
   done: '🟩',
   aborted: '🟥',
@@ -84,10 +94,12 @@ const STATUS = Object.freeze({
   offline: '🔴',
 });
 
-/** Old paused status — still recognised on titles in the wild. 🧘 is newer than every legacy grammar. */
-const LEGACY_STATUS = Object.freeze({ ...Object.fromEntries(Object.entries(STATUS).filter(([k]) => k !== 'load')), paused: '⏸️' });
-/** The statuses the older worded/bar orders were built from: every one but 🧘 (3.1). */
-const OLD_GRAMMAR_STATUS = Object.freeze(Object.values(STATUS).filter((st) => st !== STATUS.load));
+/** Statuses newer than every legacy grammar: 🧘 (3.1) and 🔥 (3.2). */
+const CURRENT_ONLY = new Set(['load', 'burn']);
+/** Old paused status — still recognised on titles in the wild. */
+const LEGACY_STATUS = Object.freeze({ ...Object.fromEntries(Object.entries(STATUS).filter(([k]) => !CURRENT_ONLY.has(k))), paused: '⏸️' });
+/** The statuses the older worded/bar orders were built from: every one but 🧘 and 🔥. */
+const OLD_GRAMMAR_STATUS = Object.freeze(Object.entries(STATUS).filter(([k]) => !CURRENT_ONLY.has(k)).map(([, v]) => v));
 
 /**
  * Every named state: [status key, English keyword, activity icon].
@@ -277,6 +289,8 @@ function headingOf(id, sentence, opts) {
 
 /** Generic work: `⏳ ➜ 🤖 ` (Solo) — what a bare unnamed turn gets. */
 const WORK_PREFIX = compose(STATUS.work, 'Solo', '🤖') + ' ';
+/** Generic work inside an open burn: `🔥 ➜ 🤖 ` (3.2). */
+const BURN_PREFIX = compose(STATUS.burn, 'Solo', '🤖') + ' ';
 /** The pre-2.0 bare hourglass — still recognised as generic work. */
 const BARE_WORK = STATUS.work + ' ';
 
@@ -371,16 +385,18 @@ const KNOWN = [];
   // Current grammar (3.0): status x title activity, no keyword. Read by the
   // icons alone — states that share both share the category too.
   for (const st of Object.values(STATUS)) {
+    // 🔥 reads like ⏳ (3.2): a burn head is work.
+    const working = st === STATUS.work || st === STATUS.burn;
     for (const [word, act] of pairs.values()) {
       const p = compose(st, word, act) + ' ';
       if (CATEGORY.has(p)) continue;
       const icon = titleActivity(word, act);
       if (st === STATUS.load) { add(p, 'load-wait'); continue; }
-      if (icon === '🤖') { add(p, st === STATUS.work ? 'work' : 'outcome'); continue; }
+      if (icon === '🤖') { add(p, working ? 'work' : 'outcome'); continue; }
       add(p, icon === '📚' ? 'batch'
-        : st === STATUS.work && icon === '🚀' ? 'shipping'
+        : working && icon === '🚀' ? 'shipping'
           : st === STATUS.user && icon === '🧭' ? 'concept-waiting'
-            : st === STATUS.work ? 'process' : 'outcome');
+            : working ? 'process' : 'outcome');
     }
   }
   const orders = [[composeWorded, current], [composeBarFirst, current], [composeWordFirst, wordFirst]];
@@ -667,6 +683,53 @@ function loadWaitRestoredTitle(title) {
   return carrySubMark(title, `${STATUS.work} ${ARROW} ${icon} ` + rest);
 }
 
+/** True when `title`'s head carries 🔥 in its status slot (a sub marker seen through). */
+function isBurnTitle(title) {
+  const lead = leadingPrefix(title);
+  return !!lead && lead.prefix.startsWith(STATUS.burn + ' ');
+}
+
+/**
+ * The title while a burn runs: a current-grammar ⏳ head with 🔥 in its status
+ * slot, activity kept (`⏳ ➜ 🤖🤖🤖 X` → `🔥 ➜ 🤖🤖🤖 X`; a bare, legacy or
+ * worded ⏳ counts as Solo). Null — leave the title — for a title that already
+ * burns and for every non-⏳ head: an outcome, a question, an approval, a load
+ * wait, a batch or a waiting concept keep their own status.
+ *
+ * @param {string|null} title
+ * @returns {string|null}
+ */
+function burnTitle(title) {
+  if (typeof title !== 'string' || !title.trim() || isBurnTitle(title)) return null;
+  const kind = classify(title);
+  if (kind !== 'work' && kind !== 'shipping' && kind !== 'process') return null;
+  const rest = stripPrefixes(title);
+  if (!rest.trim()) return null;
+  const icon = kind === 'work' ? null : headActivity(leadingPrefix(title).prefix);
+  return carrySubMark(title, (icon ? `${STATUS.burn} ${ARROW} ${icon} ` : BURN_PREFIX) + rest);
+}
+
+/**
+ * The title once the burn is over: the 🔥 head back to its ⏳ twin
+ * (`🔥 ➜ 🧪 X` → `⏳ ➜ 🧪 X`). Null when the title does not burn.
+ *
+ * @param {string|null} title
+ * @returns {string|null}
+ */
+function unburnTitle(title) {
+  if (!isBurnTitle(title)) return null;
+  const rest = stripPrefixes(title);
+  if (!rest.trim()) return null;
+  const icon = headActivity(leadingPrefix(title).prefix) || '🤖';
+  return carrySubMark(title, `${STATUS.work} ${ARROW} ${icon} ` + rest);
+}
+
+/** A ⏳ title prefix with 🔥 in its status slot (`⏳ ➜ 🤖🤖🤖 ` → `🔥 ➜ 🤖🤖🤖 `); any other value unchanged. */
+function burnPrefix(prefix) {
+  return typeof prefix === 'string' && prefix.startsWith(STATUS.work + ' ' + ARROW)
+    ? STATUS.burn + prefix.slice(STATUS.work.length) : prefix;
+}
+
 /** Every prefix a state can leave on a title (status raised included). */
 function allStatePrefixes() {
   const out = new Set();
@@ -687,6 +750,7 @@ module.exports = {
   LEGACY_STATES,
   ABORT_ACTIVITIES,
   WORK_PREFIX,
+  BURN_PREFIX,
   BARE_WORK,
   SHIPPING_PREFIX,
   BATCH_PREFIX,
@@ -717,6 +781,10 @@ module.exports = {
   approvalRestoredTitle,
   loadWaitTitle,
   loadWaitRestoredTitle,
+  isBurnTitle,
+  burnTitle,
+  unburnTitle,
+  burnPrefix,
   SUB_MARK,
   SUB_MARK_WIDTH,
   hasSubMark,

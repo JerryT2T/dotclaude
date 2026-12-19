@@ -82,11 +82,11 @@ export function nameOf(path: string): string {
   return parts[parts.length - 1] || path
 }
 
-/** The title scheme's state glyph comes first: 👉 / ❓ / 🟥 / 🔴 wait for the person, ⏳ runs (🧘 too: it waits for the load, not for the person), 🟩 is done. */
+/** The title scheme's state glyph comes first: 👉 / ❓ / 🟥 / 🔴 wait for the person, ⏳ runs (🧘 too: it waits for the load, not for the person; 🔥 is ⏳ inside a burn), 🟩 is done. */
 export function kindOf(title: string): HomeKind {
   const t = String(title || '').trim()
   if (/^(👉|❓|🟥|🔴)/u.test(t)) return 'waiting'
-  if (/^(⏳|🧘)/u.test(t)) return 'running'
+  if (/^(⏳|🧘|🔥)/u.test(t)) return 'running'
   if (/^🟩/u.test(t)) return 'done'
   return 'other'
 }

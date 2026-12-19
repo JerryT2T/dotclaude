@@ -20,7 +20,12 @@ const {
 const ask = require('./ask-title');
 const thread = require('./project-thread');
 const { markerMode } = require('./side-sessions');
-const { STATUS, BARE_WORK } = require('./title-scheme');
+const { STATUS, BARE_WORK, burnPrefix: toBurn } = require('./title-scheme');
+
+/** The prompt's prefix with 🔥 in place of ⏳ while the burn is on. */
+function burnPrefix(prefix, burn) {
+  return burn === true ? toBurn(prefix) : prefix;
+}
 
 /** How the app opens the first prompt of a session another session started. */
 const SUB_SESSION_BRIEF = /^(Background|Task) \(from the session\b/;
@@ -171,8 +176,9 @@ function instruction(prefix = WORK_PREFIX, { machine = false } = {}) {
  *   `firstPrompt`: no transcript yet; `fresh`: isFreshSession of the transcript.
  * @returns {{ context: string, sessionTitle: string|null }} `context` '' = nothing to do.
  */
-function titlePlan({ prompt, current, firstPrompt, fresh, resumesShip = false, batchArmed, knownSub = false }) {
-  const prefix = prefixOf(prompt, resumesShip);
+function titlePlan({ prompt, current, firstPrompt, fresh, resumesShip = false, batchArmed, knownSub = false, burn }) {
+  // `burn` (title-scheme 3.2): true while this session's burn is open → 🔥 in place of ⏳.
+  const prefix = burnPrefix(prefixOf(prompt, resumesShip), burn);
   const machine = isMachineTurn(prompt);
   // The model names the topic on a user's first prompt (a sub-session's title comes from start_session).
   const topic = firstPrompt && !machine && !isSubSessionBrief(prompt);
@@ -182,14 +188,14 @@ function titlePlan({ prompt, current, firstPrompt, fresh, resumesShip = false, b
   if (current === null) {
     context = !machine && fresh ? freshInstruction(prefix, { topic }) : instruction(prefix, { machine });
   } else {
-    const next = nextTitle(current, { prefix, machine, batchArmed, sub });
+    const next = nextTitle(current, { prefix, machine, batchArmed, sub, burn });
     context = next === null ? '' : directInstruction(next, {
       shipping: prefix === SHIPPING_PREFIX,
       conceptYields: classify(current) === 'concept-waiting',
       topic,
     });
   }
-  return { context, sessionTitle: context ? earlyTitleOf({ prompt, current, firstPrompt, prefix, machine }) : null };
+  return { context, sessionTitle: context ? earlyTitleOf({ prompt, current, firstPrompt, prefix, machine, burn }) : null };
 }
 
 /**
@@ -197,9 +203,9 @@ function titlePlan({ prompt, current, firstPrompt, fresh, resumesShip = false, b
  * first prompt from the user, and only the prefix on the app's own title — never a
  * topic derived from the prompt (d-who: the model names the topic).
  */
-function earlyTitleOf({ prompt, current, firstPrompt, prefix = prefixOf(prompt), machine = isMachineTurn(prompt), knownSub = false }) {
+function earlyTitleOf({ prompt, current, firstPrompt, prefix = prefixOf(prompt), machine = isMachineTurn(prompt), knownSub = false, burn }) {
   if (machine || !firstPrompt || current === null) return null;
-  return nextTitle(current, { prefix, sub: knownSub || isLinkedBrief(prompt, firstPrompt) });
+  return nextTitle(current, { prefix: burnPrefix(prefix, burn), sub: knownSub || isLinkedBrief(prompt, firstPrompt), burn });
 }
 
 /**
@@ -224,16 +230,16 @@ function threadInstruction(call) {
  * @returns {{ context: string, sessionTitle: null }} never a `sessionTitle`: that
  *   one names the local session, which the person does not see.
  */
-function threadTitlePlan({ prompt, origin, current, resumesShip = false }) {
+function threadTitlePlan({ prompt, origin, current, resumesShip = false, burn }) {
   // `prompt` / `origin` are the dispatcher's unwrapped fields (lib/project-thread.js); a caller without them gets the same split here.
   const view = origin ? { prompt, prompt_origin: origin } : thread.classifyPrompt(prompt);
-  const prefix = prefixOf(view.prompt, resumesShip);
+  const prefix = burnPrefix(prefixOf(view.prompt, resumesShip), burn);
   const machine = isMachineTurn(view.prompt) || view.prompt_origin === 'machine' || thread.isColleagueOrigin(view.prompt_origin);
   let context = '';
   if (current === null) {
     if (!machine) context = threadInstruction(thread.renameCallUnknown(prefix));
   } else {
-    const next = nextTitle(current, { prefix, machine, clamp: false });
+    const next = nextTitle(current, { prefix, machine, clamp: false, burn });
     if (next !== null) context = threadInstruction(thread.renameCall(next));
   }
   return { context, sessionTitle: null };
