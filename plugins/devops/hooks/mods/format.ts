@@ -454,14 +454,18 @@ function paceSignalSvg(bar: BudgetBar, W: number, x: number, fillW: number, y: n
   // Ids unique per bar: several bars inline in one document share one id space (a shared "pg" painted every gap in
   // the first bar's colour).
   const id = `${bar.label}-${W}-${bh}-${Math.round(bar.pct)}-${bar.level}`
-  const breathe = (lo: string, hi: string) => `<animate attributeName="opacity" values="${lo};${hi};${lo}" dur="${dur}" repeatCount="indefinite"/>`
+  // CSS animation, not SMIL: only CSS honours prefers-reduced-motion, which leaves the signal static (gap full, halo faint).
+  const style =
+    `<style>@keyframes pace-gap{0%,100%{opacity:.4}50%{opacity:1}}@keyframes pace-halo{0%,100%{opacity:0}50%{opacity:.45}}` +
+    `.pace-gap{animation:pace-gap var(--pace-dur) ease-in-out infinite}.pace-halo{opacity:0;animation:pace-halo var(--pace-dur) ease-in-out infinite}` +
+    `@media (prefers-reduced-motion:reduce){.pace-gap,.pace-halo{animation:none}.pace-halo{opacity:.3}}</style>`
   const gap = to - from > 0
     ? `<linearGradient id="pg-${id}" x1="${under ? 0 : 1}" x2="${under ? 1 : 0}" y1="0" y2="0"><stop offset="0" stop-color="${c}" stop-opacity="0.7"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></linearGradient>` +
       `<clipPath id="pb-${id}"><rect x="0" y="${y}" width="${W}" height="${bh}" rx="${rx}"/></clipPath>` +
-      `<rect x="${from}" y="${y}" width="${to - from}" height="${bh}" fill="url(#pg-${id})" clip-path="url(#pb-${id})" opacity="0.4">${breathe('0.4', '1')}</rect>`
+      `<rect class="pace-gap" style="--pace-dur:${dur}" x="${from}" y="${y}" width="${to - from}" height="${bh}" fill="url(#pg-${id})" clip-path="url(#pb-${id})"/>`
     : ''
-  const halo = `<rect x="${x - 3}" y="0" width="9" height="${h}" rx="4" fill="${c}" opacity="0">${breathe('0', '0.45')}</rect>`
-  return gap + halo
+  const halo = `<rect class="pace-halo" style="--pace-dur:${dur}" x="${x - 3}" y="0" width="9" height="${h}" rx="4" fill="${c}"/>`
+  return style + gap + halo
 }
 
 /** The card's bar as SVG: lilac time fill with the moving sheen, usage marker, reset watermark. */
