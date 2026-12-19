@@ -864,6 +864,18 @@
         ]
       }
     ],
+    "plugins/devops/deep-knowledge/session-title-scheme.md›Burn›burn.md path": [
+      {
+        "ship": "claude/project-thread-bo47e3",
+        "by": "JerryT2T",
+        "value": "keep #1391 text, path fixed to skills/do-run/modes/burn.md",
+        "decided": true,
+        "at": "2026-12-19T15:55:58.504Z",
+        "hunks": [
+          "02cc0d8acdd5"
+        ]
+      }
+    ],
     "plugins/devops/deep-knowledge/session-title-scheme.md›The topic›pre.title.topic": [
       {
         "ship": "batch/backlog-20261130",

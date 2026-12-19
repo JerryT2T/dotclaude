@@ -23,7 +23,7 @@
  *   replaced session still knows where to look.
  *
  *   Usage:
- *     concept-artifact.js --artifact <page.html> [--out <path>]
+ *     concept-artifact.js --artifact <page.html> [--out <path>] [--thread]
  *         build the copy → { ok, source, out, capabilities, icon, readBack }
  *     concept-artifact.js record --page <page.html> --url <artifact url> [--root <dir>]
  *         after the first publish: remember the artifact for this concept
@@ -73,15 +73,15 @@ const BUILD_SAFE = /^[A-Za-z0-9_.:-]{1,64}$/;
 function safeBuild(build) { return BUILD_SAFE.test(String(build || '')) ? String(build) : ''; }
 
 // Inlined verbatim. `</script` inside the source would end the tag early.
-function wrapperJs(build) {
-  return `(function () {\n${PAGE_SRC.replace(/<\/script/gi, '<\\/script')}\ninstallConceptArtifact(window, { build: '${safeBuild(build)}' });\n})();`;
+function wrapperJs(build, thread = false) {
+  return `(function () {\n${PAGE_SRC.replace(/<\/script/gi, '<\\/script')}\ninstallConceptArtifact(window, { build: '${safeBuild(build)}'${thread ? ', thread: true' : ''} });\n})();`;
 }
 const WRAPPER_JS = wrapperJs('');
 
 /** `build` stamps this build, so an open view can tell that a newer one was published (#1241). */
-function wrapperBlock(build) {
+function wrapperBlock(build, thread = false) {
   const b = safeBuild(build);
-  return `${START}<script${b ? ` data-ca-build="${b}"` : ''}>${wrapperJs(b)}</script>${END}`;
+  return `${START}<script${b ? ` data-ca-build="${b}"` : ''}>${wrapperJs(b, thread)}</script>${END}`;
 }
 
 /** Remove a previously inserted wrapper so a re-run replaces instead of stacking. */
@@ -97,12 +97,12 @@ function stripWrapper(html) {
  * Insert the wrapper right after the opening <head> tag (else <html>).
  * @returns {{ok:true,html:string}|{ok:false,reason:string}}
  */
-function wrap(source, build) {
+function wrap(source, build, thread = false) {
   const html = stripWrapper(String(source));
   const m = /<head(\s[^>]*)?>/i.exec(html) || /<html(\s[^>]*)?>/i.exec(html);
   if (!m) return { ok: false, reason: 'no-head' };
   const at = m.index + m[0].length;
-  return { ok: true, html: html.slice(0, at) + wrapperBlock(build) + html.slice(at) };
+  return { ok: true, html: html.slice(0, at) + wrapperBlock(build, thread) + html.slice(at) };
 }
 
 function defaultOut(src) {
@@ -111,7 +111,7 @@ function defaultOut(src) {
 }
 
 function parseArgs(argv) {
-  const opts = { cmd: 'build', artifact: null, out: null, page: null, url: null, submissions: null, drafts: null, ids: null, root: null, session: null };
+  const opts = { cmd: 'build', artifact: null, out: null, page: null, url: null, submissions: null, drafts: null, ids: null, root: null, session: null, thread: false };
   let i = 0;
   if (argv[0] && !argv[0].startsWith('--')) { opts.cmd = argv[0]; i = 1; }
   for (; i < argv.length; i++) {
@@ -126,6 +126,7 @@ function parseArgs(argv) {
     else if (k === '--ids') { opts.ids = v || null; i++; }
     else if (k === '--root') { opts.root = v || null; i++; }
     else if (k === '--session') { opts.session = v || null; i++; }
+    else if (k === '--thread') opts.thread = true;
   }
   return opts;
 }
@@ -532,7 +533,7 @@ function build(opts) {
   let source;
   try { source = fs.readFileSync(src, 'utf8'); } catch (e) { return { ok: false, reason: 'unreadable', error: e.message }; }
   const build = Date.now().toString(36);
-  const res = wrap(source, build);
+  const res = wrap(source, build, opts.thread);
   if (!res.ok) return res;
   const out = path.resolve(opts.out || defaultOut(src));
   fs.writeFileSync(out, res.html);

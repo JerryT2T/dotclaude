@@ -134,6 +134,12 @@
       },
       {
         "hooks": [
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/pre-tool-use/pre.session.list.limit.js\"", "timeout": 5, "dispatch": "fast" }
+        ],
+        "matcher": "mcp__ccd_session_mgmt__list_sessions"
+      },
+      {
+        "hooks": [
           { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/pre-tool-use/pre.title.topic.js\"", "timeout": 5, "dispatch": "fast" }
         ],
         "matcher": "mcp__ccd_session_mgmt__set_session_title|mcp__hearthbot__rename_thread"
@@ -379,7 +385,8 @@
       {
         "hooks": [
           { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/post-tool-use/post.governor.clear.js\"", "timeout": 5 },
-          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/post-tool-use/post.test.release.js\"", "timeout": 5, "commandFilter": "\\b(?:npm|vitest)\\b" }
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/post-tool-use/post.test.release.js\"", "timeout": 5, "commandFilter": "\\b(?:npm|vitest)\\b" },
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/post-tool-use/post.bash.repeatfail.js\"", "timeout": 5 }
         ],
         "matcher": "Bash|PowerShell"
       },
@@ -405,6 +412,7 @@
           { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/stop/stop.hook.hardend.js\"" },
           { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/stop/stop.flow.guard.js\"" },
           { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/stop/stop.guide.handoff.js\"" },
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/stop/stop.concept.armed.js\"" },
           { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/stop/stop.strict.release.js\"" },
           { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/stop/stop.mcp.reap.js\"" },
           { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/stop/stop.session.autosave.js\"", "timeout": 45 }

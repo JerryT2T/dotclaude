@@ -63,6 +63,7 @@ process.stdin.on('end', () => {
   const tag = shipAlive ? '[ship-guard:manual-pr-tools-deferred]' : '[ship-guard:manual-pr-server-down]';
   const lines = [
     tag + ' BLOCKED: Manual PR creation/merging detected. Use /do-ship for shipping.',
+    'Direct way, so the next attempt does not fail again: invoke the skill devops:do-ship, or call mcp__plugin_devops_dotclaude__ship_run {cwd} (load it first via ToolSearch).',
     'The ship pipeline ensures build-ID, safety checks, version bumps, and proper completion cards.',
     '',
   ];

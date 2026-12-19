@@ -19,17 +19,22 @@ const path = require('path');
  * @param {string} dir
  * @returns {string[]} absolute link paths
  */
-function findReparsePoints(dir) {
+function findReparsePoints(dir, opts = {}) {
   const out = [];
-  let names;
-  try { names = fs.readdirSync(dir); } catch { return out; }
-  for (const n of names) {
-    const p = path.join(dir, n);
-    let st;
-    try { st = fs.lstatSync(p); } catch { continue; }
-    if (st.isSymbolicLink()) out.push(p);
-    else if (st.isDirectory() && n !== 'node_modules' && n !== '.git') out.push(...findReparsePoints(p));
-  }
+  const walk = (d) => {
+    // a budget (opts.stop) cuts the walk short; the list says so with `incomplete`
+    if (opts.stop && opts.stop()) { out.incomplete = true; return; }
+    let names;
+    try { names = fs.readdirSync(d); } catch { return; }
+    for (const n of names) {
+      const p = path.join(d, n);
+      let st;
+      try { st = fs.lstatSync(p); } catch { continue; }
+      if (st.isSymbolicLink()) out.push(p);
+      else if (st.isDirectory() && n !== 'node_modules' && n !== '.git') walk(p);
+    }
+  };
+  walk(dir);
   return out;
 }
 

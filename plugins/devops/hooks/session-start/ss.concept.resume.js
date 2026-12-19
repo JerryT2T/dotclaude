@@ -43,7 +43,8 @@ const http = require('http');
 // The session's directory, not the hook process's: Desktop starts hooks of a
 // worktree session in the repo root (see hook-input sessionCwd).
 // Only as the hook entry point: imported by a test, a sync stdin read blocks forever.
-const sessionCwd = require.main === module ? require('../lib/hook-input').sessionCwd().cwd : process.cwd();
+const sessionInput = require.main === module ? require('../lib/hook-input').sessionCwd() : { cwd: process.cwd(), hook: null };
+const sessionCwd = sessionInput.cwd;
 
 /**
  * The project root that owns the open concept (#1245). Normally the session cwd.
@@ -840,6 +841,11 @@ if (require.main === module) {
     sweepConceptStores(cwd, Date.now(), state && state.html_path);
     const artifactHints = buildArtifactHints(cwd);
     if (artifactHints) process.stdout.write(artifactHints + '\n');
+    // The read-back check died with the previous process: stop.concept.armed asks for it again.
+    try {
+      const sid = sessionInput.hook && sessionInput.hook.session_id;
+      if (sid) fs.rmSync(require('../lib/session-id').sessionFile(require('../lib/concept-armed').MARKER, sid), { force: true });
+    } catch { /* advisory */ }
     // Each start decides the offer afresh (#1239): a leftover never outlives its concept.
     deleteResumeOffer();
     if (!state) process.exit(0);

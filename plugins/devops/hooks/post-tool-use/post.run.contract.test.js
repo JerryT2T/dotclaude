@@ -462,6 +462,13 @@ describe("red-team pass 3 (RT3-*)", () => {
     expect(kinds()).toEqual(["commit"]);
   });
 
+  test("a backgrounded git commit (empty success or task id, no text) is not recorded", () => {
+    RC.arm(dir, { mode: "prompt", sessionId: "s" });
+    run("Bash", { command: 'git commit -m "x"', run_in_background: true }, {});
+    run("Bash", { command: 'git commit -m "x"' }, { stdout: "", backgroundTaskId: "b1x2y3" });
+    expect(kinds()).toEqual([]);
+  });
+
   test("RT3-X2: this session's contract expired without work is announced once", () => {
     RC.arm(dir, { mode: "prompt", flow: "interactive", sessionId: "s" }, { now: Date.now() - 13 * 3600_000 });
     const first = ctxOf(run("Write", { file_path: path.join(dir, ".claude/x.md") }));

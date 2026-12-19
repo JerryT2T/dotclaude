@@ -270,6 +270,9 @@ function flagPath(key) {
 // redirect (#1106 6c) keys its "released, keep the full output" check the same way.
 const { confirmKey, markReleased } = require('../lib/token-guard-release');
 
+// A text Read without limit/offset above this size is always confirmed first.
+const BIG_TEXT_READ_BYTES = 256 * 1024;
+
 // Read hook input from stdin
 let inputData = '';
 process.stdin.setEncoding('utf8');
@@ -336,6 +339,14 @@ process.stdin.on('end', () => {
           const totalLines = content.split('\n').length;
           if (totalLines > 0) est = Math.ceil(est * Math.min(toolInput.limit / totalLines, 1));
         } catch {}
+      }
+      // A big text file read whole (no limit, no offset) is blocked whatever the
+      // plan's threshold, so one call cannot swallow tens of thousands of tokens;
+      // the identical retry still releases it. Images, PDFs and notebooks are priced
+      // on their own terms and exempt.
+      const noRange = !(toolInput.limit > 0) && !(toolInput.offset > 0);
+      if (imageEst == null && noRange && stat.size > BIG_TEXT_READ_BYTES && !/\.(pdf|ipynb)$/i.test(absPath)) {
+        est = Math.max(est, THRESHOLD);
       }
       estimatedTokens = est;
       description = `Read: ${path.relative(process.cwd(), absPath).replace(/\\/g, '/')}`;

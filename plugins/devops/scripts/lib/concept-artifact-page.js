@@ -125,6 +125,9 @@ function pickDecision(list, releasedAt, liveRound) {
 function installConceptArtifact(win, opts) {
   var claude = win.claude;
   var BUILD = String((opts && opts.build) || '');
+  // Published from a Claude Project thread: no wake reaches a thread, not even a
+  // comment wake that reports `sent` (2026-12-18), so the hint shows after every submit.
+  var THREAD = Boolean(opts && opts.thread);
   if (!claude || typeof claude.use !== 'function' || typeof win.fetch !== 'function') return null;
   var doc = win.document || null;
   var realFetch = win.fetch.bind(win);
@@ -274,7 +277,7 @@ function installConceptArtifact(win, opts) {
           return serial(SUBS + '/' + id, function () { return once(function () { return ref.set(data); }); })
             .then(function () {
               wakeClaude(data).then(function (wake) {
-                if (wake !== 'sent') showNoWakeHint();
+                if (wake !== 'sent' || THREAD) showNoWakeHint();
                 try {
                   if (typeof ref.update === 'function') serial(SUBS + '/' + id, function () { return ref.update({ _wake: wake }); }).catch(function () {});
                 } catch (e) { /* diagnostics only */ }
@@ -508,7 +511,7 @@ function installConceptArtifact(win, opts) {
     if (subsBoot) {
       subsBoot = false;
       // A reload while a sent round waits: the hint stays while nobody picked it up and no wake was confirmed.
-      if (list.some(function (d) { return d && d.submitted !== false && !d._picked_up_at && !d._processed_at && d._wake && d._wake !== 'sent'; })) showNoWakeHint();
+      if (list.some(function (d) { return d && d.submitted !== false && !d._picked_up_at && !d._processed_at && (THREAD || (d._wake && d._wake !== 'sent')); })) showNoWakeHint();
       return;
     }
     // Someone else sent the live round: show this view as sent too, so it

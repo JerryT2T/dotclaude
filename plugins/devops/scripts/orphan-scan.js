@@ -25,6 +25,12 @@
  *   remoteOnly = origin branches with unlanded work, no PR and no local copy (cloud sessions)
  *   landedOutside = clean landed worktrees outside .claude/worktrees (nudge only)
  *   truncated = units left unclassified because the repo ran past REPO_BUDGET_MS
+ *   units = { total, scanned } classified units of the repo
+ *   partial (report level) = { reposScanned, reposTotal, unchecked[], unitsScanned,
+ *     unitsTotal, incompleteFolders, budgetMs, reason } when a budget (per worktree
+ *     folder, per repo, overall --budget-ms) cut the scan short: a PARTIAL report,
+ *     the rest is unchecked, never no report. The report is also written after every
+ *     repo (partial.inProgress) so a killed scan leaves what it had.
  *   The SessionStart hook ss.orphan.nudge reads the report (no git calls).
  *
  *   Read-only except `git fetch --prune` (timeout, offline-tolerant) and the
@@ -34,7 +40,7 @@
  *   worktree and anything not landed are never touched.
  *
  *   Usage:
- *     node scripts/orphan-scan.js [--root <dir>] [--repo <path>] [--no-fetch] [--json]
+ *     node scripts/orphan-scan.js [--root <dir>] [--repo <path>] [--no-fetch] [--json] [--budget-ms <n>]
  *     node scripts/orphan-scan.js --clean-landed [--repo <path>] [--apply]
  *   --report <file> overrides the report path (tests).
  */
@@ -57,6 +63,11 @@ const FETCH_TIMEOUT = 60_000;
 // stalled the machine-wide scan; units past it are kept unclassified, `truncated` counts them
 const REPO_BUDGET_MS = 90_000;
 const GIT_TIMEOUT = 15_000;
+// whole machine-wide scan, all repos together; the plugin audit passes a smaller --budget-ms
+const OVERALL_BUDGET_MS = 600_000;
+// the junction walk of ONE worktree folder, and of all folders of one repo
+const FOLDER_BUDGET_MS = 10_000;
+const REPARSE_BUDGET_MS = 60_000;
 
 function gitOut(args, cwd, timeout = GIT_TIMEOUT) {
   try {
@@ -138,7 +149,9 @@ async function scanOne(repo, opts = {}) {
   const self = gitOut(['rev-parse', '--show-toplevel'], process.cwd());
   if (self) scan.units = scan.units.filter((u) => !(u.kind === 'worktree' && hy.normPath(u.path) === hy.normPath(self)));
   const projectsDir = opts.projectsDir === undefined ? hy.defaultProjectsDir() : opts.projectsDir;
-  const deadline = (opts.clock || Date.now)() + (opts.budgetMs ?? REPO_BUDGET_MS);
+  const clock = opts.clock || Date.now;
+  const overall = opts.overallDeadline ?? Infinity;
+  const deadline = Math.min(clock() + (opts.budgetMs ?? REPO_BUDGET_MS), overall);
   const cls = hy.classifyUnits(scan, { ownLinks: true, cwd: repo, projectsDir, fetchMerged: opts.fetchMerged, fetchOpen: opts.fetchOpen, deadline, clock: opts.clock });
 
   const parked = [];
@@ -165,7 +178,7 @@ async function scanOne(repo, opts = {}) {
     entry: {
       path: repo,
       atRisk: cls.atRisk.map((r) => {
-        const concept = r.branch && r.state !== 'landed' ? conceptPageOf(repo, r.branch, scan.defaultBranch) : null;
+        const concept = r.branch && r.state !== 'landed' && clock() < overall ? conceptPageOf(repo, r.branch, scan.defaultBranch) : null;
         return {
         kind: concept ? 'concept' : r.kind, branch: r.branch || null, path: r.path || null, commits: r.commits,
         state: r.state, filesIn: r.filesIn, filesTotal: r.filesTotal, pushed: r.pushed, dirty: r.dirty,
@@ -177,12 +190,13 @@ async function scanOne(repo, opts = {}) {
       stashes: parkRegister.listStashes(repo, now).length,
       landedLeftovers: cls.removable.length,
       // worktree folders still holding junctions/symlinks (into plugin data): never "empty", never recursed into
-      reparseFolders: reparseFolders(repo),
+      reparseFolders: reparseFolders(repo, { clock, deadline: Math.min(clock() + REPARSE_BUDGET_MS, overall), folderBudgetMs: opts.folderBudgetMs }),
       mainOnLanded: cls.mainOnLanded[0] ? cls.mainOnLanded[0].branch : null,
       landedOutside: cls.landedOutside.length,
       // Claude Projects thread work: its own group, never counted as orphaned
       threadWork: (cls.threadWork || []).map((t) => ({ kind: t.kind, branch: t.branch, path: t.path, idleDays: Math.floor(t.ageDays || 0) })),
       remoteOnly: hy.remoteUnlanded(cls.ctx, scan.defaultBranch, now).map((b) => ({ branch: b.name, ageDays: b.ageDays, state: b.state })),
+      units: { total: scan.units.length, scanned: scan.units.length - (cls.truncated || 0) },
       offline: cls.merged === null,
       ...(cls.truncated ? { truncated: cls.truncated } : {}),
     },
@@ -246,8 +260,15 @@ function worktreeTreeActivityMs(wtPath, now) {
   return last;
 }
 
-/** Top-level folders of `<repo>/.claude/worktrees/` that hold reparse points, with those links. */
-function reparseFolders(repo) {
+/**
+ * Top-level folders of `<repo>/.claude/worktrees/` that hold reparse points, with those links.
+ * Each folder's walk has its own budget (`folderBudgetMs`), all folders share `deadline`: a
+ * folder cut short is listed with `incomplete: true` (never swept), folders not reached
+ * after the deadline are listed likewise, with no links.
+ * @param {string} repo
+ * @param {{clock?:()=>number, deadline?:number, folderBudgetMs?:number}} [budget]
+ */
+function reparseFolders(repo, { clock = Date.now, deadline = Infinity, folderBudgetMs = FOLDER_BUDGET_MS } = {}) {
   const base = path.join(repo, '.claude', 'worktrees');
   let names;
   try { names = fs.readdirSync(base); } catch { return []; }
@@ -255,8 +276,10 @@ function reparseFolders(repo) {
   for (const n of names) {
     const p = path.join(base, n);
     try { if (!fs.lstatSync(p).isDirectory()) continue; } catch { continue; }
-    const links = findReparsePoints(p);
-    if (links.length) out.push({ path: p, links });
+    if (clock() > deadline) { out.push({ path: p, links: [], incomplete: true }); continue; }
+    const start = clock();
+    const links = findReparsePoints(p, { stop: () => clock() > deadline || clock() - start > folderBudgetMs });
+    if (links.length || links.incomplete) out.push({ path: p, links: [...links], ...(links.incomplete ? { incomplete: true } : {}) });
   }
   return out;
 }
@@ -294,7 +317,7 @@ function sweepLinkShells(repo, { apply, now }) {
   const would = [];
   if (!reg) return { removed, would };
   for (const f of reparseFolders(repo)) {
-    if (reg.has(normP(f.path)) || !onlyLinksAndDirs(f.path)) continue;
+    if (f.incomplete || reg.has(normP(f.path)) || !onlyLinksAndDirs(f.path)) continue;
     if (now - worktreeTreeActivityMs(f.path, now) < CLEAN_MIN_IDLE_MS) continue;
     if (!apply) { would.push({ kind: 'worktree-shell', path: f.path }); continue; }
     const r = safeRemoveDir(f.path);
@@ -340,6 +363,42 @@ async function cleanLanded(repo, { apply, now = Date.now(), projectsDir, fetch: 
   return { repo, removed: [...done.removed, ...shells.removed], skipped: done.skipped, would };
 }
 
+/**
+ * Scan repos one after the other inside an overall time budget. A repo that
+ * starts after the budget is spent stays unchecked; a repo that starts gets
+ * at most the rest of the budget. Never throws, never returns nothing.
+ * @param {string[]} repos
+ * @param {{fetch?:boolean, budgetMs?:number, clock?:()=>number, scan?:Function, onProgress?:(entries:object[], partial:object|null)=>void}} [o]
+ * @returns {Promise<{entries:object[], partial:object|null}>}
+ */
+async function scanAll(repos, { fetch: doFetch, budgetMs = OVERALL_BUDGET_MS, clock = Date.now, scan = scanOne, onProgress } = {}) {
+  const overallDeadline = clock() + budgetMs;
+  const entries = [];
+  const unchecked = [];
+  const build = (inProgress) => {
+    const unitsTotal = entries.reduce((n, e) => n + ((e.units && e.units.total) || 0), 0);
+    const unitsScanned = entries.reduce((n, e) => n + ((e.units && e.units.scanned) || 0), 0);
+    const incompleteFolders = entries.reduce((n, e) => n + (e.reparseFolders || []).filter((f) => f.incomplete).length, 0);
+    const cut = unchecked.length > 0 || unitsScanned < unitsTotal || incompleteFolders > 0;
+    if (!cut && !inProgress) return null;
+    return {
+      reposScanned: entries.length, reposTotal: repos.length, unchecked: [...unchecked], unitsScanned, unitsTotal, incompleteFolders, budgetMs,
+      ...(inProgress ? { inProgress: true } : {}),
+      reason: unchecked.length || unitsScanned < unitsTotal || incompleteFolders ? 'time budget reached - the rest is unchecked' : 'scan in progress',
+    };
+  };
+  for (const repo of repos) {
+    if (clock() >= overallDeadline) { unchecked.push(repo); continue; }
+    try {
+      const r = await scan(repo, { fetch: doFetch, clock, overallDeadline });
+      if (r) entries.push(r.entry);
+      else unchecked.push(repo);
+    } catch { unchecked.push(repo); /* one broken repo never stops the scan */ }
+    if (onProgress) onProgress(entries, build(true));
+  }
+  return { entries, partial: build(false) };
+}
+
 function writeReport(file, report) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
@@ -348,7 +407,7 @@ function writeReport(file, report) {
 }
 
 function parseArgs(argv) {
-  const a = { cleanLanded: false, apply: false, fetch: true, json: false, root: null, repo: null, report: null };
+  const a = { cleanLanded: false, apply: false, fetch: true, json: false, root: null, repo: null, report: null, budgetMs: OVERALL_BUDGET_MS };
   for (let i = 0; i < argv.length; i++) {
     const v = argv[i];
     if (v === '--clean-landed') a.cleanLanded = true;
@@ -358,6 +417,7 @@ function parseArgs(argv) {
     else if (v === '--root') a.root = argv[++i];
     else if (v === '--repo') a.repo = argv[++i];
     else if (v === '--report') a.report = argv[++i];
+    else if (v === '--budget-ms') { const n = Number(argv[++i]); if (Number.isFinite(n) && n > 0) a.budgetMs = n; }
   }
   return a;
 }
@@ -385,15 +445,13 @@ async function main(argv) {
     return 0;
   }
 
-  const entries = [];
-  for (const repo of repos) {
-    try {
-      const r = await scanOne(repo, { fetch: args.fetch });
-      if (r) entries.push(r.entry);
-    } catch { /* one broken repo never stops the scan */ }
-  }
-  const report = { generatedAt: new Date().toISOString(), root, repos: entries };
-  writeReport(args.report || defaultReportPath(), report);
+  const reportFile = args.report || defaultReportPath();
+  const mk = (entries, partial) => ({ generatedAt: new Date().toISOString(), root, repos: entries, ...(partial ? { partial } : {}) });
+  const { entries, partial } = await scanAll(repos, {
+    fetch: args.fetch, budgetMs: args.budgetMs, onProgress: (e, p) => writeReport(reportFile, mk(e, p)),
+  });
+  const report = mk(entries, partial);
+  writeReport(reportFile, report);
   if (args.json) process.stdout.write(JSON.stringify(report, null, 2) + '\n');
   else {
     for (const e of entries) {
@@ -409,4 +467,4 @@ if (require.main === module) {
   main(process.argv.slice(2)).then((c) => process.exit(c), () => process.exit(0));
 }
 
-module.exports = { reparseFolders, conceptPageOf, cleanupRule, isProtectedBranch, findRepos, mainCheckoutOf, scanOne, cleanLanded, parseArgs, defaultReportPath };
+module.exports = { scanAll, OVERALL_BUDGET_MS, reparseFolders, conceptPageOf, cleanupRule, isProtectedBranch, findRepos, mainCheckoutOf, scanOne, cleanLanded, parseArgs, defaultReportPath };

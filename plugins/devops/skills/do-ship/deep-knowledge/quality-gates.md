@@ -80,7 +80,7 @@ clock does not run while the test step waits on the machine-wide suite lock
 ### Machine load
 
 Before the build, lint and test step, `ship_build` asks the load governor
-(`lib/load-gate.js`, the admission a shell command passes in
+(`mcp-server/ship/lib/load-gate.js`, the admission a shell command passes in
 `pre.governor.gate`). While CPU, disk or RAM is pressed — an app with priority,
 the 80 % budget, short RAM — the step waits and asks again every 5 s; the load
 is read anew before every step, so a machine that frees up is used at once and
