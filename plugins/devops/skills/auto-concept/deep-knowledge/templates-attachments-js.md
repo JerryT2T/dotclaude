@@ -303,7 +303,7 @@ const attachReason = rec => ATTACH_LOCALE[rec.error] || ATTACH_LOCALE.error_gene
 // blob: URL dies with the page).
 const _attachUrls = new WeakMap();
 function attachSrc(rec) {
-  if (rec.blob) { if (!_attachUrls.has(rec.blob)) _attachUrls.set(rec.blob, URL.createObjectURL(rec.blob)); return _attachUrls.get(rec.blob); }
+  if (rec.blob && typeof URL.createObjectURL === 'function') { if (!_attachUrls.has(rec.blob)) _attachUrls.set(rec.blob, URL.createObjectURL(rec.blob)); return _attachUrls.get(rec.blob); }
   if (rec.asset && rec.url) return rec.url;
   return rec.synced && rec.id ? '/attachments/' + rec.id : '';
 }

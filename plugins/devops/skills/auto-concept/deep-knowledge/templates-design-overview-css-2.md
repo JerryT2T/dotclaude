@@ -7,7 +7,7 @@
   -webkit-mask: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='3' fill='black'/%3E%3Cpath d='M12 9V3M9.5 13.5 4 17M14.5 13.5 20 17M12 3l-3-1.5M12 3l3-1.5M4 17l-.5 3M20 17l.5 3'/%3E%3C/svg%3E");
           mask: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='3' fill='black'/%3E%3Cpath d='M12 9V3M9.5 13.5 4 17M14.5 13.5 20 17M12 3l-3-1.5M12 3l3-1.5M4 17l-.5 3M20 17l.5 3'/%3E%3C/svg%3E");
 }
-html[data-theme="light"] .design-quick-q { background: linear-gradient(135deg, color-mix(in srgb, var(--q) 16%, #fff), color-mix(in srgb, var(--q) 5%, #fff)); }
+html[data-theme="light"] .design-quick-q:not([data-active="true"]) { background: linear-gradient(135deg, color-mix(in srgb, var(--q) 16%, #fff), color-mix(in srgb, var(--q) 5%, #fff)); }
 
 /* ── Side-tile label: neighbours only. The variant icon — exactly the
    quick-nav icon, no frame of its own — sits vertically centred just

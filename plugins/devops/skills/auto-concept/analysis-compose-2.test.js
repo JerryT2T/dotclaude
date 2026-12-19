@@ -279,7 +279,11 @@ describe("attachments in the composer", () => {
     w.renderAttachments("a1-note");                         // the engine's own call re-draws the strip too (hooked)
     const item = inst.comp.strip.querySelector(".an-att-i");
     expect(item.dataset.error).toBe("true");
-    expect(item.querySelector(".an-att-r")).not.toBeNull();
+    expect(item.querySelector(".an-att-r"), "no bare glyph").toBeNull();
+    const msg = inst.comp.strip.querySelector(".an-att-msg");
+    expect(msg.getAttribute("role")).toBe("status");
+    expect(msg.querySelector(".an-att-msg-t").textContent).toContain("shot.png");
+    expect(msg.querySelector(".an-att-msg-r")).not.toBeNull();
     rec.error = null; rec.progress = 40;
     w.renderAttachments("a1-note");
     expect(inst.comp.strip.querySelector(".an-att-p").style.width).toBe("40%");
@@ -498,6 +502,9 @@ describe("a question's attachments show once", () => {
 });
 
 describe("attachments on an artifact copy, failed uploads and the big view", () => {
+  // The notes dock's own bar (the analysis composer draws its strip instead).
+  const dockBar = doc => { const b = doc.createElement("div"); b.className = "attach-bar"; b.dataset.attachFor = "a1-note"; b.innerHTML = '<div class="attach-thumbs"></div>'; doc.body.appendChild(b); return b; };
+  const open = (w, ca) => { const inst = ca.instances[0]; ca.go(inst, inst.stages.findIndex(s => s.el.id === "a1")); return inst; };
   test("the artifact's file store takes the upload; the payload names the asset, not a bridge path", async () => {
     const { w, ca } = page(FULL, { engine: true });
     const calls = [];
@@ -516,8 +523,8 @@ describe("attachments on an artifact copy, failed uploads and the big view", () 
     expect(a.path).toBeUndefined();
   });
   test("a failed upload says what failed and why in words, with one retry button", async () => {
-    const { w, doc, ca } = page(FULL, { engine: true });
-    open(w, ca);
+    const { w, doc } = page(FULL, { engine: true });
+    dockBar(doc);
     let fail = true;
     w.__conceptAttachStore = { upload: async () => (fail ? { ok: false, reason: "error_artifact_no_upload" } : { ok: true, meta: { id: "as2", asset: "as2", url: "/_blob/as2" } }) };
     w._attachments.set("a1-note", [{ key: "k", slot: "a1-note", name: "x.png", mime: "image/png", size: 3, blob: new w.Blob([new Uint8Array([1])]), error: "error_artifact_no_upload" }]);
@@ -526,7 +533,7 @@ describe("attachments on an artifact copy, failed uploads and the big view", () 
     const status = doc.querySelector(".attach-status");
     expect(status).not.toBeNull();
     expect(status.getAttribute("role")).toBe("status");
-    expect(status.querySelector(".attach-status-text").textContent).toContain("x.png");
+    expect(status.querySelector(".attach-status-text").textContent).toContain("{{attach.failed}}");   // the build fills in "{name} wurde nicht hochgeladen:"
     expect(status.querySelector(".attach-status-text").textContent).toContain("{{attach.error_artifact_no_upload}}");
     expect(doc.querySelector(".attach-retry"), "no bare glyph button any more").toBeNull();
     fail = false;
@@ -536,8 +543,8 @@ describe("attachments on an artifact copy, failed uploads and the big view", () 
     expect(doc.querySelector(".attach-status"), "gone once it worked").toBeNull();
   });
   test("a click on an image thumbnail opens the big view; Esc closes it", () => {
-    const { w, doc, ca } = page(FULL, { engine: true });
-    open(w, ca);
+    const { w, doc } = page(FULL, { engine: true });
+    dockBar(doc);
     w._attachments.set("a1-note", [{ key: "k", slot: "a1-note", id: "abc", name: "x.png", mime: "image/png", size: 1, synced: true, asset: "abc", url: "/_blob/abc" }]);
     w.renderAttachments("a1-note");
     const thumb = doc.querySelector(".attach-thumb");

@@ -429,13 +429,14 @@ describe("nudges", () => {
     expect(tip.dataset.wait, "held back while the band animates").toBe("true");
     expect(window.localStorage.getItem("hint-nudge-shown:pages"), "not booked yet").toBeNull();
     document.getAnimations = () => [];
+    document.body.classList.remove("dz-intro");   // jsdom fires no animationend
     await new Promise((r) => setTimeout(r, 700));
     expect(tip.dataset.wait, "shows once the page is calm").toBeUndefined();
     expect(window.localStorage.getItem("hint-nudge-shown:pages")).toBe("1");
   }, BOOT_TIMEOUT);
 
   test("the tip card has one home: bottom-left, fixed width, held unseen while it waits", () => {
-    const css = md.match(/\.hk-nudge \{[^}]*\}/)[0];
+    const css = md.match(/^\.hk-nudge \{[^}]*\}/m)[0];
     expect(css).toMatch(/position: fixed; left: 0\.75rem; bottom: 0\.75rem;/);
     expect(css).toMatch(/width: min\(22rem, calc\(100vw - 1\.5rem\)\)/);
     expect(md).toMatch(/\.hk-nudge\[data-wait\], \.hk-nudge\[data-wait\] \* \{ visibility: hidden; animation: none; \}/);
