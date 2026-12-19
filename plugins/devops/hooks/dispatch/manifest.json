@@ -134,6 +134,12 @@
       },
       {
         "hooks": [
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/pre-tool-use/pre.session.list.limit.js\"", "timeout": 5, "dispatch": "fast" }
+        ],
+        "matcher": "mcp__ccd_session_mgmt__list_sessions"
+      },
+      {
+        "hooks": [
           { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/pre-tool-use/pre.title.topic.js\"", "timeout": 5, "dispatch": "fast" }
         ],
         "matcher": "mcp__ccd_session_mgmt__set_session_title|mcp__hearthbot__rename_thread"
