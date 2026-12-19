@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.447.0] — 2026-12-19
+
+### Added
+- Usage bars (card, mods band, devops Home, footer) signal off-pace usage both ways: yellow/red when ahead of the time, mint/green when clearly behind from mid-window on (thresholds 10/25). The gap to the time marker shimmers and the marker halo pulses (static under reduced motion); the footer shows ▲/▼.
+- Concept design overview: a veil dims everything but the differing region when the variants differ in a small part of the preview.
+
+### Changed
+- Usage bars: the time fill is about 20 % darker so the limit reads clearer.
+
+### Fixed
+- Concept run bar: after pickup it reads 2/3 while the next round is built, not 2/2.
+
 ## [0.446.1] — 2026-12-19
 
 ### Changed
