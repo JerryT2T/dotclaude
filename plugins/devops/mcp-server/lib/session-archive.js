@@ -154,7 +154,7 @@ const THREAD_WAITS = {
 export function threadStatus(decision, lang = "de") {
   if (!decision) return "";
   const l = lang === "en" ? "en" : "de";
-  if (decision.resolve) return l === "en" ? "Thread will be resolved" : "Thread wird erledigt";
+  if (decision.resolve) return l === "en" ? "Thread will be marked done" : "Thread wird erledigt";
   const reason = String(decision.reason || "");
   if (!reason || reason === "variant") return "";
   const hold = reason.startsWith("hold:") ? reason.slice(5) : "";

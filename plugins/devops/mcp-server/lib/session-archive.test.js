@@ -229,7 +229,7 @@ describe("session-archive — threadStatus", () => {
   test("nothing owed: the thread is resolved, de and en", () => {
     const d = resolveDecision(shipped(), deps({ desktop: false }));
     expect(threadStatus(d, "de")).toBe("Thread wird erledigt");
-    expect(threadStatus(d, "en")).toBe("Thread will be resolved");
+    expect(threadStatus(d, "en")).toBe("Thread will be marked done");
   });
 
   test.each([

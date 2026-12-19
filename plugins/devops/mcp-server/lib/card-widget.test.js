@@ -1090,8 +1090,8 @@ describe("wrapUpArgs", () => {
     expect(desk).not.toContain("card-thread-status");
     expect(cardWidgetData(baseModel(), "").ts).toBeUndefined();
     const ship = { variant: "ship-successful", key: "ship-successful", buttonsKey: "ship-successful", promoteVersion: "0.411.1" };
-    expect(buttonsFor("ship-successful", "de", { version: "0.411.1", close: "resolve" }).at(-1).label).toBe("Thread lösen");
-    expect(cardWidgetHtml(baseModel({ ...ship, threadStatus: "Thread wird erledigt", close: "resolve" }), "")).toContain("Thread lösen");
+    expect(buttonsFor("ship-successful", "de", { version: "0.411.1", close: "resolve" }).at(-1).label).toBe("Als erledigt markieren");
+    expect(cardWidgetHtml(baseModel({ ...ship, threadStatus: "Thread wird erledigt", close: "resolve" }), "")).toContain("Als erledigt markieren");
     expect(JSON.stringify(buttonsFor("ship-successful", "de", { version: "0.411.1", close: "resolve" }))).not.toMatch(/Archiv/);
   });
 
@@ -1100,7 +1100,7 @@ describe("wrapUpArgs", () => {
     const desk = wrapUpArgs(baseModel({ ...ship, close: "archive" }));
     expect(desk.actions.map((x) => x.label)).toEqual(["promote beta 0.411.1", "Archivieren"]);
     const thread = wrapUpArgs(baseModel({ ...ship, close: "resolve" }));
-    expect(thread.actions.map((x) => x.label)).toEqual(["promote beta 0.411.1", "Löse diesen Thread."]);
+    expect(thread.actions.map((x) => x.label)).toEqual(["promote beta 0.411.1", "Markiere diesen Thread als erledigt."]);
     // The released-beta card ("nach Stable?") too.
     const beta = wrapUpArgs(baseModel({ ...ship, buttonsKey: "released-beta", heading: "👉 🎊 Beta — v0.411.1 — nach Stable?", close: "archive" }));
     expect(beta.actions.map((x) => x.label)).toEqual(["promote stable 0.411.1", "Archivieren"]);
@@ -1109,8 +1109,8 @@ describe("wrapUpArgs", () => {
     expect(all.map((b) => b.label)).toEqual(["Promote beta", "Promote stable", "Archivieren"]);
     expect(all[2]).toMatchObject({ prompt: "Archiviere diese Session.", icon: "archive" });
     expect(all[2].primary).toBeUndefined();
-    expect(buttonsFor("ship-successful", "en", { version: "0.411.1", close: "resolve" }).at(-1)).toMatchObject({ label: "Resolve thread", prompt: "Resolve this thread." });
-    expect(closeButton("de", true).label).toBe("Thread lösen");
+    expect(buttonsFor("ship-successful", "en", { version: "0.411.1", close: "resolve" }).at(-1)).toMatchObject({ label: "Mark as done", prompt: "Mark this thread as done." });
+    expect(closeButton("de", true).label).toBe("Als erledigt markieren");
     // No promote offered (no version, a plain merge, a ready card): no close button.
     expect(buttonsFor("ship-successful", "de", { close: "archive" }).map((b) => b.label)).toEqual([]);
     expect(buttonsFor("ready", "de", { close: "archive" }).map((b) => b.label)).toEqual(["Ship"]);
