@@ -24,9 +24,15 @@ the same hotkeys and tips as a design round. Three jobs:
   `aria-keyshortcuts`: `M` the ☰ menu (open / close), `H` hide / show the
   notes and navigation (the eye), `T` light / dark, `V` the device view (its
   handler lives in § Design JS), `Esc` the menu's ✕. Never while typing in a field, never with a modifier.
-- **Nudges** — a quiet tip tab (`#hk-nudge.hk-nudge`) sitting on top of the
-  status toast: key caps, a text that names the word "Hotkey(s)", a 1.5px
-  timer line, ✕. It appears only when the engine sees the user doing by mouse
+- **Nudges** — one tip card (`#hk-nudge.hk-nudge`) with one home and one
+  size: the bottom-left corner, a fixed width, one line (two at most), the
+  dock tip's look (the lamp in --tip-color; "Wusstest du schon?" is its
+  screen-reader title), key caps, a text that names the word "Hotkey(s)",
+  a 1.5px timer line, ✕. It paints only at a calm, free moment: no chrome
+  animation running (intro, page switch, carousel turn) and nothing but page
+  background under its box (`showTip`: waits up to 12 s, else it is skipped
+  and not counted). Never half over a button, the composer or a card
+  (2026-12-19: the old bottom-centre tab sat on "Los geht's"). It appears only when the engine sees the user doing by mouse
   what a hotkey does faster: switching variants (2 mouse clicks on the quick
   nav in 90 s), clicking through pages (3), opening the dock by click (2),
   and — once — on the first visit
@@ -43,9 +49,7 @@ the same hotkeys and tips as a design round. Three jobs:
   chip; another variant's digit jumps to the same page there. Every nudge is one line (`nowrap` +
   ellipsis) in the calm `--tip-color`, never the amber of open questions.
   `window.conceptHotkeyUsed(id)` reads the used state for the dock tips.
-  **Contract for the toast:** the tab's bottom edge is
-  `bottom: var(--hk-nudge-bottom, 6.5rem)`; the toast code sets that custom
-  property on `:root` to the toast's height + gap (nothing else is shared).
+  The status toast keeps the bottom centre; the card never stacks on it.
   `window.conceptNudge(id, caps, text)` shows one by hand; `window.conceptNudgeSilenced(id)`
   reads the 30-day state.
 
@@ -53,7 +57,7 @@ the same hotkeys and tips as a design round. Three jobs:
 (function wireChromeHotkeys() {
   const T = {
     keys: '{{nudge.keys}}', variants: '{{nudge.variants}}', pages: '{{nudge.pages}}',
-    dock: '{{nudge.dock}}', dismiss: '{{nudge.dismiss}}',
+    dock: '{{nudge.dock}}', dismiss: '{{nudge.dismiss}}', tipTitle: '{{dock.tip_title}}',
     space: '{{design.key_space}}', ctrl: '{{design.key_ctrl}}', click: '{{design.keys_click}}',
     pinDoc: '{{doc.pin_hint}}', pinDesign: '{{design.upin_hint}}'
   };
@@ -279,6 +283,97 @@ the same hotkeys and tips as a design round. Three jobs:
   const sessionShown = new Set();
   // Close-out page: no tips of any kind (Ctrl+click notes still work).
   const finalReportActive = () => !!document.querySelector('section[data-iteration][data-active][data-final-report]');
+
+  // ── The tip card: one home, one size, the right moment ──
+  // Every tip is the same card in the same place: bottom-left corner, one
+  // fixed width, the dock's "Wusstest du schon?" look (💡 + --tip-color).
+  // It never overlaps anything: before it paints, the engine checks that
+  // nothing but the page background lies under its box (calm stage), and that
+  // no chrome animation is still running (intro, page switch, carousel turn,
+  // a panel sliding). Otherwise it waits and checks again; a tip that never
+  // finds a calm, free moment is simply not shown (and not counted).
+  const TIP_WAIT_MS = 500, TIP_WAIT_MAX = 24;
+  // Animations that are content, not chrome: the mocks, the overview clones,
+  // the backdrop, and the tip itself. Infinite loops (a pulsing mock marker)
+  // never count as "busy".
+  const CONTENT_ANIM = '#hk-nudge, [data-screen], .design-ov-scale, [data-ov-demo], #neural-bg';
+  function chromeBusy() {
+    if (body.classList.contains('dz-intro')) return true;
+    if (typeof document.getAnimations !== 'function') return false;
+    return document.getAnimations().some(a => {
+      if (a.playState !== 'running' || !a.effect) return false;
+      const t = a.effect.target;
+      if (!t || !t.closest || t.closest(CONTENT_ANIM)) return false;
+      const end = a.effect.getComputedTiming ? a.effect.getComputedTiming().endTime : Infinity;
+      return Number.isFinite(end);
+    });
+  }
+  // Free = every sample point of the card's box hits only page background:
+  // the root, the backdrop canvas, or a wrapper that covers (nearly) the
+  // whole viewport. A card, a control, a text block or the composer is an
+  // obstacle. No layout engine (jsdom) → free.
+  function tipSlotFree(node) {
+    if (typeof document.elementFromPoint !== 'function') return true;
+    const r = node.getBoundingClientRect();
+    if (!(r.width > 0 && r.height > 0)) return true;
+    const vw = window.innerWidth, vh = window.innerHeight;
+    const background = el => !el || el === document.documentElement || el === body || el.id === 'neural-bg'
+      || (() => { const b = el.getBoundingClientRect(); return b.width >= vw * 0.8 && b.height >= vh * 0.8; })();
+    for (const fx of [0.04, 0.5, 0.96]) {
+      for (const fy of [0.08, 0.5, 0.92]) {
+        if (!background(document.elementFromPoint(r.left + r.width * fx, r.top + r.height * fy))) return false;
+      }
+    }
+    return true;
+  }
+  // Builds the card hidden, then shows it at the first calm, free moment.
+  // `opts.now`: a user-triggered tip (Ctrl held) does not wait for animations.
+  // Returns false only when it can never show; `onShow` books the shown count.
+  let pending = null;
+  function showTip(id, caps, text, ms, opts) {
+    const node = mk('div', 'hk-nudge');
+    node.id = 'hk-nudge';
+    node.setAttribute('role', 'status');
+    node.dataset.nudge = id;
+    const head = mk('span', 'hk-nudge-head', T.tipTitle);
+    const keys = mk('span', 'hk-nudge-keys');
+    caps.forEach(c => keys.appendChild(mk('kbd', 'hk-nudge-key', c)));
+    const line = mk('span', 'hk-nudge-line');
+    line.append(keys, mk('span', 'hk-nudge-text', text));
+    node.append(head, line);
+    if (opts.dismiss) {
+      const x = mk('button', 'hk-nudge-x', '✕');
+      x.type = 'button';
+      x.setAttribute('aria-label', T.dismiss);
+      x.dataset.tip = T.dismiss;
+      x.dataset.tipTier = 'info';
+      x.addEventListener('click', () => { silence(id); hideNudge(); });
+      node.appendChild(x);
+    }
+    const timer = mk('i', 'hk-nudge-timer');
+    timer.style.animationDuration = ms + 'ms';
+    node.appendChild(timer);
+    node.dataset.wait = 'true';
+    document.body.appendChild(node);
+    let tries = 0;
+    const attempt = () => {
+      pending = null;
+      if (!node.isConnected) return;
+      const blocked = body.classList.contains('anno-hidden') || body.classList.contains('panel-open')
+        || body.classList.contains('hk-keys') || finalReportActive();
+      if (!blocked && (opts.now || !chromeBusy()) && tipSlotFree(node)) {
+        delete node.dataset.wait;
+        if (opts.onShow) opts.onShow();
+        current = { node, timer: setTimeout(hideNudge, ms) };
+        return;
+      }
+      if (opts.now || ++tries > TIP_WAIT_MAX) { node.remove(); if (current && current.node === node) current = null; return; }
+      pending = setTimeout(attempt, TIP_WAIT_MS);
+      current = { node, timer: pending };
+    };
+    attempt();
+    return true;
+  }
   function nudge(id, caps, text) {
     if (finalReportActive()) return false;
     // Calm view (the eye): no new tips while the layer is hidden.
@@ -288,24 +383,10 @@ the same hotkeys and tips as a design round. Three jobs:
     const shows = Number(read(SHOWN + id)) || 0;
     if (shows >= (MAX_SHOWS[id] || 2)) return false;
     sessionShown.add(id);
-    write(SHOWN + id, String(shows + 1));
-    lastShown = Date.now();
-    const node = mk('div', 'hk-nudge');
-    node.id = 'hk-nudge';
-    node.setAttribute('role', 'status');
-    node.dataset.nudge = id;
-    const keys = mk('span', 'hk-nudge-keys');
-    caps.forEach(c => keys.appendChild(mk('kbd', 'hk-nudge-key', c)));
-    const x = mk('button', 'hk-nudge-x', '✕');
-    x.type = 'button';
-    x.setAttribute('aria-label', T.dismiss);
-    x.dataset.tip = T.dismiss;
-    x.dataset.tipTier = 'info';
-    x.addEventListener('click', () => { silence(id); hideNudge(); });
-    node.append(keys, mk('span', 'hk-nudge-text', text), x, mk('i', 'hk-nudge-timer'));
-    document.body.appendChild(node);
-    current = { node, timer: setTimeout(hideNudge, 9000) };
-    return true;
+    return showTip(id, caps, text, 9000, {
+      dismiss: true,
+      onShow: () => { write(SHOWN + id, String(shows + 1)); lastShown = Date.now(); },
+    });
   }
   window.conceptNudge = nudge;
   window.conceptNudgeSilenced = silenced;
@@ -338,19 +419,12 @@ the same hotkeys and tips as a design round. Three jobs:
     const shows = Number(read(pinTipKey)) || 0;
     if (shows >= PIN_TIP_MAX) return false;
     hideNudge();
-    write(pinTipKey, String(shows + 1));
-    const node = mk('div', 'hk-nudge');
-    node.id = 'hk-nudge';
-    node.setAttribute('role', 'status');
-    node.dataset.nudge = 'pin-tip';
-    const keys = mk('span', 'hk-nudge-keys');
-    keys.appendChild(mk('kbd', 'hk-nudge-key', T.ctrl));
-    const timer = mk('i', 'hk-nudge-timer');
-    timer.style.animationDuration = PIN_TIP_MS + 'ms';
-    node.append(keys, mk('span', 'hk-nudge-text', (kind === 'doc' ? T.pinDoc : T.pinDesign).replace(/^\s*\+\s*/, '')), timer);
-    document.body.appendChild(node);
-    current = { node, timer: setTimeout(hideNudge, PIN_TIP_MS) };
-    return true;
+    let shown = false;
+    showTip('pin-tip', [T.ctrl], (kind === 'doc' ? T.pinDoc : T.pinDesign).replace(/^\s*\+\s*/, ''), PIN_TIP_MS, {
+      now: true,
+      onShow: () => { shown = true; write(pinTipKey, String(shows + 1)); },
+    });
+    return shown;
   }
   window.conceptPinTip = pinTip;
   document.addEventListener('keydown', e => {
@@ -439,31 +513,54 @@ body.hk-keys .hk-nudge { display: none !important; }
 .hk-pin-example { animation-name: hk-fade; }
 @keyframes hk-fade { from { opacity: 0; } }
 
-/* Nudge tab: quiet, almost no background, coloured key caps, 1.5px timer line. */
+/* Tip card: ONE home and ONE size for every tip — bottom-left corner, fixed
+   width, the dock tip's look (lamp + "Wusstest du schon?" in --tip-color),
+   key caps, a 1.5px timer line, ✕. showTip() paints it only where nothing
+   lies under it, so it never half-covers a control or a text. */
 .hk-nudge {
-  position: fixed; left: 50%; bottom: var(--hk-nudge-bottom, 6.5rem); transform: translateX(-50%); z-index: 9000;
-  display: flex; align-items: center; gap: 0.6rem; max-width: min(92vw, 560px); box-sizing: border-box;
-  padding: 0.4rem 0.7rem 0.45rem; border-radius: 12px 12px 0 0; overflow: hidden;
-  font-size: 0.9rem; color: var(--text-secondary, #8b949e); white-space: nowrap;
-  background: color-mix(in srgb, var(--panel-bg, #0d1117) 55%, transparent);
-  backdrop-filter: blur(6px); animation: hk-nudge-in 0.25s ease both;
+  position: fixed; left: 0.75rem; bottom: 0.75rem; z-index: 9000;
+  display: flex; align-items: center; gap: 0.5rem;
+  width: min(22rem, calc(100vw - 1.5rem)); box-sizing: border-box;
+  padding: 0.4rem 0.4rem 0.45rem 0.65rem; border-radius: 12px; overflow: hidden;
+  font-size: 0.82rem; line-height: 1.35; color: var(--text-secondary, #8b949e);
+  background: color-mix(in srgb, var(--tip-color, #3fa7d6) 9%, var(--panel-bg, #0d1117));
+  border: 1px solid color-mix(in srgb, var(--tip-color, #3fa7d6) 26%, transparent);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+  animation: hk-nudge-in 0.25s ease both;
 }
-.hk-nudge-keys { display: inline-flex; gap: 0.25rem; }
+/* The lamp names it a tip (its title stays for screen readers only), so
+   the card is one line for every short tip: low enough to fit under the
+   overview's cards. */
+.hk-nudge-head {
+  display: inline-flex; align-items: center; flex: none; font-size: 0; color: var(--tip-color, #3fa7d6);
+}
+.hk-nudge-head::before {
+  content: ""; flex: none; width: 13px; height: 13px; background: currentColor;
+  -webkit-mask: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1a5 5 0 0 0-3.1 8.9c.6.5 1.1 1.2 1.1 2V12h4v-.1c0-.8.5-1.5 1.1-2A5 5 0 0 0 8 1zM6 13h4v.5A1.5 1.5 0 0 1 8.5 15h-1A1.5 1.5 0 0 1 6 13.5z'/%3E%3C/svg%3E");
+          mask: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1a5 5 0 0 0-3.1 8.9c.6.5 1.1 1.2 1.1 2V12h4v-.1c0-.8.5-1.5 1.1-2A5 5 0 0 0 8 1zM6 13h4v.5A1.5 1.5 0 0 1 8.5 15h-1A1.5 1.5 0 0 1 6 13.5z'/%3E%3C/svg%3E");
+}
+.hk-nudge-line { flex: 1; display: flex; align-items: baseline; gap: 0.5rem; min-width: 0; }
+.hk-nudge-keys { display: inline-flex; flex: none; gap: 0.25rem; }
 .hk-nudge-key {
-  min-width: 1.5rem; padding: 0.1rem 0.4rem; border-radius: 6px; text-align: center; font: inherit; font-weight: 800;
+  min-width: 1.4rem; padding: 0.05rem 0.38rem; border-radius: 6px; text-align: center; font: inherit; font-weight: 800;
   color: #04141c; background: var(--tip-color, #3fa7d6); box-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
 }
-.hk-nudge-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Two lines at most: the pool's texts are short; the clamp is the safety net. */
+.hk-nudge-text { min-width: 0; color: var(--text-color, #c9d1d9); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .hk-nudge-x {
-  flex: none; width: 1.5rem; height: 1.5rem; padding: 0; border: 0; border-radius: 50%; background: transparent;
-  color: inherit; font: inherit; cursor: pointer;
+  flex: none; width: 1.4rem; height: 1.4rem; padding: 0; border: 0; border-radius: 50%; background: transparent;
+  color: inherit; font: inherit; font-size: 0.75rem; cursor: pointer;
 }
-.hk-nudge-x:hover, .hk-nudge-x:focus-visible { background: rgba(255, 255, 255, 0.1); color: var(--text, #e6edf3); }
+.hk-nudge-x:hover, .hk-nudge-x:focus-visible { background: color-mix(in srgb, var(--text-color, #c9d1d9) 12%, transparent); color: var(--text, #e6edf3); }
 .hk-nudge-timer {
   position: absolute; left: 0; bottom: 0; height: 1.5px; width: 100%; transform-origin: 0 50%;
   background: var(--tip-color, #3fa7d6); animation: hk-nudge-timer 9s linear both;
 }
-@keyframes hk-nudge-in { from { opacity: 0; transform: translateX(-50%) translateY(6px); } }
+html[data-theme="light"] .hk-nudge { background: color-mix(in srgb, var(--tip-color, #3fa7d6) 8%, #fff); box-shadow: 0 10px 26px rgba(31, 35, 40, 0.14); }
+/* Waiting for a calm, free moment: laid out (for the slot test) but unseen,
+   its entry and timer animations held until it really shows. */
+.hk-nudge[data-wait], .hk-nudge[data-wait] * { visibility: hidden; animation: none; }
+@keyframes hk-nudge-in { from { opacity: 0; transform: translateY(6px); } }
 @keyframes hk-nudge-timer { to { transform: scaleX(0); } }
 @media (prefers-reduced-motion: reduce) {
   .hk-badge, .hk-pin-example, .hk-nudge { animation: none; }

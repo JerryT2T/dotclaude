@@ -253,9 +253,7 @@ html [data-analysis] .an-inl input[type=text]:not(.map-state):is(*, :focus, :foc
 /* attachments: thumbnails floating over the chat, right above the field, left to right (wrapping upwards) */
 .an-strip { position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); z-index: 2; display: flex; flex-wrap: wrap; align-content: flex-end; gap: 8px; padding: 0 4px; pointer-events: none; }
 .an-strip[hidden] { display: none; }
-/* the hotkey tip sits right above the notes field, like the status pill - never across the chat or the field */
-body:has(.an-comp) .hk-nudge { bottom: calc(var(--an-comp-top, 5.5rem) + 14px); }
-body:has(.an-comp):has(.jr-toast:not([hidden])) .hk-nudge { bottom: calc(var(--an-comp-top, 5.5rem) + 92px); }
+/* The hotkey tip card has its own bottom-left home (templates-design-hotkeys.md § Nudges): no lift here. */
 body:has(.an-strip:not([hidden])) .jr-toast, body:has(.an-strip:not([hidden])) .frozen-bar { bottom: calc(var(--an-comp-top, 1.25rem) + 78px); }
 .an-strip > * { pointer-events: auto; }
 .an-att-i { position: relative; flex: none; height: 56px; border-radius: 10px; border: 1px solid var(--an-bd2); background: var(--an-s2); box-shadow: 0 6px 18px rgba(0,0,0,.35); overflow: hidden; }

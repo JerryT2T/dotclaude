@@ -1,6 +1,14 @@
 # Concept templates, part 19 of 55: Template: design — variant overview CSS (≥2 designs) (continued 2)
 
 ```css
+/* The "Analyse" segment's glyph: a small neuron, the analysis backdrop's motif. */
+.design-quick-q::before {
+  content: ""; flex: none; width: 0.95rem; height: 0.95rem; background: currentColor;
+  -webkit-mask: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='3' fill='black'/%3E%3Cpath d='M12 9V3M9.5 13.5 4 17M14.5 13.5 20 17M12 3l-3-1.5M12 3l3-1.5M4 17l-.5 3M20 17l.5 3'/%3E%3C/svg%3E");
+          mask: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='3' fill='black'/%3E%3Cpath d='M12 9V3M9.5 13.5 4 17M14.5 13.5 20 17M12 3l-3-1.5M12 3l3-1.5M4 17l-.5 3M20 17l.5 3'/%3E%3C/svg%3E");
+}
+html[data-theme="light"] .design-quick-q { background: linear-gradient(135deg, color-mix(in srgb, var(--q) 16%, #fff), color-mix(in srgb, var(--q) 5%, #fff)); }
+
 /* ── Side-tile label: neighbours only. The variant icon — exactly the
    quick-nav icon, no frame of its own — sits vertically centred just
    outside the hover chevron, so the chevron points at it — no name (the
@@ -199,7 +207,9 @@ html[data-theme="light"] .design-ov {
   --dz-ov-shadow: 0 18px 48px rgba(31, 35, 40, 0.14);
 }
 html[data-theme="light"] .design-ov-overlay { box-shadow: 0 10px 28px rgba(31, 35, 40, 0.12); }
-html[data-theme="light"] .design-ov-slide[data-pos="cur"] .design-ov-overlay:not(:hover):not(:focus-within) { opacity: 0.88; }
+html[data-theme="light"] .design-ov-slide:is([data-pos="prev"], [data-pos="next"]) :is(.design-ov-preview, .design-ov-qcard)::after {
+  background: linear-gradient(90deg, rgba(246, 248, 250, var(--dz-ov-veil-in, 0.5)), rgba(246, 248, 250, var(--dz-ov-veil-out, 0.68)));
+}
 html[data-theme="light"] .design-ov-kicker { color: var(--text-secondary, #59636e); opacity: 1; }
 html[data-theme="light"] .design-ov-slide[data-pos="cur"] .design-ov-preview:hover,
 html[data-theme="light"] .design-ov-slide[data-pos="cur"] .design-ov-preview:focus-visible {

@@ -297,7 +297,9 @@ It is decoration, so it never competes with the text: low alpha, accent colour
 only, `pointer-events: none`, behind every element (`z-index: -1`, the body
 background propagates to the canvas below it). Off on design rounds (the mock
 is the stage), but on while an analysis view of a design round is open: that
-view is the same document page and has no mock behind it. Static under `prefers-reduced-motion`, paused while the tab is
+view is the same document page and has no mock behind it. The variant
+overview (≥2 designs) carries it too, a notch quieter: its stage holds cards,
+not a mock, and it should read as the same place as the analysis. Static under `prefers-reduced-motion`, paused while the tab is
 hidden, ~30 fps. It reads like a micrograph: depth-of-field blur per plane,
 shaded tubes for every strand, lit spheres with a nucleus for the somata —
 all pre-rendered once per plane, so a frame only
@@ -308,6 +310,10 @@ draws three bitmaps plus the impulses.
 html[data-theme="light"] #neural-bg { opacity: .24; }
 html[data-template="design"] #neural-bg { display: none; }
 html[data-template="design"] body[data-view-active="true"]:has(section[data-view-kind="analysis"][data-view-active="true"]) #neural-bg { display: block; }
+/* The variant overview is a stage around cards, not a mock: it shares the
+   analysis backdrop, a notch quieter, so both read as one place. */
+html[data-template="design"] body[data-overview-active="true"]:not([data-view-active="true"]) #neural-bg { display: block; opacity: .26; }
+html[data-theme="light"][data-template="design"] body[data-overview-active="true"]:not([data-view-active="true"]) #neural-bg { opacity: .16; }
 @media print { #neural-bg { display: none; } }
 ```
 
@@ -322,7 +328,8 @@ html[data-template="design"] body[data-view-active="true"]:has(section[data-view
   if (!ctx) return;
   const still = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const off = () => document.documentElement.dataset.template === 'design'
-    && !(document.body.dataset.viewActive === 'true' && document.querySelector('section[data-view-kind="analysis"][data-view-active="true"]'));
+    && !(document.body.dataset.viewActive === 'true' && document.querySelector('section[data-view-kind="analysis"][data-view-active="true"]'))
+    && !(document.body.dataset.overviewActive === 'true' && document.body.dataset.viewActive !== 'true');
   // Back -> front: drawn size, share of cells, tissue alpha, parallax depth, depth-of-field blur.
   const PLANES = [{ s: 0.55, share: 0.42, a: 0.45, z: 0.35, blur: 1.6 }, { s: 0.8, share: 0.34, a: 0.7, z: 0.65, blur: 0.6 }, { s: 1.1, share: 0.24, a: 1, z: 1, blur: 0 }];
   const PAD = 40;
@@ -519,8 +526,9 @@ html[data-template="design"] body[data-view-active="true"]:has(section[data-view
   document.addEventListener('visibilitychange', kick);
   document.addEventListener('iteration:changed', kick);
   if (window.MutationObserver) new MutationObserver(() => { color(); layers = PLANES.map((_, p) => paintPlane(p)); kick(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-template'] });
-  // Opening an analysis view of a design round wakes the loop (off() stopped it).
-  if (window.MutationObserver) new MutationObserver(kick).observe(document.body, { attributes: true, subtree: true, attributeFilter: ['data-view-active'] });
+  // Opening an analysis view of a design round, or its variant overview,
+  // wakes the loop (off() stopped it).
+  if (window.MutationObserver) new MutationObserver(kick).observe(document.body, { attributes: true, subtree: true, attributeFilter: ['data-view-active', 'data-overview-active'] });
   color(); build(); kick();
 })();
 ```

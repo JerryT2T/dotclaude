@@ -1056,6 +1056,8 @@ returns — the single-design page is untouched.
     if (fab && fab.offsetWidth) half = Math.min(half, fab.offsetLeft - vw / 2 - GAP);
     quick.style.maxWidth = Math.max(0, Math.floor(2 * half)) + 'px';
   }
+  // The header can grow later (the Live-Treue chip moves in): re-measure then.
+  window.designFitQuickBand = fitQuickBand;
   let quickFavOn = false;
   // The variant the reader is looking at: the open design, or the centred
   // overview slide.
