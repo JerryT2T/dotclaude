@@ -396,6 +396,12 @@ must see their own language. The locale hint is authoritative.
 | `attach.uploading`             | Uploading…                      | Wird hochgeladen… |
 | `attach.remove`                | Remove attachment                | Anhang entfernen |
 | `attach.retry`                 | Retry upload                     | Upload wiederholen |
+| `attach.retry_now`             | Try again                        | Erneut versuchen |
+| `attach.failed`                | {name} was not uploaded:         | {name} wurde nicht hochgeladen: |
+| `attach.open`                  | Show large                       | Groß anzeigen |
+| `attach.close`                 | Close                            | Schließen |
+| `attach.error_artifact_no_upload` | only editors of this page can attach files here; describe it in the note | hier können nur Bearbeiter dieser Seite Dateien anhängen; beschreib es in der Notiz |
+| `attach.error_artifact_type`   | this file type cannot be stored on this page | diesen Dateityp kann diese Seite nicht speichern |
 | `voice.mic_start` | Dictate (click again or Enter to finish) | Diktieren (erneut klicken oder Enter zum Beenden) |
 | `voice.mic_stop` | Stop dictation | Diktat beenden |
 | `voice.mode_on` | Voice mode on: everything you say is appended to the notes of this page | Sprachmodus an: alles Gesagte wird an die Notizen dieser Seite angehängt |

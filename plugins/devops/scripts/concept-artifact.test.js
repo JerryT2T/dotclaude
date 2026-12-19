@@ -595,7 +595,7 @@ describe("session side — record, digest, mark", () => {
     expect(res.out).toBe(path.join(dir, "2026-09-28-x.artifact.html"));
     expect(stripWrapper(fs.readFileSync(res.out, "utf8"))).toBe(PAGE);
     expect(fs.readFileSync(src, "utf8")).toBe(PAGE);
-    expect(res.capabilities).toEqual({ db: {}, user: {}, comments: {} });
+    expect(res.capabilities).toEqual({ db: {}, user: {}, comments: {}, assets: {} });
     expect(res.icon).toBe("compass");
     expect(res.readBack).toEqual([
       expect.objectContaining({ tool: "ArtifactData", action: "list", collection: "submissions" }),
