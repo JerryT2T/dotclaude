@@ -13,7 +13,9 @@ The bottom of every live panel is ONE row plus ONE status line (CSS in
   iterate submit, unchanged semantics), right half 🤖 (tooltip "Rethinking").
   After an iterate submit it mirrors: ✓ left, the right half fills as the
   **run bar** "Rethinking x/y" — `x/y` = done / visible steps of
-  `#status-steps`, tooltip = the active step's label.
+  `#status-steps` plus one step for the new round going live (rethinking /
+  next stage only: a picked-up round reads 2/3, never a full bar before the
+  reload), tooltip = the active step's label.
 - **Lock** (`#jr-lock`, yellow circle, tooltip "Genug Runden? Jetzt
   umsetzen"): click = unlock (`data-phase="unlock"`, local UI state, never
   persisted). The round toggle shrinks into the mini toggle (`.jr-mini`,
@@ -75,12 +77,19 @@ function journeyCounter(phase) {
   const vis = [...list.querySelectorAll('li[data-step]')].filter(li => !li.hidden);
   if (!vis.length) return null;
   const done = vis.filter(li => li.dataset.state === 'done').length;
+  // Rethinking / next stage end with the page reloading onto the new round,
+  // which no step of the list marks: count it as one more step, so a picked-up
+  // submission reads 2/3 "In Arbeit" while Claude builds the round, never a
+  // full 2/2 bar that looks finished (a 25-minute round sat at 2/2).
+  const extra = (phase === 'rethinking' || phase === 'staging') ? 1 : 0;
+  const total = vis.length + extra;
   const act = vis.find(li => li.dataset.state === 'active') || vis[vis.length - 1];
-  const lab = act.querySelector('.step-label[data-state-label="active"]') || act.querySelector('.step-label');
-  const idx = vis.indexOf(act) + 1;
-  return { done, total: vis.length,
-    tip: '{{panel.journey_step}}'.replace('{n}', String(idx)).replace('{m}', String(vis.length))
-      .replace('{label}', lab ? lab.textContent.trim() : '') };
+  const building = extra && done === vis.length;
+  const lab = building ? null : (act.querySelector('.step-label[data-state-label="active"]') || act.querySelector('.step-label'));
+  const idx = building ? total : vis.indexOf(act) + 1;
+  return { done, total,
+    tip: '{{panel.journey_step}}'.replace('{n}', String(idx)).replace('{m}', String(total))
+      .replace('{label}', building ? '{{panel.step_received}}' : (lab ? lab.textContent.trim() : '')) };
 }
 
 function paintRunBar(run, phase, paused) {
