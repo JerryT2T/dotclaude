@@ -35,6 +35,19 @@ const IDLE5 = { pct: 0, resetInMinutes: null };
 const WK = { pct: 50, resetInMinutes: 5000 };
 const rows = (text) => text.split("\n").filter((l) => /^(5h|Wk|Fb)\s/.test(l)).map((l) => l.slice(0, 2));
 
+describe("pace both ways (usage-pace-signal concept)", () => {
+  test("a weekly window clearly behind the time shows from the second half, mint then green", () => {
+    // 2 d left of 7: ~71 % of the week gone.
+    const mint = buildBudgetModel(snap("Max", IDLE5, { pct: 58, resetInMinutes: 2880 }), 1, 1, "");
+    expect(mint.bars.map((x) => [x.label, x.level])).toEqual([["Wk", "mint"]]);
+    const green = buildBudgetModel(snap("Max", IDLE5, { pct: 20, resetInMinutes: 2880 }), 1, 1, "");
+    expect(green.bars.map((x) => [x.label, x.level])).toEqual([["Wk", "green"]]);
+    expect(green.warn).toBe(true);
+    // First half of the week: low usage is no signal, the window stays hidden.
+    expect(buildBudgetModel(snap("Max", IDLE5, { pct: 2, resetInMinutes: 8000 }), 1, 1, "").omitted).toBe(true);
+  });
+});
+
 describe("5h row follows the usage data, never the plan name (U1, U3, #1217), every surface", () => {
   const SEEN = { fiveHourSeen: true };
   const LABELS = ["Free", "Pro", "Max", "Ultra", "Team", "Max Plan", "Unknown Tier", undefined];
@@ -131,12 +144,13 @@ describe("Fable bar (U11)", () => {
     expect(buildBudgetModel(ultra(FB(0, 600), { pct: 50, resetInMinutes: 600 }), 1, 1, "").bars.map((b) => b.label)).toEqual(["Wk"]);
   });
   test("card: SAME rule as Wk - a used limit on pace stays hidden, ahead of pace or in the last 24 h it shows", () => {
-    expect(buildBudgetModel(ultra(FB(5, 5000)), 1, 1, "").bars.map((b) => b.label)).toEqual([]);
+    // 6000 min left: first half of the week, so a low percent is no behind-pace signal either.
+    expect(buildBudgetModel(ultra(FB(5, 6000)), 1, 1, "").bars.map((b) => b.label)).toEqual([]);
     expect(buildBudgetModel(ultra(FB(70, 5000)), 1, 1, "").bars.map((b) => b.label)).toEqual(["Fb"]);
     expect(buildBudgetModel(ultra(FB(5, 600), { pct: 5, resetInMinutes: 600 }), 1, 1, "").bars.map((b) => b.label)).toEqual(["Wk", "Fb"]);
   });
   test("card terminal fallback follows the same rule", () => {
-    expect(rows(renderUsageMeterForCard(ultra(FB(5, 5000)), 1, 1, ""))).toEqual(["Wk"]);
+    expect(rows(renderUsageMeterForCard(ultra(FB(5, 6000)), 1, 1, ""))).toEqual(["Wk"]);
     expect(rows(renderUsageMeterForCard(ultra(FB(70, 5000)), 1, 1, ""))).toEqual(["Wk", "Fb"]);
   });
   test("a plan without a scoped limit has none: Pro and Max output has no Fb", () => {
