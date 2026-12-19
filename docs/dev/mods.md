@@ -163,7 +163,7 @@ report claims the opposite. Hence the per-ping log and the self-disable rule.
 | `claude -p`, Agent SDK | yes | no |
 | Cloud session | only if the plugin reaches it | no |
 | Remote Control viewer (claude.ai/code, mobile, Desktop view of an RC session) | yes (on the machine) | no — only the local terminal draws (anthropics/claude-code#99217, #101256, #111514) |
-| Claude Projects thread on this machine | yes | no — the Projects view attaches no mod surface (`$.session.surfaces()` empty), the band is never asked for |
+| Claude Projects thread on this machine | yes | yes since the Desktop thread side panel draws the band (seen 2026-12-19); before that no surface was attached. The band draws its compact form there (below) |
 | Claude Projects main chat (coordinator) | no — a cloud session without the local plugin | no |
 
 **Projects threads (checked 2026-11-24 and 2026-11-27).** Measured: the devops
@@ -176,6 +176,22 @@ about Projects threads; the only route is modifying the Desktop app, which we
 do not do. In a thread the plugin speaks through the thread tools (progress
 checklist, card widget, thread title). Re-check when one of the issues above
 closes.
+
+**Compact band in a Projects thread (2026-12-19).** The Desktop thread side
+panel (~450 px) now draws the band. Seen there in the full layout: the card
+title image shrank to unreadable size (its width is a fixed pixel estimate),
+the time box overlapped the rail, the 30-cell rail and divider took a third of
+the width, the bars' reset labels overlapped, and heading + Ship repeated the
+thread's own card widget right above. So once a session is known as a thread
+(a wake / relay prompt in `turn.start`, `isThreadPrompt`, or any
+`mcp__hearthbot__*` tool call; the `devops.inThread` atom), the Desktop band is
+one wrapping row `slim`: the status word (while no footer row was drawn), the
+running step (hourglass + step, ≤ 48 characters), then right the ring chip,
+the relevant usage as numbers (`footerUsageEl`), the 📋 / 🧹 chips and Compact.
+No card part (title, heading, points, buttons, time), no rail, no bars row.
+Recap, concept offer, info card, batch and cleanup run rows stay, without the
+fixed info width. The mod cannot measure width, so the switch is the thread
+signal, not the panel size.
 
 **Band marker is not a health signal.** `devops-band-active.json` is written
 only while a client asks the band to draw, i.e. while a person has that
