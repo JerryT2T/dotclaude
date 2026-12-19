@@ -108,7 +108,21 @@ tab is on screen and refuses a change there.
         const note = isLive ? (shown.getAttribute('data-fidelity-note') || '') : '';
         chip.hidden = !isLive;
         chip.classList.toggle('is-approx', approx);
-        if (chipNote) chipNote.textContent = [approx ? '{{fidelity.chip_approx}}' : '', note].filter(Boolean).join(' · ');
+        const noteText = [approx ? '{{fidelity.chip_approx}}' : '', note].filter(Boolean).join(' · ');
+        if (chipNote) chipNote.textContent = noteText;
+        // A design page owns the top centre (quick nav / design switcher): the
+        // chip sits compact in the top-left header beside the eye instead,
+        // its note on hover (app tooltip). Under the quick nav its note text
+        // bled through as a stray sentence (2026-12-19).
+        const head = document.querySelector('#design-header .design-header-main');
+        const onDesign = document.documentElement.dataset.template === 'design';
+        const home = onDesign && head && head.offsetParent !== null ? head : null;
+        const moved = home ? chip.parentElement !== home : chip.parentElement !== document.body;
+        if (moved) (home || document.body).appendChild(chip);
+        if (moved && typeof window.designFitQuickBand === 'function') window.designFitQuickBand();
+        chip.classList.toggle('is-compact', onDesign);
+        if (onDesign && noteText) { chip.dataset.tip = noteText; chip.tabIndex = 0; }
+        else { delete chip.dataset.tip; chip.removeAttribute('tabindex'); }
       }
     }
     input.addEventListener('change', () => {
@@ -123,6 +137,8 @@ tab is on screen and refuses a change there.
     document.addEventListener('iteration:changed', render);
     // The submit marks the dock read-only; the switch follows on the next paint.
     if (dock) new MutationObserver(render).observe(dock, { attributes: true, attributeFilter: ['data-submitted'] });
+    // The design header appears once the overview is built: the chip follows it there.
+    new MutationObserver(render).observe(document.body, { attributes: true, attributeFilter: ['data-overview', 'data-overview-active'] });
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
@@ -186,5 +202,11 @@ tab is on screen and refuses a change there.
 .fidelity-chip[hidden] { display: none; }
 .fidelity-chip small { color: var(--text-secondary, #8b949e); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fidelity-chip.is-approx { color: var(--warning-color, #d29922); border-color: color-mix(in srgb, var(--warning-color, #d29922) 45%, transparent); }
+/* Design page: compact pill (label only, note as tooltip). In the header it
+   flows beside the eye; without a visible header it takes the top-left
+   corner below the eye, clear of the centre band. */
+.fidelity-chip.is-compact { top: 3.5rem; left: 1rem; transform: none; padding: 2px 9px; border-radius: 999px; font-size: 0.72rem; font-weight: 600; cursor: default; }
+.fidelity-chip.is-compact small { display: none; }
+.design-header .fidelity-chip { position: static; margin-left: 6px; align-self: center; }
 ```
 

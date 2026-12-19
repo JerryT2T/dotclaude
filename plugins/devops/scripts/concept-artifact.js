@@ -50,7 +50,7 @@ const page = require('./lib/concept-artifact-page');
 const START = '<!-- concept-artifact:wrapper:start -->';
 const END = '<!-- concept-artifact:wrapper:end -->';
 const ICON = 'compass';
-const CAPABILITIES = { db: {}, user: {}, comments: {} };
+const CAPABILITIES = { db: {}, user: {}, comments: {}, assets: {} };
 const SUBS = 'submissions';
 const DRAFTS = 'drafts';
 
@@ -554,7 +554,7 @@ function build(opts) {
       { tool: 'ArtifactData', action: 'list', collection: SUBS, query: { limit: 1000 }, save: 'the result text verbatim to a file (it carries the versions the acks need)' },
       { tool: 'ArtifactData', action: 'list', collection: DRAFTS, query: { limit: 1000 }, out_dir: '<scratchpad>/<slug>-drafts' },
     ],
-    note: 'Publish `out` with the Artifact tool, capabilities {db:{},user:{},comments:{}} and, on the first publish, icon "compass" (a redeploy keeps both); then `record --page <page> --url <artifact url>`. Read back with readBack (artifact-fallback.md § Read back). No bridge; record names the read-back check you must arm.',
+    note: 'Publish `out` with the Artifact tool, capabilities {db:{},user:{},comments:{},assets:{}} and, on the first publish, icon "compass" (a redeploy keeps both); then `record --page <page> --url <artifact url>`. Read back with readBack (artifact-fallback.md § Read back). No bridge; record names the read-back check you must arm.',
   };
 }
 

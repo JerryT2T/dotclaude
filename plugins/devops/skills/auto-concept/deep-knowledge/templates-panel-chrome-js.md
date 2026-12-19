@@ -508,12 +508,18 @@ else wireReviewButton();
      was cut. Every such rule reads this token (test-enforced ≥ 1.2). */
   --pill-line-height: 1.3;
   --question-color: var(--warning-color, #d29922);
+  /* The analysis hue (the analysis page's own --an-ac family): the quick
+     nav's "Analyse" segment and its overview tile wear it, so the way into
+     the analysis looks like the analysis, not like an open warning. */
+  --analysis-color: #4493f8;
+  --analysis-ink: #a8cdff;
   --field-radius: 10px;
   --field-bg: color-mix(in srgb, var(--text-color, #c9d1d9) 5%, var(--input-bg, #0d1117));
   --field-border: color-mix(in srgb, var(--text-color, #c9d1d9) 16%, transparent);
   --field-border-hover: color-mix(in srgb, var(--text-color, #c9d1d9) 28%, transparent);
   --field-focus-ring: 0 0 0 3px color-mix(in srgb, var(--accent-color, #58a6ff) 22%, transparent), 0 0 16px color-mix(in srgb, var(--accent-color, #58a6ff) 16%, transparent);
 }
+html[data-theme="light"] { --analysis-color: #0969da; --analysis-ink: #0a58b8; }
 /* Global field base — every textarea / text-like input / select on the page:
    soft radius, a subtly filled surface, a hairline border that firms up on
    hover, and an accent focus ring with glow. Only the SURFACE is set here

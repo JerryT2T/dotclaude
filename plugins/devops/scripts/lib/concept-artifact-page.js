@@ -288,6 +288,55 @@ function installConceptArtifact(win, opts) {
       }).catch(function (e) { return reply(507, { durable: false, reason: codeOf(e) }); });
     });
   }
+  // --- attachments ---------------------------------------------------------
+  // The artifact host has no /attachments store, so a pasted image failed
+  // with a red ⟳ and never reached Claude (2026-12-19). Here the file goes to
+  // the artifact's own `assets` store (any viewer who may upload: Editors
+  // and up), and a small db document `attachments/<asset id>` names it
+  // {name, mime, size, asset}. The payload carries the asset id; the session
+  // reads the file with read_asset (artifact-fallback.md § Read back).
+  // The engine calls `win.__conceptAttachStore.upload(blob, name, mime)`
+  // instead of POST /attachments; it resolves {ok, meta} or {ok:false, reason}
+  // with a reason from the engine's error taxonomy.
+  var ATTS = 'attachments';
+  var assetsPromise = null;
+  function getAssets() {
+    if (!assetsPromise) {
+      assetsPromise = Promise.resolve().then(function () { return claude.use('assets'); })
+        .then(function (x) { return x && typeof x.upload === 'function' ? x : null; }, function () { return null; });
+    }
+    return assetsPromise;
+  }
+  function uploadAttachment(blob, name, mime) {
+    return getAssets().then(function (assets) {
+      if (!assets) return { ok: false, reason: 'error_artifact_no_upload' };
+      return Promise.resolve(assets.upload(blob)).then(function (res) {
+        var id = safeId(res && res.id);
+        if (!id) return { ok: false, reason: 'error_store_write_failed' };
+        var meta = { id: id, asset: id, url: (res && res.url) || ('/_blob/' + id), name: String(name || 'attachment'),
+          mime: String(mime || (res && res.contentType) || 'application/octet-stream'), size: Number(res && res.sizeBytes) || (blob && blob.size) || 0 };
+        // The db note is best effort: the asset id in the payload is what Claude reads.
+        getDb().then(function (d) {
+          if (!d) return;
+          return whoAmI().then(function (by) {
+            var body = { name: meta.name, mime: meta.mime, size: meta.size, asset: id, _storedAtMs: Date.now(), _tab: LOAD };
+            if (by) body._by = by;
+            var ref = d.collection(ATTS).doc(id);
+            return serial(ATTS + '/' + id, function () { return once(function () { return ref.set(body); }); });
+          });
+        }).catch(function () { /* the asset itself is stored */ });
+        return { ok: true, meta: meta };
+      }, function (e) {
+        var code = String((e && (e.code || e.name)) || '');
+        if (/too.?large|size/i.test(code)) return { ok: false, reason: 'error_too_large' };
+        if (/unsupported/i.test(code)) return { ok: false, reason: 'error_artifact_type' };
+        if (/quota|full/i.test(code)) return { ok: false, reason: 'error_quota_exceeded' };
+        return { ok: false, reason: 'error_store_write_failed' };
+      });
+    });
+  }
+  win.__conceptAttachStore = { kind: 'artifact', upload: uploadAttachment };
+
   // The newest round this page shows: the highest data-iteration in its DOM.
   function liveRound() {
     try {
