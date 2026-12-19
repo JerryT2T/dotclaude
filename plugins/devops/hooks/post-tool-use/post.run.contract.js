@@ -183,7 +183,11 @@ function onShell({ hook, cwd, root, roots, sessionId, s, RC, C }) {
   // interrupt or a (legacy) non-zero exit code in tool_response still skips.
   const { normalizeToolResponse } = require('../lib/browsertest-guard');
   const r = normalizeToolResponse(hook.tool_response);
-  const failed = r.interrupted || (r.exitCode !== null && r.exitCode !== 0);
+  // A backgrounded call (Claude Code 2.1.349+ may hand PostToolUse an empty
+  // success for it) has not finished: its outcome is unknown, so it records nothing.
+  const { isBackgroundCall } = require('../lib/pending-tasks');
+  const failed = r.interrupted || (r.exitCode !== null && r.exitCode !== 0)
+    || isBackgroundCall(C.toolInput(hook), hook.tool_response);
   if (f.commit && !failed) RC.record(root, { k: 'commit' }, s);
   if (f.itemBranch && !failed) RC.record(root, { k: 'branch', name: f.branchName }, s);
   if (f.card) recordCard(root, f.card.variant, f.card.final, RC, s, { unreadable: f.card.readable === false, pending: f.card.pending, concept: f.card.concept });

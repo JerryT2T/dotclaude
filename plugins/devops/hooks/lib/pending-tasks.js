@@ -193,8 +193,49 @@ function announcedTaskId(text) {
  */
 function responseTaskId(toolResponse) {
   if (typeof toolResponse === 'string') return announcedTaskId(toolResponse);
-  const id = toolResponse && typeof toolResponse === 'object' ? toolResponse.backgroundTaskId : '';
-  return typeof id === 'string' && ID_ONLY_RE.test(id) ? id : '';
+  if (!toolResponse || typeof toolResponse !== 'object') return '';
+  // Claude Code 2.1.349+ may hand a backgrounded command over as an object
+  // naming its task under one of these keys; the text sentence is the fallback.
+  for (const k of ['backgroundTaskId', 'taskId', 'task_id']) {
+    const id = toolResponse[k];
+    if (typeof id === 'string' && ID_ONLY_RE.test(id)) return id;
+  }
+  return '';
+}
+
+/**
+ * True when a Bash/PowerShell response carries no result at all: null, an empty
+ * string, or an object whose text fields are all blank and that reports no exit
+ * code. Claude Code 2.1.349/2.1.352 hands a command moved to the background to
+ * PostToolUse as such an EMPTY success — it says nothing about the run, so a
+ * caller must read it as "unknown", never as a pass.
+ * @param {*} toolResponse
+ */
+function isEmptyResponse(toolResponse) {
+  if (toolResponse == null) return true;
+  if (typeof toolResponse === 'string') return toolResponse.trim() === '';
+  if (typeof toolResponse !== 'object') return false;
+  for (const k of ['exit_code', 'exitCode', 'code', 'returnCode', 'status']) {
+    if (typeof toolResponse[k] === 'number') return false;
+  }
+  for (const k of ['stdout', 'stderr', 'output', 'text', 'result', 'content']) {
+    const v = toolResponse[k];
+    if (typeof v === 'string' && v.trim()) return false;
+    if (Array.isArray(v) && v.some((b) => b && typeof b.text === 'string' && b.text.trim())) return false;
+  }
+  return true;
+}
+
+/**
+ * True when a Bash/PowerShell call ran in the background: the structured flag on
+ * the call, a task id in the response, or (fallback) the launch text. An empty
+ * response to a run_in_background call counts too.
+ * @param {object} toolInput — the hook's tool_input
+ * @param {*} toolResponse — the PostToolUse tool_response
+ */
+function isBackgroundCall(toolInput, toolResponse) {
+  if (toolInput && toolInput.run_in_background === true) return true;
+  return responseTaskId(toolResponse) !== '';
 }
 
 /** Every async launch reports this status in its structured result. */
@@ -836,6 +877,8 @@ module.exports = {
   announces,
   announcedTaskId,
   responseTaskId,
+  isEmptyResponse,
+  isBackgroundCall,
   responseLaunch,
   isConceptInfra,
   isDevServer,

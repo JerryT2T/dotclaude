@@ -35,6 +35,10 @@ function main(hook, deps = {}) {
   const t = trailingFullSuite(String((hook.tool_input || {}).command || ''));
   if (!t) return null;
   const { normalizeToolResponse } = require('../lib/browsertest-guard');
+  const { isBackgroundCall, isEmptyResponse } = require('../lib/pending-tasks');
+  // A backgrounded run or an empty response says nothing about the suite:
+  // unknown, never a pass.
+  if (isBackgroundCall(hook.tool_input, hook.tool_response) || isEmptyResponse(hook.tool_response)) return null;
   const r = normalizeToolResponse(hook.tool_response);
   if (r.interrupted || (r.exitCode !== null && r.exitCode !== 0)) return null;
   const base = typeof hook.cwd === 'string' && hook.cwd ? hook.cwd : process.cwd();

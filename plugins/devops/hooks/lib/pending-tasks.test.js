@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  scanOpenTasks, scanOpenTasksInFile, openTaskNames, labelFor, withoutOwnShipAgent, isConceptInfra, isDevServer, responseTaskId, responseLaunch, taskEnds,
+  scanOpenTasks, scanOpenTasksInFile, openTaskNames, labelFor, withoutOwnShipAgent, isConceptInfra, isDevServer, responseTaskId, isEmptyResponse, isBackgroundCall, responseLaunch, taskEnds,
   AGENT_LAUNCH_MARKER, BASH_LAUNCH_MARKER, WORKFLOW_LAUNCH_MARKER,
 } from './pending-tasks.js';
 
@@ -1185,5 +1185,22 @@ describe('scanOpenTasks — api-request-blob copies are no events', () => {
   test('a line only quoting the word is still scanned', () => {
     const quoting = [toolUse('toolu_1', 'Agent', { subagent_type: 'devops:builder', run_in_background: true, prompt: 'skip "api-request-blob" lines' }), AGENT_START[1]];
     expect(scanOpenTasks(quoting.join('\n')).map(t => t.id)).toEqual(['a75d674f7108dd6c8']);
+  });
+});
+
+describe('empty responses and structured background detection', () => {
+  test.each([[undefined], [null], [''], ['  '], [{}], [{ stdout: '', stderr: '', interrupted: false }]])(
+    'isEmptyResponse(%j) is true', (r) => expect(isEmptyResponse(r)).toBe(true));
+  test.each([['ok'], [{ stdout: 'ok' }], [{ exit_code: 0 }], [{ content: [{ type: 'text', text: 'x' }] }]])(
+    'isEmptyResponse(%j) is false', (r) => expect(isEmptyResponse(r)).toBe(false));
+
+  test('isBackgroundCall works without the text', () => {
+    expect(isBackgroundCall({ run_in_background: true }, {})).toBe(true);
+    expect(isBackgroundCall({ run_in_background: true }, undefined)).toBe(true);
+    expect(isBackgroundCall({}, { backgroundTaskId: 'b1x2y3' })).toBe(true);
+    expect(isBackgroundCall({}, { taskId: 'b1x2y3' })).toBe(true);
+    expect(isBackgroundCall({}, AUTO_BG_TEXT)).toBe(true);
+    expect(isBackgroundCall({ run_in_background: false }, { stdout: 'ok' })).toBe(false);
+    expect(isBackgroundCall(undefined, {})).toBe(false);
   });
 });
