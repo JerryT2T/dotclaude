@@ -1599,6 +1599,21 @@ export function startsTypedTurn(e: { text?: string; isMeta?: unknown; origin?: {
   return !/^(?:\[Your previous response had no visible output|<task-notification>|<system-reminder>)/i.test(t)
 }
 
+/**
+ * A Claude Projects thread prompt: the wake envelope or a coordinator / thread relay, also with uploads in front
+ * (`@"C:\…\image.png" <wake …>`). The same envelope rules as hooks/lib/project-thread.js (WAKE_PATTERN, RELAY_PATTERN),
+ * kept in step by hand: the mod bundle cannot require the CommonJS lib.
+ */
+export function isThreadPrompt(text: string | undefined): boolean {
+  const t = (text || '').replace(/^\s*(?:@"[^"\n]*"\s*)+(?=<(?:wake|relay|coordinator-relay|project_claude_message)\b)/, '')
+  return /^\s*<wake\b[^>]*>\s*<project\b[^>]*\bid="chan_/.test(t) || /^\s*<(?:coordinator-relay\b|relay\s+from=|project_claude_message\b)/.test(t)
+}
+
+/** A thread tool call (`mcp__hearthbot__*`): only a Projects thread session has them. */
+export function isThreadTool(tool: string): boolean {
+  return tool.startsWith('mcp__hearthbot__')
+}
+
 /** The band's clamps (#3, c120): a CTA point shows at most this many characters (2 lines at normal width), a title one line. */
 // The renderer's 120-character limit counts the point text without its leading status icon + space.
 export const POINT_CLAMP = 123

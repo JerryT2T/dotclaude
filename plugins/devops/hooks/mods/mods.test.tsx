@@ -86,6 +86,7 @@ import {
   readShare,
   scheduleWake,
   wakeDelayMs,
+  isThreadPrompt,
 } from './format'
 import type { KeepaliveInput, StrKey } from './format'
 
@@ -996,6 +997,48 @@ test('#1170: the rail is the small fixed context column; the usage bars sit unde
   expect(rows.at(-1)?.props?.key).toBe('devops-status-row') // ... the band's last row, under the zones
   expect(JSON.stringify(rows.at(-1))).toMatch(/bar-5h/)
   await band.unmount()
+})
+
+test('Projects thread: the band is one slim row (ring, usage numbers), no card part, no rail, no bars row', async ($, on) => {
+  engine(on, { files: { '/.claude/orphan-report.json': ORPHAN_REPORT } })
+  on('tool.call', () => ({ result: {}, text: CARD_RESULT }))
+  on('turn.start', () => ({ turnId: 't' }))
+  await $.session.start({ cwd: REPO, surface: 'desktop', isInteractive: true })
+  await $.session.measure(MEASURE as any)
+  await $.turn.start({ text: '@"C:\\u\\image.png" <wake reason="mention"><project id="chan_01x" type="project"><message>hi</message></project></wake>', turnId: 't1' } as any)
+  await $.tool.call({ tool: CARD_TOOL, summary: 'x' } as any)
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await band.find({ key: 'slim' })).toBeDefined()
+  for (const key of ['main', 'rail', 'rail-divider', 'card-title', 'card-time', 'card-buttons', 'devops-status-row']) expect(await band.find({ key })).toBeUndefined()
+  const slim = JSON.stringify(await band.find({ key: 'slim' }))
+  expect(slim).toMatch(/91%/) // the ring chip
+  expect(slim).toMatch(/5h 72%/) // usage as numbers, the footer's text form
+  await band.unmount()
+})
+
+test('Projects thread: a hearthbot tool call alone marks the session; a normal session keeps the full band', async ($, on) => {
+  engine(on, { files: { '/.claude/orphan-report.json': ORPHAN_REPORT } })
+  on('tool.call', () => ({ result: {}, text: CARD_RESULT }))
+  await $.session.start({ cwd: REPO, surface: 'desktop', isInteractive: true })
+  await $.session.measure(MEASURE as any)
+  await $.tool.call({ tool: CARD_TOOL, summary: 'x' } as any)
+  const full = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await full.find({ key: 'rail' })).toBeDefined()
+  expect(await full.find({ key: 'slim' })).toBeUndefined()
+  await full.unmount()
+  await $.tool.call({ tool: 'mcp__hearthbot__post_message', text: 'x' } as any)
+  const slim = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await slim.find({ key: 'slim' })).toBeDefined()
+  expect(await slim.find({ key: 'rail' })).toBeUndefined()
+  await slim.unmount()
+})
+
+test('isThreadPrompt: wake and relay envelopes, also behind uploads; a typed prompt is none', () => {
+  expect(isThreadPrompt('<wake reason="mention"><project id="chan_01" type="project">')).toBe(true)
+  expect(isThreadPrompt('<relay from="coordinator" session="s">note</relay>')).toBe(true)
+  expect(isThreadPrompt('@"C:\\a.png" <wake x="1">\n  <project id="chan_9">')).toBe(true)
+  expect(isThreadPrompt('please fix <wake> parsing')).toBe(false)
+  expect(isThreadPrompt(undefined)).toBe(false)
 })
 
 test('B1 B3 B4 B5 B7 band with a card: left card part, divider, right rail (ring + Compact), time in the top-right corner; CTA points only', async ($, on) => {

@@ -88,4 +88,56 @@ describe('governor resume', () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('relays the report of a headless run once, on the next prompt, after it exited (2026-12-19)', () => {
+    const { recordReport, takeReport } = require('./resume');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gov-report-'));
+    try {
+      const p = { home: dir };
+      const logFile = path.join(dir, 'resume-s1.log');
+      fs.writeFileSync(logFile, 'old run\n[resume exit 0]\n');
+      const offset = fs.statSync(logFile).size;
+      recordReport(p, 's1', { logFile, offset, at: 1000 });
+      fs.appendFileSync(logFile, 'Tests 4/4 green, branch pushed.');
+      expect(takeReport(p, 's1', 2000)).toBeNull(); // still running
+      fs.appendFileSync(logFile, '\n[resume exit 0]\n');
+      // a second run before anyone wrote: both reports come together
+      recordReport(p, 's1', { logFile, offset: fs.statSync(logFile).size, at: 3000 });
+      fs.appendFileSync(logFile, 'Second run done.\n[resume exit 0]\n');
+      const r = takeReport(p, 's1', 4000);
+      expect(r.text).toBe('Tests 4/4 green, branch pushed.\n\nSecond run done.');
+      expect(r.text).not.toContain('old run');
+      expect(takeReport(p, 's1', 5000)).toBeNull(); // once
+      expect(takeReport(p, 'other', 5000)).toBeNull();
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('a run that never wrote its exit line is relayed after the wait bound', () => {
+    const { recordReport, takeReport } = require('./resume');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gov-report-'));
+    try {
+      const logFile = path.join(dir, 'resume-s2.log');
+      fs.writeFileSync(logFile, 'partial');
+      recordReport({ home: dir }, 's2', { logFile, offset: 0, at: 0 });
+      expect(takeReport({ home: dir }, 's2', 3 * 3600000).text).toBe('partial');
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('the spawn leaves the report marker', () => {
+    const { spawnSession, takeReport } = require('./resume');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gov-report-'));
+    const before = process.env.DOTCLAUDE_GOVERNOR_NO_SPAWN;
+    delete process.env.DOTCLAUDE_GOVERNOR_NO_SPAWN;
+    try {
+      const p = { home: dir, logs: path.join(dir, 'logs') };
+      const spawn = () => ({ pid: 1, on() {}, unref() {} });
+      spawnSession({ sessionId: 's3', cwd: dir, prompt: 'x' }, { resume: { enabled: true, command: process.execPath } }, p, { spawn });
+      expect(fs.existsSync(path.join(dir, 'reports', 's3.json'))).toBe(true);
+      fs.appendFileSync(path.join(p.logs, 'resume-s3.log'), 'done\n[resume exit 0]\n');
+      expect(takeReport(p, 's3').text).toBe('done');
+    } finally {
+      if (before !== undefined) process.env.DOTCLAUDE_GOVERNOR_NO_SPAWN = before;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

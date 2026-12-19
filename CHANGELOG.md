@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.444.0] — 2026-12-19
+
+### Added
+- Mods band: compact one-row layout in Claude Projects threads (running step, context ring, usage numbers, chips); the card part, rail and bars row are left out there because the thread's own card widget carries them.
+
+## [0.443.1] — 2026-12-19
+
+### Fixed
+- Load governor: when a headless resume runs without thread or chat tools, its report now reaches the person. The session's next prompt relays it once, and two or more runs in a row come together.
+- Plugin audit (source repo): a finished audit whose session ended before the report was opened is picked up at the next session start.
+
 ## [0.443.0] — 2026-12-19
 
 ### Added
