@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.444.0] — 2026-12-19
+
+### Added
+- Mods band: compact one-row layout in Claude Projects threads (running step, context ring, usage numbers, chips); the card part, rail and bars row are left out there because the thread's own card widget carries them.
+
 ## [0.443.1] — 2026-12-19
 
 ### Fixed
