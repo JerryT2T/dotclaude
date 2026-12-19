@@ -708,7 +708,9 @@ with, built from this run's context. Authoring and content mapping:
 
 - **Open it only when there is something to do:** a Fund out of scope, a 🧪
   test the user must do (the `userFinalTest` items from Step 5), a 👉 hand-off,
-  or an open ship decision (implemented, not shipped). Otherwise the
+  or an open ship decision (implemented, not shipped). Under burn the
+  unshipped burn branch is no such decision: its card ends 🟩 and offers the
+  ship (`modes/burn.md` § Ending green). Otherwise the
   completion card alone ends the run — no page, no browser.
 - **Status mapping:** COMPLETED / INTERRUPTED / BLOCKED land in the page's
   banner and heading; INTERRUPTED shows the missing permission and the resume

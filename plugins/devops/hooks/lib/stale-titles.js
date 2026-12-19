@@ -90,7 +90,8 @@ function noOpenWork(transcript) {
 /** The title `title` becomes: Interrupted in front of its bare text, or null. */
 function interruptedFor(title) {
   if (typeof title !== 'string') return null;
-  if (!title.startsWith(STATUS.work) && classify(title) !== 'approval') return null;
+  // 🔥 is ⏳ inside a burn (title-scheme 3.2): the same stale work.
+  if (!title.startsWith(STATUS.work) && !title.startsWith(STATUS.burn) && classify(title) !== 'approval') return null;
   const rest = stripPrefixes(title).trim();
   return rest ? INTERRUPTED_PREFIX + rest : null;
 }
@@ -117,7 +118,7 @@ function limitFor(title) {
   if (typeof title !== 'string') return null;
   // A linked side session carries `🔗 ` in front of its head; the limit cuts it like any other.
   const core = title.startsWith(SUB_MARK) ? title.slice(SUB_MARK.length).trimStart() : title;
-  if (!core.startsWith(STATUS.work) && classify(core) !== 'approval') return null;
+  if (!core.startsWith(STATUS.work) && !core.startsWith(STATUS.burn) && classify(core) !== 'approval') return null;
   const rest = stripPrefixes(core).trim();
   if (!rest) return null;
   return (core === title ? '' : SUB_MARK + ' ') + LIMIT_PREFIX + rest;

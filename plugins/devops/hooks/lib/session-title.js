@@ -1,6 +1,6 @@
 /**
  * @module session-title
- * @version 0.8.0
+ * @version 0.9.0
  * @description Reads the session's CURRENT sidebar title straight from the
  *   transcript and computes the next one, so a title instruction can hand
  *   Claude the exact `set_session_title` value instead of a
@@ -28,7 +28,7 @@ const path = require('path');
 const {
   WORK_PREFIX, SHIPPING_PREFIX, BATCH_PREFIX, CONCEPT_PREFIX, CONCEPT_WORKING_PREFIX,
   INTERRUPTED_PREFIX, LEGACY_PREFIXES, LEGACY, stripPrefixes, classify, leadingPrefix,
-  hasSubMark, withSubMark, carrySubMark, BAR,
+  hasSubMark, withSubMark, carrySubMark, BAR, burnTitle, unburnTitle,
 } = require('./title-scheme');
 const { clampTitle, clampTopic, headWidth } = require('./title-budget');
 const { batchTopic } = require('./batch-topic');
@@ -82,9 +82,23 @@ function rest(current) {
  *   `👉 ➜ 📚` batch head is then stale and stripped; unknown keeps it.
  *   `clamp`: false keeps the topic whole — a project thread's title is the
  *   person's handle for it and its list is not the 42-character sidebar.
+ *   `burn` (0.9.0): true while this session's /do-run burn is open — every ⏳
+ *   head turns 🔥, on a machine turn (a burn tick) too; false when known to
+ *   be over — a 🔥 head goes back to ⏳ (user turns only); undefined leaves it.
  * @returns {string|null}
  */
 function nextTitle(current, opts = {}) {
+  const next = markedTitle(current, opts);
+  if (opts.burn !== true && opts.burn !== false) return next;
+  const base = next ?? current;
+  if (typeof base !== 'string') return next;
+  const swapped = opts.burn ? burnTitle(base) : (opts.machine ? null : unburnTitle(base));
+  if (swapped === null) return next;
+  const out = opts.clamp === false ? swapped : clampTitle(swapped);
+  return out !== current ? out : null;
+}
+
+function markedTitle(current, opts) {
   const next = nextTitleCore(current, opts);
   // A linked sub (`opts.sub`, the brief marker of its first prompt) whose title
   // lacks the 🔗 yet gets it even when the head stays.

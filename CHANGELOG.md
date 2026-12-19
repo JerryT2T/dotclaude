@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.445.0] — 2026-12-19
+
+### Added
+- Burn runs show 🔥 instead of ⏳ in the session/thread title while the burn is open; a user prompt after the burn puts ⏳ back.
+- A finished burn's closing card ends 🟩 "Burn fertig — alles gelandet, Ship wenn du willst." instead of 👉 "Shippen?" when nothing mandatory is left.
+
+### Changed
+- `/do-run burn` § Ending green: the run decides what it can, product proposals stay report text, 👉 only for real hand-offs (web guide, credentials, goal changes), 🟥 when it failed.
+
 ## [0.444.0] — 2026-12-19
 
 ### Added
