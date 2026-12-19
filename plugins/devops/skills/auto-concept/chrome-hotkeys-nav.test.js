@@ -441,6 +441,8 @@ describe("nudges", () => {
     expect(css).toMatch(/width: min\(22rem, calc\(100vw - 1\.5rem\)\)/);
     expect(md).toMatch(/\.hk-nudge\[data-wait\], \.hk-nudge\[data-wait\] \* \{ visibility: hidden; animation: none; \}/);
     expect(md).not.toMatch(/--hk-nudge-bottom/);
+    // A tip that never found its moment is not booked for the session either.
+    expect(md).toMatch(/onShow: \(\) => \{ sessionShown\.add\(id\); write\(SHOWN \+ id/);
   });
 
   test("plain mode: the same tips exist (decision template)", async () => {

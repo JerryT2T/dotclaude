@@ -382,10 +382,11 @@ the same hotkeys and tips as a design round. Three jobs:
     if (sessionShown.has(id) || hotkeyUsed(id)) return false;
     const shows = Number(read(SHOWN + id)) || 0;
     if (shows >= (MAX_SHOWS[id] || 2)) return false;
-    sessionShown.add(id);
+    // Booked only when it really shows: a tip that never found a calm, free
+    // moment may come back later in the session.
     return showTip(id, caps, text, 9000, {
       dismiss: true,
-      onShow: () => { write(SHOWN + id, String(shows + 1)); lastShown = Date.now(); },
+      onShow: () => { sessionShown.add(id); write(SHOWN + id, String(shows + 1)); lastShown = Date.now(); },
     });
   }
   window.conceptNudge = nudge;
