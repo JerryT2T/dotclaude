@@ -497,6 +497,60 @@ describe("a question's attachments show once", () => {
   });
 });
 
+describe("attachments on an artifact copy, failed uploads and the big view", () => {
+  test("the artifact's file store takes the upload; the payload names the asset, not a bridge path", async () => {
+    const { w, ca } = page(FULL, { engine: true });
+    const calls = [];
+    w.__conceptAttachStore = { upload: async (blob, name, mime) => { calls.push([name, mime]); return { ok: true, meta: { id: "as1", asset: "as1", url: "/_blob/as1" } }; } };
+    const inst = open(w, ca);
+    pasteFile(w, inst.comp.ed);
+    await flush();
+    expect(calls).toEqual([["shot.png", "image/png"]]);
+    const rec = w._attachments.get("a1-note")[0];
+    expect(rec.synced).toBe(true);
+    expect(rec.asset).toBe("as1");
+    ca.sendNote(inst);
+    await flush();
+    const [a] = w.attachmentsFor("a1-note");
+    expect(a.asset).toBe("as1");
+    expect(a.path).toBeUndefined();
+  });
+  test("a failed upload says what failed and why in words, with one retry button", async () => {
+    const { w, doc, ca } = page(FULL, { engine: true });
+    open(w, ca);
+    let fail = true;
+    w.__conceptAttachStore = { upload: async () => (fail ? { ok: false, reason: "error_artifact_no_upload" } : { ok: true, meta: { id: "as2", asset: "as2", url: "/_blob/as2" } }) };
+    w._attachments.set("a1-note", [{ key: "k", slot: "a1-note", name: "x.png", mime: "image/png", size: 3, blob: new w.Blob([new Uint8Array([1])]), error: "error_artifact_no_upload" }]);
+    w.URL.createObjectURL = () => "blob:x";
+    w.renderAttachments("a1-note");
+    const status = doc.querySelector(".attach-status");
+    expect(status).not.toBeNull();
+    expect(status.getAttribute("role")).toBe("status");
+    expect(status.querySelector(".attach-status-text").textContent).toContain("x.png");
+    expect(status.querySelector(".attach-status-text").textContent).toContain("{{attach.error_artifact_no_upload}}");
+    expect(doc.querySelector(".attach-retry"), "no bare glyph button any more").toBeNull();
+    fail = false;
+    status.querySelector(".attach-status-retry").click();
+    await flush();
+    expect(w._attachments.get("a1-note")[0].synced).toBe(true);
+    expect(doc.querySelector(".attach-status"), "gone once it worked").toBeNull();
+  });
+  test("a click on an image thumbnail opens the big view; Esc closes it", () => {
+    const { w, doc, ca } = page(FULL, { engine: true });
+    open(w, ca);
+    w._attachments.set("a1-note", [{ key: "k", slot: "a1-note", id: "abc", name: "x.png", mime: "image/png", size: 1, synced: true, asset: "abc", url: "/_blob/abc" }]);
+    w.renderAttachments("a1-note");
+    const thumb = doc.querySelector(".attach-thumb");
+    expect(thumb.getAttribute("role")).toBe("button");
+    thumb.click();
+    const box = doc.getElementById("attach-lightbox");
+    expect(box).not.toBeNull();
+    expect(box.querySelector("img").getAttribute("src")).toBe("/_blob/abc");
+    doc.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(doc.getElementById("attach-lightbox")).toBeNull();
+  });
+});
+
 describe("multi-line text in the composer", () => {
   test("lines the browser wraps in one <div> each stay separate lines", () => {
     const { w, doc, ca } = page(LITE);

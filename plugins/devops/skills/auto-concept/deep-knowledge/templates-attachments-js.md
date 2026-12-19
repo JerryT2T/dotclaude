@@ -288,21 +288,92 @@ const ATTACH_LOCALE = {
   error_client_aborted: '{{attach.error_client_aborted}}',
   error_store_write_failed: '{{attach.error_store_write_failed}}',
   error_store_unavailable: '{{attach.error_store_unavailable}}',
+  error_artifact_no_upload: '{{attach.error_artifact_no_upload}}',
+  error_artifact_type: '{{attach.error_artifact_type}}',
+  failed: '{{attach.failed}}',
+  retry_now: '{{attach.retry_now}}',
+  open: '{{attach.open}}',
+  close: '{{attach.close}}',
 };
+const attachReason = rec => ATTACH_LOCALE[rec.error] || ATTACH_LOCALE.error_generic;
+// The image a thumbnail and the big view show: the local copy first (it is
+// there at once and survives a store that cannot serve it back), else the
+// bridge's or the artifact store's copy.
+// One object URL per blob for the page's lifetime (never persisted: a
+// blob: URL dies with the page).
+const _attachUrls = new WeakMap();
+function attachSrc(rec) {
+  if (rec.blob) { if (!_attachUrls.has(rec.blob)) _attachUrls.set(rec.blob, URL.createObjectURL(rec.blob)); return _attachUrls.get(rec.blob); }
+  if (rec.asset && rec.url) return rec.url;
+  return rec.synced && rec.id ? '/attachments/' + rec.id : '';
+}
+// Big view of one image: a click on its thumbnail. Esc, the ✕ or a click on
+// the backdrop closes it; focus returns to the thumbnail.
+function openAttachLightbox(rec, from) {
+  const src = attachSrc(rec);
+  if (!src) return;
+  closeAttachLightbox();
+  const box = document.createElement('div');
+  box.className = 'attach-lightbox';
+  box.id = 'attach-lightbox';
+  box.setAttribute('role', 'dialog');
+  box.setAttribute('aria-modal', 'true');
+  box.setAttribute('aria-label', rec.name);
+  const fig = document.createElement('figure');
+  const img = document.createElement('img');
+  img.src = src;
+  img.alt = rec.name;
+  const cap = document.createElement('figcaption');
+  cap.textContent = rec.name + (rec.error ? ' — ' + attachReason(rec) : '');
+  const x = document.createElement('button');
+  x.type = 'button';
+  x.className = 'attach-lightbox-x';
+  x.textContent = '✕';
+  x.setAttribute('aria-label', ATTACH_LOCALE.close);
+  x.dataset.tip = ATTACH_LOCALE.close;
+  x.dataset.tipKey = 'Esc';
+  fig.append(img, cap);
+  box.append(fig, x);
+  const close = () => closeAttachLightbox();
+  x.addEventListener('click', close);
+  box.addEventListener('click', e => { if (e.target === box) close(); });
+  box._from = from || null;
+  box._key = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } else if (e.key === 'Tab') { e.preventDefault(); x.focus(); } };
+  document.addEventListener('keydown', box._key, true);
+  document.body.appendChild(box);
+  x.focus();
+}
+function closeAttachLightbox() {
+  const box = document.getElementById('attach-lightbox');
+  if (!box) return;
+  document.removeEventListener('keydown', box._key, true);
+  box.remove();
+  if (box._from && box._from.isConnected) box._from.focus();
+}
 function attachStatusText(rec) {
   if (rec.synced) return '';
-  if (rec.error) return ' — ' + (ATTACH_LOCALE[rec.error] || ATTACH_LOCALE.error_generic);
+  if (rec.error) return ' — ' + attachReason(rec);
   return ' — ' + ATTACH_LOCALE.uploading;
 }
 
 async function uploadAttachment(rec) {
   rec.error = null;
   let result;
-  try { result = await _uploadStreaming(rec); }
-  catch { result = { ok: false, reason: 'error_offline' }; }
-  if (result.unsupported) result = await _uploadLegacyJSON(rec);
+  // An artifact copy has no bridge: its wrapper hands over the artifact's own
+  // file store (concept-artifact-page.js § attachments). Without it every
+  // upload failed and the thumbnail turned red with no word why (2026-12-19).
+  const store = window.__conceptAttachStore;
+  if (store && typeof store.upload === 'function') {
+    try { result = await store.upload(rec.blob, rec.name, rec.mime); }
+    catch { result = { ok: false, reason: 'error_store_write_failed' }; }
+  } else {
+    try { result = await _uploadStreaming(rec); }
+    catch { result = { ok: false, reason: 'error_offline' }; }
+    if (result.unsupported) result = await _uploadLegacyJSON(rec);
+  }
   if (result.ok) {
     rec.id = result.meta.id;
+    if (result.meta.asset) { rec.asset = result.meta.asset; rec.url = result.meta.url; }
     rec.synced = true;
     rec.progress = 100;
     try { await attachDBPut(rec); } catch { /* ignore */ }
@@ -327,11 +398,17 @@ function renderAttachments(slotKey) {
 
     if (raster) {
       const img = document.createElement('img');
-      // Prefer the server copy once it exists: it proves the durable write
-      // landed, and it survives an IndexedDB eviction.
-      img.src = rec.synced && rec.id ? '/attachments/' + rec.id : URL.createObjectURL(rec.blob);
+      img.src = attachSrc(rec);
       img.alt = rec.name;
       wrap.appendChild(img);
+      // A click opens the big view (keyboard: Enter / Space on the thumbnail).
+      wrap.tabIndex = 0;
+      wrap.setAttribute('role', 'button');
+      wrap.setAttribute('aria-label', ATTACH_LOCALE.open + ': ' + rec.name);
+      wrap.addEventListener('click', e => { if (!e.target.closest('button')) openAttachLightbox(rec, wrap); });
+      wrap.addEventListener('keydown', e => {
+        if ((e.key === 'Enter' || e.key === ' ') && e.target === wrap) { e.preventDefault(); openAttachLightbox(rec, wrap); }
+      });
     } else {
       // Never <img> a non-raster blob — a server-hosted SVG/PDF/etc. is
       // always served application/octet-stream (§ Bridge server), so there
@@ -362,16 +439,6 @@ function renderAttachments(slotKey) {
       wrap.appendChild(bar2);
     }
 
-    if (rec.error) {
-      const retry = document.createElement('button');
-      retry.type = 'button';
-      retry.className = 'attach-retry';
-      retry.dataset.tip = '{{attach.retry}}';
-      retry.textContent = '⟳';
-      retry.addEventListener('click', () => { uploadAttachment(rec).then(() => renderAttachments(slotKey)); });
-      wrap.appendChild(retry);
-    }
-
     const rm = document.createElement('button');
     rm.type = 'button';
     rm.className = 'attach-remove';
@@ -381,6 +448,27 @@ function renderAttachments(slotKey) {
     wrap.appendChild(rm);
     thumbs.appendChild(wrap);
   }
+  // A failed upload says so in words under the thumbnails — what failed, why,
+  // and one "Erneut versuchen" — never only a red frame and a glyph.
+  const failed = (_attachments.get(slotKey) || []).filter(r => r.error);
+  let status = bar.querySelector('.attach-status');
+  if (!failed.length) { if (status) status.remove(); return; }
+  if (!status) { status = document.createElement('div'); status.className = 'attach-status'; status.setAttribute('role', 'status'); bar.appendChild(status); }
+  status.textContent = '';
+  const msg = document.createElement('span');
+  msg.className = 'attach-status-text';
+  msg.textContent = failed.length === 1
+    ? ATTACH_LOCALE.failed.replace('{name}', failed[0].name) + ' ' + attachReason(failed[0]) + '.'
+    : failed.map(r => r.name + ': ' + attachReason(r)).join(' · ');
+  const again = document.createElement('button');
+  again.type = 'button';
+  again.className = 'attach-status-retry';
+  again.textContent = ATTACH_LOCALE.retry_now;
+  again.addEventListener('click', () => {
+    again.disabled = true;
+    Promise.all(failed.map(r => uploadAttachment(r))).then(() => renderAttachments(slotKey));
+  });
+  status.append(msg, again);
 }
 
 async function removeAttachment(slotKey, key) {
@@ -413,8 +501,12 @@ function attachmentsFor(slotKey) {
   return (_attachments.get(slotKey) || [])
     .filter(r => r.synced && r.id && !r.draft)
     .map(r => {
-      const a = { id: r.id, name: r.name, mime: r.mime, size: r.size,
-                  path: '.claude/concepts/{{slug}}/attachments/' + r.id };
+      // Bridge: a file on disk. Artifact copy: an asset of the artifact, read
+      // with read_asset (artifact-fallback.md § Read back).
+      const a = r.asset
+        ? { id: r.id, name: r.name, mime: r.mime, size: r.size, asset: r.asset }
+        : { id: r.id, name: r.name, mime: r.mime, size: r.size,
+            path: '.claude/concepts/{{slug}}/attachments/' + r.id };
       // Sent with a chat message: name the message it belongs to.
       const m = r.msg ? _attachmentMessage(slotKey, r.msg) : null;
       if (m) a.message = m;
