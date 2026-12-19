@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.445.1] — 2026-12-19
+
+### Fixed
+- Mods in Claude Projects threads: the status line under the thread shows the live usage numbers (Wk / Fb / 5h) instead of the old "devops 🟢 aktiv"; the compact band no longer repeats the word and the usage.
+
 ## [0.445.0] — 2026-12-19
 
 ### Added

@@ -87,6 +87,7 @@ import {
   scheduleWake,
   wakeDelayMs,
   isThreadPrompt,
+  threadStatusText,
 } from './format'
 import type { KeepaliveInput, StrKey } from './format'
 
@@ -999,8 +1000,8 @@ test('#1170: the rail is the small fixed context column; the usage bars sit unde
   await band.unmount()
 })
 
-test('Projects thread: the band is one slim row (ring, usage numbers), no card part, no rail, no bars row', async ($, on) => {
-  engine(on, { files: { '/.claude/orphan-report.json': ORPHAN_REPORT } })
+test('Projects thread: the band is one slim row (ring, chips), no card part, no rail, no bars row; usage in the status line', async ($, on) => {
+  const { seen } = engine(on, { files: { '/.claude/orphan-report.json': ORPHAN_REPORT } })
   on('tool.call', () => ({ result: {}, text: CARD_RESULT }))
   on('turn.start', () => ({ turnId: 't' }))
   await $.session.start({ cwd: REPO, surface: 'desktop', isInteractive: true })
@@ -1012,7 +1013,8 @@ test('Projects thread: the band is one slim row (ring, usage numbers), no card p
   for (const key of ['main', 'rail', 'rail-divider', 'card-title', 'card-time', 'card-buttons', 'devops-status-row']) expect(await band.find({ key })).toBeUndefined()
   const slim = JSON.stringify(await band.find({ key: 'slim' }))
   expect(slim).toMatch(/91%/) // the ring chip
-  expect(slim).toMatch(/5h 72%/) // usage as numbers, the footer's text form
+  expect(slim).not.toMatch(/5h 72%|devops-status/) // word and usage moved to the status line ...
+  expect(seen.status.at(-1)).toBe('5h 72%') // ... the thread's bottom bar: numbers only, no green dot, no "aktiv"
   await band.unmount()
 })
 
@@ -1039,6 +1041,14 @@ test('isThreadPrompt: wake and relay envelopes, also behind uploads; a typed pro
   expect(isThreadPrompt('@"C:\\a.png" <wake x="1">\n  <project id="chan_9">')).toBe(true)
   expect(isThreadPrompt('please fix <wake> parsing')).toBe(false)
   expect(isThreadPrompt(undefined)).toBe(false)
+})
+
+test('threadStatusText: usage numbers joined; nothing due → plain active word; inactive keeps the red reason', () => {
+  const ok = { hooks: true, mcp: true, misses: 0 }
+  const bars = [{ label: 'Wk', pct: 57.6, level: 'white' }, { label: 'Fb', pct: 24, level: 'white' }] as any
+  expect(threadStatusText(ok, bars, null, 0, 'de')).toBe('Wk 58% · Fb 24%')
+  expect(threadStatusText(ok, [], null, 0, 'de')).toBe(tr('de', 'stActive'))
+  expect(threadStatusText({ hooks: true, mcp: false, misses: 0 }, bars, null, 0, 'de')).toMatch(/^🔴/)
 })
 
 test('B1 B3 B4 B5 B7 band with a card: left card part, divider, right rail (ring + Compact), time in the top-right corner; CTA points only', async ($, on) => {
