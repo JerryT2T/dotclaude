@@ -176,6 +176,45 @@ function manifest(root) {
 }
 
 // ----------------------------------------------------------------- 4 references
+/** Backtick file references (`dir/file.ext`) of a doc text; placeholders (<x>, *, {x}), URLs, `.claude/...` and `docs/...` never match. */
+function extractPaths(text) {
+  const out = [];
+  for (const m of text.matchAll(/`([A-Za-z0-9_.@/-]+\/[A-Za-z0-9_.@/-]*\.(?:js|mjs|md|json|py|sh))`/g)) {
+    const p = m[1];
+    if (/YYYY|NN|^\.|^(?:attachments|docs)\//.test(p)) continue;
+    out.push({ p, index: m.index });
+  }
+  return out;
+}
+
+/**
+ * Does the backtick reference `p` of a doc in `dir` resolve? The way the docs
+ * mean it: relative to the doc or any parent up to the repo root, the repo
+ * root, a plugin root, its skills / scripts / mcp-server / mcp-server/ship /
+ * hooks / hooks/lib dirs, or any of `extraBases`.
+ */
+function refResolves(root, dir, p, extraBases = []) {
+  const up = []; for (let d = dir; d.length >= root.length; d = path.dirname(d)) up.push(d);
+  const pls = plugins(root).map((pl) => path.join(root, 'plugins', pl));
+  const sub = ['skills', 'scripts', 'mcp-server', 'hooks', 'hooks/lib'].flatMap((d) => pls.map((pl) => path.join(pl, d)));
+  return [...up, root, ...pls, ...sub, ...extraBases].some((b) => fs.existsSync(path.join(b, p)));
+}
+
+/** Docs whose backtick file references are checked: skills and deep-knowledge (not evals). */
+function knowledgeDocs(root) {
+  return walk(path.join(root, 'plugins'), (f) => f.endsWith('.md') && /[\\/](deep-knowledge|skills)[\\/]/.test(f) && !/[\\/]evals[\\/]/.test(f));
+}
+
+/** Findings for dead backtick file references of one doc text (code blocks are example paths and skipped). */
+function deadDocRefs(root, file, text, label, extraBases = []) {
+  const scanned = text.replace(/```[\s\S]*?```/g, (b) => b.replace(/[^\n]/g, ' '));
+  const out = [];
+  for (const { p, index } of extractPaths(scanned)) {
+    if (!refResolves(root, path.dirname(file), p, extraBases)) out.push({ msg: `dead file reference \`${p}\``, file: label, line: lineOf(scanned, index) });
+  }
+  return out;
+}
+
 function checkReferences(root) {
   const findings = [];
   const skillNames = new Set(); const agentNames = new Set();
@@ -217,6 +256,7 @@ function checkReferences(root) {
       findings.push({ msg: `${m[1]}:${n} names no skill or agent`, file: relf, line: lineOf(scanned, m.index) });
     }
   }
+  for (const f of knowledgeDocs(root)) findings.push(...deadDocRefs(root, f, readText(f) || '', rel(root, f)));
   return findings;
 }
 
@@ -364,16 +404,6 @@ function deps(root) {
 }
 
 // ------------------------------------------------------------ 11 stale-knowledge
-function extractPaths(text) {
-  const out = [];
-  for (const m of text.matchAll(/`([A-Za-z0-9_.@/-]+\/[A-Za-z0-9_.@/-]*\.(?:js|mjs|md|json|py|sh))`/g)) {
-    const p = m[1];
-    if (/YYYY|NN|^\.|^(?:attachments|docs)\//.test(p)) continue;
-    out.push({ p, index: m.index });
-  }
-  return out;
-}
-
 function memoryDir(root) {
   const mangled = path.resolve(root).replace(/[^A-Za-z0-9]/g, '-');
   return path.join(os.homedir(), '.claude/projects', mangled, 'memory');
@@ -381,25 +411,13 @@ function memoryDir(root) {
 
 function staleKnowledge(root, { memoryRoot } = {}) {
   const findings = [];
-  const bases = [root, ...plugins(root).map((p) => path.join(root, 'plugins', p)), path.join(root, 'plugins/devops/hooks'), path.join(os.homedir(), '.claude')];
-  const extra = ['skills', 'scripts', 'mcp-server', 'hooks/lib'].flatMap((d) => plugins(root).map((pl) => path.join(root, 'plugins', pl, d)));
-  const exists = (p, dir) => {
-    const up = []; for (let d = dir; d.length >= root.length; d = path.dirname(d)) up.push(d);
-    return [...up, ...bases, ...extra].some((b) => fs.existsSync(path.join(b, p)));
-  };
-  const scan = (f, label) => {
-    const text = readText(f) || '';
-    const scanned = text.replace(/```[\s\S]*?```/g, (b) => b.replace(/[^\n]/g, ' '));
-    for (const { p, index } of extractPaths(scanned)) {
-      if (!exists(p, path.dirname(f))) findings.push({ msg: `dead file reference \`${p}\``, file: label, line: lineOf(scanned, index) });
-    }
-  };
-  const dks = walk(path.join(root, 'plugins'), (f) => f.endsWith('.md') && /[\\/](deep-knowledge|skills)[\\/]/.test(f) && !/[\\/]evals[\\/]/.test(f));
-  for (const f of dks) scan(f, rel(root, f));
+  const home = [path.join(root, 'plugins/devops/hooks'), path.join(os.homedir(), '.claude')];
+  const dks = knowledgeDocs(root);
+  for (const f of dks) findings.push(...deadDocRefs(root, f, readText(f) || '', rel(root, f), home));
   const mem = memoryRoot || memoryDir(root);
   let memFiles = [];
   try { memFiles = fs.readdirSync(mem).filter((n) => n.endsWith('.md')); } catch { /* no memory dir */ }
-  for (const n of memFiles) scan(path.join(mem, n), `memory/${n}`);
+  for (const n of memFiles) findings.push(...deadDocRefs(root, path.join(mem, n), readText(path.join(mem, n)) || '', `memory/${n}`, home));
   const status = findings.length === 0 ? 'green' : findings.length > 15 ? 'red' : 'yellow';
   return check('stale-knowledge', 'Stale knowledge', status, cap(findings, findings.length), { metrics: { total: findings.length, docs: dks.length, memoryFiles: memFiles.length } });
 }
@@ -461,4 +479,4 @@ async function runIntegrity({ root = process.cwd(), skipTests = false, previousS
   return out;
 }
 
-module.exports = { runIntegrity, checkReferences, references, ciVerdict, testVerdict, staleKnowledge, sizeMetrics, sizeTrend, wiring, manifest, frontmatter, git, mcpDepsMissing };
+module.exports = { runIntegrity, refResolves, extractPaths, deadDocRefs, checkReferences, references, ciVerdict, testVerdict, staleKnowledge, sizeMetrics, sizeTrend, wiring, manifest, frontmatter, git, mcpDepsMissing };

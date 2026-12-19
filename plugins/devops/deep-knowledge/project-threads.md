@@ -129,7 +129,7 @@ A finding that lies outside the thread's own task but inside the named scope of 
 - **Scope of a thread** comes from the spawn note ("a separate thread does X"), a coordinator relay, or the thread titles `list_threads` returns. Without such a source there is no owner.
 - **Route**, first that works: `message_thread` to the owning thread; `message_coordinator`; on a device thread the coordinator is reached by `send_message` to `@parent` or the bridge note (same route as the instructions request above). Send what the owner needs: file and place, the symptom, the proposed fix, in two or three lines.
 - **The reply** says in one line that it was forwarded and to whom ("weitergegeben" / "forwarded"), under its own heading, not among the open decisions. A forwarded finding is not applied here and not counted as a proposal.
-- **No owner** (no thread's scope covers it): the finding stays what its skill makes of it, a proposal for the person (auto-polish Step 10, `deep-knowledge/fix-phases.md` Step 10a).
+- **No owner** (no thread's scope covers it): the finding stays what its skill makes of it, a proposal for the person (auto-polish Step 10, `skills/auto-polish/deep-knowledge/fix-phases.md` Step 10a).
 - Applies to every skill that finds things on the way (auto-polish, auto-harden, auto-review). Outside a thread the rule does not apply.
 
 ## Ship

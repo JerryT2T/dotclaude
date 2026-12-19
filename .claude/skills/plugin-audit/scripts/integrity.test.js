@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 
 const require = createRequire(import.meta.url);
-const { checkReferences, sizeTrend, wiring, mcpDepsMissing, ciVerdict, testVerdict } = require('./lib/integrity.js');
+const { checkReferences, refResolves, extractPaths, sizeTrend, wiring, mcpDepsMissing, ciVerdict, testVerdict } = require('./lib/integrity.js');
 const { hookCommandPath } = require('./lib/util.js');
 const { frontmatter, mcpToolsOfSource } = require('./lib/footprint.js');
 
@@ -45,6 +45,30 @@ describe('plugin-audit integrity', () => {
     const f = checkReferences(root).find((x) => /missing\.md/.test(x.msg));
     expect(f.file).toBe('plugins/devops/deep-knowledge/a.md');
     expect(f.line).toBe(2);
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it('backtick file references resolve relative to the doc, skill, plugin, mcp-server or repo root; fakes are findings', () => {
+    const root = tree({
+      'plugins/devops/skills/foo/SKILL.md': [
+        '---\nname: foo\ndescription: x\n---',
+        'real `mcp-server/ship/lib/ship-turn.js` and `deep-knowledge/own.md` and `lib/helper.js` and `scripts/tool.js`',
+        'dead `lib/ship-turn.js` (bare, as the ship docs once had it) and `lib/gone.js` and `deep-knowledge/missing.md`',
+        'placeholder `deep-knowledge/<slug>.md` glob `lib/*.js` url `https://x.y/a/b.md` consumer `.claude/rules/x.md` docs `docs/x/y.md`',
+        '```',
+        'example `lib/in-fence.js`',
+        '```',
+      ].join('\n'),
+      'plugins/devops/skills/foo/deep-knowledge/own.md': 'x',
+      'plugins/devops/skills/foo/lib/helper.js': 'x',
+      'plugins/devops/scripts/tool.js': 'x',
+      'plugins/devops/mcp-server/ship/lib/ship-turn.js': 'x',
+    });
+    const dead = checkReferences(root).map((f) => f.msg);
+    expect(dead).toEqual(['dead file reference `lib/ship-turn.js`', 'dead file reference `lib/gone.js`', 'dead file reference `deep-knowledge/missing.md`']);
+    expect(refResolves(root, path.join(root, 'plugins/devops/deep-knowledge'), 'lib/ship-turn.js')).toBe(false);
+    expect(refResolves(root, path.join(root, 'plugins/devops/deep-knowledge'), 'mcp-server/ship/lib/ship-turn.js')).toBe(true);
+    expect(extractPaths('`a/b.js` `<x>/y.js` `*/z.md` `c.md`').map((x) => x.p)).toEqual(['a/b.js']);
     fs.rmSync(root, { recursive: true, force: true });
   });
 
