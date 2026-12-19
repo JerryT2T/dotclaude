@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 
 const require = createRequire(import.meta.url);
-const { checkReferences, refResolves, extractPaths, sizeTrend, wiring, mcpDepsMissing, ciVerdict, testVerdict } = require('./lib/integrity.js');
+const { checkReferences, refResolves, extractPaths, sizeTrend, wiring, mcpDepsMissing, ciVerdict, testsLintVerdict, changedTestFiles, SUITE_MS_LIMIT } = require('./lib/integrity.js');
 const { hookCommandPath } = require('./lib/util.js');
 const { frontmatter, mcpToolsOfSource } = require('./lib/footprint.js');
 
@@ -85,25 +85,38 @@ describe('plugin-audit integrity', () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  it('a test run stopped at the limit takes the CI result of the same commit, and is never red by itself', () => {
+  it('CI of the commit is the main test signal; the CI suite duration is its own threshold', () => {
     const ok = (stdout) => ({ ok: true, stdout });
+    const t = (m) => `2026-01-01T00:${String(m).padStart(2, '0')}:00Z`;
     const gh = (rollup, oid = 'abc123') => (cmd) => (cmd === 'git'
       ? ok('abc123 feat: something (#42)\n')
       : ok(JSON.stringify({ mergeCommit: { oid }, statusCheckRollup: rollup })));
-    expect(ciVerdict('.', gh([{ conclusion: 'SUCCESS' }, { conclusion: 'SKIPPED' }]))).toMatchObject({ state: 'success' });
+    expect(ciVerdict('.', gh([{ conclusion: 'SUCCESS' }, { conclusion: 'SKIPPED' }]))).toMatchObject({ state: 'success', suiteMs: null });
+    expect(ciVerdict('.', gh([{ conclusion: 'SUCCESS', startedAt: t(0), completedAt: t(10) }, { conclusion: 'SUCCESS', startedAt: t(1), completedAt: t(40) }]))).toMatchObject({ state: 'success', suiteMs: 40 * 60000 });
     expect(ciVerdict('.', gh([{ conclusion: 'SUCCESS' }, { conclusion: 'FAILURE' }]))).toMatchObject({ state: 'failure' });
     expect(ciVerdict('.', gh([{ conclusion: 'SUCCESS' }], 'other'))).toMatchObject({ state: 'none' });
     expect(ciVerdict('.', gh([]))).toMatchObject({ state: 'none' });
     expect(ciVerdict('.', () => ok('abc123 chore: no pr here\n'))).toMatchObject({ state: 'none' });
     expect(ciVerdict('.', (cmd) => (cmd === 'git' ? ok('abc123 x (#7)\n') : { ok: false, stdout: '' }))).toMatchObject({ state: 'none' });
 
-    const timedOut = { lintOk: true, testOk: false, timedOut: true };
-    expect(testVerdict({ ...timedOut, ci: { state: 'success', detail: 'CI passed' } }).status).toBe('green');
-    expect(testVerdict({ ...timedOut, ci: { state: 'failure', detail: 'CI red' } }).status).toBe('red');
-    expect(testVerdict({ ...timedOut, ci: { state: 'none', detail: 'no pr' } })).toMatchObject({ status: 'yellow', note: expect.stringMatching(/not a test failure/) });
-    expect(testVerdict({ ...timedOut, lintOk: false, ci: { state: 'success', detail: 'CI passed' } }).status).toBe('red');
-    expect(testVerdict({ lintOk: true, testOk: false, timedOut: false }).status).toBe('red');
-    expect(testVerdict({ lintOk: true, testOk: true, timedOut: false }).status).toBe('green');
+    const base = { lintOk: true, localOk: true, localRan: 3 };
+    const pass = (suiteMs) => ({ state: 'success', detail: 'CI passed', suiteMs });
+    expect(testsLintVerdict({ ...base, ci: pass(600000) }).status).toBe('green');
+    expect(testsLintVerdict({ ...base, ci: pass(SUITE_MS_LIMIT + 1) })).toMatchObject({ status: 'yellow', suiteMs: SUITE_MS_LIMIT + 1 });
+    expect(testsLintVerdict({ ...base, ci: pass(null) }).status).toBe('green');
+    expect(testsLintVerdict({ ...base, ci: { state: 'failure', detail: 'CI red' } }).status).toBe('red');
+    expect(testsLintVerdict({ ...base, ci: { state: 'none', detail: 'no pr' } })).toMatchObject({ status: 'yellow', note: expect.stringMatching(/full suite was not run/) });
+    expect(testsLintVerdict({ ...base, localOk: false, ci: pass(1) }).status).toBe('red');
+    expect(testsLintVerdict({ ...base, lintOk: false, ci: pass(1) }).status).toBe('red');
+    expect(testsLintVerdict({ lintOk: true, localOk: true, localRan: 0, ci: pass(1) }).note).toMatch(/no test file changed/);
+  });
+
+  it('locally only the test files changed since the last audit run', () => {
+    const root = tree({ 'a/x.js': '', 'a/x.test.js': '', 'a/y.test.js': '', 'a/z.js': '', 'a/note.md': '' });
+    const exec = () => ({ ok: true, stdout: 'a/x.js\n\na/y.test.js\na/z.js\na/note.md\na/deleted.test.js\na/x.test.js\n' });
+    expect(changedTestFiles(root, '2026-01-01T00:00:00Z', exec)).toEqual(['a/x.test.js', 'a/y.test.js']);
+    expect(changedTestFiles(root, null, () => ({ ok: false, stdout: '' }))).toEqual([]);
+    fs.rmSync(root, { recursive: true, force: true });
   });
 
   it('size trend flags growth over 10 percent against the previous audit', () => {

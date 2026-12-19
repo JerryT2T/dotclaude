@@ -42,7 +42,7 @@ function mcpDepsMissing(root) {
     .filter((d) => fs.existsSync(path.join(d, 'package.json')) && !fs.existsSync(path.join(d, 'node_modules')));
 }
 
-function testsLint(root, { skipTests }) {
+function testsLint(root, { skipTests, since }) {
   if (skipTests) return check('tests-lint', 'Tests + Lint', 'skipped', [{ msg: 'skipped by --skip-tests' }]);
   const findings = [];
   const missingDeps = mcpDepsMissing(root);
@@ -56,31 +56,55 @@ function testsLint(root, { skipTests }) {
     }
   }
   const lint = run('npm', ['run', 'lint'], { cwd: root, timeout: 300000 });
-  const test = run('npm', ['test'], { cwd: root, timeout: TEST_TIMEOUT_MS });
   if (!lint.ok) findings.push({ msg: `npm run lint failed (exit ${lint.code}): ${(lint.stdout + lint.stderr).trim().split('\n').slice(-6).join(' | ')}` });
-  const timedOut = !test.ok && /^timeout/.test(test.error || '');
-  // A suite killed at the audit's limit says nothing about the tests (machine
-  // load): the CI result of the same commit decides, and without one the
-  // check is yellow, never red.
-  const ci = timedOut ? ciVerdict(root) : null;
-  const verdict = testVerdict({ lintOk: lint.ok, testOk: test.ok, timedOut, ci });
-  if (timedOut) findings.push({ msg: `npm test hit the audit's limit of ${TEST_TIMEOUT_MS / 1000} s and was stopped — ${verdict.note}` });
-  else if (!test.ok) findings.push({ msg: `npm test failed (exit ${test.code}${test.error ? ', ' + test.error : ''}): ${(test.stdout + test.stderr).trim().split('\n').slice(-6).join(' | ')}` });
+  // The full suite is CI's job (it outgrew the audit's limit: 2195 s locally):
+  // the CI status of this commit is the main signal, and locally only the
+  // test files changed since the last audit run.
+  const ci = ciVerdict(root);
+  const files = changedTestFiles(root, since);
+  let local = { ran: 0, ok: true, ms: 0 };
+  if (files.length) {
+    const t = run('npx', ['vitest', 'run', ...files], { cwd: root, timeout: TEST_TIMEOUT_MS });
+    local = { ran: files.length, ok: t.ok, ms: t.ms };
+    if (!t.ok) findings.push({ msg: `npx vitest run (${files.length} changed test file(s)) failed (exit ${t.code}${t.error ? ', ' + t.error : ''}): ${(t.stdout + t.stderr).trim().split('\n').slice(-6).join(' | ')}` });
+  }
+  const verdict = testsLintVerdict({ lintOk: lint.ok, localOk: local.ok, localRan: local.ran, ci });
+  findings.push({ msg: verdict.note });
+  if (verdict.suiteMs !== null && verdict.suiteMs > SUITE_MS_LIMIT) findings.push({ msg: `the full suite takes ${Math.round(verdict.suiteMs / 1000)} s in CI, above the ${SUITE_MS_LIMIT / 1000} s threshold - split or trim the slowest tests` });
   const r = check('tests-lint', 'Tests + Lint', verdict.status, findings);
-  r.metrics = { lintMs: lint.ms, testMs: test.ms, ...(timedOut ? { testTimedOut: true, ci: ci.state } : {}) };
+  r.metrics = { lintMs: lint.ms, localTestFiles: local.ran, localTestMs: local.ms, ci: ci.state, suiteMs: verdict.suiteMs, suiteMsLimit: SUITE_MS_LIMIT };
   return r;
 }
 
 const TEST_TIMEOUT_MS = 900000;
+/** The full suite's duration (CI run) above which tests-lint turns yellow, so further growth shows up. */
+const SUITE_MS_LIMIT = 1800000;
+
+/**
+ * Test files changed since the last audit (`since`, ISO time; none -> 14 days)
+ * - the test files themselves, plus the `.test.js` next to a changed source file.
+ * @returns {string[]} repo-relative, forward-slash paths that exist
+ */
+function changedTestFiles(root, since, exec = run) {
+  const when = since || new Date(Date.now() - 14 * 86400000).toISOString();
+  const r = exec('git', ['log', `--since=${when}`, '--name-only', '--format=', '--diff-filter=AM'], { cwd: root, timeout: 30000 });
+  if (!r.ok) return [];
+  const out = new Set();
+  for (const f of r.stdout.split('\n').map((x) => x.trim()).filter(Boolean)) {
+    const test = /\.test\.(js|mjs)$/.test(f) ? f : /\.(js|mjs)$/.test(f) ? f.replace(/\.(js|mjs)$/, '.test.$1') : null;
+    if (test && fs.existsSync(path.join(root, test))) out.add(test);
+  }
+  return [...out].sort();
+}
 
 /**
  * The CI result for the commit under audit: the checks of the pull request
  * whose merge commit is HEAD (the subject's `(#N)`), since this repo runs CI
- * on pull requests, not on pushes.
- * @returns {{state:'success'|'failure'|'none', detail:string}}
+ * on pull requests, not on pushes. `suiteMs` is the span of the checks.
+ * @returns {{state:'success'|'failure'|'none', detail:string, suiteMs?:number|null}}
  */
 function ciVerdict(root, exec = run) {
-  const none = (detail) => ({ state: 'none', detail });
+  const none = (detail) => ({ state: 'none', detail, suiteMs: null });
   const head = exec('git', ['log', '-1', '--format=%H %s'], { cwd: root, timeout: 30000 });
   if (!head.ok) return none('HEAD could not be read');
   const [sha, ...rest] = head.stdout.trim().split(' ');
@@ -91,20 +115,30 @@ function ciVerdict(root, exec = run) {
   let data;
   try { data = JSON.parse(view.stdout); } catch { return none(`pull request #${pr[1]} gave no JSON`); }
   if (!data.mergeCommit || data.mergeCommit.oid !== sha) return none(`pull request #${pr[1]} is not the merge of HEAD`);
-  const checks = (data.statusCheckRollup || []).map((c) => String(c.conclusion || c.state || '').toUpperCase()).filter(Boolean);
+  const rollup = data.statusCheckRollup || [];
+  const checks = rollup.map((c) => String(c.conclusion || c.state || '').toUpperCase()).filter(Boolean);
   if (!checks.length) return none(`pull request #${pr[1]} has no checks`);
+  const starts = rollup.map((c) => Date.parse(c.startedAt)).filter(Number.isFinite);
+  const ends = rollup.map((c) => Date.parse(c.completedAt)).filter(Number.isFinite);
+  const suiteMs = starts.length && ends.length ? Math.max(0, Math.max(...ends) - Math.min(...starts)) : null;
   const bad = checks.filter((c) => !['SUCCESS', 'SKIPPED', 'NEUTRAL'].includes(c));
   return bad.length
-    ? { state: 'failure', detail: `CI of pull request #${pr[1]} is not green (${bad.length} of ${checks.length} checks)` }
-    : { state: 'success', detail: `CI of pull request #${pr[1]} passed for this commit (${checks.length} checks)` };
+    ? { state: 'failure', detail: `CI of pull request #${pr[1]} is not green (${bad.length} of ${checks.length} checks)`, suiteMs }
+    : { state: 'success', detail: `CI of pull request #${pr[1]} passed for this commit (${checks.length} checks)`, suiteMs };
 }
 
-/** Status of the tests+lint check, and the note a timed-out suite carries. */
-function testVerdict({ lintOk, testOk, timedOut, ci }) {
-  if (!timedOut) return { status: lintOk && testOk ? 'green' : 'red', note: '' };
-  if (ci && ci.state === 'failure') return { status: 'red', note: `${ci.detail}.` };
-  if (ci && ci.state === 'success') return { status: lintOk ? 'green' : 'red', note: `not a test failure: ${ci.detail}.` };
-  return { status: lintOk ? 'yellow' : 'red', note: `not a test failure by itself, and no CI result for this commit (${ci ? ci.detail : 'not asked'}).` };
+/**
+ * Status of the tests+lint check: CI of the commit is the main signal, the
+ * locally run changed test files and lint can only make it worse; a CI run
+ * above SUITE_MS_LIMIT makes it yellow; no CI result is yellow, never green.
+ */
+function testsLintVerdict({ lintOk, localOk, localRan, ci }) {
+  const suiteMs = ci && Number.isFinite(ci.suiteMs) ? ci.suiteMs : null;
+  const local = localRan ? `${localRan} changed test file(s) ${localOk ? 'passed' : 'FAILED'} locally` : 'no test file changed since the last audit';
+  if (!lintOk || !localOk) return { status: 'red', suiteMs, note: `${local}${lintOk ? '' : '; lint failed'}.` };
+  if (ci && ci.state === 'failure') return { status: 'red', suiteMs, note: `${ci.detail}; ${local}.` };
+  if (ci && ci.state === 'success') return { status: suiteMs !== null && suiteMs > SUITE_MS_LIMIT ? 'yellow' : 'green', suiteMs, note: `${ci.detail}; ${local}.` };
+  return { status: 'yellow', suiteMs, note: `no CI result for this commit (${ci ? ci.detail : 'not asked'}); ${local} - the full suite was not run.` };
 }
 
 // ------------------------------------------------------------------ 2 generated
@@ -454,11 +488,11 @@ function sizeTrend(root, { previousSizes }) {
 
 /**
  * Run all 12 checks.
- * @param {{root?:string, skipTests?:boolean, previousSizes?:object, only?:string[], memoryRoot?:string}} opts
+ * @param {{root?:string, skipTests?:boolean, previousSizes?:object, only?:string[], memoryRoot?:string, since?:string}} opts
  */
-async function runIntegrity({ root = process.cwd(), skipTests = false, previousSizes = null, only, memoryRoot } = {}) {
+async function runIntegrity({ root = process.cwd(), skipTests = false, previousSizes = null, only, memoryRoot, since } = {}) {
   const defs = [
-    ['tests-lint', 'Tests + Lint', () => testsLint(root, { skipTests })],
+    ['tests-lint', 'Tests + Lint', () => testsLint(root, { skipTests, since })],
     ['generated', 'Generated artefacts current', () => generated(root)],
     ['manifest', 'Manifest / version / tags', () => manifest(root)],
     ['references', 'Reference integrity', () => references(root)],
@@ -479,4 +513,4 @@ async function runIntegrity({ root = process.cwd(), skipTests = false, previousS
   return out;
 }
 
-module.exports = { runIntegrity, refResolves, extractPaths, deadDocRefs, checkReferences, references, ciVerdict, testVerdict, staleKnowledge, sizeMetrics, sizeTrend, wiring, manifest, frontmatter, git, mcpDepsMissing };
+module.exports = { runIntegrity, refResolves, extractPaths, deadDocRefs, checkReferences, references, ciVerdict, testsLintVerdict, changedTestFiles, SUITE_MS_LIMIT, staleKnowledge, sizeMetrics, sizeTrend, wiring, manifest, frontmatter, git, mcpDepsMissing };
