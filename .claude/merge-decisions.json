@@ -492,6 +492,18 @@
         ]
       }
     ],
+    "docs/dev/mods.md›surface table›Claude Projects thread row": [
+      {
+        "ship": "claude/sleepy-clarke-dd6b32",
+        "by": "JerryT2T",
+        "value": "thread panel now draws the band (seen 2026-12-19), compact form",
+        "decided": true,
+        "at": "2026-12-19T11:49:23.519Z",
+        "hunks": [
+          "bc1f6b83d3a1"
+        ]
+      }
+    ],
     "lanes.json›lanes›generated": [
       {
         "ship": "claude/project-thread-iv58su",
