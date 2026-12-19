@@ -272,11 +272,11 @@ export const CLEANUP = {
 export const CLOSE_BUTTONS = {
   de: {
     archive: { label: "Archivieren", icon: "archive", prompt: "Archiviere diese Session.", tooltip: "Archiviert diese Session — die Arbeit ist geshippt, nichts ist mehr offen." },
-    resolve: { label: "Thread lösen", icon: "circle-check", prompt: "Löse diesen Thread.", tooltip: "Markiert diesen Projekt-Thread als gelöst — die Arbeit ist geshippt." },
+    resolve: { label: "Als erledigt markieren", icon: "circle-check", prompt: "Markiere diesen Thread als erledigt.", tooltip: "Markiert diesen Projekt-Thread als erledigt — die Arbeit ist geshippt." },
   },
   en: {
     archive: { label: "Archive", icon: "archive", prompt: "Archive this session.", tooltip: "Archives this session — the work is shipped, nothing is left open." },
-    resolve: { label: "Resolve thread", icon: "circle-check", prompt: "Resolve this thread.", tooltip: "Marks this project thread as resolved — the work is shipped." },
+    resolve: { label: "Mark as done", icon: "circle-check", prompt: "Mark this thread as done.", tooltip: "Marks this project thread as done — the work is shipped." },
   },
 };
 
