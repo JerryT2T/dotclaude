@@ -107,7 +107,7 @@ Rules that differ from a Desktop session:
 
 ## Resolved, not archived
 
-A thread of a project ends by being **resolved** ("gelöst"), a session outside a project by being **archived** ("archiviert"). For the person the effect is the same (it leaves the list, and it can be brought back), the tool is not. The context decides, never the wording:
+A thread of a project ends by being **resolved** (the app's button: "Als erledigt markieren" / "Mark as done"), a session outside a project by being **archived** ("archiviert"). For the person the effect is the same (it leaves the list, and it can be brought back), the tool is not. The context decides, never the wording:
 
 | | Session outside a project (Desktop, terminal, plain cloud) | Thread of a Claude Project (local or cloud) |
 |---|---|---|
@@ -118,7 +118,7 @@ A thread of a project ends by being **resolved** ("gelöst"), a session outside 
 | The person says "archivieren" | archive | resolve |
 | A coordinator note says it | denied | archive denied; resolving is reversible and may follow |
 | Wrong tool | hearthbot tools do not exist there | `pre.session.archive` blocks and names the resolve call |
-| Words to the person | archiviert / archived | gelöst / resolved |
+| Words to the person | archiviert / archived | als erledigt markiert / marked as done |
 
 Also decided here: `ship.archiveAfterShip false` keeps the thread open too. Resolving does not touch the worktree; the branch cleanup still owns that.
 

@@ -592,6 +592,42 @@
         ]
       }
     ],
+    "plugins/devops/deep-knowledge/completion-card-design.md›Close beside promote›thread close label": [
+      {
+        "ship": "claude/awesome-spence-d46074",
+        "by": "JerryT2T",
+        "value": "Als erledigt markieren",
+        "decided": true,
+        "at": "2026-12-19T13:59:30.637Z",
+        "hunks": [
+          "33df22295ea9"
+        ]
+      }
+    ],
+    "plugins/devops/deep-knowledge/completion-card-design.md›released-beta row›thread close label": [
+      {
+        "ship": "claude/awesome-spence-d46074",
+        "by": "JerryT2T",
+        "value": "Als erledigt markieren",
+        "decided": true,
+        "at": "2026-12-19T13:59:30.637Z",
+        "hunks": [
+          "61f606158fd9"
+        ]
+      }
+    ],
+    "plugins/devops/deep-knowledge/completion-card-design.md›ship-successful row›thread close label": [
+      {
+        "ship": "claude/awesome-spence-d46074",
+        "by": "JerryT2T",
+        "value": "Als erledigt markieren",
+        "decided": true,
+        "at": "2026-12-19T13:59:30.637Z",
+        "hunks": [
+          "6af1736f1c68"
+        ]
+      }
+    ],
     "plugins/devops/deep-knowledge/load-governor.md›admission›slotsOverBudget": [
       {
         "ship": "#1208",
@@ -652,6 +688,18 @@
         "at": "2026-12-14T14:37:39.122Z",
         "hunks": [
           "a7d1dfaaf818"
+        ]
+      }
+    ],
+    "plugins/devops/deep-knowledge/project-instructions-snippet.md›resolve wording›word to the person": [
+      {
+        "ship": "claude/awesome-spence-d46074",
+        "by": "JerryT2T",
+        "value": "als erledigt markiert",
+        "decided": true,
+        "at": "2026-12-19T13:59:30.637Z",
+        "hunks": [
+          "2a93f4e6c5e2"
         ]
       }
     ],
@@ -719,6 +767,18 @@
         "at": "2026-11-30T21:09:50.929Z",
         "hunks": [
           "ce48d4fbe4a9"
+        ]
+      }
+    ],
+    "plugins/devops/deep-knowledge/project-threads.md›Resolved, not archived›word to the person": [
+      {
+        "ship": "claude/awesome-spence-d46074",
+        "by": "JerryT2T",
+        "value": "als erledigt markiert / marked as done",
+        "decided": true,
+        "at": "2026-12-19T13:59:30.637Z",
+        "hunks": [
+          "8f58c7aa6fd9"
         ]
       }
     ],

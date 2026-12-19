@@ -142,7 +142,7 @@ describe("pre.session.archive — a Claude Projects thread is resolved, not arch
   });
 
   test("a normal session still archives on request, also when the prompt talks about threads", () => {
-    const r = run("s-thr-2", "archiviere die Session, Threads im Projekt werden gelöst");
+    const r = run("s-thr-2", "archiviere die Session, Threads im Projekt werden als erledigt markiert");
     expect(r.status).toBe(0);
   });
 });

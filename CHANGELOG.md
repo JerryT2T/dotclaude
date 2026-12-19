@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.446.1] — 2026-12-19
+
+### Changed
+- Completion card: the close button in a Claude Projects thread now reads "Als erledigt markieren" / "Mark as done" (was "Thread lösen" / "Resolve thread"), matching Claude Code's current wording; docs and hook messages follow.
+
 ## [0.446.0] — 2026-12-19
 
 ### Changed

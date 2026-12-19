@@ -126,7 +126,7 @@ process.stdin.on('end', () => {
     process.stderr.write(
       '[devops] archive_session is blocked: this session is a Claude Projects thread. A thread is resolved, not ' +
       `archived: when its work has ended and nobody owes a next step, or the person asked for it, call ${thread.RESOLVE_TOOL} ` +
-      '{resolved:true} instead (it can be reopened). Say "gelöst"/"resolved", not "archiviert"/"archived". Do not retry.\n'
+      '{resolved:true} instead (it can be reopened). Say "als erledigt markiert"/"marked as done", not "archiviert"/"archived". Do not retry.\n'
     );
     process.exit(2);
   }
