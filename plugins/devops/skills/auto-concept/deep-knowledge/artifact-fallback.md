@@ -169,7 +169,9 @@ in this order of preference:
   while the page is open (the record's `open` flag, cleared by the close-out).
   A check that finds nothing ends its turn without a reply (`no_reply_needed`
   in a thread). A restarted session re-arms it from the session-start hint, on
-  every session start while the page is open.
+  every session start while the page is open. `stop.concept.armed` enforces it:
+  the first stop of a session start with an open page and no armed check is
+  blocked once (2026-12-18: an `implement` submit sat unread for 14 hours).
 - **No wake confirmed:** when the page's submit finds no wake path (capability
   off, no anchor, a refused send) it says on the page: „Kommt keine Reaktion,
   schreib im Thread ‚abgeschickt'". That message is the pickup then.
@@ -182,7 +184,9 @@ A concept that starts in a thread takes this path by itself: the person sees
 only what the thread posts, so no localhost bridge page is of use there. The
 owner's wish to decide remotely is given; the hand-off tier is not needed.
 
-- **Publish and post:** steps 1–4, then post the artifact link with
+- **Publish and post:** steps 1–4 (build with `--thread`: the page then shows
+  „schreib im Thread ‚abgeschickt‘“ after every submit, since its comment wake
+  reports `sent` but never reaches a thread), then post the artifact link with
   `mcp__hearthbot__post_message` (card `changes` + the one `open` item), then
   § Wake.
 - **Edge:** thread on this computer →
