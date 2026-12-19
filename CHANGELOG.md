@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.446.0] — 2026-12-19
+
+### Changed
+- Concept design overview: the card's info box stays hidden until hover, neighbour cards are dimmed previews of the next designs and the analysis, and the overview shows the analysis backdrop.
+- The Analyse tab uses the analysis blue instead of amber; the live-fidelity chip moved beside the eye.
+- Concept tips share one bottom-left card and appear only when no animation runs and the spot is free.
+
+### Fixed
+- Image attachments on artifact concept pages upload to the artifact's own file store, open in a big view, and a failed upload shows a plain-text reason with "Try again".
+- The live-fidelity note no longer shows through the top variant selector.
+
 ## [0.445.1] — 2026-12-19
 
 ### Fixed

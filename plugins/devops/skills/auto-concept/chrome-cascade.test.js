@@ -99,7 +99,8 @@ describe("analysis view under the design chrome", () => {
     const src = css("templates-utilities.md");
     expect(src).toContain('body[data-view-active="true"]:has(section[data-view-kind="analysis"][data-view-active="true"]) #neural-bg { display: block; }');
     expect(src).toContain("&& !(document.body.dataset.viewActive === 'true'");
-    expect(src).toContain("new MutationObserver(kick).observe(document.body, { attributes: true, subtree: true, attributeFilter: ['data-view-active'] })");
+    expect(src).toContain("new MutationObserver(kick).observe(document.body, { attributes: true, subtree: true, attributeFilter: ['data-view-active', 'data-overview-active'] })");
+    expect(src, "the design overview shows it too, dimmed").toContain('html[data-template="design"] body[data-overview-active="true"]:not([data-view-active="true"]) #neural-bg { display: block;');
   });
 
   test("stages after the briefing keep the chrome's top reserve", () => {
