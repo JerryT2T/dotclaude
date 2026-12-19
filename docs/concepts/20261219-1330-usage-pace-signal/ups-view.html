@@ -1,0 +1,144 @@
+  <section data-view="v-ups" data-view-kind="analysis" data-analysis="full" data-nav-label="Fragen zu Schwelle und Takt" hidden>
+    <section id="briefing" data-analysis-briefing data-nav-label="Briefing">
+      <p data-briefing-what>Die Usage-Balken melden heute nur, wenn du der Zeit voraus bist: gelber Strich ab 10, roter ab 25 Punkten. Liegst du deutlich dahinter, bleibt der Strich weiß, wie in deinem Screenshot mit Woche −23 und Fable −63.</p>
+      <p data-briefing-why>Budget, das bis zum Reset ungenutzt bleibt, verfällt, und das sieht heute niemand.</p>
+      <div data-briefing-potential data-viz="kpi" data-viz-spec='{"value":"−63","unit":"Punkte","label":"Fable hinter der Zeit, heute ohne Signal"}'>−63 Punkte</div>
+      <a data-briefing-topic="t-schwelle" data-share="55">Schwellen</a>
+      <a data-briefing-topic="t-signal" data-share="45">Farbe und Takt</a>
+      <p data-briefing-duration>≈ 3 min</p>
+      <div data-alevel="1" data-title="Briefing">
+        <div data-slot="short"><div data-viz="kpi" data-viz-spec='{"value":"2 von 5","unit":"Stufen","label":"haben heute ein Signal"}'></div></div>
+        <div data-slot="long">
+          <div data-viz="bars" data-viz-spec='{"items":[{"label":"stark darunter","value":0},{"label":"deutlich darunter","value":0},{"label":"im Plan","value":0},{"label":"deutlich darüber","value":1},{"label":"stark darüber","value":2}],"unit":"Signalstufe heute"}'></div>
+          <p>Heute kennt der Balken nur eine Richtung. Die drei Designs geben beiden Richtungen dieselbe Lautstärke, hier geht es um die Regeln dahinter: ab wann, in welcher Farbe, wie lange.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="t-schwelle" data-topic data-nav-label="Schwellen">
+      <div data-alevel="2" data-title="Schwellen">
+        <div data-slot="short"><p>Ab wann ein Abstand zwischen Nutzung und Zeit als deutlich oder stark gilt, und wo der Balken dann erscheint.</p></div>
+        <div data-slot="long"><div data-viz="bar" data-viz-spec='{"value":23,"max":100,"label":"Woche hinter der Zeit (Screenshot)","unit":"Punkte"}'></div><p>Gerechnet wird wie heute: Nutzung in Prozent minus verstrichene Zeit des Fensters in Prozent.</p></div>
+      </div>
+
+      <section id="d-thresh" data-nav-label="Schwellenwerte" data-decision="d-thresh" data-decision-mode="single" data-label="Schwellenwerte" data-rec="s1025" data-rec-why="Spiegelt die Werte, die für darüber schon gelten; der Screenshot (−23, −63) fällt damit in deutlich und stark." data-applies-to="Woche, Fable, 5 h" data-finding="f-thresh" data-ui-ok="Zahlenregel, gilt für alle drei Designs gleich." data-no-example="Zahlenregel ohne eigene Ansicht; die Stufen zeigt jedes Design auf der Seite Alle Stufen.">
+        <p data-applies>Gilt für: Woche, Fable und 5 h</p>
+        <p data-situation>Darüber gilt heute: ab 10 Punkten gelb, ab 25 rot. Darunter gibt es keine Stufe.</p>
+        <h3 data-question>Ab welchem Abstand meldet der Balken deutlich und stark?</h3>
+        <p data-stakes>Wie oft der Balken auffällt, in beide Richtungen gleich.</p>
+        <div data-options>
+          <label data-opt="s1025" data-recommended><input type="radio" name="dm-d-thresh" value="s1025" checked><span data-opt-label>Deutlich ab 10, stark ab 25 Punkten, beidseitig</span><span data-opt-consequence>Die heutigen Werte, gespiegelt; nichts Gewohntes verschiebt sich.</span></label>
+          <label data-opt="s1530"><input type="radio" name="dm-d-thresh" value="s1530"><span data-opt-label>Deutlich ab 15, stark ab 30 Punkten</span><span data-opt-consequence>Ruhiger, meldet seltener und später.</span></label>
+          <label data-opt="s0520"><input type="radio" name="dm-d-thresh" value="s0520"><span data-opt-label>Deutlich ab 5, stark ab 20 Punkten</span><span data-opt-consequence>Früher, aber die Woche pendelt oft um 5 Punkte.</span></label>
+        </div>
+        <textarea data-comment="d-thresh-note" placeholder="Notiz (optional)"></textarea>
+        <div data-alevel="3" data-title="Schwellenwerte">
+          <div data-slot="short"><div data-viz="kpi" data-viz-spec='{"value":"10 / 25","unit":"Punkte","label":"heute nur für darüber"}'></div></div>
+          <div data-slot="long"><div data-viz="bars" data-viz-spec='{"items":[{"label":"Woche (Screenshot)","value":-23},{"label":"Fable (Screenshot)","value":-63}],"unit":"Punkte zur Zeit"}'></div><p>Die Pegel-Regel kennt heute nur positive Abstände, beide Screenshot-Werte bleiben weiß.</p></div>
+        </div>
+      </section>
+
+      <section id="d-early" data-nav-label="Früh in der Woche" data-decision="d-early" data-decision-mode="single" data-label="Früh in der Woche" data-rec="same" data-rec-why="Du wolltest beide Richtungen gleich behandeln; ein früher Hinweis lässt am meisten Zeit zum Aufholen." data-applies-to="Woche und Fable" data-finding="f-early">
+        <p data-applies>Gilt für: Woche und Fable</p>
+        <p data-situation>Am Montag ist ein Rückstand von 12 Punkten noch leicht aufzuholen, am Samstag kaum noch.</p>
+        <h3 data-question>Soll darunter schon früh in der Woche melden?</h3>
+        <p data-context>Darüber meldet in jedem Fall sofort, weil das Budget sonst vor dem Reset ausgeht.</p>
+        <p data-stakes>Ob der grüne Hinweis montags schon nervt oder erst am Ende hilft.</p>
+        <div data-options>
+          <label data-opt="same" data-recommended><input type="radio" name="dm-d-early" value="same" checked><span data-opt-label>Wie darüber, ab dem ersten Tag</span><span data-opt-consequence>Völlig symmetrisch; montags kann es schon grün pulsieren.</span></label>
+          <label data-opt="mid"><input type="radio" name="dm-d-early" value="mid"><span data-opt-label>Erst ab Wochenmitte (Reset in unter 3,5 Tagen)</span><span data-opt-consequence>Ruhiger Wochenstart, Hinweis noch mit Zeit zum Aufholen.</span></label>
+          <label data-opt="late"><input type="radio" name="dm-d-early" value="late"><span data-opt-label>Erst in den letzten 2 Tagen</span><span data-opt-consequence>Nur noch, wenn es knapp wird; wenig Zeit zum Reagieren.</span></label>
+        </div>
+        <textarea data-comment="d-early-note" placeholder="Notiz (optional)"></textarea>
+        <div data-alevel="3" data-title="Früh in der Woche">
+          <div data-slot="short"><div data-viz="kpi" data-viz-spec='{"value":"−12","unit":"Punkte","label":"Beispiel Montagabend"}'></div></div>
+          <div data-slot="long"><div data-viz="bar" data-viz-spec='{"value":14,"max":100,"label":"Woche verstrichen am Montagabend","unit":"%"}'></div><p>Mit 2 % Nutzung bei 14 % verstrichener Zeit wäre der Balken montags schon deutlich darunter.</p></div>
+          <div data-example><pre>Mo 20:00  Wk │▰▱▱▱▱▱▱▱▱▱▱▱▱ 6 d 4 h    → deutlich darunter (−12)
+Sa 22:00  Wk ▰▰▰▰▰▰▰▰▰│▰▰▱▱ 19 h 34 m  → deutlich darunter (−23)</pre></div>
+        </div>
+      </section>
+
+      <section id="d-show" data-nav-label="Balken einblenden" data-decision="d-show" data-decision-mode="yesnoalt" data-label="Balken einblenden" data-rec="yes" data-rec-why="Sonst bleibt der Balken genau dann unsichtbar, wenn er etwas zu sagen hat." data-applies-to="Abschlusskarte und Mod-Leiste" data-finding="f-show">
+        <p data-applies>Gilt für: Abschlusskarte und Mod-Leiste (Home zeigt immer alle Balken)</p>
+        <p data-situation>Karte und Leiste blenden Woche und Fable heute nur ein, wenn du darüber liegst oder der Reset unter 24 h entfernt ist.</p>
+        <h3 data-question>Sollen Karte und Leiste den Balken auch bei deutlich darunter zeigen?</h3>
+        <p data-stakes>Ob du den Rückstand außerhalb von Home überhaupt siehst.</p>
+        <div data-options>
+          <label data-opt="yes" data-recommended><input type="radio" name="dm-d-show" value="yes" checked><span data-opt-label>Einblenden, sobald deutlich darunter</span><span data-opt-consequence>Der Balken taucht in beiden Richtungen gleich auf.</span></label>
+          <label data-opt="no"><input type="radio" name="dm-d-show" value="no"><span data-opt-label>Nur Home zeigt darunter</span><span data-opt-consequence>Karte und Leiste bleiben ruhig; der Rückstand fällt nur in Home auf.</span></label>
+          <label data-opt="alt"><input type="radio" name="dm-d-show" value="alt"><span data-opt-label>Anders</span><input type="text" name="dm-d-show-alt" placeholder="Wie stattdessen?"></label>
+        </div>
+        <textarea data-comment="d-show-note" placeholder="Notiz (optional)"></textarea>
+        <div data-alevel="3" data-title="Balken einblenden">
+          <div data-slot="short"><p>omitWeeklyWindow() blendet einen weißen Marker aus, solange der Reset über 24 h entfernt ist.</p></div>
+          <div data-slot="long"><div data-viz="kpi" data-viz-spec='{"value":"24 h","unit":"vor Reset","label":"erst dann erscheint Woche ohne Überzug"}'></div><p>Mit einem neuen Pegel für darunter greift dieselbe Regel: nicht weiß heißt eingeblendet.</p></div>
+          <div data-example><pre>Mittwoch, Woche −30, Reset in 3 d 8 h
+heute:  (kein Balken in Karte und Leiste)
+neu:    Wk ▰▰▰│▰▰▰▱▱▱▱▱▱▱ 3 d 8 h</pre></div>
+        </div>
+      </section>
+    </section>
+
+    <section id="t-signal" data-topic data-nav-label="Farbe und Takt">
+      <div data-alevel="2" data-title="Farbe und Takt">
+        <div data-slot="short"><p>Welche Farbe darunter trägt, was aus dem heutigen Gelb wird und wie lange es sich bewegt.</p></div>
+        <div data-slot="long"><div data-viz="kpi" data-viz-spec='{"value":"2","unit":"Stufen","label":"je Richtung: deutlich und stark"}'></div><p>Die Designs zeigen den Puls mit 2,4 s für deutlich und 1,2 s für stark, in Karte, Leiste und Home gleich.</p></div>
+      </div>
+
+      <section id="d-color" data-nav-label="Farbe für darunter" data-decision="d-color" data-decision-mode="single" data-label="Farbe für darunter" data-rec="green" data-rec-why="Deine Vorgabe; Grün gegen Rot ist der stärkste Kontrast, und Puls plus Lage machen klar, dass es ein Hinweis ist." data-applies-to="alle Balken und die Fußzeile" data-finding="f-color" data-ui-ok="Die Farbe gilt für alle drei Designs gleich und ist nicht deren Unterschied.">
+        <p data-applies>Gilt für: alle Balken und die Fußzeile</p>
+        <p data-situation>Grün heißt im Plugin sonst fertig oder in Ordnung (das ● im Status, ✓ in der Karte).</p>
+        <h3 data-question>Welche Farbe bekommt deutlich darunter?</h3>
+        <p data-stakes>Ob der Hinweis als Aufforderung oder als Entwarnung gelesen wird.</p>
+        <div data-options>
+          <label data-opt="green" data-recommended><input type="radio" name="dm-d-color" value="green" checked><span data-opt-label>Grün wie der Status-Punkt (#7bc98f)</span><span data-opt-consequence>Stärkster Kontrast zu Rot; Grün kann als alles gut gelesen werden.</span></label>
+          <label data-opt="teal"><input type="radio" name="dm-d-color" value="teal"><span data-opt-label>Türkis (#4fd1c5)</span><span data-opt-consequence>Eigene Bedeutung, kein Konflikt mit fertig; etwas weniger Kontrast.</span></label>
+          <label data-opt="blue"><input type="radio" name="dm-d-color" value="blue"><span data-opt-label>Helles Blau (#79c0ff)</span><span data-opt-consequence>Ruhig, liest sich als Info; geht neben dem lila Balken leichter unter.</span></label>
+        </div>
+        <textarea data-comment="d-color-note" placeholder="Notiz (optional)"></textarea>
+        <div data-alevel="3" data-title="Farbe für darunter">
+          <div data-slot="short"><p>Rot #e07a7a und Grün #7bc98f sind schon die Statusfarben der Mod-Leiste.</p></div>
+          <div data-slot="long"><div data-viz="kpi" data-viz-spec='{"value":"3","unit":"Stellen","label":"an denen Grün heute fertig heißt"}'></div><p>Status-Punkt der Leiste, Häkchen der Karten-Pipeline und das an-Chip in Home.</p></div>
+          <div data-example><pre>Leiste heute:  devops ●(grün = an)   Wk 65%
+mit Grün:      devops ●(grün = an)   Wk 65% (grün = Budget liegt brach)</pre></div>
+        </div>
+      </section>
+
+      <section id="d-yellow" data-nav-label="Heutiges Gelb" data-decision="d-yellow" data-decision-mode="single" data-label="Heutiges Gelb" data-rec="drop" data-rec-why="Nur so sind beide Richtungen wirklich gleich gebaut: eine Farbe je Richtung, die Stärke über das Tempo." data-applies-to="alle Balken und die Fußzeile" data-finding="f-yellow" data-ui-ok="Betrifft die Pegel-Regel, die alle drei Designs teilen.">
+        <p data-applies>Gilt für: alle Balken und die Fußzeile</p>
+        <p data-situation>Darüber hat heute zwei Farben: Gelb ab 10, Rot ab 25 Punkten.</p>
+        <h3 data-question>Was wird aus dem heutigen Gelb?</h3>
+        <p data-stakes>Ob deutlich darüber künftig rot oder weiter gelb ist.</p>
+        <div data-options>
+          <label data-opt="drop" data-recommended><input type="radio" name="dm-d-yellow" value="drop" checked><span data-opt-label>Gelb entfällt, Stärke über das Pulstempo</span><span data-opt-consequence>Symmetrisch: rot oder grün, stark pulsiert doppelt so schnell.</span></label>
+          <label data-opt="keep"><input type="radio" name="dm-d-yellow" value="keep"><span data-opt-label>Gelb bleibt Vorstufe, darunter bekommt Hellgrün</span><span data-opt-consequence>Vier Farben, darüber wie gewohnt; die Stufen sind schon ohne Bewegung lesbar.</span></label>
+        </div>
+        <textarea data-comment="d-yellow-note" placeholder="Notiz (optional)"></textarea>
+        <div data-alevel="3" data-title="Heutiges Gelb">
+          <div data-slot="short"><p>Die Fußzeile kann sich nicht bewegen: dort trägt nur die Farbe die Stufe.</p></div>
+          <div data-slot="long"><div data-viz="kpi" data-viz-spec='{"value":"0","unit":"Animation","label":"in der Fußzeile möglich (nur Text)"}'></div><p>Ohne Gelb sehen deutlich und stark in der Fußzeile gleich aus.</p></div>
+          <div data-example><pre>Fußzeile heute:   Wk 70% (gelb)   Fb 88% (rot)
+ohne Gelb:        Wk 70% (rot)    Fb 88% (rot)</pre></div>
+        </div>
+      </section>
+
+      <section id="d-motion" data-nav-label="Wie lange es pulsiert" data-decision="d-motion" data-decision-mode="single" data-label="Wie lange es pulsiert" data-rec="always" data-rec-why="Du wolltest, dass es mindestens pulsiert; ein Puls, der aufhört, fällt in einer Karte weiter oben im Verlauf nicht mehr auf." data-applies-to="Karte, Mod-Leiste, Home" data-finding="f-motion" data-ui-ok="Betrifft die Dauer, nicht die Art des Signals, die die Designs vergleichen.">
+        <p data-applies>Gilt für: Karte, Mod-Leiste und Home</p>
+        <p data-situation>Der Glanzlauf auf dem Balken läuft schon heute endlos (4 s); Reduced Motion schaltet ihn ab.</p>
+        <h3 data-question>Wie lange pulsiert der Balken, wenn er abweicht?</h3>
+        <p data-stakes>Wie aufdringlich der Hinweis über Stunden wird.</p>
+        <div data-options>
+          <label data-opt="always" data-recommended><input type="radio" name="dm-d-motion" value="always" checked><span data-opt-label>Solange die Abweichung besteht</span><span data-opt-consequence>Immer sichtbar; über einen langen Tag am meisten Bewegung.</span></label>
+          <label data-opt="three"><input type="radio" name="dm-d-motion" value="three"><span data-opt-label>Dreimal beim Erscheinen, dann nur noch Farbe</span><span data-opt-consequence>Ruhig, aber eine ältere Karte zeigt dann nur noch die Farbe.</span></label>
+          <label data-opt="strong"><input type="radio" name="dm-d-motion" value="strong"><span data-opt-label>Nur stark pulsiert dauerhaft, deutlich ist still</span><span data-opt-consequence>Bewegung nur, wenn es wirklich eng oder verschwenderisch wird.</span></label>
+        </div>
+        <textarea data-comment="d-motion-note" placeholder="Notiz (optional)"></textarea>
+        <div data-alevel="3" data-title="Wie lange es pulsiert">
+          <div data-slot="short"><div data-viz="kpi" data-viz-spec='{"value":"4 s","unit":"Glanzlauf","label":"läuft heute schon endlos"}'></div></div>
+          <div data-slot="long"><div data-viz="bars" data-viz-spec='{"items":[{"label":"Glanzlauf heute","value":4},{"label":"Puls deutlich","value":2.4},{"label":"Puls stark","value":1.2}],"unit":"s je Zyklus"}'></div><p>Leiste und Home bewegen sich über SVG-Animation, die Karte über CSS; beide gibt es heute schon für den Glanzlauf.</p></div>
+          <div data-example><pre>budgetBarSvg:  &lt;animate attributeName="x" dur="4s" repeatCount="indefinite"/&gt;
+Karte:         .card-sheen::after { animation: card-sweep 4s linear infinite }</pre></div>
+        </div>
+      </section>
+    </section>
+  </section>
