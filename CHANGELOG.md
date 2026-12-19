@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.448.0] — 2026-12-19
+
+### Added
+- `stop.concept.armed`: a turn with an open artifact concept page ends only after its 5-minute read-back check is armed; `concept-artifact.js --thread` shows the no-wake hint on pages made for a Projects thread.
+- `post.bash.repeatfail`: the second identical failing Bash/PowerShell command in a row gets one note to read the error and name its cause before retrying.
+- `pre.session.list.limit`: `list_sessions` without a limit is refused once with `{limit: 50}`.
+- Plugin audit: backtick file references in skills and deep-knowledge are checked; a per-area size budget (yellow above +10 %); a suite-duration metric (yellow above 1800 s).
+- Eval case `skills/auto-setup/first-run-de`.
+
+### Changed
+- Governor resume notice prints its prose in full once per session; the report relay and ready commands always in full.
+- Token guard confirms a whole-file Read of a text file over 256 KB on every plan.
+- Agent model gate and agent card read the session model from the hook payload first, the transcript only as fallback.
+- Ship guard's tools-deferred block names the direct do-ship skill and ship_run call.
+- Plugin audit tests-lint: the commit's CI verdict is the main signal, locally only changed tests run.
+- Orphan scan: per-folder and overall time budgets, a partial report instead of none.
+- jsdom 31; agent-proactivity wording tightened.
+
+### Fixed
+- An empty or backgrounded PostToolUse response no longer counts as a passing test run or a finished commit.
+- Four dead file references in deep-knowledge and do-ship docs.
+- npm audit: cross-spawn, vite and the eslint chain updated (0 findings).
+
 ## [0.447.0] — 2026-12-19
 
 ### Added
