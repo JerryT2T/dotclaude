@@ -144,6 +144,7 @@ import {
   startsTypedTurn,
   isThreadPrompt,
   isThreadTool,
+  threadStatusText,
   isHintCard,
   isFailedStatus,
   isWatcherCommand,
@@ -372,7 +373,13 @@ async function refreshStatus($: EngineInterface): Promise<void> {
   }
   statusCleared = false
   const loc = (await sharedNow($)).loc
-  $.ui.status(statusText(await read($, health), (await read($, echo)).last, await $.clock.now(), loc))
+  const now = await $.clock.now()
+  // A Projects thread has no footer row for mods: the status line IS its bottom bar, so it carries the live usage too.
+  if (await read($, inThread)) {
+    $.ui.status(threadStatusText(await read($, health), await footerBars($), (await read($, echo)).last, now, loc))
+    return
+  }
+  $.ui.status(statusText(await read($, health), (await read($, echo)).last, now, loc))
 }
 
 /**
@@ -1658,7 +1665,10 @@ export const register: Register = on => {
     const started = await next(e)
     if (e.agentId === undefined && (await open($))) {
       const now = await $.clock.now()
-      if (isThreadPrompt(e.text) && !(await read($, inThread))) await update($, inThread, () => true)
+      if (isThreadPrompt(e.text) && !(await read($, inThread))) {
+        await update($, inThread, () => true)
+        await refreshStatus($).catch(() => undefined)
+      }
       if (startsTypedTurn(e as { text?: string; isMeta?: unknown; origin?: { kind?: string } | null })) {
         if ((await read($, card)) !== null) await persistCard($, null)
         await update($, card, () => null)
@@ -1691,7 +1701,10 @@ export const register: Register = on => {
     const gateOpen = main && (await open($))
     if (gateOpen) {
       const input = e as unknown as Record<string, unknown>
-      if (isThreadTool(tool) && !(await read($, inThread))) await update($, inThread, () => true)
+      if (isThreadTool(tool) && !(await read($, inThread))) {
+        await update($, inThread, () => true)
+        await refreshStatus($).catch(() => undefined)
+      }
       // New work after a ship: an edit, or a plan with open steps, ends the "settled" state.
       if (/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(tool)) await update($, settled, () => false)
       const act = activityOf(tool, input)
@@ -1905,6 +1918,8 @@ export const register: Register = on => {
         // Only a reading that carried a window stamps the time: a newer usage-live.json then wins (budgetForBand).
         measuredAt: b.weekly != null || b.fiveHour != null ? measuredAt : (prev ? prev.measuredAt ?? null : null),
       }))
+      // A thread's status line carries the usage numbers: keep them live.
+      if (await read($, inThread)) await refreshStatus($).catch(() => undefined)
     }
     return measured
   })
@@ -2483,12 +2498,11 @@ export const register: Register = on => {
 
     // --- Claude Projects thread (Desktop side panel, ~450 px): one slim row instead of card column + rail + bars row ---
     // The thread's own card widget sits right above in the transcript with title, heading, points, buttons and usage, so the
-    // band drops the whole card part (its title image shrank to unreadable size there, Ship showed twice). What the thread
-    // cannot show stays: the running step, the context ring, the usage numbers (the footer's text form, no bars with reset
-    // labels), the cleanup / backlog chips and Compact. Occasional rows (recap, concept offer, info, batch, cleanup run) as before.
+    // band drops the whole card part (its title image shrank to unreadable size there, Ship showed twice). Here stay the
+    // running step, the context ring, the cleanup / backlog chips and Compact. The status word and the usage numbers go
+    // to the status line instead (threadStatusText): the thread panel has no footer row, the status line is its bottom bar. Occasional rows (recap, concept offer, info, batch, cleanup run) as before.
     if (thread) {
       const haltText = idle ? haltedLine(halt, loc) : ''
-      const usage = bandBarsRelevant(b, now)
       return (
         <Box key="band" flexDirection="column" rowGap={1}>
           {recapEl}
@@ -2498,7 +2512,6 @@ export const register: Register = on => {
           {batchEl}
           {runEl}
           <Box key="slim" flexDirection="row" alignItems="center" columnGap={2} flexWrap="wrap">
-            {!hintDrawn && statusWordEl($, { Box, Button, Text }, isActive(hl), inactiveReason(hl, loc), 'devops-word-wrap')}
             {w ? (
               <Box key="slim-working" flexDirection="row" alignItems="center" columnGap={1} flexShrink={1}>
                 {Svg ? <Svg source={hourglassSvg()} alt={tr(loc, 'working')} width={HOURGLASS_SIZE} height={HOURGLASS_SIZE} isInteractive /> : <Text>⏳</Text>}
@@ -2514,7 +2527,6 @@ export const register: Register = on => {
                 <Text {...S.small} {...(advised ? { color: AMBER } : {})}>{`${ring}%`}</Text>
               </Box>
             )}
-            {usage.length > 0 && footerUsageEl(usage, { Box, Text }, 'slim-usage')}
             {bv && <Button key="backlog-fold" plain label={`📋 ${bv.open} ${bfold ? '▾' : '▸'}`} onPress={btoggle} />}
             {cv && <Button key="cleanup-fold" plain label={`🧹 ${cv.n} ${folded ? '▾' : '▸'}`} onPress={toggle} />}
             {compactBtn}
