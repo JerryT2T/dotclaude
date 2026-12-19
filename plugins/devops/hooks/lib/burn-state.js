@@ -1,6 +1,6 @@
 /**
  * @module burn-state
- * @version 0.1.0
+ * @version 0.2.0
  * @plugin devops
  * @description Read-side helpers for a `/do-run burn` run, shared by
  *   `scripts/burn-plan.js` and the `prompt.burn.resume` hook:
@@ -8,7 +8,9 @@
  *   - where BURN-STATE.json lives (the project root of the run's worktree);
  *   - whether a state describes a run that is still open (queue or lanes
  *     left, not finished);
- *   - whether the session behind a transcript was stopped by a usage limit.
+ *   - whether the session behind a transcript was stopped by a usage limit;
+ *   - the burn phase of a session (`burnPhase`): its title shows 🔥 while
+ *     the run is open, its closing card ends 🟩 once it finished (0.2.0).
  *
  *   The limit signal is the transcript's own record of the stop: when the
  *   5-hour or weekly limit hits, Claude Code writes a synthetic assistant
@@ -133,8 +135,61 @@ function limitEvidence(transcriptPath) {
   return limitEvidenceFromText(readTail(transcriptPath));
 }
 
+/**
+ * True when `prompt` starts or drives a burn: the literal `/do-run burn` (also
+ * `/devops:do-run burn` and its expanded slash-command form), the legacy
+ * `/run-burn`, or a burn machine prompt (`BURN_AUTOSTART:` / `BURN_RESUME:` /
+ * `BURN_TICK:`). Before BURN-STATE.json exists, this is how the first turn
+ * already shows 🔥.
+ */
+function isBurnPrompt(prompt) {
+  const p = String(prompt ?? '');
+  return /(?:^|\s)\/(?:devops:)?do-run\s+burn\b/i.test(p)
+    || /(?:^|\s)\/(?:devops:)?run-burn\b/i.test(p)
+    || /<command-name>\/?(?:devops:)?do-run<\/command-name>[\s\S]{0,200}?<command-args>\s*burn\b/i.test(p)
+    || /<command-name>\/?(?:devops:)?run-burn<\/command-name>/i.test(p)
+    || /^\s*BURN_(?:AUTOSTART|RESUME|TICK):/m.test(p);
+}
+
+/** How long after `state finish` the run's closing card still counts as the burn's end: the passes and the ship run in between. */
+const FINISH_WINDOW_MS = 3 * 60 * 60 * 1000;
+
+/** Statuses of a run that still works (a limit stop, `paused`, shows 🔋 instead). */
+const RUNNING = new Set(['running', 'draining']);
+
+/**
+ * The burn phase of `sessionId` in the project of `cwd`: 'running' while its
+ * run is open and working, 'finished' for up to FINISH_WINDOW_MS after the run
+ * finished, null otherwise — no state, another session's run, a paused run,
+ * or a finish long past. A state without `sessionId` belongs to whoever asks.
+ * Never throws.
+ *
+ * @param {string} cwd
+ * @param {string|null|undefined} sessionId
+ * @param {{ now?: number, root?: string }} [opts] `root` skips the project-root walk
+ * @returns {'running'|'finished'|null}
+ */
+function burnPhase(cwd, sessionId, { now = Date.now(), root } = {}) {
+  try {
+    const dir = root || require('./project-root').projectRoot(cwd || process.cwd());
+    const state = readStateFile(statePath(dir));
+    if (!state) return null;
+    if (state.sessionId && sessionId && state.sessionId !== sessionId) return null;
+    if (state.status === 'finished') {
+      const at = Date.parse(state.finishedAt || '');
+      return Number.isFinite(at) && now - at >= 0 && now - at <= FINISH_WINDOW_MS ? 'finished' : null;
+    }
+    return RUNNING.has(state.status) && isOpenRun(state) ? 'running' : null;
+  } catch {
+    return null;
+  }
+}
+
 module.exports = {
   STATE_FILE,
+  FINISH_WINDOW_MS,
+  burnPhase,
+  isBurnPrompt,
   PREV_STATE_FILE,
   LIMIT_TEXT_RX,
   statePath,

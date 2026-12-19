@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook prompt.flow.title-work
- * @version 0.13.0
+ * @version 0.14.0
  * @event UserPromptSubmit
  * @plugin devops
  * @description Marks a session as "being worked on" in the sidebar: on the
@@ -104,6 +104,11 @@
  *
  *   0.13.0 (#1375): a prompt retires the title a headless resume kept for this
  *   session (lib/title-pending), so a crash of the new turn reads Interrupted.
+ *
+ *   0.14.0: a burn shows 🔥 in place of ⏳ (title-scheme 3.2) — from the
+ *   `/do-run burn` prompt itself (no BURN-STATE.json yet) and while this
+ *   session's run is open (`burnFor`); a later user prompt after the burn puts
+ *   a stale 🔥 back to ⏳.
  */
 
 require('../lib/plugin-guard');
@@ -157,8 +162,23 @@ function isFirstPrompt(transcriptPath) {
   return typeof transcriptPath === 'string' && !!transcriptPath && !fs.existsSync(transcriptPath);
 }
 
+/**
+ * True while this session burns (title-scheme 3.2: 🔥 in place of ⏳): the
+ * prompt starts or drives a burn, or the project holds this session's open
+ * run. False otherwise, so a later user prompt puts a stale 🔥 back to ⏳.
+ */
+function burnFor(hook, prompt, cwd) {
+  try {
+    const B = require('../lib/burn-state');
+    return B.isBurnPrompt(prompt) || B.burnPhase(cwd, hook && hook.session_id) === 'running';
+  } catch {
+    return undefined;
+  }
+}
+
 /** What the hook reads off disk, then the pure plan (lib/title-plan.js). */
 function planFor(hook, prompt, cwd) {
+  const burn = burnFor(hook, prompt, cwd);
   // A Claude Projects thread (lib/project-thread.js): the sidebar title reaches
   // no one there. With the feature the head goes on the thread title instead;
   // without it the hook stays silent.
@@ -171,6 +191,7 @@ function planFor(hook, prompt, cwd) {
       origin: fields.prompt_origin,
       current: thread.lastThreadTitle(hook.transcript_path),
       resumesShip: resumesShip(fields.prompt, cwd),
+      burn,
     });
   }
   const current = currentTitle(hook);
@@ -182,6 +203,7 @@ function planFor(hook, prompt, cwd) {
     fresh: current === null ? isFreshSession(hook.transcript_path) : false,
     resumesShip: prefixFor(prompt, cwd) === SHIPPING_PREFIX,
     batchArmed: batchArmedIn(cwd),
+    burn,
   });
 }
 
@@ -215,7 +237,7 @@ function batchArmedIn(cwd) {
 /** The title the hook sets itself, without the model, or null (see 0.9.0 above). */
 function earlyTitle(hook, prompt, cwd) {
   const current = currentTitle(hook);
-  return earlyTitleOf({ prompt, current, firstPrompt: isFirstPrompt(hook.transcript_path), prefix: prefixFor(prompt, cwd), knownSub: knownSub(hook, prompt, current) });
+  return earlyTitleOf({ prompt, current, firstPrompt: isFirstPrompt(hook.transcript_path), prefix: prefixFor(prompt, cwd), knownSub: knownSub(hook, prompt, current), burn: burnFor(hook, prompt, cwd) });
 }
 
 /** The hook's stdout: plain context, or JSON when it sets the title itself too. */
@@ -269,4 +291,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { earlyTitle, hookReply, topicLine, currentTitle, freshInstruction, questionLine, ONCE_KEY, WORK_PREFIX, LEGACY_PENDING_PREFIX, LEGACY_PREFIXES, SHIPPING_PREFIX, CONCEPT_PREFIX, BATCH_PREFIX, instruction, directInstruction, titleWorkOutput, prefixFor, shouldMark, releaseTitleWork };
+module.exports = { burnFor, earlyTitle, hookReply, topicLine, currentTitle, freshInstruction, questionLine, ONCE_KEY, WORK_PREFIX, LEGACY_PENDING_PREFIX, LEGACY_PREFIXES, SHIPPING_PREFIX, CONCEPT_PREFIX, BATCH_PREFIX, instruction, directInstruction, titleWorkOutput, prefixFor, shouldMark, releaseTitleWork };

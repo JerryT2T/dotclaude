@@ -286,8 +286,35 @@ Under burn the frame runs like this:
 | Step 4 (start gate) | never opened: Step 1 was the gate and its minute is over. A failed priming is logged as an open point, the run starts. |
 | Step 4d / 4e / 5.0 | 4d is Step 2.5 above; no 4e resume cron, no 5.0 fail-safe timer — a timer on the first window's end would cut the burn in half |
 | Step 5 | auto-agents with **`--burn=<project root>/BURN-STATE.json`** — the conveyor in `{PLUGIN_ROOT}/skills/auto-agents/SKILL.md` § Burn conveyor. The plan is never re-derived in the run; the gate re-sizes it at every call. |
-| Step 6.5, Step 7 | as written; the report carries `state finish`'s `report` text |
+| Step 6.5, Step 7 | as written; the report carries `state finish`'s `report` text. The closing card follows § Ending green below: `ready` turns 🟩 by itself; the unshipped burn branch alone opens no Abschluss page (7b) |
 | Step 8 | only 8c (the done flag). The PC is the shutdown watcher's. |
+
+## Ending green
+
+The sidebar shows 🔥 in place of ⏳ while the burn runs (code, nothing to do:
+`hooks/lib/burn-state.js` `burnPhase`, `session-title-scheme.md` § Burn).
+The user is away, so **about nine in ten burns end 🟩** — or 🟥 when the run
+failed — and only the rest on 👉. The closing `ready` card turns 🟩 by itself
+(heading `done-burn`, state Committed) when it carries no mandatory step and
+nothing pending; every `open` point, required `userTest` / `userFinalTest` or
+requirement waiting on the user turns it back to 👉. So, while working and at
+the card:
+
+- **Decide what Claude can decide.** A naming, an approach, a scope cut, a
+  fix with two sound options: pick, log the choice as a `›` line or a report
+  point, move on. Never `open`.
+- **Product proposals are report text**, never `open`, never a question.
+- **`userFinalTest` only for what no automation can check** (a packaged app
+  without takeover, a real third-party account); work that is verified anyway
+  and only invites a look gets `optional: true`.
+- **👉 only when the user must act:** a web hand-off (API key, login, OAuth,
+  terms → `auto-guide` when they are back), a credential or secret, a
+  destructive or irreversible step outside the guardrails, or a decision that
+  changes the user's goal. Name it as the one `open` point.
+- **🟥 when it failed:** nothing landed, the gate aborted, or red tests the
+  burn could not fix → the `aborted` card, not a question.
+- The open ship is no step of the user's: the card offers it, the heading
+  says so (`Burn fertig — alles gelandet, Ship wenn du willst.`).
 
 ## Rules
 
@@ -334,3 +361,4 @@ Under burn the frame runs like this:
 - **Never prune a burn worktree without `burn-plan.js prune-check`** — exit 0
   only when the branch is merged AND the worktree is clean.
 - **The user's prompt always wins** — found work never runs ahead of it.
+- **End 🟩 (or 🟥), 👉 only when unavoidable** — § Ending green.

@@ -69,7 +69,7 @@ import { hasPending, pendingWhat, renderPendingLine, hasConcept, normalizePendin
 import { clampText, clampEllipsis } from "./lib/soft-limits.js";
 import { summarizeShip, shipDurationTest } from "./ship/lib/ship-timings.js";
 import { CARD_VARIANTS, coerceCardInput, validateCardInput, formatIssues, unknownCardKeys } from "./lib/card-input.js";
-import { batchGuide, conceptCloseoutOnly, conceptUrl, readBatch, readRunContractLine, sameProjectRoot, titlePrefixFor, titleInstruction, demandedTitle, currentSessionTitle, isLinkedSub, titleStateForKey, hasMandatoryStep, isLocalDone, TITLE_SCHEME, projectThreadMode, currentThreadTitle, threadTitleInstruction, coordinatorSession, coordinatorStatusInstruction } from "./lib/mode-state.js";
+import { batchGuide, conceptCloseoutOnly, conceptUrl, readBatch, readRunContractLine, sameProjectRoot, titlePrefixFor, titleInstruction, demandedTitle, currentSessionTitle, isLinkedSub, burnPhaseOf, burnTitlePrefix, titleStateForKey, hasMandatoryStep, isLocalDone, TITLE_SCHEME, projectThreadMode, currentThreadTitle, threadTitleInstruction, coordinatorSession, coordinatorStatusInstruction } from "./lib/mode-state.js";
 import { staleServerLine } from "./lib/server-version.js";
 import { canMinimize, cardDataBlock, conceptOpenButton, cardWidgetInstruction, isDesktopSession, safeSessionId, sessionOpenButton, threadCardWidget, THREAD_WIDGET_TOOL, warmCardClient, writeCardWidgetFile } from "./lib/card-widget.js";
 import { bandCarriesCard, writeBandCard } from "./lib/band-marker.js";
@@ -1470,6 +1470,8 @@ const HEADINGS = {
     'ready-local': () => 'Lokal committet — noch etwas?',
     // The close-out ended at the local commit and nothing is left for the user.
     'done-local': () => 'Lokal abgeschlossen.',
+    // A finished /do-run burn (2026-12-19): its work is landed and pushed on the burn branch — green, ship optional.
+    'done-burn': () => 'Burn fertig — alles gelandet, Ship wenn du willst.',
     // File-only close-out with nothing left: done, no question.
     'done-files': () => 'Auf der Platte abgeschlossen.',
     question: (c) => c.question
@@ -1520,6 +1522,7 @@ const HEADINGS = {
     handoff: (c) => c.ship ? `handed to session “${c.title}” — ship?` : `handed to session “${c.title}”`,
     'ready-local': () => 'Committed locally — anything else?',
     'done-local': () => 'Done locally.',
+    'done-burn': () => 'Burn done — everything landed, ship when you like.',
     'done-files': () => 'Done on disk.',
     question: (c) => c.question
       ? c.question
@@ -1591,7 +1594,10 @@ function cardHead(input, key, delivery, state) {
   const noShip = (state.mode === 'git-no-remote' || state.mode === 'file-only') && (key === 'ready' || key === 'test');
   const fileDone = (key === 'ready' || key === 'ready-files') && state.mode === 'file-only' && isLocalDone(input);
   const hkey = fileDone ? 'done-files'
-    : key === 'ready' && isLocalDone(input) ? 'done-local' : noShip ? key + '-local' : key;
+    : key === 'ready' && isLocalDone(input) ? 'done-local'
+      // A finished burn ends green: nothing mandatory left, the ship is an offer, not the user's move.
+      : key === 'ready' && !hasMandatoryStep(input) && !hasPending(input.pending) && burnPhaseOf(input) === 'finished' ? 'done-burn'
+        : noShip ? key + '-local' : key;
   const id = titleStateForKey(hkey, {
     ring: shipOnRing(delivery, state),
     untagged: shipUntagged(delivery),
@@ -2902,8 +2908,9 @@ function sessionTitleNote(params) {
   if (isThreadCard(params)) {
     const threadTitle = currentThreadTitle(params.session_id, params.cwd);
     recordDemandedTitle(params.session_id, null);
+    const threadPrefix = titlePrefixFor(params, { hasPending, hasConcept, outcome: outcomeTitlePrefix, current: threadTitle });
     return threadTitleInstruction(
-      titlePrefixFor(params, { hasPending, hasConcept, outcome: outcomeTitlePrefix, current: threadTitle }),
+      burnPhaseOf(params) === 'running' ? burnTitlePrefix(threadPrefix) : threadPrefix,
       threadTitle,
     );
   }
@@ -2922,6 +2929,8 @@ function sessionTitleNote(params) {
   } else {
     prefix = titlePrefixFor(params, { hasPending: (p) => !linkedHead && hasPending(p), hasConcept, outcome: outcomeTitlePrefix, current });
   }
+  // An open /do-run burn of this session: every ⏳ head reads 🔥 (title-scheme 3.2).
+  if (burnPhaseOf(params) === 'running') prefix = burnTitlePrefix(prefix);
   recordDemandedTitle(params.session_id, prefix === null ? null : demandedTitle(prefix, current, sub));
   if (prefix === null) return '';
   return titleInstruction(prefix, current, sub);

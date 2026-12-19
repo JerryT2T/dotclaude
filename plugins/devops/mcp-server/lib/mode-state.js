@@ -124,8 +124,10 @@ export function stripTitlePrefix(title) {
 export function titleStateForKey(key, ctx = {}) {
   switch (key) {
     case "ready": return "ready";
+    // done-burn: a finished /do-run burn — its work landed on the burn branch, done, not "Shippen?" (2026-12-19).
     case "ready-local":
-    case "done-local": return "committed";
+    case "done-local":
+    case "done-burn": return "committed";
     case "done-files": return "files-done";
     case "question": return "question";
     case "test":
@@ -192,6 +194,33 @@ export function hasMandatoryStep(params) {
  * @returns {boolean}
  */
 export function isLocalDone(params) {
+  return isLocalDoneOf(params);
+}
+
+/**
+ * The /do-run burn phase of the card's session (hooks/lib/burn-state.js
+ * `burnPhase`): 'running' while its run is open — the title's ⏳ reads 🔥 —,
+ * 'finished' right after `state finish` — the closing card ends 🟩 —, else
+ * null. Never throws.
+ *
+ * @param {object} params card params (`cwd`, `session_id`)
+ * @returns {'running'|'finished'|null}
+ */
+export function burnPhaseOf(params) {
+  try {
+    return hookRequire("lib", "burn-state.js").burnPhase(params && params.cwd, params && params.session_id);
+  } catch {
+    return null;
+  }
+}
+
+/** `prefix` from `titlePrefixFor` with 🔥 in place of ⏳ (also inside `{ owned, other }`). */
+export function burnTitlePrefix(prefix) {
+  if (prefix && typeof prefix === "object") return { owned: S.burnPrefix(prefix.owned), other: S.burnPrefix(prefix.other) };
+  return S.burnPrefix(prefix);
+}
+
+function isLocalDoneOf(params) {
   const state = params && params.state && typeof params.state === "object" ? params.state : {};
   if (!params) return false;
   // A project without git: the files on disk are the delivery (#1231). The
