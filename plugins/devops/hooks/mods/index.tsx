@@ -770,7 +770,7 @@ async function probeParentOfSelf($: EngineInterface): Promise<{ parent: string; 
  */
 async function notifyParentOfFinish($: EngineInterface, heading: string): Promise<void> {
   try {
-    const outcome = noteSafe(heading.replace(/^(?:🟩|👉|⏳|🧘|🟥|🟦)\s*/u, ''))
+    const outcome = noteSafe(heading.replace(/^(?:🟩|👉|⏳|🧘|🔥|🟥|🟦)\s*/u, ''))
     if (!outcome || (await read($, parentNoted)) === outcome) return
     const parent = await probeParentOfSelf($)
     if (!parent) return

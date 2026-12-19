@@ -48,7 +48,7 @@ function fileOf(sessionId, dir) {
 /** A title that says Claude still works; untrue once the headless process is gone. */
 function saysWorking(title) {
   const core = title.startsWith(SUB_MARK) ? title.slice(SUB_MARK.length).trimStart() : title;
-  return core.startsWith(STATUS.work);
+  return core.startsWith(STATUS.work) || core.startsWith(STATUS.burn);
 }
 
 /** The kept title of `sessionId`, or null. */
