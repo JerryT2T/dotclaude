@@ -185,9 +185,13 @@ the width, the bars' reset labels overlapped, and heading + Ship repeated the
 thread's own card widget right above. So once a session is known as a thread
 (a wake / relay prompt in `turn.start`, `isThreadPrompt`, or any
 `mcp__hearthbot__*` tool call; the `devops.inThread` atom), the Desktop band is
-one wrapping row `slim`: the status word (while no footer row was drawn), the
-running step (hourglass + step, ≤ 48 characters), then right the ring chip,
-the relevant usage as numbers (`footerUsageEl`), the 📋 / 🧹 chips and Compact.
+one wrapping row `slim`: the running step (hourglass + step, ≤ 48
+characters), then right the ring chip, the 📋 / 🧹 chips and Compact. The
+thread panel raises no `SessionMode` row, so the plain status line
+(`$.ui.status`) is its bottom bar: there it carries the relevant usage as
+numbers (`threadStatusText`: `Wk 58% · Fb 24%`, a fresh benefit note first, no
+🟢 and no "aktiv" while there is something to say; inactive keeps 🔴 + reason),
+refreshed on every `session.measure`, and is never cleared.
 No card part (title, heading, points, buttons, time), no rail, no bars row.
 Recap, concept offer, info card, batch and cleanup run rows stay, without the
 fixed info width. The mod cannot measure width, so the switch is the thread

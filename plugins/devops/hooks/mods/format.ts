@@ -2114,6 +2114,17 @@ export function statusText(h: Health | null, e: Echo | null, now: number, loc: L
   return `🟢 ${echoText(e, now, loc) || tr(loc, 'stActive')}`
 }
 
+/**
+ * The status line of a Claude Projects thread, its only bottom-bar slot (the thread panel raises no SessionMode row):
+ * the fresh benefit note, then the relevant usage as numbers ("Wk 58% · Fb 24%", the footer's form), no green dot and
+ * no "aktiv" while there is something to say; inactive keeps the red state with its reason.
+ */
+export function threadStatusText(h: Health | null, bars: BudgetBar[], e: Echo | null, now: number, loc: Locale = 'en'): string {
+  if (!isActive(h)) return statusText(h, e, now, loc)
+  const parts = [echoText(e, now, loc), ...bars.map(b => `${b.label} ${Math.round(b.pct)}%`)].filter(Boolean)
+  return parts.length ? parts.join(' · ') : tr(loc, 'stActive')
+}
+
 export type InfoRow = { key: string; value: string; label: string; note: string }
 
 /** The card's headline: the estimated net tokens of the last 7 days, labelled as an estimate. */
