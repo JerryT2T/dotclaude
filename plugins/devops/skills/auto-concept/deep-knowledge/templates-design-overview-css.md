@@ -133,6 +133,19 @@ body:not([data-overview-active="true"]) .design-ov { display: none; }
 /* Demo (`data-ov-demo`): the engine zooms the clone onto the named element
    and toggles `.ov-demo-play` on it every few seconds — authors style
    `.ov-demo-play` in their mock CSS to drive the motion. Nothing here. */
+/* Veil ("Wolkenschleier"): when the part that differs (demo element or diff
+   box) covers well under the whole card, fitPreviews() sets data-veil and the
+   focus box (--dz-ov-fx/-fy/-fw/-fh, card px): everything around it is dimmed
+   behind a soft, feathered edge, so the eye lands on the difference. Only the
+   centre slide; neighbours are plain tiles anyway. */
+.design-ov-preview[data-veil="true"]::after {
+  content: ""; position: absolute; z-index: 1; pointer-events: none;
+  left: var(--dz-ov-fx, 0px); top: var(--dz-ov-fy, 0px);
+  width: var(--dz-ov-fw, 0px); height: var(--dz-ov-fh, 0px); border-radius: 18px;
+  box-shadow: 0 0 34px 22px rgba(8, 10, 16, 0.38), 0 0 0 200vmax rgba(8, 10, 16, 0.46);
+  transition: opacity 0.3s ease;
+}
+.design-ov-slide:not([data-pos="cur"]) .design-ov-preview[data-veil="true"]::after { opacity: 0; }
 /* ── Overlay: kicker, motto, three traits — always bottom-left, authored tint ── */
 .design-ov-overlay {
   position: absolute; z-index: 2; box-sizing: border-box; max-width: 40%;

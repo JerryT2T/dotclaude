@@ -92,6 +92,10 @@ returns — the single-design page is untouched.
   matching nothing or the whole screen (then ignored), difference that
   cannot clear the info card. Authoring: the variants' difference belongs
   ABOVE THE FOLD of the first screen, away from the bottom-left corner.
+- **Veil.** When that focus box (demo element or diff box, plus 14 px) covers
+  under 55 % of the card, the preview gets `data-veil="true"` and
+  `--dz-ov-fx/-fy/-fw/-fh`: the rest of the card is dimmed behind a feathered
+  edge, so the difference reads at a glance (centre slide only).
 - **Chip click / same digit.** The ACTIVE variant's quick-nav chip - and
   its own digit hotkey - turn to the next
   page of that design (last → first; a single-page design: back to the
@@ -1813,6 +1817,20 @@ returns — the single-design page is untouched.
             console.warn('[concept] overview preview: the differing part does not fit beside the info card - move the difference up / out of the bottom-left or name it with data-ov-demo', (ovPreviews.get(p) || {}).design || '');
           }
         }
+      }
+      // Veil: the differing part covers well under the card → dim the rest
+      // around a feathered focus box (CSS `.design-ov-preview[data-veil]`).
+      const VP = 14;
+      const vl = focus ? Math.max(0, offX + focus.l * scale - VP) : 0, vt = focus ? Math.max(0, offY + focus.t * scale - VP) : 0;
+      const vw = focus ? Math.min(w, offX + focus.r * scale + VP) - vl : 0, vh = focus ? Math.min(h, offY + focus.b * scale + VP) - vt : 0;
+      if (focus && vw > 0 && vh > 0 && vw * vh < 0.55 * w * h) {
+        p.dataset.veil = 'true';
+        p.style.setProperty('--dz-ov-fx', vl.toFixed(1) + 'px');
+        p.style.setProperty('--dz-ov-fy', vt.toFixed(1) + 'px');
+        p.style.setProperty('--dz-ov-fw', vw.toFixed(1) + 'px');
+        p.style.setProperty('--dz-ov-fh', vh.toFixed(1) + 'px');
+      } else {
+        delete p.dataset.veil;
       }
       p.style.setProperty('--dz-ov-scale', String(scale));
       p.style.setProperty('--dz-ov-x', offX.toFixed(1) + 'px');
