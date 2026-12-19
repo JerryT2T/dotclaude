@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.442.0] — 2026-12-19
+
+### Added
+- devops Home › Einstellungen: devops on/off per level (session, project, everywhere) with a note on disabling the plugin in Claude Code
+
+### Changed
+- devops Home: the all-projects cleanup chip says it covers every project; the project row's chip says "hier"
+
 ## [0.441.3] — 2026-12-17
 
 ### Fixed
