@@ -6,6 +6,7 @@ import os from 'node:os';
 
 const require = createRequire(import.meta.url);
 const { SIZE_TREND_CONFIG, checkReferences, refResolves, extractPaths, sizeTrend, wiring, mcpDepsMissing, ciVerdict, testsLintVerdict, changedTestFiles, SUITE_MS_LIMIT } = require('./lib/integrity.js');
+const { branchesFromReport } = require('./lib/hygiene.js');
 const { hookCommandPath } = require('./lib/util.js');
 const { frontmatter, mcpToolsOfSource } = require('./lib/footprint.js');
 
@@ -179,5 +180,16 @@ describe('plugin-audit hook command paths and MCP deps', () => {
       'plugins/other/mcp-server/node_modules/.keep': '',
     });
     expect(mcpDepsMissing(root).map((d) => path.relative(root, d).replace(/\\/g, '/'))).toEqual(['plugins/devops/mcp-server']);
+  });
+
+  it('branches check: a partial orphan-scan report is yellow with the counts, no report is skipped', () => {
+    const partial = { reposScanned: 2, reposTotal: 5, unchecked: ['/r/c'], unitsScanned: 30, unitsTotal: 80, incompleteFolders: 4, budgetMs: 180000 };
+    const y = branchesFromReport({ repos: [{ atRisk: [], parked: [], landedLeftovers: 0 }], partial });
+    expect(y.status).toBe('yellow');
+    expect(y.findings[0].msg).toMatch(/partial: scanned 2 of 5 repo\(s\), 30 of 80 .*4 worktree folder\(s\) cut short.*unchecked.*\/r\/c/);
+    expect(y.metrics).toMatchObject({ partial: true, reposScanned: 2, reposTotal: 5, unitsScanned: 30, unitsTotal: 80 });
+    expect(branchesFromReport({ repos: [{ atRisk: [], landedLeftovers: 0 }], partial: { ...partial, inProgress: true } }).findings[0].msg).toMatch(/stopped before it finished/);
+    expect(branchesFromReport({ repos: [{ atRisk: [], landedLeftovers: 0 }] }).status).toBe('green');
+    expect(branchesFromReport(null, 'timeout after 240000 ms').status).toBe('skipped');
   });
 });

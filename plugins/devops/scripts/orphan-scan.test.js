@@ -5,7 +5,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 
-const { findRepos, scanOne, cleanLanded, parseArgs } = createRequire(import.meta.url)("./orphan-scan.js");
+const { findRepos, scanOne, cleanLanded, parseArgs, scanAll, reparseFolders } = createRequire(import.meta.url)("./orphan-scan.js");
 
 const DAY = 86_400_000;
 const dirs = [];
@@ -91,11 +91,63 @@ describe("orphan-scan", () => {
     git(r, "branch", "landed-one", "main");
     const { entry, cls } = await scanOne(r, { ...opts, budgetMs: -1 });
     expect(entry.truncated).toBe(2);
+    expect(entry.units).toEqual({ total: 2, scanned: 0 });
     expect(entry.atRisk).toEqual([]);
     expect(entry.landedLeftovers).toBe(0);
     expect(cls.keep.every((k) => k.reason === "scan-budget")).toBe(true);
     const full = await scanOne(r, opts);
     expect(full.entry.truncated).toBeUndefined();
+  });
+
+  test("overall budget: a slow fake repo leaves the rest unchecked and the report is partial, not empty", async () => {
+    let t = 0;
+    const clock = () => t;
+    const scan = async (repo) => {
+      t += 40_000; // every repo takes 40 s
+      return { entry: { path: repo, atRisk: [], units: { total: 4, scanned: 4 } } };
+    };
+    const progress = [];
+    const r = await scanAll(["/r/a", "/r/b", "/r/c", "/r/d"], { budgetMs: 70_000, clock, scan, onProgress: (e, p) => progress.push([e.length, p && p.inProgress]) });
+    expect(r.entries.map((e) => e.path)).toEqual(["/r/a", "/r/b"]);
+    expect(r.partial).toMatchObject({ reposScanned: 2, reposTotal: 4, unchecked: ["/r/c", "/r/d"], unitsScanned: 8, unitsTotal: 8, budgetMs: 70_000 });
+    expect(progress).toEqual([[1, true], [2, true]]);
+    const full = await scanAll(["/r/a"], { budgetMs: 70_000, clock: () => 0, scan });
+    expect(full.partial).toBeNull();
+  });
+
+  test("a repo that classified fewer units than it has, or a throwing repo, makes the report partial", async () => {
+    const scan = async (repo) => {
+      if (repo === "/r/x") throw new Error("broken");
+      return { entry: { path: repo, atRisk: [], units: { total: 5, scanned: 3 } } };
+    };
+    const r = await scanAll(["/r/a", "/r/x"], { clock: () => 0, scan });
+    expect(r.partial).toMatchObject({ reposScanned: 1, reposTotal: 2, unchecked: ["/r/x"], unitsScanned: 3, unitsTotal: 5 });
+  });
+
+  test("per-worktree budget: a slow (deep) folder is listed incomplete, never swept, others are still walked", () => {
+    const root = mkRoot();
+    const base = path.join(root, "repo", ".claude", "worktrees");
+    const slow = path.join(base, "slow", "a", "b", "c");
+    const fast = path.join(base, "fast");
+    fs.mkdirSync(slow, { recursive: true });
+    fs.mkdirSync(fast, { recursive: true });
+    const target = path.join(root, "target");
+    fs.mkdirSync(target);
+    fs.symlinkSync(target, path.join(fast, "link"), "junction");
+    let t = 0;
+    // every clock read costs 1 ms; slow nests 4 levels deep, fast is flat
+    const clock = () => ++t;
+    const out = reparseFolders(path.join(root, "repo"), { clock, folderBudgetMs: 6, deadline: Infinity });
+    const byName = Object.fromEntries(out.map((f) => [path.basename(f.path), f]));
+    expect(byName.slow).toMatchObject({ incomplete: true });
+    expect(byName.fast.incomplete).toBeUndefined();
+    expect(byName.fast.links).toEqual([path.join(fast, "link")]);
+    // the overall deadline marks every folder not reached
+    t = 1000;
+    const late = reparseFolders(path.join(root, "repo"), { clock: () => ++t, deadline: 10, folderBudgetMs: 6 });
+    expect(late.map((f) => f.incomplete)).toEqual([true, true]);
+    expect(parseArgs(["--budget-ms", "5000"]).budgetMs).toBe(5000);
+    expect(parseArgs([]).budgetMs).toBeGreaterThan(0);
   });
 
   test("main checkout on a landed local-only branch and a landed sibling worktree are reported, not removable", async () => {
