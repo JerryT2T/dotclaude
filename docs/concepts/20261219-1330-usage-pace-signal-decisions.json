@@ -16,5 +16,15 @@
       "Mix of d1 and d2; d2 gap idea good but visually only ~80% fitting, especially in the card below",
       "Overview previews of variants must never look identical; highlight what differs (veil)"
     ]
+  },
+  {
+    "iteration": 2,
+    "action": "implement",
+    "submittedAt": "2026-12-19T13:53:48Z",
+    "favourite": "e1",
+    "notes": [
+      "e1 Schimmer: perfect; make the elapsed-time lilac about 20 % darker so the usage signal stands out"
+    ],
+    "result": "PR #1396"
   }
 ]

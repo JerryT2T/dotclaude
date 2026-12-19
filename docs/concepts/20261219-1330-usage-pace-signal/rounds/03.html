@@ -1,0 +1,57 @@
+<section id="iter-3" data-iteration="3" data-iteration-template="free" data-final-report data-active>
+  <p class="fr-sentence">Die Usage-Balken melden jetzt beide Richtungen gleich laut: deutlich über der Zeit gelb oder rot, deutlich darunter hell- oder sattgrün, mit Schimmer und Puls.</p>
+
+  <div class="fr-main">
+    <div class="fr-results">
+      <p class="fr-label">{{final.results}}</p>
+      <ul class="fr-wins">
+        <li><span class="fr-win-icon" aria-hidden="true">🟢</span><span><b>Ungenutztes Budget</b> fällt ab Wochenmitte grün auf.</span></li>
+        <li><span class="fr-win-icon" aria-hidden="true">✨</span><span>Die Lücke zum Zeitstrich <b>schimmert und pulsiert</b>.</span></li>
+        <li><span class="fr-win-icon" aria-hidden="true">🌑</span><span>Die Zeitfüllung ist <b>20 % dunkler</b>, das Signal sticht heraus.</span></li>
+      </ul>
+      <button type="button" id="review-btn" class="fr-review" data-tip="{{final.review_tip}}">{{final.review}}</button>
+    </div>
+    <div class="fr-flow">
+      <p>Karte, Mod-Leiste und Home zeigen den Schimmer mit Hof am Strich. Die Fußzeile kann nur Text: Dort färbt sich die Zahl, und ▲ oder ▼ zeigt die Richtung.</p>
+    </div>
+  </div>
+
+  <div class="fr-holds">
+    <p class="fr-label">{{final.holds}}<small>{{final.holds_hint}}</small></p>
+    <div class="fr-meters">
+      <div class="fr-meter" data-grade="full" style="--fr-fill: 100%" data-tip="Alle fünf Stufen (weiß, gelb, rot, hellgrün, grün) in Karte, Home- und Leistenbalken im Browser geprüft; Anforderung: jede Stufe eindeutig (geschätzt).">
+        <span class="fr-meter-name">🎯 Stabilität</span>
+        <div class="fr-meter-bar" aria-hidden="true"></div>
+        <b class="fr-meter-value">5 / 5</b>
+      </div>
+      <div class="fr-meter" data-grade="full" style="--fr-fill: 100%" data-tip="Unter „Bewegung reduzieren“ steht alles still, die Farbe trägt das Signal allein; Anforderung erfüllt (geschätzt).">
+        <span class="fr-meter-name">♿ Barrierefreiheit</span>
+        <div class="fr-meter-bar" aria-hidden="true"></div>
+        <b class="fr-meter-value">ruhig</b>
+      </div>
+    </div>
+  </div>
+
+  <div class="fr-depth" tabindex="0" data-tip="4 / 7 · ✓ {{final.level_code}} · ✓ {{final.level_dry}} · ✓ {{final.level_interplay}} · ✓ {{final.level_local}} · ○ {{final.level_prod}} · ○ {{final.level_live}} · ◌ {{final.level_accept}}">
+    <span class="fr-depth-done">✓ {{final.depth_done}}: <b>{{final.level_local}}</b></span>
+    <span class="fr-depth-next">○ {{final.depth_next}}: <b>{{final.level_live}}</b></span>
+  </div>
+
+  <div class="fr-folds">
+  <details class="fr-fold">
+    <summary>🛠 {{final.dev_fold}}</summary>
+    <ul class="fr-dev">
+      <li>Commit <code>31134c66</code> · <a href="https://github.com/JerryT2T/dotclaude/pull/1396">PR #1396</a></li>
+      <li><code>hooks/mods/format.ts</code>, <code>mcp-server/lib/card-widget.client.js</code>, <code>mcp-server/index.js</code></li>
+      <li>Tests: 208 grün (Balken, Karte, Usage), 89 grün (Konzept-Engine)</li>
+      <li>Nebenbei: Übersicht mit Schleier, Fortschritt 2/3 statt 2/2</li>
+    </ul>
+  </details>
+  </div>
+
+  <section data-tests hidden aria-label="{{final.group_tests}}">
+    <ul>
+      <li data-todo-id="t-live" data-crit="mid" data-guide="">Nach dem Ship: Balken in Karte, Leiste ansehen</li>
+    </ul>
+  </section>
+</section>
