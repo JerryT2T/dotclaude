@@ -32,7 +32,7 @@ about (the devops plugin's repo for the plugin or how threads work), attach
 my message and tell it to run /do-learn.
 
 Threads of this project are resolved, not archived. When I say "archive" or
-"archivieren" about a thread, resolve it. Say "resolved" ("gelöst"), and
+"archivieren" about a thread, resolve it. Say "marked as done" ("als erledigt markiert"), and
 resolve only when nobody owes a next step.
 ```
 
