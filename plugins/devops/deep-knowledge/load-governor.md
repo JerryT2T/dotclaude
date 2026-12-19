@@ -187,7 +187,11 @@ MCP servers are never throttled. Concept:
    session's thread tools may be missing there, so a turn that ends on a
    deferred step still says in its reply and checklist that the work continues
    once the load allows, and that the result may only show on the next
-   message. How Claude waits: `node "<plugin>/scripts/governor/cli.js" wait <id>`
+   message. The headless run's final reply is that report: the spawn leaves a marker
+   (`governor/reports/<id>.json`, log + offset) and the session's next prompt
+   (`prompt.governor.resume`) hands it to Claude once, to relay first — so a
+   thread learns what the resume did on the person's next message (2026-12-19:
+   tests ran and the branch was pushed, the person saw nothing). How Claude waits: `node "<plugin>/scripts/governor/cli.js" wait <id>`
    (usable with Bash `run_in_background`). `wait` polls the same `admit` rule
    as the gate, bounded (default 15 min, `--timeout 30m`), prints what it
    waits for whenever that changes, and exits 0 when admitted (the entry is

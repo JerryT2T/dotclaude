@@ -11,6 +11,9 @@
  *   on the next prompt in the same repo, injects "N command(s) can run again"
  *   with each command and a drift note, then removes the entries so the
  *   notice never repeats. Claude re-runs them under normal permissions.
+ *   Also relays, once, the report of a headless resume of THIS session
+ *   (scripts/governor/resume.js takeReport): that run had no thread or chat
+ *   tools, so the person has not seen what it did.
  *   Silent and fail-open when disabled or nothing is ready.
  */
 
@@ -31,15 +34,26 @@ function main(hook) {
   const now = Date.now();
   const liveSessions = new Set(S.readDir(p.sessions).map((x) => x.data.sessionId).filter(Boolean));
   const sessionId = String(hook.session_id || '').replace(/[^A-Za-z0-9_-]/g, '');
+  const out = [];
+  const report = require('../../scripts/governor/resume').takeReport(p, sessionId, now);
+  if (report) {
+    const at = new Date(report.at);
+    const hhmm = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+    out.push(`[governor] At ${hhmm} the governor resumed this session headless, after a deferred command could run again. `
+      + 'That run had no thread or chat tools, so the person has NOT seen its report. Relay it in this reply first '
+      + '(in a Claude Projects thread: post it), checked against the tree as it is now, then answer the new prompt. Its final output:\n'
+      + report.text.split('\n').map((l) => `  | ${l}`).join('\n'));
+  }
   const ready = Q.readyFor(Q.list(p.queue), now, cfg, { cwd, sessionId, liveSessions });
-  if (!ready.length) return null;
+  if (!ready.length) return out.length ? out.join('\n\n') : null;
   const lines = ready.map((e) => {
     const drift = e.branch ? ` (deferred on branch ${e.branch}@${String(e.head || '').slice(0, 8)}; re-check the tree still matches before running)` : '';
     S.removeFile(require('path').join(p.queue, `${e.id}.json`));
     return `  - ${e.command}${drift}`;
   });
   require('../../scripts/governor/log').hookLogger(p, cfg, 'resume').event('queue-inject', { session: sessionId, n: ready.length, ids: ready.map((e) => e.id) });
-  return `[governor] ${ready.length} deferred command(s) can run again — resources are free. Re-run the ones still needed, under normal permissions:\n${lines.join('\n')}`;
+  out.push(`[governor] ${ready.length} deferred command(s) can run again — resources are free. Re-run the ones still needed, under normal permissions:\n${lines.join('\n')}`);
+  return out.join('\n\n');
 }
 
 if (require.main === module) {
