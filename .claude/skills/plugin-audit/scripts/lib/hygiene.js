@@ -15,6 +15,9 @@ const { run, git, walk, readText, readJson, cmpSemver, check, timed } = require(
 const { mainRoot } = require('./state');
 
 const DAY = 86400000;
+// the orphan scan stops itself after SCAN_BUDGET_MS with a partial report; the hard kill comes later
+const SCAN_BUDGET_MS = 180000;
+const SCAN_TIMEOUT_MS = 240000;
 
 /** gh JSON call -> {ok, data} | {ok:false, error}. */
 function gh(args, cwd) {
@@ -52,10 +55,19 @@ function branches(root) {
   const scan = path.join(root, 'plugins/devops/scripts/orphan-scan.js');
   if (!fs.existsSync(scan)) return check('branches', 'Branches / worktrees', 'skipped', [{ msg: 'orphan-scan.js missing' }]);
   const report = path.join(os.tmpdir(), `plugin-audit-orphans-${process.pid}.json`);
-  const r = run('node', [scan, '--repo', mainRoot(root), '--no-fetch', '--report', report], { cwd: root, timeout: 240000 });
+  const r = run('node', [scan, '--repo', mainRoot(root), '--no-fetch', '--budget-ms', String(SCAN_BUDGET_MS), '--report', report], { cwd: root, timeout: SCAN_TIMEOUT_MS });
   const j = readJson(report);
   try { fs.rmSync(report, { force: true }); } catch { /* best effort */ }
-  if (!j || !Array.isArray(j.repos)) return check('branches', 'Branches / worktrees', 'skipped', [{ msg: `orphan-scan gave no report (${(r.error || r.stderr).trim().slice(0, 100)})` }]);
+  return branchesFromReport(j, (r.error || r.stderr || '').trim());
+}
+
+/**
+ * The branches check from an orphan-scan report. A report with `partial`
+ * (budget reached, or the scan was killed after its last per-repo write) is
+ * yellow "partial" with the counts - the unchecked rest is named, not skipped.
+ */
+function branchesFromReport(j, why = '') {
+  if (!j || !Array.isArray(j.repos)) return check('branches', 'Branches / worktrees', 'skipped', [{ msg: `orphan-scan gave no report (${why.slice(0, 100)})` }]);
   const findings = [];
   let atRisk = 0; let leftovers = 0; let parked = 0;
   for (const repo of j.repos) {
@@ -65,7 +77,15 @@ function branches(root) {
   }
   if (leftovers) findings.push({ msg: `${leftovers} landed branch(es)/worktree(s) can be removed (/auto-cleanup)` });
   if (parked) findings.push({ msg: `${parked} parked branch(es)` });
-  return check('branches', 'Branches / worktrees', atRisk ? 'yellow' : leftovers > 10 ? 'yellow' : 'green', findings.slice(0, 30), { metrics: { atRisk, leftovers, parked } });
+  const metrics = { atRisk, leftovers, parked };
+  const p = j.partial || null;
+  if (p) {
+    const cut = (p.unchecked || []).length ? ` - unchecked: ${p.unchecked.slice(0, 3).join(', ')}` : '';
+    const how = p.inProgress ? 'the scan was stopped before it finished' : `time budget ${Math.round((p.budgetMs || 0) / 1000)} s`;
+    findings.unshift({ msg: `partial: scanned ${p.reposScanned} of ${p.reposTotal} repo(s), ${p.unitsScanned} of ${p.unitsTotal} worktree/branch unit(s)${p.incompleteFolders ? `, ${p.incompleteFolders} worktree folder(s) cut short` : ''}; the rest is unchecked (${how})${cut}` });
+    Object.assign(metrics, { partial: true, reposScanned: p.reposScanned, reposTotal: p.reposTotal, unitsScanned: p.unitsScanned, unitsTotal: p.unitsTotal });
+  }
+  return check('branches', 'Branches / worktrees', atRisk || p || leftovers > 10 ? 'yellow' : 'green', findings.slice(0, 30), { metrics });
 }
 
 // ------------------------------------------------------------------ 3 open PRs
@@ -210,4 +230,4 @@ async function runHygiene({ root = process.cwd(), now = Date.now(), mining = nul
   return out;
 }
 
-module.exports = { runHygiene, gh };
+module.exports = { runHygiene, gh, branchesFromReport };

@@ -107,7 +107,7 @@ async function collectAll(a) {
 
   const footprint = collect({ root });
   const mining = await mine({ root, projectsDir: a.projectsDir, since: a.days ? undefined : (last && last.ranAt), days: a.days ? Number(a.days) : 30, now });
-  const integrity = await runIntegrity({ root, skipTests: a.skipTests, previousSizes: prev && prev.sizes });
+  const integrity = await runIntegrity({ root, skipTests: a.skipTests, previousSizes: prev && prev.sizes, since: last && last.ranAt });
   const hygiene = await runHygiene({ root, now, mining });
   const tokenWaste = await runTokenWaste({ root, projectsDir: a.projectsDir });
   const net = netEstimate(footprint, mining);

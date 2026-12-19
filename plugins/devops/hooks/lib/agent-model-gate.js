@@ -71,15 +71,16 @@ function refusedBefore(transcriptText, input, toolUseId) {
   return false;
 }
 
-/** The session's model id: the last `"model"` in the transcript tail, or null. */
-function sessionModelOf(transcriptText) {
+/** The session's model id: the hook payload's `model` (Claude Code 2.1.345+), else the last `"model"` in the transcript tail, or null. */
+function sessionModelOf(transcriptText, hookModel) {
+  if (typeof hookModel === 'string' && /^claude-/.test(hookModel)) return hookModel;
   const hits = String(transcriptText || '').match(/"model":"(claude-[^"]+)"/g);
   return hits ? hits[hits.length - 1].slice('"model":"'.length, -1) : null;
 }
 
 /** Does this session run on a Fable model (an inheriting spawn would too)? */
-function fableSession(transcriptText) {
-  return /^claude-fable-/.test(sessionModelOf(transcriptText) || '');
+function fableSession(transcriptText, hookModel) {
+  return /^claude-fable-/.test(sessionModelOf(transcriptText, hookModel) || '');
 }
 
 /**
@@ -87,9 +88,10 @@ function fableSession(transcriptText) {
  * @param {string|null} frontmatterModel the agent file's `model`, null when none
  * @param {string} transcriptText
  * @param {string} [toolUseId]
+ * @param {string} [hookModel] the hook payload's `model`, read before the transcript
  * @returns {boolean} true → refuse this spawn once
  */
-function wouldRefuse(input, frontmatterModel, transcriptText, toolUseId) {
+function wouldRefuse(input, frontmatterModel, transcriptText, toolUseId, hookModel) {
   if (typeof input.model === 'string' && input.model) return false;
   // A fork keeps the session model; a `model` on it is ignored — nothing to name.
   if (String(input.subagent_type || '').trim() === 'fork') return false;
@@ -97,13 +99,13 @@ function wouldRefuse(input, frontmatterModel, transcriptText, toolUseId) {
   if (base !== 'inherit') return false;
   // No transcript → the retry could never be recognised: fail open.
   if (!String(transcriptText || '').trim()) return false;
-  if (fableSession(transcriptText)) return true;
+  if (fableSession(transcriptText, hookModel)) return true;
   return !refusedBefore(transcriptText, input, toolUseId);
 }
 
-function refusalText(input, transcriptText) {
+function refusalText(input, transcriptText, hookModel) {
   const type = input.subagent_type || 'general-purpose';
-  if (fableSession(transcriptText)) {
+  if (fableSession(transcriptText, hookModel)) {
     return (
       `${MARKER} Spawn refused: \`${type}\` has no model of its own and this session runs on Fable — an inherited ` +
       'spawn would cost twice the Opus price and draw the capped Fable share. Repeat the Agent call with ' +

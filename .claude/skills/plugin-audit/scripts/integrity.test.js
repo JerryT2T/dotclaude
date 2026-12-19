@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 
 const require = createRequire(import.meta.url);
-const { checkReferences, sizeTrend, wiring, mcpDepsMissing, ciVerdict, testVerdict } = require('./lib/integrity.js');
+const { SIZE_TREND_CONFIG, checkReferences, refResolves, extractPaths, sizeTrend, wiring, mcpDepsMissing, ciVerdict, testsLintVerdict, changedTestFiles, SUITE_MS_LIMIT } = require('./lib/integrity.js');
+const { branchesFromReport } = require('./lib/hygiene.js');
 const { hookCommandPath } = require('./lib/util.js');
 const { frontmatter, mcpToolsOfSource } = require('./lib/footprint.js');
 
@@ -48,6 +49,30 @@ describe('plugin-audit integrity', () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
+  it('backtick file references resolve relative to the doc, skill, plugin, mcp-server or repo root; fakes are findings', () => {
+    const root = tree({
+      'plugins/devops/skills/foo/SKILL.md': [
+        '---\nname: foo\ndescription: x\n---',
+        'real `mcp-server/ship/lib/ship-turn.js` and `deep-knowledge/own.md` and `lib/helper.js` and `scripts/tool.js`',
+        'dead `lib/ship-turn.js` (bare, as the ship docs once had it) and `lib/gone.js` and `deep-knowledge/missing.md`',
+        'placeholder `deep-knowledge/<slug>.md` glob `lib/*.js` url `https://x.y/a/b.md` consumer `.claude/rules/x.md` docs `docs/x/y.md`',
+        '```',
+        'example `lib/in-fence.js`',
+        '```',
+      ].join('\n'),
+      'plugins/devops/skills/foo/deep-knowledge/own.md': 'x',
+      'plugins/devops/skills/foo/lib/helper.js': 'x',
+      'plugins/devops/scripts/tool.js': 'x',
+      'plugins/devops/mcp-server/ship/lib/ship-turn.js': 'x',
+    });
+    const dead = checkReferences(root).map((f) => f.msg);
+    expect(dead).toEqual(['dead file reference `lib/ship-turn.js`', 'dead file reference `lib/gone.js`', 'dead file reference `deep-knowledge/missing.md`']);
+    expect(refResolves(root, path.join(root, 'plugins/devops/deep-knowledge'), 'lib/ship-turn.js')).toBe(false);
+    expect(refResolves(root, path.join(root, 'plugins/devops/deep-knowledge'), 'mcp-server/ship/lib/ship-turn.js')).toBe(true);
+    expect(extractPaths('`a/b.js` `<x>/y.js` `*/z.md` `c.md`').map((x) => x.p)).toEqual(['a/b.js']);
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
   it('a bracketed brief marker is not a name, a bracketed link text still is', () => {
     const root = tree({
       'plugins/devops/skills/foo/SKILL.md': '---\nname: foo\ndescription: x\n---\n',
@@ -61,25 +86,50 @@ describe('plugin-audit integrity', () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  it('a test run stopped at the limit takes the CI result of the same commit, and is never red by itself', () => {
+  it('CI of the commit is the main test signal; the CI suite duration is its own threshold', () => {
     const ok = (stdout) => ({ ok: true, stdout });
+    const t = (m) => `2026-01-01T00:${String(m).padStart(2, '0')}:00Z`;
     const gh = (rollup, oid = 'abc123') => (cmd) => (cmd === 'git'
       ? ok('abc123 feat: something (#42)\n')
       : ok(JSON.stringify({ mergeCommit: { oid }, statusCheckRollup: rollup })));
-    expect(ciVerdict('.', gh([{ conclusion: 'SUCCESS' }, { conclusion: 'SKIPPED' }]))).toMatchObject({ state: 'success' });
+    expect(ciVerdict('.', gh([{ conclusion: 'SUCCESS' }, { conclusion: 'SKIPPED' }]))).toMatchObject({ state: 'success', suiteMs: null });
+    expect(ciVerdict('.', gh([{ conclusion: 'SUCCESS', startedAt: t(0), completedAt: t(10) }, { conclusion: 'SUCCESS', startedAt: t(1), completedAt: t(40) }]))).toMatchObject({ state: 'success', suiteMs: 40 * 60000 });
     expect(ciVerdict('.', gh([{ conclusion: 'SUCCESS' }, { conclusion: 'FAILURE' }]))).toMatchObject({ state: 'failure' });
     expect(ciVerdict('.', gh([{ conclusion: 'SUCCESS' }], 'other'))).toMatchObject({ state: 'none' });
     expect(ciVerdict('.', gh([]))).toMatchObject({ state: 'none' });
     expect(ciVerdict('.', () => ok('abc123 chore: no pr here\n'))).toMatchObject({ state: 'none' });
     expect(ciVerdict('.', (cmd) => (cmd === 'git' ? ok('abc123 x (#7)\n') : { ok: false, stdout: '' }))).toMatchObject({ state: 'none' });
 
-    const timedOut = { lintOk: true, testOk: false, timedOut: true };
-    expect(testVerdict({ ...timedOut, ci: { state: 'success', detail: 'CI passed' } }).status).toBe('green');
-    expect(testVerdict({ ...timedOut, ci: { state: 'failure', detail: 'CI red' } }).status).toBe('red');
-    expect(testVerdict({ ...timedOut, ci: { state: 'none', detail: 'no pr' } })).toMatchObject({ status: 'yellow', note: expect.stringMatching(/not a test failure/) });
-    expect(testVerdict({ ...timedOut, lintOk: false, ci: { state: 'success', detail: 'CI passed' } }).status).toBe('red');
-    expect(testVerdict({ lintOk: true, testOk: false, timedOut: false }).status).toBe('red');
-    expect(testVerdict({ lintOk: true, testOk: true, timedOut: false }).status).toBe('green');
+    const base = { lintOk: true, localOk: true, localRan: 3 };
+    const pass = (suiteMs) => ({ state: 'success', detail: 'CI passed', suiteMs });
+    expect(testsLintVerdict({ ...base, ci: pass(600000) }).status).toBe('green');
+    expect(testsLintVerdict({ ...base, ci: pass(SUITE_MS_LIMIT + 1) })).toMatchObject({ status: 'yellow', suiteMs: SUITE_MS_LIMIT + 1 });
+    expect(testsLintVerdict({ ...base, ci: pass(null) }).status).toBe('green');
+    expect(testsLintVerdict({ ...base, ci: { state: 'failure', detail: 'CI red' } }).status).toBe('red');
+    expect(testsLintVerdict({ ...base, ci: { state: 'none', detail: 'no pr' } })).toMatchObject({ status: 'yellow', note: expect.stringMatching(/full suite was not run/) });
+    expect(testsLintVerdict({ ...base, localOk: false, ci: pass(1) }).status).toBe('red');
+    expect(testsLintVerdict({ ...base, lintOk: false, ci: pass(1) }).status).toBe('red');
+    expect(testsLintVerdict({ lintOk: true, localOk: true, localRan: 0, ci: pass(1) }).note).toMatch(/no test file changed/);
+  });
+
+  it('locally only the test files changed since the last audit run', () => {
+    const root = tree({ 'a/x.js': '', 'a/x.test.js': '', 'a/y.test.js': '', 'a/z.js': '', 'a/note.md': '' });
+    const exec = () => ({ ok: true, stdout: 'a/x.js\n\na/y.test.js\na/z.js\na/note.md\na/deleted.test.js\na/x.test.js\n' });
+    expect(changedTestFiles(root, '2026-01-01T00:00:00Z', exec)).toEqual(['a/x.test.js', 'a/y.test.js']);
+    expect(changedTestFiles(root, null, () => ({ ok: false, stdout: '' }))).toEqual([]);
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it('size trend holds a configurable byte budget per area', () => {
+    const now = { skills: { bytes: 1080 }, hooks: { bytes: 1080 }, deepKnowledge: { bytes: 1120 }, agents: { bytes: 5 } };
+    const prev = { skills: { bytes: 1000 }, hooks: { bytes: 1000 }, deepKnowledge: { bytes: 1000 }, agents: { bytes: 0 } };
+    expect(SIZE_TREND_CONFIG.maxGrowth).toBe(0.1);
+    const def = sizeTrend('.', { previousSizes: prev, now });
+    expect(def.status).toBe('yellow');
+    expect(def.findings.map((f) => f.msg.split(' ')[0])).toEqual(['deepKnowledge']);
+    const tight = sizeTrend('.', { previousSizes: prev, now, config: { maxGrowth: 0.1, areas: { hooks: { maxGrowth: 0.05 } } } });
+    expect(tight.findings.map((f) => f.msg.split(' ')[0])).toEqual(['hooks', 'deepKnowledge']);
+    expect(sizeTrend('.', { previousSizes: prev, now, config: { maxGrowth: 0.2, areas: {} } }).status).toBe('green');
   });
 
   it('size trend flags growth over 10 percent against the previous audit', () => {
@@ -130,5 +180,16 @@ describe('plugin-audit hook command paths and MCP deps', () => {
       'plugins/other/mcp-server/node_modules/.keep': '',
     });
     expect(mcpDepsMissing(root).map((d) => path.relative(root, d).replace(/\\/g, '/'))).toEqual(['plugins/devops/mcp-server']);
+  });
+
+  it('branches check: a partial orphan-scan report is yellow with the counts, no report is skipped', () => {
+    const partial = { reposScanned: 2, reposTotal: 5, unchecked: ['/r/c'], unitsScanned: 30, unitsTotal: 80, incompleteFolders: 4, budgetMs: 180000 };
+    const y = branchesFromReport({ repos: [{ atRisk: [], parked: [], landedLeftovers: 0 }], partial });
+    expect(y.status).toBe('yellow');
+    expect(y.findings[0].msg).toMatch(/partial: scanned 2 of 5 repo\(s\), 30 of 80 .*4 worktree folder\(s\) cut short.*unchecked.*\/r\/c/);
+    expect(y.metrics).toMatchObject({ partial: true, reposScanned: 2, reposTotal: 5, unitsScanned: 30, unitsTotal: 80 });
+    expect(branchesFromReport({ repos: [{ atRisk: [], landedLeftovers: 0 }], partial: { ...partial, inProgress: true } }).findings[0].msg).toMatch(/stopped before it finished/);
+    expect(branchesFromReport({ repos: [{ atRisk: [], landedLeftovers: 0 }] }).status).toBe('green');
+    expect(branchesFromReport(null, 'timeout after 240000 ms').status).toBe('skipped');
   });
 });

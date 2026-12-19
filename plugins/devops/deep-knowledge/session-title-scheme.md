@@ -136,7 +136,7 @@ restore plain ⏳; the next card or marking prompt brings the 🔥 back. The bur
 closing `ready` card, rendered within 3 hours of `state finish` (the passes and a ship run in between) with no
 mandatory step and nothing pending, ends 🟩 (`done-burn` → Committed, heading
 "Burn fertig — alles gelandet, Ship wenn du willst.") instead of `👉 ➜ 📦`:
-the ship is an offer, not the user's move (`modes/burn.md` § Ending green).
+the ship is an offer, not the user's move (`skills/do-run/modes/burn.md` § Ending green).
 🔥 exists only in the current grammar. Rules: `title-scheme.js` (`burnTitle`,
 `unburnTitle`, `burnPrefix`, `BURN_PREFIX`), `session-title.js` (`nextTitle`
 `burn`).
