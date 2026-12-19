@@ -193,10 +193,9 @@ belongs, and the drop target itself stays advertised by the dashed
 /* Unsynced = on this machine only. Must be visible: it is the difference
    between "safe everywhere" and "safe until this browser forgets". */
 .attach-thumb[data-synced="false"], .attach-chip[data-synced="false"] { border-color: var(--warning-color, #d08c30); }
-.attach-thumb[data-synced="false"]::after, .attach-chip[data-synced="false"]::after {
-  content: "⟳"; position: absolute; bottom: 1px; left: 3px;
-  font-size: .7rem; color: var(--warning-color, #d08c30);
-}
+/* A raster thumbnail opens the big view (.attach-lightbox). */
+.attach-thumb[role="button"] { cursor: zoom-in; }
+.attach-thumb[role="button"]:focus-visible { outline: 2px solid var(--accent-color); outline-offset: 2px; }
 /* Upload-in-flight progress bar — bottom edge of the thumb/chip. Width is
    driven inline (style.width) from xhr.upload.onprogress; the element only
    exists while synced === false AND a request is actually in flight. */
@@ -205,13 +204,37 @@ belongs, and the drop target itself stays advertised by the dashed
   background: var(--accent-color); transition: width .15s linear;
 }
 /* Failed upload — distinct from "still trying" (data-synced=false with no
-   error) so the user knows a retry needs a click, not just patience. */
+   error). The frame marks WHICH file; the words under the row say what
+   happened and offer the retry (.attach-status), never a bare glyph. */
 .attach-thumb[data-error="true"], .attach-chip[data-error="true"] { border-color: var(--danger-color, #f85149); }
-.attach-retry {
-  position: absolute; bottom: 1px; right: 1px; width: 16px; height: 16px;
-  border: none; border-radius: 50%; cursor: pointer; font-size: .65rem; line-height: 1;
-  background: var(--danger-color, #f85149); color: #fff;
+.attach-status {
+  display: flex; align-items: center; flex-wrap: wrap; gap: .25rem .6rem; width: 100%;
+  font-size: .75rem; line-height: 1.35; color: var(--danger-color, #f85149);
 }
+.attach-status-text { min-width: 0; }
+.attach-status-retry {
+  padding: .1rem .55rem; border-radius: 999px; cursor: pointer; font: inherit; font-weight: 600;
+  color: var(--text-color, #e6edf3); background: transparent;
+  border: 1px solid color-mix(in srgb, var(--danger-color, #f85149) 55%, transparent);
+}
+.attach-status-retry:hover { background: color-mix(in srgb, var(--danger-color, #f85149) 14%, transparent); }
+.attach-status-retry:disabled { opacity: .55; cursor: default; }
+/* Big view of one image. */
+.attach-lightbox {
+  position: fixed; inset: 0; z-index: 2147482000; display: grid; place-items: center; padding: 2rem;
+  background: rgba(1, 4, 9, .78); backdrop-filter: blur(4px); cursor: zoom-out;
+}
+.attach-lightbox figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: .6rem; max-width: 100%; max-height: 100%; cursor: auto; }
+.attach-lightbox img {
+  display: block; max-width: min(92vw, 1600px); max-height: calc(100dvh - 7rem); object-fit: contain;
+  border-radius: 10px; box-shadow: 0 24px 60px rgba(0, 0, 0, .55); background: var(--panel-bg, #161b22);
+}
+.attach-lightbox figcaption { font-size: .85rem; color: var(--text-secondary, #8b949e); text-align: center; overflow-wrap: anywhere; }
+.attach-lightbox-x {
+  position: fixed; top: 1rem; right: 1rem; width: 2.2rem; height: 2.2rem; border-radius: 50%; cursor: pointer;
+  border: 1px solid var(--border-color, #30363d); background: var(--panel-bg, #161b22); color: var(--text-color, #e6edf3); font: inherit;
+}
+.attach-lightbox-x:hover, .attach-lightbox-x:focus-visible { border-color: var(--accent-color); }
 /* A 📎 that sits INSIDE its field (the notes dock, § Panel chrome) gets a
    reserved right gutter: the button is ~30px wide at right: 14px, so ~2.9rem
    of padding keeps every typed line — wrapped or scrolled — clear of it.

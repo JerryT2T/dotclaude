@@ -418,7 +418,10 @@
     renderStrip(inst);
   }
   const RASTER = /^image\/(png|jpeg|gif|webp)$/;
+  // attachSrc: local copy, then the artifact store's url, then the bridge.
   function attUrl(rec) {
+    if (typeof attachSrc === 'function') return attachSrc(rec);
+    if (rec.asset && rec.url) return rec.url;
     if (rec.synced && rec.id) return '/attachments/' + rec.id;
     if (!rec.__url && typeof URL.createObjectURL === 'function') rec.__url = URL.createObjectURL(rec.blob);
     return rec.__url || '';
@@ -452,13 +455,6 @@
       }
       if (!rec.synced && !rec.error) { const p = h('i', 'an-att-p'); p.style.width = (rec.progress || 0) + '%'; it.appendChild(p); }
       if (!locked) {
-        if (rec.error && typeof uploadAttachment === 'function') {
-          const rt = btn('an-att-r', '⟳');
-          rt.setAttribute('aria-label', L('Erneut senden', 'Retry'));
-          tip(rt, L('Erneut senden', 'Retry'));
-          rt.addEventListener('click', () => { uploadAttachment(rec).then(() => renderStrip(inst)); });
-          it.appendChild(rt);
-        }
         const x = btn('an-att-x', '×');
         x.setAttribute('aria-label', L('Anhang entfernen: ', 'Remove attachment: ') + (rec.name || ''));
         tip(x, L('Anhang entfernen', 'Remove attachment'));
@@ -467,6 +463,19 @@
       }
       c.strip.appendChild(it);
     });
+    // A failed upload says why in words, with one retry (not a red frame and a glyph).
+    const failed = recs.filter(r => r.error);
+    if (failed.length && !locked && typeof uploadAttachment === 'function') {
+      const msg = h('div', 'an-att-msg'); msg.setAttribute('role', 'status');
+      const why = r => (typeof attachReason === 'function' ? attachReason(r) : L('Upload fehlgeschlagen', 'upload failed'));
+      const head = typeof ATTACH_LOCALE !== 'undefined' && ATTACH_LOCALE.failed
+        ? ATTACH_LOCALE.failed.replace('{name}', failed[0].name || '') : (failed[0].name || '') + ':';
+      msg.appendChild(h('span', 'an-att-msg-t', failed.length === 1 ? head + ' ' + why(failed[0]) + '.' : failed.map(r => (r.name || '') + ': ' + why(r)).join(' · ')));
+      const rt = btn('an-att-msg-r', typeof ATTACH_LOCALE !== 'undefined' && ATTACH_LOCALE.retry_now ? ATTACH_LOCALE.retry_now : L('Erneut versuchen', 'Try again'));
+      rt.addEventListener('click', () => { rt.disabled = true; Promise.all(failed.map(r => uploadAttachment(r))).then(() => renderStrip(inst)); });
+      msg.appendChild(rt);
+      c.strip.appendChild(msg);
+    }
     c.strip.hidden = !c.strip.firstChild;
   }
   /** Large view of an image: Esc, the x or a click beside it closes; focus goes in and returns to the thumbnail. */

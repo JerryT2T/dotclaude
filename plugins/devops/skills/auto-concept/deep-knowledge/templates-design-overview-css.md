@@ -62,15 +62,16 @@ body:not([data-overview-active="true"]) .design-ov { display: none; }
   --dz-ov-w: min(78cqw, calc((100cqh - 2 * var(--dz-ov-glow)) * 1.6));
   position: absolute; top: 50%; left: 50%; box-sizing: border-box;
   width: var(--dz-ov-w); aspect-ratio: 16 / 10;
-  /* Neighbours: 74 %, cut off by the stage edge, plain bordered tiles (no
-     preview, just the variant icon beside the chevron); a hover grows them
-     ~8 % and fades in one tall glowing chevron. */
+  /* Neighbours: 74 %, cut off by the stage edge, a DARKENED PREVIEW of the
+     neighbouring variant (or the analysis tile) under a veil, so the
+     difference reads at a glance; a hover grows them ~8 %, lifts the veil
+     and fades in one tall glowing chevron. */
   transform: translate(-50%, -50%) translateX(calc(var(--dz-off, 0) * (var(--dz-ov-w) * 0.86 + 1.5rem))) scale(var(--dz-s, 0.74));
-  opacity: 0.5; filter: saturate(0.7); cursor: pointer;
+  opacity: 0.9; filter: saturate(0.75); cursor: pointer;
   transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.25s ease, filter 0.25s ease;
 }
 .design-ov-slide[data-pos="cur"] { --dz-s: 1; transform: translate(-50%, -50%); opacity: 1; filter: none; cursor: default; z-index: 1; }
-.design-ov-slide[data-pos="prev"]:hover, .design-ov-slide[data-pos="next"]:hover { opacity: 0.85; --dz-s: 0.8; }
+.design-ov-slide[data-pos="prev"]:hover, .design-ov-slide[data-pos="next"]:hover { opacity: 1; filter: none; --dz-s: 0.8; }
 /* The centre is always the big 16:10 CARD, never the whole stage: a full-app
    screen fills the card from inside (fitPreviews() cover-scales it, the card
    takes the design's own background), the neighbours keep peeking in. */
@@ -107,15 +108,22 @@ body:not([data-overview-active="true"]) .design-ov { display: none; }
   box-shadow: var(--dz-ov-shadow), 0 0 0 2px var(--dz-color),
               0 0 44px 6px color-mix(in srgb, var(--dz-color) 55%, transparent);
 }
-/* Neighbours are plain bordered tiles: no cut-off preview, no questions
-   list — the icon beside the chevron names them. */
+/* Neighbours are previews, darkened: the same clone (or the analysis tile)
+   as in the centre, a hairline in the variant colour instead of the frame,
+   and a dark veil on top (::after) that a hover lifts. The icon beside the
+   chevron still names them; the veil keeps the preview from competing with
+   the centre card. */
 .design-ov-slide:is([data-pos="prev"], [data-pos="next"]) .design-ov-preview,
 .design-ov-slide:is([data-pos="prev"], [data-pos="next"]) .design-ov-qcard {
-  background: color-mix(in srgb, var(--dz-color) 8%, var(--panel-bg, #0d1117));
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--dz-color) 55%, var(--border-color, #30363d));
 }
-.design-ov-slide:is([data-pos="prev"], [data-pos="next"]) .design-ov-scale,
-.design-ov-slide:is([data-pos="prev"], [data-pos="next"]) .design-ov-qcard > * { visibility: hidden; }
+.design-ov-slide:is([data-pos="prev"], [data-pos="next"]) :is(.design-ov-preview, .design-ov-qcard)::after {
+  content: ""; position: absolute; inset: 0; z-index: 2; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(90deg, rgba(8, 11, 16, var(--dz-ov-veil-in, 0.5)), rgba(8, 11, 16, var(--dz-ov-veil-out, 0.68)));
+  transition: opacity 0.25s ease;
+}
+.design-ov-slide[data-pos="prev"] :is(.design-ov-preview, .design-ov-qcard)::after { --dz-ov-veil-in: 0.68; --dz-ov-veil-out: 0.5; }
+.design-ov-slide:is([data-pos="prev"], [data-pos="next"]):hover :is(.design-ov-preview, .design-ov-qcard)::after { opacity: 0.55; }
 .design-ov-preview:focus-visible { outline: 3px solid var(--accent-color); outline-offset: -3px; }
 /* The scaled clone: laid out at a fixed 1000px virtual width, scaled to the box by
    fitPreviews() (--dz-ov-scale). pointer-events none + inert keep
@@ -154,8 +162,11 @@ body:not([data-overview-active="true"]) .design-ov { display: none; }
   backdrop-filter: blur(8px); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
   transition: opacity 0.2s ease, visibility 0.2s ease;
 }
-/* At rest the box lets the design show through; hover / focus make it whole. */
-.design-ov-slide[data-pos="cur"] .design-ov-overlay:not(:hover):not(:focus-within) { opacity: 0.5; }
+/* At rest the box is gone, so the design has the card to itself; pointing at
+   its corner (or keyboard focus inside it) brings it back whole. It keeps its
+   box while invisible, so the hover still finds it. The arrival peek below
+   shows it once per entrance. */
+.design-ov-slide[data-pos="cur"] .design-ov-overlay:not(:hover):not(:focus-within) { opacity: 0; }
 .design-ov-overlay[data-tone="warm"] { background: var(--dz-ov-warm); border-color: var(--dz-ov-warm-line); }
 .design-ov-overlay[data-anchor="bl"] { bottom: 1.4rem; left: 1.4rem; }
 .design-ov-slide:not([data-pos="cur"]) .design-ov-overlay,
@@ -200,8 +211,10 @@ body:not([data-overview-active="true"]) .design-ov { display: none; }
 /* Staged entrance: main card, then the info box, then the side cards. */
 @keyframes dz-ov-in { from { opacity: 0; transform: translateY(14px); } }
 @keyframes dz-ov-fade { from { opacity: 0; } }
+/* The info box peeks in on arrival and leaves again (it rests hidden). */
+@keyframes dz-ov-peek { 0% { opacity: 0; } 25% { opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; } }
 .design-ov[data-enter="true"] .design-ov-slide[data-pos="cur"] .design-ov-preview { animation: dz-ov-in 0.45s ease both; }
-.design-ov[data-enter="true"] .design-ov-slide[data-pos="cur"] .design-ov-overlay { animation: dz-ov-fade 0.4s ease 0.35s both; }
+.design-ov[data-enter="true"] .design-ov-slide[data-pos="cur"] .design-ov-overlay:not(:hover):not(:focus-within) { animation: dz-ov-peek 1.25s ease 0.35s both; }
 .design-ov[data-enter="true"] .design-ov-slide:not([data-pos="cur"]) .design-ov-preview { animation: dz-ov-fade 0.45s ease 0.7s both; }
 @media (prefers-reduced-motion: reduce) {
   .design-ov[data-enter="true"] .design-ov-preview, .design-ov[data-enter="true"] .design-ov-overlay { animation: none !important; }
@@ -341,19 +354,32 @@ body:not([data-overview-active="true"]) .design-ov { display: none; }
 .design-quick-morewrap[data-open="true"] .design-quick-vlist { display: flex; }
 .design-quick-vitem { border-radius: 7px; }
 .design-quick-vitem[data-active="true"] { color: var(--text, #e6edf3); font-weight: 700; background: color-mix(in srgb, var(--dz-color, var(--accent-color)) 25%, transparent); }
-/* Questions: the last segment; their list hangs off it as one tab. */
-/* Questions own a colour token, distinct from the dock's tips. */
-.design-quick-qwrap { --q: var(--question-color, var(--warning-color, #d29922)); position: relative; display: inline-flex; flex: none; margin-left: 2px; }
-.design-quick-qwrap:has(.design-quick-q[data-state="done"]) { --q: var(--success-color, #3fb950); }
+/* "Analyse": the last segment, in the analysis's own hue (--analysis-color,
+   the page's --an-ac family), never the amber of open questions. It stands
+   apart from the variant chips by its glyph (a small neuron, the motif of the
+   analysis backdrop), a soft blue gradient and a hairline glow; open it fills
+   like the analysis's own primary button ("Los geht's"). All answered: green. */
+.design-quick-qwrap { --q: var(--analysis-color, var(--accent-color, #4493f8)); --q-ink: var(--analysis-ink, #a8cdff); position: relative; display: inline-flex; flex: none; margin-left: 4px; }
+.design-quick-qwrap:has(.design-quick-q[data-state="done"]) { --q: var(--success-color, #3fb950); --q-ink: color-mix(in srgb, var(--success-color, #3fb950) 55%, #fff); }
 .design-quick-q {
   position: relative; display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer;
-  padding: 0.15rem 0.5rem; border-radius: 999px; border: 1px solid var(--q);
-  background: color-mix(in srgb, var(--q) 14%, transparent); color: var(--q);
+  padding: 0.15rem 0.6rem 0.15rem 0.45rem; border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--q) 55%, transparent);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--q) 26%, var(--panel-bg, #161b22)), color-mix(in srgb, var(--q) 9%, var(--panel-bg, #161b22)));
+  color: var(--q-ink);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--q) 22%, transparent);
   font: inherit; font-size: 0.78rem; font-weight: 700; white-space: nowrap;
-  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
 }
-.design-quick-q:hover { background: color-mix(in srgb, var(--q) 28%, transparent); box-shadow: 0 0 12px color-mix(in srgb, var(--q) 35%, transparent); }
-.design-quick-q[data-active="true"] { background: var(--q); color: var(--panel-bg, #0d1117); }
+.design-quick-q:hover {
+  color: var(--text, #e6edf3); border-color: var(--q);
+  box-shadow: 0 0 16px color-mix(in srgb, var(--q) 40%, transparent);
+}
+.design-quick-q[data-active="true"] {
+  border-color: transparent; color: #fff;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--q) 80%, #fff), var(--q));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--q) 45%, transparent), 0 4px 14px color-mix(in srgb, var(--q) 45%, transparent);
+}
 .design-quick-qmark { font-weight: 900; }
 .design-quick-badge {
   min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box; border-radius: 8px;
@@ -435,7 +461,7 @@ body.panel-open .design-quick, body.panel-open .design-header { opacity: 0; poin
 
 /* ── Questions slide (last slide of the carousel) ── */
 .design-ov-qcard {
-  --q: var(--question-color, var(--warning-color, #d29922));
+  --q: var(--analysis-color, var(--accent-color, #4493f8));
   position: absolute; inset: 0; box-sizing: border-box; overflow: hidden auto;
   display: flex; flex-direction: column; gap: 0.6rem;
   padding: 5% 6%; border-radius: 22px;

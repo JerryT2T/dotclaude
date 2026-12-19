@@ -253,9 +253,7 @@ html [data-analysis] .an-inl input[type=text]:not(.map-state):is(*, :focus, :foc
 /* attachments: thumbnails floating over the chat, right above the field, left to right (wrapping upwards) */
 .an-strip { position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); z-index: 2; display: flex; flex-wrap: wrap; align-content: flex-end; gap: 8px; padding: 0 4px; pointer-events: none; }
 .an-strip[hidden] { display: none; }
-/* the hotkey tip sits right above the notes field, like the status pill - never across the chat or the field */
-body:has(.an-comp) .hk-nudge { bottom: calc(var(--an-comp-top, 5.5rem) + 14px); }
-body:has(.an-comp):has(.jr-toast:not([hidden])) .hk-nudge { bottom: calc(var(--an-comp-top, 5.5rem) + 92px); }
+/* The hotkey tip card has its own bottom-left home (templates-design-hotkeys.md § Nudges): no lift here. */
 body:has(.an-strip:not([hidden])) .jr-toast, body:has(.an-strip:not([hidden])) .frozen-bar { bottom: calc(var(--an-comp-top, 1.25rem) + 78px); }
 .an-strip > * { pointer-events: auto; }
 .an-att-i { position: relative; flex: none; height: 56px; border-radius: 10px; border: 1px solid var(--an-bd2); background: var(--an-s2); box-shadow: 0 6px 18px rgba(0,0,0,.35); overflow: hidden; }
@@ -271,6 +269,11 @@ html[data-theme="light"] .an-att-i { box-shadow: 0 6px 18px rgba(31,35,40,.18); 
 .an-att-x { right: 3px; }
 .an-att-r { right: 26px; }
 .an-att-x:hover, .an-att-r:hover { background: rgba(0,0,0,.85); }
+.an-att-msg { flex: 1 1 100%; display: flex; align-items: center; gap: 10px; max-width: 100%; box-sizing: border-box; padding: 6px 6px 6px 12px; border-radius: 10px; border: 1px solid var(--an-warn); background: var(--an-s2); color: var(--an-tx); font-size: 12.5px; line-height: 1.4; }
+.an-att-msg-t { flex: 1; min-width: 0; }
+.an-att-msg-r { flex: none; padding: 4px 10px; border: 1px solid var(--an-bd2); border-radius: 8px; background: var(--an-s3); color: var(--an-tx); font: inherit; font-weight: 600; cursor: pointer; }
+.an-att-msg-r:hover:not(:disabled) { border-color: var(--an-ac); } .an-att-msg-r:disabled { opacity: .55; cursor: default; }
+.an-att-msg-r:focus-visible { outline: 2px solid var(--an-ac); outline-offset: 1px; }
 @media (pointer: coarse) { .an-att-x, .an-att-r { width: 28px; height: 28px; font-size: 16px; } .an-att-r { right: 34px; } }
 /* attachments sent with a message: in its bubble, under the text */
 .an-note-att { display: flex; flex-wrap: wrap; gap: 8px; white-space: normal; }
