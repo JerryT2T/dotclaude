@@ -1,0 +1,20 @@
+[
+  {
+    "iteration": 1,
+    "action": "iterate",
+    "submittedAt": "2026-12-19T13:21:00Z",
+    "decisions": {
+      "d-thresh": "s1025",
+      "d-early": "mid",
+      "d-show": "yes",
+      "d-color": "green",
+      "d-yellow": "keep",
+      "d-motion": "always"
+    },
+    "favourite": "d2",
+    "notes": [
+      "Mix of d1 and d2; d2 gap idea good but visually only ~80% fitting, especially in the card below",
+      "Overview previews of variants must never look identical; highlight what differs (veil)"
+    ]
+  }
+]
