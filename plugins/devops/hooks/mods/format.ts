@@ -484,7 +484,7 @@ export function budgetLine(b: Budget | null, now: number): string | null {
 // --- Completion card mirror: the card tool's own result, never rebuilt. ---
 
 const CARD_POINTS_MAX = 3
-const STATUS_HEAD = /^(?:🟩|👉|⏳|🟥|🟦)\s/u
+const STATUS_HEAD = /^(?:🟩|👉|⏳|🧘|🟥|🟦)\s/u
 
 function plain(s: unknown): string {
   return typeof s === 'string' ? s.replace(/\s+/g, ' ').trim() : ''
@@ -1492,13 +1492,13 @@ export function isLimitStop(answer: unknown, reason?: unknown): boolean {
 
 /**
  * The sidebar title after a limit stop: `🟦 ➜ 🔋 <topic>` (head: hooks/lib/title-scheme.js `paused-usage-reset`),
- * a 🔗 sub marker kept. Only a ⏳ title changes — a card's outcome says more than "Limit". Read: the 3.0 head
+ * a 🔗 sub marker kept. Only a ⏳ (or 🧘 load-wait) title changes — a card's outcome says more than "Limit". Read: the 3.0 head
  * (`⏳ ➜ 🤖 X`, `⏳ ➜ 🤖🤖🤖 X`), the worded one up to 2.8 (`⏳ ➜ 🤖 Team ┃ X`) and a bare `⏳ X`.
  * Null = leave the title.
  */
 export function limitTitle(title: unknown): string | null {
   if (typeof title !== 'string') return null
-  const m = /^(🔗\s+)?⏳\s*(?:➜\s*\S+\s+)?(?:[^┃]{1,30}┃\s*)?(.*)$/u.exec(title.trim())
+  const m = /^(🔗\s+)?(?:⏳|🧘)\s*(?:➜\s*\S+\s+)?(?:[^┃]{1,30}┃\s*)?(.*)$/u.exec(title.trim())
   const topic = m ? m[2]!.trim() : ''
   return topic ? `${m![1] ? '🔗 ' : ''}🟦 ➜ 🔋 ${topic}` : null
 }

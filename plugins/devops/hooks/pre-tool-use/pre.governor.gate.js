@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook pre.governor.gate
- * @version 0.4.0
+ * @version 0.5.0
  * @event PreToolUse
  * @plugin devops
  * @matcher Bash|PowerShell
@@ -21,6 +21,8 @@
  *      for this exact command of this session in this cwd, granted by
  *      `cli.js wait <id>` when it admitted (TTL admission.passTtlMs) — the
  *      re-run is not refused again.
+ *   A deferral also hands Claude the rename that puts 🧘 on the title
+ *      (lib/load-wait-title): the session watches the load, it is not stopped.
  *   Spawns the watcher (detached) on both the allow and defer paths when the
  *   state is missing/stale, so a defer is re-evaluated. Fail open on any error.
  */
@@ -120,18 +122,20 @@ function main(hook, deps = {}) {
   // The rules below are the same on every defer: a session gets them once, later defers one short line.
   // Measured 2026-12-06: single sessions were deferred 33–45 times and each full text cost ~230 tokens.
   const first = deps.firstDefer !== undefined ? deps.firstDefer : firstExplanation(p, sid);
+  const title = deps.titleText !== undefined ? deps.titleText : require('../lib/load-wait-title').waitText(hook, { home: p.home });
+  const withTitle = (text) => (title ? `${text}\n${title}` : text);
   if (!first) {
     return {
-      block: `[governor ${hhmm}] Deferred again: ${P.pressedText(res, state)} (${res.reason}). Recorded as ${rec.id}; wait: node "${cli}" wait ${rec.id}. `
-        + 'Same rules as the first defer this session: exit 0 → re-run it yourself, never start it another way, continue other work.',
+      block: withTitle(`[governor ${hhmm}] Deferred again: ${P.pressedText(res, state)} (${res.reason}). Recorded as ${rec.id}; wait: node "${cli}" wait ${rec.id}. `
+        + 'Same rules as the first defer this session: exit 0 → re-run it yourself, never start it another way, continue other work.'),
     };
   }
   return {
-    block: `[governor ${hhmm}] Not starting this now — heavy work yields to ${yieldsTo}. Pressed: ${P.pressedText(res, state)} (${res.reason}).\n`
+    block: withTitle(`[governor ${hhmm}] Not starting this now — heavy work yields to ${yieldsTo}. Pressed: ${P.pressedText(res, state)} (${res.reason}).\n`
       + `This is a snapshot of the load at ${hhmm}, not a diagnosis of errors that show up later.\n`
       + `Recorded as ${rec.id}. To wait for a slot run: node "${cli}" wait ${rec.id}  (bounded, default 15 min, --timeout 30m to change; fine with run_in_background). `
       + `Exit 0 = admitted: then re-run the SAME command yourself, unchanged, from this session and directory and within ${passMin} min, under normal permissions (the gate lets it through once). Exit 2 = still pressed after the timeout.\n`
-      + 'Otherwise the governor tells you (this session or the next one in this repo) when the resources are free. Do NOT start it another way; defer the steps that depend on its result, report them as open, and continue with other work.',
+      + 'Otherwise the governor tells you (this session or the next one in this repo) when the resources are free. Do NOT start it another way; defer the steps that depend on its result, report them as open, and continue with other work.'),
   };
 }
 
