@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 
 const require = createRequire(import.meta.url);
-const { checkReferences, refResolves, extractPaths, sizeTrend, wiring, mcpDepsMissing, ciVerdict, testsLintVerdict, changedTestFiles, SUITE_MS_LIMIT } = require('./lib/integrity.js');
+const { SIZE_TREND_CONFIG, checkReferences, refResolves, extractPaths, sizeTrend, wiring, mcpDepsMissing, ciVerdict, testsLintVerdict, changedTestFiles, SUITE_MS_LIMIT } = require('./lib/integrity.js');
 const { hookCommandPath } = require('./lib/util.js');
 const { frontmatter, mcpToolsOfSource } = require('./lib/footprint.js');
 
@@ -117,6 +117,18 @@ describe('plugin-audit integrity', () => {
     expect(changedTestFiles(root, '2026-01-01T00:00:00Z', exec)).toEqual(['a/x.test.js', 'a/y.test.js']);
     expect(changedTestFiles(root, null, () => ({ ok: false, stdout: '' }))).toEqual([]);
     fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it('size trend holds a configurable byte budget per area', () => {
+    const now = { skills: { bytes: 1080 }, hooks: { bytes: 1080 }, deepKnowledge: { bytes: 1120 }, agents: { bytes: 5 } };
+    const prev = { skills: { bytes: 1000 }, hooks: { bytes: 1000 }, deepKnowledge: { bytes: 1000 }, agents: { bytes: 0 } };
+    expect(SIZE_TREND_CONFIG.maxGrowth).toBe(0.1);
+    const def = sizeTrend('.', { previousSizes: prev, now });
+    expect(def.status).toBe('yellow');
+    expect(def.findings.map((f) => f.msg.split(' ')[0])).toEqual(['deepKnowledge']);
+    const tight = sizeTrend('.', { previousSizes: prev, now, config: { maxGrowth: 0.1, areas: { hooks: { maxGrowth: 0.05 } } } });
+    expect(tight.findings.map((f) => f.msg.split(' ')[0])).toEqual(['hooks', 'deepKnowledge']);
+    expect(sizeTrend('.', { previousSizes: prev, now, config: { maxGrowth: 0.2, areas: {} } }).status).toBe('green');
   });
 
   it('size trend flags growth over 10 percent against the previous audit', () => {

@@ -468,22 +468,30 @@ function sizeMetrics(root) {
     skills: group(all(/[\\/]skills[\\/][^\\/]+[\\/]SKILL\.md$/)),
     hooks: group(all(/[\\/]hooks[\\/].+\.(js|mjs)$/, (f) => !/\.test\.js$/.test(f))),
     deepKnowledge: group(all(/[\\/]deep-knowledge[\\/].+\.md$/)),
+    agents: group(all(/[\\/]agents[\\/][^\\/]+\.md$/)),
   };
 }
 
-function sizeTrend(root, { previousSizes }) {
-  const now = sizeMetrics(root);
+/**
+ * Byte budget per area: an area growing more than `maxGrowth` (fraction)
+ * since the last audit turns size-trend yellow (a ship warning). `areas`
+ * overrides the default for one area, e.g. { hooks: { maxGrowth: 0.05 } }.
+ */
+const SIZE_TREND_CONFIG = { maxGrowth: 0.1, areas: {} };
+
+function sizeTrend(root, { previousSizes, config = SIZE_TREND_CONFIG, now = sizeMetrics(root) }) {
   const findings = [];
   let status = 'green';
   if (!previousSizes) findings.push({ msg: 'no previous audit - baseline recorded' });
   else {
     for (const k of Object.keys(now)) {
       const prev = previousSizes[k]; if (!prev || !prev.bytes) continue;
+      const budget = (config.areas && config.areas[k] && config.areas[k].maxGrowth) ?? config.maxGrowth;
       const growth = (now[k].bytes - prev.bytes) / prev.bytes;
-      if (growth > 0.1) { status = 'yellow'; findings.push({ msg: `${k} grew ${(growth * 100).toFixed(1)}% since the last audit (${prev.bytes} -> ${now[k].bytes} bytes)` }); }
+      if (growth > budget) { status = 'yellow'; findings.push({ msg: `${k} grew ${(growth * 100).toFixed(1)}% since the last audit, over its budget of ${(budget * 100).toFixed(0)}% (${prev.bytes} -> ${now[k].bytes} bytes)` }); }
     }
   }
-  return check('size-trend', 'Size trend', status, findings, { metrics: { sizes: now } });
+  return check('size-trend', 'Size trend', status, findings, { metrics: { sizes: now, maxGrowth: config.maxGrowth } });
 }
 
 /**
@@ -513,4 +521,4 @@ async function runIntegrity({ root = process.cwd(), skipTests = false, previousS
   return out;
 }
 
-module.exports = { runIntegrity, refResolves, extractPaths, deadDocRefs, checkReferences, references, ciVerdict, testsLintVerdict, changedTestFiles, SUITE_MS_LIMIT, staleKnowledge, sizeMetrics, sizeTrend, wiring, manifest, frontmatter, git, mcpDepsMissing };
+module.exports = { runIntegrity, refResolves, extractPaths, deadDocRefs, checkReferences, references, ciVerdict, testsLintVerdict, changedTestFiles, SUITE_MS_LIMIT, staleKnowledge, sizeMetrics, sizeTrend, SIZE_TREND_CONFIG, wiring, manifest, frontmatter, git, mcpDepsMissing };
