@@ -1,6 +1,6 @@
 /**
  * @module stale-titles
- * @version 0.6.0
+ * @version 0.7.0
  * @description Finds sessions whose sidebar title still says ⏳ although no
  *   Claude process works on them any more — left behind when the Desktop app
  *   or Claude Code crashed or was quit mid-turn, so no Stop hook (F5) could
@@ -37,6 +37,11 @@
  *   title (lib/title-pending): the one its card demanded and nobody could set.
  *   While the sidebar still shows the title it was meant to replace, that kept
  *   title is the right-hand side instead of Interrupted.
+ *
+ *   0.7.0: a 🧘 title (a command waited for the load governor) is left alone
+ *   while the governor queue still holds that session's deferral — the
+ *   watcher resumes an ended session once its command can run. With no
+ *   deferral left nothing watches any more: Interrupted, like a ⏳ title.
  */
 
 const fs = require('fs');
@@ -88,6 +93,18 @@ function interruptedFor(title) {
   if (!title.startsWith(STATUS.work) && classify(title) !== 'approval') return null;
   const rest = stripPrefixes(title).trim();
   return rest ? INTERRUPTED_PREFIX + rest : null;
+}
+
+/**
+ * The title a 🧘 session becomes once nothing watches the load for it: Interrupted
+ * in front of its bare text (a sub marker kept), or null — no 🧘 head, or the
+ * governor still holds one of its deferrals (`deferralOpen`).
+ */
+function loadWaitFor(title, deferralOpen) {
+  if (typeof title !== 'string' || classify(title) !== 'load-wait' || deferralOpen()) return null;
+  const sub = title.startsWith(SUB_MARK);
+  const rest = stripPrefixes(title).trim();
+  return rest ? (sub ? SUB_MARK + ' ' : '') + INTERRUPTED_PREFIX + rest : null;
 }
 
 /**
@@ -212,6 +229,7 @@ function findStaleTitles({
   governorDir = path.join(os.homedir(), '.claude', 'governor', 'sessions'),
   selfId = '', now = Date.now(), idleMs = IDLE_MS, seen = {}, bridge = {},
   pending = {}, dropPending = () => {},
+  queueDir = governorDir ? path.join(path.dirname(governorDir), 'queue') : null,
 } = {}) {
   const newest = new Map();
   let slugs;
@@ -255,7 +273,10 @@ function findStaleTitles({
       out.push({ sessionId, title, next: offline, mtimeMs: tm, jsonl });
       continue;
     }
-    const next = interruptedFor(title);
+    const next = interruptedFor(title) || loadWaitFor(title, () => {
+      if (!queueDir) return true;
+      try { return require('./load-wait-title').hasOpenDeferral(sessionId, { queueDir, now }); } catch { return true; }
+    });
     // A usage limit ended the turn: the process is still there and waits, and
     // "Interrupted" would hide why. Say Limit, whether or not the process lives.
     const limit = limitFor(title);
@@ -296,4 +317,4 @@ function stillStale(stale, { bridge = {} } = {}) {
   });
 }
 
-module.exports = { findStaleTitles, stillStale, interruptedFor, limitFor, offlineFor, bridgeAlive, conceptRoots, transcriptCwd, IDLE_MS, LIVE_IDLE_MS };
+module.exports = { findStaleTitles, stillStale, interruptedFor, loadWaitFor, limitFor, offlineFor, bridgeAlive, conceptRoots, transcriptCwd, IDLE_MS, LIVE_IDLE_MS };

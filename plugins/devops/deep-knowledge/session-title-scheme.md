@@ -29,6 +29,7 @@ approval — so Testing left the approval swap (see below).
 | STATUS | Meaning |
 |---|---|
 | `⏳` | Claude works (shipping, V&V running, background agents pending, concept iterating/implementing, generic Solo work) |
+| `🧘` | Claude watches the load: a command waits for the load governor (a game has priority, a resource is over the 80 % budget) and Claude carries on by itself once resources are free — no stop, not your move |
 | `👉` | Your move: the card carries a MANDATORY user step, or something waits for your approval (question, plan, tool permission) |
 | `🟩` | Done, nothing mandatory left (not ✅) |
 | `🟥` | Aborted |
@@ -93,6 +94,30 @@ wake turn of an idle main thread is silent: the rename only — no text, no
 card (a card would put the ⏳ back). Main-thread permission prompts are not
 covered: the user already looks at that session's dialog. Rules:
 `hooks/lib/approval-wait.js`, `title-scheme.js` (`approvalTitle`).
+
+**A command waits for resources → 🧘 (3.1, user pick 2026-12-19).** When the
+load governor defers a command (`pre.governor.gate`), the session is neither
+working (⏳) nor stopped (🟦) nor waiting for the user (👉): it observes the
+load and continues on its own once a slot is free. The gate's refusal carries
+the exact rename that swaps the status slot for 🧘, activity kept:
+`⏳ ➜ 🧪 X` → `🧘 ➜ 🧪 X`, `⏳ ➜ 🚀 X` → `🧘 ➜ 🚀 X` (bare, legacy and
+worded ⏳ and a 👉 approval head count as Solo: `🧘 ➜ 🤖 X`). In a project
+thread it is a `rename_thread`. Outcomes, questions, batches and an unknown
+title take no 🧘. Back to ⏳: `post.governor.clear` hands Claude the restore
+once the session has no deferral left in the governor queue (the admitting
+`wait` dropped it, or it expired) — a background `wait` launched meanwhile
+keeps its entry, so its own PostToolUse never restores; a per-session flag
+(`<governor home>/load-wait/<session>`) keeps every other Bash call from
+reading the transcript. A card that ends the turn with work still pending
+keeps the 🧘 head instead of `⏳ ➜ 🤖🤖🤖` (`titlePrefixFor`, mode-state.js);
+without pending work it sets its outcome. A card-less notification turn with
+no live work turns 🧘 into Interrupted (`staleWorkTitle`), and so does
+`ss.title.sweep` for an ended session — but only once the governor queue holds
+no deferral of it any more, because until then the watcher resumes that
+session by itself. The Home pane counts 🧘 as running. 🧘 exists only in the
+current grammar (no worded or legacy form). Rules: `hooks/lib/load-wait-title.js`,
+`title-scheme.js` (`loadWaitTitle`, `loadWaitRestoredTitle`, classify →
+`'load-wait'`).
 
 **The 👉-vs-🟩 rule** is decided by content, not by variant name: a
 mandatory user step (an open point or question, a required userTest, a

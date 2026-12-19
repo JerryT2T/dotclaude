@@ -1,6 +1,6 @@
 /**
  * @module title-scheme
- * @version 3.0.0
+ * @version 3.1.0
  * @description The ONE table behind the session title and the completion
  *   card's CTA heading (concept 2026-10-21 "title-iconography").
  *
@@ -41,6 +41,15 @@
  *   heads as 'approval'. Testing left the swap with 3.0: without the keyword
  *   `👉 ➜ 🧪 ` IS the Test outcome.
  *
+ *   Load wait (3.1): while a command of this session waits for the load
+ *   governor to free resources (a game has priority, a resource is over the
+ *   80 % budget), a `⏳` head turns into the same head with 🧘
+ *   (`🧘 ➜ 🧪 X`) — Claude is not stopped and nothing is the user's move: it
+ *   watches the load and carries on by itself once it is free. Back to ⏳ when
+ *   the command is admitted (`loadWaitTitle`, `loadWaitRestoredTitle`; hooks:
+ *   pre.governor.gate, post.governor.clear). classify() reads those heads as
+ *   'load-wait'. Current grammar only — 🧘 never had a worded or legacy form.
+ *
  *   Sub marker (2.8): a linked side session's title starts with `🔗 ` in front
  *   of its normal head; the parent's waiting heads (`⏳/👉 ➜ 🔗 Linked`) are
  *   states, the marker is not (`carrySubMark`).
@@ -65,6 +74,9 @@ const ARROW = String.fromCharCode(0x279C);
  */
 const STATUS = Object.freeze({
   work: '⏳',
+  // 🧘 (3.1): Claude watches the load and continues on its own once resources
+  // are free — not a stop, not the user's move (user pick 2026-12-19).
+  load: '🧘',
   user: '👉',
   done: '🟩',
   aborted: '🟥',
@@ -72,8 +84,10 @@ const STATUS = Object.freeze({
   offline: '🔴',
 });
 
-/** Old paused status — still recognised on titles in the wild. */
-const LEGACY_STATUS = Object.freeze({ ...STATUS, paused: '⏸️' });
+/** Old paused status — still recognised on titles in the wild. 🧘 is newer than every legacy grammar. */
+const LEGACY_STATUS = Object.freeze({ ...Object.fromEntries(Object.entries(STATUS).filter(([k]) => k !== 'load')), paused: '⏸️' });
+/** The statuses the older worded/bar orders were built from: every one but 🧘 (3.1). */
+const OLD_GRAMMAR_STATUS = Object.freeze(Object.values(STATUS).filter((st) => st !== STATUS.load));
 
 /**
  * Every named state: [status key, English keyword, activity icon].
@@ -361,6 +375,7 @@ const KNOWN = [];
       const p = compose(st, word, act) + ' ';
       if (CATEGORY.has(p)) continue;
       const icon = titleActivity(word, act);
+      if (st === STATUS.load) { add(p, 'load-wait'); continue; }
       if (icon === '🤖') { add(p, st === STATUS.work ? 'work' : 'outcome'); continue; }
       add(p, icon === '📚' ? 'batch'
         : st === STATUS.work && icon === '🚀' ? 'shipping'
@@ -370,7 +385,7 @@ const KNOWN = [];
   }
   const orders = [[composeWorded, current], [composeBarFirst, current], [composeWordFirst, wordFirst]];
   for (const [build, list] of orders) {
-    for (const st of Object.values(STATUS)) {
+    for (const st of OLD_GRAMMAR_STATUS) {
       for (const [word, act] of list.values()) {
         const p = build(st, word, act) + ' ';
         if (CATEGORY.has(p)) continue;
@@ -544,10 +559,12 @@ function stripPrefixes(title) {
  * - 'process'    any other ⏳ prefix (Concept working, Team, Testing)
  * - 'approval'   `👉 ➜ 🤖🤖🤖 ` (Team) / `👉 ➜ 🤖 ` (Solo) — a background
  *                agent waits on a tool approval (approvalTitle)
+ * - 'load-wait'  any `🧘 ➜ ` head — a command waits for the load governor
+ *                to free resources (loadWaitTitle)
  * - 'outcome'    any other known prefix (a card's outcome, legacy included)
  *
  * @param {string} title
- * @returns {'plain'|'work'|'shipping'|'batch'|'concept-waiting'|'process'|'approval'|'outcome'}
+ * @returns {'plain'|'work'|'shipping'|'batch'|'concept-waiting'|'process'|'approval'|'load-wait'|'outcome'}
  */
 function classify(title) {
   const lead = leadingPrefix(title);
@@ -602,6 +619,54 @@ function approvalRestoredTitle(title) {
   return pair ? carrySubMark(title, compose(STATUS.work, pair[0], pair[1]) + ' ' + rest) : null;
 }
 
+/** The activity icon of a current-grammar head (`⏳ ➜ 🧪 ` → `🧪`), or null for a worded or legacy head. */
+function headActivity(prefix) {
+  const p = String(prefix ?? '');
+  const at = p.indexOf(ARROW);
+  if (at < 0 || p.includes(BAR)) return null;
+  const icon = p.slice(at + 1).trim();
+  return icon || null;
+}
+
+/**
+ * The title while a command of this session waits for the load governor: the
+ * ⏳ head with 🧘 in its status slot, activity kept (`⏳ ➜ 🧪 X` →
+ * `🧘 ➜ 🧪 X`, `⏳ ➜ 🚀 X` → `🧘 ➜ 🚀 X`; a bare, legacy or worded ⏳ and
+ * a 👉 approval head count as Solo). Null — leave the title — for a title that
+ * already says 🧘, a batch, a waiting concept, every outcome, a question, and
+ * an unknown title: 🧘 only ever replaces Claude's own ⏳ work.
+ *
+ * @param {string|null} title
+ * @returns {string|null}
+ */
+function loadWaitTitle(title) {
+  if (typeof title !== 'string' || !title.trim()) return null;
+  const kind = classify(title);
+  const rest = stripPrefixes(title);
+  if (!rest.trim()) return null;
+  const solo = compose(STATUS.load, 'Solo', '🤖') + ' ';
+  if (kind === 'work' || kind === 'approval') return carrySubMark(title, solo + rest);
+  if (kind !== 'shipping' && kind !== 'process') return null;
+  const icon = headActivity(leadingPrefix(title).prefix);
+  return carrySubMark(title, (icon ? `${STATUS.load} ${ARROW} ${icon} ` : solo) + rest);
+}
+
+/**
+ * The title once the waiting command is admitted: the 🧘 head back to its ⏳
+ * head (`🧘 ➜ 🧪 X` → `⏳ ➜ 🧪 X`). Null when the title no longer says 🧘
+ * — a card or a rename meanwhile wins.
+ *
+ * @param {string|null} title
+ * @returns {string|null}
+ */
+function loadWaitRestoredTitle(title) {
+  if (typeof title !== 'string' || classify(title) !== 'load-wait') return null;
+  const rest = stripPrefixes(title);
+  if (!rest.trim()) return null;
+  const icon = headActivity(leadingPrefix(title).prefix) || '🤖';
+  return carrySubMark(title, `${STATUS.work} ${ARROW} ${icon} ` + rest);
+}
+
 /** Every prefix a state can leave on a title (status raised included). */
 function allStatePrefixes() {
   const out = new Set();
@@ -650,6 +715,8 @@ module.exports = {
   titleActivity,
   approvalTitle,
   approvalRestoredTitle,
+  loadWaitTitle,
+  loadWaitRestoredTitle,
   SUB_MARK,
   SUB_MARK_WIDTH,
   hasSubMark,
