@@ -1100,7 +1100,7 @@ describe("wrapUpArgs", () => {
     const desk = wrapUpArgs(baseModel({ ...ship, close: "archive" }));
     expect(desk.actions.map((x) => x.label)).toEqual(["promote beta 0.411.1", "Archivieren"]);
     const thread = wrapUpArgs(baseModel({ ...ship, close: "resolve" }));
-    expect(thread.actions.map((x) => x.label)).toEqual(["promote beta 0.411.1", "Markiere diesen Thread als erledigt."]);
+    expect(thread.actions.map((x) => x.label)).toEqual(["promote beta 0.411.1", "Als erledigt markieren"]);
     // The released-beta card ("nach Stable?") too.
     const beta = wrapUpArgs(baseModel({ ...ship, buttonsKey: "released-beta", heading: "👉 🎊 Beta — v0.411.1 — nach Stable?", close: "archive" }));
     expect(beta.actions.map((x) => x.label)).toEqual(["promote stable 0.411.1", "Archivieren"]);
