@@ -121,6 +121,11 @@ So the plugin pauses them itself — no question, no card button:
 - **Pause** (`ship_preflight`, before any push): private repo + stored
   `skip-checks` + live minutes block → `gh workflow disable` for the repo's
   `active` workflows triggered by `pull_request` / `push` (`ci-workflow-guard.js`).
+  Self-hosted workflows are never paused (#1380): when every job's `runs-on` is a literal `self-hosted`
+  label, or a `vars.*` expression whose repo/owner variable is set (not to a GitHub-hosted label) or the
+  repo has an online runner, the workflow spends no hosted minutes. One GitHub-hosted or matrix job keeps
+  it paused. Checks that really ran green on such a runner clear the account's quota record at the
+  release gate, so the account is not treated as blocked for that repo.
   Never touched: hand-disabled, tag-only, `workflow_dispatch`/schedule-only,
   dynamic (Dependabot, CodeQL), any public repo. The ids are recorded
   write-ahead in `~/.claude/devops-ci-quota.json` (`disabledWorkflows`,

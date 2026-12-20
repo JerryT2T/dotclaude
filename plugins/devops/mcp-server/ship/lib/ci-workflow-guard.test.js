@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { recordBlock, setDecision, readDisabled, recordDisabled, revokeDecision } from "./ci-quota.js";
 import {
-  triggersOf, pickDoomed, pauseWorkflows, restoreWorkflows, sweepOverdue, overdueRepos, pausedLine, resumedLine,
+  triggersOf, runsOnOf, runsSelfHosted, pickDoomed, pauseWorkflows, restoreWorkflows, sweepOverdue, overdueRepos, pausedLine, resumedLine,
 } from "./ci-workflow-guard.js";
 
 const NOW = Date.parse("2026-10-29T10:00:00Z");
@@ -60,6 +60,54 @@ describe("pickDoomed", () => {
       { id: 6, name: "Dependabot", path: "dynamic/dependabot/dependabot-updates", state: "active", on: "" },
     ]) });
     expect(pickDoomed("o/r", { gh }).map(w => w.id)).toEqual([1]);
+  });
+});
+
+describe("self-hosted workflows are never doomed (#1380)", () => {
+  const wf = (jobs) => `on:\n  pull_request:\njobs:\n${jobs}`;
+  const VARS = "  e2e:\n    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}\n    steps: []\n";
+  const HOSTED = "  lint:\n    runs-on: ubuntu-24.04\n    steps: []\n";
+  /** gh = fakeGh plus repo variables and the runners endpoint. */
+  function withEnv(repos, { vars = {}, runners = 0 } = {}) {
+    const base = fakeGh(repos);
+    const gh = (args) => {
+      const t = args[1];
+      if (args[0] === "api" && /\/actions\/variables\//.test(t)) {
+        const v = vars[t.split("/variables/")[1]];
+        if (v === undefined) throw new Error("404");
+        return v;
+      }
+      if (args[0] === "api" && /\/actions\/runners$/.test(t)) return String(runners);
+      return base.gh(args);
+    };
+    return gh;
+  }
+  const ids = (gh, wfs) => pickDoomed("o/r", { gh: withEnv({ "o/r": repoOf(wfs) }, gh) }).map(w => w.id);
+
+  test("runsOnOf reads scalar, flow list, block list and expression per job", () => {
+    const y = wf("  a:\n    runs-on: [self-hosted, linux]\n  b:\n    runs-on:\n      - self-hosted\n      - gpu\n  c:\n    uses: ./.github/workflows/x.yml\n  d:\n    runs-on: ${{ vars.R }}");
+    expect(runsOnOf(y)).toEqual(["[self-hosted, linux]", "- self-hosted - gpu", "", "${{ vars.R }}"]);
+  });
+
+  test("literal self-hosted label skips the workflow", () => {
+    expect(ids({}, [W(1, "a", "active", wf("  a:\n    runs-on: [self-hosted, linux]\n"))])).toEqual([]);
+  });
+
+  test("a vars expression with the variable set skips it; unset (no runner) keeps it doomed", () => {
+    const w = W(1, "e2e", "active", wf(VARS));
+    expect(ids({ vars: { CI_RUNNER: "my-runner" } }, [w])).toEqual([]);
+    expect(ids({ vars: {} }, [w])).toEqual([1]);
+    expect(ids({ vars: { CI_RUNNER: "ubuntu-latest" } }, [w])).toEqual([1]);
+  });
+
+  test("an online runner is enough for an unset variable", () => {
+    expect(ids({ vars: {}, runners: 1 }, [W(1, "e2e", "active", wf(VARS))])).toEqual([]);
+  });
+
+  test("any GitHub-hosted job keeps the workflow doomed", () => {
+    expect(ids({ vars: { CI_RUNNER: "r" } }, [W(1, "mix", "active", wf(VARS + HOSTED))])).toEqual([1]);
+    expect(ids({ vars: { CI_RUNNER: "r" } }, [W(2, "m", "active", wf("  a:\n    runs-on: ${{ matrix.os }}\n"))])).toEqual([2]);
+    expect(runsSelfHosted("on: push", "o/r", { gh: () => "" })).toBe(false);
   });
 });
 
