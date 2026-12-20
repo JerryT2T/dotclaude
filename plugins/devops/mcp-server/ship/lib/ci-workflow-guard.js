@@ -143,6 +143,8 @@ export function runsSelfHosted(yaml, repo, { gh = realGh, cwd } = {}) {
     const vars = [...ro.matchAll(/\bvars\.([A-Za-z_][\w]*)/g)].map(m => m[1]);
     if (!vars.length) return false;
     if (vars.every(v => variableSelfHosted(repo, v, { gh, cwd }))) return true;
+    // `vars.X || 'ubuntu-…'`: an unset or unreadable variable runs on the hosted fallback — an online runner changes nothing.
+    if ([...ro.matchAll(/['"]([^'"]+)['"]/g)].some(m => HOSTED_LABEL_RE.test(m[1]))) return false;
     runner ??= hasOnlineRunner(repo, { gh, cwd });
     return runner;
   });

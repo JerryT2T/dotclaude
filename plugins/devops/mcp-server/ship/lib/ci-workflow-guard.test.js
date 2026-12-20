@@ -100,8 +100,15 @@ describe("self-hosted workflows are never doomed (#1380)", () => {
     expect(ids({ vars: { CI_RUNNER: "ubuntu-latest" } }, [w])).toEqual([1]);
   });
 
-  test("an online runner is enough for an unset variable", () => {
-    expect(ids({ vars: {}, runners: 1 }, [W(1, "e2e", "active", wf(VARS))])).toEqual([]);
+  test("an online runner is enough for an unset variable without a hosted fallback", () => {
+    expect(ids({ vars: {}, runners: 1 }, [W(1, "e2e", "active", wf("  e2e:\n    runs-on: ${{ vars.CI_RUNNER }}\n    steps: []\n"))])).toEqual([]);
+  });
+
+  test("an unset or unreadable variable with a hosted literal fallback is hosted (doomed) even with a runner online", () => {
+    expect(ids({ vars: {}, runners: 1 }, [W(1, "e2e", "active", wf(VARS))])).toEqual([1]);
+    const base = withEnv({ "o/r": repoOf([W(2, "e2e", "active", wf(VARS))]) }, { runners: 1 });
+    const gh403 = (args) => { if (/\/actions\/variables\//.test(args[1])) throw new Error("HTTP 403"); return base(args); };
+    expect(pickDoomed("o/r", { gh: gh403 }).map(w => w.id)).toEqual([2]);
   });
 
   test("any GitHub-hosted job keeps the workflow doomed", () => {
