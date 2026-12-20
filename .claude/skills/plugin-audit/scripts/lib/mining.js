@@ -222,6 +222,7 @@ function readSavings(file, sinceMs) {
   try { text = fs.readFileSync(file, 'utf8'); } catch { return null; }
   const t = { blocked: 0, released: 0, blockedTokens: 0, releasedTokens: 0 };
   const l = { delegations: 0, estTokens: 0 };
+  const d = { spawns: 0, tokens: 0, savedOpusEquivalentTokens: 0, byModel: {} };
   let lines = 0;
   for (const raw of text.split('\n')) {
     if (!raw || raw[0] !== '{') continue;
@@ -230,9 +231,14 @@ function readSavings(file, sinceMs) {
     const n = Number(o.estTokens) || 0;
     if (o.source === 'token-guard' && o.op === 'blocked') { t.blocked++; t.blockedTokens += n; lines++; }
     else if (o.source === 'token-guard' && o.op === 'released') { t.released++; t.releasedTokens += n; lines++; }
+    else if (o.source === 'delegation' && o.op === 'spawned') {
+      const m = String(o.model || 'unknown'), tk = Number(o.tokens) || 0;
+      const b = (d.byModel[m] = d.byModel[m] || { spawns: 0, tokens: 0 });
+      d.spawns++; d.tokens += tk; d.savedOpusEquivalentTokens += n; b.spawns++; b.tokens += tk; lines++;
+    }
     else if (o.source === 'local-llm' && o.op === 'delegated') { l.delegations++; l.estTokens += n; lines++; }
   }
-  return lines ? { lines, tokenGuard: { ...t, avoidedEstimate: Math.max(0, t.blockedTokens - t.releasedTokens) }, localLlm: l } : null;
+  return lines ? { lines, tokenGuard: { ...t, avoidedEstimate: Math.max(0, t.blockedTokens - t.releasedTokens) }, localLlm: l, delegation: d } : null;
 }
 
 async function mine({ root = process.cwd(), projectsDir, since, days = 30, now = Date.now(), savingsLog } = {}) {
@@ -290,6 +296,16 @@ function summarize(sessions, { sinceMs, now, skipped, notes, files, savings = nu
     b.spawns++; b.tokens += a.tokens;
     delegation.savedOpusEquivalentTokens += Math.round(a.tokens * (1 - (PRICE_RATIO[a.model] ?? 1) / PRICE_RATIO.opus));
   }
+  // Savings log (hooks/post.agent.savings): measured subagent tokens per spawn.
+  // Measurable once spawns with a token count were logged; never summed with
+  // the transcript figure (the same spawns), the larger one stands.
+  const logged = savings && savings.delegation;
+  if (logged && logged.tokens > 0) {
+    delegation.measurable = true;
+    delegation.source = 'savings-log';
+    delegation.logged = logged;
+    delegation.savedOpusEquivalentTokens = Math.max(delegation.savedOpusEquivalentTokens, logged.savedOpusEquivalentTokens);
+  }
   const totalTokens = sum((s) => s.tokens);
   const pluginInContext = sum((s) => s.plugin.total);
   const subagentTokens = sum((s) => s.plugin.subagentTokens);
@@ -307,7 +323,7 @@ function summarize(sessions, { sinceMs, now, skipped, notes, files, savings = nu
     benefit: {
       delegation,
       tokenGuard: savings && savings.tokenGuard.blocked
-        ? { measurable: false, estimated: true, note: 'ESTIMATE from the savings log: blocked call cost minus calls released unchanged', blocks: sum((s) => s.tokenGuardBlocks), ...savings.tokenGuard }
+        ? { measurable: true, estimated: true, note: 'blocks counted from the savings log; token value is an ESTIMATE: blocked call cost minus calls released unchanged', blocks: sum((s) => s.tokenGuardBlocks), ...savings.tokenGuard }
         : { measurable: false, note: 'no savings-log entries in the window - only block frequency is known', blocks: sum((s) => s.tokenGuardBlocks) },
       localLlm: savings && savings.localLlm.delegations
         ? { measurable: false, estimated: true, note: 'ESTIMATE from the savings log: output tokens Claude did not have to write', ...savings.localLlm }
