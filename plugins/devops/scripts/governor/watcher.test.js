@@ -349,17 +349,29 @@ describe('watcher tick with a fake adapter', () => {
     T.markTurn(p, 'idle', false, 0);
     T.markTurn(p, 'busy', true, 0);
     const woken = [];
+    const tm = { idle: 0 };
     writeCfg();
     const adapter = createFakeAdapter({ samples: [sample(0, [claudeProc()])] });
-    const w = createWatcher({ adapter, p, loadCfg: cfg, now: () => clock.t, deps: { version: '0.246.0', spawnResume: () => ({ ok: true }), spawnWake: (e) => { woken.push(e.sessionId); return { ok: true }; } } });
+    const w = createWatcher({ adapter, p, loadCfg: cfg, now: () => clock.t, deps: { version: '0.246.0', spawnResume: () => ({ ok: true }), spawnWake: (e) => { woken.push(e.sessionId); return { ok: true }; }, transcriptMtime: (id) => (id === 'idle' ? tm.idle : 0) } });
     await w.init(null);
     await w.tick(); // entries turn ready at t=0
     expect(woken).toEqual([]); // inside the grace
-    for (clock.t = 30000; clock.t <= 120000; clock.t += 30000) { adapter.samples = [sample(clock.t, [claudeProc()])]; await w.tick(); }
+    for (clock.t = 60000; clock.t <= 290000; clock.t += 60000) { adapter.samples = [sample(clock.t, [claudeProc()])]; await w.tick(); }
+    expect(woken).toEqual([]); // still inside the 5 min grace
+    tm.idle = 290000; // idle flag is old, but the transcript was just touched (another Stop hook continued the turn)
+    for (clock.t = 300000; clock.t <= 400000; clock.t += 50000) { adapter.samples = [sample(clock.t, [claudeProc()])]; await w.tick(); }
+    expect(woken).toEqual([]);
+    tm.idle = 0;
+    for (clock.t = 450000; clock.t <= 480000; clock.t += 30000) { adapter.samples = [sample(clock.t, [claudeProc()])]; await w.tick(); }
     expect(woken).toEqual(['idle']);
     expect(Q.list(p.queue).find((e) => e.sessionId === 'idle').wokenAt).toBeGreaterThan(0);
-    clock.t = 150000; adapter.samples = [sample(clock.t, [claudeProc()])]; await w.tick();
+    clock.t = 600000; adapter.samples = [sample(clock.t, [claudeProc()])]; await w.tick();
     expect(woken).toEqual(['idle']); // second scan: not again
+    // claim file exists: an entry that lost its wokenAt (re-created) is not woken a second time
+    const e = Q.list(p.queue).find((x) => x.sessionId === 'idle');
+    Q.save(p.queue, { ...e, wokenAt: undefined });
+    clock.t = 660000; adapter.samples = [sample(clock.t, [claudeProc()])]; await w.tick();
+    expect(woken).toEqual(['idle']);
   });
 
 });

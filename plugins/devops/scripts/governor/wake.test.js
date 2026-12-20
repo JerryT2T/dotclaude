@@ -10,24 +10,44 @@ const cfg = (over = {}) => merge(DEFAULTS, over);
 const entry = (o = {}) => ({ id: 'q1', command: 'cargo build', cwd: '/r', sessionId: 's1', registered: true, status: 'ready', created_at: 0, readyAt: 1000, ...o });
 const live = new Set(['s1']);
 const idle = { turnRunning: false, at: 1000 };
-const NOW = 1000 + 61000;
+const NOW = 1000 + 301000;
+const TM = 0; // transcript untouched since t=0
 
 describe('shouldWake', () => {
   it('wakes a live idle session after the grace', () => {
-    expect(shouldWake(entry(), NOW, cfg(), live, idle, false)).toBe(true);
+    expect(shouldWake(entry(), NOW, cfg(), live, idle, false, TM)).toBe(true);
+  });
+  it('a recently touched or missing transcript blocks the wake (another Stop hook continued the turn)', () => {
+    expect(shouldWake(entry(), NOW, cfg(), live, idle, false, NOW - 1000)).toBe(false);
+    expect(shouldWake(entry(), NOW, cfg(), live, idle, false, null)).toBe(false);
+    expect(shouldWake(entry(), NOW, cfg(), live, idle, false, undefined)).toBe(false);
+  });
+  it('transcriptMtime finds <home>/projects/*/<id>.jsonl', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'govtr-'));
+    fs.mkdirSync(path.join(home, 'projects', 'p1'), { recursive: true });
+    expect(require('./resume').transcriptMtime('s1', home)).toBeNull();
+    fs.writeFileSync(path.join(home, 'projects', 'p1', 's1.jsonl'), '{}');
+    expect(require('./resume').transcriptMtime('s1', home)).toBeGreaterThan(0);
+    expect(require('./resume').transcriptMtime('../x', home)).toBeNull();
+  });
+  it('shouldResume never resumes an entry already woken', () => {
+    const { shouldResume } = require('./resume');
+    const c = cfg();
+    expect(shouldResume(entry(), NOW, c, new Set())).toBe(true);
+    expect(shouldResume(entry({ wokenAt: 5 }), NOW, c, new Set())).toBe(false);
   });
   it('leaves a running turn, a fresh waiter, an unknown or dead session alone', () => {
-    expect(shouldWake(entry(), NOW, cfg(), live, { turnRunning: true, at: 1000 }, false)).toBe(false);
-    expect(shouldWake(entry(), NOW, cfg(), live, idle, true)).toBe(false);
-    expect(shouldWake(entry(), NOW, cfg(), live, null, false)).toBe(false); // no turn state: unknown
-    expect(shouldWake(entry(), NOW, cfg(), new Set(), idle, false)).toBe(false);
-    expect(shouldWake(entry({ sessionId: 'ghost', registered: false }), NOW, cfg(), live, idle, false)).toBe(false);
+    expect(shouldWake(entry(), NOW, cfg(), live, { turnRunning: true, at: 1000 }, false, TM)).toBe(false);
+    expect(shouldWake(entry(), NOW, cfg(), live, idle, true, TM)).toBe(false);
+    expect(shouldWake(entry(), NOW, cfg(), live, null, false, TM)).toBe(false); // no turn state: unknown
+    expect(shouldWake(entry(), NOW, cfg(), new Set(), idle, false, TM)).toBe(false);
+    expect(shouldWake(entry({ sessionId: 'ghost', registered: false }), NOW, cfg(), live, idle, false, TM)).toBe(false);
   });
   it('waits for the grace, never twice, never unready, off when disabled', () => {
-    expect(shouldWake(entry(), 1000 + 30000, cfg(), live, idle, false)).toBe(false);
-    expect(shouldWake(entry({ wokenAt: 5 }), NOW, cfg(), live, idle, false)).toBe(false);
-    expect(shouldWake(entry({ status: 'queued' }), NOW, cfg(), live, idle, false)).toBe(false);
-    expect(shouldWake(entry(), NOW, cfg({ resume: { wake: false } }), live, idle, false)).toBe(false);
+    expect(shouldWake(entry(), 1000 + 30000, cfg(), live, idle, false, TM)).toBe(false);
+    expect(shouldWake(entry({ wokenAt: 5 }), NOW, cfg(), live, idle, false, TM)).toBe(false);
+    expect(shouldWake(entry({ status: 'queued' }), NOW, cfg(), live, idle, false, TM)).toBe(false);
+    expect(shouldWake(entry(), NOW, cfg({ resume: { wake: false } }), live, idle, false, TM)).toBe(false);
   });
   it('the prompt names the command', () => { expect(wakePrompt(entry())).toContain('cargo build'); });
 });

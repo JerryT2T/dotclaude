@@ -203,9 +203,9 @@ MCP servers are never throttled. Concept:
    notification wakes the session when the entry is admitted. Safety net (#1386): hooks keep a turn flag per session
    (`governor/turns/<id>.json`: `prompt.governor.resume` sets `turnRunning` true, `stop.governor.turn` false + time;
    `wait <id>` beats `governor/waiters/<id>.json` every poll). When an entry is `ready` and its session is live
-   with `turnRunning` false, no fresh waiter, and both states older than `resume.wakeGraceMs` (60 s), the watcher
+   with `turnRunning` false, no fresh waiter, and both states and the session transcript (`~/.claude/projects/*/<id>.jsonl`, none found = no wake) older than `resume.wakeGraceMs` (5 min; a Stop blocked by another hook continues the turn), the watcher
    starts `claude -p --resume <id>` once with a wake prompt (`wokenAt`, never twice; off with `"resume": { "wake": false }`).
-   A running turn, an unknown or dead session is never woken. How Claude waits: `node "<plugin>/scripts/governor/cli.js" wait <id>`
+   The wake is a headless resume of a session that is still open (not a message into its window), gated by the idle signals above. A running turn, an unknown or dead session is never woken. How Claude waits: `node "<plugin>/scripts/governor/cli.js" wait <id>`
    (usable with Bash `run_in_background`). `wait` polls the same `admit` rule
    as the gate, bounded (default 15 min, `--timeout 60m` for the pre-turn-end waker), prints what it
    waits for whenever that changes, and exits 0 when admitted (the entry is

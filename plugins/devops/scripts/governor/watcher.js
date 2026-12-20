@@ -62,6 +62,7 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
   const unload = deps.unload || unloadOllama;
   const spawnResume = deps.spawnResume || R.spawnResume;
   const spawnWake = deps.spawnWake || R.spawnWake;
+  const transcriptMtime = deps.transcriptMtime || R.transcriptMtime;
 
   const st = {
     pid: process.pid, throttles: {}, tracked: {}, prio: {}, budget: {}, last: {}, kinds: {}, notified: {},
@@ -121,8 +122,12 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
   const wakeIdle = (t, cfg) => {
     for (const e of Q.list(p.queue)) {
       if (!e.sessionId || e.status !== 'ready' || e.wokenAt) continue;
-      if (!R.shouldWake(e, t, cfg, st.liveIds, T.readTurn(p, e.sessionId), T.waiterFresh(p, e.id, t))) continue;
-      Q.save(p.queue, { ...e, wokenAt: t });
+      if (!R.shouldWake(e, t, cfg, st.liveIds, T.readTurn(p, e.sessionId), T.waiterFresh(p, e.id, t), transcriptMtime(e.sessionId))) continue;
+      // Claim exclusively, then re-read: a second watcher or a removed entry never wakes (or resurrects) it.
+      if (!R.claimOnce(path.join(p.home, 'resumed'), `wake-${e.id}`)) continue;
+      const cur = Q.list(p.queue).find((x) => x.id === e.id);
+      if (!cur || cur.wokenAt) continue;
+      Q.save(p.queue, { ...cur, wokenAt: t });
       let r;
       try { r = spawnWake(e, cfg, p); } catch (err) { r = { ok: false, why: err.message }; }
       ev(r && r.ok ? 'session-wake' : 'session-wake-failed', { id: e.id, session: e.sessionId, why: (r && r.why) || undefined }, r && r.ok ? undefined : 'error');
