@@ -338,4 +338,28 @@ describe('watcher tick with a fake adapter', () => {
     expect(Q.list(p.queue)[0].status).toBe('ready');
     expect(spawned).toEqual([]);
   });
+  // #1386 Beweis: ready + live session + idle turn + no waiter -> woken once within grace; a running turn is left alone.
+  it('wakes a live idle session once, leaves a running turn alone, ignores an unknown session', async () => {
+    const clock = { t: 0 };
+    const Q = require('./queue');
+    const T = require('./turn');
+    S.writeJson(path.join(p.sessions, 'idle.json'), { sessionId: 'idle', claudePid: 100, startedAt: 0 });
+    S.writeJson(path.join(p.sessions, 'busy.json'), { sessionId: 'busy', claudePid: 100, startedAt: 0 });
+    for (const id of ['idle', 'busy', 'ghost']) Q.save(p.queue, Q.newEntry({ command: `cmd-${id}`, cwd: dir, sessionId: id, registered: true, now: 0 }));
+    T.markTurn(p, 'idle', false, 0);
+    T.markTurn(p, 'busy', true, 0);
+    const woken = [];
+    writeCfg();
+    const adapter = createFakeAdapter({ samples: [sample(0, [claudeProc()])] });
+    const w = createWatcher({ adapter, p, loadCfg: cfg, now: () => clock.t, deps: { version: '0.246.0', spawnResume: () => ({ ok: true }), spawnWake: (e) => { woken.push(e.sessionId); return { ok: true }; } } });
+    await w.init(null);
+    await w.tick(); // entries turn ready at t=0
+    expect(woken).toEqual([]); // inside the grace
+    for (clock.t = 30000; clock.t <= 120000; clock.t += 30000) { adapter.samples = [sample(clock.t, [claudeProc()])]; await w.tick(); }
+    expect(woken).toEqual(['idle']);
+    expect(Q.list(p.queue).find((e) => e.sessionId === 'idle').wokenAt).toBeGreaterThan(0);
+    clock.t = 150000; adapter.samples = [sample(clock.t, [claudeProc()])]; await w.tick();
+    expect(woken).toEqual(['idle']); // second scan: not again
+  });
+
 });

@@ -56,7 +56,7 @@ const DEFAULTS = Object.freeze({
   queueExpiryMs: 24 * 3600000,
   // #1295: a deferred command turns ready after its session ended → start that session once more,
   // headless (`<command> -p --resume <id>`), for deferrals at most maxAgeMs old (scripts/governor/resume.js).
-  resume: { enabled: true, maxAgeMs: 6 * 3600000, command: 'claude' },
+  resume: { enabled: true, maxAgeMs: 6 * 3600000, command: 'claude', wake: true, wakeGraceMs: 60000 },
   foregroundTtlMs: 6 * 3600000,
   // Apps (top-level folder or exe name, case-insensitive substring of the app key).
   alwaysPriority: [],
@@ -94,6 +94,8 @@ function paths(base = home()) {
     admitted: path.join(base, 'admitted.json'),
     passes: path.join(base, 'passes'),
     logs: path.join(base, 'logs'),
+    turns: path.join(base, 'turns'),
+    waiters: path.join(base, 'waiters'),
   };
 }
 

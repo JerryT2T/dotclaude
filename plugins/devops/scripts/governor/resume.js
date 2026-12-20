@@ -34,6 +34,28 @@ function shouldResume(e, now, cfg, liveIds) {
   return true;
 }
 
+/**
+ * #1386: a ready entry whose session is live but idle (turn ended, nobody `wait`ing) is woken once.
+ * `turn` is turn.readTurn, `waiter` true while a fresh `cli.js wait` holds the entry. Both the ready
+ * state and the idle state must be older than resume.wakeGraceMs: a `wait` admits within seconds and
+ * its own notification wakes the session, a Stop blocked by another hook continues the turn.
+ */
+function shouldWake(e, now, cfg, liveIds, turn, waiter) {
+  const r = cfg.resume || {};
+  if (!r.enabled || !r.wake || !e || e.status !== 'ready' || e.resumedAt || e.wokenAt) return false;
+  if (!e.sessionId || !SAFE_ID.test(e.sessionId) || !e.registered || !liveIds.has(e.sessionId)) return false;
+  if (!turn || turn.turnRunning !== false || waiter) return false;
+  const grace = Number.isFinite(r.wakeGraceMs) ? r.wakeGraceMs : 60000;
+  if (now - (turn.at || 0) < grace || now - (Number.isFinite(e.readyAt) ? e.readyAt : now) < grace) return false;
+  return now - (e.created_at || 0) <= r.maxAgeMs;
+}
+
+function wakePrompt(e) {
+  return `[governor wake] Your deferred command can run now and your turn had ended, so nothing was waiting for it:\n  ${e.command}\n`
+    + 'Resources are free again. Re-run it unchanged (check the tree still matches the branch it was deferred on), then continue the work that waited for it. '
+    + 'Nobody can answer a question in this run: a step that needs a decision stays open and goes into your report.';
+}
+
 function resumePrompt(e) {
   const at = new Date(e.created_at || Date.now());
   const hhmm = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
@@ -150,6 +172,11 @@ function takeReport(p, sessionId, now = Date.now()) {
   return text ? { at: rec.at || 0, text } : null;
 }
 
+/** Wake a live idle session: same transport as the resume (`claude -p --resume`), other prompt. */
+function spawnWake(e, cfg, p) {
+  return spawnSession({ sessionId: e.sessionId, cwd: e.cwd, prompt: wakePrompt(e) }, cfg, p);
+}
+
 /** Default spawn for a governor queue entry. */
 function spawnResume(e, cfg, p) {
   return spawnSession({ sessionId: e.sessionId, cwd: e.cwd, prompt: resumePrompt(e) }, cfg, p);
@@ -197,4 +224,4 @@ function resumeConcept({ sessionId, cwd, version, action }, deps = {}) {
   return (deps.spawn || spawnSession)({ sessionId, cwd, prompt: conceptPrompt({ version, action }) }, cfg, p);
 }
 
-module.exports = { recordReport, takeReport, shouldResume, resumePrompt, childEnv, resolveCommand, spawnSession, spawnResume, claimOnce, sessionLive, conceptPrompt, resumeConcept };
+module.exports = { recordReport, takeReport, shouldResume, shouldWake, wakePrompt, spawnWake, resumePrompt, childEnv, resolveCommand, spawnSession, spawnResume, claimOnce, sessionLive, conceptPrompt, resumeConcept };
