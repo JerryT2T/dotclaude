@@ -535,13 +535,13 @@ process.stdin.on('end', () => {
       // not ⚡ Interrupted; a failed or killed task keeps Interrupted.
       const current = readCurrentTitle(hook.transcript_path);
       // Only when the work behind the ⏳ closed with a card that named its pending part:
-      // a typed task that never got a card is unfinished, not settled.
-      const settled = (notificationTurn && transcript && lastNotificationCompleted(transcript) && cardSinceTypedPrompt(transcript))
+      // a typed task that never got a card is unfinished, not settled (R2: the Team head follows the same check).
+      const settled = (transcript && lastNotificationCompleted(transcript) && cardSinceTypedPrompt(transcript))
         ? lastSettledTitlePrefix(transcript) : null;
       let next = (notificationTurn && transcript)
         ? staleWorkTitle(current, lastTitlePrefix(transcript) || settled)
         // #1382: a pending Team head left by a card whose work is gone (no live work, no card now).
-        : (stalePendingTitle(current, lastSettledTitlePrefix(transcript)) || interruptedTitle(current));
+        : (stalePendingTitle(current, settled) || interruptedTitle(current));
       // The ⏳ is left over from a headless run that finished: its title is the true one.
       if (next && keptTitle && keptTitle.from === current) next = keptTitle.title;
       let marked = false;

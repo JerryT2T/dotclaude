@@ -184,14 +184,16 @@ describe("stop.flow.guard — F5 interrupted title", () => {
     } finally {
       cleanup(dir);
     }
-    // With a settled outcome earlier in the session the head returns to it.
+    // An earlier settled outcome (🟩 card) with a dead agent is no proof the pending work finished: ⚡, not 🟩.
     const dir2 = project();
     try {
       const p = transcript(dir2, "⏳ ➜ 🤖🤖🤖 Refactor");
       const lines = fs.readFileSync(p, "utf8").trim().split("\n");
       lines.splice(1, 0, JSON.stringify({ type: "custom-title", customTitle: "🟩 ➜ 🚀 Refactor", sessionId: SESSION }));
       fs.writeFileSync(p, lines.join("\n") + "\n");
-      expect(JSON.parse(await stop(dir2, { transcript_path: p })).reason).toContain("title:" + JSON.stringify("🟩 ➜ 🚀 Refactor"));
+      const reason2 = JSON.parse(await stop(dir2, { transcript_path: p })).reason;
+      expect(reason2).toContain("title:" + JSON.stringify("👉 ➜ ⚡ Refactor"));
+      expect(reason2).not.toContain("title:" + JSON.stringify("🟩 ➜ 🚀 Refactor"));
     } finally {
       cleanup(dir2);
     }
