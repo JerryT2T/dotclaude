@@ -94,7 +94,8 @@ function git(args, cwd, trim = true) {
 // never reads as a lost or resurrected line (#1278).
 const normalizeLine = (l) => String(l).replace(COUNT_MARKER_RE, '$1$3').replace(/\s+/g, ' ').trim();
 const isTrivialLine = (n) => n.length < 3 || TRIVIAL_RE.test(n);
-const ignoredLine = (file, n) => (/\.json$/.test(file) && /^"version"\s*:/.test(n)) || VERSION_LINE_RE.test(n);
+// A plain `VERSION` file holds nothing but the version: its bump is never a lost hunk (#1398).
+const ignoredLine = (file, n) => /(^|\/)VERSION$/.test(file) || (/\.json$/.test(file) && /^"version"\s*:/.test(n)) || VERSION_LINE_RE.test(n);
 const significant = (file, lines) => lines.map(normalizeLine).filter((n) => !isTrivialLine(n) && !ignoredLine(file, n));
 
 /** Parse `git diff -U0` output into files and hunks. */

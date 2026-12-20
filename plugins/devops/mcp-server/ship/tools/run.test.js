@@ -383,6 +383,26 @@ describe("ship_run — survival gate (needs merge-decisions)", () => {
     expect(h.names()).toEqual(["ship_build", "ship_release", "ship_cleanup", "ship_hygiene"]);
   });
 
+  test("a ledger-only change after the bump does not rerun the build (#1398)", async () => {
+    const trees = [];
+    const mk = (treeFor) => {
+      const h = harness({}, { steps: { preflight: true, build: { fullSuiteVia: "ci" }, bump: { bump: "minor", vNew: "1.3.0" } }, base: "main", branch: "feat/x", run: { preflight: { base: "main", branch: "feat/x", mode: "git", intermediate: false, inWorktree: true, mergeStrategy: "squash" }, buildTree: "T0", bumpTree: "TB", build: { steps: [] } } });
+      h.deps.treeHash = async (_cwd, opts) => { trees.push(opts); return treeFor(opts); };
+      return h;
+    };
+    ver.current = "1.3.0";
+    // only the ledger differs: the excluded key still equals the bumped tree
+    const h = mk((opts) => (opts && opts.exclude ? "TB" : "T2"));
+    const res = await handler(P({ mergeDecisions: { resolved: [{ hunk: "h1", action: "decided", aspect: "VERSION›x›y" }] } }), h.deps);
+    expect(res.ok).toBe(true);
+    expect(h.names()).toEqual(["ship_release", "ship_cleanup", "ship_hygiene"]);
+    expect(trees.some((o) => o && o.exclude.includes(".claude/merge-decisions.json"))).toBe(true);
+    // a restored hunk changes code: the build reruns
+    const h2 = mk((opts) => (opts && opts.exclude ? "TX" : "T2"));
+    await handler(P({ mergeDecisions: { resolved: [{ hunk: "h1", action: "restored" }] } }), h2.deps);
+    expect(h2.names()).toContain("ship_build");
+  });
+
   test("a skipped check (fail open) only warns", async () => {
     const h = harness();
     h.deps.survival.mockReturnValueOnce({ ok: true, skipped: "no-anchor", open: [], lost: [], survivedCount: 0, resolvedCount: 0 });
