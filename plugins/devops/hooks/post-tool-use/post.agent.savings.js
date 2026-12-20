@@ -54,12 +54,16 @@ function tokensOf(r) {
   return m ? Number(m[1]) : 0;
 }
 
+let announceCache = null;
+/** pre.agent.announce is heavy: load it once per process, only when a spawn names no model. */
+function announceMod() { return (announceCache ??= require('../pre-tool-use/pre.agent.announce')); }
+
 function modelOf(hook) {
   const input = hook.tool_input || {};
   const direct = family(input.model || (hook.tool_response && hook.tool_response.model));
   if (direct !== 'unknown') return direct;
   try {
-    const announce = require('../pre-tool-use/pre.agent.announce');
+    const announce = announceMod();
     const file = announce.findAgentFile(input.subagent_type || 'general-purpose', hook.cwd || process.cwd());
     const fm = (file && announce.readFrontmatter(file)) || {};
     return family(fm.model);
@@ -74,6 +78,7 @@ function main(hook) {
   require('../lib/savings-log').record('delegation', 'spawned', saved, {
     estimate: false, model, tokens,
     agentType: String((hook.tool_input && hook.tool_input.subagent_type) || 'general-purpose'),
+    ...(hook.cwd ? { cwd: String(hook.cwd) } : {}),
     ...(hook.transcript_path ? { transcript: String(hook.transcript_path) } : {}),
   });
   return null;

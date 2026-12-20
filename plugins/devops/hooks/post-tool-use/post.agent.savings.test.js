@@ -40,7 +40,7 @@ describe("savings log: delegation and token guard feed the audit (#1393)", () =>
     });
     expect(r.status).toBe(0);
     const e = lines().find((l) => l.source === "delegation");
-    expect(e).toMatchObject({ op: "spawned", model: "sonnet", tokens: 1000, estTokens: 400, estimate: false, agentType: "devops:builder" });
+    expect(e).toMatchObject({ op: "spawned", model: "sonnet", tokens: 1000, estTokens: 400, estimate: false, agentType: "devops:builder", cwd: ROOT });
   });
 
   test("a spawn without usage is still counted, other tools are ignored", () => {
@@ -65,7 +65,7 @@ describe("savings log: delegation and token guard feed the audit (#1393)", () =>
   });
 
   test("the audit reports delegation and tokenGuard as measurable from that log", async () => {
-    const m = await mine({ root: REPO, projectsDir: FIXTURES, savingsLog: LOG, days: 36500 });
+    const m = await mine({ root: REPO, project: ROOT, projectsDir: FIXTURES, savingsLog: LOG, days: 36500 });
     expect(m.benefit.delegation.measurable).toBe(true);
     expect(m.benefit.delegation.logged.spawns).toBe(2);
     expect(m.benefit.delegation.logged.byModel.sonnet.tokens).toBe(1000);
