@@ -383,6 +383,18 @@
         ]
       }
     ],
+    "docs/dev/mods.md›Compact band in a Projects thread›status line usage": [
+      {
+        "ship": "claude/thread-devops-thread-footer",
+        "by": "JerryT2T",
+        "value": "every window with data (threadBars), replaces 'relevant usage'",
+        "decided": true,
+        "at": "2026-12-20T15:47:11.063Z",
+        "hunks": [
+          "537066fdc976"
+        ]
+      }
+    ],
     "docs/dev/mods.md›Home pane: bedtime row›description": [
       {
         "ship": "claude/project-thread-y2u22s",
