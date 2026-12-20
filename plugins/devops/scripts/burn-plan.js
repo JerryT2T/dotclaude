@@ -113,6 +113,7 @@ const LANE_HEADROOM = 1.25;       // plan the window's end 25 % faster than the 
 const WEEK_FLOOR_PCT = 1;         // "everything": the reading's own resolution stays
 const MIN_KEEP_PCT = 5;           // the least a burn leaves when the week goes on after it
 const KEEP_PACE_FACTOR = 1;       // keep what the person's own pace needs — no margin on top: MIN_KEEP_PCT is the buffer
+const EXPIRES_EPSILON_H = 0.25;   // a week that resets within 15 min after the horizon counts as reset at it
 const NIGHT_HOURS = 8;            // how long "tonight" is when nothing says otherwise
 const HORIZON_MAX_MIN = 660;      // PC off: the last 5-hour window that ends within this
 const FOREIGN_LANE_HOURS = 1.5;   // what one working non-burn session is kept free: a standard lane this long
@@ -321,14 +322,15 @@ function deriveHorizon({ usage, nowMs, pc = 'on', horizon } = {}) {
  *   counts as needed, fading out as the week's own numbers come in.
  * @returns {{ keepPct: number, why: string, hoursAfter: number, paceNeedPct: number, priorPct: number }}
  */
-function deriveKeep({ usage, nowMs, horizonAt = null, hardness = 'expiring', burnSpentPct = 0 } = {}) {
+function deriveKeep({ usage, nowMs, horizonAt = null, horizonWhy = null, hardness = 'expiring', burnSpentPct = 0 } = {}) {
   const none = (why) => ({ keepPct: WEEK_FLOOR_PCT, why, hoursAfter: 0, paceNeedPct: 0, priorPct: 0 });
   if (hardness === 'all') return none('all');
   if (!usage || !usage.ok || usage.weeklyResetMin == null) return { keepPct: MIN_KEEP_PCT, why: 'unknown', hoursAfter: 0, paceNeedPct: 0, priorPct: 0 };
   const hoursLeft = usage.weeklyResetMin / 60;
   const endMs = horizonAt ? Date.parse(horizonAt) : nowMs + NIGHT_HOURS * 3600000;
   const hoursAfter = Math.max(0, hoursLeft - Math.max(0, (endMs - nowMs) / 3600000));
-  if (hoursAfter <= 0) return none('expires');
+  // The horizon is clipped just before the reset, so a sliver of week "after" it is no week: it expires.
+  if (hoursAfter <= EXPIRES_EPSILON_H || horizonWhy === 'week-reset') return none('expires');
   const elapsed = Math.max(MIN_ELAPSED_FOR_PACE_H, WEEK_HOURS - hoursLeft);
   const own = Math.max(0, usage.weeklyUsed - Math.max(0, burnSpentPct || 0));
   const paceNeed = KEEP_PACE_FACTOR * (own / elapsed) * hoursAfter;
@@ -347,7 +349,7 @@ function deriveKeep({ usage, nowMs, horizonAt = null, hardness = 'expiring', bur
 /** Both targets of a run in one object — what `init` stores as `state.target`. */
 function deriveTarget({ usage, nowMs, pc = 'on', hardness = 'expiring', horizon, burnSpentPct = 0 } = {}) {
   const h = deriveHorizon({ usage, nowMs, pc, horizon });
-  const k = deriveKeep({ usage, nowMs, horizonAt: h.horizonAt, hardness, burnSpentPct });
+  const k = deriveKeep({ usage, nowMs, horizonAt: h.horizonAt, horizonWhy: h.why, hardness, burnSpentPct });
   return {
     pc: pc === 'off' ? 'off' : 'on',
     hardness: hardness === 'all' ? 'all' : 'expiring',

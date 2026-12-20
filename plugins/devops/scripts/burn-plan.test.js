@@ -298,6 +298,10 @@ describe("targets — how much of the week stays, and when the burn ends by itse
   test("keep: 'everything' and a week that resets before the burn ends leave only the floor", () => {
     expect(bp.deriveKeep({ usage: usage({ weeklyUsed: 40, weeklyResetMin: 68 * 60 }), nowMs: NOW, hardness: "all" })).toMatchObject({ keepPct: bp.WEEK_FLOOR_PCT, why: "all" });
     expect(bp.deriveKeep({ usage: usage({ weeklyUsed: 40, weeklyResetMin: 5 * 60 }), nowMs: NOW })).toMatchObject({ keepPct: bp.WEEK_FLOOR_PCT, why: "expires" });
+    // #1400: a horizon clipped just before the reset still means the week expires.
+    const sliver = new Date(NOW + 450 * 60000 - 46000).toISOString();
+    expect(bp.deriveKeep({ usage: usage({ weeklyUsed: 74, weeklyResetMin: 450, hasWindow: false }), nowMs: NOW, horizonAt: sliver })).toMatchObject({ keepPct: bp.WEEK_FLOOR_PCT, why: "expires" });
+    expect(bp.deriveKeep({ usage: usage({ weeklyUsed: 74, weeklyResetMin: 450 }), nowMs: NOW, horizonAt: new Date(NOW + 3600000).toISOString(), horizonWhy: "week-reset" })).toMatchObject({ keepPct: bp.WEEK_FLOOR_PCT, why: "expires" });
   });
 
   test("keep: the person's own pace over the hours after the burn — and no margin on top", () => {
