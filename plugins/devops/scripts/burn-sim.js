@@ -221,6 +221,31 @@ const SCENARIOS = {
     resume: { auto: 'continue', autoArmed: true },
     maxMin: 12 * 60,
   },
+  'window-to-limit': {
+    description: 'PC off, no working session, the OS resume trigger and the shutdown watcher armed before the limit: the burn fills the 5-hour window to 100 % instead of pausing at 97 %.',
+    plan: 'Max 20x',
+    start: { weeklyUsed: 30, weeklyResetMin: 60 * 60, sessionUsed: 0, sessionResetMin: 300 },
+    sessionPerWeekly: 10,
+    queue: [core('p0', 'M', 'P0'), core('p1', 'M', 'P0'), core('p2', 'M', 'P1')],
+    refill: { supply: { intent: Infinity }, perRound: 3, roundMin: 10 },
+    osResume: true,
+    target: { pc: 'off' },
+    resume: { auto: 'continue', autoArmed: true },
+    maxMin: 8 * 60,
+  },
+  'window-to-limit-foreign': {
+    description: 'The same night with a working session present: the old 97/99 caps apply, the burn holds for the session.',
+    plan: 'Max 20x',
+    start: { weeklyUsed: 30, weeklyResetMin: 60 * 60, sessionUsed: 0, sessionResetMin: 300 },
+    sessionPerWeekly: 10,
+    queue: [core('p0', 'M', 'P0'), core('p1', 'M', 'P0'), core('p2', 'M', 'P1')],
+    refill: { supply: { intent: Infinity }, perRound: 3, roundMin: 10 },
+    osResume: true,
+    foreign: [{ fromMin: 30, toMin: 150, weeklyPctPerHour: 1 }],
+    target: { pc: 'off' },
+    resume: { auto: 'continue', autoArmed: true },
+    maxMin: 8 * 60,
+  },
   'other-session-first': {
     description: 'A normal session works for two hours while the burn runs. The burn leaves it a share of the window, holds when only that share is left, and goes on when the session is done.',
     plan: 'Max 20x',
@@ -491,7 +516,7 @@ function simulate(sc, protocol) {
     if (isNew) {
       for (let guard = 0; guard < laneCap + 3; guard++) {
         const usage = bp.normalizeUsage(usageAt(t), nowOf(t), bp.USAGE_FRESH_MIN);
-        const g = bp.gate(state, usage, nowOf(t), null, { claim: true, env: { foreign: foreignAt(t).length } });
+        const g = bp.gate(state, usage, nowOf(t), null, { claim: true, env: { foreign: foreignAt(t).length, ...(sc.osResume ? { osResume: true } : {}) } });
         state = g.state;
         if (g.adjusted) log(t, `lanes ${g.adjusted.from} → ${g.adjusted.lanes}`);
         if (g.decision === 'refill') {

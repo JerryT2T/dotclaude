@@ -72,6 +72,84 @@ function workflowSource(repo, path, { gh, cwd }) {
   return gh(["api", `repos/${repo}/contents/${path}`, "-H", "Accept: application/vnd.github.raw"], { cwd });
 }
 
+/**
+ * The `runs-on` text of every job (light YAML reading, like triggersOf): scalar, flow list, block list or map.
+ * A job without `runs-on` (reusable `uses:` job) yields "" — never read as self-hosted.
+ */
+export function runsOnOf(yaml) {
+  const lines = String(yaml || "").replace(/\r/g, "").split("\n");
+  const at = lines.findIndex(l => /^jobs\s*:/.test(l));
+  if (at < 0) return [];
+  const strip = (v) => v.replace(/\s+#.*$/, "").trim();
+  const ind = (l) => /^\s*/.exec(l)[0].length;
+  const body = [];
+  for (const l of lines.slice(at + 1)) {
+    if (!l.trim() || /^\s*#/.test(l)) continue;
+    if (ind(l) === 0) break;
+    body.push(l);
+  }
+  if (!body.length) return [];
+  const jobIndent = ind(body[0]);
+  const jobs = [];
+  let cur = null;
+  for (const l of body) {
+    const i = ind(l);
+    if (i === jobIndent) { cur = { lines: [] }; jobs.push(cur); continue; }
+    if (cur) cur.lines.push(l);
+  }
+  return jobs.map((j) => {
+    const k = j.lines.findIndex(l => /^\s*["']?runs-on["']?\s*:/.test(l) && ind(l) === (j.lines[0] ? ind(j.lines[0]) : 0));
+    if (k < 0) return "";
+    const own = ind(j.lines[k]);
+    const parts = [strip(j.lines[k].replace(/^[^:]*:/, ""))];
+    for (const l of j.lines.slice(k + 1)) { if (ind(l) <= own) break; parts.push(strip(l)); }
+    return parts.filter(Boolean).join(" ");
+  });
+}
+
+const HOSTED_LABEL_RE = /^(ubuntu|windows|macos)-/i;
+
+/** True when repo variable `name` is set (repo, else owner level) to a value that is not a GitHub-hosted label. */
+function variableSelfHosted(repo, name, { gh, cwd }) {
+  const paths = [`repos/${repo}/actions/variables/${name}`, `orgs/${repo.split("/")[0]}/actions/variables/${name}`];
+  for (const path of paths) {
+    try {
+      const v = String(gh(["api", path, "--jq", ".value"], { cwd })).trim();
+      if (v) return !HOSTED_LABEL_RE.test(v);
+    } catch { /* not set at this level */ }
+  }
+  return false;
+}
+
+/** Whether the repo has an online self-hosted runner (unknown → false). */
+function hasOnlineRunner(repo, { gh, cwd }) {
+  try {
+    return Number(String(gh(["api", `repos/${repo}/actions/runners`, "--jq", "[.runners[]|select(.status==\"online\")]|length"], { cwd })).trim()) > 0;
+  } catch { return false; }
+}
+
+/**
+ * True when EVERY job of the workflow runs self-hosted (#1380): a literal `self-hosted` label, or a `vars.*`
+ * expression whose variable is set in the repo (or the repo has an online runner). Any GitHub-hosted, matrix or
+ * unreadable job keeps the workflow doomed.
+ */
+export function runsSelfHosted(yaml, repo, { gh = realGh, cwd } = {}) {
+  const jobs = runsOnOf(yaml);
+  if (!jobs.length) return false;
+  let runner = null;
+  return jobs.every((ro) => {
+    if (!ro) return false;
+    if (/\bself-hosted\b/.test(ro) && !/\$\{\{/.test(ro)) return true;
+    const vars = [...ro.matchAll(/\bvars\.([A-Za-z_][\w]*)/g)].map(m => m[1]);
+    if (!vars.length) return false;
+    if (vars.every(v => variableSelfHosted(repo, v, { gh, cwd }))) return true;
+    // `vars.X || 'ubuntu-…'`: an unset or unreadable variable runs on the hosted fallback — an online runner changes nothing.
+    if ([...ro.matchAll(/['"]([^'"]+)['"]/g)].some(m => HOSTED_LABEL_RE.test(m[1]))) return false;
+    runner ??= hasOnlineRunner(repo, { gh, cwd });
+    return runner;
+  });
+}
+
 /** The active workflows that run on pull_request / push, i.e. the ones a skip-checks ship cannot afford. */
 export function pickDoomed(repo, { gh = realGh, cwd } = {}) {
   const picked = [];
@@ -80,7 +158,9 @@ export function pickDoomed(repo, { gh = realGh, cwd } = {}) {
     if (!String(w.path || "").startsWith(".github/workflows/")) continue; // dynamic
     let src;
     try { src = workflowSource(repo, w.path, { gh, cwd }); } catch { continue; } // unreadable → leave alone
-    if (triggersOf(src).some(t => RUNNING_TRIGGERS.includes(t))) picked.push({ id: w.id, name: w.name, path: w.path });
+    if (!triggersOf(src).some(t => RUNNING_TRIGGERS.includes(t))) continue;
+    if (runsSelfHosted(src, repo, { gh, cwd })) continue; // never spends hosted minutes (#1380)
+    picked.push({ id: w.id, name: w.name, path: w.path });
   }
   return picked;
 }

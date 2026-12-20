@@ -208,7 +208,7 @@ function listFiles(projectsDir, sinceMs) {
 
 /**
  * @param {{root?:string, projectsDir?:string, since?:string|number, days?:number, now?:number}} opts
- *   `root` = repo root (session-grader signal table); `projectsDir` defaults to ~/.claude/projects.
+ *   `root` = repo root (session-grader signal table); `project` = the audited project's root for the savings-log filter (default `root`); `projectsDir` defaults to ~/.claude/projects.
  */
 /**
  * The plugin's savings log (hooks/lib/savings-log.js): estimates written by
@@ -217,25 +217,41 @@ function listFiles(projectsDir, sinceMs) {
  * (the same call went ahead after the retry) cancels it - estimate, not a
  * measurement.
  */
-function readSavings(file, sinceMs) {
+function readSavings(file, sinceMs, scope = {}) {
+  const norm = (x) => String(x || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  const root = norm(scope.root), tdir = norm(scope.projectsDir);
+  // A line belongs to the audited project by its `cwd` (under the root, a worktree included), else by its
+  // transcript path (under the mined transcript dir); a legacy line with neither is kept.
+  const belongs = (o) => {
+    if (o.cwd && root) { const c = norm(o.cwd); return c === root || c.startsWith(root + '/'); }
+    if (o.transcript && tdir) return norm(o.transcript).startsWith(tdir + '/');
+    return true;
+  };
   let text;
   try { text = fs.readFileSync(file, 'utf8'); } catch { return null; }
   const t = { blocked: 0, released: 0, blockedTokens: 0, releasedTokens: 0 };
   const l = { delegations: 0, estTokens: 0 };
+  // tokens are measured; the saving is derived from them with a price ratio -> always an estimate
+  const d = { spawns: 0, tokens: 0, savedOpusEquivalentTokens: 0, estimated: true, byModel: {} };
   let lines = 0;
   for (const raw of text.split('\n')) {
     if (!raw || raw[0] !== '{') continue;
     let o; try { o = JSON.parse(raw); } catch { continue; }
-    if (!o || (o.ts && new Date(o.ts).getTime() < sinceMs)) continue;
+    if (!o || (o.ts && new Date(o.ts).getTime() < sinceMs) || !belongs(o)) continue;
     const n = Number(o.estTokens) || 0;
     if (o.source === 'token-guard' && o.op === 'blocked') { t.blocked++; t.blockedTokens += n; lines++; }
     else if (o.source === 'token-guard' && o.op === 'released') { t.released++; t.releasedTokens += n; lines++; }
+    else if (o.source === 'delegation' && o.op === 'spawned') {
+      const m = String(o.model || 'unknown'), tk = Number(o.tokens) || 0;
+      const b = (d.byModel[m] = d.byModel[m] || { spawns: 0, tokens: 0 });
+      d.spawns++; d.tokens += tk; d.savedOpusEquivalentTokens += n; b.spawns++; b.tokens += tk; lines++;
+    }
     else if (o.source === 'local-llm' && o.op === 'delegated') { l.delegations++; l.estTokens += n; lines++; }
   }
-  return lines ? { lines, tokenGuard: { ...t, avoidedEstimate: Math.max(0, t.blockedTokens - t.releasedTokens) }, localLlm: l } : null;
+  return lines ? { lines, tokenGuard: { ...t, avoidedEstimate: Math.max(0, t.blockedTokens - t.releasedTokens) }, localLlm: l, delegation: d } : null;
 }
 
-async function mine({ root = process.cwd(), projectsDir, since, days = 30, now = Date.now(), savingsLog } = {}) {
+async function mine({ root = process.cwd(), projectsDir, since, days = 30, now = Date.now(), savingsLog, project = root } = {}) {
   const dir = projectsDir || path.join(os.homedir(), '.claude', 'projects');
   const sinceMs = since ? new Date(since).getTime() : now - days * 86400000;
   const gate = compileGateSignals(root);
@@ -249,7 +265,7 @@ async function mine({ root = process.cwd(), projectsDir, since, days = 30, now =
     try { sessions.push(await mineFile(f.file, f.project, gate)); } catch (e) { skipped.push({ file: path.basename(f.file), reason: e.message }); }
   }
   const logFile = savingsLog || process.env.DEVOPS_SAVINGS_LOG || path.join(os.homedir(), '.claude', 'devops-savings.jsonl');
-  return summarize(sessions, { sinceMs, now, skipped, notes, files: files.length, savings: readSavings(logFile, sinceMs) });
+  return summarize(sessions, { sinceMs, now, skipped, notes, files: files.length, savings: readSavings(logFile, sinceMs, { root: project, projectsDir: dir }) });
 }
 
 /**
@@ -290,6 +306,17 @@ function summarize(sessions, { sinceMs, now, skipped, notes, files, savings = nu
     b.spawns++; b.tokens += a.tokens;
     delegation.savedOpusEquivalentTokens += Math.round(a.tokens * (1 - (PRICE_RATIO[a.model] ?? 1) / PRICE_RATIO.opus));
   }
+  // Savings log (hooks/post.agent.savings): measured subagent tokens per spawn.
+  // Measurable once spawns with a token count were logged; never summed with
+  // the transcript figure (the same spawns), the larger one stands.
+  const logged = savings && savings.delegation;
+  if (logged && logged.tokens > 0) {
+    delegation.measurable = true;
+    delegation.source = 'savings-log';
+    delegation.estimated = true; // the saving is derived (price ratio x measured tokens), not measured
+    delegation.logged = logged;
+    delegation.savedOpusEquivalentTokens = Math.max(delegation.savedOpusEquivalentTokens, logged.savedOpusEquivalentTokens);
+  }
   const totalTokens = sum((s) => s.tokens);
   const pluginInContext = sum((s) => s.plugin.total);
   const subagentTokens = sum((s) => s.plugin.subagentTokens);
@@ -307,7 +334,7 @@ function summarize(sessions, { sinceMs, now, skipped, notes, files, savings = nu
     benefit: {
       delegation,
       tokenGuard: savings && savings.tokenGuard.blocked
-        ? { measurable: false, estimated: true, note: 'ESTIMATE from the savings log: blocked call cost minus calls released unchanged', blocks: sum((s) => s.tokenGuardBlocks), ...savings.tokenGuard }
+        ? { measurable: true, estimated: true, note: 'blocks counted from the savings log; token value is an ESTIMATE: blocked call cost minus calls released unchanged', blocks: sum((s) => s.tokenGuardBlocks), ...savings.tokenGuard }
         : { measurable: false, note: 'no savings-log entries in the window - only block frequency is known', blocks: sum((s) => s.tokenGuardBlocks) },
       localLlm: savings && savings.localLlm.delegations
         ? { measurable: false, estimated: true, note: 'ESTIMATE from the savings log: output tokens Claude did not have to write', ...savings.localLlm }

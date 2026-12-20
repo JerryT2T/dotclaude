@@ -298,6 +298,10 @@ describe("targets — how much of the week stays, and when the burn ends by itse
   test("keep: 'everything' and a week that resets before the burn ends leave only the floor", () => {
     expect(bp.deriveKeep({ usage: usage({ weeklyUsed: 40, weeklyResetMin: 68 * 60 }), nowMs: NOW, hardness: "all" })).toMatchObject({ keepPct: bp.WEEK_FLOOR_PCT, why: "all" });
     expect(bp.deriveKeep({ usage: usage({ weeklyUsed: 40, weeklyResetMin: 5 * 60 }), nowMs: NOW })).toMatchObject({ keepPct: bp.WEEK_FLOOR_PCT, why: "expires" });
+    // #1400: a horizon clipped just before the reset still means the week expires.
+    const sliver = new Date(NOW + 450 * 60000 - 46000).toISOString();
+    expect(bp.deriveKeep({ usage: usage({ weeklyUsed: 74, weeklyResetMin: 450, hasWindow: false }), nowMs: NOW, horizonAt: sliver })).toMatchObject({ keepPct: bp.WEEK_FLOOR_PCT, why: "expires" });
+    expect(bp.deriveKeep({ usage: usage({ weeklyUsed: 74, weeklyResetMin: 450 }), nowMs: NOW, horizonAt: new Date(NOW + 3600000).toISOString(), horizonWhy: "week-reset" })).toMatchObject({ keepPct: bp.WEEK_FLOOR_PCT, why: "expires" });
   });
 
   test("keep: the person's own pace over the hours after the burn — and no margin on top", () => {
@@ -821,6 +825,30 @@ describe("other sessions — non-burn work goes first, the burn holds only at th
 
   test("a window that is really full pauses whoever else works", () => {
     expect(bp.gate(stateFor(plan, queue, u0), fresh({ sessionUsed: 98 }), NOW, null, foreign).decision).toBe("pause");
+  });
+
+  // #1401: to the limit only with a pre-armed OS resume trigger and no working session.
+  test("to the limit: an armed OS resume trigger and no working session lift the 97/99 caps", () => {
+    const armed = { env: { osResume: true } };
+    expect(bp.gate(stateFor(plan, queue, u0), fresh({ sessionUsed: 98 }), NOW, null).decision).toBe("pause");
+    expect(bp.gate(stateFor(plan, queue, u0), fresh({ sessionUsed: 98 }), NOW, null, armed).decision).toBe("spawn");
+    expect(bp.gate(stateFor(plan, queue, u0), fresh({ sessionUsed: 99.5 }), NOW, null, armed).decision).toBe("spawn");
+    expect(bp.gate(stateFor(plan, queue, u0), fresh({ sessionUsed: 100 }), NOW, null, armed).decision).toBe("pause");
+  });
+
+  test("to the limit: a working session brings the old caps back even with the trigger armed", () => {
+    const both = { env: { osResume: true, foreign: 1 } };
+    expect(bp.gate(stateFor(plan, queue, u0), fresh({ sessionUsed: 98 }), NOW, null, both).decision).toBe("pause");
+    expect(bp.toLimitOk(true, { count: 1 }, { osResume: true })).toBe(false);
+    expect(bp.toLimitOk(true, { count: 0 }, {})).toBe(false);
+    expect(bp.toLimitOk(true, { count: 0 }, { osResume: true })).toBe(true);
+  });
+
+  test("to the limit: the week keeps the pace need only, not the fixed 5 %", () => {
+    const k = bp.deriveKeep({ usage: usage({ weeklyUsed: 2, weeklyResetMin: 68 * 60 }), nowMs: NOW });
+    expect(k).toMatchObject({ keepPct: bp.MIN_KEEP_PCT, why: "minimum" });
+    expect(k.keepToLimitPct).toBeLessThan(bp.MIN_KEEP_PCT);
+    expect(k.keepToLimitPct).toBeGreaterThanOrEqual(bp.WEEK_FLOOR_PCT);
   });
 
   test("the week's last percent is theirs too: hold while only their share stands in the way", () => {

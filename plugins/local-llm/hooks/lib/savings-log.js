@@ -17,6 +17,9 @@
  *   estimate:false, see guard-followup.js; estTokens an upper bound). local-llm op: 'delegated' (estTokens = output Claude
  *   did not have to generate).
  *
+ *   delegation (post.agent.savings): op 'spawned', estimate:false, model,
+ *   tokens (measured subagent total), estTokens = opus-equivalent saving.
+ *
  *   The local-llm plugin ships an identical copy (separate plugin, no shared
  *   code) - keep both in step.
  */

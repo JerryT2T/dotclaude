@@ -126,16 +126,17 @@ function main(hook, deps = {}) {
   const withTitle = (text) => (title ? `${text}\n${title}` : text);
   if (!first) {
     return {
-      block: withTitle(`[governor ${hhmm}] Deferred again: ${P.pressedText(res, state)} (${res.reason}). Recorded as ${rec.id}; wait: node "${cli}" wait ${rec.id}. `
+      block: withTitle(`[governor ${hhmm}] Deferred again: ${P.pressedText(res, state)} (${res.reason}). Recorded as ${rec.id}; wait: node "${cli}" wait ${rec.id} --timeout 60m (Bash run_in_background, armed before this turn ends). `
         + 'Same rules as the first defer this session: exit 0 → re-run it yourself, never start it another way, continue other work.'),
     };
   }
   return {
     block: withTitle(`[governor ${hhmm}] Not starting this now — heavy work yields to ${yieldsTo}. Pressed: ${P.pressedText(res, state)} (${res.reason}).\n`
       + `This is a snapshot of the load at ${hhmm}, not a diagnosis of errors that show up later.\n`
-      + `Recorded as ${rec.id}. To wait for a slot run: node "${cli}" wait ${rec.id}  (bounded, default 15 min, --timeout 30m to change; fine with run_in_background). `
-      + `Exit 0 = admitted: then re-run the SAME command yourself, unchanged, from this session and directory and within ${passMin} min, under normal permissions (the gate lets it through once). Exit 2 = still pressed after the timeout.\n`
-      + 'Otherwise the governor tells you (this session or the next one in this repo) when the resources are free. Do NOT start it another way; defer the steps that depend on its result, report them as open, and continue with other work.'),
+      + `Recorded as ${rec.id}. Arm the waker NOW, before this turn ends: run node "${cli}" wait ${rec.id} --timeout 60m with Bash run_in_background (bounded; exit 0 = admitted, 2 = still pressed after the timeout). `
+      + 'Its task notification is what wakes this session when the resources are free: a session that ends its turn on a deferred step without it stays idle until the person writes again (a live idle session is never resumed). '
+      + `On exit 0 re-run the SAME command yourself, unchanged, from this session and directory and within ${passMin} min, under normal permissions (the gate lets it through once).\n`
+      + 'Do NOT start it another way; defer the steps that depend on its result, report them as open, and continue with other work while the waiter runs.'),
   };
 }
 

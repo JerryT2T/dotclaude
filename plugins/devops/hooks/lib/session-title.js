@@ -28,7 +28,7 @@ const path = require('path');
 const {
   WORK_PREFIX, SHIPPING_PREFIX, BATCH_PREFIX, CONCEPT_PREFIX, CONCEPT_WORKING_PREFIX,
   INTERRUPTED_PREFIX, LEGACY_PREFIXES, LEGACY, stripPrefixes, classify, leadingPrefix,
-  hasSubMark, withSubMark, carrySubMark, BAR, burnTitle, unburnTitle,
+  hasSubMark, withSubMark, carrySubMark, BAR, burnTitle, unburnTitle, prefixOf,
 } = require('./title-scheme');
 const { clampTitle, clampTopic, headWidth } = require('./title-budget');
 const { batchTopic } = require('./batch-topic');
@@ -237,6 +237,23 @@ function staleWorkTitle(current, terminalPrefix = null) {
 }
 
 /**
+ * #1382: the title a card-less turn leaves when the session title still holds a
+ * card's pending Team head (`⏳ ➜ 🤖🤖🤖 `) and no background work of the session is
+ * live (the caller proves that). The head is stale: it becomes the last settled
+ * outcome prefix, else `👉 ➜ ⚡ `. Any other title stays (`null`).
+ *
+ * @param {string|null} current
+ * @param {string|null} [settledPrefix]
+ * @returns {string|null}
+ */
+function stalePendingTitle(current, settledPrefix = null) {
+  if (typeof current !== 'string') return null;
+  const bare = hasSubMark(current) ? current.slice(SUB_LEN) : current;
+  if (!bare.startsWith(prefixOf('agents'))) return null;
+  return staleWorkTitle(current, settledPrefix);
+}
+
+/**
  * #833: the last `titlePrefix` a delegated ship returned in `text` (a
  * transcript slice), when it is a settled state — never an ⏳ one. `null`
  * when there is none.
@@ -421,6 +438,7 @@ module.exports = {
   readKnownTitle,
   isFreshSession,
   staleWorkTitle,
+  stalePendingTitle,
   lastTitlePrefix,
   lastSettledTitlePrefix,
   projectSlug,

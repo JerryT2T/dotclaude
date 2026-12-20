@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  scanOpenTasks, scanOpenTasksInFile, openTaskNames, labelFor, withoutOwnShipAgent, isConceptInfra, isDevServer, responseTaskId, isEmptyResponse, isBackgroundCall, responseLaunch, taskEnds,
+  scanOpenTasks, scanOpenTasksInFile, openTaskNames, labelFor, withoutOwnShipAgent, isConceptInfra, isDevServer, responseTaskId, isEmptyResponse, isBackgroundCall, responseLaunch, taskEnds, payloadOpenTasks, withPayloadTasks,
   AGENT_LAUNCH_MARKER, BASH_LAUNCH_MARKER, WORKFLOW_LAUNCH_MARKER,
 } from './pending-tasks.js';
 
@@ -1202,5 +1202,30 @@ describe('empty responses and structured background detection', () => {
     expect(isBackgroundCall({}, AUTO_BG_TEXT)).toBe(true);
     expect(isBackgroundCall({ run_in_background: false }, { stdout: 'ok' })).toBe(false);
     expect(isBackgroundCall(undefined, {})).toBe(false);
+  });
+});
+
+describe('Stop payload background_tasks (additive)', () => {
+  const tasks = [
+    { id: 'task-001', type: 'shell', status: 'running', description: 'run tests', command: 'npm test' },
+    { id: 'a1', type: 'subagent', status: 'running', description: 'x', agent_type: 'devops:builder' },
+    { id: 'm1', type: 'monitor', status: 'running', description: 'watch' },
+    { id: 'done1', type: 'shell', status: 'completed', description: 'old' },
+    { id: 'dev1', type: 'shell', status: 'running', command: 'npm run dev' },
+  ];
+  test('keeps running shell/subagent work, drops monitors, finished tasks and dev servers', () => {
+    expect(payloadOpenTasks(tasks).map(t => [t.id, t.kind, t.name])).toEqual([
+      ['task-001', 'task', 'run tests'],
+      ['a1', 'agent', 'devops:builder'],
+    ]);
+  });
+  test('an older Claude Code sends no field: nothing changes', () => {
+    expect(payloadOpenTasks(undefined)).toEqual([]);
+    const open = [{ id: 'x', kind: 'task', name: 'n' }];
+    expect(withPayloadTasks(open, undefined)).toEqual(open);
+  });
+  test('adds only what the transcript scan did not see', () => {
+    const open = [{ id: 'a1', kind: 'agent', name: 'builder' }];
+    expect(withPayloadTasks(open, tasks).map(t => t.id)).toEqual(['a1', 'task-001']);
   });
 });

@@ -840,6 +840,17 @@ test('load marker: session.start writes this session into ~/.claude/devops-mods-
   expect(rows[1]).toMatchObject({ surface: 'desktop', interactive: true })
 })
 
+test('a double session.start sets the mod state once (#1394)', async ($, on) => {
+  const { seen } = engine(on, { files: {} })
+  on('session.id', () => ({ value: 'sid-dup' }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const writes = seen.writes.filter(x => x.path.replace(/\\/g, '/').endsWith('/.claude/devops-mods-loaded.json'))
+  expect(writes.length).toBeGreaterThan(0)
+  const rows = JSON.parse(String(writes[writes.length - 1].text)).sessions
+  expect(rows.filter((r: { sid: string }) => r.sid === 'sid-dup')).toHaveLength(1)
+})
+
 // ---------------------------------------------------------------------------------------------
 // Band redesign (concept 20261115-1417-band-redesign): rules B1-B16.
 // ---------------------------------------------------------------------------------------------

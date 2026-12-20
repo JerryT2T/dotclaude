@@ -35,7 +35,7 @@ try {
 const RIGHTS_TAIL_BYTES = 4 * 1024 * 1024;
 
 /** The user's latest prompt asks to archive (de + en) — whole words only. */
-const USER_ASKS_ARCHIVE = /\barchiv(?:e|iere|ieren|ing)?\b/i;
+const USER_ASKS_ARCHIVE = /\barchiv(?:e|iere|ieren|ing)?\b|\barchi[a-z]{0,3}re[a-z]{0,2}\b/i; // 2nd: typos like "archiveire"
 
 /**
  * The user's latest prompt refuses the archive (de + en): "nicht archivieren",

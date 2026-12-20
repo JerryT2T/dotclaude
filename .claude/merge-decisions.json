@@ -679,6 +679,18 @@
         ]
       }
     ],
+    "plugins/devops/deep-knowledge/load-governor.md›resume paragraph›wait instruction": [
+      {
+        "ship": "batch/backlog-20261220",
+        "by": "JerryT2T",
+        "value": "60-min background waker text (#1386), wait sentence kept after it",
+        "decided": true,
+        "at": "2026-12-20T01:59:27.884Z",
+        "hunks": [
+          "f05bc8418781"
+        ]
+      }
+    ],
     "plugins/devops/deep-knowledge/project-instructions-snippet.md›devops text›version": [
       {
         "ship": "claude/project-thread-poydqb",
@@ -688,6 +700,18 @@
         "at": "2026-12-14T14:37:39.122Z",
         "hunks": [
           "a7d1dfaaf818"
+        ]
+      }
+    ],
+    "plugins/devops/deep-knowledge/project-instructions-snippet.md›devops text›version marker": [
+      {
+        "ship": "batch/backlog-20261220",
+        "by": "JerryT2T",
+        "value": "devops text (v5) with the reply-language line (#1379)",
+        "decided": true,
+        "at": "2026-12-20T01:59:27.884Z",
+        "hunks": [
+          "e4e6ee006d9b"
         ]
       }
     ],

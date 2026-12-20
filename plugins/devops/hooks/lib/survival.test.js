@@ -152,6 +152,15 @@ describe('checkSurvival — deletions, renames, versions', () => {
     expect(r.lost).toEqual([]);
   });
 
+  test('a bumped plain VERSION file is not a loss (#1398)', () => {
+    const anchor = setup({ VERSION: '0.12.0\n', 'a.js': 'a();\n' });
+    commit('main', { VERSION: '0.13.0\n' }, 'chore(release): v0.13.0');
+    const own = commit('feat', { VERSION: '0.12.1\n' }, 'chore: bump');
+    const cand = takeOurs();
+    const r = S.checkSurvival({ cwd: repo, anchor, upstream: 'main', candidate: cand, own });
+    expect(r.lost).toEqual([]);
+  });
+
   test('generated counts and hooks.json are not losses, a hand-written line still is (#1278)', () => {
     const readme = (n, extra = '') => `# Plugin\n<!--devops:count:hooks-->${n}<!--/devops:count:hooks--> hooks ·\n${extra}Intro text stays.\n`;
     const hooks = (n) => `{\n  "count": ${n}\n}\n`;

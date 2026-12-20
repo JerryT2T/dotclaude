@@ -137,8 +137,11 @@ in the script to measure whether the model acts on a new hook instruction.
 
 - `scripts/lib/trigger.js --prev X --new Y` decides the automatic run (decade boundary,
   once per decade, or the last audit 30+ days old); a manual run ignores it.
-- Not measurable from transcripts and reported as such: token-guard and local-llm
-  savings (no hook logs one). Delegation savings use a relative price table
-  (`lib/mining.js` `PRICE_RATIO`); gate catches are frequencies only.
+- Not measurable from transcripts: token-guard and local-llm savings. Their hooks write
+  ESTIMATES to the savings log (`~/.claude/devops-savings.jsonl`), read back by
+  `lib/mining.js` `readSavings` for the audited project only (by `cwd` / transcript path) and
+  flagged `estimated`. Delegation savings (`post.agent.savings`) are measured subagent tokens
+  times a relative price table (`PRICE_RATIO`), so the saving is an estimate too; gate catches
+  are frequencies only.
 - Transcripts carry no plugin version; runs are attributed by time window
   (since the last audit, default 30 days).

@@ -109,6 +109,10 @@ activity" above.
 predecessors in the body and make the issue name the shared cause and prove it
 (escalation), not file a fresh sibling.
 
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) the `gh issue list` above and the
+filing run through REST, and a foreign repo gets an access preflight and, when
+blocked, one script for the user's OS: `{PLUGIN_ROOT}/skills/auto-issue/deep-knowledge/cloud-and-access.md`.
+
 Delegate to `/auto-issue` via the **Skill** tool (never `gh issue create`; see
 `{PLUGIN_ROOT}/deep-knowledge/plugin-behavior.md` → "Issue Creation — Always
 Delegate") with a self-contained prompt:

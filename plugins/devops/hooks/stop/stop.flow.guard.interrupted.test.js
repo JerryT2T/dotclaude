@@ -159,7 +159,7 @@ describe("stop.flow.guard — F5 interrupted title", () => {
       "👉 ➜ 📚 Ideen", "📥 Batch – Ideen",
       "👉 ➜ 🧭 Billing", "🧭 Concept – Billing", "⏳ ➜ 🧭 Billing",
       "⏳ ➜ 🚀 Login-Fix", "🚀 Shipping – Login-Fix",
-      "⏳ ➜ 🤖🤖🤖 Refactor", "🟩 ➜ 🚀 Login-Fix", "👉 ➜ ⚡ Refactor",
+      "🟩 ➜ 🚀 Login-Fix", "👉 ➜ ⚡ Refactor",
       "Plain title",
     ]) {
       const dir = project();
@@ -168,6 +168,44 @@ describe("stop.flow.guard — F5 interrupted title", () => {
       } finally {
         cleanup(dir);
       }
+    }
+  });
+
+  // #1382: a card set `⏳ ➜ 🤖🤖🤖 <title>` for pending work; the work ended and a later turn
+  // closed without a card — the stale pending head must not stay.
+  test("#1382: a stale pending Team head at a card-less turn end is replaced, never kept", async () => {
+    const dir = project();
+    try {
+      const out = await stop(dir, { transcript_path: transcript(dir, "⏳ ➜ 🤖🤖🤖 Refactor") });
+      expect(out).toMatch(/"decision":"block"/);
+      const reason = JSON.parse(out).reason;
+      expect(reason).toContain("title:" + JSON.stringify("👉 ➜ ⚡ Refactor"));
+      expect(reason).not.toContain("⏳ ➜");
+    } finally {
+      cleanup(dir);
+    }
+    // An earlier settled outcome (🟩 card) with a dead agent is no proof the pending work finished: ⚡, not 🟩.
+    const dir2 = project();
+    try {
+      const p = transcript(dir2, "⏳ ➜ 🤖🤖🤖 Refactor");
+      const lines = fs.readFileSync(p, "utf8").trim().split("\n");
+      lines.splice(1, 0, JSON.stringify({ type: "custom-title", customTitle: "🟩 ➜ 🚀 Refactor", sessionId: SESSION }));
+      fs.writeFileSync(p, lines.join("\n") + "\n");
+      const reason2 = JSON.parse(await stop(dir2, { transcript_path: p })).reason;
+      expect(reason2).toContain("title:" + JSON.stringify("👉 ➜ ⚡ Refactor"));
+      expect(reason2).not.toContain("title:" + JSON.stringify("🟩 ➜ 🚀 Refactor"));
+    } finally {
+      cleanup(dir2);
+    }
+  });
+
+  test("#1382: a Team head stays while background work of the session is still live", async () => {
+    const dir = project();
+    try {
+      const p = notificationTranscript(dir, "⏳ ➜ 🤖🤖🤖 Refactor", { bash: true, bashCmd: "ng serve --port 4200" });
+      expect(await stop(dir, { transcript_path: p })).not.toContain("⏳ ➜ 🤖🤖🤖 Refactor\"");
+    } finally {
+      cleanup(dir);
     }
   });
 

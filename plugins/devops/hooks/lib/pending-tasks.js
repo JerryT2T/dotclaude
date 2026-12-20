@@ -707,6 +707,46 @@ function scanOpenTasks(transcriptContent, opts) {
   return [...open.entries()].map(([id, v]) => ({ id, kind: v.kind, name: v.name }));
 }
 
+/** `background_tasks[].type` of the Stop payload → the kind scanOpenTasks reports. Others (monitor, MCP task, cloud session) are waits, not work. */
+const PAYLOAD_TASK_KINDS = { shell: 'task', subagent: 'agent', workflow: 'workflow', teammate: 'agent' };
+
+/**
+ * The still-running work the Stop payload itself lists (`background_tasks`, documented at
+ * https://code.claude.com/docs/en/hooks#stop-input — newer Claude Code only), in the shape
+ * scanOpenTasks returns. Additive: an older Claude Code sends no field, so the transcript
+ * scan stays the base and this only adds tasks it did not see (by id). Same filters as the
+ * scan: concept plumbing and dev servers are not work. Never throws.
+ * @param {*} backgroundTasks — the payload's `background_tasks`
+ * @returns {Array<{ id: string, kind: 'agent'|'task'|'workflow', name: string }>}
+ */
+function payloadOpenTasks(backgroundTasks) {
+  if (!Array.isArray(backgroundTasks)) return [];
+  const out = [];
+  for (const t of backgroundTasks) {
+    if (!t || typeof t !== 'object') continue;
+    const kind = PAYLOAD_TASK_KINDS[t.type];
+    if (!kind || String(t.status || '').toLowerCase() !== 'running') continue;
+    const id = typeof t.id === 'string' && ID_ONLY_RE.test(t.id) ? t.id : '';
+    if (!id) continue;
+    const input = { command: t.command, description: t.description };
+    if (kind === 'task' && (isConceptInfra(input) || isDevServer(input))) continue;
+    const base = kind === 'agent' ? { subagent_type: t.agent_type, description: t.description }
+      : kind === 'workflow' ? { name: t.name } : input;
+    out.push({ id, kind, name: labelFor(base, kind, '') });
+  }
+  return out;
+}
+
+/**
+ * `open` plus the payload's running tasks the transcript scan did not find (by id).
+ * @param {Array<{ id: string }>} open
+ * @param {*} backgroundTasks
+ */
+function withPayloadTasks(open, backgroundTasks) {
+  const seen = new Set((open || []).map(t => t && t.id));
+  return [...(open || []), ...payloadOpenTasks(backgroundTasks).filter(t => !seen.has(t.id))];
+}
+
 /** Chunk size when the whole transcript has to be streamed. */
 const FULL_SCAN_CHUNK_BYTES = 4 * 1024 * 1024;
 /** A tool_use line of a tool that can launch, resume or stop background work. */
@@ -883,6 +923,8 @@ module.exports = {
   isConceptInfra,
   isDevServer,
   scanOpenTasks,
+  payloadOpenTasks,
+  withPayloadTasks,
   scanOpenTasksInFile,
   openTaskNames,
   taskEnds,

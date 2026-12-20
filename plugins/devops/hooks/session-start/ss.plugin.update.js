@@ -7,6 +7,8 @@
  * @description Auto-update plugin marketplace clones, rebuild cache, and update registry.
  *   Workaround for anthropics/claude-code#14061 — Desktop never runs git pull
  *   on marketplace clones and never rebuilds the plugin cache.
+ *   Status checked 2026-12-20: #14061 is still OPEN (no linked fix, no fixing
+ *   release; last event 2026-11-20) — keep this workaround.
  *   Shares the same update logic as /auto-update (see SKILL.md).
  *
  *   CHANNEL-AWARE (ring model): once the repo has a stable/* tag, the clone is

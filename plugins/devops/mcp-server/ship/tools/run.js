@@ -80,6 +80,8 @@ export const TURN_PARK_MS = Object.freeze({
 const TURN_NOTE_MS = 30_000;
 const fmtMin = (ms) => `${Math.floor(ms / 60_000)}:${String(Math.floor((ms % 60_000) / 1000)).padStart(2, "0")} min`;
 
+const LEDGER_PATH = ".claude/merge-decisions.json";
+
 /** One restored or decided lost hunk (needs "merge-decisions" → re-call). */
 export const resolvedHunkSchema = z.object({
   hunk: z.string().describe("The lost hunk's id (needs.detail.lost[].id)."),
@@ -262,8 +264,8 @@ function defaultDeps() {
     survival: survivalGate,
     recordDecisions,
     probe: probeCiQuota,
-    treeHash: async (cwd) => {
-      try { return (await import("../lib/test-results.js")).treeKey(cwd)?.treeHash || null; } catch { return null; }
+    treeHash: async (cwd, opts) => {
+      try { return (await import("../lib/test-results.js")).treeKey(cwd, opts)?.treeHash || null; } catch { return null; }
     },
     checkpoint: { open: (cwd) => cp.openCheckpoint(cwd), write: cp.writeCheckpoint, record: cp.recordShipStep },
     recordTiming,
@@ -613,6 +615,9 @@ async function runStages(params, deps, held) {
       out.bump = v;
       if (v.needs === "version-file-missing") return needs("version-file-missing", { hint: v.hint });
       bumpResult = v;
+      // #1398: the tree the green build + bump produced. A merge-decisions re-call that only adds the ledger leaves
+      // it unchanged, so a version-relative buildCmd is not rerun against the bumped version.
+      if (v.success && !v.skipped) saveRun({ bumpTree: await deps.treeHash(cwd, { exclude: [LEDGER_PATH] }) });
       if (!v.success && !v.skipped) {
         // Never bump twice: the checkpoint now carries the raised version.
         return needs("bump-mismatch", { vNew: v.vNew, mismatches: v.mismatches || [] }, { hint: "bring the listed files to vNew by hand, then call ship_run again (the bump is not repeated)" });
@@ -631,7 +636,8 @@ async function runStages(params, deps, held) {
     if (!merged && bumped && params.mergeDecisions && params.mergeDecisions.resolved && params.mergeDecisions.resolved.length && pre.mode === "git") {
       const blocked = contentGate("resume", pre.base, pre.branch);
       if (blocked) return blocked;
-      if ((await deps.treeHash(cwd)) !== run.buildTree) {
+      const ledgerOnly = !!run.bumpTree && (await deps.treeHash(cwd, { exclude: [LEDGER_PATH] })) === run.bumpTree;
+      if (!ledgerOnly && (await deps.treeHash(cwd)) !== run.buildTree) {
         const b = await buildCall(buildParams);
         if (!b.success) return needs("build-red", { steps: (b.steps || []).filter((s) => s && !s.success), afterMergeDecisions: true });
         saveRun({ buildTree: await deps.treeHash(cwd), build: { ...(run.build || {}), steps: b.steps || [], testScope: b.testScope || null, fullSuiteVia: b.fullSuiteVia || null } });

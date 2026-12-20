@@ -132,6 +132,15 @@ describe("titleStateForKey / hasMandatoryStep", () => {
     expect(hasMandatoryStep({ validation: [{ waitsOn: "user", status: "met" }] })).toBe(false);
   });
 
+  test("an open offer (optional, out-of-scope, cleanup, ship-foreign) keeps green (#1383)", () => {
+    for (const o of [{ optional: true }, { finding: "out-of-scope" }, { kind: "cleanup" }, { kind: "ship-foreign" }]) {
+      expect(hasMandatoryStep({ variant: "fallback", open: [{ text: "x", reply: "y", ...o }] }), JSON.stringify(o)).toBe(false);
+    }
+    expect(hasMandatoryStep({ open: [{ text: "x", finding: "in-scope" }] })).toBe(true);
+    expect(hasMandatoryStep({ open: [{ text: "a", optional: true }, "b"] })).toBe(true);
+    expect(titlePrefixFor({ variant: "fallback", open: [{ text: "x", finding: "out-of-scope" }] }, deps)).toBe(SESSION_PREFIX.system);
+  });
+
   test("an optional final check keeps 🟩: finished work with only a skippable look is not the user's move", () => {
     expect(hasMandatoryStep({ userFinalTest: [{ action: "Band-Card ansehen", optional: true }] })).toBe(false);
     expect(hasMandatoryStep({ userFinalTest: [{ action: "a", optional: true }, "b"] })).toBe(true);

@@ -100,6 +100,13 @@ describe('plugin-audit mining', () => {
     expect(r.tokenGuard).toMatchObject({ blocked: 2, released: 1, avoidedEstimate: 1000 });
     expect(r.localLlm).toEqual({ delegations: 1, estTokens: 300 });
     expect(readSavings(path.join(dir, 'missing.jsonl'), 0)).toBeNull();
+    // other projects' delegation lines are filtered by cwd (worktrees count), then by transcript dir
+    const g = path.join(dir, 'proj.jsonl');
+    const D = (o) => L({ source: 'delegation', op: 'spawned', model: 'sonnet', tokens: 1000, estTokens: 400, ...o });
+    fs.writeFileSync(g, [D({ cwd: '/work/mine' }), D({ cwd: '/work/mine/.claude/worktrees/x' }), D({ cwd: '/work/other' }),
+      D({ transcript: '/home/.claude/projects/mine/s.jsonl' }), D({ transcript: '/elsewhere/s.jsonl' })].join('\n'));
+    const p = readSavings(g, 0, { root: '/work/mine', projectsDir: '/home/.claude/projects' });
+    expect(p.delegation).toMatchObject({ spawns: 3, tokens: 3000, savedOpusEquivalentTokens: 1200, estimated: true });
     fs.rmSync(dir, { recursive: true, force: true });
   });
 });

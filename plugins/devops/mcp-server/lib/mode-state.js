@@ -22,7 +22,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { hasPending, normalizeConcept } from "./pending.js";
+import { hasPending, normalizeConcept, normalizePending } from "./pending.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -164,8 +164,9 @@ export function titleStateForKey(key, ctx = {}) {
 /**
  * True when the card carries a MANDATORY user step: an open point, a
  * required user test (`userTest`, `userFinalTest`) or a requirement that
- * waits on the user. Raises a 🟩 state to 👉. Optional follow-ups (a
- * promote offer) are no field here and keep 🟩, and so does a
+ * waits on the user. Raises a 🟩 state to 👉. An `open` item that is only an
+ * offer (`optional: true`, `finding: "out-of-scope"`, `kind: "cleanup"` /
+ * `"ship-foreign"`) keeps 🟩 (#1383), and so does a
  * `userFinalTest` item marked `optional: true` — a check the user may skip
  * because the work is done and verified (a visual sanity look).
  *
@@ -174,7 +175,9 @@ export function titleStateForKey(key, ctx = {}) {
  */
 export function hasMandatoryStep(params) {
   const nonEmpty = (a) => Array.isArray(a) && a.some((x) => (typeof x === "string" ? x.trim() : x && (x.text || x.action)));
-  if (nonEmpty(params && params.open)) return true;
+  const openItems = Array.isArray(params && params.open) ? params.open : [];
+  const offer = (x) => x && typeof x === "object" && (x.optional === true || x.finding === "out-of-scope" || x.kind === "cleanup" || x.kind === "ship-foreign");
+  if (nonEmpty(openItems.filter((x) => !offer(x)))) return true;
   if (nonEmpty(params && params.userTest)) return true;
   const finalTests = Array.isArray(params && params.userFinalTest) ? params.userFinalTest : [];
   if (nonEmpty(finalTests.filter((x) => !(x && typeof x === "object" && x.optional === true)))) return true;
@@ -255,6 +258,17 @@ function variantOutcome(params) {
   return S.prefixOf(id, { mandatory: hasMandatoryStep(params) });
 }
 
+/** True when every pending entry is a backgrounded task: plain waiting, no team (#1381). */
+export function onlyTasksPending(pending) {
+  const items = normalizePending(pending);
+  return items.length > 0 && items.every((it) => it.kind === "task");
+}
+
+/** `⏳ ` for pending shell tasks only (nothing to call a team), else the Team head `⏳ ➜ 🤖🤖🤖 `. */
+function pendingPrefix(pending) {
+  return onlyTasksPending(pending) ? S.BARE_WORK : SESSION_PREFIX.agents;
+}
+
 /**
  * The session-title prefix this card leaves behind, or `null` when an armed
  * batch owns the title and the card must not touch it. `""` means "plain
@@ -293,7 +307,7 @@ function variantOutcome(params) {
 export function titlePrefixFor(params, { hasPending, hasConcept, outcome, current = null }) {
   const loadWait = typeof current === "string" && S.classify(current) === "load-wait"
     ? S.leadingPrefix(current).prefix : null;
-  const outcomeOf = (pending) => (pending ? loadWait || SESSION_PREFIX.agents : (outcome || variantOutcome)(params));
+  const outcomeOf = (pending) => (pending ? loadWait || pendingPrefix(params.pending) : (outcome || variantOutcome)(params));
   const shipRunning = typeof current === "string" && S.classify(current) === "shipping"
     && !SHIP_ENDING_VARIANTS.has(params.variant);
   const waiting = shipRunning ? null : SESSION_PREFIX["concept-waiting"];

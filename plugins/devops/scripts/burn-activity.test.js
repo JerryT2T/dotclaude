@@ -313,3 +313,32 @@ describe("the shutdown watcher waits for a burn that comes back", () => {
     expect(s.sessions.map((x) => x.id)).toEqual(["A"]);
   });
 });
+
+describe("the OS resume trigger (#1401)", () => {
+  const T0 = Date.parse("2026-12-20T22:00:00Z");
+  const fireAt = new Date(T0 + 5 * 3600000).toISOString();
+  const reg = (v) => () => v;
+  test("only a registered job counts; the first session owns it, a second one only reads it", () => {
+    const file = pjoin(dir, "activity.json");
+    expect(ba.resumeArmed({ now: T0, file, registered: reg(true) })).toBe(false);
+    expect(() => ba.armResume({ session: "a", name: "burn-resume", fireAt, now: T0, file, registered: reg(false) })).not.toThrow();
+    expect(ba.armResume({ session: "a", name: "burn-resume", fireAt, now: T0, file, registered: reg(false) }).armed).toBe(false);
+    expect(ba.armResume({ session: "a", name: "burn-resume", fireAt, now: T0, file, registered: reg(true) })).toMatchObject({ armed: true, owner: true });
+    expect(ba.armResume({ session: "b", name: "burn-resume-b", fireAt, now: T0 + 60000, file, registered: reg(true) })).toMatchObject({ armed: true, owner: false, ownerSession: "a", name: "burn-resume" });
+    expect(ba.resumeArmed({ now: T0 + 1000, file, registered: reg(true) })).toBe(true);
+    expect(ba.resumeArmed({ now: T0 + 1000, file, registered: reg(false) })).toBe(false);
+    expect(ba.resumeArmed({ now: T0 + 7 * 3600000, file, registered: reg(true) })).toBe(false);
+  });
+  test("an unrelated job name, a far-future fire time and a spent trigger never arm it", () => {
+    const file = pjoin(dir, "activity2.json");
+    expect(ba.armResume({ session: "a", name: "home-backup", fireAt, now: T0, file, registered: reg(true) })).toMatchObject({ ok: false, armed: false });
+    expect(ba.armResume({ session: "a", name: "burn-resume", fireAt: new Date(T0 + 30 * 3600000).toISOString(), now: T0, file, registered: reg(true) })).toMatchObject({ ok: false, armed: false });
+    expect(ba.resumeArmed({ now: T0, file, registered: reg(true) })).toBe(false);
+    ba.armResume({ session: "a", name: "burn-resume", fireAt, now: T0, file, registered: reg(true) });
+    // fired: no 45-minute grace, the one-shot is spent
+    expect(ba.resumeArmed({ now: T0 + 5 * 3600000 + 60000, file, registered: reg(true) })).toBe(false);
+    // a spent trigger is replaced by the next session's arm
+    const f2 = new Date(T0 + 10 * 3600000 + 4 * 3600000).toISOString();
+    expect(ba.armResume({ session: "b", name: "burn-resume-b", fireAt: f2, now: T0 + 10 * 3600000, file, registered: reg(true) })).toMatchObject({ armed: true, owner: true, ownerSession: "b" });
+  });
+});

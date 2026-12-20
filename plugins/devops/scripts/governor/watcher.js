@@ -233,7 +233,7 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
 
     // Culprit per pressed resource (state.json → gate message, `governor wait`); a foreign app hogging a
     // resource over budget gets one toast per hour.
-    st.culprit = P.culprits(procs, classes, [...new Set([...st.pressure.priority, ...st.pressure.over])], st.prio.active);
+    st.culprit = P.culprits(procs, classes, [...new Set([...st.pressure.priority, ...st.pressure.over])], st.prio.active, st.tracked, cfg.heavy.churnPerScan);
     for (const r of st.pressure.over) {
       const c = st.culprit[r];
       if (!P.isHog(c, r, cfg, sm.sys.totalMB) || t - (st.hogAt[c.name] ?? -Infinity) < 3600000) continue;

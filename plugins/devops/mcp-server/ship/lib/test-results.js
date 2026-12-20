@@ -56,12 +56,12 @@ export function normalizeCmd(cmd) {
  * The tree key for `cwd` — `{ treeHash, method: "head" | "worktree" }`, or null
  * outside a git repo / on any git failure (callers then simply run the suite).
  */
-export function treeKey(cwd) {
+export function treeKey(cwd, { exclude = [] } = {}) {
   let tmp = null;
   try {
     // --no-optional-locks: never take the real index.lock for a stat refresh.
     const status = git(cwd, ["--no-optional-locks", "status", "--porcelain", "--untracked-files=all"]);
-    if (status.trim() === "") {
+    if (status.trim() === "" && !exclude.length) {
       return { treeHash: git(cwd, ["rev-parse", "HEAD^{tree}"]).trim(), method: "head" };
     }
     const indexPath = resolve(cwd, git(cwd, ["rev-parse", "--git-path", "index"]).trim());
@@ -69,6 +69,8 @@ export function treeKey(cwd) {
     if (existsSync(indexPath)) copyFileSync(indexPath, tmp);
     const env = { GIT_INDEX_FILE: tmp };
     git(cwd, ["add", "-A"], env);
+    // Paths left out of the key (#1398: the merge-decisions ledger changes no code the build saw).
+    if (exclude.length) git(cwd, ["rm", "--cached", "-q", "--ignore-unmatch", "--", ...exclude], env);
     const treeHash = git(cwd, ["write-tree"], env).trim();
     return /^[0-9a-f]{40,64}$/.test(treeHash) ? { treeHash, method: "worktree" } : null;
   } catch {
