@@ -164,8 +164,9 @@ export function titleStateForKey(key, ctx = {}) {
 /**
  * True when the card carries a MANDATORY user step: an open point, a
  * required user test (`userTest`, `userFinalTest`) or a requirement that
- * waits on the user. Raises a 🟩 state to 👉. Optional follow-ups (a
- * promote offer) are no field here and keep 🟩, and so does a
+ * waits on the user. Raises a 🟩 state to 👉. An `open` item that is only an
+ * offer (`optional: true`, `finding: "out-of-scope"`, `kind: "cleanup"` /
+ * `"ship-foreign"`) keeps 🟩 (#1383), and so does a
  * `userFinalTest` item marked `optional: true` — a check the user may skip
  * because the work is done and verified (a visual sanity look).
  *
@@ -174,7 +175,9 @@ export function titleStateForKey(key, ctx = {}) {
  */
 export function hasMandatoryStep(params) {
   const nonEmpty = (a) => Array.isArray(a) && a.some((x) => (typeof x === "string" ? x.trim() : x && (x.text || x.action)));
-  if (nonEmpty(params && params.open)) return true;
+  const openItems = Array.isArray(params && params.open) ? params.open : [];
+  const offer = (x) => x && typeof x === "object" && (x.optional === true || x.finding === "out-of-scope" || x.kind === "cleanup" || x.kind === "ship-foreign");
+  if (nonEmpty(openItems.filter((x) => !offer(x)))) return true;
   if (nonEmpty(params && params.userTest)) return true;
   const finalTests = Array.isArray(params && params.userFinalTest) ? params.userFinalTest : [];
   if (nonEmpty(finalTests.filter((x) => !(x && typeof x === "object" && x.optional === true)))) return true;
