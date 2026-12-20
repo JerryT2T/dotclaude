@@ -383,7 +383,10 @@ function trackJobs(prev, jobs, now, cfg, ctx = {}) {
     // list is reused (same pid set) and the last churn value is kept.
     const before = new Set((p.pids || []).map((x) => x.pid));
     const samePids = before.size === j.pids.length && j.pids.every((x) => before.has(x.pid));
-    const churn = !known ? 0 : samePids ? (p.churn || 0) : j.pids.filter((x) => !before.has(x.pid)).length;
+    const fresh = !known || samePids ? 0 : j.pids.filter((x) => !before.has(x.pid)).length;
+    const churn = !known ? 0 : samePids ? (p.churn || 0) : fresh;
+    // `churnNow` is the latest scan's churn only (0 on a reused list): it alone makes a job heavy at once, so a
+    // stale carried `churn` of an idle job never caps it or names it culprit under foreign CPU load.
     // "Heavy" is measured on CPU, GPU and disk; RAM only says which pressure the job feeds.
     const loads = loadedResources(j, th, { diskBusy: ctx.diskBusy !== false });
     if (Number.isFinite(th.churnPerScan) && churn >= th.churnPerScan && !loads.includes('cpu')) loads.push('cpu');
@@ -406,7 +409,7 @@ function trackJobs(prev, jobs, now, cfg, ctx = {}) {
     out[j.id] = {
       ...p, id: j.id, rootPid: j.rootPid, startMs: j.startMs, name: j.name, cmd: j.cmd, session: j.session, pids: j.pids,
       cpuPct: j.cpuPct, gpuPct: j.gpuPct, ioBps: j.ioBps, iops: j.iops, memMB: j.memMB,
-      overSince, lastOver, heavySince, heavy: heavySince !== null, res, gpu, kind, churn,
+      overSince, lastOver, heavySince, heavy: heavySince !== null, res, gpu, kind, churn, churnNow: fresh,
       cmdKind: p.cmdKind || (fg && fg.kind) || null,
       peakMB: Math.max(p.peakMB || 0, j.memMB || 0),
     };
@@ -597,7 +600,7 @@ function aggregateHeavy(jobs, prio, over, now, cfg) {
   // churnPerScan new children in its last scan is heavy at once.
   if (Number.isFinite(cfg.heavy.churnPerScan)) {
     for (const j of Object.values(jobs)) {
-      if (j.heavy || j.kind === 'user-app' || j.kind === 'server' || !((j.churn || 0) >= cfg.heavy.churnPerScan)) continue;
+      if (j.heavy || j.kind === 'user-app' || j.kind === 'server' || !((j.churnNow || 0) >= cfg.heavy.churnPerScan)) continue;
       out[j.id] = { ...j, heavy: true, heavySince: now, res: Array.from(new Set([...(j.res || []), 'cpu'])) };
     }
   }
@@ -711,11 +714,11 @@ function culprits(procs, classes, resources, prioActive = {}, jobs = null, churn
     for (const g of groups.values()) if (g[r] > 0 && (!top || g[r] > top[r])) top = g;
     // A Claude job spawning short-lived children (#1387) is the cause of the CPU Defender and the OS
     // spend scanning and hosting them: name the job, not the OS process, unless a foreign app burns more.
-    const churner = r === 'cpu' ? Object.values(jobs || {}).filter((j) => (j.churn || 0) >= (churnMin ?? 8))
-      .sort((a, b) => (b.churn || 0) - (a.churn || 0))[0] : null;
+    const churner = r === 'cpu' ? Object.values(jobs || {}).filter((j) => (j.churnNow || 0) >= (churnMin ?? 8))
+      .sort((a, b) => (b.churnNow || 0) - (a.churnNow || 0))[0] : null;
     if (churner && (!top || top.cls === 'os' || top.cls === 'claude' || top.cls === 'infra' || top.cpu <= (churner.cpuPct || 0))) {
       const label = churner.cmdKind || commandKind(churner.cmd) || churner.name || '?';
-      out[r] = { name: label, cls: 'claude', value: Math.round((churner.cpuPct || 0) * 10) / 10, text: `CPU: ${label} (claude) spawning ${churner.churn} processes per scan` };
+      out[r] = { name: label, cls: 'claude', value: Math.round((churner.cpuPct || 0) * 10) / 10, text: `CPU: ${label} (claude) spawning ${churner.churnNow} processes per scan` };
       continue;
     }
     if (!top) continue;
