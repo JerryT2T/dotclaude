@@ -827,6 +827,30 @@ describe("other sessions — non-burn work goes first, the burn holds only at th
     expect(bp.gate(stateFor(plan, queue, u0), fresh({ sessionUsed: 98 }), NOW, null, foreign).decision).toBe("pause");
   });
 
+  // #1401: to the limit only with a pre-armed OS resume trigger and no working session.
+  test("to the limit: an armed OS resume trigger and no working session lift the 97/99 caps", () => {
+    const armed = { env: { osResume: true } };
+    expect(bp.gate(stateFor(plan, queue, u0), fresh({ sessionUsed: 98 }), NOW, null).decision).toBe("pause");
+    expect(bp.gate(stateFor(plan, queue, u0), fresh({ sessionUsed: 98 }), NOW, null, armed).decision).toBe("spawn");
+    expect(bp.gate(stateFor(plan, queue, u0), fresh({ sessionUsed: 99.5 }), NOW, null, armed).decision).toBe("spawn");
+    expect(bp.gate(stateFor(plan, queue, u0), fresh({ sessionUsed: 100 }), NOW, null, armed).decision).toBe("pause");
+  });
+
+  test("to the limit: a working session brings the old caps back even with the trigger armed", () => {
+    const both = { env: { osResume: true, foreign: 1 } };
+    expect(bp.gate(stateFor(plan, queue, u0), fresh({ sessionUsed: 98 }), NOW, null, both).decision).toBe("pause");
+    expect(bp.toLimitOk(true, { count: 1 }, { osResume: true })).toBe(false);
+    expect(bp.toLimitOk(true, { count: 0 }, {})).toBe(false);
+    expect(bp.toLimitOk(true, { count: 0 }, { osResume: true })).toBe(true);
+  });
+
+  test("to the limit: the week keeps the pace need only, not the fixed 5 %", () => {
+    const k = bp.deriveKeep({ usage: usage({ weeklyUsed: 2, weeklyResetMin: 68 * 60 }), nowMs: NOW });
+    expect(k).toMatchObject({ keepPct: bp.MIN_KEEP_PCT, why: "minimum" });
+    expect(k.keepToLimitPct).toBeLessThan(bp.MIN_KEEP_PCT);
+    expect(k.keepToLimitPct).toBeGreaterThanOrEqual(bp.WEEK_FLOOR_PCT);
+  });
+
   test("the week's last percent is theirs too: hold while only their share stands in the way", () => {
     // keep 5, their share 2.25: at 7.4 % left the burn has 0.15 % — an S at max costs 0.4 %
     const g = bp.gate(stateFor(plan, queue, u0), fresh({ weeklyUsed: 92.6 }), NOW, null, foreign);

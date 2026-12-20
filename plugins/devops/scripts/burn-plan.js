@@ -108,6 +108,7 @@ const MACHINE_LANE_CAP = 6;       // lanes of every burn session on this PC toge
 const SESSION_RESERVE_PCT = 8;    // BLIND mode only: stop spawning at 92 % of the 5-hour window
 const WINDOW_TARGET_PCT = 99;     // a task starts while its whole projected run stays at or below this
 const WINDOW_SMALL_PCT = 95;      // below this a small task still starts when no projected run fits
+const WINDOW_LIMIT_PCT = 100;     // to the limit: only with every post-limit step owned by a non-LLM mechanism (see toLimitOk)
 const WINDOW_STOP_PCT = 97;       // from here the window counts as full: pause until its reset
 const LANE_HEADROOM = 1.25;       // plan the window's end 25 % faster than the estimate says
 const WEEK_FLOOR_PCT = 1;         // "everything": the reading's own resolution stays
@@ -339,6 +340,8 @@ function deriveKeep({ usage, nowMs, horizonAt = null, horizonWhy = null, hardnes
   const keep = Math.max(MIN_KEEP_PCT, paceNeed, prior);
   return {
     keepPct: round1(Math.min(100, keep)),
+    // What stays when a burn runs to the limit (#1401): the pace need alone, no fixed MIN_KEEP_PCT on top.
+    keepToLimitPct: round1(Math.min(100, Math.max(WEEK_FLOOR_PCT, paceNeed, prior))),
     why: keep === prior && prior > paceNeed ? 'even-share' : keep === paceNeed && paceNeed > MIN_KEEP_PCT ? 'pace' : 'minimum',
     hoursAfter: round1(hoursAfter),
     paceNeedPct: round1(paceNeed),
@@ -354,6 +357,7 @@ function deriveTarget({ usage, nowMs, pc = 'on', hardness = 'expiring', horizon,
     pc: pc === 'off' ? 'off' : 'on',
     hardness: hardness === 'all' ? 'all' : 'expiring',
     keepPct: k.keepPct,
+    keepToLimitPct: k.keepToLimitPct !== undefined ? k.keepToLimitPct : k.keepPct,
     keepWhy: k.why,
     horizonAt: h.horizonAt,
     horizonWhy: h.why,
@@ -598,7 +602,7 @@ function laneTarget({ usage, keepPct, horizonAt, nowMs, profile, cal, laneCap = 
   let need;
   if (usage.hasWindow !== false) {
     const hours = Math.max(0.25, (usage.sessionResetMin != null ? usage.sessionResetMin : 300) / 60);
-    const room = Math.max(0, WINDOW_TARGET_PCT - usage.sessionUsed - foreign.windowPct);
+    const room = Math.max(0, (env.osResume === true && foreign.count === 0 ? WINDOW_LIMIT_PCT : WINDOW_TARGET_PCT) - usage.sessionUsed - foreign.windowPct);
     const rate = isPos(windowRate) ? windowRate : laneHourly(profile, cal) * SESSION_PER_WEEKLY_DEFAULT;
     need = (room * LANE_HEADROOM) / (rate * hours) / share;
   } else {
@@ -1204,6 +1208,10 @@ function costSkew(s, usage, cal) {
  * round for small tasks when none is queued); above it the burn waits for
  * the busy lanes, holds for non-burn sessions, or pauses until the reset.
  */
+function toLimitOk(burnActive, foreign, env) {
+  return !!burnActive && foreign.count === 0 && !!(env && env.osResume === true);
+}
+
 function gate(state, usage, nowMs, calibration, { claim = true, env = {} } = {}) {
   const s = clone(state);
   // A burn that was switched on again while the usage could not be read
@@ -1222,7 +1230,13 @@ function gate(state, usage, nowMs, calibration, { claim = true, env = {} } = {})
   const refill = burnActive && s.refill && s.refill.enabled ? s.refill : null;
   // A run with the burn switched off is a normal session: it yields to nobody.
   const foreign = foreignReserve(burnActive ? env : {}, cal);
-  const keepBase = burnActive && s.target && Number.isFinite(s.target.keepPct) ? s.target.keepPct : s.reservePct;
+  // #1401: the burn may run to the limit when nothing after it needs the model — an OS-level resume
+  // trigger armed before the limit (the shutdown watcher already owns PC-off) — and no working
+  // session of the person is in the way. Foreign sessions keep the 97/99 caps and the full keep.
+  const toLimit = toLimitOk(burnActive, foreign, env);
+  const keepBase = burnActive && s.target && Number.isFinite(s.target.keepPct)
+    ? (toLimit && Number.isFinite(s.target.keepToLimitPct) ? s.target.keepToLimitPct : s.target.keepPct)
+    : s.reservePct;
   // With nothing in flight nothing comes back by itself: a wait for a round
   // that may never report, or a hold on an unreadable usage, names the
   // one-shot cron that calls the gate again.
@@ -1480,7 +1494,9 @@ function gate(state, usage, nowMs, calibration, { claim = true, env = {} } = {})
 
   // --- fit ---
   const hasWindow = usage.hasWindow !== false;
-  const windowLimit = WINDOW_TARGET_PCT - foreign.windowPct;
+  const windowTarget = toLimit ? WINDOW_LIMIT_PCT : WINDOW_TARGET_PCT;
+  const windowSmall = toLimit ? WINDOW_LIMIT_PCT : WINDOW_SMALL_PCT;
+  const windowLimit = windowTarget - foreign.windowPct;
   const lanesAfter = s.inFlight.length + 1;
   const projectWindow = (t) => usage.sessionUsed + rate * lanesAfter * taskHours(t.size, taskProfile(t, runProfile), cal);
   const fitsBudget = (t) => skew * taskCost(t.size, taskProfile(t, runProfile), cal) <= budgetLeft;
@@ -1488,7 +1504,7 @@ function gate(state, usage, nowMs, calibration, { claim = true, env = {} } = {})
   // otherwise it would wait forever; its hard stop is what salvage is for.
   const fitsWindow = (t) => !hasWindow || projectWindow(t) <= windowLimit || usage.sessionUsed < FRESH_WINDOW_PCT;
   // From here on nothing new starts in this window.
-  const windowFull = hasWindow && usage.sessionUsed >= WINDOW_SMALL_PCT - foreign.windowPct;
+  const windowFull = hasWindow && usage.sessionUsed >= windowSmall - foreign.windowPct;
 
   // --- refill: the next round of tasks, asked for before the lanes run dry ---
   // A round costs about one small task, and it has to leave room for at least one result.
@@ -2206,7 +2222,7 @@ function machineEnv(session, file, s, now) {
     const b = ba.beat({ session, state: file, status: s.status === 'draining' ? 'draining' : 'running', lanes: s.lanes, lanesBusy: s.inFlight.length, queue: s.queue.length, now });
     const f = ba.foreignSessions({ session, now });
     const pcBusy = governorBusy(now);
-    return { burnSessions: b.running, peerBusyLanes: b.peerBusyLanes || 0, foreign: f.count, foreignNames: f.names, pc: b.pc ? b.pc.choice : null, ...(pcBusy ? { pcBusy } : {}) };
+    return { burnSessions: b.running, peerBusyLanes: b.peerBusyLanes || 0, foreign: f.count, foreignNames: f.names, pc: b.pc ? b.pc.choice : null, osResume: ba.resumeArmed({ now }), ...(pcBusy ? { pcBusy } : {}) };
   } catch {
     return {};
   }
@@ -2941,7 +2957,7 @@ module.exports = {
   removeStaleLock, retarget, rederiveTarget, governorBusy,
   STATE_VERSION, RESERVE_PCT, LANE_CAP, SESSION_RESERVE_PCT, MIN_SPENDABLE_PCT, MIN_OFFER_PCT,
   UPLIFT_FLOOR, USAGE_FRESH_MIN, HOLD_LIMIT, SESSION_PER_WEEKLY_DEFAULT, BLIND_FRACTION, BLIND_SAFETY, PROFILES, PROFILE_ORDER, SIZE_WEIGHT, PLAN_CAPACITY,
-  MACHINE_LANE_CAP, KEEP_PACE_FACTOR, WINDOW_TARGET_PCT, WINDOW_SMALL_PCT, WINDOW_STOP_PCT, WEEK_FLOOR_PCT, MIN_KEEP_PCT, NIGHT_HOURS, HORIZON_MAX_MIN,
+  MACHINE_LANE_CAP, KEEP_PACE_FACTOR, WINDOW_TARGET_PCT, WINDOW_SMALL_PCT, WINDOW_STOP_PCT, WINDOW_LIMIT_PCT, toLimitOk, WEEK_FLOOR_PCT, MIN_KEEP_PCT, NIGHT_HOURS, HORIZON_MAX_MIN,
   AUTOSTART_MIN_SEC, DISCUSS_MIN, FOREIGN_WINDOW_CAP_PCT, FOREIGN_HOLD_MIN, REFILL_LADDER, REFILL_GENERATORS, REFILL_STALE_MIN, QA_EVERY, BENCH_MIN_TASKS, RESUME_RETRY_MIN,
   DEFAULTS_AT_MAX20, RESUME_BUFFER_MIN,
   normalizeUsage, calibrationFor, isFiller, taskProfile, taskCost, queueCost, laneHourly,

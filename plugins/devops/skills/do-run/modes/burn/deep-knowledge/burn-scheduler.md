@@ -36,6 +36,15 @@ Two numbers, derived once at `init` and stored as `state.target`:
   when no projected run fits; from 97 % the window counts as full and the
   run pauses until its reset. A hard limit stop inside a window is possible
   and recoverable — it is not a failure.
+  **To the limit (#1401):** these caps (99 / 95 / 97) apply only while a
+  working non-burn session is present or no OS-level resume trigger is armed.
+  With no `foreign` session and a live trigger (`burn-activity.js arm-resume`
+  — a scheduled job no model owns, armed before the limit, one owner per PC in
+  `burn-activity.json`; it counts only while the job is registered) the gate
+  lets the window run to 100 % (`env.osResume`); the shutdown watcher owns
+  the PC-off end, checkpoint commits and `resume-check` the state. The week
+  then keeps only the pace need (`target.keepToLimitPct`, no fixed 5 %); a
+  week that resets at the horizon always keeps just the 1 % floor (#1400).
 - **The week's keep** (`keepPct`): what the burn leaves untouched.
   - The user said "alles" (`hardness: all`), or the week resets before the
     burn ends → nothing but the reading's own 1 %.

@@ -41,6 +41,10 @@
  *       no shutdown watcher; while a watcher is armed a non-answer "on" is kept off.
  *   burn-activity.js hardness [--set=expiring|all --source=answer|default|preset] [--session=ID]
  *   burn-activity.js leave   --session=ID
+ *   burn-activity.js arm-resume --session=ID --task=<scheduled job> --fire-at=ISO
+ *       records the OS-level resume trigger (one owner per PC); counts only while the job is registered.
+ *       The gate lets the burn run to 100 % of the window only while it is armed and no working session is present.
+ *   burn-activity.js resume-armed
  *   burn-activity.js status
  *   Env: DEVOPS_BURN_ACTIVITY, DEVOPS_BURN_NOW (fixed clock for dry runs).
  */
@@ -413,6 +417,43 @@ function status({ now = clockMs(), file = activityFile(), alive = liveSessionIds
   };
 }
 
+/**
+ * The OS-level resume trigger of this activity (#1401): a scheduled job that
+ * no model owns, armed BEFORE the 5-hour limit, so a burn may run to 100 %.
+ * One owner per PC: the first session that arms it owns it, every later
+ * `arm` while the trigger is live only reports the owner (idempotent).
+ * The record counts only while the named job really exists in the OS
+ * scheduler (`registered(name)` true) and its fire time is not long past.
+ */
+function armResume({ session, name, fireAt, now = clockMs(), file = activityFile(), registered } = {}) {
+  if (!session || !name || !Number.isFinite(ms(fireAt))) throw new Error('arm-resume needs --session, --task and --fire-at');
+  const isReg = registered || ((n) => require('./lib/scheduler.js').isRegistered(n));
+  return locked(file, (write) => {
+    const a = read(file) || fresh(now);
+    const cur = a.resumeTrigger;
+    const liveCur = cur && ms(cur.fireAt) + RESUME_OVERDUE_MS > now && isReg(cur.name) === true;
+    if (liveCur) return { ok: true, armed: true, owner: cur.owner === session, ownerSession: cur.owner, name: cur.name, fireAt: cur.fireAt };
+    if (isReg(name) !== true) return { ok: false, armed: false, error: `scheduled job ${name} is not registered` };
+    a.resumeTrigger = { owner: session, name, fireAt: iso(ms(fireAt)), armedAt: iso(now) };
+    a.updatedAt = iso(now);
+    write(a);
+    return { ok: true, armed: true, owner: true, ownerSession: session, name, fireAt: a.resumeTrigger.fireAt };
+  });
+}
+
+/** Is a live OS resume trigger armed for this activity? Never throws. */
+function resumeArmed({ now = clockMs(), file = activityFile(), registered } = {}) {
+  try {
+    const a = read(file);
+    const t = a && a.resumeTrigger;
+    if (!t || !(ms(t.fireAt) + RESUME_OVERDUE_MS > now)) return false;
+    const isReg = registered || ((n) => require('./lib/scheduler.js').isRegistered(n));
+    return isReg(t.name) === true;
+  } catch {
+    return false;
+  }
+}
+
 function parseArgs(argv) {
   const opts = {};
   for (const a of argv) {
@@ -432,6 +473,8 @@ function cli(argv) {
     case 'pc': return pc({ set: str(o.set), source: str(o.source), quote: str(o.quote), session });
     case 'hardness': return hardness({ set: str(o.set), source: str(o.source), session });
     case 'leave': return leave({ session });
+    case 'arm-resume': return armResume({ session, name: str(o.task), fireAt: str(o['fire-at']) });
+    case 'resume-armed': return { ok: true, armed: resumeArmed() };
     case 'status': return status();
     default: {
       process.stderr.write('usage: burn-activity.js join|pc|hardness|leave|status [--session=ID] …\n');
@@ -443,7 +486,7 @@ function cli(argv) {
 module.exports = {
   VERSION, BEAT_FRESH_MS, BEAT_BUSY_MS, RESUME_OVERDUE_MS, GRACE_MS, ASK_CLAIM_MS,
   KEEP_ON_RE, quotesKeepOn, activityFile, read, sessionLive, liveSessions, activityLive, decide,
-  join, pc, hardness, beat, leave, burnSessionIds, pendingBurns, foreignSessions, status, cli,
+  join, pc, hardness, armResume, resumeArmed, beat, leave, burnSessionIds, pendingBurns, foreignSessions, status, cli,
 };
 
 if (require.main === module) {
