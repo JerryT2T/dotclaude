@@ -103,7 +103,8 @@ describe('governor hooks', () => {
     expect(Number(m[2])).toBeLessThan(60);
     expect(r.stderr).toContain(`snapshot of the load at ${m[1]}:${m[2]}, not a diagnosis of errors that show up later`);
     expect(r.stderr).toMatch(/Pressed: CPU/);
-    expect(r.stderr).toMatch(/cli\.js" wait [\w-]+/);
+    expect(r.stderr).toMatch(/cli\.js" wait [\w-]+ --timeout 60m with Bash run_in_background/);
+    expect(r.stderr).toMatch(/before this turn ends/);
   });
 
   it.runIf(win)('the defer message never advertises an opt-out env var', () => {

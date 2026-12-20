@@ -196,9 +196,15 @@ MCP servers are never throttled. Concept:
    (`governor/reports/<id>.json`, log + offset) and the session's next prompt
    (`prompt.governor.resume`) hands it to Claude once, to relay first — so a
    thread learns what the resume did on the person's next message (2026-12-19:
-   tests ran and the branch was pushed, the person saw nothing). How Claude waits: `node "<plugin>/scripts/governor/cli.js" wait <id>`
+   tests ran and the branch was pushed, the person saw nothing). **A session that stays alive is never resumed** (its Desktop process outlives the
+   turn), so nothing wakes it on its own (#1386, 2026-12-19: four sessions idle
+   after a game). The gate refusal therefore requires arming `wait <id> --timeout 60m`
+   with Bash `run_in_background` **before the turn ends**: the finished task's
+   notification wakes the session when the entry is admitted. The session store
+   holds no per-turn state, so the watcher cannot tell a live idle session from one
+   mid-turn and does not wake it itself. How Claude waits: `node "<plugin>/scripts/governor/cli.js" wait <id>`
    (usable with Bash `run_in_background`). `wait` polls the same `admit` rule
-   as the gate, bounded (default 15 min, `--timeout 30m`), prints what it
+   as the gate, bounded (default 15 min, `--timeout 60m` for the pre-turn-end waker), prints what it
    waits for whenever that changes, and exits 0 when admitted (the entry is
    dropped; Claude re-runs the same command itself under normal
    permissions — the gate checks it again, it is never bypassed), 2 on
