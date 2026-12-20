@@ -602,7 +602,7 @@ function laneTarget({ usage, keepPct, horizonAt, nowMs, profile, cal, laneCap = 
   let need;
   if (usage.hasWindow !== false) {
     const hours = Math.max(0.25, (usage.sessionResetMin != null ? usage.sessionResetMin : 300) / 60);
-    const room = Math.max(0, (env.osResume === true && foreign.count === 0 ? WINDOW_LIMIT_PCT : WINDOW_TARGET_PCT) - usage.sessionUsed - foreign.windowPct);
+    const room = Math.max(0, (toLimitOk(true, foreign, env) ? WINDOW_LIMIT_PCT : WINDOW_TARGET_PCT) - usage.sessionUsed - foreign.windowPct);
     const rate = isPos(windowRate) ? windowRate : laneHourly(profile, cal) * SESSION_PER_WEEKLY_DEFAULT;
     need = (room * LANE_HEADROOM) / (rate * hours) / share;
   } else {

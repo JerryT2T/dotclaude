@@ -64,6 +64,8 @@ const BEAT_BUSY_MS = 6 * 3_600_000;
 const FOREIGN_WHY = new Set(['working', 'tasks']);
 /** A resume this far past its time has fired or never will (the app was closed). */
 const RESUME_OVERDUE_MS = 45 * 60_000;
+const RESUME_JOB_PREFIX = 'burn-resume';   // the only job names a resume trigger may name (#1401)
+const RESUME_MAX_AHEAD_MS = 6 * 3600_000;  // a 5-hour window never resets later than this
 /** After the last session ended the activity still counts as the same one this long. */
 const GRACE_MS = 30 * 60_000;
 /** Somebody is asking the PC question right now: nobody else asks for this long. */
@@ -417,21 +419,27 @@ function status({ now = clockMs(), file = activityFile(), alive = liveSessionIds
   };
 }
 
+const resumeNameOk = (n) => typeof n === 'string' && n.startsWith(RESUME_JOB_PREFIX);
+/** A one-shot trigger is spent once its fire time has passed, and never lies more than 6 h ahead. */
+const triggerLive = (t, now) => ms(t.fireAt) > now && ms(t.fireAt) <= now + RESUME_MAX_AHEAD_MS;
+
 /**
  * The OS-level resume trigger of this activity (#1401): a scheduled job that
  * no model owns, armed BEFORE the 5-hour limit, so a burn may run to 100 %.
  * One owner per PC: the first session that arms it owns it, every later
  * `arm` while the trigger is live only reports the owner (idempotent).
  * The record counts only while the named job really exists in the OS
- * scheduler (`registered(name)` true) and its fire time is not long past.
+ * scheduler (`registered(name)` true) and its fire time has not passed (a fired one-shot is spent).
  */
 function armResume({ session, name, fireAt, now = clockMs(), file = activityFile(), registered } = {}) {
   if (!session || !name || !Number.isFinite(ms(fireAt))) throw new Error('arm-resume needs --session, --task and --fire-at');
+  if (!resumeNameOk(name)) return { ok: false, armed: false, error: `resume job name must start with ${RESUME_JOB_PREFIX}` };
+  if (ms(fireAt) > now + RESUME_MAX_AHEAD_MS) return { ok: false, armed: false, error: 'fire-at is more than 6 h ahead' };
   const isReg = registered || ((n) => require('./lib/scheduler.js').isRegistered(n));
   return locked(file, (write) => {
     const a = read(file) || fresh(now);
     const cur = a.resumeTrigger;
-    const liveCur = cur && ms(cur.fireAt) + RESUME_OVERDUE_MS > now && isReg(cur.name) === true;
+    const liveCur = cur && triggerLive(cur, now) && isReg(cur.name) === true;
     if (liveCur) return { ok: true, armed: true, owner: cur.owner === session, ownerSession: cur.owner, name: cur.name, fireAt: cur.fireAt };
     if (isReg(name) !== true) return { ok: false, armed: false, error: `scheduled job ${name} is not registered` };
     a.resumeTrigger = { owner: session, name, fireAt: iso(ms(fireAt)), armedAt: iso(now) };
@@ -446,7 +454,7 @@ function resumeArmed({ now = clockMs(), file = activityFile(), registered } = {}
   try {
     const a = read(file);
     const t = a && a.resumeTrigger;
-    if (!t || !(ms(t.fireAt) + RESUME_OVERDUE_MS > now)) return false;
+    if (!t || !triggerLive(t, now) || !resumeNameOk(t.name)) return false;
     const isReg = registered || ((n) => require('./lib/scheduler.js').isRegistered(n));
     return isReg(t.name) === true;
   } catch {

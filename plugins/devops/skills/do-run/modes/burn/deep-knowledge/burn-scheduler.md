@@ -38,7 +38,7 @@ Two numbers, derived once at `init` and stored as `state.target`:
   and recoverable — it is not a failure.
   **To the limit (#1401):** these caps (99 / 95 / 97) apply only while a
   working non-burn session is present or no OS-level resume trigger is armed.
-  With no `foreign` session and a live trigger (`burn-activity.js arm-resume`
+  With no `foreign` session and a live trigger (`burn-activity.js arm-resume`, job name `burn-resume*`, fire time at most 6 h ahead, spent once it fired
   — a scheduled job no model owns, armed before the limit, one owner per PC in
   `burn-activity.json`; it counts only while the job is registered) the gate
   lets the window run to 100 % (`env.osResume`); the shutdown watcher owns
