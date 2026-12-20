@@ -118,7 +118,7 @@ const { completionMcpDown: completionMcpState } = require('../lib/mcp-heartbeat'
 const { releaseOnce } = require('../lib/run-once');
 const { isGuideActive, isGuideLoopLive } = require('../../scripts/guide-active-state');
 const { execFileSync } = require('child_process');
-const { interruptedTitle, staleWorkTitle, lastTitlePrefix, lastSettledTitlePrefix, readCurrentTitle } = require('../lib/session-title');
+const { interruptedTitle, staleWorkTitle, stalePendingTitle, lastTitlePrefix, lastSettledTitlePrefix, readCurrentTitle } = require('../lib/session-title');
 
 /** Per-session marker of a pending F5 rename — the follow-up stop passes. */
 const INTERRUPT_FLAG = 'interruptTitle';
@@ -539,7 +539,8 @@ process.stdin.on('end', () => {
         ? lastSettledTitlePrefix(transcript) : null;
       let next = (notificationTurn && transcript)
         ? staleWorkTitle(current, lastTitlePrefix(transcript) || settled)
-        : interruptedTitle(current);
+        // #1382: a pending Team head left by a card whose work is gone (no live work, no card now).
+        : (stalePendingTitle(current, lastSettledTitlePrefix(transcript)) || interruptedTitle(current));
       // The ⏳ is left over from a headless run that finished: its title is the true one.
       if (next && keptTitle && keptTitle.from === current) next = keptTitle.title;
       let marked = false;
