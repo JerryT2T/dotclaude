@@ -590,11 +590,21 @@ function updateBudget(prev, sys, now, cfg) {
 function aggregateHeavy(jobs, prio, over, now, cfg) {
   if (!(prio.has('cpu') || over.has('cpu'))) return jobs;
   const limit = cfg.heavy.cpuPct;
-  const cand = Object.values(jobs).filter((j) => !j.heavy && j.kind !== 'user-app' && j.kind !== 'server' && (j.cpuPct || 0) > 0)
+  const out = { ...jobs };
+  // Spawn churn (#1387): a job forking short-lived children burns CPU in processes (and Defender scans of
+  // them) that no scan measures on the job, and the sustained-churn test needs ≥ churnPerScan survivors in
+  // every one of two scans. While CPU is over budget (already smoothed over time), a job that showed
+  // churnPerScan new children in its last scan is heavy at once.
+  if (Number.isFinite(cfg.heavy.churnPerScan)) {
+    for (const j of Object.values(jobs)) {
+      if (j.heavy || j.kind === 'user-app' || j.kind === 'server' || !((j.churn || 0) >= cfg.heavy.churnPerScan)) continue;
+      out[j.id] = { ...j, heavy: true, heavySince: now, res: Array.from(new Set([...(j.res || []), 'cpu'])) };
+    }
+  }
+  const cand = Object.values(out).filter((j) => !j.heavy && j.kind !== 'user-app' && j.kind !== 'server' && (j.cpuPct || 0) > 0)
     .sort((a, b) => (b.startMs || 0) - (a.startMs || 0));
   let sum = cand.reduce((s, j) => s + (j.cpuPct || 0), 0);
-  if (sum <= limit) return jobs;
-  const out = { ...jobs };
+  if (sum <= limit) return out;
   for (const j of cand) {
     if (sum <= limit) break;
     out[j.id] = { ...j, heavy: true, heavySince: now, res: Array.from(new Set([...(j.res || []), 'cpu'])) };
@@ -676,7 +686,7 @@ function fmtMB(mb) { return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Mat
  * @param {Record<string,string>} [prioActive] resource → app key with priority
  * @returns {Record<string,{name:string, cls:string, value:number, text:string}>}
  */
-function culprits(procs, classes, resources, prioActive = {}) {
+function culprits(procs, classes, resources, prioActive = {}, jobs = null, churnMin = 8) {
   const groups = new Map();
   for (const p of procs || []) {
     const cls = (classes && classes.get(p.pid)) || 'foreign';
@@ -699,6 +709,15 @@ function culprits(procs, classes, resources, prioActive = {}) {
     }
     let top = null;
     for (const g of groups.values()) if (g[r] > 0 && (!top || g[r] > top[r])) top = g;
+    // A Claude job spawning short-lived children (#1387) is the cause of the CPU Defender and the OS
+    // spend scanning and hosting them: name the job, not the OS process, unless a foreign app burns more.
+    const churner = r === 'cpu' ? Object.values(jobs || {}).filter((j) => (j.churn || 0) >= (churnMin ?? 8))
+      .sort((a, b) => (b.churn || 0) - (a.churn || 0))[0] : null;
+    if (churner && (!top || top.cls === 'os' || top.cls === 'claude' || top.cls === 'infra' || top.cpu <= (churner.cpuPct || 0))) {
+      const label = churner.cmdKind || commandKind(churner.cmd) || churner.name || '?';
+      out[r] = { name: label, cls: 'claude', value: Math.round((churner.cpuPct || 0) * 10) / 10, text: `CPU: ${label} (claude) spawning ${churner.churn} processes per scan` };
+      continue;
+    }
     if (!top) continue;
     const v = top[r];
     const val = r === 'ram' ? fmtMB(v) : r === 'disk' ? `${Math.round(v)} IO/s, ${Math.round(top.diskBps / 1048576)} MB/s` : `${Math.round(v)} %`;

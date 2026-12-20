@@ -66,7 +66,12 @@ MCP servers are never throttled. Concept:
    up: under a CPU priority app or CPU over budget, `plan` adds the newest
    not-yet-heavy, non-user, non-server jobs to the heavy set (resource CPU)
    until the rest sum to ≤ `heavy.cpuPct` — those are throttled like any
-   heavy job. Kinds: server (listens on a port), foreground (Claude
+   heavy job. A job whose last scan showed ≥ `heavy.churnPerScan` new
+   children joins the heavy set at once in the same situation (no 20 s
+   wait: the churn survivors per scan are random, the over-budget reading is
+   already smoothed — 2026-12-19: a Claude vitest run held CPU at 100 % for
+   30 min with 0 heavy jobs), and `culprit` names that job instead of
+   Defender/OS processes that merely scan its children. Kinds: server (listens on a port), foreground (Claude
    waits on it), generator (heavy > 2 min), build.
 4. **Pressure** = foreign priority per resource ∪ over budget.
    - **Priority** (decays 10 min after the app's last load). Only the

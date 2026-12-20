@@ -666,4 +666,20 @@ describe('spawn storm at 100 % CPU without a priority app', () => {
     for (let s = 0; s <= 45; s += 3) q = P.trackJobs(q, at(Math.floor(s / 15) * 15, 2), s * S, cfg);
     expect(q.j.heavy).toBe(false);
   });
+  it('#1387: CPU over budget + a job with >= 8 new children per scan and ~0 own CPU is capped at once and named culprit, not Defender', () => {
+    const job = { id: 'v', name: 'node.exe', cmd: 'node vitest run', kind: 'build', heavy: false, startMs: 5, cpuPct: 0.5, res: [], churn: 10 };
+    const over = { priority: [], over: ['cpu'] };
+    const { desired } = P.plan({ v: job }, {}, over, 100 * S, cfg);
+    expect(desired).toEqual({ v: { level: 1, resources: ['cpu'] } }); // within one tick, far below 20 s
+    // below the churn bar, or CPU within budget: untouched
+    expect(P.plan({ v: { ...job, churn: 3 } }, {}, over, 100 * S, cfg).desired).toEqual({});
+    expect(P.plan({ v: job }, {}, { priority: [], over: [] }, 100 * S, cfg).desired).toEqual({});
+    // culprit: Defender (os) is the top raw CPU consumer, the spawning job is named instead
+    const procs = [{ pid: 1, name: 'MsMpEng.exe', cpuPct: 16 }, { pid: 2, name: 'node.exe', cpuPct: 0.5 }];
+    const classes = new Map([[1, 'os'], [2, 'claude']]);
+    expect(P.culprits(procs, classes, ['cpu'], {}).cpu.name).toBe('MsMpEng.exe');
+    const c = P.culprits(procs, classes, ['cpu'], {}, { v: job }, cfg.heavy.churnPerScan).cpu;
+    expect(c).toMatchObject({ name: 'node.exe', cls: 'claude' });
+    expect(c.text).toContain('spawning 10 processes');
+  });
 });
