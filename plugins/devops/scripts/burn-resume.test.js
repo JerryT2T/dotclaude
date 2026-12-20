@@ -140,6 +140,20 @@ describe("burn-resume script", () => {
     expect(unreg).toEqual([]);
   });
 
+  test("one launch failing among several keeps the trigger and the job for the retry", async () => {
+    stallTwo();
+    ba.beat({ session: "B", status: "running", ...opts(0) });
+    const s = sched();
+    armAt(s, 117);
+    const unreg = [];
+    const ok = okSpawn();
+    const spawnFn = (cmd, args, o) => (o.cwd === "/proj/b" ? errSpawn()() : ok(cmd, args, o));
+    const r = await br.run(base({ now: T0 + 120 * MIN, spawnFn, unregister: (n) => unreg.push(n) }));
+    expect(r).toMatchObject({ stalled: 2, launched: ["/proj/a"], cleared: false, kept: true });
+    expect(record().resumeTrigger.name).toBe(NAME);
+    expect(unreg).toEqual([]);
+  });
+
   test("a live but idle session is not relaunched", () => {
     stallTwo();
     expect(br.stalledSessions({ file, now: T0 + 120 * MIN, alive: new Set(["A"]) })).toEqual([]);

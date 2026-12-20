@@ -85,8 +85,9 @@ async function run({ file = ba.activityFile(), now = Date.now(), exists, spawnFn
   const stalled = matches ? stalledSessions({ file, now, exists, alive }) : [];
   const launched = [];
   if (!dryRun) for (const s of stalled) if (await launch(s.project, { spawnFn, platform, resolve, env })) launched.push(s.project);
-  // Stalled work that could not be relaunched keeps the record and the job: the next fire retries.
-  if (stalled.length > 0 && launched.length === 0) return { ok: true, stalled: stalled.length, launched, cleared: false, kept: !dryRun };
+  // Any stalled session that could not be relaunched keeps the record and the job: the next fire
+  // retries it (relaunched ones are live by then and are skipped).
+  if (launched.length < stalled.length) return { ok: true, stalled: stalled.length, launched, cleared: false, kept: !dryRun };
   let cleared = false;
   if (!dryRun) {
     if (matches) { try { cleared = ba.clearResume({ file, now }).cleared; } catch { /* nothing to clear */ } }
