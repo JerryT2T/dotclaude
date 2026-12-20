@@ -112,7 +112,7 @@ const {
   foreignWidgetTitle,
   PENDING_TAIL_BYTES,
 } = require('../lib/card-guard');
-const { scanOpenTasksInFile, openTaskNames, scanLinkedSessionsInFile } = require('../lib/pending-tasks');
+const { scanOpenTasksInFile, openTaskNames, scanLinkedSessionsInFile, withPayloadTasks } = require('../lib/pending-tasks');
 const { processStartOf, launchedByProcess } = require('../lib/process-start');
 const { completionMcpDown: completionMcpState } = require('../lib/mcp-heartbeat');
 const { releaseOnce } = require('../lib/run-once');
@@ -340,10 +340,11 @@ process.stdin.on('end', () => {
   const substantial = isSubstantialAnswer(transcript) && !sendToProjectOnlyTurn(transcript);
   // Work launched before this process started died with the old process (a CLI
   // update or app restart) and will never send its notification.
-  const openTaskItems = silent ? [] : launchedByProcess(
+  // The payload's own `background_tasks` (newer Claude Code) adds what the scan missed; the scan stays the fallback.
+  const openTaskItems = silent ? [] : withPayloadTasks(launchedByProcess(
     scanOpenTasksInFile(hook.transcript_path, PENDING_TAIL_BYTES, { times: true }),
     processStartOf(sessionId),
-  );
+  ), hook.background_tasks);
   const openTasks = openTaskNames(openTaskItems);
   // #1199: the session's own live work it waits on — backgrounded Bash / a
   // workflow still open, or a Monitor / wake-up this turn armed. Ending the
