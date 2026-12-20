@@ -95,6 +95,13 @@ the wrong repo looks successful and leaves the real one untouched.
   rather than losing the issue. Drop milestone/board steps unless the target
   is configured for them.
 
+**Access and cloud sessions** (deep-knowledge/cloud-and-access.md): with a foreign
+`{target_repo}`, probe push access before the work and name a missing access in
+one line with its fix; a blocked write is delivered in the same turn as one
+script for the user's OS plus its start command. When `CLAUDE_CODE_REMOTE=true`
+use the `gh api` REST forms from that file instead of `gh issue ...`
+(GraphQL is blocked there), keeping the `# via auto-issue` marker.
+
 ## Step 1a — User-value gate (mandatory)
 
 Apply the gate from deep-knowledge/issue-rules.md to every issue before
