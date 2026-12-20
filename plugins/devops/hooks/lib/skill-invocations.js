@@ -228,10 +228,15 @@ function lastUserPromptText(transcriptContent) {
     let entry;
     try { entry = JSON.parse(raw); } catch { continue; }
     if (!entry || entry.type !== 'user' || !isPromptEntry(entry)) continue;
-    return userEntryText(entry);
+    const text = userEntryText(entry);
+    if (TOOL_LOADED_ENTRY.test(text)) continue; // the ack of a ToolSearch load, not the user's word
+    return text;
   }
   return '';
 }
+
+/** The user-role acknowledgement Claude Code writes after a ToolSearch loads a deferred tool. */
+const TOOL_LOADED_ENTRY = /^\s*Tool loaded\.?\s*$/i;
 
 /**
  * Text of EVERY assistant entry of the current turn (back to its opening

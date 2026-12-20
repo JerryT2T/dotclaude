@@ -88,6 +88,24 @@ describe("pre.session.archive — the user's refusal", () => {
     expect(r.stderr).toMatch(/says not to archive/);
   });
 
+  test("a ToolSearch 'Tool loaded.' entry after the request does not hide it (#1384)", () => {
+    const transcript = path.join(dir, "t.jsonl");
+    const u = (content) => JSON.stringify({ type: "user", message: { role: "user", content } });
+    fs.writeFileSync(transcript, [u("Archiviere diese Session."), u("Tool loaded.")].join("\n") + "\n");
+    const tmp = path.join(dir, ".tmp");
+    const r = spawnSync(process.execPath, [PRE], {
+      cwd: dir,
+      input: JSON.stringify({ tool_name: ARCHIVE, tool_input: { session_id: "self" }, session_id: "s-tl-1", cwd: dir, transcript_path: transcript }),
+      encoding: "utf8",
+      env: { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp },
+    });
+    expect(r.status).toBe(0);
+  });
+
+  test.each(["und danach archiveire diesern cha t", "archiviren bitte"])("the typo %j reads as a request (#1384)", (prompt) => {
+    expect(run("s-typo-1", prompt).status).toBe(0);
+  });
+
   test("a released hand-over with an unrelated prompt still archives", () => {
     expect(run("s-neg-4", "ship it", { released: true }).status).toBe(0);
   });
