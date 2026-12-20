@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.449.0] — 2026-12-20
+
+### Added
+- Burn can run the window to 100 % when a pre-armed OS resume trigger owns the post-limit step and no foreign session works (#1401, partial).
+- Delegation savings are logged per agent spawn; the plugin audit reports delegation and token guard as measurable, scoped to the audited project (#1393).
+- auto-issue probes write access to foreign repos up front and uses REST in cloud sessions, with a ready-to-run script when blocked (#1377).
+- The project coordinator text block now sets the reply language to the person's language (#1379).
+- The Stop guard reads `background_tasks` from the Stop payload in addition to the transcript scan (#1394).
+
+### Fixed
+- A finished card stays green when its open points are only optional follow-ups (#1383).
+- A pending shell task renders as waiting, not as a team of agents (#1381).
+- A stale pending session title is cleared at the next card-less turn (#1382).
+- Burn no longer keeps a 5 % floor when the week resets at its horizon (#1400).
+- The load governor caps a churning job and names it as CPU culprit instead of Defender (#1387).
+- A deferred governor turn must arm a 60-min background waker before it ends (#1386, partial).
+- A ship rerun after a ledger-only merge decision skips the build; a bumped VERSION is no lost hunk (#1398).
+- The CI quota guard spares workflows that run self-hosted (#1380).
+- An archive request passes after a "Tool loaded." turn, typos included (#1384).
+
 ## [0.448.0] — 2026-12-19
 
 ### Added
