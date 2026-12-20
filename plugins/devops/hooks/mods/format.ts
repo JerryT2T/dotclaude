@@ -2152,13 +2152,23 @@ export function statusText(h: Health | null, e: Echo | null, now: number, loc: L
 }
 
 /**
+ * The usage of a Claude Projects thread's status line: every window with data, not only the due ones. In a thread the
+ * status line is the only place usage shows (no rail, no bars row, no SessionMode footer), so a calm week must still
+ * read "Wk 3% · Fb 3%" instead of a bare "aktiv" (owner, 2026-12-20). A 5h window that is not open (0 %, no reset) is left out.
+ */
+export function threadBars(b: Budget | null, now: number): BudgetBar[] {
+  return bandBars(b, now).filter(x => !x.empty && !(x.label === '5h' && x.pct === 0 && x.short === '–'))
+}
+
+/**
  * The status line of a Claude Projects thread, its only bottom-bar slot (the thread panel raises no SessionMode row):
- * the fresh benefit note, then the relevant usage as numbers ("Wk 58% · Fb 24%", the footer's form), no green dot and
- * no "aktiv" while there is something to say; inactive keeps the red state with its reason.
+ * the fresh benefit note, then the usage as numbers ("Wk 58% · Fb 24%", the footer's form, ▲ / ▼ when off pace), no
+ * green dot and no "aktiv" while there is something to say; inactive keeps the red state with its reason.
  */
 export function threadStatusText(h: Health | null, bars: BudgetBar[], e: Echo | null, now: number, loc: Locale = 'en'): string {
   if (!isActive(h)) return statusText(h, e, now, loc)
-  const parts = [echoText(e, now, loc), ...bars.map(b => `${b.label} ${Math.round(b.pct)}%`)].filter(Boolean)
+  const dir = (b: BudgetBar) => (b.level === 'red' || b.level === 'yellow' ? '▲' : b.level === 'green' || b.level === 'mint' ? '▼' : '')
+  const parts = [echoText(e, now, loc), ...bars.map(b => `${b.label} ${Math.round(b.pct)}%${dir(b)}`)].filter(Boolean)
   return parts.length ? parts.join(' · ') : tr(loc, 'stActive')
 }
 

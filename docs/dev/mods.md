@@ -188,9 +188,11 @@ thread's own card widget right above. So once a session is known as a thread
 one wrapping row `slim`: the running step (hourglass + step, ≤ 48
 characters), then right the ring chip, the 📋 / 🧹 chips and Compact. The
 thread panel raises no `SessionMode` row, so the plain status line
-(`$.ui.status`) is its bottom bar: there it carries the relevant usage as
-numbers (`threadStatusText`: `Wk 58% · Fb 24%`, a fresh benefit note first, no
-🟢 and no "aktiv" while there is something to say; inactive keeps 🔴 + reason),
+(`$.ui.status`) is its bottom bar: there it carries the usage as numbers
+(`threadStatusText`: `Wk 58% · Fb 24%`, ▲/▼ when off pace, a fresh benefit note
+first, no 🟢 and no "aktiv"; inactive keeps 🔴 + reason). Unlike the footer it
+lists every window with data (`threadBars`), not only the due ones: it is the
+thread's only usage display, so a calm week read a bare "devops aktiv" (2026-12-20),
 refreshed on every `session.measure`, and is never cleared.
 No card part (title, heading, points, buttons, time), no rail, no bars row.
 Recap, concept offer, info card, batch and cleanup run rows stay, without the

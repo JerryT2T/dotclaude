@@ -144,6 +144,7 @@ import {
   startsTypedTurn,
   isThreadPrompt,
   isThreadTool,
+  threadBars,
   threadStatusText,
   isHintCard,
   isFailedStatus,
@@ -378,7 +379,8 @@ async function refreshStatus($: EngineInterface): Promise<void> {
   const now = await $.clock.now()
   // A Projects thread has no footer row for mods: the status line IS its bottom bar, so it carries the live usage too.
   if (await read($, inThread)) {
-    $.ui.status(threadStatusText(await read($, health), await footerBars($), (await read($, echo)).last, now, loc))
+    const b = await bandBudget($, await read($, budget), now).catch(() => null)
+    $.ui.status(threadStatusText(await read($, health), threadBars(b, now), (await read($, echo)).last, now, loc))
     return
   }
   $.ui.status(statusText(await read($, health), (await read($, echo)).last, now, loc))

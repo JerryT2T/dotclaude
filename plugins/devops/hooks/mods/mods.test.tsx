@@ -87,6 +87,7 @@ import {
   scheduleWake,
   wakeDelayMs,
   isThreadPrompt,
+  threadBars,
   threadStatusText,
 } from './format'
 import type { KeepaliveInput, StrKey } from './format'
@@ -1025,7 +1026,7 @@ test('Projects thread: the band is one slim row (ring, chips), no card part, no 
   const slim = JSON.stringify(await band.find({ key: 'slim' }))
   expect(slim).toMatch(/91%/) // the ring chip
   expect(slim).not.toMatch(/5h 72%|devops-status/) // word and usage moved to the status line ...
-  expect(seen.status.at(-1)).toBe('5h 72%') // ... the thread's bottom bar: numbers only, no green dot, no "aktiv"
+  expect(seen.status.at(-1)).toBe('Wk 57% · 5h 72%▲') // ... the thread's bottom bar: every window's number, no green dot, no "aktiv"
   await band.unmount()
 })
 
@@ -1060,6 +1061,17 @@ test('threadStatusText: usage numbers joined; nothing due → plain active word;
   expect(threadStatusText(ok, bars, null, 0, 'de')).toBe('Wk 58% · Fb 24%')
   expect(threadStatusText(ok, [], null, 0, 'de')).toBe(tr('de', 'stActive'))
   expect(threadStatusText({ hooks: true, mcp: false, misses: 0 }, bars, null, 0, 'de')).toMatch(/^🔴/)
+})
+
+test('threadBars: a calm week still shows its numbers in a thread; a closed 5h window is left out; off pace gets an arrow', () => {
+  const day = 86_400_000
+  const calm = { weekly: 3, weeklyResetsAt: NOW + 6 * day, fable: 3, fableResetsAt: NOW + 6 * day, fiveHour: 0, fiveHourResetsAt: null } as any
+  const ok = { hooks: true, mcp: true, misses: 0 }
+  expect(bandBarsRelevant(calm, NOW)).toEqual([]) // the footer rule: nothing due ...
+  expect(threadStatusText(ok, threadBars(calm, NOW), null, NOW, 'de')).toBe('Wk 3% · Fb 3%') // ... the thread still reads the numbers
+  expect(threadBars(null, NOW)).toEqual([])
+  const hot = { weekly: 90, weeklyResetsAt: NOW + 6 * day, fiveHour: 40, fiveHourResetsAt: NOW + 3_600_000 * 4 } as any
+  expect(threadStatusText(ok, threadBars(hot, NOW), null, NOW, 'de')).toMatch(/^Wk 90%▲ · 5h 40%/)
 })
 
 test('B1 B3 B4 B5 B7 band with a card: left card part, divider, right rail (ring + Compact), time in the top-right corner; CTA points only', async ($, on) => {
