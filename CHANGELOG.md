@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.450.0] — 2026-12-20
+
+### Added
+- Burn: an OS one-shot job (`burn-resume-<pc>`) is armed once per 5-hour window and relaunches a stalled burn after the reset, so the gate may run the window to its limit (#1401).
+- Scheduler: one-shot jobs (`kind: once`) on Windows, Linux and macOS; unsupported platforms are refused.
+- Governor: a session that ended its turn on a deferred command is woken once when the entry turns ready (turn-state flag, idle transcript, no waiter) (#1386).
+
+### Fixed
+- Burn resume launches `claude` without a shell, counts only real spawns and keeps the trigger when any launch failed.
+- Governor sweep removes stale turn and waiter files.
+
 ## [0.449.0] — 2026-12-20
 
 ### Added
