@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.450.1] — 2026-12-20
+
+### Fixed
+- Claude Projects threads: the devops status line now always shows the usage numbers (`Wk 3% · Fb 3%`, ▲/▼ when off pace) instead of a bare "devops aktiv" on a calm week.
+- `/do-ship`: a full suite stopped by its time limit while a priority app (a game) held the CPU now resumes on its own once the machine is free, instead of ending on a "ship later" card.
+
 ## [0.450.0] — 2026-12-20
 
 ### Added
