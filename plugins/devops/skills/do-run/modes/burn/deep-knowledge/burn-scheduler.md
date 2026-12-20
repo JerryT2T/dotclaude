@@ -402,6 +402,6 @@ multi-lane-drain · manual-resume-after-limit · window-pause-manual ·
 auto-resume-burn-off · tight-budget · filler-heavy · agent-cannot-continue ·
 short-prompt (the friend's case: a short prompt fills every window) ·
 short-prompt-pc-off · no-window · everything · nothing-left ·
-other-session-first. `scripts/burn-sim.test.js`
+other-session-first, window-to-limit, window-to-limit-foreign. `scripts/burn-sim.test.js`
 pins their outcomes; add a scenario for every new failure mode before
 changing the gate.
