@@ -162,6 +162,15 @@ describe("turnAssistantTexts (R8)", () => {
     expect(turnAssistantTexts(t)).toEqual(["a", "b"]);
   });
 
+  test("a mid-turn \"Tool loaded.\" ack does not end the turn for any walker", () => {
+    const ack = user("Tool loaded.");
+    const t = [user("go"), say("a"), skill("auto-fix"), ack, say("b")].join("\n");
+    expect(turnAssistantTexts(t)).toEqual(["a", "b"]);
+    expect(skillInvokedThisTurn(t, (_i, n) => n === "auto-fix")).toBe(true);
+    expect(isPromptEntry(JSON.parse(ack))).toBe(false);
+    expect(lastUserPromptText(t)).toBe("go");
+  });
+
   test("empty / garbage → []", () => {
     expect(turnAssistantTexts("")).toEqual([]);
     expect(turnAssistantTexts("{bad\nnull\n")).toEqual([]);

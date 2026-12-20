@@ -53,14 +53,18 @@ function isSkillTool(name) {
   return typeof name === 'string' && (name === 'Skill' || name.endsWith('__Skill'));
 }
 
+/** The user-role acknowledgement Claude Code writes after a ToolSearch loads a deferred tool. */
+const TOOL_LOADED_ENTRY = /^\s*Tool loaded\.?\s*$/i;
+
 /** A user-role entry the user (or a hook on their behalf) wrote — as opposed
  *  to one that only carries tool results, or an `isMeta` entry the harness
  *  inserts mid-turn (a loaded skill's body). Marks where the current turn began. */
 function isPromptEntry(entry) {
   if (!entry || entry.isMeta === true) return false;
   const content = entry.message && entry.message.content;
-  if (typeof content === 'string') return true;
+  if (typeof content === 'string') return !TOOL_LOADED_ENTRY.test(content); // "Tool loaded." is an ack, not the user's word
   if (!Array.isArray(content)) return false;
+  if (content.length && content.every(b => b && b.type === 'text' && typeof b.text === 'string') && TOOL_LOADED_ENTRY.test(content.map(b => b.text).join(''))) return false;
   return content.some(b => b && b.type !== 'tool_result');
 }
 
@@ -228,15 +232,10 @@ function lastUserPromptText(transcriptContent) {
     let entry;
     try { entry = JSON.parse(raw); } catch { continue; }
     if (!entry || entry.type !== 'user' || !isPromptEntry(entry)) continue;
-    const text = userEntryText(entry);
-    if (TOOL_LOADED_ENTRY.test(text)) continue; // the ack of a ToolSearch load, not the user's word
-    return text;
+    return userEntryText(entry);
   }
   return '';
 }
-
-/** The user-role acknowledgement Claude Code writes after a ToolSearch loads a deferred tool. */
-const TOOL_LOADED_ENTRY = /^\s*Tool loaded\.?\s*$/i;
 
 /**
  * Text of EVERY assistant entry of the current turn (back to its opening
