@@ -69,7 +69,7 @@ import { hasPending, pendingWhat, renderPendingLine, hasConcept, normalizePendin
 import { clampText, clampEllipsis } from "./lib/soft-limits.js";
 import { summarizeShip, shipDurationTest } from "./ship/lib/ship-timings.js";
 import { CARD_VARIANTS, coerceCardInput, validateCardInput, formatIssues, unknownCardKeys } from "./lib/card-input.js";
-import { batchGuide, conceptCloseoutOnly, conceptUrl, readBatch, readRunContractLine, sameProjectRoot, titlePrefixFor, titleInstruction, demandedTitle, currentSessionTitle, isLinkedSub, burnPhaseOf, burnTitlePrefix, titleStateForKey, hasMandatoryStep, isLocalDone, TITLE_SCHEME, projectThreadMode, currentThreadTitle, threadTitleInstruction, coordinatorSession, coordinatorStatusInstruction } from "./lib/mode-state.js";
+import { batchGuide, conceptCloseoutOnly, conceptUrl, readBatch, readRunContractLine, sameProjectRoot, titlePrefixFor, titleInstruction, demandedTitle, currentSessionTitle, isLinkedSub, burnPhaseOf, burnTitlePrefix, titleStateForKey, hasMandatoryStep, onlyTasksPending, isLocalDone, TITLE_SCHEME, projectThreadMode, currentThreadTitle, threadTitleInstruction, coordinatorSession, coordinatorStatusInstruction } from "./lib/mode-state.js";
 import { staleServerLine } from "./lib/server-version.js";
 import { canMinimize, cardDataBlock, conceptOpenButton, cardWidgetInstruction, isDesktopSession, safeSessionId, sessionOpenButton, threadCardWidget, THREAD_WIDGET_TOOL, warmCardClient, writeCardWidgetFile } from "./lib/card-widget.js";
 import { bandCarriesCard, writeBandCard } from "./lib/band-marker.js";
@@ -2352,7 +2352,7 @@ function baseDecisionBlock(input, lang, key, delivery, state) {
     const what = pendingWhat(input.pending, lang);
     const names = renderPendingLine(input.pending, lang);
     const pts = pendingPoints(input.pending);
-    return { heading: TITLE_SCHEME.headingOf('agents', T.pending({ what })), context: names ? '› ' + names : '', points: pts, buttonsKey: null, guideHandoff };
+    return { heading: onlyTasksPending(input.pending) ? `${TITLE_SCHEME.BARE_WORK.trim()} ${T.pending({ what })}` : TITLE_SCHEME.headingOf('agents', T.pending({ what })), context: names ? '› ' + names : '', points: pts, buttonsKey: null, guideHandoff };
   }
 
   const ctx = decisionContext(input, key, delivery, state, lang);

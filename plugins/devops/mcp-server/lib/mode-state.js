@@ -22,7 +22,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { hasPending, normalizeConcept } from "./pending.js";
+import { hasPending, normalizeConcept, normalizePending } from "./pending.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -258,6 +258,17 @@ function variantOutcome(params) {
   return S.prefixOf(id, { mandatory: hasMandatoryStep(params) });
 }
 
+/** True when every pending entry is a backgrounded task: plain waiting, no team (#1381). */
+export function onlyTasksPending(pending) {
+  const items = normalizePending(pending);
+  return items.length > 0 && items.every((it) => it.kind === "task");
+}
+
+/** `⏳ ` for pending shell tasks only (nothing to call a team), else the Team head `⏳ ➜ 🤖🤖🤖 `. */
+function pendingPrefix(pending) {
+  return onlyTasksPending(pending) ? S.BARE_WORK : SESSION_PREFIX.agents;
+}
+
 /**
  * The session-title prefix this card leaves behind, or `null` when an armed
  * batch owns the title and the card must not touch it. `""` means "plain
@@ -296,7 +307,7 @@ function variantOutcome(params) {
 export function titlePrefixFor(params, { hasPending, hasConcept, outcome, current = null }) {
   const loadWait = typeof current === "string" && S.classify(current) === "load-wait"
     ? S.leadingPrefix(current).prefix : null;
-  const outcomeOf = (pending) => (pending ? loadWait || SESSION_PREFIX.agents : (outcome || variantOutcome)(params));
+  const outcomeOf = (pending) => (pending ? loadWait || pendingPrefix(params.pending) : (outcome || variantOutcome)(params));
   const shipRunning = typeof current === "string" && S.classify(current) === "shipping"
     && !SHIP_ENDING_VARIANTS.has(params.variant);
   const waiting = shipRunning ? null : SESSION_PREFIX["concept-waiting"];

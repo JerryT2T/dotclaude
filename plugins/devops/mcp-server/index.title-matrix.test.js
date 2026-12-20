@@ -246,3 +246,22 @@ describe("title = CTA — every completion-card variant × every heading/prefix 
       .toBe("🟥 🚀 Ship — aborted because of Konflikt — try differently?");
   });
 });
+
+// #1381: a pending backgrounded task is plain waiting, never a team of agents.
+describe("pending task is plain waiting (#1381)", () => {
+  for (const lang of ["de", "en"]) {
+    test(`kind task → ⏳ heading and title without 🤖 / Team (${lang})`, () => {
+      const params = { variant: "ship-successful", state: SHIPPED, delivery: ring("alpha"), pending: [{ name: "Governor-Wartezeit", kind: "task", doing: "wartet auf den Governor" }] };
+      const { heading, title } = evaluate(params, lang);
+      expect(heading.startsWith("⏳ ")).toBe(true);
+      expect(heading).not.toMatch(/🤖|Team/);
+      expect(heading).toContain("Governor-Wartezeit");
+      expect(title.trim()).toBe("⏳");
+      expect(title).not.toMatch(/🤖|Team/);
+    });
+    test(`task mixed with an agent keeps the Team head (${lang})`, () => {
+      const { title } = evaluate({ variant: "ready", pending: [{ name: "w", kind: "task" }, { name: "qa", kind: "agent" }] }, lang);
+      expect(title).toBe(TITLE_SCHEME.prefixOf("agents"));
+    });
+  }
+});

@@ -665,7 +665,8 @@ describe("--render-card CLI — V&V while a background test run is in flight", (
       variant: "ready", summary: "x", lang: "de", session_id: sid,
       pending: [{ name: "npx vitest run", kind: "task", doing: "Suite" }],
     });
-    expect(out).toMatch(/^## ⏳ 🤖 Team — noch nicht fertig — .+$/m);
+    expect(out).toMatch(/^## ⏳ noch nicht fertig — .+$/m);
+    expect(out).not.toMatch(/^## .*(🤖|Team)/m);
     expect(out).toContain("◐ Test läuft noch im Hintergrund");
     expect(out).not.toContain("kein Test lief");
   });
