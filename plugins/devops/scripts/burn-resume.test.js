@@ -6,6 +6,7 @@ import { describe, test, expect, beforeEach, afterEach } from "vitest";
 import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { EventEmitter } from "node:events";
 import ba from "./burn-activity.js";
 import br from "./burn-resume.js";
 
@@ -77,30 +78,112 @@ describe("arm-resume-os", () => {
 });
 
 describe("burn-resume script", () => {
-  test("nothing stalled: no launch, record and job are cleaned", () => {
-    const s = sched();
-    ba.armResumeOs({ session: "A", at: new Date(T0 + 60 * MIN).toISOString(), name: "burn-resume-testpc", command: ["n"], io: s.io, ...opts(0) });
-    const launched = [];
-    const r = br.run({ file, now: T0 + 70 * MIN, spawnFn: (...a) => { launched.push(a); }, unregister: (n) => s.jobs.delete(n) });
-    expect(r).toMatchObject({ ok: true, stalled: 0, launched: [], cleared: true });
-    expect(launched).toEqual([]);
-    expect(record().resumeTrigger).toBeUndefined();
-    expect(s.jobs.size).toBe(0);
-  });
-
-  test("a stalled session is relaunched once in its project; a beating one is left alone", () => {
+  const NAME = "burn-resume-testpc";
+  const okSpawn = (calls = []) => (cmd, args, o) => {
+    calls.push({ cmd, args, o });
+    const c = new EventEmitter();
+    c.unref = () => {};
+    setImmediate(() => c.emit("spawn"));
+    return c;
+  };
+  const errSpawn = () => () => {
+    const c = new EventEmitter();
+    c.unref = () => {};
+    setImmediate(() => c.emit("error", new Error("spawn ENOENT")));
+    return c;
+  };
+  const resolve = () => ({ file: "C:\\bin\\claude.exe", shell: false });
+  const base = (extra = {}) => ({ file, name: NAME, alive: null, resolve, env: {}, unregister: () => {}, ...extra });
+  const armAt = (s, minutes = 60) => ba.armResumeOs({ session: "A", at: new Date(T0 + minutes * MIN).toISOString(), name: NAME, command: ["n"], io: s.io, ...opts(0) });
+  const stallTwo = () => {
     const stateFile = join(dir, "BURN-STATE.json");
     writeFileSync(stateFile, "{}");
     ba.join({ session: "A", project: "/proj/a", state: stateFile, ...opts(0) });
     ba.join({ session: "B", project: "/proj/b", state: stateFile, ...opts(0) });
     ba.beat({ session: "A", status: "paused", ...opts(0) });
     ba.beat({ session: "B", status: "running", ...opts(115) });
+  };
+
+  test("nothing stalled: no launch, record and job are cleaned", async () => {
+    const s = sched();
+    armAt(s);
     const calls = [];
-    const r = br.run({ file, now: T0 + 120 * MIN, spawnFn: (cmd, args, o) => { calls.push({ cmd, args, cwd: o.cwd }); return { unref() {} }; }, unregister: () => {} });
+    const r = await br.run(base({ now: T0 + 70 * MIN, spawnFn: okSpawn(calls), unregister: (n) => s.jobs.delete(n) }));
+    expect(r).toMatchObject({ ok: true, stalled: 0, launched: [], cleared: true });
+    expect(calls).toEqual([]);
+    expect(record().resumeTrigger).toBeUndefined();
+    expect(s.jobs.size).toBe(0);
+  });
+
+  test("a stalled session is relaunched once, args as an array, no shell; a beating one is left alone", async () => {
+    stallTwo();
+    armAt(sched(), 117);
+    const calls = [];
+    const r = await br.run(base({ now: T0 + 120 * MIN, spawnFn: okSpawn(calls) }));
     expect(r.launched).toEqual(["/proj/a"]);
     expect(calls).toHaveLength(1);
-    expect(calls[0]).toMatchObject({ cmd: "claude", cwd: "/proj/a" });
-    expect(calls[0].args[1]).toMatch(/^BURN_RESUME:/);
+    expect(calls[0].cmd).toBe("C:\\bin\\claude.exe");
+    expect(Array.isArray(calls[0].args)).toBe(true);
+    expect(calls[0].args).toEqual(["-p", br.PROMPT]);
+    expect(calls[0].o.shell).toBe(false);
+    expect(calls[0].o.cwd).toBe("/proj/a");
+  });
+
+  test("a spawn that emits 'error' is not counted and keeps the trigger and the job", async () => {
+    stallTwo();
+    const s = sched();
+    armAt(s, 117);
+    const unreg = [];
+    const r = await br.run(base({ now: T0 + 120 * MIN, spawnFn: errSpawn(), unregister: (n) => unreg.push(n) }));
+    expect(r).toMatchObject({ stalled: 1, launched: [], cleared: false });
+    expect(record().resumeTrigger.name).toBe(NAME);
+    expect(unreg).toEqual([]);
+  });
+
+  test("a live but idle session is not relaunched", () => {
+    stallTwo();
+    expect(br.stalledSessions({ file, now: T0 + 120 * MIN, alive: new Set(["A"]) })).toEqual([]);
+    expect(br.stalledSessions({ file, now: T0 + 120 * MIN, alive: new Set() })).toHaveLength(1);
+  });
+
+  test("an unparseable or missing heartbeat counts as unknown and is skipped", () => {
+    stallTwo();
+    const a = record();
+    a.sessions.A.heartbeatAt = "garbage";
+    delete a.sessions.B.heartbeatAt;
+    writeFileSync(file, JSON.stringify(a));
+    expect(br.stalledSessions({ file, now: T0 + 120 * MIN, alive: null })).toEqual([]);
+  });
+
+  test("without a matching trigger record nothing is relaunched; only its own job is removed", async () => {
+    stallTwo();
+    const calls = [];
+    const unreg = [];
+    const none = await br.run(base({ now: T0 + 120 * MIN, spawnFn: okSpawn(calls), unregister: (n) => unreg.push(n) }));
+    expect(none.launched).toEqual([]);
+    expect(unreg).toEqual([NAME]);
+    // a trigger of another name, and one that fired long ago
+    ba.armResume({ session: "A", name: "burn-resume-other", fireAt: new Date(T0 + 118 * MIN).toISOString(), registered: () => true, ...opts(100) });
+    expect((await br.run(base({ now: T0 + 120 * MIN, spawnFn: okSpawn(calls) }))).launched).toEqual([]);
+    const a = record();
+    a.resumeTrigger = { owner: "A", name: NAME, fireAt: new Date(T0 - 5 * 60 * MIN).toISOString() };
+    writeFileSync(file, JSON.stringify(a));
+    expect((await br.run(base({ now: T0 + 120 * MIN, spawnFn: okSpawn(calls) }))).launched).toEqual([]);
+    expect(calls).toEqual([]);
+  });
+});
+
+describe("arm-resume-os races", () => {
+  test("two arms with different --at leave one owner, one job, and a matching record", () => {
+    const s = sched();
+    const mk = (session, min) => ba.armResumeOs({ session, at: new Date(T0 + min * MIN).toISOString(), name: "burn-resume-testpc", command: ["n"], io: s.io, ...opts(0) });
+    const r1 = mk("A", 60);
+    const r2 = mk("B", 90);
+    expect(r1.owner).toBe(true);
+    expect(r2).toMatchObject({ owner: false, ownerSession: "A", reused: true });
+    expect(record().resumeTrigger).toMatchObject({ owner: "A", fireAt: r1.fireAt });
+    expect(s.jobs.size).toBe(1);
+    expect(s.calls.filter((c) => c.cmd === "powershell.exe")).toHaveLength(1);
   });
 });
 

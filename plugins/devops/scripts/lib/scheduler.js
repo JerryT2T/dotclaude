@@ -103,7 +103,9 @@ function cronLine(name, schedule, command) {
   const s = normalizeSchedule(schedule);
   if (s.kind === 'once') {
     // cron has no one-shot: the date pins it, the job removes its own line after it ran
-    return `${s.minute} ${s.hour} ${s.dom} ${s.month} * ${command.map(shQuote).join(' ')} >/dev/null 2>&1 # devops:${name}`;
+    // and the year test keeps a line that outlives its run from firing again next year (% is special in crontab)
+    const year = Number(s.date.slice(0, 4));
+    return `${s.minute} ${s.hour} ${s.dom} ${s.month} * [ "$(date +\\%Y)" = "${year}" ] && ${command.map(shQuote).join(' ')} >/dev/null 2>&1 # devops:${name}`;
   }
   const dow = s.kind === 'daily' ? '*' : String(DAYS.indexOf(s.day));
   return `${s.minute} ${s.hour} * * ${dow} ${command.map(shQuote).join(' ')} >/dev/null 2>&1 # devops:${name}`;

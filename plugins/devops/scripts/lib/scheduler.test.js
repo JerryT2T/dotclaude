@@ -71,7 +71,7 @@ describe("scheduler — one-shot jobs", () => {
     expect(ps).toContain("-Force");
   });
   test("posix: the date pins the cron line, re-registering replaces it", () => {
-    expect(s.cronLine("burn-resume-pc", { kind: "once", at }, ["node", "j.js"])).toMatch(/^7 23 20 12 \* 'node' 'j\.js' .* # devops:burn-resume-pc$/);
+    expect(s.cronLine("burn-resume-pc", { kind: "once", at }, ["node", "j.js"])).toMatch(/^7 23 20 12 \* \[ "\$\(date \+\\%Y\)" = "2026" \] && 'node' 'j\.js' .* # devops:burn-resume-pc$/);
     const f = fakeRun({ "crontab -l": { status: 0, stdout: "7 1 1 1 * 'old' # devops:burn-resume-pc\n" } });
     expect(s.registerJob({ name: "burn-resume-pc", schedule: { kind: "once", at }, command: ["node", "j.js"] }, { platform: "darwin", run: f.run }).ok).toBe(true);
     const w = f.calls.find((c) => c.args[0] === "-").input;

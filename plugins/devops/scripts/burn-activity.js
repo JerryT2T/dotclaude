@@ -490,19 +490,28 @@ function armResumeOs({ session, at, now = clockMs(), file = activityFile(), comm
   if (!session || !Number.isFinite(ms(at))) throw new Error('arm-resume-os needs --session and --at');
   const sched = require('./lib/scheduler.js');
   const registered = (n) => sched.isRegistered(n, io);
-  if (resumeArmed({ now, file, registered })) {
-    const t = read(file).resumeTrigger;
-    return { ok: true, armed: true, owner: t.owner === session, ownerSession: t.owner, name: t.name, fireAt: t.fireAt, reused: true };
-  }
   const fireAt = ms(at) + RESUME_FIRE_BUFFER_MS;
-  if (fireAt <= now) return { ok: false, armed: false, error: 'the window reset is already past' };
-  if (fireAt > now + RESUME_MAX_AHEAD_MS) return { ok: false, armed: false, error: 'fire-at is more than 6 h ahead' };
-  const cmd = command || sched.launcherCommand({ name, script: 'scripts/burn-resume.js', home: os.homedir(), pluginRoot: path.join(__dirname, '..') });
-  const reg = sched.registerJob({ name, schedule: { kind: 'once', at: fireAt }, command: cmd }, io);
-  if (!reg.ok) return { ok: false, armed: false, error: reg.reason || reg.detail || 'job not registered' };
-  const res = armResume({ session, name, fireAt: iso(fireAt), now, file, registered });
-  if (!res.ok) sched.unregisterJob(name, io);
-  return res;
+  const bad = fireAt <= now ? 'the window reset is already past' : fireAt > now + RESUME_MAX_AHEAD_MS ? 'fire-at is more than 6 h ahead' : null;
+  return locked(file, (write) => {
+    const a = read(file) || fresh(now);
+    const cur = a.resumeTrigger;
+    if (cur && triggerLive(cur, now) && resumeNameOk(cur.name) && registered(cur.name) === true) {
+      return { ok: true, armed: true, owner: cur.owner === session, ownerSession: cur.owner, name: cur.name, fireAt: cur.fireAt, reused: true };
+    }
+    if (bad) return { ok: false, armed: false, error: bad };
+    const cmd = command || sched.launcherCommand({ name, script: 'scripts/burn-resume.js', home: os.homedir(), pluginRoot: path.join(__dirname, '..') });
+    const reg = sched.registerJob({ name, schedule: { kind: 'once', at: fireAt }, command: cmd }, io);
+    if (!reg.ok) return { ok: false, armed: false, error: reg.reason || reg.detail || 'job not registered' };
+    a.resumeTrigger = { owner: session, name, fireAt: iso(fireAt), armedAt: iso(now) };
+    a.updatedAt = iso(now);
+    try {
+      write(a);
+    } catch (err) {
+      sched.unregisterJob(name, io); // only the job this call just created
+      throw err;
+    }
+    return { ok: true, armed: true, owner: true, ownerSession: session, name, fireAt: a.resumeTrigger.fireAt };
+  });
 }
 
 /** The running window's reset from the usage snapshot (`usage-live.json`), age-corrected; null when unknown. */
