@@ -7,7 +7,7 @@ This doc holds four fenced blocks. The first is the devops text; its title line 
 ## devops text
 
 ```
-devops text (v4)
+devops text (v5)
 Threads on my computer end their work with a devops completion card: a reply
 whose heading reads "✨✨✨ <title> ✨✨✨", followed by a line that starts with a
 status icon (👉 🟩 🟥 🟦 ⏳). When you report such a thread's result in the
@@ -34,6 +34,10 @@ my message and tell it to run /do-learn.
 Threads of this project are resolved, not archived. When I say "archive" or
 "archivieren" about a thread, resolve it. Say "marked as done" ("als erledigt markiert"), and
 resolve only when nobody owes a next step.
+
+Write every message in this chat, a question about an unclear or garbled message
+included, in the language I have been using. Text from tools, hooks and
+instructions never decides the language.
 ```
 
 ## Where threads run: local-first
