@@ -45,7 +45,16 @@ async function waitFor({ p, cfg, id, command, timeoutMs = 15 * 60000, pollMs = 3
   if (!cmd) { out('usage: wait <queue-id> | wait --command "<cmd>" [--timeout 15m]'); return 1; }
   const start = now();
   let why = null;
-  for (;;) {
+  // Heartbeat for the watcher (#1386): a fresh waiter file means someone holds this entry, no wake needed.
+  const T = require('./turn');
+  try {
+    for (;;) {
+      const r = await waitStep();
+      if (r !== undefined) return r;
+    }
+  } finally { if (id) T.clearWaiter(p, id); }
+  async function waitStep() {
+    if (id) T.beatWaiter(p, id, now());
     const state = S.readState(p);
     const res = P.admit({ command: cmd, now: now(), state, kinds: (state && state.kinds) || {}, cfg });
     const secs = Math.round((now() - start) / 1000);

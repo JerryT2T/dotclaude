@@ -44,6 +44,9 @@
  *   burn-activity.js arm-resume --session=ID --task=<scheduled job> --fire-at=ISO
  *       records the OS-level resume trigger (one owner per PC); counts only while the job is registered.
  *       The gate lets the burn run to 100 % of the window only while it is armed and no working session is present.
+ *   burn-activity.js arm-resume-os --session=ID [--at=<window reset ISO>]
+ *       (--at defaults to the reset in usage-live.json) registers the one-shot OS job `burn-resume-<pc>` (scripts/burn-resume.js) a few minutes after --at,
+ *       then records it; a live trigger is reused (one owner per PC). Records nothing when the job cannot be registered.
  *   burn-activity.js resume-armed
  *   burn-activity.js status
  *   Env: DEVOPS_BURN_ACTIVITY, DEVOPS_BURN_NOW (fixed clock for dry runs).
@@ -462,6 +465,69 @@ function resumeArmed({ now = clockMs(), file = activityFile(), registered } = {}
   }
 }
 
+/** Drop the trigger record (the one-shot fired or is gone). */
+function clearResume({ now = clockMs(), file = activityFile() } = {}) {
+  return locked(file, (write) => {
+    const a = read(file);
+    if (!a || !a.resumeTrigger) return { ok: true, cleared: false };
+    delete a.resumeTrigger;
+    a.updatedAt = iso(now);
+    write(a);
+    return { ok: true, cleared: true };
+  });
+}
+
+const RESUME_FIRE_BUFFER_MS = 3 * 60_000; // past the reset boundary, budget is truly back
+const resumeJobName = () => `${RESUME_JOB_PREFIX}-${String(os.hostname()).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24) || 'pc'}`;
+
+/**
+ * Register the one-shot OS resume job at the window reset and record it (#1401).
+ * A live trigger is reused (one owner per PC). Registration failure or an
+ * unsupported platform records nothing, so the gate keeps its 97/99 caps.
+ * @param {{session:string, at:string, command?:string[], io?:object}} o  io: {platform, run} for the scheduler
+ */
+function armResumeOs({ session, at, now = clockMs(), file = activityFile(), command, io = {}, name = resumeJobName() } = {}) {
+  if (!session || !Number.isFinite(ms(at))) throw new Error('arm-resume-os needs --session and --at');
+  const sched = require('./lib/scheduler.js');
+  const registered = (n) => sched.isRegistered(n, io);
+  const fireAt = ms(at) + RESUME_FIRE_BUFFER_MS;
+  const bad = fireAt <= now ? 'the window reset is already past' : fireAt > now + RESUME_MAX_AHEAD_MS ? 'fire-at is more than 6 h ahead' : null;
+  return locked(file, (write) => {
+    const a = read(file) || fresh(now);
+    const cur = a.resumeTrigger;
+    if (cur && triggerLive(cur, now) && resumeNameOk(cur.name) && registered(cur.name) === true) {
+      return { ok: true, armed: true, owner: cur.owner === session, ownerSession: cur.owner, name: cur.name, fireAt: cur.fireAt, reused: true };
+    }
+    if (bad) return { ok: false, armed: false, error: bad };
+    const cmd = command || sched.launcherCommand({ name, script: 'scripts/burn-resume.js', home: os.homedir(), pluginRoot: path.join(__dirname, '..') });
+    const reg = sched.registerJob({ name, schedule: { kind: 'once', at: fireAt }, command: cmd }, io);
+    if (!reg.ok) return { ok: false, armed: false, error: reg.reason || reg.detail || 'job not registered' };
+    a.resumeTrigger = { owner: session, name, fireAt: iso(fireAt), armedAt: iso(now) };
+    a.updatedAt = iso(now);
+    try {
+      write(a);
+    } catch (err) {
+      sched.unregisterJob(name, io); // only the job this call just created
+      throw err;
+    }
+    return { ok: true, armed: true, owner: true, ownerSession: session, name, fireAt: a.resumeTrigger.fireAt };
+  });
+}
+
+/** The running window's reset from the usage snapshot (`usage-live.json`), age-corrected; null when unknown. */
+function windowResetIso(now = clockMs(), file = path.join(os.homedir(), '.claude', 'usage-live.json')) {
+  try {
+    const u = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const min = u && u.session && u.session.resetInMinutes;
+    const ts = ms(u && u.timestamp);
+    if (!Number.isFinite(min) || !Number.isFinite(ts) || ts > now) return null;
+    const at = ts + min * 60_000;
+    return at > now ? iso(at) : null;
+  } catch {
+    return null;
+  }
+}
+
 function parseArgs(argv) {
   const opts = {};
   for (const a of argv) {
@@ -482,6 +548,11 @@ function cli(argv) {
     case 'hardness': return hardness({ set: str(o.set), source: str(o.source), session });
     case 'leave': return leave({ session });
     case 'arm-resume': return armResume({ session, name: str(o.task), fireAt: str(o['fire-at']) });
+    case 'arm-resume-os': {
+      const at = str(o.at) || windowResetIso();
+      if (!at) return { ok: false, armed: false, error: 'window reset unknown: pass --at=<ISO>' };
+      return armResumeOs({ session, at });
+    }
     case 'resume-armed': return { ok: true, armed: resumeArmed() };
     case 'status': return status();
     default: {
@@ -494,7 +565,7 @@ function cli(argv) {
 module.exports = {
   VERSION, BEAT_FRESH_MS, BEAT_BUSY_MS, RESUME_OVERDUE_MS, GRACE_MS, ASK_CLAIM_MS,
   KEEP_ON_RE, quotesKeepOn, activityFile, read, sessionLive, liveSessions, activityLive, decide,
-  join, pc, hardness, armResume, resumeArmed, beat, leave, burnSessionIds, pendingBurns, foreignSessions, status, cli,
+  join, pc, hardness, armResume, armResumeOs, clearResume, windowResetIso, resumeJobName, resumeArmed, beat, leave, burnSessionIds, pendingBurns, foreignSessions, status, cli,
 };
 
 if (require.main === module) {

@@ -65,12 +65,12 @@ function listDir(dir) { try { return fs.readdirSync(dir).map((n) => path.join(di
 /**
  * Housekeeping on watcher start. Removes what is older than maxAgeMs (default 1 h): *.tmp files of
  * interrupted atomic writes, foreground records, session records whose Claude pid is gone; and
- * queue entries past queueExpiryMs (a younger deferred command may still be waiting for its
+ * turn and waiter files untouched for 24 h; queue entries past queueExpiryMs (a younger deferred command may still be waiting for its
  * session); one-shot passes past passTtlMs (default 2 min). Never throws.
  * @returns {{tmp:number, foreground:number, sessions:number, queue:number, passes:number, total:number}}
  */
 function sweep(p, now, { maxAgeMs = 3600000, queueExpiryMs = 24 * 3600000, passTtlMs = 120000, alive = isAlive } = {}) {
-  const out = { tmp: 0, foreground: 0, sessions: 0, queue: 0, passes: 0, total: 0 };
+  const out = { tmp: 0, foreground: 0, sessions: 0, queue: 0, passes: 0, stale: 0, total: 0 };
   try {
     const old = (file) => { try { return now - fs.statSync(file).mtimeMs > maxAgeMs; } catch { return false; } };
     for (const dir of [p.home, p.sessions, p.foreground, p.queue, p.passes, p.inflight, ...listDir(p.inflight)]) {
@@ -79,9 +79,12 @@ function sweep(p, now, { maxAgeMs = 3600000, queueExpiryMs = 24 * 3600000, passT
     for (const { file, data } of readDir(p.foreground)) if (now - (data.startedAt || 0) > maxAgeMs && removeFile(file)) out.foreground++;
     for (const { file, data } of readDir(p.sessions)) if (now - (data.startedAt || 0) > maxAgeMs && !alive(data.claudePid) && removeFile(file)) out.sessions++;
     for (const { file, data } of readDir(p.queue)) if (now - (data.created_at || 0) >= queueExpiryMs && removeFile(file)) out.queue++;
+    for (const dir of [p.turns, p.waiters]) {
+      if (dir) for (const f of listDir(dir)) if (now - (fs.statSync(f, { throwIfNoEntry: false }) || { mtimeMs: now }).mtimeMs > 24 * 3600000 && removeFile(f)) out.stale++;
+    }
     if (p.passes) for (const { file, data } of readDir(p.passes)) if (now - (Number(data.at) || 0) >= passTtlMs && removeFile(file)) out.passes++;
   } catch { /* never throw */ }
-  out.total = out.tmp + out.foreground + out.sessions + out.queue + out.passes;
+  out.total = out.tmp + out.foreground + out.sessions + out.queue + out.passes + out.stale;
   return out;
 }
 

@@ -58,6 +58,11 @@ is not an end either — the limits are the job.
      `retryCron` with the prompt `BURN_TICK: <reason>` (once per time — not
      again when a cron for that minute is armed) and end the turn. The tick
      comes back as a `[burn-tick]` block that names the gate call.
+   - Once per window, before the first `spawn` of it (#1401): `node
+     "{PLUGIN_ROOT}/scripts/burn-activity.js" arm-resume-os --session=<id>`
+     arms the OS resume job (no model; one owner per PC, a second session
+     reuses it). Only with `armed: true` does the gate lift the 97/99 caps;
+     a failure is not an error, the burn simply keeps them.
    - `pause` — the window is full: arm `CronCreate` one-shot at `resumeCron`
      with the prompt `BURN_RESUME: window reset`, a second one at
      `resumeCronRetry` with the same prompt (the first may fire into an

@@ -42,7 +42,16 @@ Two numbers, derived once at `init` and stored as `state.target`:
   — a scheduled job no model owns, armed before the limit, one owner per PC in
   `burn-activity.json`; it counts only while the job is registered) the gate
   lets the window run to 100 % (`env.osResume`); the shutdown watcher owns
-  the PC-off end, checkpoint commits and `resume-check` the state. The week
+  the PC-off end, checkpoint commits and `resume-check` the state.
+  The trigger is armed by `burn-activity.js arm-resume-os --session=<id>`
+  (once per window, before the first spawn; `--at` defaults to the reset in
+  `usage-live.json`): it registers the one-shot job `burn-resume-<pc>`
+  through `lib/scheduler.js` (`kind: "once"`: Task Scheduler on Windows, a
+  dated crontab line on Linux/macOS; any other platform records nothing, so
+  the caps stay), a few minutes after the reset, then records it. A second
+  session reuses the owner. At fire time `scripts/burn-resume.js` relaunches
+  `claude -p "BURN_RESUME: …"` in the project of every burn session that
+  stopped beating (no-op when none), drops the record and removes the job. The week
   then keeps only the pace need (`target.keepToLimitPct`, no fixed 5 %); a
   week that resets at the horizon always keeps just the 1 % floor (#1400).
 - **The week's keep** (`keepPct`): what the burn leaves untouched.

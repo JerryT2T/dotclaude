@@ -24,6 +24,7 @@ const S = require('./state');
 const P = require('./policy');
 const Q = require('./queue');
 const R = require('./resume');
+const T = require('./turn');
 const { derive } = require('./sample');
 const libraries = require('./libraries');
 
@@ -60,6 +61,8 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
   const libs = deps.libraries || { discover: libraries.discover };
   const unload = deps.unload || unloadOllama;
   const spawnResume = deps.spawnResume || R.spawnResume;
+  const spawnWake = deps.spawnWake || R.spawnWake;
+  const transcriptMtime = deps.transcriptMtime || R.transcriptMtime;
 
   const st = {
     pid: process.pid, throttles: {}, tracked: {}, prio: {}, budget: {}, last: {}, kinds: {}, notified: {},
@@ -112,6 +115,22 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
       let r;
       try { r = spawnResume(e, cfg, p); } catch (err) { r = { ok: false, why: err.message }; }
       ev(r && r.ok ? 'session-resume' : 'session-resume-failed', { id: e.id, session: e.sessionId, why: (r && r.why) || undefined }, r && r.ok ? undefined : 'error');
+    }
+  };
+
+  // #1386: a ready entry whose session lives but is idle and unwaited → wake it once (wokenAt saved before the spawn).
+  const wakeIdle = (t, cfg) => {
+    for (const e of Q.list(p.queue)) {
+      if (!e.sessionId || e.status !== 'ready' || e.wokenAt) continue;
+      if (!R.shouldWake(e, t, cfg, st.liveIds, T.readTurn(p, e.sessionId), T.waiterFresh(p, e.id, t), transcriptMtime(e.sessionId))) continue;
+      // Claim exclusively, then re-read: a second watcher or a removed entry never wakes (or resurrects) it.
+      if (!R.claimOnce(path.join(p.home, 'resumed'), `wake-${e.id}`)) continue;
+      const cur = Q.list(p.queue).find((x) => x.id === e.id);
+      if (!cur || cur.wokenAt) continue;
+      Q.save(p.queue, { ...cur, wokenAt: t });
+      let r;
+      try { r = spawnWake(e, cfg, p); } catch (err) { r = { ok: false, why: err.message }; }
+      ev(r && r.ok ? 'session-wake' : 'session-wake-failed', { id: e.id, session: e.sessionId, why: (r && r.why) || undefined }, r && r.ok ? undefined : 'error');
     }
   };
 
@@ -287,6 +306,7 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
     }
     st.liveIds = liveIds;
     resumeEnded(t, cfg);
+    wakeIdle(t, cfg);
 
     st.liveSessions = liveSessions;
     const active = Object.keys(st.tracked).length || st.pressure.priority.length || st.pressure.over.length || Object.keys(st.throttles).length;

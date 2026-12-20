@@ -173,6 +173,19 @@ describe('24 h review: atomic writer, sweep, cheap sampling', () => {
     expect(fs.readdirSync(p.sessions)).toEqual(['live.json']);
     expect(fs.readdirSync(p.queue)).toEqual(['q1.json']);
   });
+  it('sweep ages out turn and waiter files older than 24 h and keeps fresh ones', () => {
+    const now = Date.now();
+    for (const d of [p.turns, p.waiters]) {
+      fs.mkdirSync(d, { recursive: true });
+      fs.writeFileSync(path.join(d, 'old.json'), '{}');
+      fs.writeFileSync(path.join(d, 'new.json'), '{}');
+      const t = new Date(now - 25 * 3600000);
+      fs.utimesSync(path.join(d, 'old.json'), t, t);
+    }
+    expect(St.sweep(p, now)).toMatchObject({ stale: 2, total: 2 });
+    expect(fs.readdirSync(p.turns)).toEqual(['new.json']);
+    expect(fs.readdirSync(p.waiters)).toEqual(['new.json']);
+  });
   it('sweep drops expired one-shot passes and keeps fresh ones', () => {
     const now = Date.now();
     const own = (command) => ({ session: 'A', cwd: dir, command });

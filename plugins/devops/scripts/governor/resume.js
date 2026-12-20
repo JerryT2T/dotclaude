@@ -28,10 +28,52 @@ const SAFE_ID = /^[A-Za-z0-9_-]+$/;
 function shouldResume(e, now, cfg, liveIds) {
   const r = cfg.resume || {};
   if (!r.enabled || !e || e.status !== 'ready' || e.resumedAt) return false;
+  if (e.wokenAt) return false;
   if (!e.sessionId || !SAFE_ID.test(e.sessionId) || !e.registered) return false;
   if (liveIds.has(e.sessionId)) return false;
   if (now - (e.created_at || 0) > r.maxAgeMs) return false;
   return true;
+}
+
+/**
+ * #1386: a ready entry whose session is live but idle (turn ended, nobody `wait`ing) is woken once.
+ * `turn` is turn.readTurn, `waiter` true while a fresh `cli.js wait` holds the entry. Both the ready
+ * state, the idle state and the session transcript must be older than resume.wakeGraceMs: a `wait` admits within seconds and
+ * its own notification wakes the session, a Stop blocked by another hook continues the turn.
+ */
+function shouldWake(e, now, cfg, liveIds, turn, waiter, transcriptMtime) {
+  const r = cfg.resume || {};
+  if (!r.enabled || !r.wake || !e || e.status !== 'ready' || e.resumedAt || e.wokenAt) return false;
+  if (!e.sessionId || !SAFE_ID.test(e.sessionId) || !e.registered || !liveIds.has(e.sessionId)) return false;
+  if (!turn || turn.turnRunning !== false || waiter) return false;
+  const grace = Number.isFinite(r.wakeGraceMs) ? r.wakeGraceMs : 300000;
+  // Stop also fires when another Stop hook blocks and the turn continues: a transcript written within
+  // the grace says the session still works. No transcript found = no proof of idleness = no wake.
+  if (!Number.isFinite(transcriptMtime) || now - transcriptMtime < grace) return false;
+  if (now - (turn.at || 0) < grace || now - (Number.isFinite(e.readyAt) ? e.readyAt : now) < grace) return false;
+  return now - (e.created_at || 0) <= r.maxAgeMs;
+}
+
+/** mtime (ms) of the session transcript `<claude home>/projects/<project>/<id>.jsonl`, or null when none is found. */
+function transcriptMtime(sessionId, claudeHome = path.join(require('os').homedir(), '.claude')) {
+  if (!SAFE_ID.test(String(sessionId || ''))) return null;
+  let best = null;
+  try {
+    const root = path.join(claudeHome, 'projects');
+    for (const d of fs.readdirSync(root)) {
+      try {
+        const m = fs.statSync(path.join(root, d, `${sessionId}.jsonl`)).mtimeMs;
+        if (best === null || m > best) best = m;
+      } catch { /* not in this project */ }
+    }
+  } catch { /* no projects dir */ }
+  return best;
+}
+
+function wakePrompt(e) {
+  return `[governor wake] Your deferred command can run now and your turn had ended, so nothing was waiting for it:\n  ${e.command}\n`
+    + 'Resources are free again. Re-run it unchanged (check the tree still matches the branch it was deferred on), then continue the work that waited for it. '
+    + 'Nobody can answer a question in this run: a step that needs a decision stays open and goes into your report.';
 }
 
 function resumePrompt(e) {
@@ -150,6 +192,11 @@ function takeReport(p, sessionId, now = Date.now()) {
   return text ? { at: rec.at || 0, text } : null;
 }
 
+/** Wake a live idle session: same transport as the resume (`claude -p --resume`), other prompt. */
+function spawnWake(e, cfg, p) {
+  return spawnSession({ sessionId: e.sessionId, cwd: e.cwd, prompt: wakePrompt(e) }, cfg, p);
+}
+
 /** Default spawn for a governor queue entry. */
 function spawnResume(e, cfg, p) {
   return spawnSession({ sessionId: e.sessionId, cwd: e.cwd, prompt: resumePrompt(e) }, cfg, p);
@@ -197,4 +244,4 @@ function resumeConcept({ sessionId, cwd, version, action }, deps = {}) {
   return (deps.spawn || spawnSession)({ sessionId, cwd, prompt: conceptPrompt({ version, action }) }, cfg, p);
 }
 
-module.exports = { recordReport, takeReport, shouldResume, resumePrompt, childEnv, resolveCommand, spawnSession, spawnResume, claimOnce, sessionLive, conceptPrompt, resumeConcept };
+module.exports = { transcriptMtime, recordReport, takeReport, shouldResume, shouldWake, wakePrompt, spawnWake, resumePrompt, childEnv, resolveCommand, spawnSession, spawnResume, claimOnce, sessionLive, conceptPrompt, resumeConcept };

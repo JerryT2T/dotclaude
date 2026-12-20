@@ -200,9 +200,12 @@ MCP servers are never throttled. Concept:
    turn), so nothing wakes it on its own (#1386, 2026-12-19: four sessions idle
    after a game). The gate refusal therefore requires arming `wait <id> --timeout 60m`
    with Bash `run_in_background` **before the turn ends**: the finished task's
-   notification wakes the session when the entry is admitted. The session store
-   holds no per-turn state, so the watcher cannot tell a live idle session from one
-   mid-turn and does not wake it itself. How Claude waits: `node "<plugin>/scripts/governor/cli.js" wait <id>`
+   notification wakes the session when the entry is admitted. Safety net (#1386): hooks keep a turn flag per session
+   (`governor/turns/<id>.json`: `prompt.governor.resume` sets `turnRunning` true, `stop.governor.turn` false + time;
+   `wait <id>` beats `governor/waiters/<id>.json` every poll). When an entry is `ready` and its session is live
+   with `turnRunning` false, no fresh waiter, and both states and the session transcript (`~/.claude/projects/*/<id>.jsonl`, none found = no wake) older than `resume.wakeGraceMs` (5 min; a Stop blocked by another hook continues the turn), the watcher
+   starts `claude -p --resume <id>` once with a wake prompt (`wokenAt`, never twice; off with `"resume": { "wake": false }`).
+   The wake is a headless resume of a session that is still open (not a message into its window), gated by the idle signals above. A running turn, an unknown or dead session is never woken. How Claude waits: `node "<plugin>/scripts/governor/cli.js" wait <id>`
    (usable with Bash `run_in_background`). `wait` polls the same `admit` rule
    as the gate, bounded (default 15 min, `--timeout 60m` for the pre-turn-end waker), prints what it
    waits for whenever that changes, and exits 0 when admitted (the entry is

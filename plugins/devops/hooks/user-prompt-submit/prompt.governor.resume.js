@@ -30,10 +30,11 @@ function main(hook) {
   const p = paths();
   const cfg = loadConfig(p);
   if (!cfg.enabled) return null;
+  const sessionId = String(hook.session_id || '').replace(/[^A-Za-z0-9_-]/g, '');
+  require('../../scripts/governor/turn').markTurn(p, sessionId, true); // #1386: a turn runs now
   const cwd = typeof hook.cwd === 'string' ? hook.cwd : process.cwd();
   const now = Date.now();
   const liveSessions = new Set(S.readDir(p.sessions).map((x) => x.data.sessionId).filter(Boolean));
-  const sessionId = String(hook.session_id || '').replace(/[^A-Za-z0-9_-]/g, '');
   const out = [];
   // Fixed instruction prose in full once per session, one short line afterwards.
   // The report relay and the command list below are always printed in full.
