@@ -163,7 +163,7 @@ describe("agent-card-relay lib", () => {
   test("progressUpdates reads the session model of the current turn", () => {
     const on = jsonl(prompt(), modelUse("m1", "b1", "claude-opus-5-5"));
     expect(relay.progressUpdates(on, {})).toBe(true);
-    for (const m of ["claude-sonnet-5-5", "claude-fable-5-1", "claude-fable-5", "claude-mythos-5-1"]) {
+    for (const m of ["claude-opus-5-6", "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-fable-5-1", "claude-fable-5", "claude-mythos-5-1"]) {
       expect(relay.progressUpdates(jsonl(prompt(), modelUse("m1", "b1", m)), {})).toBe(true);
     }
     for (const m of ["claude-opus-5", "claude-sonnet-5", "claude-opus-4-8", "claude-haiku-5-5"]) {

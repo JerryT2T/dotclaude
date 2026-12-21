@@ -229,11 +229,11 @@ describe("model per task", () => {
     return calls[0].model;
   }
   test("scout and --web follow the tag; --locate is Haiku; audit/unknown stay Opus", async () => {
-    expect(await modelFor(["t"])).toBe("claude-sonnet-5-5");
-    expect(await modelFor(["--web", "t"])).toBe("claude-sonnet-5-5");
+    expect(await modelFor(["t"])).toBe("claude-sonnet-5-6");
+    expect(await modelFor(["--web", "t"])).toBe("claude-sonnet-5-6");
     expect(await modelFor(["--locate", "t"])).toBe("claude-haiku-5-5");
     expect(await modelFor(["--tag", "locate", "t"])).toBe("claude-haiku-5-5");
-    expect(await modelFor(["--tag", "audit", "t"])).toBe("claude-opus-5-5");
+    expect(await modelFor(["--tag", "audit", "t"])).toBe("claude-opus-5-6");
   });
   test("--model and the env var win over the tag", async () => {
     expect(await modelFor(["--model", "claude-opus-5-5", "t"])).toBe("claude-opus-5-5");
@@ -242,6 +242,7 @@ describe("model per task", () => {
 });
 
 describe("context freeze (client-side)", () => {
+  const FREEZES = ["--model", "claude-haiku-5-5"]; // a model without the prefix check
   const done = () => ({ content: [{ type: "text", text: "ok" }], stop_reason: "end_turn", usage });
   const logRows = () => fs.readFileSync(path.join(home, ".claude", "api-credit-usage.jsonl"), "utf8").trim().split(String.fromCharCode(10)).map((l) => JSON.parse(l));
   let bigId = 0;
@@ -279,7 +280,7 @@ describe("context freeze (client-side)", () => {
     // Large tool results: list_files over a dir of 400 long file names (~15k tokens).
     for (let i = 0; i < 400; i++) fs.writeFileSync(path.join(proj, "src", "f".repeat(150) + i + ".js"), "");
     const seen = [];
-    const r = await runAgent(["t"], { fetchImpl: capture(script(10), seen) });
+    const r = await runAgent([...FREEZES, "t"], { fetchImpl: capture(script(10), seen) });
     expect(r.rc).toBe(0);
     // Request i (0-based) follows response i-1; prompt >= 100k first after response 4 (5 * 20k).
     const note = agent.CLEARED_NOTE;
@@ -307,7 +308,7 @@ describe("context freeze (client-side)", () => {
   test("a clear that would free too little waits instead of rewriting the cache", async () => {
     enable();
     const seen = [];
-    await runAgent(["t"], { fetchImpl: capture(script(8), seen) }); // tiny results
+    await runAgent([...FREEZES, "t"], { fetchImpl: capture(script(8), seen) }); // tiny results
     expect(seen.every((q) => resultsOf(q.body).every((b) => b.content !== agent.CLEARED_NOTE))).toBe(true);
     expect(logRows()[0].ctxClears).toBe(0);
   });
@@ -316,15 +317,15 @@ describe("context freeze (client-side)", () => {
     enable();
     for (let i = 0; i < 400; i++) fs.writeFileSync(path.join(proj, "src", "f".repeat(150) + i + ".js"), "");
     const seen = [];
-    await runAgent(["t"], { env: { DEVOPS_API_CONTEXT_EDITING: "0" }, fetchImpl: capture(script(8), seen) });
+    await runAgent([...FREEZES, "t"], { env: { DEVOPS_API_CONTEXT_EDITING: "0" }, fetchImpl: capture(script(8), seen) });
     expect(seen.every((q) => resultsOf(q.body).every((b) => b.content !== agent.CLEARED_NOTE))).toBe(true);
   });
 
-  test("a Fable model never freezes: its thinking blocks are bound to the exact prefix", async () => {
+  test.each(["claude-fable-5-2", "claude-opus-5-6", "claude-sonnet-5-6"])("%s never freezes: its thinking blocks are bound to the exact prefix", async (model) => {
     enable();
     for (let i = 0; i < 400; i++) fs.writeFileSync(path.join(proj, "src", "f".repeat(150) + i + ".js"), "");
     const seen = [];
-    await runAgent(["--model", "claude-fable-5-2", "t"], { fetchImpl: capture(script(10), seen) });
+    await runAgent(["--model", model, "t"], { fetchImpl: capture(script(10), seen) });
     expect(seen.length).toBe(11);
     expect(seen.every((q) => resultsOf(q.body).every((b) => b.content !== agent.CLEARED_NOTE))).toBe(true);
   });
