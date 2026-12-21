@@ -179,6 +179,8 @@ import { featureAllowed, homeDir } from './gate'
 import { HOME_PANE, homeClosed, renderHome, toggleHome } from './home'
 import type { HomeCtx } from './home'
 import { readOptState, switchOff, switchOn } from './optout'
+import { SESSION_LIST_DENY, SESSION_LIST_TOOL, sessionListUnbounded } from './checks'
+import { postedCardResult, postThreadCard, recordThreadTitle, renameThread, statusOf, threadCardFrom, threadTitle, titleRequest, withStatus, withText } from './thread'
 import type { OptScope, OptState } from './optout'
 
 /** The switch popup: OFF form while devops is on (session / project / cancel), ON form while it is off. */
@@ -188,7 +190,7 @@ function optPopupEl($: EngineInterface, e: any, loc: Locale, opt: OptState): any
   const mode = opt.on ? 'off' : 'on'
   return (
     <Box key="optout-row" flexDirection="row">
-      <Box key="optout-popup" flexDirection="column" rowGap={1} paddingX={1} borderStyle="round" borderColor={DIVIDER} {...(desktop ? { width: INFO_WIDTH } : {})}>
+      <Box key="optout-popup" flexDirection="column" rowGap={1} paddingX={1} borderStyle="round" borderColor={DIVIDER} {...(desktop && e.surface !== 'mobile' ? { width: INFO_WIDTH } : {})}>
         <Text key="optout-title" bold>{tr(loc, mode === 'off' ? 'optOffTitle' : 'optOnTitle')}</Text>
         <Box key="optout-choices" flexDirection="row" alignItems="center" columnGap={1} flexWrap="wrap">
           {mode === 'off' ? (
@@ -216,6 +218,7 @@ export const SPIKE_COMMAND = 'mods-spike-fork'
 export const SPIKE_PROMPT = 'Reply with the single word: ok'
 const SPIKE_LOG = '/.claude/devops-mods-spike.jsonl'
 const SPIKE_LOG_MAX_LINES = 500
+const CHECK_LOG = '/.claude/devops-mods-checks.jsonl'
 const RUN_MARKER = '/.claude/devops-cleanup-run.json'
 const HISTORY_FILE = '/.claude/devops-cleanup-history.json'
 const LOAD_MARKER = '/.claude/devops-mods-loaded.json'
@@ -346,6 +349,9 @@ const MCP_RECHECK_MS = 5 * 60_000
  */
 const MCP_BOOT_RETRY_MS = [5_000, 15_000, 30_000]
 const INFO_WIDTH = 64
+// Thread title: what it was before this turn's ⏳ (null = nothing to give back), and before a wait on the person.
+let titleBefore: string | null = null
+let titleBeforeWait: string | null = null
 // The line under the prompt was drawn on this surface: the plain status line would only repeat it.
 let hintDrawn = false
 // The footer row (SessionMode) was drawn on a graphical surface: it carries the word and the usage, the band and PromptHint rely on it.
@@ -1504,10 +1510,10 @@ async function touchBandMarker($: EngineInterface, now: number): Promise<void> {
   }
 }
 
-async function appendSpikeLog($: EngineInterface, row: unknown): Promise<string> {
+async function appendSpikeLog($: EngineInterface, row: unknown, log = SPIKE_LOG): Promise<string> {
   const home = await homeDir($)
   if (!home) throw new Error('no home folder')
-  const file = home + SPIKE_LOG
+  const file = home + log
   let prev = ''
   try {
     const t = await $.fs.read(file)
@@ -1519,6 +1525,63 @@ async function appendSpikeLog($: EngineInterface, row: unknown): Promise<string>
   lines.push(JSON.stringify(row))
   await $.fs.write(file, `${lines.join('\n')}\n`)
   return file
+}
+
+/**
+ * The title hook names the exact rename for this prompt: the mod does it and takes the request out of the context the
+ * model reads. Null (no request, or the call failed) leaves the context as it is, so the model renames as before.
+ */
+async function takeTitleRequest($: EngineInterface, contexts: readonly string[]): Promise<string[] | null> {
+  for (let i = 0; i < contexts.length; i++) {
+    const req = titleRequest(String(contexts[i]))
+    if (!req) continue
+    const before = await threadTitle($)
+    if (!(await renameThread($, req.title))) return null
+    titleBefore = before
+    return [...contexts.slice(0, i), req.rest, ...contexts.slice(i + 1)].filter(c => c.trim())
+  }
+  return null
+}
+
+/**
+ * A permission request waits on the person: the thread's ⏳ turns into 👉. The model cannot do this, it is held by the
+ * same request. (The `session.state` event says it more directly, but naming it stops the whole module from loading
+ * before Claude Code 2.1.333.)
+ */
+async function titleWaits($: EngineInterface): Promise<void> {
+  if (!(await read($, inThread)) || !(await optNow($)).on) return
+  const now = await threadTitle($)
+  const target = statusOf(now) === '⏳' ? withStatus(now, '👉') : null
+  if (target && (await renameThread($, target))) titleBeforeWait = now
+}
+
+/** The request was answered (a tool call came back, or the turn ended): the title says what it said before. */
+async function titleGoesOn($: EngineInterface): Promise<void> {
+  const back = titleBeforeWait
+  if (back === null) return
+  titleBeforeWait = null
+  // Renamed meanwhile (a card, the model): that title stands.
+  if ((await threadTitle($)) === withStatus(back, '👉')) await renameThread($, back)
+}
+
+/** A main turn ended without a card: a ⏳ the mod set for it goes back, unless background work still runs. */
+async function giveTitleBack($: EngineInterface): Promise<void> {
+  const before = titleBefore
+  titleBefore = null
+  if (before === null || (await read($, card)) !== null) return
+  if (Object.keys(await read($, shells)).length > 0 || (await read($, agents)).some(a => typeof a.endedAt !== 'number')) return
+  if (statusOf(await threadTitle($)) === '⏳' && statusOf(before) !== '⏳') await renameThread($, before)
+}
+
+/** Posts a thread's card and its title head; the result the model reads then, or null when it has to post itself. */
+async function postCard($: EngineInterface, text: string, record: unknown): Promise<unknown> {
+  const c = threadCardFrom(text)
+  // An unknown record shape cannot be rewritten: posting anyway would make the model post a second card.
+  if (!c || withText(record, '') === undefined) return null
+  if (!(await postThreadCard($, c))) return null
+  const renamed = !!c.title && (await renameThread($, c.title))
+  titleBefore = null
+  return withText(record, postedCardResult(text, c, renamed))
 }
 
 export const register: Register = on => {
@@ -1570,6 +1633,11 @@ export const register: Register = on => {
     if (await open($)) {
       await toastNotices($, result && result.additionalContext)
       await checkSkew($)
+      const contexts = result && result.additionalContext
+      if (Array.isArray(contexts) && (await optNow($)).on) {
+        const own = await takeTitleRequest($, contexts)
+        if (own) return { ...result, additionalContext: own }
+      }
     }
     return result
   })
@@ -1597,6 +1665,7 @@ export const register: Register = on => {
     if (e.notification_type === 'permission_prompt' && (await open($))) {
       const loc = (await sharedNow($)).loc
       $.ui.toast(`${tr(loc, 'permission')}${e.message ? `: ${e.message}` : ''}`.slice(0, 200), { timeoutMs: 8000 })
+      await titleWaits($)
     }
     return result
   }).catch(($, e, next) => next(e)) // display only: a failure never changes the engine's answer
@@ -1644,6 +1713,17 @@ export const register: Register = on => {
     }
     return result
   }).catch(($, e, next) => next(e)) // display only: a failure never changes the stop answer
+
+  // Probe (concept 20261221-2315-mods-in-threads): the one token check moved here and timed. pre.session.list.limit.js
+  // keeps the same rule for sessions without the mod; nothing that protects work or data moved.
+  on('tool.call', { tool: SESSION_LIST_TOOL }, async ($, e, next) => {
+    if (!(await open($)) || !(await optNow($)).on) return next(e)
+    const from = await $.clock.now()
+    const deny = sessionListUnbounded(e as { limit?: unknown })
+    const ms = (await $.clock.now()) - from
+    await appendSpikeLog($, { ts: from, check: 'session.list.limit', ms, denied: deny }, CHECK_LOG).catch(() => undefined)
+    return deny ? { deny: SESSION_LIST_DENY } : next(e)
+  }).catch(($, e, next) => next(e)) // fail open, as the hook does
 
   // C6 (close-out): a background Bash run starts; remember when. The call is passed on unchanged.
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
@@ -1727,6 +1807,7 @@ export const register: Register = on => {
     }
     const startedAt = gateOpen ? await $.clock.now() : 0
     const result = await next(e)
+    await titleGoesOn($)
     if (gateOpen) {
       // Status element: the hooks' telemetry of this call, a benefit this call logged, and a red MCP dot asked again.
       try {
@@ -1768,6 +1849,24 @@ export const register: Register = on => {
         if (text) {
           const at = await $.clock.now()
           await update($, recap, r => ({ ...r, card: { text, at } }))
+        }
+      }
+    }
+    if (gateOpen && result && !result.isError && !('deny' in result && result.deny) && (await optNow($)).on) {
+      // The model's own rename: the title on record follows it.
+      const named = (e as { title?: unknown }).title
+      if (tool === 'mcp__hearthbot__rename_thread' && typeof named === 'string') await recordThreadTitle($, named)
+      // A resolved thread asks nothing of the person and runs nothing any more.
+      if (tool === 'mcp__hearthbot__set_thread_resolved' && (e as { resolved?: unknown }).resolved === true) {
+        const now = await threadTitle($)
+        const done = ['⏳', '👉', '🧘'].includes(statusOf(now) || '') ? withStatus(now, '🟩') : null
+        if (done) await renameThread($, done)
+      }
+      if (cardSource && isCardTool(tool)) {
+        const posted = await postCard($, cardSource, (result as { result?: unknown }).result)
+        if (posted !== null) {
+          const context = (result as { context?: readonly string[] }).context
+          return { result: posted, ...(context ? { context } : {}) } as typeof result
         }
       }
     }
@@ -1854,6 +1953,8 @@ export const register: Register = on => {
       // A usage limit cut the turn: no model turn is left to rename the session, so the band does it.
       const end = e as { answer?: unknown; reason?: unknown }
       if (isLimitStop(end.answer, end.reason)) await markLimit($)
+      await titleGoesOn($)
+      await giveTitleBack($)
       // The merge turn is over: a mode it retired takes the row with it; one still armed (merge failed) offers Go again.
       await update($, batchPress, p => (p === 'going' ? null : p))
     }
@@ -2247,8 +2348,11 @@ export const register: Register = on => {
     const desktop = e.surface !== 'terminal'
     const Svg = desktop ? ($.ui.resolve(e) as { Svg?: any }).Svg : null
     // A Claude Projects thread's side panel is narrow: the compact band below, and no fixed-width cards.
-    const thread = desktop && (await read($, inThread))
-    const wide = desktop && !thread
+    // The mobile app is narrow in every session: the same slim row, and one column (no side rail) while a card is up.
+    const inProject = await read($, inThread)
+    const phone = e.surface === 'mobile' && !inProject
+    const thread = desktop && (inProject || (phone && !c))
+    const wide = desktop && !thread && !phone
     // The card's type scale as far as the mod API has one: title/heading 16 px medium, points 14 px, time 12 px tabular.
     const S: Record<string, any> = desktop
       ? {
@@ -2527,6 +2631,8 @@ export const register: Register = on => {
             ) : haltText ? (
               <Text key="slim-halt" {...S.small}>{haltText}</Text>
             ) : null}
+            {/* Outside a project no status line carries the numbers on a phone, and there is no footer row. */}
+            {phone && threadBars(b, now).length > 0 && <Text key="slim-usage" {...S.small}>{threadStatusText(hl, threadBars(b, now), null, now, loc)}</Text>}
             <Box flexGrow={1} />
             {ring !== null && (
               <Box key="slim-ring" flexDirection="row" alignItems="center" columnGap={1} flexShrink={0}>
@@ -2687,8 +2793,8 @@ export const register: Register = on => {
     )
     const points = c && (!hintCard || (hintsUp && !hoverHints)) && pointRows(c.points)
 
-    if (!desktop) {
-      // Terminal: one column, same parts.
+    if (!desktop || phone) {
+      // Terminal and phone: one column, same parts.
       return (
         <Box key="band" flexDirection="column" rowGap={1}>
           {recapEl}
@@ -2713,7 +2819,7 @@ export const register: Register = on => {
           )}
           {points}
           {buttons}
-          {budgetEl}
+          {phone ? statusRow : budgetEl}
           {ringEl}
           {compactBtn}
           {cleanupBlock}

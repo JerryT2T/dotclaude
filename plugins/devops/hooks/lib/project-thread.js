@@ -31,6 +31,8 @@
  */
 
 const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const { sessionFile, readSessionFile, writeSessionFile } = require('./session-id');
 
 /** features.json name of the gated half (thread titles + posted cards). */
@@ -558,16 +560,33 @@ function renamedTitleOf(line) {
 }
 
 /**
- * The title this session last gave its thread: the newest `rename_thread` call
- * in the transcript, or `null` (never renamed here — the title is then the one
+ * The title on record in `~/.claude/devops-band/` (hooks/mods/thread.ts): the
+ * mod renames the thread by itself, and the transcript shows none of that.
+ * @returns {{ title: string, at: number }|null}
+ */
+function modTitle(transcriptPath, home = os.homedir()) {
+  try {
+    const sid = path.basename(transcriptPath, '.jsonl').replace(/[^\w.-]/g, '_');
+    const v = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'devops-band', `thread-title-${sid}.json`), 'utf8'));
+    return v && typeof v.title === 'string' && v.title.trim() && typeof v.at === 'number' ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The title this session last gave its thread: the mod's record or the newest
+ * `rename_thread` call in the transcript, whichever is later, or `null` (never renamed here — the title is then the one
  * the coordinator chose, which only the model can see). Never throws.
  *
  * @param {string|undefined} transcriptPath
  * @param {number} [maxBytes] only this much of the file's end is read
+ * @param {string} [home] test seam
  * @returns {string|null}
  */
-function lastThreadTitle(transcriptPath, maxBytes = TAIL_BYTES) {
+function lastThreadTitle(transcriptPath, maxBytes = TAIL_BYTES, home = os.homedir()) {
   if (!transcriptPath) return null;
+  const own = modTitle(transcriptPath, home);
   let fd;
   try {
     fd = fs.openSync(transcriptPath, 'r');
@@ -579,11 +598,13 @@ function lastThreadTitle(transcriptPath, maxBytes = TAIL_BYTES) {
     // A partial first line fails to parse and is skipped below.
     for (let i = lines.length - 1; i >= 0; i--) {
       const title = renamedTitleOf(lines[i]);
-      if (title !== undefined) return title.trim() ? title : null;
+      if (title === undefined) continue;
+      if (own && !(Date.parse(JSON.parse(lines[i]).timestamp) > own.at)) return own.title;
+      return title.trim() ? title : null;
     }
-    return null;
+    return own ? own.title : null;
   } catch {
-    return null;
+    return own ? own.title : null;
   } finally {
     if (fd !== undefined) try { fs.closeSync(fd); } catch { /* ignore */ }
   }

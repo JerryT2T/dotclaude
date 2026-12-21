@@ -387,6 +387,23 @@ text, unreadable image → next) and `scripts/batch-note.test.js` (vitest: filin
 images, long text, refusals, image-write failure leaves no half note, key
 idempotency, 8 concurrent writers).
 
+## Probe: a check in the mod instead of a hook process (2026-12-21)
+
+Concept `docs/concepts/20261221-2315-mods-in-threads`, decision "move one
+harmless check and measure". Moved: the `limit` rule for `list_sessions`
+(`hooks/mods/checks.ts`), a token saver that protects neither work nor data.
+`pre.session.list.limit.js` stays registered for sessions without the mod.
+
+- Measure: `node plugins/devops/scripts/mod-check-report.js`. Before: 1158 hook
+  processes for this call, median ≤ 200 ms (of which the rule itself ≤ 10 ms;
+  the rest is the node start and the other modules). The mod's side needs real
+  sessions after the release.
+- A refused call never starts the hook process. A call that passes still does,
+  because other modules match it: the full gain exists only when EVERY module
+  of an event and tool has moved.
+- Moving more, protective gates above all, needs the person's approval on a
+  concept page with these numbers (their note on the decision).
+
 ## Sources
 
 - Mod API types of the running build (`.claude-plugin/types/` once a mod has
