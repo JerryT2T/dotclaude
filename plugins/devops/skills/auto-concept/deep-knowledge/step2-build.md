@@ -70,6 +70,11 @@ What `build` does, every time:
    (tokens plus the content base the engine does not style, such as
    `.concept-content` and `.variant-card`). The per-project look lives there,
    so a consumer customises it once per project without touching the engine.
+   A CSP meta in it is widened by the build (`scripts/lib/concept-csp.js`):
+   `blob:` for `img-src` and `worker-src`, which the engine itself uses.
+   Whoever gives the engine a new kind of source (image, worker, font, fetch)
+   adds it there and tests it in a page that carries a project CSP; without
+   that the browser blocks it silently, and only in those projects.
 4. **Rounds.** The fragments go in numeric order. The highest is the live
    round (`data-active`, no `hidden`). Every other round is **frozen
    mechanically**:

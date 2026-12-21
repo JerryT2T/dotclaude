@@ -46,6 +46,7 @@
 const fs = require('fs');
 const path = require('path');
 const page = require('./lib/concept-artifact-page');
+const { patchCsp } = require('./lib/concept-csp');
 
 const START = '<!-- concept-artifact:wrapper:start -->';
 const END = '<!-- concept-artifact:wrapper:end -->';
@@ -98,7 +99,7 @@ function stripWrapper(html) {
  * @returns {{ok:true,html:string}|{ok:false,reason:string}}
  */
 function wrap(source, build, thread = false) {
-  const html = stripWrapper(String(source));
+  const html = patchCsp(stripWrapper(String(source)));
   const m = /<head(\s[^>]*)?>/i.exec(html) || /<html(\s[^>]*)?>/i.exec(html);
   if (!m) return { ok: false, reason: 'no-head' };
   const at = m.index + m[0].length;
