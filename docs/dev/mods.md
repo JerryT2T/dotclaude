@@ -389,7 +389,7 @@ idempotency, 8 concurrent writers).
 
 ## Probe: a check in the mod instead of a hook process (2026-12-21)
 
-Concept `docs/concepts/20261221-2315-mods-in-threads`, decision "move one
+Concept 20261221-2315-mods-in-threads (not kept in the repo), decision "move one
 harmless check and measure". Moved: the `limit` rule for `list_sessions`
 (`hooks/mods/checks.ts`), a token saver that protects neither work nor data.
 `pre.session.list.limit.js` stays registered for sessions without the mod.
@@ -402,7 +402,7 @@ harmless check and measure". Moved: the `limit` rule for `list_sessions`
   because other modules match it: the full gain exists only when EVERY module
   of an event and tool has moved.
 - Moving more, protective gates above all, needs the person's approval on a
-  concept page with these numbers (their note on the decision).
+  concept page with these numbers (their note on the decision): #1411.
 
 ## Sources
 
