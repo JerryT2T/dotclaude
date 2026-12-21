@@ -11,9 +11,14 @@
 //   --a-ref <ref>     variant A materialised from a git ref (temp worktree)
 //   --runs <n>        runs per case per variant (default 1)
 //   --out <dir>       results root (default evals/results/)
-//   --model <m>       pass --model to claude
+//   --model <m>       pass --model to claude (a full id is checked against the
+//                     model that answered; a mismatch makes the run undecided)
+//   --clean           leave the user's settings, output style and plugins out
+//   --workdir-root <dir> parent of the temp project dirs (default: OS temp dir).
+//                     Under the user's home, ~/.claude/CLAUDE.md loads as a
+//                     parent directory's file even with --clean
 //   --timeout-min <n> per-run timeout in minutes (default 5)
-//   --disable <key>   enabledPlugins key to disable (repeatable, default devops@dotclaude)
+//   --disable <key>   enabledPlugins key to disable (repeatable, default devops@dotclaude + devops@synced)
 //   --keep-workdir    keep each run's temp project dir
 //   --dry-run         print the exact commands, call no model
 //   --api-credit      bill the runs to the plan's monthly API credit (devops key,
@@ -30,7 +35,7 @@ const path = require("path");
 const { spawnSync } = require("child_process");
 const { EVALS_DIR, loadCase, resolveCases } = require("./lib/case");
 const {
-  INSTALLED_PLUGIN_KEY, buildSettings, buildClaudeArgs, formatCommand,
+  INSTALLED_PLUGIN_KEY, SYNCED_PLUGIN_KEY, buildSettings, buildClaudeArgs, formatCommand,
   resolveClaudeBin, resolveBash, materializeRef,
 } = require("./lib/command");
 const { parseStream } = require("./lib/stream");
@@ -38,7 +43,7 @@ const { loadGraders, gradeRun } = require("./lib/graders");
 const { summarize, formatSummary } = require("./lib/summary");
 
 function parseArgs(argv) {
-  const opts = { cases: [], runs: 1, out: path.join(EVALS_DIR, "results"), timeoutMin: 5, disable: [], dryRun: false, keepWorkdir: false };
+  const opts = { cases: [], runs: 1, out: path.join(EVALS_DIR, "results"), timeoutMin: 5, disable: [], dryRun: false, keepWorkdir: false, clean: false, workdirRoot: os.tmpdir() };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const next = () => {
@@ -53,6 +58,8 @@ function parseArgs(argv) {
       case "--runs": opts.runs = Number(next()); break;
       case "--out": opts.out = path.resolve(next()); break;
       case "--model": opts.model = next(); break;
+      case "--clean": opts.clean = true; break;
+      case "--workdir-root": opts.workdirRoot = path.resolve(next()); break;
       case "--timeout-min": opts.timeoutMin = Number(next()); break;
       case "--disable": opts.disable.push(next()); break;
       case "--keep-workdir": opts.keepWorkdir = true; break;
@@ -63,7 +70,7 @@ function parseArgs(argv) {
       default: throw new Error(`unknown argument: ${a}`);
     }
   }
-  if (!opts.disable.length) opts.disable = [INSTALLED_PLUGIN_KEY];
+  if (!opts.disable.length) opts.disable = [INSTALLED_PLUGIN_KEY, SYNCED_PLUGIN_KEY];
   if (!opts.b) opts.b = path.join(EVALS_DIR, "..");
   if (opts.a && opts.aRef) throw new Error("use either --a or --a-ref, not both");
   if (!Number.isInteger(opts.runs) || opts.runs < 1) throw new Error("--runs must be a positive integer");
@@ -115,18 +122,38 @@ function resolveApiCredit(mode = "auto", parentEnv = process.env, deps = {}) {
   return { key: keyInfo.key, note: "API credit (apiCredit.enabled, devops key)" };
 }
 
+// No claude.ai connectors (mail, calendar, drive): a test run must not reach them.
+const NO_CONNECTORS = { ENABLE_CLAUDEAI_MCP_SERVERS: "false" };
+
+const bareModel = (m) => String(m || "").replace(/\[1m\]$/, "");
+
+// Why a finished run says nothing about its variant: another model answered
+// than the pinned one, or a second devops copy was loaded beside it. An alias
+// ("opus") cannot be checked and passes.
+function setupFault(parsed, { model = null, pluginDir }) {
+  const want = bareModel(model);
+  if (/^claude-/.test(want)) {
+    const other = parsed.servedModels.map(bareModel).filter((m) => m !== want);
+    if (other.length) return `model: wanted ${want}, got ${other.join(", ")}`;
+  }
+  const copies = parsed.plugins.filter((p) => p.name === "devops");
+  const foreign = copies.filter((p) => !p.path || path.resolve(p.path) !== path.resolve(pluginDir));
+  if (foreign.length) return `foreign devops copy: ${foreign.map((p) => p.source || p.path).join(", ")}`;
+  return null;
+}
+
 // A failed run (auth error, crash, timeout) is no evidence either way:
 // grade it as undecided instead of letting "nothing happened" pass.
-function gradeOrUndecided(graders, exitCode, ctx) {
-  if (exitCode !== 0 || ctx.parsed.isError) return Object.fromEntries(graders.map((g) => [g.name, null]));
+function gradeOrUndecided(graders, exitCode, ctx, fault = null) {
+  if (fault || exitCode !== 0 || ctx.parsed.isError) return Object.fromEntries(graders.map((g) => [g.name, null]));
   return gradeRun(graders, ctx);
 }
 
 function runOne({ caseDef, variant, run, opts, bin, bash, graders, runDir }) {
-  const workdir = fs.mkdtempSync(path.join(os.tmpdir(), "ab-case-"));
+  const workdir = fs.mkdtempSync(path.join(opts.workdirRoot, "ab-case-"));
   const args = buildClaudeArgs({
     prompt: caseDef.prompt, pluginDir: variant.pluginDir, allowedTools: caseDef.allowedTools,
-    settings: buildSettings({ disable: opts.disable, deny: caseDef.denyTools }), model: opts.model,
+    settings: buildSettings({ disable: opts.disable, deny: caseDef.denyTools }), model: opts.model, clean: opts.clean,
   });
   if (caseDef.scaffold) {
     const s = spawnSync(bash, [caseDef.scaffold], { windowsHide: true, cwd: workdir, encoding: "utf8", stdio: "pipe" });
@@ -138,13 +165,15 @@ function runOne({ caseDef, variant, run, opts, bin, bash, graders, runDir }) {
   const pathPrepend = (caseDef.pathPrepend || []).map((d) => path.resolve(workdir, d));
   const started = Date.now();
   const proc = spawnSync(bin, args, {
-    windowsHide: true, cwd: workdir, env: childEnv(caseDef.env, process.env, pathPrepend, opts.apiKey), encoding: "utf8", shell: false,
+    windowsHide: true, cwd: workdir, env: { ...NO_CONNECTORS, ...childEnv(caseDef.env, process.env, pathPrepend, opts.apiKey) }, encoding: "utf8", shell: false,
     stdio: ["ignore", "pipe", "pipe"], timeout: opts.timeoutMin * 60000, maxBuffer: 512 * 1024 * 1024,
   });
   const wallMs = Date.now() - started;
   const raw = proc.stdout || "";
   const parsed = parseStream(raw);
-  const grades = gradeOrUndecided(graders, proc.status, { parsed, raw, workdir });
+  const fault = setupFault(parsed, { model: opts.model, pluginDir: variant.pluginDir });
+  if (fault) console.error(`[ab-run]   UNDECIDED ${fault}`);
+  const grades = gradeOrUndecided(graders, proc.status, { parsed, raw, workdir }, fault);
   const base = `${caseDef.id.replace(/\//g, "__")}__${variant.name}__r${run}`;
   fs.writeFileSync(path.join(runDir, `${base}.stream.jsonl`), raw);
   const result = {
@@ -152,7 +181,7 @@ function runOne({ caseDef, variant, run, opts, bin, bash, graders, runDir }) {
     run, exitCode: proc.status, signal: proc.signal || null,
     timedOut: Boolean(proc.error && proc.error.code === "ETIMEDOUT"), spawnError: proc.error ? String(proc.error.message) : null,
     durationMs: wallMs, apiDurationMs: parsed.durationMs, numTurns: parsed.numTurns, maxTurnsNotEnforced: caseDef.maxTurns,
-    isError: parsed.isError, resultSubtype: parsed.resultSubtype, model: parsed.model, plugins: parsed.plugins,
+    isError: parsed.isError, resultSubtype: parsed.resultSubtype, model: parsed.model, servedModels: parsed.servedModels, setupFault: fault, plugins: parsed.plugins,
     finalText: parsed.finalText,
     toolCalls: parsed.toolCalls.map(({ name, key, subagent }) => ({ name, key, subagent })),
     skills: parsed.skills, agents: parsed.agents, usage: parsed.usage, costUsd: parsed.costUsd,
@@ -224,7 +253,7 @@ function main(argv) {
   if (opts.dryRun) {
     for (const c of cases) {
       for (const v of variants) {
-        const args = buildClaudeArgs({ prompt: c.prompt, pluginDir: v.pluginDir, allowedTools: c.allowedTools, settings: buildSettings({ disable: opts.disable, deny: c.denyTools }), model: opts.model });
+        const args = buildClaudeArgs({ prompt: c.prompt, pluginDir: v.pluginDir, allowedTools: c.allowedTools, settings: buildSettings({ disable: opts.disable, deny: c.denyTools }), model: opts.model, clean: opts.clean });
         console.log(`# ${c.id} [${v.name}] x${opts.runs} (cwd <tmp>/ab-case-XXXX, env ${JSON.stringify(c.env)}${c.pathPrepend.length ? `, PATH += <cwd>/${c.pathPrepend.join(", <cwd>/")}` : ""})`);
         if (c.scaffold) console.log(formatCommand(bash, [c.scaffold]));
         console.log(formatCommand(bin, args));
@@ -288,4 +317,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { parseArgs, childEnv, resolveApiCredit, gradeOrUndecided, wasInterrupted, main };
+module.exports = { parseArgs, childEnv, setupFault, resolveApiCredit, gradeOrUndecided, wasInterrupted, main };

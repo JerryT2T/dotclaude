@@ -7,7 +7,7 @@ const { buildSettings, buildClaudeArgs, formatCommand, resolveClaudeBin, INSTALL
 const { parseStream, totalTokens } = require("./stream.js");
 const g = require("./graders.js");
 const { summarize, formatSummary } = require("./summary.js");
-const { parseArgs, childEnv, gradeOrUndecided } = require("../ab-run.js");
+const { parseArgs, childEnv, gradeOrUndecided, setupFault } = require("../ab-run.js");
 
 const FIXTURE = fs.readFileSync(path.join(__dirname, "fixtures", "stream-sample.jsonl"), "utf8");
 const parsed = parseStream(FIXTURE);
@@ -49,16 +49,16 @@ describe("case loading", () => {
 describe("command building", () => {
   it("disables the installed plugin via enabledPlugins", () => {
     expect(INSTALLED_PLUGIN_KEY).toBe("devops@dotclaude");
-    expect(buildSettings()).toEqual({ enabledPlugins: { "devops@dotclaude": false } });
+    expect(buildSettings()).toEqual({ enabledPlugins: { "devops@dotclaude": false, "devops@synced": false } });
     expect(buildSettings({ disable: ["a@m", "b@m"] })).toEqual({ enabledPlugins: { "a@m": false, "b@m": false } });
-    expect(buildSettings({ deny: ["Bash(node *)"] })).toEqual({ enabledPlugins: { "devops@dotclaude": false }, permissions: { deny: ["Bash(node *)"] } });
+    expect(buildSettings({ deny: ["Bash(node *)"] })).toEqual({ enabledPlugins: { "devops@dotclaude": false, "devops@synced": false }, permissions: { deny: ["Bash(node *)"] } });
   });
 
   it("builds the claude -p argv", () => {
     const args = buildClaudeArgs({ prompt: "hi \"there\"", pluginDir: "C:\\p\\devops", allowedTools: ["Read", "Edit"], model: "sonnet" });
     expect(args).toEqual([
       "-p", "hi \"there\"", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
-      "--plugin-dir", "C:\\p\\devops", "--settings", '{"enabledPlugins":{"devops@dotclaude":false}}',
+      "--plugin-dir", "C:\\p\\devops", "--settings", '{"enabledPlugins":{"devops@dotclaude":false,"devops@synced":false}}',
       "--allowedTools", "Read,Edit", "--model", "sonnet",
     ]);
     expect(buildClaudeArgs({ prompt: "x", pluginDir: "d" })).not.toContain("--allowedTools");
@@ -416,5 +416,33 @@ describe("unlinkJunctions", () => {
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe("setupFault: a run that proves nothing about its variant", () => {
+  const dir = path.resolve("/v/devops");
+  const run = (servedModels, plugins = [{ name: "devops", path: dir, source: "devops@inline" }]) => ({ servedModels, plugins });
+
+  it("accepts the pinned model, with or without the context suffix, and cannot check an alias", () => {
+    expect(setupFault(run(["claude-opus-5-6"]), { model: "claude-opus-5-6[1m]", pluginDir: dir })).toBeNull();
+    expect(setupFault(run(["claude-opus-5-5"]), { model: "opus", pluginDir: dir })).toBeNull();
+  });
+
+  it("names a run that another model answered", () => {
+    expect(setupFault(run(["claude-opus-5-5"]), { model: "claude-opus-5-6", pluginDir: dir })).toMatch(/wanted claude-opus-5-6, got claude-opus-5-5/);
+  });
+
+  it("names a second devops copy beside the variant", () => {
+    const both = [{ name: "devops", path: dir }, { name: "devops", path: "/home/plugins/synced/devops", source: "devops@synced" }];
+    expect(setupFault(run([], both), { pluginDir: dir })).toMatch(/devops@synced/);
+  });
+
+  it("leaves every grade of such a run undecided", () => {
+    expect(gradeOrUndecided([{ name: "x", check: () => true }], 0, ctx(), "model: …")).toEqual({ x: null });
+  });
+
+  it("--clean drops the user settings from the command", () => {
+    const args = buildClaudeArgs({ prompt: "x", pluginDir: "d", clean: true });
+    expect(args.join(" ")).toContain("--setting-sources project,local");
   });
 });
