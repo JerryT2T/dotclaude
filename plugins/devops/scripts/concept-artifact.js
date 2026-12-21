@@ -273,7 +273,7 @@ function record(opts) {
     ...(prev.url ? { release: 'This redeploy is the next round: digest a fresh submissions listing, mark --ids <markIds>, then send ops.unacked as one ArtifactData batch, so every waiting view switches to the new round.' } : {}),
     // Nothing else wakes the session on a submit. Named here because this is
     // the last step every publisher runs.
-    next: 'MANDATORY before the turn ends: arm the read-back check (a recurring CronCreate every 5 min, or send_later re-armed at 5 min each time): every 5 min, no backoff, no stop while the page is open (artifact-fallback.md § Wake), and tell the person once to say here when they have decided.',
+    next: 'MANDATORY before the turn ends: arm the read-back check (a recurring CronCreate every 5 min, or send_later re-armed at 5 min each time; its prompt opens with "Read-back check"): every 5 min, no backoff, no stop while the page is open (artifact-fallback.md § Wake), and tell the person once to say here when they have decided.',
   };
 }
 

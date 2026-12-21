@@ -166,7 +166,9 @@ in this order of preference:
   "tell me here when you have decided".
 - **A check while the session lives:** after posting the link, arm one
   read-back check — a recurring session-scoped `CronCreate` every 5
-  minutes, or `send_later` re-armed at 5 minutes after each check. A fixed
+  minutes, or `send_later` re-armed at 5 minutes after each check. Its prompt
+  opens with the words `Read-back check` — the hooks know the turn as a timer
+  by them, not as the person writing. A fixed
   5 minutes, no backoff: no Claude Project thread can be woken by the page,
   neither a local nor a cloud one (`watch` answers `not_armed` /
   `no_address` in a project cloud thread, 2026-12-14, #1285), so this check
