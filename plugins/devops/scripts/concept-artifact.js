@@ -359,6 +359,8 @@ function parseDocs(raw) {
       }).filter(Boolean);
     }
   }
+  // A listing of exactly one document is itself valid JSON: that document, not a wrapper.
+  if (v && !Array.isArray(v) && typeof v === 'object' && v.id && v.data && typeof v.data === 'object' && !Array.isArray(v.data)) v = [v];
   if (v && !Array.isArray(v) && typeof v === 'object') {
     v = v.documents || v.docs || v.items || v.results || v.rows || v.data || [];
   }
