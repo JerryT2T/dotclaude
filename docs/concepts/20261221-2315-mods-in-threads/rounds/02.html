@@ -1,0 +1,83 @@
+<section id="iter-2" data-iteration="2" data-iteration-template="free" data-final-report>
+  <p class="fr-sentence">Das Plugin setzt in Threads jetzt den Status im Titel und stellt die Ergebniskarte ein, statt Claude beides tippen zu lassen.</p>
+
+  <div class="fr-main">
+    <div class="fr-results">
+      <p class="fr-label">{{final.results}}</p>
+      <ul class="fr-wins">
+        <li><span class="fr-win-icon" aria-hidden="true">🟩</span><span>Der Titel zeigt <b>Warten und Erledigt</b> von selbst richtig an.</span></li>
+        <li><span class="fr-win-icon" aria-hidden="true">🃏</span><span>Claude schreibt die Karte <b>nicht mehr ab</b>, rund 4.200 Zeichen weniger.</span></li>
+        <li><span class="fr-win-icon" aria-hidden="true">📱</span><span>Am Handy gibt es <b>eine schmale Leiste</b> statt des breiten Aufbaus.</span></li>
+      </ul>
+      <button type="button" id="review-btn" class="fr-review" data-tip="{{final.review_tip}}">{{final.review}}</button>
+    </div>
+    <div class="fr-flow">
+      <p>Karte fertig → Plugin stellt sie ein → Titel stimmt</p>
+      <p>Klappt das einmal nicht, macht Claude es wie bisher.</p>
+    </div>
+  </div>
+
+  <div class="fr-holds">
+    <p class="fr-label">{{final.holds}}<small>{{final.holds_hint}}</small></p>
+    <div class="fr-meters">
+      <div class="fr-meter" data-grade="full" style="--fr-fill: 100%" data-tip="Alle 80 echten Karten aus früheren Threads wurden richtig erkannt; Anforderung alle (geschätzt).">
+        <span class="fr-meter-name">🃏 Karten erkannt</span>
+        <div class="fr-meter-bar" aria-hidden="true"></div>
+        <b class="fr-meter-value">80 / 80</b>
+      </div>
+      <div class="fr-meter" data-grade="open" style="--fr-fill: 0%" data-tip="Ob der Thread-Dienst Aufrufe vom Plugin annimmt, zeigt erst ein echter Thread nach dem Update.">
+        <span class="fr-meter-name">🔌 Im echten Thread</span>
+        <div class="fr-meter-bar" aria-hidden="true"></div>
+        <b class="fr-meter-value">offen</b>
+      </div>
+    </div>
+  </div>
+
+  <div class="fr-depth" tabindex="0" data-tip="3 / 7 · ✓ {{final.level_code}} · ✓ {{final.level_dry}} · ✓ {{final.level_interplay}} · ○ {{final.level_local}} · ○ {{final.level_prod}} · ○ {{final.level_live}} · ◌ {{final.level_accept}}">
+    <span class="fr-depth-done">✓ {{final.depth_done}}: <b>{{final.level_interplay}}</b></span>
+    <span class="fr-depth-next">○ {{final.depth_next}}: <b>{{final.level_local}}</b></span>
+  </div>
+
+  <div class="fr-close">
+  <div class="fr-funde-box" data-open-questions>
+    <p class="fr-close-head"><span>🧭 {{final.group_decide}}</span><small>1 {{final.funde_fold}}</small></p>
+    <ul class="fr-funde">
+      <li data-oq-id="oq-more-checks"
+          data-issue-title="[REFACTOR] Move more hook checks into the mod, after the probe's numbers"
+          data-issue-type="refactor"
+          data-issue-body="The person's note on decision d-tempo (concept 20261221-2315-mods-in-threads, round 1): when the probe works, test bigger moves too, but build them only with their approval, on a devops concept page. Read `node plugins/devops/scripts/mod-check-report.js` after a few days of real sessions, then write that concept. Facts so far: docs/dev/mods.md § Probe. A gain needs every module of one event and tool to move; protective gates must fail closed."
+          data-oq-origin="deferred"
+          data-route-default="issue"
+          data-route-reason="braucht Concept">
+        <span class="oq-label">Größere Prüfungen umziehen</span>
+        <dl class="fr-fkv">
+          <dt>{{final.fund_what}}</dt><dd>Dein Hinweis aus Runde 1: erst messen, dann mit deiner Freigabe mehr umziehen.</dd>
+          <dt>{{final.fund_where}}</dt><dd>Prüfungen vor und nach jedem Arbeitsschritt</dd>
+          <dt>{{final.fund_why}}</dt><dd>📌 Issue — braucht erst Messwerte und eine eigene Concept-Seite.</dd>
+        </dl>
+      </li>
+    </ul>
+    <p class="fr-funde-hint">{{final.funde_hint}}</p>
+  </div>
+  </div>
+
+  <div class="fr-folds">
+  <details class="fr-fold">
+    <summary>🛠 {{final.dev_fold}}</summary>
+    <ul class="fr-dev">
+      <li>Commits <code>10c4f9ec</code>, <code>4005f00b</code> · Branch <code>claude/project-thread-nblzag</code></li>
+      <li><code>hooks/mods/thread.ts</code>, <code>hooks/mods/checks.ts</code>, <code>hooks/mods/index.tsx</code></li>
+      <li>Tests: 8.051 grün (225 Mod-Tests, 7.826 weitere), voller Lauf folgt beim Ship</li>
+      <li>Messung: <code>scripts/mod-check-report.js</code>, bisher Hook-Prozess ≤ 200 ms im Median</li>
+      <li>Nebenbei behoben: eine einzelne Absendung auf einer Concept-Seite wurde übersehen</li>
+    </ul>
+  </details>
+  </div>
+
+  <section data-tests hidden aria-label="{{final.group_tests}}">
+    <ul>
+      <li data-todo-id="t-thread" data-crit="high" data-guide="">Nach dem Update: kommt die Karte genau einmal?</li>
+      <li data-todo-id="t-phone" data-crit="mid" data-guide="">Leiste am Handy ansehen</li>
+    </ul>
+  </section>
+</section>

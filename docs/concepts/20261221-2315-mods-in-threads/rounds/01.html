@@ -1,0 +1,98 @@
+<section data-iteration="1" data-iteration-template="decision" data-baked>
+  <script type="application/json" data-frozen-feedback>{"general":{"attachments":[],"text":""},"fidelity":"off"}</script>
+<div class="iteration-intro"><h2>Fünf Vorschläge, kurz erklärt</h2><p>Das Plugin soll in Threads mehr selbst erledigen, statt Claude dafür arbeiten zu lassen. Die ersten beiden starten mit einem kurzen Test, ob das technisch klappt.</p></div>
+<section id="mods" data-analysis="lite" data-nav-label="Vorschläge">
+<section id="d-titel" data-nav-label="Status im Thread-Titel" data-decision="d-titel" data-decision-mode="single" data-label="Status im Thread-Titel" data-rec="yes" data-rec-why="Die Thread-Liste ist im Projekt-Chat das Einzige, was von uns ankommt. Sie sollte stimmen." data-applies-to="alle Projekt-Threads auf dem PC und damit die Liste im Projekt-Chat" data-finding="f-titel">
+<p data-applies>Gilt für: alle Projekt-Threads auf dem PC und damit die Liste im Projekt-Chat</p>
+<p data-situation>24 von 72 erledigten Threads in diesem Projekt zeigen noch 👉, als müsstest du etwas tun. Claude ändert das Symbol selbst und vergisst es am Ende oft.</p>
+<h3 data-question>Soll das Plugin das Symbol im Thread-Titel selbst setzen?</h3>
+<div data-options>
+<label data-opt="yes" data-recommended><input type="radio" name="dm-d-titel" value="yes" checked><span data-opt-label>Ja, das Plugin setzt es</span><span data-opt-consequence>Das Symbol stimmt auch beim Warten und nach dem Erledigen. Der Name bleibt. Kleiner Umbau, geringes Risiko.</span></label>
+<label data-opt="no"><input type="radio" name="dm-d-titel" value="no"><span data-opt-label>Nein, Claude macht es weiter</span><span data-opt-consequence>Kein Umbau. Falsche Symbole kommen weiter vor.</span></label>
+</div>
+<textarea data-comment="d-titel-note" placeholder="Notiz (optional)"></textarea>
+<input type="hidden" name="dm-d-titel-none" value="">
+<input type="hidden" name="dm-d-titel-hes" value="{&quot;ms&quot;:29039,&quot;revisits&quot;:0,&quot;median&quot;:29039}">
+<input type="hidden" name="dm-d-titel-touched" value="1">
+<input type="hidden" name="dm-d-titel-issue" value="">
+<input type="hidden" name="dm-d-titel-epic" value="">
+<div data-alevel="3" data-title="Status im Thread-Titel" id="f-titel"><div data-slot="short"><p>24 von 72 erledigten Threads zeigen noch 👉.</p></div><div data-slot="long"><div data-viz="donut" data-viz-spec="{&quot;parts&quot;: [{&quot;label&quot;: &quot;zeigt noch 👉&quot;, &quot;value&quot;: 24}, {&quot;label&quot;: &quot;anderes Symbol oder keins&quot;, &quot;value&quot;: 48}]}"></div></div><div data-example><pre>Thread ist erledigt
+  vorher:   👉 ➜ 🚀 Backlog abarbeiten
+  nachher:  🟩 ➜ 🚀 Backlog abarbeiten
+
+Thread wartet auf deine Freigabe
+  vorher:   ⏳ ➜ 🤖 Backlog abarbeiten
+  nachher:  👉 ➜ 🤖 Backlog abarbeiten</pre></div></div>
+</section>
+<section id="d-karte" data-nav-label="Ergebniskarte" data-decision="d-karte" data-decision-mode="single" data-label="Ergebniskarte" data-rec="yes" data-rec-why="Gleiche Karte, weniger Verbrauch, und beim Abschreiben kann nichts mehr schiefgehen." data-applies-to="die Karte am Ende einer Antwort in Projekt-Threads" data-finding="f-karte">
+<p data-applies>Gilt für: die Karte am Ende einer Antwort in Projekt-Threads</p>
+<p data-situation>Jede Karte kostet dich Wartezeit und Kontingent: Claude schreibt dafür rund 4.200 Zeichen fertigen Code wortgleich ab. In 14 Tagen waren das 324 Karten.</p>
+<h3 data-question>Soll das Plugin die Ergebniskarte selbst in den Thread stellen?</h3>
+<div data-options>
+<label data-opt="yes" data-recommended><input type="radio" name="dm-d-karte" value="yes" checked><span data-opt-label>Ja, das Plugin stellt sie ein</span><span data-opt-consequence>Karte kommt schneller. Klappt es einmal nicht, schreibt Claude sie wie heute ab. Mittlerer Umbau; Risiko: eine doppelte Karte.</span></label>
+<label data-opt="no"><input type="radio" name="dm-d-karte" value="no"><span data-opt-label>Nein, Claude schreibt sie weiter ab</span><span data-opt-consequence>Kein Umbau. Verbrauch und Wartezeit bleiben.</span></label>
+</div>
+<textarea data-comment="d-karte-note" placeholder="Notiz (optional)"></textarea>
+<input type="hidden" name="dm-d-karte-none" value="">
+<input type="hidden" name="dm-d-karte-hes" value="{&quot;ms&quot;:20494,&quot;revisits&quot;:0,&quot;median&quot;:29039}">
+<input type="hidden" name="dm-d-karte-touched" value="1">
+<input type="hidden" name="dm-d-karte-issue" value="">
+<input type="hidden" name="dm-d-karte-epic" value="">
+<div data-alevel="3" data-title="Ergebniskarte" id="f-karte"><div data-slot="short"><p>324 Karten in 14 Tagen, je rund 4.200 Zeichen.</p></div><div data-slot="long"><div data-viz="kpi" data-viz-spec="{&quot;value&quot;: &quot;≈ 1,4 Mio.&quot;, &quot;unit&quot;: &quot;Zeichen&quot;, &quot;label&quot;: &quot;abgeschrieben in 14 Tagen&quot;}"></div></div><div data-example><pre>vorher:   Karte fertig → Claude schreibt sie ab → Karte im Thread
+nachher:  Karte fertig → Karte im Thread
+
+Die Karte sieht in beiden Fällen gleich aus.</pre></div></div>
+</section>
+<section id="d-handy" data-nav-label="Anzeige am Handy" data-decision="d-handy" data-decision-mode="single" data-label="Anzeige am Handy" data-rec="yes" data-rec-why="Die schmale Leiste gibt es schon. Sie muss nur am Handy eingeschaltet werden." data-applies-to="normale Sitzungen, die du in der Handy-App öffnest" data-finding="f-handy">
+<p data-applies>Gilt für: normale Sitzungen, die du in der Handy-App öffnest</p>
+<p data-situation>Auf dem Handy kann unsere Leiste über dem Eingabefeld zu breit sein. Das Plugin behandelt das Handy wie einen großen Bildschirm; das steht so im Code, am Gerät ist es nicht geprüft.</p>
+<h3 data-question>Soll das Handy die schmale Leiste bekommen, die Threads schon haben?</h3>
+<div data-options>
+<label data-opt="yes" data-recommended><input type="radio" name="dm-d-handy" value="yes" checked><span data-opt-label>Ja, schmale Leiste am Handy</span><span data-opt-consequence>Eine Zeile statt des breiten Aufbaus. Kleiner Umbau, kaum Risiko. Ein kurzer Blick von dir aufs Handy gehört dazu.</span></label>
+<label data-opt="no"><input type="radio" name="dm-d-handy" value="no"><span data-opt-label>Nein, Handy bleibt wie es ist</span><span data-opt-consequence>Kein Umbau. Ob es stört, bleibt ungeklärt.</span></label>
+</div>
+<textarea data-comment="d-handy-note" placeholder="Notiz (optional)"></textarea>
+<input type="hidden" name="dm-d-handy-none" value="">
+<input type="hidden" name="dm-d-handy-hes" value="{&quot;ms&quot;:14869,&quot;revisits&quot;:0,&quot;median&quot;:29039}">
+<input type="hidden" name="dm-d-handy-touched" value="1">
+<input type="hidden" name="dm-d-handy-issue" value="">
+<input type="hidden" name="dm-d-handy-epic" value="">
+<div data-alevel="3" data-title="Anzeige am Handy" id="f-handy"><div data-slot="short"><p>Das Handy bekommt heute die breite Leiste.</p></div><div data-slot="long"><div data-viz="flow" data-viz-spec="{&quot;steps&quot;: [{&quot;label&quot;: &quot;PC-Fenster&quot;, &quot;value&quot;: &quot;breit&quot;}, {&quot;label&quot;: &quot;Thread am PC&quot;, &quot;value&quot;: &quot;schmal&quot;}, {&quot;label&quot;: &quot;Handy&quot;, &quot;value&quot;: &quot;breit&quot;}]}"></div></div><div data-example><pre>vorher:   [ Karte mit Bild | Punkte | Knöpfe | Verbrauch ]
+nachher:  [ ⏳ Tests laufen       42 %  Compact ]</pre></div></div>
+</section>
+<section id="d-cloud" data-nav-label="Schutz in Cloud-Threads" data-decision="d-cloud" data-decision-mode="single" data-label="Schutz in Cloud-Threads" data-rec="no" data-rec-why="Deine Threads laufen bevorzugt am PC. Der Aufwand lohnt sich für dich kaum." data-applies-to="Threads, die in der Cloud statt auf deinem PC laufen" data-finding="f-cloud" data-no-example="Ein Schutz im Hintergrund, nichts Sichtbares">
+<p data-applies>Gilt für: Threads, die in der Cloud statt auf deinem PC laufen</p>
+<p data-situation>Ohne devops im claude.ai-Konto hält einen Cloud-Thread nichts davon ab, direkt auf main zu arbeiten. Die Regel steht dann nur als Text im Projekt.</p>
+<h3 data-question>Soll ein kleiner Schutz direkt im Projekt liegen und in der Cloud mitladen?</h3>
+<div data-options>
+<label data-opt="no" data-recommended><input type="radio" name="dm-d-cloud" value="no" checked><span data-opt-label>Nein, Text-Regeln reichen</span><span data-opt-consequence>Kein Umbau. Threads laufen bei dir ohnehin zuerst am PC.</span></label>
+<label data-opt="yes"><input type="radio" name="dm-d-cloud" value="yes"><span data-opt-label>Ja, Schutz ins Projekt legen</span><span data-opt-consequence>Gilt auch ohne Plugin im Konto. Dafür liegt in jedem Projekt eine Kopie, die gepflegt werden muss.</span></label>
+</div>
+<textarea data-comment="d-cloud-note" placeholder="Notiz (optional)"></textarea>
+<input type="hidden" name="dm-d-cloud-none" value="">
+<input type="hidden" name="dm-d-cloud-hes" value="{&quot;ms&quot;:38033,&quot;revisits&quot;:1,&quot;median&quot;:29039}">
+<input type="hidden" name="dm-d-cloud-touched" value="1">
+<input type="hidden" name="dm-d-cloud-issue" value="">
+<input type="hidden" name="dm-d-cloud-epic" value="">
+<div data-alevel="3" data-title="Schutz in Cloud-Threads" id="f-cloud"><div data-slot="short"><p>Ohne devops im Konto gilt in der Cloud nur Text.</p></div><div data-slot="long"><div data-viz="flow" data-viz-spec="{&quot;steps&quot;: [{&quot;label&quot;: &quot;Thread am PC&quot;, &quot;value&quot;: &quot;Schutz aktiv&quot;}, {&quot;label&quot;: &quot;Cloud mit devops&quot;, &quot;value&quot;: &quot;Schutz ungeprüft&quot;}, {&quot;label&quot;: &quot;Cloud ohne devops&quot;, &quot;value&quot;: &quot;nur Text&quot;}]}"></div></div></div>
+</section>
+<section id="d-tempo" data-nav-label="Tempo der Prüfungen" data-decision="d-tempo" data-decision-mode="single" data-label="Tempo der Prüfungen" data-rec="probe" data-rec-why="Die Prüfungen schützen vor Fehlern. Erst messen, was der Umbau bringt, dann entscheiden." data-applies-to="alle Sitzungen, in denen devops läuft" data-finding="f-tempo">
+<p data-applies>Gilt für: alle Sitzungen, in denen devops läuft</p>
+<p data-situation>Vor und nach fast jedem Arbeitsschritt wartet Claude zusammen gut eine Sekunde auf unsere Prüfungen. Gemessen in zwölf Minuten, während andere Threads liefen.</p>
+<h3 data-question>Wie gehen wir mit der Wartezeit durch die Prüfungen um?</h3>
+<div data-options>
+<label data-opt="probe" data-recommended><input type="radio" name="dm-d-tempo" value="probe" checked><span data-opt-label>Eine harmlose Prüfung umziehen und messen</span><span data-opt-consequence>Zeigt den echten Gewinn, ohne den Schutz anzufassen.</span></label>
+<label data-opt="all"><input type="radio" name="dm-d-tempo" value="all"><span data-opt-label>Alle Prüfungen umziehen</span><span data-opt-consequence>Größter möglicher Gewinn, aber ein großer Umbau. Ein Fehler darin kann einen Schutz still ausschalten.</span></label>
+<label data-opt="keep"><input type="radio" name="dm-d-tempo" value="keep"><span data-opt-label>Prüfungen so lassen</span><span data-opt-consequence>Kein Umbau, die Wartezeit bleibt.</span></label>
+</div>
+<textarea data-comment="d-tempo-note" placeholder="Notiz (optional)">gennau und wenn das erfolgreich ist, dann gern größeres auch tesetn, aber das nur mit emeiner freigabe umsetzen gern mit devops concept !</textarea>
+<input type="hidden" name="dm-d-tempo-none" value="">
+<input type="hidden" name="dm-d-tempo-hes" value="{&quot;ms&quot;:75369,&quot;revisits&quot;:0,&quot;median&quot;:29039}">
+<input type="hidden" name="dm-d-tempo-touched" value="1">
+<input type="hidden" name="dm-d-tempo-issue" value="">
+<input type="hidden" name="dm-d-tempo-epic" value="">
+<div data-alevel="3" data-title="Tempo der Prüfungen" id="f-tempo"><div data-slot="short"><p>Gut eine Sekunde Wartezeit je Arbeitsschritt.</p></div><div data-slot="long"><div data-viz="bars" data-viz-spec="{&quot;items&quot;: [{&quot;label&quot;: &quot;vor dem Schritt&quot;, &quot;value&quot;: 0.6}, {&quot;label&quot;: &quot;nach dem Schritt&quot;, &quot;value&quot;: 0.65}], &quot;unit&quot;: &quot;s&quot;}"></div></div><div data-example><pre>Ein Auftrag mit 100 Arbeitsschritten
+  100 × 1,25 s ≈ 2 Minuten nur für Prüfungen</pre></div></div>
+</section>
+</section>
+</section>
