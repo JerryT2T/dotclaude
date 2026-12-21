@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.450.2] — 2026-12-21
+
+### Fixed
+- Concept pages: thumbnails of attached images show again in projects whose own CSP blocked the local `blob:` copy; the build and the artifact copy now admit it for images and workers.
+
 ## [0.450.1] — 2026-12-20
 
 ### Fixed
