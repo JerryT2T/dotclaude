@@ -7,7 +7,7 @@ const { buildSettings, buildClaudeArgs, formatCommand, resolveClaudeBin, INSTALL
 const { parseStream, totalTokens } = require("./stream.js");
 const g = require("./graders.js");
 const { summarize, formatSummary } = require("./summary.js");
-const { parseArgs, childEnv, gradeOrUndecided, setupFault } = require("../ab-run.js");
+const { parseArgs, childEnv, gradeOrUndecided, setupFault, opusAlias } = require("../ab-run.js");
 
 const FIXTURE = fs.readFileSync(path.join(__dirname, "fixtures", "stream-sample.jsonl"), "utf8");
 const parsed = parseStream(FIXTURE);
@@ -439,6 +439,11 @@ describe("setupFault: a run that proves nothing about its variant", () => {
 
   it("leaves every grade of such a run undecided", () => {
     expect(gradeOrUndecided([{ name: "x", check: () => true }], 0, ctx(), "model: …")).toEqual({ x: null });
+  });
+
+  it("pins the opus alias of spawned agents to the model under test", () => {
+    expect(opusAlias("claude-opus-5-6[1m]")).toEqual({ ANTHROPIC_DEFAULT_OPUS_MODEL: "claude-opus-5-6" });
+    expect(opusAlias("sonnet")).toEqual({});
   });
 
   it("--clean drops the user settings from the command", () => {

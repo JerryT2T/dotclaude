@@ -127,6 +127,10 @@ const NO_CONNECTORS = { ENABLE_CLAUDEAI_MCP_SERVERS: "false" };
 
 const bareModel = (m) => String(m || "").replace(/\[1m\]$/, "");
 
+// A role agent spawned with `model: opus` runs on the CLI's newest known Opus,
+// which can differ from the pinned one: pin the alias to the model under test.
+const opusAlias = (model) => (/^claude-opus-/.test(bareModel(model)) ? { ANTHROPIC_DEFAULT_OPUS_MODEL: bareModel(model) } : {});
+
 // Why a finished run says nothing about its variant: another model answered
 // than the pinned one, or a second devops copy was loaded beside it. An alias
 // ("opus") cannot be checked and passes.
@@ -165,7 +169,7 @@ function runOne({ caseDef, variant, run, opts, bin, bash, graders, runDir }) {
   const pathPrepend = (caseDef.pathPrepend || []).map((d) => path.resolve(workdir, d));
   const started = Date.now();
   const proc = spawnSync(bin, args, {
-    windowsHide: true, cwd: workdir, env: { ...NO_CONNECTORS, ...childEnv(caseDef.env, process.env, pathPrepend, opts.apiKey) }, encoding: "utf8", shell: false,
+    windowsHide: true, cwd: workdir, env: { ...NO_CONNECTORS, ...opusAlias(opts.model), ...childEnv(caseDef.env, process.env, pathPrepend, opts.apiKey) }, encoding: "utf8", shell: false,
     stdio: ["ignore", "pipe", "pipe"], timeout: opts.timeoutMin * 60000, maxBuffer: 512 * 1024 * 1024,
   });
   const wallMs = Date.now() - started;
@@ -317,4 +321,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { parseArgs, childEnv, setupFault, resolveApiCredit, gradeOrUndecided, wasInterrupted, main };
+module.exports = { parseArgs, childEnv, opusAlias, setupFault, resolveApiCredit, gradeOrUndecided, wasInterrupted, main };
