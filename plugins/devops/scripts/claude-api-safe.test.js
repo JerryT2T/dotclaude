@@ -272,6 +272,10 @@ describe("parseEnvFile unescapes double-quoted values (H4)", () => {
 });
 
 describe("prices and cost view", () => {
+  test("the default model has its own price row", () => {
+    expect(api.PRICES[api.DEFAULT_MODEL]).toBeDefined();
+    expect(api.costOf("claude-sonnet-5-6", { input_tokens: 1_000_000 })).toBeCloseTo(2, 6);
+  });
   test("Sonnet cache read is $0.10/MTok", () => {
     expect(api.costOf("claude-sonnet-5-5", { cache_read_input_tokens: 1_000_000 })).toBeCloseTo(0.1, 6);
   });

@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.451.0] — 2026-12-21
+
+### Changed
+- API credit scripts: reviews and audits now default to Opus 5.6, `scout` and `research` to Sonnet 5.6 (which runs at its own default effort `medium`).
+
+### Fixed
+- API agent loop: Opus 5.6 and Sonnet 5.6 no longer get the one-time context clear, which both models reject with a 400.
+- API credit cost estimate knows Opus 5.6 and Sonnet 5.6; Sonnet 5.6 would have been priced as Opus.
+- The agent card relay recognises Opus 5.6 and Sonnet 5.6 as models that rephrase mid-turn text.
+
 ## [0.450.2] — 2026-12-21
 
 ### Fixed

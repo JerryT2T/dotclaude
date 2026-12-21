@@ -21,7 +21,7 @@
  * Usage:
  *   claude-api-safe.js "<prompt>"
  *   echo "$PROMPT" | claude-api-safe.js -
- *   claude-api-safe.js --model claude-sonnet-5-5 --max-tokens 4000 "<prompt>"
+ *   claude-api-safe.js --model claude-sonnet-5-6 --max-tokens 4000 "<prompt>"
  *   claude-api-safe.js --effort low "<prompt>"   output_config.effort (low…max)
  *   claude-api-safe.js --status        effective switches + key presence (never the key)
  *   claude-api-safe.js --reset-limit   forget a stored "credit exhausted" marker
@@ -30,7 +30,7 @@
  *
  * Environment:
  *   CLAUDE_API_SAFE_TIMEOUT   seconds (default 300)
- *   CLAUDE_API_SAFE_MODEL     model id (default claude-opus-5-5)
+ *   CLAUDE_API_SAFE_MODEL     model id (default claude-opus-5-6)
  *   CLAUDE_API_SAFE_EFFORT    output_config.effort (default: the model's own)
  *   DEVOPS_DISABLE_CLAUDE_API "1" → skip (exit 126) whatever the config says
  *   DEVOPS_ANTHROPIC_API_KEY  the key (else read from ~/.claude/devops-api.env)
@@ -60,7 +60,9 @@ const LIMIT_FILE = 'claude-api-limit.json';
 const USAGE_FILE = 'api-credit-usage.jsonl';
 const API_URL = 'https://api.anthropic.com/v1/messages';
 const API_VERSION = '2023-06-01';
-const DEFAULT_MODEL = 'claude-opus-5-5';
+// The API has no "newest Opus" alias: a new Opus needs this id, a PRICES row and
+// a look at PREFIX_BOUND_THINKING (claude-api-agent.js).
+const DEFAULT_MODEL = 'claude-opus-5-6';
 const DEFAULT_TIMEOUT_S = 300;
 // Thinking always runs on the current models and counts against max_tokens:
 // at 8000 a review of an ~80k-token diff spent all of it thinking and returned
@@ -74,9 +76,11 @@ const LIMIT_TTL_MS = 12 * 60 * 60 * 1000;
 
 const RC = Object.freeze({ OK: 0, ERROR: 1, NO_TEXT: 65, LIMIT: 75, TIMEOUT: 124, DISABLED: 126, NO_KEY: 127 });
 
-// $/MTok: input, output, 5-min cache write, cache read (platform pricing 2026-10-25).
+// $/MTok: input, output, 5-min cache write, cache read (platform pricing 2026-12-21).
 const PRICES = {
+  'claude-opus-5-6': [4, 20, 5, 0.2],
   'claude-opus-5-5': [4, 20, 5, 0.2],
+  'claude-sonnet-5-6': [2, 10, 2.5, 0.1],
   'claude-sonnet-5-5': [2, 10, 2.5, 0.1],
   'claude-haiku-5-5': [0.1, 0.5, 0.125, 0.01],
   'claude-fable-5-1': [10, 50, 12.5, 0.25],

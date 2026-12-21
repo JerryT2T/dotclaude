@@ -1,6 +1,6 @@
 # dotclaude
 
-**Version: 0.450.2**
+**Version: 0.451.0**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 
@@ -283,7 +283,7 @@ Analyse my prompt-cache pauses, then decide on promptCacheTtl:
    cache_creation.ephemeral_5m_input_tokens / ephemeral_1h_input_tokens,
    cache_read_input_tokens, output_tokens and the timestamp.
 2. Total volume in input-price units: input x1 + 5m-write x1.25 +
-   1h-write x2 + read x0.1 (x0.05 on Opus 5.5, x0.025 on Fable) + output x5.
+   1h-write x2 + read x0.1 (x0.05 on Opus 5.5 / 5.6, x0.025 on Fable) + output x5.
 3. For every main-session gap between two calls of 5-60 min, count the
    context of the earlier call x1.25 as the re-write a 5-minute TTL would cost.
    Separately sum the gaps over 60 min whose next call was a real miss
@@ -307,7 +307,7 @@ Keep the cache warm — each rule avoids a full re-write of the context:
   cache is still warm.
 
 How it is priced: every tool call re-sends the full context; an unchanged
-prefix is read at ~0.1× the input price (0.05× on Opus 5.5), new content is
+prefix is read at ~0.1× the input price (0.05× on Opus 5.5 / 5.6), new content is
 written once at 1.25× (5 min) or 2× (1 h).
 
 </details>

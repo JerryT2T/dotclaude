@@ -83,7 +83,7 @@ for it (the week already counts it). From `FABLE.blockAt` (85 %, `plan.js`)
 the `[budget]` line adds `· Fable N% →`: no `fable` upgrades, a Fable
 session is pointed to opus once (`budget.js` `fableSuffix`).
 
-Fable 5.2 (2026-11-09): $8 / $40 per MTok (Opus 5.5: $4 / $20), 1M context,
+Fable 5.2 (2026-11-09): $8 / $40 per MTok (Opus 5.6: $4 / $20), 1M context,
 thinking always on, Claude Code default effort medium. Anthropic positions
 Opus 5.5 as the coding daily driver and Fable for open-ended work and as an
 orchestrator / advisor over smaller models. Model routing: `agent-orchestration.md`
