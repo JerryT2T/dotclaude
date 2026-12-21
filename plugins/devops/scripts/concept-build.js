@@ -52,6 +52,7 @@ const { readTemplates } = require('../skills/auto-concept/templates-source.js');
 const { scanBlocks, localeMap } = require('./build-concept-fixture.js');
 const gate = require('../hooks/lib/concept-gate.js');
 const { inlineLiveCss } = require('./concept-live-css.js');
+const { patchCsp } = require('./lib/concept-csp.js');
 const tryIt = require('../hooks/lib/try-it-check.js');
 
 const GENERATOR = 'concept-build';
@@ -677,7 +678,7 @@ function assemble({ page, head, fragments, slug = 'concept', md = readTemplates(
   const version = page.pageVersion || stamp();
   const title = page.title || 'Concept';
   const stagesHtml = stagesScript(page, live, rounds);
-  const headExtra =`<meta name="generator" content="${GENERATOR}">\n${head}`;
+  const headExtra =`<meta name="generator" content="${GENERATOR}">\n${patchCsp(head)}`;
   let html;
 
   if (anyDesign) {
