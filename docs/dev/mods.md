@@ -121,7 +121,7 @@ still ask the shared rule whether that window exists.
 
 ## Cache keep-alive math
 
-Prices (Opus 5.5, platform.claude.com pricing, 2026-11): input $4/MTok,
+Prices (Opus 5.5 and 5.6, platform.claude.com pricing, 2026-12): input $4/MTok,
 1-h cache write 2× ($8), cache read **0.05×** ($0.20). A cache hit refreshes
 the entry at no extra cost (prompt-caching docs).
 

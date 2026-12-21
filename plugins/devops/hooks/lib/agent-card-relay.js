@@ -220,9 +220,9 @@ function unrelayedLaunches(transcriptText) {
 /**
  * Models that return text between tool calls as progress-update `thinking`
  * blocks when Claude Code asks for `display: "updates"` (Claude API docs:
- * Opus 5.5, Sonnet 5.5, Fable 5.x, Mythos 5.x).
+ * Opus 5.5 / 5.6, Sonnet 5.5 / 5.6, Fable 5.x, Mythos 5.x).
  */
-const PROGRESS_UPDATE_MODELS = /claude-(?:opus-5-5|sonnet-5-5|fable-5|mythos-5)/;
+const PROGRESS_UPDATE_MODELS = /claude-(?:opus-5-[56]|sonnet-5-[56]|fable-5|mythos-5)/;
 
 /**
  * Is Claude Code's progress-update display switched off? Hooks inherit the

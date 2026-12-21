@@ -34,11 +34,11 @@ const path = require('path');
 const safe = require('./claude-api-safe');
 
 const { RC } = safe;
-const DEFAULT_MODEL = 'claude-opus-5-5';
+const { DEFAULT_MODEL } = safe; // the newest Opus, set in one place
 // Default model follows the task (tag): pure locating is Haiku work, scouting
 // and web research Sonnet; audits, reviews and unknown tags stay on Opus.
-const MODEL_BY_TAG = { locate: 'claude-haiku-5-5', scout: 'claude-sonnet-5-5', research: 'claude-sonnet-5-5' };
-// Opus 5.5 defaults to `medium`; a review keeps the level of the in-session
+const MODEL_BY_TAG = { locate: 'claude-haiku-5-5', scout: 'claude-sonnet-5-6', research: 'claude-sonnet-5-6' };
+// Opus 5.6 defaults to `medium`; a review keeps the level of the in-session
 // redteam (review scores keep rising with effort, unlike research).
 const EFFORT_BY_TAG = { redteam: 'high' };
 // Context freeze (client-side). Server-side context editing (clear_tool_uses)
@@ -52,8 +52,9 @@ const CONTEXT_CAP_TOKENS = 100000; // prompt size (input + cache read + cache wr
 // Models that bind each thinking block to the exact preceding content: rewriting an
 // earlier tool result makes the next request fail with "Invalid `signature` in
 // `thinking` block … bound to a different conversation" (seen on Fable 5.2,
-// 2026-11-10). They get no freeze; Fable has a 1M context anyway.
-const PREFIX_BOUND_THINKING = /^claude-fable-/;
+// 2026-11-10; documented as a 400 for Opus 5.6 and Sonnet 5.6 too). They get no
+// freeze; all of them have a 1M context anyway.
+const PREFIX_BOUND_THINKING = /^claude-(?:fable-|mythos-|(?:opus|sonnet)-5-[6-9])/;
 const CONTEXT_KEEP_TOOL_USES = 3; // newest tool rounds whose results stay intact
 const CONTEXT_MIN_FREED_TOKENS = 30000; // a clear freeing less is not worth the rewrite — wait
 const CLEARED_NOTE = '[tool result cleared to save context]';
