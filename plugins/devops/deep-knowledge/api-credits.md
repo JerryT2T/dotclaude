@@ -117,21 +117,26 @@ Without `--model` / `CLAUDE_API_AGENT_MODEL` the tag picks the model:
 | Task (tag) | Model |
 |---|---|
 | `locate` (`--locate`: pure locating, where is X) | `claude-haiku-5-5` |
-| `scout` (default), `research` (`--web`) | `claude-sonnet-5-5` |
-| `audit` (`api-credit-audit.js`), any other tag; one-shot reviews (`claude-api-safe.js`) | `claude-opus-5-5` |
+| `scout` (default), `research` (`--web`) | `claude-sonnet-5-6` |
+| `audit` (`api-credit-audit.js`), any other tag; one-shot reviews (`claude-api-safe.js`) | `claude-opus-5-6` |
 
-Effort: the model's own default (Sonnet `high`, Opus and Haiku `medium`), except
+Effort: the model's own default (`medium` on Opus 5.6, Sonnet 5.6 and Haiku 5.5), except
 `--tag redteam` and the audit, which run at `high`. `--effort` overrides it.
+
+The ids are pinned: the API has no "newest Opus" alias (unlike `opus` in Claude
+Code, which follows the Claude Code version). A new Opus or Sonnet needs
+`DEFAULT_MODEL` / `MODEL_BY_TAG`, a `PRICES` row and a check of
+`PREFIX_BOUND_THINKING` and `webTools`.
 
 Why: October scout loops on Opus cost $148 of the $197 spent.
 
-Prices ($/MTok, platform pricing page 2026-10-25):
+Prices ($/MTok, platform pricing page 2026-12-21):
 
 | Model | Input | Output | 5m cache write | Cache read |
 |---|---|---|---|---|
-| Opus 5.5 | 4 | 20 | 5 | 0.20 |
+| Opus 5.6, 5.5 | 4 | 20 | 5 | 0.20 |
 | Fable 5.2 | 8 | 40 | 10 | 0.20 |
-| Sonnet 5.5 | 2 | 10 | 2.5 | 0.10 |
+| Sonnet 5.6, 5.5 | 2 | 10 | 2.5 | 0.10 |
 | Haiku 5.5 (prompt <= 100k) | 0.10 | 0.50 | 0.125 | 0.01 |
 | Haiku 5.5 (prompt > 100k) | 0.50 | 2.50 | 0.625 | 0.05 |
 
@@ -154,10 +159,12 @@ Server-side editing must stay off after the clear — it would resend every
 cleared result. Top-level `cache_control` stays. Switch:
 `apiCredit.contextEditing` (default `true`) or env `DEVOPS_API_CONTEXT_EDITING=0`.
 Each run logs `ctxClears` (0 or 1) and `ctxClearedTokens` (estimate, 4 chars per token).
-Fable models never freeze (`PREFIX_BOUND_THINKING`): they bind each thinking
-block to the exact earlier content, so a rewritten tool result fails the next
-request ("Invalid `signature` in `thinking` block", seen on Fable 5.2,
-2026-11-10); their 1M context makes the freeze unnecessary there.
+Fable, Mythos, Opus 5.6 and Sonnet 5.6 never freeze (`PREFIX_BOUND_THINKING`):
+they bind each thinking block to the exact earlier content, so a rewritten tool
+result fails the next request ("Invalid `signature` in `thinking` block", seen
+on Fable 5.2, 2026-11-10; the prefix-check docs list a 400 for the 5.6 models);
+their 1M context makes the freeze unnecessary there. With the default models
+only `locate` (Haiku) still freezes.
 
 ## One-shot calls — `scripts/claude-api-safe.js`
 
@@ -173,7 +180,7 @@ Thinking cannot be switched off on the current models and counts against
 stderr>", never a clean review. A reply cut at `max_tokens` that still has text
 stays rc 0, with a stderr warning. `--status` prints the switches and whether a
 key exists (never the key); `--reset-limit` clears a stored rc-75 marker early.
-Model `claude-opus-5-5` (`--model` / `CLAUDE_API_SAFE_MODEL`), `--max-tokens`
+Model `claude-opus-5-6` (`--model` / `CLAUDE_API_SAFE_MODEL`), `--max-tokens`
 (default 16000; at 8000 an ~80k-token diff review returned no text), `--effort`
 / `CLAUDE_API_SAFE_EFFORT` (`low` … `max`, default: the model's own), timeout
 `CLAUDE_API_SAFE_TIMEOUT` (default 300 s).
