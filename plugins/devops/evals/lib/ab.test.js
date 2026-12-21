@@ -88,7 +88,7 @@ describe("runner args", () => {
     expect(o.runs).toBe(3);
     expect(o.aRef).toBe("origin/main");
     expect(o.dryRun).toBe(true);
-    expect(o.disable).toEqual(["devops@dotclaude"]);
+    expect(o.disable).toEqual(["devops@dotclaude", "devops@synced"]);
     expect(o.b).toBe(path.resolve(__dirname, "..", ".."));
     expect(() => parseArgs([])).toThrow(/--case/);
     expect(() => parseArgs(["--case", "x", "--runs", "0"])).toThrow();

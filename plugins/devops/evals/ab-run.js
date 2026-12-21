@@ -122,8 +122,10 @@ function resolveApiCredit(mode = "auto", parentEnv = process.env, deps = {}) {
   return { key: keyInfo.key, note: "API credit (apiCredit.enabled, devops key)" };
 }
 
-// No claude.ai connectors (mail, calendar, drive): a test run must not reach them.
-const NO_CONNECTORS = { ENABLE_CLAUDEAI_MCP_SERVERS: "false" };
+// A test run reaches no claude.ai connector (mail, calendar, drive) and spends no
+// API credit: the machine's stored key sent research cases to claude-api-agent.js
+// (2026-12-21), which billed them and failed their agent graders.
+const NO_SIDE_CHANNELS = { ENABLE_CLAUDEAI_MCP_SERVERS: "false", DEVOPS_DISABLE_CLAUDE_API: "1", DEVOPS_DISABLE_CODEX: "1" };
 
 const bareModel = (m) => String(m || "").replace(/\[1m\]$/, "");
 
@@ -169,7 +171,7 @@ function runOne({ caseDef, variant, run, opts, bin, bash, graders, runDir }) {
   const pathPrepend = (caseDef.pathPrepend || []).map((d) => path.resolve(workdir, d));
   const started = Date.now();
   const proc = spawnSync(bin, args, {
-    windowsHide: true, cwd: workdir, env: { ...NO_CONNECTORS, ...opusAlias(opts.model), ...childEnv(caseDef.env, process.env, pathPrepend, opts.apiKey) }, encoding: "utf8", shell: false,
+    windowsHide: true, cwd: workdir, env: { ...NO_SIDE_CHANNELS, ...opusAlias(opts.model), ...childEnv(caseDef.env, process.env, pathPrepend, opts.apiKey) }, encoding: "utf8", shell: false,
     stdio: ["ignore", "pipe", "pipe"], timeout: opts.timeoutMin * 60000, maxBuffer: 512 * 1024 * 1024,
   });
   const wallMs = Date.now() - started;
