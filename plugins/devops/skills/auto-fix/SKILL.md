@@ -32,10 +32,35 @@ If `$ARGUMENTS` is empty or vague, ask ONE focused question via `AskUserQuestion
 - "Was ist passiert?" with options like: "Error in console", "Blank screen", "Crash on startup", "Wrong behavior"
 - Do NOT ask multiple questions — get the symptom, then investigate.
 
-## Steps 2–5 — Diagnose
+## Step 2 — Check recent changes first
 
-Find the broken invariant, not the symptom, from the history, the logs (paths a
-project extension names first) and the code.
+The most common cause of bugs is recent code changes. Before reading logs:
+
+```bash
+git log --oneline -5
+git diff HEAD~1 --stat
+```
+
+If the symptom appeared after a specific commit, focus investigation there.
+
+## Step 3 — Discover and read logs
+
+Search for logs automatically — don't assume fixed paths:
+
+1. `Glob` for `**/*.log` and `**/logs/**` in the project root
+2. Check project extension for framework-specific log locations
+3. Read the most recent log file first — don't read all unless needed
+
+## Step 4 — Locate the failure point
+
+Search for the error string via `Grep`. Follow the stack trace to the originating file and line.
+
+## Step 5 — Root cause analysis
+
+Find the actual broken invariant — not just the symptom. Ask:
+- What assumption is violated?
+- What changed that broke this assumption?
+- Is this a data issue, a logic issue, or a configuration issue?
 
 ## Step 6 — Decision: fix or propose?
 

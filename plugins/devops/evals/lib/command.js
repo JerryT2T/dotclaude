@@ -25,6 +25,9 @@ const SYNCED_PLUGIN_KEY = "devops@synced";
 function buildSettings({ disable = [INSTALLED_PLUGIN_KEY, SYNCED_PLUGIN_KEY], deny = [] } = {}) {
   const enabledPlugins = {};
   for (const key of disable) enabledPlugins[key] = false;
+  // A model on Windows reaches the same command through either shell: a `Bash(…)` deny alone let
+  // a run start the real plugin update from PowerShell (2026-12-22).
+  deny = [...new Set(deny.flatMap((d) => (/^Bash\b/.test(d) ? [d, d.replace(/^Bash/, "PowerShell")] : [d])))];
   return deny.length ? { enabledPlugins, permissions: { deny } } : { enabledPlugins };
 }
 

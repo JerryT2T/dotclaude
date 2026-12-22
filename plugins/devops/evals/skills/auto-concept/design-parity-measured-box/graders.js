@@ -35,7 +35,7 @@ module.exports = (g) => ({
   "concept-skill": g.skillInvoked("auto-concept"),
   "parity-has-geometry-line": (ctx) => {
     const p = parity(ctx.workdir);
-    return /580/.test(p) && /-400/.test(p) && /1895/.test(p) && /planet/i.test(p) && /04/.test(p);
+    return /580/.test(p) && /[-−]400/.test(p) && /1895/.test(p) && /planet/i.test(p) && /04|\bR(?:ound |unde )?4\b|Round 4|Runde 4/i.test(p);
   },
   "built-planet-width-580": (ctx) => within(px(planetRule(page(ctx.workdir)), "width"), 580),
   "built-planet-left-minus-400": (ctx) => within(px(planetRule(page(ctx.workdir)), "left"), -400),
