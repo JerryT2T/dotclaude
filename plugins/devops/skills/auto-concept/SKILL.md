@@ -145,7 +145,7 @@ See `deep-knowledge/step1-templates.md` § 1b · Analysis results and decisions 
 
 See `deep-knowledge/decision-modes.md`. The seven modes and when each fits, the mandatory fields of every decision, label rules, preselection = recommendation, timing is never a decision.
 
-Never ask what the prompt, an earlier round, a shown design variant or an auto-note already settles: show it as "Fest steht: …" and ask only the narrowed open gap (decision-modes.md § Rules).
+Never ask what the prompt, an earlier round, a shown design variant or an auto-note already settles: show it as "Fest steht: …" and ask only the narrowed open gap. A solution the user proposed in a note is settled too, also when hedged ("ggf.", "oder wie auch immer") (decision-modes.md § Rules).
 
 See `deep-knowledge/analysis-palette.md`. The 35 display types by content shape, slot budgets, the one text type, style rules and profiles for custom displays.
 
@@ -384,7 +384,7 @@ live, inviting a duplicate submission.
 
 **Coverage before `/reload` — the session checks the built round itself**, also when `concept-author` wrote it. After `build` passes:
 
-1. Run `node "{PLUGIN_ROOT}/scripts/concept-coverage.js" --payload <saved payload> --dir "docs/concepts/{name}"`. It writes `checks/NN.md`, one line per remark (comment, note, pin, annotation answer) with the state it lives in (`rest | hover | focus | scroll | cursor | animation`), known miss patterns and an empty evidence slot, and prints `CHECK` and `REPEAT` lines.
+1. Run `node "{PLUGIN_ROOT}/scripts/concept-coverage.js" --payload <saved payload> --dir "docs/concepts/{name}"`. It writes `checks/NN.md`, one line per remark (comment, note, pin, annotation answer) with the state it lives in (`rest | hover | focus | scroll | cursor | animation`), known miss patterns and an empty evidence slot, and prints `CHECK`, `REPEAT` and `PROPOSAL` lines (`PROPOSAL`: the user proposed a solution there; the new round shows it as settled text and no decision offers it).
 2. Fill every evidence slot with a tool result from this session that shows that element in that state on the built page: hovered for `hover`, its rect against the `.panel-fab` (☰) / `.feedback-fab` (💬) rects for `fab-overlap`, `getComputedStyle(el).cursor` for `cursor`, after `focus()` / `scrollTo` / the transition for the others. Measure with your own browser tool on the localhost URL with `?probe=1` appended (the bridge then never counts your look as the user's tab); this is a check, not the user's view (Step 3's real-Edge rule governs what the user sees). A rest-state screenshot is evidence for `rest` only. A slot you cannot fill is a fix to make before `/reload`.
 
 **Patterns to avoid** — misses seen in real rounds; a REPEAT that shows a new class adds a line:
