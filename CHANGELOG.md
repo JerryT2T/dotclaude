@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.457.0] — 2026-12-22
+
+### Added
+- Concept pages in Claude Projects threads: a small Haiku agent now watches an open page and wakes the session only when someone has submitted. Before, the session itself looked every 5 minutes and re-read its whole conversation each time. The wait after a submit stays about the same, and a check every 30 minutes remains as a safety net.
+
+### Changed
+- Agents: the plan is shown as text before the first agent starts, also with Opus 5.6.
+- Audit: the audit files are always written, also for "analyze only" and for a very small project.
+
+### Fixed
+- Load governor: a session whose own background work still runs is no longer woken by a second copy that reports that work as stopped.
+- The frustration offer no longer mistakes the automatic concept page check for a repeated request.
+- "teste ausführlich" no longer pulls in the test strategy document.
+
+### Internal
+- Opus 5.6 and 5.5 tested with and without single instructions (about 500 runs): no instruction could be removed. Record in `plugins/devops/evals/trims/opus-5.6-and-5.5.md`.
+- Eval runs: a forbidden command is now blocked in PowerShell too, and test runs no longer use the API credit, Codex or the synced plugin copy.
+
 ## [0.456.1] — 2026-12-22
 
 ### Internal
