@@ -1014,7 +1014,7 @@ test('#1170: the rail is the small fixed context column; the usage bars sit unde
   await band.unmount()
 })
 
-test('Projects thread: the band is one slim row (ring, chips), no card part, no rail, no bars row; usage in the status line', async ($, on) => {
+test('Projects thread: the band is one slim row (word, usage, ring, chips), no card part, no rail, no bars row', async ($, on) => {
   const { seen } = engine(on, { files: { '/.claude/orphan-report.json': ORPHAN_REPORT } })
   on('tool.call', () => ({ result: {}, text: CARD_RESULT }))
   on('turn.start', () => ({ turnId: 't' }))
@@ -1027,9 +1027,36 @@ test('Projects thread: the band is one slim row (ring, chips), no card part, no 
   for (const key of ['main', 'rail', 'rail-divider', 'card-title', 'card-time', 'card-buttons', 'devops-status-row']) expect(await band.find({ key })).toBeUndefined()
   const slim = JSON.stringify(await band.find({ key: 'slim' }))
   expect(slim).toMatch(/91%/) // the ring chip
-  expect(slim).not.toMatch(/5h 72%|devops-status/) // word and usage moved to the status line ...
-  expect(seen.status.at(-1)).toBe('Total 57 % · 5h 72 % ▲') // ... the thread's bottom bar: every window's number, no green dot, no "aktiv"
+  // The footer's stand-in: "devops ›" (the chip opens Home) and every window's number, coloured by its marker level.
+  expect(await band.find({ key: 'devops-status' })).toBeDefined()
+  expect(slim).toMatch(/"devops"/)
+  expect(slim).toMatch(/Total 57%/)
+  expect(slim).toContain('{"color":"#e6c36a"},"children":["5h 72%▲"]')
+  expect(seen.status.length).toBeGreaterThan(0)
   await band.unmount()
+})
+
+test('Projects thread: BesidePrompt draws "devops ›" + coloured usage; the band then drops its copy; a normal session leaves the slot alone', async ($, on) => {
+  engine(on, { files: { '/.claude/orphan-report.json': ORPHAN_REPORT } })
+  on('tool.call', () => ({ result: {}, text: CARD_RESULT }))
+  on('turn.start', () => ({ turnId: 't' }))
+  await $.session.start({ cwd: REPO, surface: 'desktop', isInteractive: true })
+  await $.session.measure(MEASURE as any)
+  const BESIDE = { plugin: 'devops', component: 'BesidePrompt', props: {} } as const
+  const plain = await $.ui.mount({ ...BESIDE, surface: 'desktop' } as any)
+  expect(await plain.find({ key: 'devops-beside' })).toBeUndefined()
+  await plain.unmount()
+  await $.turn.start({ text: '<wake reason="mention"><project id="chan_01x" type="project"><message>hi</message></project></wake>', turnId: 't1' } as any)
+  const beside = await $.ui.mount({ ...BESIDE, surface: 'desktop' } as any)
+  const row = JSON.stringify(await beside.find({ key: 'devops-beside' }))
+  expect(row).toMatch(/"devops"/)
+  expect(row).toMatch(/5h 72%▲/)
+  expect(row).not.toMatch(/"Button"/) // the slot draws no Button
+  await $.tool.call({ tool: CARD_TOOL, summary: 'x' } as any)
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await band.find({ key: 'slim-devops' })).toBeUndefined()
+  await band.unmount()
+  await beside.unmount()
 })
 
 test('Projects thread: a hearthbot tool call alone marks the session; a normal session keeps the full band', async ($, on) => {
