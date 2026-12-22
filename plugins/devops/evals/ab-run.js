@@ -101,6 +101,15 @@ function childEnv(caseEnv, parentEnv = process.env, pathPrepend = [], apiKey = n
   return out;
 }
 
+/**
+ * childEnv for a real run. The plugin under test must not become the PC-wide load
+ * watcher: it would run from a temp copy that is deleted after the run, for every
+ * session on the machine (seen 2026-12-22).
+ */
+function runEnv(...args) {
+  return { ...childEnv(...args), DOTCLAUDE_GOVERNOR_NO_SPAWN: "1" };
+}
+
 // Runs started from inside a Claude Code session (desktop app, IDE, a
 // nested `claude`) count as Claude Code usage, which the plan's API credit
 // does not cover — measured 2026-10-19: such a child drew the purchased
@@ -171,7 +180,7 @@ function runOne({ caseDef, variant, run, opts, bin, bash, graders, runDir }) {
   const pathPrepend = (caseDef.pathPrepend || []).map((d) => path.resolve(workdir, d));
   const started = Date.now();
   const proc = spawnSync(bin, args, {
-    windowsHide: true, cwd: workdir, env: { ...NO_SIDE_CHANNELS, ...opusAlias(opts.model), ...childEnv(caseDef.env, process.env, pathPrepend, opts.apiKey) }, encoding: "utf8", shell: false,
+    windowsHide: true, cwd: workdir, env: { ...NO_SIDE_CHANNELS, ...opusAlias(opts.model), ...runEnv(caseDef.env, process.env, pathPrepend, opts.apiKey) }, encoding: "utf8", shell: false,
     stdio: ["ignore", "pipe", "pipe"], timeout: opts.timeoutMin * 60000, maxBuffer: 512 * 1024 * 1024,
   });
   const wallMs = Date.now() - started;
@@ -323,4 +332,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { parseArgs, childEnv, opusAlias, setupFault, resolveApiCredit, gradeOrUndecided, wasInterrupted, main };
+module.exports = { parseArgs, childEnv, runEnv, opusAlias, setupFault, resolveApiCredit, gradeOrUndecided, wasInterrupted, main };
