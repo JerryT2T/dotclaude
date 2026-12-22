@@ -90,6 +90,8 @@ const STATUS = Object.freeze({
   user: '👉',
   done: '🟩',
   aborted: '🟥',
+  // Recognised only (3.3): a paused card waits for the user, so it shows 👉 —
+  // the blue box said nothing (user pick 2026-12-22).
   paused: '🟦',
   offline: '🔴',
 });
@@ -154,12 +156,12 @@ const STATES = Object.freeze({
   'aborted-batch': ['aborted', 'Batch', '📚'],
   'aborted-analysis': ['aborted', 'Analysis', '📊'],
   'aborted-agents': ['aborted', 'Team', '🤖'],
-  // 🟦 paused, per reason.
-  'paused-user': ['paused', 'Paused', '✋'],
+  // 👉 paused, per reason: restarting, rebooting or writing again is the user's move.
+  'paused-user': ['user', 'Paused', '✋'],
   // "Limit", not "Limit reset": the card heading names the state, its sentence says when it ends.
-  'paused-usage-reset': ['paused', 'Limit', '🔋'],
-  'paused-restart': ['paused', 'Restart', '🔌'],
-  'paused-reboot': ['paused', 'Reboot', '💻'],
+  'paused-usage-reset': ['user', 'Limit', '🔋'],
+  'paused-restart': ['user', 'Restart', '🔌'],
+  'paused-reboot': ['user', 'Reboot', '💻'],
   // 🔴 the concept page lost its bridge; resuming the session reconnects it
   // (ss.concept.resume relaunches the server). Set by ss.title.sweep only.
   'concept-offline': ['offline', 'Concept', '🧭'],

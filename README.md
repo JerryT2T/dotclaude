@@ -202,13 +202,13 @@ with a prepared answer, `App starten`, …), each with a tooltip.
 | `analysis` | 🟩 📊 Analysis — read through — questions? | An answer or investigation — nothing changed anywhere |
 | `aborted` | 🟥 📦 Aborted — aborted because of no write access — try differently? | The task was stopped, infeasible or hit a limit |
 | `fallback` | 🟩 🖥️ System — done — anything else? | Work done outside the repo with no repo diff (a setting, a deploy, a DB operation) |
-| `paused` | 🟦 🔌 Restart — restart Claude Code | The user pauses, or the next step is a restart, a reboot or a usage-limit reset |
+| `paused` | 👉 🔌 Restart — restart Claude Code | The user pauses, or the next step is a restart, a reboot or a usage-limit reset |
 | `pending (override)` | ⏳ 🤖 Team — not done yet — agent `qa` is working | Background agents still run — replaces the decision of any variant |
 <!--/devops:block:card-variants-->
 
 Headings follow your language; this is the English rendering. The Desktop
 session title carries the same icons (`👉` your move · `⏳` Claude works ·
-`🟩` done · `🟥` aborted · `🟦` paused). Full spec:
+`🟩` done · `🟥` aborted). Full spec:
 [completion-card-design.md](plugins/devops/deep-knowledge/completion-card-design.md).
 
 </details>

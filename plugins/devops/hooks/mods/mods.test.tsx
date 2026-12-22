@@ -3570,7 +3570,7 @@ test('archive helpers: offered only on a green card while idle; isError text bec
   expect(archiveRefusal({ isError: true })).toBe('archive_session failed')
 })
 
-test('limit stop: the band renames the session to "🟦 ➜ 🔋 …" itself; an ordinary answer and a card title are left alone', async ($, on) => {
+test('limit stop: the band renames the session to "👉 ➜ 🔋 …" itself; an ordinary answer and a card title are left alone', async ($, on) => {
   const LIMIT = "You've hit your weekly limit · resets 10:50pm (Europe/Berlin)"
   expect(isLimitStop(LIMIT)).toBe(true)
   expect(isLimitStop('', 'rate_limit')).toBe(true)
@@ -3578,13 +3578,13 @@ test('limit stop: the band renames the session to "🟦 ➜ 🔋 …" itself; an
   expect(isLimitStop('Done.')).toBe(false)
   expect(isLimitStop("You've hit your usage limit on the GitHub API, so I cached the answer.")).toBe(false) // no reset named: not Claude Code's line
   expect(isLimitStop('5-hour limit reached ∙ resets 3pm')).toBe(true)
-  expect(limitTitle('⏳ ➜ 🤖🤖🤖 Home Browser-Wahl')).toBe('🟦 ➜ 🔋 Home Browser-Wahl')
-  expect(limitTitle('🔗 ⏳ ➜ 🤖 Titel ohne Vortext')).toBe('🔗 🟦 ➜ 🔋 Titel ohne Vortext')
-  expect(limitTitle('⏳ ➜ 🚀 v0.400.0 shippen')).toBe('🟦 ➜ 🔋 v0.400.0 shippen')
-  expect(limitTitle('⏳ ➜ 🤖 Team ┃ Home Browser-Wahl')).toBe('🟦 ➜ 🔋 Home Browser-Wahl') // the worded head up to 2.8
-  expect(limitTitle('⏳ Übungen')).toBe('🟦 ➜ 🔋 Übungen')
+  expect(limitTitle('⏳ ➜ 🤖🤖🤖 Home Browser-Wahl')).toBe('👉 ➜ 🔋 Home Browser-Wahl')
+  expect(limitTitle('🔗 ⏳ ➜ 🤖 Titel ohne Vortext')).toBe('🔗 👉 ➜ 🔋 Titel ohne Vortext')
+  expect(limitTitle('⏳ ➜ 🚀 v0.400.0 shippen')).toBe('👉 ➜ 🔋 v0.400.0 shippen')
+  expect(limitTitle('⏳ ➜ 🤖 Team ┃ Home Browser-Wahl')).toBe('👉 ➜ 🔋 Home Browser-Wahl') // the worded head up to 2.8
+  expect(limitTitle('⏳ Übungen')).toBe('👉 ➜ 🔋 Übungen')
   expect(limitTitle('👉 ➜ 📦 Fertig')).toBe(null)
-  expect(limitTitle('🟦 ➜ 🔋 Schon gesetzt')).toBe(null)
+  expect(limitTitle('👉 ➜ 🔋 Schon gesetzt')).toBe(null)
   expect(limitTitle('⏳ ')).toBe(null)
 
   engine(on)
@@ -3603,7 +3603,7 @@ test('limit stop: the band renames the session to "🟦 ➜ 🔋 …" itself; an
   expect(sets).toEqual([]) // a normal turn end renames nothing
   await $.turn.start({ text: 'weiter', turnId: 't2' } as any)
   await $.turn.complete({ answer: LIMIT, durationMs: 1, isAborted: false, turnId: 't2', reason: 'end' } as any)
-  expect(sets).toEqual([{ session_id: 'self', title: '🟦 ➜ 🔋 Home Browser-Wahl' }])
+  expect(sets).toEqual([{ session_id: 'self', title: '👉 ➜ 🔋 Home Browser-Wahl' }])
   // A card already named the outcome: the limit line that follows changes nothing.
   title = '👉 ➜ 📦 Home Browser-Wahl'
   await $.turn.start({ text: 'noch was', turnId: 't3' } as any)

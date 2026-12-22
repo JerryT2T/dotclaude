@@ -10,7 +10,7 @@ This doc holds four fenced blocks. The first is the devops text; its title line 
 devops text (v5)
 Threads on my computer end their work with a devops completion card: a reply
 whose heading reads "✨✨✨ <title> ✨✨✨", followed by a line that starts with a
-status icon (👉 🟩 🟥 🟦 ⏳). When you report such a thread's result in the
+status icon (👉 🟩 🟥 ⏳). When you report such a thread's result in the
 project chat, quote that status line and the numbered points under it as they
 are. A thread title may start with "<status> ➜ <icon> ": keep that head
 when you link or rename the thread.

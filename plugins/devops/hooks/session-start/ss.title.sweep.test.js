@@ -104,13 +104,13 @@ describe("findStaleTitles", () => {
     session("C--r-app", "done", "🟩 ➜ 📦 Fertig", 30);
     write("done", [limitLine]);
     expect(Object.fromEntries(find().map((s) => [s.sessionId, s.next]))).toEqual({
-      cut: "🟦 ➜ 🔋 Home Browser-Wahl",
-      cutlive: "🔗 🟦 ➜ 🔋 Titel ohne Vortext",
+      cut: "👉 ➜ 🔋 Home Browser-Wahl",
+      cutlive: "🔗 👉 ➜ 🔋 Titel ohne Vortext",
       past: "👉 ➜ ⚡ Weiter",
     });
     expect(limitFor("🟩 ➜ 📦 Fertig")).toBeNull();
     // A title an older version left on the worded head loses the word with the rename.
-    expect(limitFor("⏳ ➜ 🤖 Team ┃ Home Browser-Wahl")).toBe("🟦 ➜ 🔋 Home Browser-Wahl");
+    expect(limitFor("⏳ ➜ 🤖 Team ┃ Home Browser-Wahl")).toBe("👉 ➜ 🔋 Home Browser-Wahl");
   });
 
   test("#964: a live session idle for an hour with only a dev server open is handed on; real open work keeps it", () => {

@@ -4,7 +4,7 @@
  * @description The 🧘 head of the session (or project thread) title while a
  *   command of this session waits for the load governor (title-scheme 3.1,
  *   user pick 2026-12-19). ⏳ said "Claude works" while the session only
- *   waited for a game to free the PC; 👉 or 🟦 would say "your move" or
+ *   waited for a game to free the PC; 👉 would say "your move" or
  *   "stopped". 🧘 says: Claude watches the load and carries on by itself once
  *   resources are free.
  *
