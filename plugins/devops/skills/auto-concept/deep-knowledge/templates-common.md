@@ -106,6 +106,7 @@ must see their own language. The locale hint is authoritative.
 | `panel.turn_staging` | Preparing the next stage | Nächste Etappe wird vorbereitet |
 | `panel.status_reconnecting` | reconnecting… | verbinde… |
 | `panel.status_owner_gone` | sent, but nobody is answering — write “continue” in the chat | übermittelt, aber niemand antwortet — schreib „weiter“ im Chat |
+| `panel.status_connection_lost` | connection lost, your input is safe — write “continue” in the chat | Verbindung weg, deine Eingaben sind gesichert — schreib „weiter“ im Chat |
 | `panel.journey_label` | Round progress | Rundenverlauf |
 | `panel.journey_rethinking` | Rethinking | Rethinking |
 | `panel.journey_staging` | Switching | Wechsel |

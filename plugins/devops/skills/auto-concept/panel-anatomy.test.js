@@ -547,6 +547,7 @@ function page({ tabs = [] } = {}) {
     var _disconnectStreak = 0, _lastState = 'connecting';
     var recovered = 0;
     function recoverFromFreeze(now) { recovered++; _wakeGraceUntil = now + WAKE_GRACE_MS; }
+    var CONNECTION_LOST_MS = 180000, _unreachableSince = 0, _connectionLost = false;
     var retried = 0;
     function retryPendingSubmission() { retried++; }
   `;
@@ -724,6 +725,30 @@ describe("panel anatomy — freeze-aware connection verdict (the \"connection ke
     p.window._lastHeartbeatTs = stale();
     p.window.checkClaudeConnection();
     expect(p.document.getElementById("connection-status").dataset.state, "the streak restarted from zero").toBe("connecting");
+  });
+
+  test("#1406: only a break longer than CONNECTION_LOST_MS counts as lost, and one good sample ends it", () => {
+    const p = page();
+    p.window._everPolled = true;
+    p.window._lastHeartbeatTs = stale();
+    p.window._lastSampleAt = Date.now();
+    p.window.checkClaudeConnection();
+    p.window.checkClaudeConnection();
+    expect(p.window._connectionLost, "a short break is not lost").toBe(false);
+    p.window._unreachableSince = Date.now() - 4 * 60 * 1000;
+    p.window.checkClaudeConnection();
+    expect(p.window._connectionLost).toBe(true);
+    p.window._lastHeartbeatTs = Date.now();
+    p.window.checkClaudeConnection();
+    expect(p.window._connectionLost).toBe(false);
+  });
+
+  test("#1406: a page reloaded over a dead bridge (no first answer) ends up lost too", () => {
+    const p = page();
+    p.window._everPolled = false;
+    p.window._unreachableSince = Date.now() - 4 * 60 * 1000;
+    p.window.checkClaudeConnection();
+    expect(p.window._connectionLost).toBe(true);
   });
 
   test("a bridge that stays silent past SERVER_STALE_MS after the grace window IS disconnected", () => {

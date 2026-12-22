@@ -41,8 +41,11 @@ abschließen` → the Step 6 close-out). Fortsetzen = the resume below plus the
 pending read and the page opened in the browser; delete the offer file first.
 An unprocessed submission still takes the recovery path at once (it must not
 wait for a click); without the mod the #348 relaunch and the paused hint stay.
-In a Claude Projects thread there is no local state: the session-start
-artifact hint is the source, and the thread's first reply after a restart
+A Claude Projects thread relaunches a dead bridge at once (#1406): its person
+never sees the band, and the open page may hold a round submitted after the
+bridge ended. Only a paused concept is offered there.
+For an artifact page in a Claude Projects thread there is no local state: the
+session-start artifact hint is the source, and the thread's first reply after a restart
 offers the same three choices with the artifact link.
 
 ## Resume from pause

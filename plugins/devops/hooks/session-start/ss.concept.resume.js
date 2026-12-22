@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook ss.concept.resume
- * @version 0.11.0
+ * @version 0.12.0
  * @event SessionStart
  * @plugin devops
  * @description Recover an open concept session after a Claude restart, and age out
@@ -486,6 +486,7 @@ function buildBackgroundTasks(port, statePath, owner = '') {
  */
 function buildResumeInstructions(state, pendingState, statePath = STATE_PATH, store = null) {
   const bg = buildBackgroundTasks(state.port, statePath, state.owner || '');
+  const server = path.join(__dirname, '..', '..', 'scripts', 'concept-server.py');
   const lines = [];
 
   lines.push(
@@ -495,6 +496,14 @@ function buildResumeInstructions(state, pendingState, statePath = STATE_PATH, st
     `are session-scoped just like crons. Re-arm both now. There is NO polling cron any more (every cron fire ` +
     `was a model turn that found nothing to do): the waker wakes you on a submission, and the pulser wakes you ` +
     `(PULSER_EXIT reason=WAKER_MISSING) if the waker died while a submission was pending.`
+  );
+  // #1406: the probe is a snapshot. A bridge that ends between it and the first
+  // command left the session re-arming watchers around a dead port.
+  lines.push(
+    `FIRST check it still answers: curl -s http://localhost:${state.port}/heartbeat. Connection refused → the bridge ` +
+    `ended after this check: relaunch it on the SAME port before anything below: ` +
+    `\`python "${server}" ${state.port} "${cwd}" --html "${state.html_path}"${inAppFlag()}\` ` +
+    `(Bash tool, run_in_background: true — no trailing &, no nohup).`
   );
   if (state.cron_id) {
     lines.push(
@@ -596,7 +605,8 @@ function buildDeadBridgeRelaunch(state, statePath = STATE_PATH) {
   return [
     `An open /auto-concept session was found in this project (port ${state.port}, html_path ${state.html_path}, ` +
     `slug ${state.slug || '?'}), but the bridge does not answer /heartbeat — the previous Claude session took ` +
-    `the server and both watchers with it. Nothing is pending on disk. Relaunch the bridge now, on the SAME ` +
+    `the server and both watchers with it. Nothing is pending on disk, but the open page may hold a round the user ` +
+    `submitted after the bridge ended; it re-sends that by itself once the bridge answers. Relaunch the bridge now, on the SAME ` +
     `port so the open tab and the state file stay valid: ` +
     `\`python "${server}" ${state.port} "${cwd}" --html "${state.html_path}"${inAppFlag()}\` ` +
     `(Bash tool, run_in_background: true — no trailing &, no nohup). If it exits because the port is already ` +
@@ -633,6 +643,14 @@ function buildPausedHint(state) {
  * old paths stay: the #348 relaunch, the #555 paused hint.
  */
 const OFFER_PATH = path.join(cwd, '.claude', 'concept-resume-offer.json');
+
+/** A thread's person never sees the band, so an orphaned bridge is relaunched there without asking (#1406). */
+function inThread(hook) {
+  try {
+    const pt = require('../lib/project-thread');
+    return !!hook && (pt.isMarked(hook.session_id) || pt.transcriptSaysThread(hook.transcript_path));
+  } catch { return false; }
+}
 
 function modsAllowed() {
   try { return require('../lib/features').featureAllowed('claude-mods') === true; } catch { return false; }
@@ -693,8 +711,10 @@ function buildOfferHint(state, offer, statePath = STATE_PATH) {
     `${offer.paused ? `paused at ${state.paused_at}` : 'bridge gone with the previous session'}, nothing pending). ` +
     `The devops band above the input asks the person: Fortsetzen / Später / Abschließen. ` +
     `Do NOT relaunch the bridge or re-arm watchers now, and do not mention it in a reply — except in a Claude ` +
-    `Projects thread (the person reads only the thread, never the band): there your first reply offers the same ` +
-    `three choices in one line.`,
+    `Projects thread (the person reads only the thread, never the band): there ` +
+    (offer.paused
+      ? 'your first reply offers the same three choices in one line.'
+      : 'do the relaunch below at once, before the task of the prompt: the open page may hold a submitted round.'),
     `Only when the person's prompt is "Konzept ${slug} fortsetzen" (the band's button) or otherwise continues this concept: ` +
     `delete ${OFFER_PATH}, then: ${relaunch}` +
     `${offer.paused ? ` Delete \`paused_at\` from ${statePath} in the same rewrite.` : ''} ` +
@@ -935,7 +955,7 @@ if (require.main === module) {
         process.exit(0);
       }
       // #1239: where the mod can ask, nothing relaunches before the person picks.
-      if (modsAllowed()) {
+      if (modsAllowed() && !inThread(sessionInput.hook)) {
         const offer = buildResumeOffer(state, store, safeRead(htmlAbs));
         if (writeResumeOffer(offer)) {
           process.stdout.write(buildOfferHint(state, offer) + '\n');

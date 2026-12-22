@@ -27,7 +27,11 @@ bridge protocol and every message to the user.
 1. Read `{PLUGIN_ROOT}/skills/auto-concept/deep-knowledge/step2-build.md` in
    full. It defines what you may read and write.
 2. Read the brief in full. It is your only view of the conversation, so take
-   every comment, decision and constraint literally. Open every attachment it
+   every comment, decision and constraint literally. An entry of its
+   `Fest steht` list, or a solution the user proposes in a quoted comment (also
+   a hedged one: "ggf.", "oder wie auch immer"), appears as settled text with
+   its consequences worked out, never as a decision or an option
+   (`decision-modes.md` § Rules). Open every attachment it
    names (screenshots are images, so Read shows them to you).
 3. Read `rounds/{N-1}.html` when the brief builds on the previous round. For
    the reference, Grep the heading you need in
