@@ -714,6 +714,8 @@ describe("session side — record, digest, mark", () => {
     expect(parseDocs({ documents: [{ doc_id: "b", fields: { y: 2 } }] })).toEqual([{ id: "b", data: { y: 2 }, version: null }]);
     expect(parseDocs(JSON.stringify({ docs: [{ path: "submissions/c", value: { z: 3 } }] }))).toEqual([{ id: "c", data: { z: 3 }, version: null }]);
     expect(parseDocs([{ submission_id: "d", submitted: true }])).toEqual([{ id: "d", data: { submission_id: "d", submitted: true }, version: null }]);
+    // One document per line, one line in all: the text is itself one JSON object.
+    expect(parseDocs('{"notice":"n","data":{"x":1},"id":"e","version":3}')).toEqual([{ id: "e", data: { x: 1 }, version: 3 }]);
     expect(parseDocs("not json")).toEqual([]);
   });
 

@@ -254,11 +254,13 @@ hooks and `deny` rules hold. Consequences:
 - A report like "hook X never fired" or "the gate let it through" from a
   consumer → ask which mods are enabled before debugging the hook itself.
 - Never treat a `pre.*` gate as a security boundary; it is a guard rail.
-- devops ships no mod yet. Command hooks, MCP servers and statusLine are not
-  deprecated. A first mod (e.g. a Desktop usage band) would ship inside this
-  plugin behind a `userConfig` opt-in, with a `.catch` on every gating hook;
-  wait until the Desktop UI bugs anthropics/claude-code#99647 and #99265 are
-  fixed. Splitting it into its own plugin is a later decision.
+- devops ships its own mod (`hooks/mods/`, feature `claude-mods`, alpha): band,
+  Home pane, and in a Claude Projects thread the title head and the card's post
+  (`project-threads.md` § What the mod does itself). Command hooks stay the
+  fallback for every step it takes over. No protective gate runs in the mod.
+- An event name the running Claude Code does not know stops the WHOLE module
+  from loading (`session.state` needs 2.1.333). Before using a new event, run
+  `claude plugin validate plugins/devops` on the oldest version in use.
 
 Docs: https://code.claude.com/docs/en/plugins/mods/overview
 

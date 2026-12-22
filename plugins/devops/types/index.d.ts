@@ -215,6 +215,10 @@ declare module 'claude-code' {
       tick: number
       spike: SpikeWatch
       card: CardView | null
+      /** This session is a Claude Projects thread. */
+      inThread: boolean
+      /** The outcome the parent session was last told (#1343). */
+      parentNoted: string
       progress: Progress
       /** The band's cleanup block expanded (per session). */
       fold: boolean

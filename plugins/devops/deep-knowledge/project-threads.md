@@ -105,6 +105,22 @@ Rules that differ from a Desktop session:
 - **No `sessionTitle` from the hook, no `set_session_title`.** That title names the local session, which the project does not show.
 - **No interrupted title, no title-mismatch check.** No Stop hook can correct a title there. The stale hourglass is handled by the reply hint above.
 
+## What the mod does itself
+
+With the mod loaded (`claude-mods`, alpha), these steps are no longer relayed by the model. Code: `hooks/mods/thread.ts`, wired in `hooks/mods/index.tsx`; calls go through `$.mcp.call` on the thread server (no permission prompt since Claude Code 2.1.321). Each one falls back to the instruction in the table above when the call fails, answers with an error or takes longer than 8 s.
+
+| Step | What the mod does | Fallback |
+|---|---|---|
+| ⏳ head at a prompt | renames to the exact title `prompt.flow.title-work` names and takes that request out of the context. The first wake (title unknown to the hooks) stays with the model | the request stays, the model renames |
+| Turn ends without a card | gives back the title from before the ⏳, unless a subagent or background Bash still runs | the reply hint of `post.flow.completion` |
+| A permission request waits | ⏳ → 👉 until a tool call comes back or the turn ends; this covers the thread's own call too, which the model could never show | none |
+| `set_thread_resolved {resolved:true}` | ⏳ / 👉 / 🧘 → 🟩, icon and name stay | none |
+| `render_completion_card` | posts the widget once, sets the title head, and hands the model only what stays its own (checklist, files, coordinator line, resolve) | the full result, the model posts |
+
+The title the mod sets is not in the transcript, so it is recorded in `~/.claude/devops-band/thread-title-<session>.json`; `lastThreadTitle` takes the later of that record and the model's last `rename_thread`. A post that arrived although its answer did not (timeout) shows the card twice; accepted, a missing card would be worse.
+
+Not observed live yet: that the thread server accepts calls from a mod (`$.mcp.call('hearthbot', …)`), and that the permission notification fires in a Remote Control session.
+
 ## Resolved, not archived
 
 A thread of a project ends by being **resolved** (the app's button: "Als erledigt markieren" / "Mark as done"), a session outside a project by being **archived** ("archiviert"). For the person the effect is the same (it leaves the list, and it can be brought back), the tool is not. The context decides, never the wording:
