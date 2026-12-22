@@ -211,6 +211,17 @@ describe("a dead bridge with nothing pending is relaunched too (#348)", () => {
   });
 });
 
+describe("a bridge that answered the probe may be gone a moment later (#1406)", () => {
+  test("the alive text checks the port first and carries the relaunch command before the watchers", () => {
+    const text = buildResumeInstructions({ port: 8848, html_path: "docs/concepts/x.html", slug: "x" }, "idle");
+    const check = text.indexOf("curl -s http://localhost:8848/heartbeat");
+    const relaunch = text.indexOf('concept-server.py" 8848 ');
+    expect(check).toBeGreaterThan(-1);
+    expect(relaunch).toBeGreaterThan(check);
+    expect(text.indexOf("Keepalive pulser")).toBeGreaterThan(relaunch);
+  });
+});
+
 describe("a live bridge with a half-finished run also verifies first", () => {
   const state = { port: 8700, html_path: "docs/concepts/2026-08-16-x.html", slug: "x" };
 

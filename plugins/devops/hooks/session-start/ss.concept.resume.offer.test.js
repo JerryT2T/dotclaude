@@ -33,10 +33,10 @@ function project({ channel = null, paused = false } = {}) {
   return { cwd, home, offer: path.join(cwd, ".claude", "concept-resume-offer.json") };
 }
 
-function runHook({ cwd, home }) {
+function runHook({ cwd, home }, hook = {}) {
   const r = spawnSync(process.execPath, [HOOK], {
     cwd,
-    input: JSON.stringify({ session_id: `vitest-offer-${process.pid}-${Date.now()}`, source: "startup" }),
+    input: JSON.stringify({ session_id: `vitest-offer-${process.pid}-${Date.now()}`, source: "startup", ...hook }),
     env: { ...process.env, CLAUDE_PLUGIN_ROOT: PLUGIN_ROOT, HOME: home, USERPROFILE: home },
     encoding: "utf8",
     timeout: 20_000,
@@ -92,6 +92,19 @@ describe("session start with an unfinished concept (bridge dead, page present)",
       expect(fs.existsSync(path.join(p.cwd, ".claude", "concept-active.json"))).toBe(true);
     });
   }
+
+  test("a Projects thread relaunches a dead bridge at once: its person never sees the band (#1406)", () => {
+    const p = project({ channel: "alpha" });
+    const transcript_path = path.join(p.home, "thread.jsonl");
+    fs.writeFileSync(transcript_path, JSON.stringify({ type: "user", projectsUserTurn: true, message: { role: "user", content: "x" } }) + "\n");
+    const r = runHook(p, { transcript_path, source: "resume" });
+    expect(r.stdout).toMatch(/the bridge does not answer \/heartbeat/);
+    expect(r.stdout).toMatch(/may hold a round the user submitted/);
+    expect(r.stdout).toMatch(/concept-server\.py" 1 /);
+    expect(fs.existsSync(p.offer)).toBe(false);
+    const q = project({ channel: "alpha", paused: true });
+    expect(runHook(q, { transcript_path }).stdout, "a pause stays the person's choice").toMatch(/Do NOT relaunch the bridge/);
+  });
 
   test("stable channel (no mod): the #348 relaunch and the #555 hint stay, no offer file", () => {
     const p = project();
