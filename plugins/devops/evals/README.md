@@ -20,7 +20,7 @@ trimmed text) — and compares them. Per run it:
    Windows; override with `EVAL_BASH`),
 2. calls `claude -p "<prompt>" --output-format stream-json --verbose
    --no-session-persistence --plugin-dir <variant dir> --settings
-   '{"enabledPlugins":{"devops@dotclaude":false}}' --allowedTools <case
+   '{"enabledPlugins":{"devops@dotclaude":false,"devops@synced":false}}' --allowedTools <case
    allowed_tools>` with the case's `env:` (the installed devops is disabled
    so only the variant under test loads; `init.plugins` in the stream shows
    it as `devops@inline`),
@@ -46,6 +46,21 @@ removes it afterwards. `--b` defaults to this working tree's
 `--timeout-min` (default 5), `--disable <plugin@marketplace>`,
 `--keep-workdir`. The CLI has no `--max-turns`, so a case's `max_turns` is
 recorded but not enforced.
+
+**Run conditions** (each one was a measured fault, 2026-12-21):
+
+- The account-synced copy loads as `devops@synced` and ignores
+  `devops@dotclaude: false`, so both keys are disabled. A run whose `init`
+  still lists a foreign devops copy, or that was served by another model than
+  `--model` asked for, is graded undecided (`setupFault`, `servedModels`).
+- `--model claude-opus-…` also pins the `opus` alias of the agents a run
+  spawns, so a run tests one Opus version throughout.
+- Runs never use the API credit, Codex or the claude.ai connectors.
+- `--clean` additionally drops the user's settings, output style and other
+  plugins. `~/.claude/CLAUDE.md` still loads when the temp project lies under
+  the user folder: put it elsewhere with `--workdir-root <dir>`.
+- A run may move into a worktree: `fileExists` / `fileMatches` look there first;
+  a `graders.js` that reads files itself uses `projectDirs(ctx.workdir)`.
 
 Differences from the retired runner: real plugin hooks fire (SessionStart,
 UserPromptSubmit, Stop), so a prompt's carried `[delegation-policy]` line
@@ -196,6 +211,16 @@ live in `trims/<skill>.md`.
 ```bash
 node plugins/devops/evals/ab-run.js --case 'skills/*/*' --a-ref origin/main --runs 2
 ```
+
+## ablation/
+
+Does Opus follow a rule without the instruction? Each case is run against the
+full plugin and against a copy with the instruction removed (`--b <copy>`,
+`--clean`). An instruction may go only when both supported Opus versions pass
+10 of 10 without it, and only when the case can fail: run it with a weaker
+model or a control prompt first, a case nobody fails proves nothing. Rules that
+guard destructive actions are never removed on this evidence, and text a
+Sonnet or Haiku agent reads needs its own runs on that model.
 
 ## delegation/
 
