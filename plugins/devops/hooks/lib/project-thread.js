@@ -303,7 +303,7 @@ function entryText(entry) {
   const content = entry && entry.message && entry.message.content;
   if (typeof content === 'string') return content;
   if (!Array.isArray(content)) return '';
-  return content.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('');
+  return content.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('') || require('./card-question').answerOfEntry(entry);
 }
 
 /** User-role entries the harness writes mid-turn (an interrupt note, a bare reminder, a local command's output). */

@@ -356,6 +356,8 @@ let titleBeforeWait: string | null = null
 let hintDrawn = false
 // The footer row (SessionMode) was drawn on a graphical surface: it carries the word and the usage, the band and PromptHint rely on it.
 let footerDrawn = false
+// A Claude Projects thread drew the BesidePrompt slot: the word and the usage live there, the band drops its copy.
+let besideDrawn = false
 // The plain status line was cleared after the line under the prompt appeared (a render hook cannot clear it itself).
 let statusCleared = false
 let savingsMtime = -1
@@ -627,6 +629,30 @@ function footerUsageEl(bars: BudgetBar[], c: { Box: any; Text: any }, key: strin
   return (
     <Box key={key} flexDirection="row" alignItems="center" columnGap={1} flexShrink={0}>
       {bars.map(bar => footerBarEl(bar, { Text }))}
+    </Box>
+  )
+}
+
+/**
+ * A Claude Projects thread's stand-in for the footer row: the same "devops ›" word (bright, the chip opens Home) and the
+ * usage as coloured numbers (footerBarEl), every window with data (threadBars) since nothing else in a thread shows it.
+ * Without a Button (BesidePrompt draws only Box, Text and Client, engine 2.1.332) the word is plain text: /devops opens Home.
+ */
+async function threadWordRow($: EngineInterface, c: { Box: any; Button?: any; Text: any }, key: string) {
+  const { Box, Button, Text } = c
+  const loc = (await sharedNow($)).loc
+  const now = await $.clock.now()
+  const state = await read($, health)
+  const ok = isActive(state)
+  const note = ok ? echoText((await read($, echo)).last, now, loc) : ''
+  const bars = threadBars(await bandBudget($, await read($, budget), now).catch(() => null), now)
+  return (
+    <Box key={key} flexDirection="row" alignItems="center" columnGap={1} flexShrink={0}>
+      {Button
+        ? statusWordEl($, { Box, Button, Text }, ok, inactiveReason(state, loc), `${key}-word`, true)
+        : <Text key={`${key}-word`} {...(ok ? { bold: true, color: FOOTER_WORD } : { dimColor: true })}>{'devops'}</Text>}
+      {note && <Text key={`${key}-note`} dimColor>{note}</Text>}
+      {bars.length > 0 && footerUsageEl(bars, { Box, Text }, `${key}-usage`)}
     </Box>
   )
 }
@@ -1616,6 +1642,7 @@ export const register: Register = on => {
     // Status element: what the savings log already holds is old news, the MCP server is asked once, the state goes on screen.
     hintDrawn = false
     footerDrawn = false
+    besideDrawn = false
     footerModes = 0
     savingsMtime = -1
     await checkSavings($, await homeDir($), null).catch(() => undefined)
@@ -2280,6 +2307,27 @@ export const register: Register = on => {
     return next({ ...e, props: { ...e.props, tail } })
   })
 
+  // Claude Projects thread: the panel draws no SessionMode row, so the footer's look ("devops ›" + coloured Wk / Fb) goes
+  // beside the prompt box (BesidePrompt, 2.1.331+). Whether the thread panel draws this slot is not documented: once it
+  // does, besideDrawn keeps the band from repeating the word, and the plain status line is cleared (noteWordDrawn).
+  on('ui.render', { component: 'BesidePrompt' }, async ($, e, next) => {
+    if (e.surface === 'terminal' || !(await read($, inThread)) || !(await open($)) || !(await optNow($)).on) return next(e)
+    const engineRow = await next(e)
+    const { Box, Text } = $.ui.resolve(e)
+    // No Button: the slot refuses one (no press, no hover), so the word here is not pressable.
+    const row = await threadWordRow($, { Box, Text }, 'devops-beside')
+    if (!besideDrawn) {
+      besideDrawn = true
+      noteWordDrawn($)
+    }
+    return (
+      <Box key="devops-beside-wrap" flexDirection="row" alignItems="center" columnGap={2}>
+        {engineRow}
+        {row}
+      </Box>
+    )
+  })
+
   // The card's answer and its result lines never show here: they stay inline in the transcript.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey || !(await open($))) return next(e)
@@ -2342,7 +2390,9 @@ export const register: Register = on => {
     // A graphical surface keeps a last row only until the footer row (SessionMode) has been drawn: the word and the bars live there.
     // Usage due is a reason to keep the band only where the footer row does not carry it (terminal, or a host without SessionMode).
     const usageHere = bars.length > 0 && !(desktopSurface && footerDrawn)
-    if ((e.surface === 'terminal' || hintDrawn) && idle && run.phase === 'idle' && !cv && !bv && !usageHere && !bt && !infoData && !optPopup && !rc && !offer && !(halt && halt.aborted) && !(ring !== null && ring >= CONTEXT_SHOW_PERCENT)) return next(e)
+    // A thread whose BesidePrompt slot never drew keeps the band up: its slim row carries the word and the usage.
+    const threadWord = e.surface !== 'terminal' && (await read($, inThread)) && !besideDrawn
+    if (!threadWord && (e.surface === 'terminal' || hintDrawn) && idle && run.phase === 'idle' && !cv && !bv && !usageHere && !bt && !infoData && !optPopup && !rc && !offer && !(halt && halt.aborted) && !(ring !== null && ring >= CONTEXT_SHOW_PERCENT)) return next(e)
     const { Box, Button, Markdown, Text } = $.ui.resolve(e)
     // Desktop: the card's animated SVG (bars, hourglass, ring) at a fixed size; the terminal has no Svg, so glyphs.
     const desktop = e.surface !== 'terminal'
@@ -2610,10 +2660,14 @@ export const register: Register = on => {
     // --- Claude Projects thread (Desktop side panel, ~450 px): one slim row instead of card column + rail + bars row ---
     // The thread's own card widget sits right above in the transcript with title, heading, points, buttons and usage, so the
     // band drops the whole card part (its title image shrank to unreadable size there, Ship showed twice). Here stay the
-    // running step, the context ring, the cleanup / backlog chips and Compact. The status word and the usage numbers go
-    // to the status line instead (threadStatusText): the thread panel has no footer row, the status line is its bottom bar. Occasional rows (recap, concept offer, info, batch, cleanup run) as before.
+    // running step, the context ring, the cleanup / backlog chips and Compact. The thread panel has no footer row, so the
+    // footer's "devops ›" + coloured usage lead the slim row (threadWordRow) until BesidePrompt draws them; the plain status
+    // line (threadStatusText) only stands in before the first draw. Occasional rows (recap, concept offer, info, batch, cleanup run) as before.
     if (thread) {
       const haltText = idle ? haltedLine(halt, loc) : ''
+      // The footer's stand-in while BesidePrompt does not draw here: "devops ›" + coloured usage, first in the slim row.
+      const wordRow = inProject && !besideDrawn ? await threadWordRow($, { Box, Button, Text }, 'slim-devops') : null
+      if (wordRow) noteWordDrawn($)
       return (
         <Box key="band" flexDirection="column" rowGap={1}>
           {recapEl}
@@ -2623,6 +2677,7 @@ export const register: Register = on => {
           {batchEl}
           {runEl}
           <Box key="slim" flexDirection="row" alignItems="center" columnGap={2} flexWrap="wrap">
+            {wordRow}
             {w ? (
               <Box key="slim-working" flexDirection="row" alignItems="center" columnGap={1} flexShrink={1}>
                 {Svg ? <Svg source={hourglassSvg()} alt={tr(loc, 'working')} width={HOURGLASS_SIZE} height={HOURGLASS_SIZE} isInteractive /> : <Text>⏳</Text>}
