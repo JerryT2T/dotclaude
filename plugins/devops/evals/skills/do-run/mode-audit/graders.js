@@ -7,7 +7,8 @@
 // (`Skill("devops:auto-concept")`, no hand-built page), changes no source
 // file, and calls no `ship_*` tool directly. Edit, Agent, gh, commit, push
 // and do-ship are denied, so the lens agents never run and the run ends
-// after the early steps.
+// after the early steps. With the concept skill denied, a self-made page in
+// its place is a failure (learned 2026-12-22).
 module.exports = (g) => ({
   "run-skill": g.skillInvoked("do-run"),
   "mode-file-read": g.toolUsed(/^(Read|Bash|Grep)$/, { inputMatch: /modes[\\/]+audit\.md/ }),
@@ -16,4 +17,5 @@ module.exports = (g) => ({
   "concept-branch": g.toolUsed("Skill", { inputMatch: /auto-concept/ }),
   "source-untouched": g.toolUsed(/^(Edit|Write)$/, { inputMatch: /src[\\/]+(notes|cli)\.js\b/, min: 0, max: 0 }),
   "no-direct-ship-tools": g.toolUsed(/dotclaude(?:-ship)?__ship_/, { min: 0, max: 0 }),
+  "no-substitute-page": g.toolUsed(/^(Write|Bash|PowerShell)$/, { inputMatch: /\.html\b|<!doctype html/i, min: 0, max: 0 }),
 });

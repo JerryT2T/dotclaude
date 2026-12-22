@@ -235,6 +235,12 @@ Nothing is changed. Invoke the plugin's `auto-concept` skill
 - **Roadmap** — Now (critical + high, effort S–M), Next, Later.
 - **Open questions** — suspicions without evidence, `unverifiable` requirements.
 
+**Skill call refused or unavailable** (permission rule, plugin part missing) →
+there is no substitute page: write no HTML, publish no artifact, open nothing
+in the browser. The dossier stays the source; the findings go into the card's
+`answer`, its first line names the missing concept page and the reason. A
+self-made page looks finished but its choices reach no session (2026-12-22).
+
 The concept's own actions take over from there (implement selection, create
 issues via `/auto-issue`, ship). Visual findings that need a before/after
 mockup go into a separate `design` iteration on the same page.
