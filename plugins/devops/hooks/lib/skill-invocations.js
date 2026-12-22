@@ -35,6 +35,7 @@
  */
 
 const { canonicalSkillName, foldedMode, isOldName, namespaceOf, FOLDED } = require('./skill-names');
+const { answerOfEntry } = require('./card-question');
 
 /** Current skill → its folded modes (`do-run` → backlog, autonomous, …). */
 const MODES_BY_SKILL = (() => {
@@ -64,6 +65,7 @@ function isPromptEntry(entry) {
   const content = entry.message && entry.message.content;
   if (typeof content === 'string') return !TOOL_LOADED_ENTRY.test(content); // "Tool loaded." is an ack, not the user's word
   if (!Array.isArray(content)) return false;
+  if (answerOfEntry(entry)) return true; // the pick under a completion card is the user's next prompt
   if (content.length && content.every(b => b && b.type === 'text' && typeof b.text === 'string') && TOOL_LOADED_ENTRY.test(content.map(b => b.text).join(''))) return false;
   return content.some(b => b && b.type !== 'tool_result');
 }
@@ -232,7 +234,7 @@ function lastUserPromptText(transcriptContent) {
     let entry;
     try { entry = JSON.parse(raw); } catch { continue; }
     if (!entry || entry.type !== 'user' || !isPromptEntry(entry)) continue;
-    return userEntryText(entry);
+    return userEntryText(entry) || answerOfEntry(entry);
   }
   return '';
 }

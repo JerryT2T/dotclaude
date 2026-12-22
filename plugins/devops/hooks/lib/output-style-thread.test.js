@@ -26,4 +26,16 @@ describe("Quiet style thread section", () => {
     expect(template).toMatch(/use `AskUserQuestion` with concrete options/);
     expect(template).toMatch(/Never narrate what you are doing/);
   });
+  test("a wait is told once as a message, not only on the checklist", () => {
+    const rule = template.slice(template.indexOf("5. **Work the user expects"), template.indexOf("An answer that ends in actions"));
+    expect(rule).toMatch(/say it once, when the wait starts/);
+    expect(rule).toMatch(/checklist entry\s+does not count/);
+    expect(section).toMatch(/\| progress \|.*a wait \(rule 5\) also as `post_message`/);
+  });
+  test("no text of its own after the thread answer", () => {
+    expect(section).toMatch(/\| text \/ answer \|.*then no text of your own/);
+  });
+  test("the style stays lean: every model call carries it", () => {
+    expect(Buffer.byteLength(template, "utf8")).toBeLessThanOrEqual(8000);
+  });
 });
