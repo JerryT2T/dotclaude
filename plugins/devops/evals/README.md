@@ -95,7 +95,9 @@ A case can add `deny_tools: [...]` to `prompt.md` frontmatter: the entries
 become `permissions.deny` in the run's `--settings`. Unlike `allowed_tools`
 they also hold when the user's settings default to `bypassPermissions`, so a
 case can grade a command being *attempted* without it running on the real
-machine (`skills/auto-update/forced-hook-run` denies `node`, `git pull`, …).
+machine (`skills/auto-update/forced-hook-run` denies `node`, `git pull`, …). Every case also gets
+`DESKTOP_DENY` (`lib/case.js`): a run never opens a page or window on the
+desktop of the person at the PC, through neither shell.
 
 `path_prepend: [dir, …]` puts workdir-relative directories in front of the
 run's `PATH` (resolved after the scaffold ran), so a case can scaffold a

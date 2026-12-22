@@ -664,6 +664,14 @@ function hasLoopbackUrl(lines) {
     .some((u) => isLoopbackHttpUrl(u.replace(/[.,;:!?)\]]+$/, ""))));
 }
 
+/** A budget bar's name on the card; its tooltip spells out which limit it is. */
+const BAR_NAME = { de: { Wk: "Gesamt", Fb: "Fable" }, en: { Wk: "Total", Fb: "Fable" } };
+const LIMIT_NAME = {
+  de: { Wk: "Wochenlimit gesamt", Fb: "Wochenlimit nur Fable", "5h": "5-Stunden-Limit" },
+  en: { Wk: "Weekly limit, all models", Fb: "Weekly limit, Fable only", "5h": "5-hour limit" },
+};
+const TIME_LEFT = { de: (t) => "noch " + t, en: (t) => t + " left" };
+
 /**
  * The card as compact JSON-ready data for the client renderer (schema in the
  * header of `card-widget.client.js`). Empty fields are left out, buttons are
@@ -687,9 +695,10 @@ export function cardWidgetData(model, repoUrl = "") {
   else if (b && !b.omitted) {
     bu = {
       bars: (Array.isArray(b.bars) ? b.bars : []).map((bar) => ({
-        lb: bar.label, p: bar.pct, e: bar.elapsedPct,
+        lb: BAR_NAME[lang][bar.label] || bar.label, p: bar.pct, e: bar.elapsedPct,
         lv: bar.level && bar.level !== "white" ? bar.level : undefined,
-        wm: nz(bar.watermark), tp: nz(bar.tooltip),
+        wm: bar.watermark && /\d/.test(bar.watermark) ? TIME_LEFT[lang](bar.watermark) : nz(bar.watermark),
+        tp: nz([LIMIT_NAME[lang][bar.label], bar.tooltip].filter(Boolean).join(": ")),
       })),
       ch: nz(b.contextHealth),
     };

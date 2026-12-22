@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.456.0] — 2026-12-22
+
+### Changed
+- Usage bars explain themselves: they are labelled Gesamt / Fable / 5 Stunden, the usage number sits at the marker in its colour, the lilac fill with a rolling clock is the elapsed time, and the time left stands beside the bar. Applies to Home, the mod band, the completion card and the terminal bar.
+- Devops Home: a green left edge shows that devops is on in this project, grey that it is off, instead of a filled background.
+- Footer: two weekly usage values now stand under the input line. The thread status line reads `Gesamt 58 % · Fable 24 %`.
+- Paused cards and session titles (restart, reboot, limit, own pause) show 👉 instead of the blue square.
+
+## [0.455.3] — 2026-12-22
+
+### Fixed
+- Audit: when the concept page cannot be opened, Claude no longer builds a page of its own whose choices reach no session. The findings are in the completion card, with the reason, and the audit files are saved even with "change nothing".
+- Claude Projects threads: the text for the project instructions now asks the project chat not to rename a running thread. After such a rename the thread's status no longer showed in its title.
+
+### Internal
+- Eval runs can no longer open pages or windows on the desktop through the usual commands, in Bash and PowerShell.
+
 ## [0.455.2] — 2026-12-22
 
 ### Fixed

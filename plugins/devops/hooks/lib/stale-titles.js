@@ -26,7 +26,7 @@
  *
  *   0.4.0 — limit stop: a ⏳ title whose transcript ends on Claude Code's
  *   "limit hit" record (lib/burn-state limitEvidence) becomes
- *   `🟦 ➜ 🔋`, not Interrupted. Until then only the paused card set
+ *   `👉 ➜ 🔋`, not Interrupted. Until then only the paused card set
  *   that title, so a session the limit cut mid-turn kept its ⏳ for good.
  *
  *   0.5.0 — stillStale (#1299): the scan's list is re-checked when it is
@@ -109,7 +109,7 @@ function loadWaitFor(title, deferralOpen) {
 }
 
 /**
- * The title a session becomes whose turn a usage limit cut: `🟦 ➜ 🔋`
+ * The title a session becomes whose turn a usage limit cut: `👉 ➜ 🔋`
  * in front of its bare text (a sub marker kept), or null. Entry rule as
  * interruptedFor — a limit stop runs no model turn, so no card could set this
  * title itself.

@@ -11,6 +11,17 @@ const path = require("path");
 
 const EVALS_DIR = path.join(__dirname, "..");
 
+// Denied in every run, whatever the case says: a test run works on the real
+// desktop, and a page it opens is taken for real work. An audit run opened its
+// self-made report through the PowerShell tool, past a case list that only named
+// Bash launchers, and the user ordered the fixture's bugs fixed (2026-12-22).
+const DESKTOP_DENY = [
+  ...["Bash", "PowerShell"].flatMap((tool) => [
+    "*Start-Process*", "*Invoke-Item*", "explorer *", "*explorer.exe*", "*concept-open*", "start *", "*cmd* /c start *",
+  ].map((pattern) => `${tool}(${pattern})`)),
+  "PowerShell(ii *)", "PowerShell(saps *)",
+];
+
 function splitTopLevel(s) {
   const parts = [];
   let depth = 0;
@@ -105,7 +116,7 @@ function loadCase(dir) {
     name: caseYaml.name || path.basename(dir),
     prompt: body,
     allowedTools: Array.isArray(meta.allowed_tools) ? meta.allowed_tools : [],
-    denyTools: Array.isArray(meta.deny_tools) ? meta.deny_tools : [],
+    denyTools: [...new Set([...(Array.isArray(meta.deny_tools) ? meta.deny_tools : []), ...DESKTOP_DENY])],
     maxTurns: meta.max_turns || null,
     tags: Array.isArray(meta.tags) ? meta.tags : [],
     covers: Array.isArray(meta.covers) ? meta.covers : [],
@@ -156,4 +167,4 @@ function resolveCases(spec, root = EVALS_DIR) {
   return listCaseIds(root).filter((id) => re.test(id)).map((id) => path.join(root, id));
 }
 
-module.exports = { EVALS_DIR, parseScalar, parseYaml, parseFrontmatter, loadCase, globToRegex, listCaseIds, resolveCases };
+module.exports = { EVALS_DIR, DESKTOP_DENY, parseScalar, parseYaml, parseFrontmatter, loadCase, globToRegex, listCaseIds, resolveCases };

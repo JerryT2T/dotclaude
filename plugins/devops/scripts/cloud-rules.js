@@ -54,7 +54,7 @@ const BODY = [
   '',
   '## Result format (when no devops plugin renders the completion card)',
   '- End every task with one plain-text reply: a heading `✨✨✨ <title> ✨✨✨`, then a line that starts',
-  '  with a status icon (👉 needs you, 🟩 done, 🟥 failed, 🟦 info), then at most 3 numbered points:',
+  '  with a status icon (👉 needs you, 🟩 done or info, 🟥 failed), then at most 3 numbered points:',
   '  what works now, what was tested and how, what is open (branch and PR link in the last point).',
   '',
   '## Where a thread runs',

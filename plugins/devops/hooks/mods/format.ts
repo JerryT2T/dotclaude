@@ -427,17 +427,20 @@ export function bandBarsRelevant(b: Budget | null, now: number): BudgetBar[] {
   return bandBars(b, now).filter(x => keep.has(x.label))
 }
 
-/** Terminal glyph bar: ▰ time elapsed · │ usage marker · ▱ time left (the card's terminal fallback). */
+/**
+ * Terminal glyph bar: ▰ time elapsed · │ usage marker with its number right behind it · ▱ time left (the card's terminal
+ * fallback). "│45% ▱▱": no space before the sign, one after it (owner, concept 20261222-1145-nutzungsbalken-lesbar).
+ */
 export function budgetGlyphBar(pct: number, elapsedPct: number, width = BUDGET_BAR_WIDTH): string {
   const usagePos = Math.min(width - 1, Math.round((clampPct(pct) / 100) * width))
   const elapsedEnd = Math.round((clampPct(elapsedPct) / 100) * width)
   let bar = ''
-  for (let i = 0; i < width; i++) bar += i === usagePos ? '│' : i < elapsedEnd ? '▰' : '▱'
-  return bar
+  for (let i = 0; i < width; i++) bar += i === usagePos ? `│${Math.round(pct)}% ` : i < elapsedEnd ? '▰' : '▱'
+  return bar.trimEnd()
 }
 
-// fill: the elapsed-time lilac, 20 % darker than the first #4a5384 so the usage signal stands out (owner, 2026-12-19).
-const BAR = { w: 220, h: 12, track: '#2b2d3a', fill: '#3b426a', watermark: '#7d84a8', white: '#ffffff', yellow: '#e6c36a', red: '#e07a7a', mint: '#b8e6c4', green: '#7bc98f' }
+// fill: the elapsed-time lilac, kept dark so the usage marker and its glow stay the loudest part (owner, 2026-12-22).
+const BAR = { w: 220, h: 12, track: '#2b2d3a', fill: '#2f3558', clock: '#8089b8', outline: '#1c1d26', white: '#ffffff', yellow: '#e6c36a', red: '#e07a7a', mint: '#b8e6c4', green: '#7bc98f' }
 
 /**
  * The pace signal of one bar ("Schimmer"): the gap between the usage marker and the time edge glows in the level's colour,
@@ -459,38 +462,89 @@ function paceSignalSvg(bar: BudgetBar, W: number, x: number, fillW: number, y: n
     `<style>@keyframes pace-gap{0%,100%{opacity:.4}50%{opacity:1}}@keyframes pace-halo{0%,100%{opacity:0}50%{opacity:.45}}` +
     `.pace-gap{animation:pace-gap var(--pace-dur) ease-in-out infinite}.pace-halo{opacity:0;animation:pace-halo var(--pace-dur) ease-in-out infinite}` +
     `@media (prefers-reduced-motion:reduce){.pace-gap,.pace-halo{animation:none}.pace-halo{opacity:.3}}</style>`
+  // Ahead of time: the time colour runs straight into the signal colour, no dark dip between the two.
+  const blend = !under && to - from > 0
+    ? `<linearGradient id="pt-${id}" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="${BAR.fill}"/><stop offset="1" stop-color="${c}" stop-opacity="0.33"/></linearGradient>` +
+      `<rect x="${from}" y="${y}" width="${to - from}" height="${bh}" fill="url(#pt-${id})"/>`
+    : ''
   const gap = to - from > 0
     ? `<linearGradient id="pg-${id}" x1="${under ? 0 : 1}" x2="${under ? 1 : 0}" y1="0" y2="0"><stop offset="0" stop-color="${c}" stop-opacity="0.7"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></linearGradient>` +
       `<clipPath id="pb-${id}"><rect x="0" y="${y}" width="${W}" height="${bh}" rx="${rx}"/></clipPath>` +
       `<rect class="pace-gap" style="--pace-dur:${dur}" x="${from}" y="${y}" width="${to - from}" height="${bh}" fill="url(#pg-${id})" clip-path="url(#pb-${id})"/>`
     : ''
   const halo = `<rect class="pace-halo" style="--pace-dur:${dur}" x="${x - 3}" y="0" width="9" height="${h}" rx="4" fill="${c}"/>`
-  return style + gap + halo
+  return style + blend + gap + halo
 }
 
-/** The card's bar as SVG: lilac time fill with the moving sheen, usage marker, reset watermark. */
-export function budgetBarSvg(bar: BudgetBar, opts: { width?: number; compact?: boolean; thick?: boolean } = {}): string {
+/**
+ * Where the number stands: right behind the marker; before it when the marker is behind the time (the glow lies behind it)
+ * or too close to the end. The resting clock never sits under the number.
+ */
+export function barLayout(pct: number, elapsedPct: number, level: BudgetBar['level'], W: number, big = false): { x: number; fillW: number; numX: number; clockX: number } {
+  const fillW = Math.round((clampPct(elapsedPct) / 100) * W)
+  const x = Math.min(W - 3, Math.round((clampPct(pct) / 100) * W))
+  const numW = (big ? 34 : 29) + (pct >= 99.5 ? 8 : 0)
+  const behind = level === 'mint' || level === 'green'
+  const before = (behind && x > numW + 20) || x + 8 + numW > W
+  const numX = before ? x - numW - 4 : x + 8
+  let clockX = fillW - 14
+  if (clockX + 12 > numX && clockX < numX + numW) clockX = numX - 14
+  return { x, fillW, numX, clockX }
+}
+
+/**
+ * The card's bar as SVG: dark lilac time fill with a clock that rolls to "now" and rests there, usage marker with its
+ * number in the marker's colour. The reset time stands beside the bar (`resetText`), not in it. `off`: devops is off, the
+ * bar is faint and still.
+ */
+export function budgetBarSvg(bar: BudgetBar, opts: { width?: number; thick?: boolean; off?: boolean } = {}): string {
   const W = opts.width ?? BAR.w
-  const mark = opts.compact ? bar.short ?? bar.watermark : bar.watermark
-  const fillW = Math.round((clampPct(bar.elapsedPct) / 100) * W)
-  const x = Math.min(W - 3, Math.round((clampPct(bar.pct) / 100) * W))
+  const { x, fillW, numX, clockX } = barLayout(bar.pct, bar.elapsedPct, bar.level, W, opts.thick)
   const y = 6
-  // `thick`: the Home pane's bar, a notch taller with a larger watermark; the band keeps the card's 12 px.
+  // `thick`: the Home pane's bar, a notch taller with a larger number; the band keeps the card's 12 px.
   const bh = opts.thick ? BAR_THICK_H : BAR.h
   const rx = opts.thick ? 7 : 5
   const h = bh + 12
+  const px = opts.thick ? 14 : 12
+  const ahead = !bar.empty && (bar.level === 'yellow' || bar.level === 'red') && x > fillW
+  const roll = clockX - 4
+  // One turn per circumference (10 px clock), so it rolls instead of sliding. CSS only: it honours prefers-reduced-motion.
+  const clock = !bar.empty && roll > 0
+    ? `<style>@keyframes bar-roll{0%{transform:translateX(0) rotate(0);opacity:0}5%{opacity:1}45%,92%{transform:translateX(var(--d)) rotate(var(--r));opacity:1}100%{transform:translateX(var(--d)) rotate(var(--r));opacity:0}}` +
+      `.bar-clock{transform-box:fill-box;transform-origin:center;transform:translateX(var(--d));animation:bar-roll 9s cubic-bezier(.45,.05,.35,1) infinite}` +
+      `@media (prefers-reduced-motion:reduce){.bar-clock{animation:none}}</style>` +
+      `<g transform="translate(4 ${y + (bh - 10) / 2})"><g class="bar-clock" style="--d:${roll}px;--r:${Math.round((roll / 31.4) * 360)}deg" fill="none" stroke="${BAR.clock}" stroke-width="1.2" stroke-linecap="round"><circle cx="5" cy="5" r="4"/><path d="M5 2.7V5l1.6 1"/></g></g>`
+    : ''
+  const c = BAR[bar.level]
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${h}" viewBox="0 0 ${W} ${h}">` +
-    `<defs><clipPath id="f"><rect x="0" y="${y}" width="${fillW}" height="${bh}" rx="${rx}"/></clipPath></defs>` +
+    (opts.off ? '<style>.bar-off *{animation:none!important}</style><g class="bar-off" opacity="0.45">' : '') +
     `<rect x="0" y="${y}" width="${W}" height="${bh}" rx="${rx}" fill="${BAR.track}"/>` +
     `<rect x="0" y="${y}" width="${fillW}" height="${bh}" rx="${rx}" fill="${BAR.fill}"/>` +
-    `<g clip-path="url(#f)"><rect x="-24" y="${y}" width="24" height="${bh}" fill="#ffffff" fill-opacity="0.12">` +
-    `<animate attributeName="x" from="-24" to="${W}" dur="4s" repeatCount="indefinite"/></rect></g>` +
+    // Ahead of time the fill's right end is straight: it continues as the blend.
+    (ahead && fillW > rx ? `<rect x="${fillW - rx}" y="${y}" width="${rx}" height="${bh}" fill="${BAR.fill}"/>` : '') +
     paceSignalSvg(bar, W, x, fillW, y, bh, h, rx) +
-    `<text x="${W - 6}" y="${y + bh - 2 - (opts.thick ? 1 : 0)}" text-anchor="end" font-size="${opts.thick ? 12 : 11}" font-family="system-ui,sans-serif" fill="${BAR.watermark}">${mark}</text>` +
-    (bar.empty ? '' : `<rect x="${x}" y="0" width="3" height="${h}" rx="2" fill="${BAR[bar.level]}"/>`) +
+    clock +
+    (bar.empty
+      ? ''
+      : `<rect x="${x}" y="0" width="3" height="${h}" rx="2" fill="${c}"/>` +
+        `<text x="${numX}" y="${y + bh / 2 + px * 0.36}" font-size="${px}" font-weight="600" font-family="system-ui,sans-serif" fill="${c}" stroke="${BAR.outline}" stroke-width="2.5" stroke-linejoin="round" paint-order="stroke" style="font-variant-numeric:tabular-nums">${Math.round(bar.pct)} %</text>`) +
+    (opts.off ? '</g>' : '') +
     `</svg>`
   )
+}
+
+/** The colour of the reset time beside a bar: the time's own lilac, readable on dark. */
+export const TIME_COLOR = '#a9b1dc'
+
+/** "noch 4 d 20 h" beside a bar; an empty window has only its "–". */
+export function resetText(bar: BudgetBar, loc: Locale = 'en'): string {
+  return bar.empty || !/\d/.test(bar.watermark) ? bar.watermark : tr(loc, 'timeLeft', { w: bar.watermark })
+}
+
+/** A bar's short name: the total weekly limit, the weekly limit of Fable alone, the 5-hour window. */
+export function barName(label: BudgetBar['label'], loc: Locale = 'en'): string {
+  return label === 'Wk' ? tr(loc, 'barTotal') : label === 'Fb' ? 'Fable' : '5h'
 }
 
 const BAR_THICK_H = 16
@@ -506,16 +560,17 @@ export const BAND_BAR_SIZE = { width: 110, height: BAR.h + 12 } as const
 
 /** Screen-reader text of one bar, as the card's tooltip. */
 export function budgetBarAlt(bar: BudgetBar, loc: Locale = 'en'): string {
-  if (bar.empty) return `${bar.label}: –`
-  return tr(loc, 'barAlt', { label: bar.label, p: Math.round(bar.pct), w: bar.watermark })
+  const label = tr(loc, bar.label === 'Wk' ? 'limitWk' : bar.label === 'Fb' ? 'limitFb' : 'limit5h')
+  if (bar.empty) return `${label}: –`
+  return tr(loc, 'barAlt', { label, p: Math.round(bar.pct), w: bar.watermark })
 }
 
 /** One terminal line for the band's budget bars (the card's markdown line); null when no bar shows. The context has its own ring. */
-export function budgetLine(b: Budget | null, now: number): string | null {
+export function budgetLine(b: Budget | null, now: number, loc: Locale = 'en'): string | null {
   if (!b) return null
   const bars = budgetBars(b, now)
   if (!bars.length) return null
-  return (bars.some(x => x.level !== 'white') ? '⚠ ' : '') + bars.map(x => `${x.label} ${budgetGlyphBar(x.pct, x.elapsedPct)} ${x.watermark}`).join('   ')
+  return (bars.some(x => x.level !== 'white') ? '⚠ ' : '') + bars.map(x => `${tr(loc, x.label === 'Wk' ? 'weekTotal' : x.label === 'Fb' ? 'weekFable' : 'hours5')} ${budgetGlyphBar(x.pct, x.elapsedPct)}  ${resetText(x, loc)}`).join('   ')
 }
 
 // --- Completion card mirror: the card tool's own result, never rebuilt. ---
@@ -1124,6 +1179,14 @@ const TABLE = {
     '別のセッションで整理がすでに実行中です',
     '另一个会话中已有清理在运行',
   ],
+  barTotal: ['Total', 'Gesamt', 'Total', 'Total', 'Total', '合計', '总计'],
+  weekTotal: ['Week total', 'Woche gesamt', 'Semana total', 'Semaine totale', 'Semana total', '週合計', '本周总计'],
+  weekFable: ['Week Fable', 'Woche Fable', 'Semana Fable', 'Semaine Fable', 'Semana Fable', '週 Fable', '本周 Fable'],
+  hours5: ['5 hours', '5 Stunden', '5 horas', '5 heures', '5 horas', '5 時間', '5 小时'],
+  limitWk: ['Weekly limit, all models', 'Wochenlimit gesamt', 'Límite semanal total', 'Limite hebdomadaire totale', 'Limite semanal total', '週間上限（合計）', '每周总限额'],
+  limitFb: ['Weekly limit, Fable only', 'Wochenlimit nur Fable', 'Límite semanal solo Fable', 'Limite hebdomadaire Fable seul', 'Limite semanal só Fable', '週間上限（Fable のみ）', '每周限额（仅 Fable）'],
+  limit5h: ['5-hour limit', '5-Stunden-Limit', 'Límite de 5 horas', 'Limite de 5 heures', 'Limite de 5 horas', '5 時間上限', '5 小时限额'],
+  timeLeft: ['{w} left', 'noch {w}', 'quedan {w}', 'reste {w}', 'faltam {w}', '残り {w}', '剩余 {w}'],
   barAlt: [
     '{label}: {p} % used · resets in {w}',
     '{label}: {p} % verbraucht · Reset in {w}',
@@ -1528,7 +1591,7 @@ export function isLimitStop(answer: unknown, reason?: unknown): boolean {
 }
 
 /**
- * The sidebar title after a limit stop: `🟦 ➜ 🔋 <topic>` (head: hooks/lib/title-scheme.js `paused-usage-reset`),
+ * The sidebar title after a limit stop: `👉 ➜ 🔋 <topic>` (head: hooks/lib/title-scheme.js `paused-usage-reset`),
  * a 🔗 sub marker kept. Only a ⏳ (or 🧘 load-wait, 🔥 burn) title changes — a card's outcome says more than "Limit". Read: the 3.0 head
  * (`⏳ ➜ 🤖 X`, `⏳ ➜ 🤖🤖🤖 X`), the worded one up to 2.8 (`⏳ ➜ 🤖 Team ┃ X`) and a bare `⏳ X`.
  * Null = leave the title.
@@ -1537,7 +1600,7 @@ export function limitTitle(title: unknown): string | null {
   if (typeof title !== 'string') return null
   const m = /^(🔗\s+)?(?:⏳|🧘|🔥)\s*(?:➜\s*\S+\s+)?(?:[^┃]{1,30}┃\s*)?(.*)$/u.exec(title.trim())
   const topic = m ? m[2]!.trim() : ''
-  return topic ? `${m![1] ? '🔗 ' : ''}🟦 ➜ 🔋 ${topic}` : null
+  return topic ? `${m![1] ? '🔗 ' : ''}👉 ➜ 🔋 ${topic}` : null
 }
 
 /** #1150: the idle row's status after a card-less turn: "⏸ Stopped — waiting for you · 14:02" or "Last: {answer} · 14:02". */
@@ -2154,7 +2217,7 @@ export function statusText(h: Health | null, e: Echo | null, now: number, loc: L
 /**
  * The usage of a Claude Projects thread's status line: every window with data, not only the due ones. In a thread the
  * status line is the only place usage shows (no rail, no bars row, no SessionMode footer), so a calm week must still
- * read "Wk 3% · Fb 3%" instead of a bare "aktiv" (owner, 2026-12-20). A 5h window that is not open (0 %, no reset) is left out.
+ * read "Gesamt 3 % · Fable 3 %" instead of a bare "aktiv" (owner, 2026-12-20). A 5h window that is not open (0 %, no reset) is left out.
  */
 export function threadBars(b: Budget | null, now: number): BudgetBar[] {
   return bandBars(b, now).filter(x => !x.empty && !(x.label === '5h' && x.pct === 0 && x.short === '–'))
@@ -2162,13 +2225,13 @@ export function threadBars(b: Budget | null, now: number): BudgetBar[] {
 
 /**
  * The status line of a Claude Projects thread, its only bottom-bar slot (the thread panel raises no SessionMode row):
- * the fresh benefit note, then the usage as numbers ("Wk 58% · Fb 24%", the footer's form, ▲ / ▼ when off pace), no
+ * the fresh benefit note, then the usage as numbers ("Gesamt 58 % · Fable 24 %", ▲ / ▼ when off pace), no
  * green dot and no "aktiv" while there is something to say; inactive keeps the red state with its reason.
  */
 export function threadStatusText(h: Health | null, bars: BudgetBar[], e: Echo | null, now: number, loc: Locale = 'en'): string {
   if (!isActive(h)) return statusText(h, e, now, loc)
-  const dir = (b: BudgetBar) => (b.level === 'red' || b.level === 'yellow' ? '▲' : b.level === 'green' || b.level === 'mint' ? '▼' : '')
-  const parts = [echoText(e, now, loc), ...bars.map(b => `${b.label} ${Math.round(b.pct)}%${dir(b)}`)].filter(Boolean)
+  const dir = (b: BudgetBar) => (b.level === 'red' || b.level === 'yellow' ? ' ▲' : b.level === 'green' || b.level === 'mint' ? ' ▼' : '')
+  const parts = [echoText(e, now, loc), ...bars.map(b => `${barName(b.label, loc)} ${Math.round(b.pct)} %${dir(b)}`)].filter(Boolean)
   return parts.length ? parts.join(' · ') : tr(loc, 'stActive')
 }
 

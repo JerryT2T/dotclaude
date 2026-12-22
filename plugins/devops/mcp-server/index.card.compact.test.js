@@ -148,8 +148,8 @@ describe("budget line — omission and glyph-bar fallback (§ 2.4)", () => {
     expect(model.omitted).toBe(false);
     expect(model.bars.map((b) => b.label)).toEqual(["5h"]);
     const line = renderBudgetLineMd(model);
-    expect(line).toContain("5h");
-    expect(line).toMatch(/[▰▱│]/);
+    expect(line).toMatch(/^⚠ 5 Stunden .*│62% ▱.*  noch 4 h 33 m$/);
+    expect(renderBudgetLineMd(model, "en")).toMatch(/^⚠ 5 hours .*  4 h 33 m left$/);
   });
 
   // Wk: 10080 min window. resetInMinutes 5040 → 50 % of the week elapsed.
