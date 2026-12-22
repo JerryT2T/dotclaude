@@ -41,7 +41,8 @@ Build the copy with `node "{PLUGIN_ROOT}/scripts/concept-artifact.js"
 --artifact docs/concepts/<file>.html`, publish it with `capabilities: {db: {}, user: {}, comments: {}, assets: {}}`,
 record its url (`concept-artifact.js record`) and read the submissions back
 with `ArtifactData` + `concept-artifact.js digest` — no bridge, no bridge
-crons, no Edge start; one backed-off read-back check instead of a waker.
+crons, no Edge start; the `concept-watcher` agent (haiku) plus a backstop cron
+instead of a waker.
 Several people can answer on the same page at once without overwriting each
 other. The steps, the wrapper contract and the card:
 `deep-knowledge/artifact-fallback.md`. In a Claude Projects thread this is the

@@ -72,12 +72,13 @@ do-run mode is not, with the ceiling on analysis roles only
 | **feature** | opus | medium | Long autonomous run: elaborates, builds, delegates |
 | **rethinker** | opus | high | Code-blind ideation, one lens per agent (do-run rethink only) |
 | **concept-author** | opus | high | Writes one auto-concept round fragment from a brief (auto-concept Step 5c only) |
+| **concept-watcher** | haiku | medium | Waits for a submission on an open artifact concept page (started only with `concept-artifact.js watch`) |
 
 **Model override rules:**
 - Override `model` at invocation for cost control: `Agent({ subagent_type: "research", model: "sonnet", ... })`.
   Pass `sonnet`, `opus` or `fable` — `fable` is an accepted value for upward
-  overrides, not only `opus`. `haiku` belongs to `scout` alone (haiku ·
-  medium): Haiku 5.5 matched sonnet · low on locating at about 1/20 of the
+  overrides, not only `opus`. `haiku` belongs to `scout` (haiku · medium) and
+  to `concept-watcher`, which only follows a fixed loop: Haiku 5.5 matched sonnet · low on locating at about 1/20 of the
   token price, but trails Sonnet 5.5 far on agentic work (Terminal-Bench 4.0:
   39 % vs. 71 %), so it never runs an agent that edits, plans, reviews,
   researches or decides, and never below `medium` (at `low` Anthropic reports

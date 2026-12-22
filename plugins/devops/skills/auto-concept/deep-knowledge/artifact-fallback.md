@@ -37,7 +37,7 @@ Claude Projects thread it is the default (§ In a Claude Projects thread).
 5. **No bridge, no Edge start** (except § In a Claude Projects thread). The
    artifact wakes nobody: § Wake says how the answers still come back.
 6. **Read back** (§ Read back) whenever the person says they decided, the
-   check of § Wake fires, or the session-start hint names an open record and
+   watcher of § Wake reports `NEW`, its backstop check fires, or the session-start hint names an open record and
    the prompt continues the concept.
 7. **Card:** `concept: { phase: "waiting", url: <artifact url> }` plus `cwd`,
    exactly like a bridge page (step3-open-browser.md § Completion cards while
@@ -130,7 +130,8 @@ the session stops halfway.
    earlier in it are stale (#1241): drop them, re-read this section and
    follow it from step 1. Never `ArtifactData get concept/decisions` — no
    page writes that document any more.
-6. The concept ends (implemented, disposed): `concept-artifact.js close --page …`.
+6. The concept ends (implemented, disposed): `concept-artifact.js close --page …`,
+   then stop what its `next` names (the watcher agent, the backstop cron).
 
 ## Wake
 
@@ -151,7 +152,7 @@ in this order of preference:
   sessions only (publish result `wake.reason: "no_address"`, the `watch`
   tool says "Only a cloud session can be woken"). A Claude Project
   thread, local or cloud, is never woken (a project cloud thread's `watch`
-  also answers `no_address`, 2026-12-14): it relies on the read-back check
+  also answers `no_address`, 2026-12-14): it relies on the watcher
   below and the page's hint. The wrapper stores the outcome on the
   submission as `_wake` (`sent`, `state:<canSendToClaude>`, `no-anchor`,
   `no-capability`, `error:<code>`), the digest names it per entry (`wake`),
@@ -162,27 +163,52 @@ in this order of preference:
 - **`session_device_bound`:** the durable wake subscription cannot register for
   a cloud session bound to the desktop it started from ("activity on the
   artifact can't wake it"), and the comment wake may be unavailable too.
-  Then the check below is the pickup, and the hand-off post says up front:
+  Then the watcher below is the pickup, and the hand-off post says up front:
   "after you submit, tell me here (Abgeschickt) — nothing wakes me on its own".
 
 - **The person says so** ("fertig", "lies die Entscheidungen", any message
   that continues the concept) → § Read back. The post with the link says once:
   "tell me here when you have decided".
-- **A check while the session lives:** after posting the link, arm one
-  read-back check — a recurring session-scoped `CronCreate` every 5
-  minutes, or `send_later` re-armed at 5 minutes after each check. Its prompt
-  opens with the words `Read-back check` — the hooks know the turn as a timer
-  by them, not as the person writing. A fixed
-  5 minutes, no backoff: no Claude Project thread can be woken by the page,
-  neither a local nor a cloud one (`watch` answers `not_armed` /
-  `no_address` in a project cloud thread, 2026-12-14, #1285), so this check
-  is the wake and a submission waits at most 5 minutes. No stop
-  while the page is open (the record's `open` flag, cleared by the close-out).
-  A check that finds nothing ends its turn without a reply (`no_reply_needed`
-  in a thread). A restarted session re-arms it from the session-start hint, on
-  every session start while the page is open. `stop.concept.armed` enforces it:
-  the first stop of a session start with an open page and no armed check is
-  blocked once (2026-12-18: an `implement` submit sat unread for 14 hours).
+- **A watcher while the session lives.** No Claude Project thread can be woken
+  by the page, neither a local nor a cloud one (`watch` answers `not_armed` /
+  `no_address` in a project cloud thread, 2026-12-14, #1285), so after posting
+  the link the session starts its own wake:
+  ```bash
+  node "{PLUGIN_ROOT}/scripts/concept-artifact.js" watch --page docs/concepts/<file>.html
+  ```
+  `alive: true` → one runs, start none. Else start what it hands out, exactly
+  as given: one `Agent` call (`agent`: `devops:concept-watcher`, haiku, in the
+  background) and one recurring `CronCreate` (`cron`), the cron only if this
+  session does not have it yet.
+  - **The agent** looks every ~4 minutes with an almost empty context and ends
+    when an unread submission is there; its end wakes this session. Its last
+    word says what to do: `NEW` → § Read back now. `EXPIRED` (after 3 hours,
+    because its context grows) or `ERROR` → `watch` again, start the new one,
+    end the turn without a reply. `REPLACED` / `CLOSED` → nothing.
+    `UNAVAILABLE` (no store tool in a subagent), or the session knows no such
+    agent type → arm the `fallback` cron of the launch data in place of the
+    backstop: the session looks itself, every 5 minutes.
+  - **It is infrastructure**, like the bridge's waker: no agent card, never in
+    `pending`, no budget question.
+  - **The cron** is the backstop, every 30 minutes: it reads the store and
+    replaces a watcher that died silently (`digest` answers with a `watch`
+    line when none is alive). Its prompt opens with the words `Read-back
+    check`; the hooks know the turn as a timer by them, not as the person
+    writing. Without `CronCreate`: `send_later`, re-armed at 30 minutes. A
+    check that finds nothing ends its turn without a reply (`no_reply_needed`
+    in a thread).
+  - **After every read-back** follow the `watch` line of `digest`: the watcher
+    ended with the submission it reported. Start the next one before the turn
+    ends, also while an implement runs. It knows what was read and reports
+    only what came later.
+  - **Why not the session itself every 5 minutes** (the way until 2026-12-22):
+    each look re-read the whole conversation, about 620k cached tokens. 634
+    looks in 7 days were about a tenth of all main-session usage.
+  - No stop while the page is open (the record's `open` flag); `close` names
+    what to stop. A restarted session starts both again from the session-start
+    hint. `stop.concept.armed` enforces it: the first stop of a session start
+    with an open page and nothing armed is blocked once (2026-12-18: an
+    `implement` submit sat unread for 14 hours).
 - **No wake confirmed:** when the page's submit finds no wake path (capability
   off, no anchor, a refused send) it says on the page: „Kommt keine Reaktion,
   schreib im Thread ‚abgeschickt'". That message is the pickup then.
@@ -259,4 +285,4 @@ have not been observed live yet. Observed live (2026-11-23): the listing
 format, the `if_version` rule, and the pickup / processed acks through
 `digest` and `mark`.
 
-Tests: `scripts/concept-artifact.test.js`.
+Tests: `scripts/concept-artifact.test.js`, `scripts/lib/concept-watcher.test.js`.

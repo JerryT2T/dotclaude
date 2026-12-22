@@ -25,13 +25,13 @@ const FIELDS = new Set([
 ]);
 const COLORS = new Set(["red", "blue", "green", "yellow", "purple", "orange", "pink", "cyan"]);
 const MODELS = new Set(["sonnet", "opus", "fable", "haiku", "inherit"]);
-// haiku runs read-only locating only, never below medium (agent-orchestration.md § Model override rules).
-const HAIKU_AGENTS = new Set(["scout"]);
+// haiku runs read-only locating and the fixed wait loop of concept-watcher only, never below medium (agent-orchestration.md § Model override rules).
+const HAIKU_AGENTS = new Set(["scout", "concept-watcher"]);
 const HAIKU_EFFORTS = new Set(["medium", "high"]);
 const EFFORTS = new Set(["low", "medium", "high", "xhigh", "max"]);
 const BUILTIN_TOOLS = new Set([
   "Read", "Write", "Edit", "Bash", "PowerShell", "Glob", "Grep", "WebSearch", "WebFetch",
-  "Agent", "NotebookEdit", "TodoWrite", "Skill", "ToolSearch", "Monitor",
+  "Agent", "NotebookEdit", "TodoWrite", "Skill", "ToolSearch", "Monitor", "ArtifactData",
 ]);
 // Stripped from every sub-agent by Claude Code, foreground or background.
 const STRIPPED_TOOLS = new Set(["AskUserQuestion", "EnterPlanMode", "ExitPlanMode", "ScheduleWakeup", "Workflow"]);

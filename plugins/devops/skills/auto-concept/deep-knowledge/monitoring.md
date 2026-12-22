@@ -25,7 +25,7 @@ no browser tool injection needed for heartbeat or decision exchange.
 **Artifact fallback (#589)** — no bridge, and the owner decides on a
 claude.ai artifact copy: no bridge is monitored. Each submit is its own
 document in the artifact's `db` collection `submissions`, and Claude reads
-them when told, on its backed-off read-back check or from the session-start
+them when told, when its watcher agent reports one or from the session-start
 hint, with `ArtifactData` + `concept-artifact.js digest`
 (`artifact-fallback.md` § Read back, § Wake) instead of `/pending` +
 `/decisions`. A read never deletes; `mark` acks the processed ones.

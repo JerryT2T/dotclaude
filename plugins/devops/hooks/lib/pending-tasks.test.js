@@ -997,6 +997,19 @@ describe('isConceptInfra', () => {
     expect(isConceptInfra({ description: 'Restart the concept bridge on the same port' })).toBe(true);
   });
 
+  test('the concept-watcher agent is infrastructure in the scan, the payload and by type; other agents are work', () => {
+    expect(isConceptInfra({ subagent_type: 'devops:concept-watcher' })).toBe(true);
+    expect(isConceptInfra({ subagent_type: 'devops:concept-author' })).toBe(false);
+    const launch = (type, id) => [
+      { type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: `t-${id}`, name: 'Agent', input: { subagent_type: type, prompt: 'x' } }] } },
+      { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `t-${id}`, content: `Async agent launched successfully.\nagentId: ${id} (internal ID)` }] } },
+    ].map((l) => JSON.stringify(l)).join('\n');
+    const open = scanOpenTasks([launch('devops:concept-watcher', 'a1b2c3d4e5f6a7b8c'), launch('devops:scout', 'a1b2c3d4e5f6a7b8d')].join('\n'));
+    expect(open.map((t) => t.id)).toEqual(['a1b2c3d4e5f6a7b8d']);
+    const payload = (agent_type) => payloadOpenTasks([{ id: 'a1b2c3d4e5f6a7b8c', type: 'subagent', status: 'running', agent_type }]).length;
+    expect([payload('devops:concept-watcher'), payload('devops:scout')]).toEqual([0, 1]);
+  });
+
   test('does not match unrelated work or empty input', () => {
     expect(isConceptInfra({ command: 'npm test', description: 'Run the suite' })).toBe(false);
     expect(isConceptInfra({ command: 'node scripts/concept-drift.js --capture' })).toBe(false);

@@ -1,6 +1,6 @@
 /**
  * @module pending-tasks
- * @version 0.9.0
+ * @version 0.10.0
  * @description Detects background work that is STILL RUNNING when a turn ends —
  *   subagents launched with run_in_background, backgrounded Bash tasks (started
  *   with run_in_background, or moved to the background by the harness when a
@@ -291,12 +291,19 @@ function responseLaunch(toolName, toolResponse) {
 const CONCEPT_INFRA_RE =
   /concept-server\.py|concept-watch\.js|concept[- ]bridge|keepalive pulser|pickup waker|concept[- ]watch/i;
 
+/** The agent that waits for a submission on an open artifact concept page: it runs as long as the page is open. */
+function isConceptWatcher(agentType) {
+  return /^(?:devops:)?concept-watcher$/.test(String(agentType || ''));
+}
+
 /**
- * True when a Bash launch is concept-bridge infrastructure rather than work.
- * @param {object} input — the Bash tool_use input ({ command, description })
+ * True when a launch is concept infrastructure rather than work: the bridge's Bash tasks or the
+ * concept-watcher agent.
+ * @param {object} input — the tool_use input (Bash `{ command, description }`, Agent `{ subagent_type }`)
  */
 function isConceptInfra(input) {
   const i = input || {};
+  if (isConceptWatcher(i.subagent_type)) return true;
   const text = [String(i.command || ''), String(i.description || '')];
   return text.some(t => CONCEPT_INFRA_RE.test(t));
 }
@@ -663,7 +670,7 @@ function scanOpenTasks(transcriptContent, opts) {
 
       if (announces(text, AGENT_LAUNCH_MARKER) && canLaunch(launcher, 'agent')) {
         const m = text.match(AGENT_ID_RE);
-        if (m) {
+        if (m && !isConceptWatcher(input && input.subagent_type)) {
           const name = labelFor(input, 'agent');
           known.set(m[1], name);
           launched.set(m[1], m[1]);
@@ -729,6 +736,7 @@ function payloadOpenTasks(backgroundTasks) {
     const id = typeof t.id === 'string' && ID_ONLY_RE.test(t.id) ? t.id : '';
     if (!id) continue;
     const input = { command: t.command, description: t.description };
+    if (kind === 'agent' && isConceptWatcher(t.agent_type)) continue;
     if (kind === 'task' && (isConceptInfra(input) || isDevServer(input))) continue;
     const base = kind === 'agent' ? { subagent_type: t.agent_type, description: t.description }
       : kind === 'workflow' ? { name: t.name } : input;
@@ -921,6 +929,7 @@ module.exports = {
   isBackgroundCall,
   responseLaunch,
   isConceptInfra,
+  isConceptWatcher,
   isDevServer,
   scanOpenTasks,
   payloadOpenTasks,

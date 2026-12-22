@@ -48,7 +48,7 @@ describe("stop.concept.armed", () => {
     const s = stop(dir, ["Bash"]);
     const out = s.run();
     expect(out.decision).toBe("block");
-    expect(out.reason).toMatch(/CronCreate every 5 minutes/);
+    expect(out.reason).toMatch(/concept-artifact\.js watch[\s\S]*CronCreate/);
     expect(out.reason).toContain("PSQCR843phfF1A5ycAYEPx");
     expect(s.run()).toBeNull(); // once
     fs.rmSync(sessionFile(MARKER, s.session_id)); // next session start (ss.concept.resume)

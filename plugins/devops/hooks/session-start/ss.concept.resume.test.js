@@ -297,11 +297,11 @@ describe("buildArtifactHints - the read-back check re-arms while the page is ope
     return dir;
   }
 
-  test("an open page's hint names the 30-min cap and no stop; a closed page gets none", () => {
+  test("an open page's hint names the watcher command and no stop; a closed page gets none", () => {
     const open = root(rec(true));
     const closed = root(rec(false));
     try {
-      expect(buildArtifactHints(open)).toMatch(/every 5 min, no backoff, no stop while the page is open/);
+      expect(buildArtifactHints(open)).toMatch(/concept-artifact\.js watch --page \S+, then its agent and backstop cron, no stop while the page is open/);
       expect(buildArtifactHints(closed)).toBe("");
     } finally {
       fs.rmSync(open, { recursive: true, force: true });
