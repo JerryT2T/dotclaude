@@ -206,6 +206,24 @@ describe("project-thread — the thread's title", () => {
     expect(pt.lastThreadTitle(transcriptFile("empty", [rename("   ")]))).toBeNull();
   });
 
+  test("a title the mod set counts, unless the model renamed the thread later", () => {
+    const home = path.join(dir, "home-mod-title");
+    fs.mkdirSync(path.join(home, ".claude", "devops-band"), { recursive: true });
+    const record = (name, at) =>
+      fs.writeFileSync(path.join(home, ".claude", "devops-band", `thread-title-${name}.json`), JSON.stringify({ title: "🟩 ➜ 🚀 By the mod", at }));
+    const file = transcriptFile("modtitle", [rename("⏳ ➜ 🚀 By the model", { timestamp: "2026-12-21T10:00:00.000Z" })]);
+    const name = path.basename(file, ".jsonl");
+    const last = (f) => pt.lastThreadTitle(f, undefined, home);
+    expect(last(file)).toBe("⏳ ➜ 🚀 By the model");
+    record(name, Date.parse("2026-12-21T10:05:00.000Z"));
+    expect(last(file)).toBe("🟩 ➜ 🚀 By the mod");
+    record(name, Date.parse("2026-12-21T09:55:00.000Z"));
+    expect(last(file)).toBe("⏳ ➜ 🚀 By the model");
+    const none = transcriptFile("modonly", [{ type: "user", message: { role: "user", content: wake("x") } }]);
+    record(path.basename(none, ".jsonl"), 1);
+    expect(last(none)).toBe("🟩 ➜ 🚀 By the mod");
+  });
+
   test("the rename calls are exact and JSON-escaped", () => {
     expect(pt.renameCall('Fix "quotes" ┃ x')).toBe('mcp__hearthbot__rename_thread {title:"Fix \\"quotes\\" ┃ x"}');
     expect(pt.renameCallUnknown("⏳ ➜ 🤖 ")).toContain('{title:"⏳ ➜ 🤖 " + <this thread\'s current title');

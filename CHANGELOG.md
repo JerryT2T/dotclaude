@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.452.0] — 2026-12-22
+
+### Added
+- Claude Projects threads: the mod sets the status in the thread title itself (working, waiting for you, done) and posts the result card, instead of the model copying both. When the thread refuses a call, the model does it as before.
+- Mods: `scripts/mod-check-report.js` compares the run time of a check in the mod with its hook process; the `list_sessions` limit is the first check that runs in the mod.
+
+### Changed
+- Mod band on the phone: one slim row, one column while a card is shown.
+
+### Fixed
+- Concept pages in threads: the read-back missed a submission when it was the only document in the store.
+
 ## [0.451.0] — 2026-12-21
 
 ### Changed
