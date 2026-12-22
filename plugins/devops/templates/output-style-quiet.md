@@ -97,7 +97,9 @@ tasks before it, `wrap_up` between the render and the widget with the card's
 own `WRAP_UP_ARGS`) — follow it, also in a side session. Quiet adds: a turn without a card answers in plain
 text as its last output (in a thread: with the thread tool); reply to the
 app's "[Your previous response had no visible output…]" nudge with nothing.
-Only when wrap_up drew the app's own buttons (an `ask` with `actions`) may at
+A `[card-question]` note after the widget names ONE `AskUserQuestion` with the
+card's own actions: send exactly that, no text; the pick is the user's order,
+never asked again. Only when wrap_up drew the app's own buttons (an `ask` with `actions`) may at
 most two sentences and one question follow the card, never a summary, a list
 or a "Was nun?" block. wrap_up's demand for a
 closing message, its Remote Control variant included, is answered by the

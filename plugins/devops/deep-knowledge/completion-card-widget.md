@@ -208,6 +208,32 @@ How the card reaches the user: the Desktop `show_widget` card body, its buttons,
   `Nicht übernommen, Eingabefeld leeren und erneut klicken`. There is no
   clipboard fallback. `card-widget.send.test.js` pins this behavior against
   a host simulator that applies these three rules.
+- **The question under the card (no mod band, 2026-12-22).** Rules 1 to 3 make
+  a widget button a prefill at best, and often nothing. So a Desktop card that
+  no mod band carries draws no button row (`nb` in the card data; `bt` stays
+  for `prompt.ship.detect`) and its actions follow as ONE `AskUserQuestion`:
+  header chip `✨ Card`, text `✨ Card „<title>“: <decision>`, the card's
+  buttons as options, nothing else. The tool needs 2 to 4 options: a single
+  action gets `Jetzt nicht` beside it, from the fifth on they are named in the
+  text and work as free text. Code: `hooks/lib/card-question.js`.
+  - **Order.** The renderer saves the question; `post.flow.completion` runs the
+    Stop hooks on the widget call as always (gates, autosave, title token) and,
+    when none blocks, hands Claude the exact call instead of ending the turn.
+    It is taken once per render: a card shown twice asks once. `wrap_up` then
+    gets the recap alone. `pre.ask.title` leaves the card's title in place.
+  - **Answer.** `post.card.answer` treats the pick as the user's next prompt:
+    it runs the ship / promote, app start, skill and title prompt hooks on the
+    button's prompt and says the pick is the approval. `isPromptEntry` counts
+    the answer as a turn opener, so the follow-up work owes its own card.
+    `Jetzt nicht` ends the turn, free text is a prompt.
+  - **No question, buttons stay:** the mod band carries the card, work still
+    runs (its notification would wait behind the question), concept page, batch
+    mode, a side session under way, an autonomous run or ship queue, a scheduled
+    task, a card that archives the session, `DOTCLAUDE_CARD_QUESTION=0`.
+  - **Walking away.** The turn stays open until the answer. Of 261 questions in
+    the owner's transcripts half were answered within 2 minutes, 5 % after more than an
+    hour. If the app closes meanwhile, the question is gone; the card stays and
+    a typed answer works as before.
 - **Links (Code-tab host rules, read from its bundle 2026-09-24, Claude
   2.7032):** the widget script sends an `<a href>` as `ui/open-link`, and the
   host opens **only https**: a confirmation dialog, then the default browser

@@ -453,6 +453,13 @@ export function buttonsFor(buttonsKey, lang = "de", opts = {}) {
   return buttons;
 }
 
+/** Every button this card offers, resolved from its model. */
+export function modelButtons(model) {
+  if (!model || model.variant === "test-minimal") return [];
+  const lang = model.lang === "en" ? "en" : "de";
+  return buttonsFor(model.buttonsKey, lang, { custom: model.customButtons, extra: model.extraButtons, version: model.promoteVersion, replies: model.replies, cleanup: model.cleanup, shipForeign: model.shipForeign, cloudUpdate: model.cloudUpdate, backlog: model.backlog, noShip: model.noShip, guideHandoff: model.guideHandoff, appStart: model.appStart, nextStep: model.nextStep, readOnly: model.readOnly, close: model.close });
+}
+
 /** mcp__ccd_turn__wrap_up limits (the app's tool schema). */
 const WRAP_ASK_MAX = 100;
 const WRAP_LABEL_MAX = 24;
@@ -472,8 +479,7 @@ const WRAP_LABEL_MAX = 24;
  */
 export function wrapUpArgs(model) {
   if (!model || model.variant === "test-minimal") return {};
-  const lang = model.lang === "en" ? "en" : "de";
-  const buttons = buttonsFor(model.buttonsKey, lang, { custom: model.customButtons, extra: model.extraButtons, version: model.promoteVersion, replies: model.replies, cleanup: model.cleanup, shipForeign: model.shipForeign, cloudUpdate: model.cloudUpdate, backlog: model.backlog, noShip: model.noShip, guideHandoff: model.guideHandoff, appStart: model.appStart, nextStep: model.nextStep, readOnly: model.readOnly, close: model.close });
+  const buttons = modelButtons(model);
   if (!buttons.length) return {};
   // The close button is the second choice beside a promotion: promote or call it done.
   const rest = buttons.filter((a) => !a.primary);
@@ -508,12 +514,13 @@ export function wrapUpArgs(model) {
  * decision, and a pregate rejection can no longer strand an earlier wrap_up.
  */
 function wrapUpLine(model) {
-  const args = wrapUpArgs(model);
+  // Asked as a question under the card (hooks/lib/card-question.js): never a second time in the app's box.
+  const args = model.asks ? {} : wrapUpArgs(model);
   const has = args.ask && args.actions && args.actions.length;
   return "mcp__ccd_turn__wrap_up (if the app offers it) runs ONCE, NOW — after this render, in its own message before the widget, never after it; " +
     (has
       ? "pass exactly these fields plus your own 2–3 sentence `recap`: WRAP_UP_ARGS " + JSON.stringify(args) + " (the card's decision, so the next-step box shows it; no other ask or buttons). "
-      : "this card offers no decision: pass the `recap` alone (no ask, no actions). ") +
+      : (model.asks ? "the card's decision follows as a question" : "this card offers no decision") + ": pass the `recap` alone (no ask, no actions). ") +
     "A wrap_up earlier in this turn does not count — call it again here. ";
 }
 
@@ -672,7 +679,7 @@ export function cardWidgetData(model, repoUrl = "") {
   const nz = (v) => (v ? v : undefined);
   const arr = (a) => (Array.isArray(a) ? a : []);
   const list = (a) => (arr(a).length ? a : undefined);
-  const buttons = buttonsFor(model.buttonsKey, lang, { custom: model.customButtons, extra: model.extraButtons, version: model.promoteVersion, replies: model.replies, cleanup: model.cleanup, shipForeign: model.shipForeign, cloudUpdate: model.cloudUpdate, backlog: model.backlog, noShip: model.noShip, guideHandoff: model.guideHandoff, appStart: model.appStart, nextStep: model.nextStep, readOnly: model.readOnly, close: model.close });
+  const buttons = modelButtons(model);
   const prNum = model.pipelinePr && model.pipelinePr.number;
   const b = model.budget;
   let bu;
@@ -722,6 +729,7 @@ export function cardWidgetData(model, repoUrl = "") {
     sl,
     ts: nz(model.threadStatus),
     tx,
+    nb: model.asks ? 1 : undefined,
   };
 }
 
@@ -979,6 +987,7 @@ export function cardWidgetInstruction(model, repoUrl, env = process.env, { widge
     "call mcp__visualize__show_widget with title \"completion_card_body\", " +
     "loading_messages [\"Card wird geladen\"], widget_code = EXACTLY the block below (verbatim). " +
     "No text after it; reply nothing to the app's one \"no visible output\" nudge.\n" +
+    (model.asks ? "This card draws no buttons: right after the widget a [card-question] note names ONE AskUserQuestion call with its actions; send exactly that, nothing else.\n" : "") +
     wrapUpLine(model) +
     "Stop/check background tasks before the render, no tool call after the widget. The widget REPLACES wrap_up's \"write your closing message now\" " +
     "(also in side sessions: the wrap_up recap already reaches the parent) — no closing message, no recap under it.\n" +
