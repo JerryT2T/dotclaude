@@ -375,7 +375,8 @@ async function runStages(params, deps, held) {
   // A build step the time limit stopped is a harness stop, not a red test: retry it with a doubled limit before
   // the ship ends as build-red, instead of handing the restart to the caller. Not when ship_build already raised
   // the limit in place (limitStretched: the machine was under load and the step got its extra time up to the
-  // call ceiling) — a restart from zero under the same load only repeats the wait.
+  // call ceiling) — a restart from zero under the same load only repeats the wait. Nor when the build's own time
+  // guard ended it (inner): a higher step limit does not move that guard (#1405).
   const noteLoad = (b) => {
     if (!b || (!b.loadWait && !b.limitStretched)) return;
     const m = out.machineLoad || { waitedMs: 0, stretched: [] };
@@ -386,7 +387,7 @@ async function runStages(params, deps, held) {
     let q = p;
     let b = await call("ship_build", q);
     noteLoad(b);
-    for (let tries = 0; b && !b.success && b.timeoutHit && !stretchedStep(b) && tries < BUILD_TIMEOUT_RETRIES; tries++) {
+    for (let tries = 0; b && !b.success && b.timeoutHit && !b.timeoutHit.inner && !stretchedStep(b) && tries < BUILD_TIMEOUT_RETRIES; tries++) {
       const cur = b.timeoutHit.limitSec || q.stepTimeoutSec || 300;
       if (cur >= BUILD_TIMEOUT_CAP_SEC) break;
       const next = Math.min(cur * 2, BUILD_TIMEOUT_CAP_SEC);

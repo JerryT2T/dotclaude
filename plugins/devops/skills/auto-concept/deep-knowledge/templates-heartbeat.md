@@ -90,6 +90,12 @@ let _wakeGraceUntil   = 0;
 let _disconnectStreak = 0;
 let _lastState        = 'connecting';
 let _pollInFlight     = null;
+// #1406: a bridge that is gone cannot report owner_gone. Unreachable without a
+// break for this long → the status line of a submitted round says so. Longer
+// than a relaunch of the bridge takes.
+const CONNECTION_LOST_MS = 180000;
+let _unreachableSince = 0;
+let _connectionLost   = false;
 
 // Bridge back-off. Served from a plain static server (no bridge) every poll
 // is a 404 or a refused connection, and a fixed 3-5 s cadence made one open
@@ -371,7 +377,9 @@ function renderPanelStatus() {
     // #1295: nobody owns the bridge any more — no "verbinde…" that never
     // ends: the user has to wake Claude from the chat.
     const ownerGone = typeof _ownerGone !== 'undefined' && _ownerGone === true;
+    const lost = typeof _connectionLost !== 'undefined' && _connectionLost === true;
     text = ownerGone ? '{{panel.status_owner_gone}}'
+      : lost ? '{{panel.status_connection_lost}}'
       : conn === 'disconnected' ? '{{panel.status_reconnecting}}' : '{{panel.status_working}}';
     turnKey = implementing ? 'implementing' : (finalizing ? 'finalizing' : (staging ? 'staging' : 'rethinking'));
   } else {
@@ -608,6 +616,11 @@ function checkClaudeConnection() {
     _disconnectStreak = 0;
   }
   _lastState = state;
+  // !_everPolled counts too: a page reloaded over a dead bridge never gets a
+  // first answer and would read "connecting" forever.
+  if (state === 'disconnected' || !_everPolled) _unreachableSince = _unreachableSince || now;
+  else _unreachableSince = 0;
+  _connectionLost = _unreachableSince > 0 && (now - _unreachableSince) >= CONNECTION_LOST_MS;
 
   const pill = document.getElementById('connection-status');
   const btns = ['submit-iterate-btn', 'submit-implement-btn']

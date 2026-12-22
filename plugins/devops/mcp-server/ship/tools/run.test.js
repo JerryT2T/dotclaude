@@ -599,6 +599,14 @@ describe("ship_run — machine load reported by ship_build", () => {
     expect(res.partial.machineLoad).toEqual({ waitedMs: 0, stretched: stretched.limitStretched });
   });
 
+  test("a build its own guard ended under load is handed back at once, marked inner (#1405)", async () => {
+    const h = harness({ ship_build: () => ({ success: false, steps: [{ step: "build", success: false }], failedAt: "build", timeoutHit: { step: "build", limitSec: 300, inner: true } }) });
+    const res = await handler(P(), h.deps);
+    expect(res.needs).toBe("build-red");
+    expect(res.detail.timeoutHit.inner).toBe(true);
+    expect(h.calls.filter((c) => c[0] === "ship_build")).toHaveLength(1);
+  });
+
   test("a stretched lint does not stop the retry of a test step that timed out on a free machine", async () => {
     let n = 0;
     const h = harness({ ship_build: () => (++n === 1

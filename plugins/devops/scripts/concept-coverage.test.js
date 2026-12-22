@@ -108,6 +108,30 @@ describe("findRepeats on the analyse-redesign rounds", () => {
   });
 });
 
+// The reported note (#1408), verbatim: a hedged proposal that the next round
+// asked back as a decision.
+const HEDGED = "ja wobei ich wenn wir ernährung sehen eher wasser als immer notwendig sehe und nur das essen thema kann man ggf. so etwas steuern. Denk darüber nochmal gut nacht, ggf. 2 fokus themen und 1 begleiter oder wie auch immer";
+
+describe("proposal", () => {
+  test.each([
+    [HEDGED, "2 fokus themen und 1 begleiter oder wie auch immer"],
+    ["Passt so. Kann man das drucken? Ggf. 2 Fokusthemen, 1 Begleiter.", "Ggf 2 Fokusthemen"],
+    ["Wie wäre eine Leiste unten statt der Tabs?", "Leiste unten"],
+    ["maybe two focus topics and one companion, or whatever", "two focus topics"],
+  ])("finds the user's own solution in %s", (text, part) => {
+    expect(cc.proposal(text)).toContain(part);
+  });
+
+  test.each([
+    "Kann man das auch auf dem Handy sehen?",
+    "perfekt!",
+    "ggf.",
+    "die Farbe ist zu blass",
+  ])("no proposal in %s", (text) => {
+    expect(cc.proposal(text)).toBe("");
+  });
+});
+
 describe("CLI", () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cc-"));
   afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -133,6 +157,16 @@ describe("CLI", () => {
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).not.toMatch(/^REPEAT/m);
     expect(fs.existsSync(path.join(dir, "checks", "06.md"))).toBe(false);
+  });
+
+  test("a hedged proposal gets a PROPOSAL line and a checklist line", () => {
+    const p = path.join(tmp, "hedged.json");
+    fs.writeFileSync(p, JSON.stringify({ iteration: 2, decisions: [{ id: "r2-q1", note: HEDGED }] }));
+    const r = spawnSync(process.execPath, [SCRIPT, "--payload", p, "--dir", dir], { encoding: "utf8" });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toMatch(/^PROPOSAL r2-q1 — /m);
+    expect(r.stdout).toMatch(/1 proposals/);
+    expect(fs.readFileSync(path.join(dir, "checks", "02.md"), "utf8")).toContain("PROPOSAL, settled for the next round");
   });
 
   test("usage errors exit 2", () => {
