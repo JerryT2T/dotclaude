@@ -273,6 +273,19 @@ All checkable while writing; several are gate warnings.
   there wastes the opening of the round. Check each question against prompt,
   rounds, variants and notes at authoring time (also § Iteration append
   checklist, item 0a in `iteration-rules.md`).
+- **A solution the user proposes is a decision, also when it is hedged.**
+  "ggf.", "vielleicht", "oder wie auch immer", "denk nochmal nach" (maybe, or
+  whatever, think about it again) soften the tone, not the content. The next
+  round shows the proposal as "Fest steht: …" and works out what follows from
+  it; "think again" asks for those consequences, never for a question back.
+  Offering the proposal as an option, preselected or not, asks it again. A new
+  decision is allowed only for a gap the proposal leaves open, and it names
+  that gap. Found a real problem with the proposal → say so next to "Fest
+  steht" with the reason, and ask about that problem only.
+  *Before:* note "ggf. 2 Fokusthemen und 1 Begleiter oder wie auch immer" →
+  decision "Wie setzt sich eine Runde zusammen?" with exactly that preselected.
+  *After:* "Fest steht: 2 Fokusthemen und 1 Begleiter (deine Notiz, Runde 2)",
+  then how a round runs with it.
 - **An exclusive choice is never N bi-states.** Three cards that each say
   "Miteinbeziehen" for alternatives of one question can be submitted as "all
   three" — use `single` (gate A7).

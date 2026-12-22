@@ -1,0 +1,37 @@
+{
+  "template": "decision",
+  "action": "iterate",
+  "decisions": [
+    {
+      "id": "variant-json",
+      "label": "JSON-Datei",
+      "evaluation": "discard"
+    },
+    {
+      "id": "variant-sqlite",
+      "label": "SQLite",
+      "evaluation": "discard"
+    },
+    {
+      "id": "variant-markdown",
+      "label": "Markdown-Dateien",
+      "evaluation": "include",
+      "rating": 4
+    }
+  ],
+  "comments": {
+    "general": {
+      "text": "",
+      "attachments": []
+    },
+    "items": [
+      {
+        "id": "variant-markdown-note",
+        "text": "ja, wobei ich die Tags eher als immer notwendig sehe. Denk über die Ordner nochmal gut nach, ggf. 2 Hauptordner und 1 Archiv oder wie auch immer",
+        "attachments": []
+      }
+    ]
+  },
+  "userPins": [],
+  "mappings": []
+}

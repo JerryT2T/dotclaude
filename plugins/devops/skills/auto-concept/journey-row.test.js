@@ -189,6 +189,20 @@ describe("status line — turn + save state", () => {
   });
 });
 
+describe("#1406: a bridge gone for good is said in the status line", () => {
+  test("a submitted round reads connection lost, with the way back, instead of verbinde…", () => {
+    const p = page();
+    p.submit("iterate");
+    p.$("#connection-status").dataset.state = "disconnected";
+    p.window.eval("var _connectionLost = true;");
+    p.window.renderPanelStatus();
+    expect(p.$(".conn-label").textContent).toBe("panel.status_connection_lost");
+    const row = md.split("\n").find((l) => l.startsWith("| `panel.status_connection_lost`"));
+    expect(row).toContain("„weiter“");
+    expect(row).toContain("“continue”");
+  });
+});
+
 describe("close-out (finalize) never says Rethinking", () => {
   const line = (p) => [p.$(".status-glyph").textContent, p.$(".status-turn").textContent, p.$(".conn-label").textContent];
   test("finalize submit → finalizing phase: run bar labelled Close-out, lock disabled, turn text schließt ab", () => {

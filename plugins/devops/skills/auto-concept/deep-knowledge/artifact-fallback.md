@@ -39,9 +39,13 @@ Claude Projects thread it is the default (§ In a Claude Projects thread).
 6. **Read back** (§ Read back) whenever the person says they decided, the
    check of § Wake fires, or the session-start hint names an open record and
    the prompt continues the concept.
-7. **Card:** the artifact link and the page under `changes`, one `open` item
-   "decide on the artifact, then tell Claude to read the decisions"; no
-   `concept` field (nothing waits on a live page).
+7. **Card:** `concept: { phase: "waiting", url: <artifact url> }` plus `cwd`,
+   exactly like a bridge page (step3-open-browser.md § Completion cards while
+   the concept is open): the page waits for the person, so the card's line and
+   its first button ("Concept öffnen") lead there, ahead of Ship, Nachbessern
+   and `pending`. `iterating` / `implementing` apply the same way. The page also
+   goes under `changes`; no `open` item for the decisions. Without `url` the card
+   takes the newest open record of `cwd` (step 4).
 
 ## Read back
 
@@ -194,7 +198,7 @@ owner's wish to decide remotely is given; the hand-off tier is not needed.
 - **Publish and post:** steps 1–4 (build with `--thread`: the page then shows
   „schreib im Thread ‚abgeschickt‘“ after every submit, since its comment wake
   reports `sent` but never reaches a thread), then post the artifact link with
-  `mcp__hearthbot__post_message` (card `changes` + the one `open` item), then
+  `mcp__hearthbot__post_message` (card with the `concept` field, step 7), then
   § Wake.
 - **Edge:** thread on this computer →
   `node "{PLUGIN_ROOT}/scripts/concept-open.js" open-url --url <artifact url>`
