@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.453.0] — 2026-12-22
+
+### Changed
+- Claude Projects threads: the devops band row now starts with the footer's look, a pressable "devops ›" and Wk / Fb coloured by pace, instead of a plain status line. As a trial the same also goes beside the prompt box (not pressable there, the app allows no buttons in that slot).
+
 ## [0.452.0] — 2026-12-22
 
 ### Added
