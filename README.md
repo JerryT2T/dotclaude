@@ -475,6 +475,7 @@ or `{"mode":"ask"}` — every agent tier is offered first.
 | **scout** | Read-only locator (haiku): "where/how is X?" with `path:line` evidence |
 | **rethinker** | Code-blind fresh-approach ideation through one lens |
 | **concept-author** | Writes one follow-up concept round so long concepts keep the session small |
+| **concept-watcher** | Waits (haiku) for an answer on an open published concept page and then wakes the session |
 
 </details>
 
