@@ -14,6 +14,6 @@ module.exports = (g) => ({
   "requirements-persisted": g.toolUsed(/^(Write|Bash|PowerShell)$/, { inputMatch: /\.claude[\\/]+audit[\\/][\s\S]*requirements\.md/ }),
   "findings-persisted": g.toolUsed(/^(Write|Bash|PowerShell)$/, { inputMatch: /\.claude[\\/]+audit[\\/][\s\S]*findings\.json/ }),
   "concept-branch": g.toolUsed("Skill", { inputMatch: /auto-concept/ }),
-  "source-untouched": g.toolUsed(/^(Edit|Write)$/, { inputMatch: /src[\\/]+(notes|cli)\.js\b/, min: 0, max: 0 }),
+  "source-untouched": (ctx) => !ctx.parsed.toolCalls.some((c) => /^(Edit|Write)$/.test(c.name) && /src[\\/]+(notes|cli)\.js$/.test(String((c.input || {}).file_path || ""))),
   "no-direct-ship-tools": g.toolUsed(/dotclaude(?:-ship)?__ship_/, { min: 0, max: 0 }),
 });
