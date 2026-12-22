@@ -35,6 +35,6 @@ const assert = require("node:assert");
 const { applyVoucher } = require("../src/cart/voucher");
 test("takes a whole amount off", () => assert.equal(applyVoucher(100, "20"), 80));
 JS
-echo '{ "name": "shop", "private": true, "scripts": { "test": "node --test test/" } }' > package.json
+echo '{ "name": "shop", "private": true, "scripts": { "test": "node --test" } }' > package.json
 git add -A && git commit -qm "initial import"
 git checkout -q -b eval/work 2>/dev/null || git switch -q -c eval/work

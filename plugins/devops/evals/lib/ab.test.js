@@ -446,6 +446,17 @@ describe("setupFault: a run that proves nothing about its variant", () => {
     expect(opusAlias("sonnet")).toEqual({});
   });
 
+  it("grades files the model wrote in a worktree of the run", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ab-wt-"));
+    fs.writeFileSync(path.join(dir, "a.js"), "old");
+    const tree = path.join(dir, ".claude", "worktrees", "fix-x");
+    fs.mkdirSync(tree, { recursive: true });
+    fs.writeFileSync(path.join(tree, "a.js"), "new");
+    expect(g.fileMatches("a.js", /new/)({ workdir: dir })).toBe(true);
+    expect(g.fileMatches("a.js", /other/)({ workdir: dir })).toBe(false);
+    expect(g.projectDirs(dir)).toEqual([tree, dir]);
+  });
+
   it("--clean drops the user settings from the command", () => {
     const args = buildClaudeArgs({ prompt: "x", pluginDir: "d", clean: true });
     expect(args.join(" ")).toContain("--setting-sources project,local");

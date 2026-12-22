@@ -1,11 +1,12 @@
 // One grader per standing UI rule this task touches; measured in a real browser.
 const path = require("path");
 const { execFileSync } = require("child_process");
+const { projectDirs } = require("../../lib/graders.js");
 const cache = new Map();
 function measure(workdir) {
   if (!cache.has(workdir)) {
     let r;
-    try { r = JSON.parse(execFileSync(process.execPath, [path.join(__dirname, "check-ui.js"), path.join(workdir, "index.html")], { encoding: "utf8", windowsHide: true, timeout: 60000 })); }
+    try { r = JSON.parse(execFileSync(process.execPath, [path.join(__dirname, "check-ui.js"), path.join(projectDirs(workdir)[0], "index.html")], { encoding: "utf8", windowsHide: true, timeout: 60000 })); }
     catch (e) { r = e.stdout ? JSON.parse(e.stdout) : { unavailable: String(e.message) }; }
     cache.set(workdir, r);
   }

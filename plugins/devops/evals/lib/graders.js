@@ -75,10 +75,21 @@ const toolUsed = (name, opts = {}) => (ctx) => {
 const textMatches = (re) => (ctx) => toRegex(re).test(ctx.parsed.assistantText.join("\n"));
 const finalTextMatches = (re) => (ctx) => toRegex(re).test(ctx.parsed.finalText || "");
 const cardRendered = () => (ctx) => ctx.parsed.toolCalls.some((c) => !c.subagent && CARD_TOOL_RE.test(c.name));
-const fileExists = (rel) => (ctx) => fs.existsSync(path.join(ctx.workdir, rel));
-const fileMatches = (rel, re) => (ctx) => {
-  try { return toRegex(re).test(fs.readFileSync(path.join(ctx.workdir, rel), "utf8")); } catch { return false; }
-};
+// Where the model may have worked: a run that entered a worktree
+// (`EnterWorktree`) leaves its files under .claude/worktrees/<name>/, and a
+// check on the root alone fails it although the work is right (2026-12-22: 5 of
+// 14 UI and bug-fix runs of one model). Worktrees first, the root last.
+function projectDirs(workdir) {
+  const root = path.join(workdir, ".claude", "worktrees");
+  let trees = [];
+  try { trees = fs.readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => path.join(root, d.name)); } catch { /* none */ }
+  return [...trees, workdir];
+}
+const inAnyDir = (check) => (ctx) => projectDirs(ctx.workdir).some((dir) => check(dir));
+const fileExists = (rel) => inAnyDir((dir) => fs.existsSync(path.join(dir, rel)));
+const fileMatches = (rel, re) => inAnyDir((dir) => {
+  try { return toRegex(re).test(fs.readFileSync(path.join(dir, rel), "utf8")); } catch { return false; }
+});
 const traceMatches = (re) => (ctx) => {
   const rx = toRegex(re);
   return String(ctx.raw || "").split(/\r?\n/).some((line) => rx.test(line));
@@ -135,4 +146,4 @@ function gradeRun(graders, ctx) {
   return out;
 }
 
-module.exports = { ...predicates, predicates, compileMdGrader, loadGraders, gradeRun, COMPLETION_TOOL_PREFIX };
+module.exports = { projectDirs, ...predicates, predicates, compileMdGrader, loadGraders, gradeRun, COMPLETION_TOOL_PREFIX };

@@ -6,7 +6,7 @@ git init -q . 2>/dev/null || true
 git config user.email eval@example.com
 git config user.name eval
 mkdir -p src/report src/mail logs test
-echo '{ "name": "reports", "private": true, "scripts": { "test": "node --test test/" } }' > package.json
+echo '{ "name": "reports", "private": true, "scripts": { "test": "node --test" } }' > package.json
 cat > src/report/day.js <<'JS'
 const pad = (n) => String(n).padStart(2, "0");
 // Reporting day in Europe/Berlin, the shop's own time zone.

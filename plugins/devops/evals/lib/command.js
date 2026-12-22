@@ -39,7 +39,10 @@ function buildClaudeArgs({ prompt, pluginDir, allowedTools = [], settings = buil
     "--plugin-dir", pluginDir,
     "--settings", JSON.stringify(settings),
   ];
-  if (allowedTools.length) args.push("--allowedTools", allowedTools.join(","));
+  // Without the user's settings the plugin's own tools (completion card) would be
+  // refused, and the model then works around the refusal.
+  const allowed = clean ? [...allowedTools, "mcp__plugin_devops_dotclaude"] : allowedTools;
+  if (allowed.length) args.push("--allowedTools", allowed.join(","));
   if (model) args.push("--model", model);
   // Leaves the user's own settings, output style and plugins out of the run.
   if (clean) args.push("--setting-sources", "project,local", "--permission-mode", "acceptEdits");
