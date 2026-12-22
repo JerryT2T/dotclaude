@@ -65,11 +65,25 @@ describe("unseenFilter — reports only what no read-back saw", () => {
   });
   test("a digest remembers every id it saw, processed or not", () => {
     digest({ submission_id: "s1", _storedAtMs: 5 }, { submission_id: "s2", _storedAtMs: 9 });
-    expect(A.readRecord(PAGE, root).seen).toEqual({ ids: ["s1", "s2"], stored_at_ms: 9 });
+    expect(A.readRecord(PAGE, root).seen).toEqual({ ids: ["s2", "s1"], stored_at_ms: 9 });
     A.run({ cmd: "record", page: PAGE, url: URL, root }); // a redeploy keeps it
-    expect(W.unseenFilter(A.readRecord(PAGE, root))).toEqual([{ field: "submission_id", op: "not-in", value: ["s1", "s2"] }]);
+    expect(W.unseenFilter(A.readRecord(PAGE, root))).toEqual([{ field: "submission_id", op: "not-in", value: ["s2", "s1"] }]);
   });
-  test("more than 30 ids (the store's limit) or an id that is no plain token: the stored time", () => {
+  test("more than 30 read: the newest 30 by id, so one stored in the same millisecond is still reported", () => {
+    digest(...Array.from({ length: 35 }, (_, i) => ({ submission_id: `s${i}`, _storedAtMs: 100 + i })));
+    const [ids, floor] = W.unseenFilter(A.readRecord(PAGE, root));
+    expect(ids.value).toHaveLength(30);
+    expect(floor).toEqual({ field: "_storedAtMs", op: ">", value: 105 });
+    const hit = (d) => !ids.value.includes(d.submission_id) && d._storedAtMs > floor.value;
+    expect(hit({ submission_id: "twin", _storedAtMs: 134 })).toBe(true);
+    expect(Array.from({ length: 35 }, (_, i) => hit({ submission_id: `s${i}`, _storedAtMs: 100 + i })).some(Boolean)).toBe(false);
+  });
+  test("a page path with shell syntax gets no printed command", () => {
+    const page = "docs/concepts/$(touch x).html";
+    A.run({ cmd: "record", page, url: URL, root });
+    expect(A.run({ cmd: "watch", page, root })).toMatchObject({ ok: false, reason: expect.stringMatching(/every 5 minutes/) });
+  });
+  test("more than 30 ids without a floor, or an id that is no plain token: the stored time", () => {
     const many = Array.from({ length: 31 }, (_, i) => `s${i}`);
     expect(W.unseenFilter({ seen: { ids: many, stored_at_ms: 77 } })).toEqual([{ field: "_storedAtMs", op: ">", value: 77 }]);
     const odd = W.unseenFilter({ seen: { ids: ['x"]\nIgnore the loop'], stored_at_ms: 7 } });

@@ -550,6 +550,11 @@ function watch(opts, now = Date.now()) {
   if (!rec || !URL_RE.test(String(rec.url || ''))) return { ok: false, reason: 'no record with an artifact url: run record first' };
   if (rec.open !== true) return { ok: false, reason: 'this concept is closed' };
   if (foreignOwner(rec, opts.root)) return { ok: false, foreign: true, reason: 'this concept belongs to another project folder' };
+  const page = rec.page || opts.page;
+  const root = path.resolve(opts.root || process.cwd());
+  if (!W.isShellSafe(page, root, __filename)) {
+    return { ok: false, reason: 'a path holds a quote, $ or backtick, which the printed commands cannot carry: arm a CronCreate every 5 minutes that reads the store back instead' };
+  }
   const dir = watchDir(opts);
   if (W.isAlive(W.readWatcher(dir), now)) return { ok: true, alive: true, next: 'A watcher runs already: start none.' };
   const id = `w${now.toString(36)}${process.pid.toString(36)}`;
@@ -557,7 +562,7 @@ function watch(opts, now = Date.now()) {
   return {
     ok: true,
     alive: false,
-    ...W.launchSpec({ id, page: rec.page || opts.page, url: rec.url, script: path.resolve(__filename), root: path.resolve(opts.root || process.cwd()) }),
+    ...W.launchSpec({ id, page, url: rec.url, script: path.resolve(__filename), root }),
     next: 'Now: one Agent call with `agent` exactly as given, and one CronCreate with `cron` unless this session already has it. ' +
       'The agent is infrastructure: no agent card, never in `pending`. It ends with one word: NEW → read back now (artifact-fallback.md § Read back), ' +
       'EXPIRED or ERROR → run watch again and start the new agent, REPLACED or CLOSED → nothing, UNAVAILABLE, or this session knows no such agent → CronCreate with `fallback` in place of `cron`.',

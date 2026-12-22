@@ -68,8 +68,10 @@ function isAlive(w, now = Date.now()) {
 
 /**
  * The store filter that matches only a submission this project has not read yet. Known ids
- * first (independent of the viewers' clocks); with too many or an odd id, the newest stored
- * time that was read. Ids come from the page's viewers, so only plain ones reach the prompt.
+ * alone (independent of the viewers' clocks); with too many, the newest 30 of them plus the
+ * stored time before which everything was read; with an odd id, the newest stored time that was
+ * read. Ids come from the page's viewers, so only plain ones reach the prompt. What a stored
+ * time can miss (a clock that runs behind), the backstop check reads.
  */
 function unseenFilter(rec) {
   const seen = (rec && rec.seen) || {};
@@ -77,16 +79,26 @@ function unseenFilter(rec) {
   if (ids.length && ids.length <= MAX_IDS && ids.every((i) => ID_RE.test(i))) {
     return [{ field: 'submission_id', op: 'not-in', value: ids }];
   }
+  const newest = (Array.isArray(seen.ids) ? seen.ids : []).slice(0, MAX_IDS).map(String);
+  if (newest.length === MAX_IDS && Number.isFinite(seen.floor_ms) && newest.every((i) => ID_RE.test(i))) {
+    return [{ field: 'submission_id', op: 'not-in', value: newest }, { field: '_storedAtMs', op: '>', value: seen.floor_ms }];
+  }
   return [{ field: '_storedAtMs', op: '>', value: ids.length ? Number(seen.stored_at_ms) || 0 : 0 }];
 }
 
-/** What a full read-back saw: every id in the listing and the newest stored time. */
+/** What a full read-back saw: every id in the listing, newest first, and the stored times the filter needs. */
 function seenOf(docs) {
+  const list = docs.map((d) => ({ id: String((d.data && d.data.submission_id) || d.id), at: Number(d.data && d.data._storedAtMs) || 0 }))
+    .sort((a, b) => b.at - a.at);
   return {
-    ids: docs.map((d) => String((d.data && d.data.submission_id) || d.id)),
-    stored_at_ms: docs.reduce((m, d) => Math.max(m, Number(d.data && d.data._storedAtMs) || 0), 0),
+    ids: list.map((d) => d.id),
+    stored_at_ms: list.length ? list[0].at : 0,
+    ...(list.length > MAX_IDS ? { floor_ms: list[MAX_IDS - 1].at } : {}),
   };
 }
+
+/** The commands put these values in double quotes: what a shell expands there must not be in them. */
+function isShellSafe(...values) { return values.every((v) => !/["$`\r\n]/.test(String(v))); }
 
 const quote = (s) => `"${String(s).replace(/\\/g, '/')}"`;
 
@@ -146,5 +158,5 @@ async function waitStep({ dir, id, first, readRecord, pauseMs = PAUSE_MS, tickMs
 
 module.exports = {
   AGENT, BACKSTOP_CRON, FALLBACK_CRON, STALE_MS, MAX_AGE_MS, MAX_IDS, PAUSE_MS, LOOK_MS,
-  watcherPath, readWatcher, writeWatcher, clearWatcher, isAlive, unseenFilter, seenOf, launchSpec, waitStep,
+  isShellSafe, watcherPath, readWatcher, writeWatcher, clearWatcher, isAlive, unseenFilter, seenOf, launchSpec, waitStep,
 };
