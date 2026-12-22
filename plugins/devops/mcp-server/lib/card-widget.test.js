@@ -635,7 +635,7 @@ describe("cardWidgetHtml", () => {
     expect(html).not.toMatch(/\stitle="/);
     expect(html).toContain('data-tip="npm test · 41s"');
     expect(html, "the bar names its value only in the tip → Label tier")
-      .toContain('class="card-budget" tabindex="0" role="img" aria-label="5h: 40% verbraucht" data-tip="40% verbraucht" data-tip-tier="label"');
+      .toContain('class="card-budget" tabindex="0" role="img" aria-label="5-Stunden-Limit: 40% verbraucht" data-tip="5-Stunden-Limit: 40% verbraucht" data-tip-tier="label"');
     expect(html).toContain('"tipInfo":1500,"tipLabel":500,"skip":300');
     expect(html, "drawn from the host tokens").toMatch(/\.card-tip\{[^}]*var\(--surface-popover/);
     expect(html, "absolute inside the card, never fixed").not.toMatch(/\.card-tip\{[^}]*position:fixed/);
@@ -690,8 +690,8 @@ describe("cardWidgetHtml", () => {
     for (const c of colors) expect(c, c).toMatch(/^(inherit|var\(--|color-mix\(in srgb, .*var\(--)/);
     expect(outsideBar).toContain(`color:${DIM}">🧠 1180 Calls`);
     expect(outsideBar).toContain(`<span style="color:${DIM}">alpha</span>`);
-    // Inside the bar: the watermark and the marker keep their literals.
-    expect(body).toContain("font-size:11px;color:#7d84a8;white-space:nowrap\">3 h");
+    // Inside the bar: the marker keeps its literal; the reset time stands beside it, on a host token.
+    expect(body).toMatch(/class="card-left" style="font-size:11px;color:color-mix\([^"]*var\(--text-primary\)\);white-space:nowrap">noch 3 h</);
     expect(body).toContain("background:#e07a7a;z-index:2");
   });
 
@@ -825,18 +825,19 @@ describe("cardWidgetHtml", () => {
     expect(html.indexOf("card-budget-row")).toBeLessThan(html.indexOf("card-box"));
   });
 
-  test("the budget sweep is clipped to the elapsed fill — never over time that has not passed", () => {
+  test("the clock rolls to the end of the elapsed time and rests there, never over time that has not passed", () => {
     const html = cardWidgetHtml(baseModel({
       budget: { omitted: false, warn: false, contextHealth: "", bars: [
         { label: "5h", pct: 40, elapsedPct: 40, level: "white", watermark: "3 h", tooltip: "t" },
       ] },
     }), "");
-    const sheen = html.match(/<span class="card-sheen" style="([^"]*)"/)[1];
-    expect(sheen).toContain("width:40%");
-    expect(sheen).toContain("background:#3b426a");
-    expect(sheen).toContain("overflow:hidden");
-    expect(html.match(/class="card-sheen"/g)).toHaveLength(1); // the fill alone carries the sweep
-    expect(html).toContain("width:24px;background:rgba(255,255,255,.12)");
+    const fill = html.match(/<span class="card-time-fill" style="([^"]*)"/)[1];
+    expect(fill).toContain("width:40%");
+    expect(fill).toContain("background:#2f3558");
+    // 40 % of 220 px = 88: the 10 px clock starts at 4 and rests at 74.
+    expect(html).toMatch(/class="card-clock"[^>]*left:4px;top:1px;--d:70px;--r:803deg/);
+    expect(html).toContain("@media (prefers-reduced-motion:reduce){.card-clock{animation:none}}");
+    expect(html).toMatch(/class="card-num"[^>]*color:#ffffff[^>]*>40 %</);
   });
 
   test("pace signal: a gap glows between marker and time edge, both directions, strong steps faster", () => {
@@ -858,6 +859,11 @@ describe("cardWidgetHtml", () => {
     expect(gaps[1][2]).toContain("left:60%;top:0;bottom:0;width:15%");
     expect(gaps[1][2]).toContain("linear-gradient(270deg,color-mix(in srgb,#e6c36a 70%");
     expect(html.match(/class="card-halo"/g)).toHaveLength(2);
+    // Only ahead of time: the time colour blends into the signal colour. The number carries the marker's colour.
+    expect(html.match(/linear-gradient\(90deg,#2f3558,color-mix\(in srgb,#e6c36a 33%/g)).toHaveLength(1);
+    expect(html).toMatch(/color:#7bc98f[^>]*>20 %</);
+    expect(html).toContain(">Gesamt</span>");
+    expect(html).toContain(">Fable</span>");
     expect(html).toContain("@keyframes card-halo");
     expect(html).toContain("@media (prefers-reduced-motion:reduce){.card-pace,.card-halo{animation:none}}");
   });

@@ -23,11 +23,11 @@
  *   l lang · ti title · at built-at · r result lines · ev evidence
  *   [{g glyph, x text, tp tooltip, w warn}] · pl pipeline · pr {n, h href}
  *   · rc run contract · ov skill-override line · ld ladder · bu budget {x expired note, ch context
- *   health, bars [{lb, p, e, lv, wm, tp}]} · h heading · cx context · pt
+ *   health, bars [{lb name, p, e, lv, wm reset text, tp}]} · h heading · cx context · pt
  *   points · ts thread status line (Claude Projects thread card) · bt buttons [{l, i icon, p prompt, tp, pr primary}] · tx texts
  *   {sent, failed, sk skipped, open {pre, tip, sent}}
  *
- * @version 1.2.0
+ * @version 1.3.0
  */
 /* global window, document */
 (function (root) {
@@ -43,9 +43,10 @@
     yellow: "color-mix(in srgb, var(--text-warning) 40%, var(--text-secondary))",
     lilac: "color-mix(in srgb, var(--text-tint-violet) 60%, var(--text-secondary))",
     dim: "color-mix(in srgb, #7d84a8 75%, var(--text-primary))",
-    fillLilac: "#3b426a",
+    fillLilac: "#2f3558",
+    clock: "#8089b8",
     track: "#2b2d3a",
-    watermark: "#7d84a8",
+    time: "color-mix(in srgb, #6f79b8 55%, var(--text-primary))",
     markerWhite: "#ffffff",
     markerYellow: "#e6c36a",
     markerRed: "#e07a7a",
@@ -53,7 +54,7 @@
     markerGreen: "#7bc98f",
   };
 
-  var STYLE = '<style>.card-sheen::after{content:"";position:absolute;top:0;bottom:0;width:24px;background:rgba(255,255,255,.12);animation:card-sweep 4s linear infinite}@media (prefers-reduced-motion:reduce){.card-sheen::after{animation:none}}@keyframes card-sweep{from{left:-24px}to{left:100%}}.card-pace{animation:card-breathe 2.4s ease-in-out infinite}.card-halo{animation:card-halo 2.4s ease-in-out infinite}.card-pace[data-strong],.card-halo[data-strong]{animation-duration:1.2s}@keyframes card-breathe{0%,100%{opacity:.4}50%{opacity:1}}@keyframes card-halo{0%,100%{box-shadow:0 0 0 0 transparent}50%{box-shadow:0 0 0 3px var(--card-pace-c),0 0 9px 2px var(--card-pace-c)}}@media (prefers-reduced-motion:reduce){.card-pace,.card-halo{animation:none}}.card-tip{position:absolute;z-index:5;max-width:280px;padding:6px 10px;border-radius:var(--radius);background:var(--surface-popover,var(--surface-3));color:var(--text-primary);border:0.5px solid var(--border-strong);font-size:13px;line-height:1.45;white-space:pre-line}.card-tip[hidden]{display:none}.card-pr-link:focus-visible{text-decoration:underline;text-underline-offset:2px}@media (hover:hover){.card-pr-link:hover{text-decoration:underline;text-underline-offset:2px}[role="button"]:hover{background:rgba(55,138,221,0.06)}}[role="button"]:active{background:var(--bg-accent-muted,rgba(55,138,221,0.10))}[role="button"]:focus-visible,[data-tip][tabindex]:focus-visible{outline:2px solid var(--border-accent,var(--border-strong));outline-offset:2px}[role="button"][data-busy]{opacity:.6;cursor:progress}</style>';
+  var STYLE = '<style>.card-clock{transform:translateX(var(--d));animation:card-roll 9s cubic-bezier(.45,.05,.35,1) infinite}@media (prefers-reduced-motion:reduce){.card-clock{animation:none}}@keyframes card-roll{0%{transform:translateX(0) rotate(0);opacity:0}5%{opacity:1}45%,92%{transform:translateX(var(--d)) rotate(var(--r));opacity:1}100%{transform:translateX(var(--d)) rotate(var(--r));opacity:0}}.card-pace{animation:card-breathe 2.4s ease-in-out infinite}.card-halo{animation:card-halo 2.4s ease-in-out infinite}.card-pace[data-strong],.card-halo[data-strong]{animation-duration:1.2s}@keyframes card-breathe{0%,100%{opacity:.4}50%{opacity:1}}@keyframes card-halo{0%,100%{box-shadow:0 0 0 0 transparent}50%{box-shadow:0 0 0 3px var(--card-pace-c),0 0 9px 2px var(--card-pace-c)}}@media (prefers-reduced-motion:reduce){.card-pace,.card-halo{animation:none}}.card-tip{position:absolute;z-index:5;max-width:280px;padding:6px 10px;border-radius:var(--radius);background:var(--surface-popover,var(--surface-3));color:var(--text-primary);border:0.5px solid var(--border-strong);font-size:13px;line-height:1.45;white-space:pre-line}.card-tip[hidden]{display:none}.card-pr-link:focus-visible{text-decoration:underline;text-underline-offset:2px}@media (hover:hover){.card-pr-link:hover{text-decoration:underline;text-underline-offset:2px}[role="button"]:hover{background:rgba(55,138,221,0.06)}}[role="button"]:active{background:var(--bg-accent-muted,rgba(55,138,221,0.10))}[role="button"]:focus-visible,[data-tip][tabindex]:focus-visible{outline:2px solid var(--border-accent,var(--border-strong));outline-offset:2px}[role="button"][data-busy]{opacity:.6;cursor:progress}</style>';
 
   var ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
   function esc(s) {
@@ -145,6 +146,8 @@
 
   function clampPct(v) { return Math.max(0, Math.min(100, Number(v) || 0)); }
 
+  var BAR_W = 220;
+
   function budgetBarHtml(b) {
     var pct = clampPct(b.p), elapsed = clampPct(b.e);
     var marker = b.lv === "red" ? COLOR.markerRed : b.lv === "yellow" ? COLOR.markerYellow : b.lv === "green" ? COLOR.markerGreen : b.lv === "mint" ? COLOR.markerMint : COLOR.markerWhite;
@@ -154,19 +157,37 @@
     var strong = b.lv === "red" || b.lv === "green" ? " data-strong" : "";
     var under = b.lv === "mint" || b.lv === "green";
     var gapL = under ? pct : elapsed, gapW = Math.abs(elapsed - pct);
-    var gap = signal && gapW > 0 && (under ? pct < elapsed : pct > elapsed)
-      ? '<span class="card-pace"' + strong + ' style="position:absolute;left:' + gapL + "%;top:0;bottom:0;width:" + gapW + "%;background:linear-gradient(" + (under ? "90deg" : "270deg") + ",color-mix(in srgb," + marker + " 70%,transparent),transparent);border-radius:" + (under ? "0 5px 5px 0" : "5px 0 0 5px") + '"></span>'
+    var hasGap = signal && gapW > 0 && (under ? pct < elapsed : pct > elapsed);
+    var box = "position:absolute;left:" + gapL + "%;top:0;bottom:0;width:" + gapW + "%;";
+    // Ahead of time: the time colour runs straight into the signal colour, no dark dip between the two.
+    var ahead = hasGap && !under;
+    var blend = ahead ? '<span style="' + box + "background:linear-gradient(90deg," + COLOR.fillLilac + ",color-mix(in srgb," + marker + ' 33%,transparent))"></span>' : "";
+    var gap = hasGap
+      ? '<span class="card-pace"' + strong + ' style="' + box + "background:linear-gradient(" + (under ? "90deg" : "270deg") + ",color-mix(in srgb," + marker + " 70%,transparent),transparent);border-radius:" + (under ? "0 5px 5px 0" : "0") + '"></span>'
       : "";
-    var label = [b.lb, b.tp].filter(Boolean).join(": ");
+    // The number stands right behind the marker; before it when the marker is behind the time (the glow lies behind it)
+    // or too close to the end. The resting clock never sits under the number.
+    var num = Math.round(pct) + " %";
+    var x = Math.min(BAR_W - 3, pct / 100 * BAR_W), edge = elapsed / 100 * BAR_W, numW = pct >= 99.5 ? 37 : 29;
+    var before = (under && x > numW + 20) || x + 8 + numW > BAR_W;
+    var numX = before ? x - numW - 4 : x + 8, rest = edge - 14;
+    if (rest + 12 > numX && rest < numX + numW) rest = numX - 14;
+    var roll = Math.round(rest - 4);
+    var clock = roll > 0
+      ? '<svg class="card-clock" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="' + COLOR.clock + '" stroke-width="1.2" stroke-linecap="round" aria-hidden="true" style="position:absolute;left:4px;top:1px;--d:' + roll + "px;--r:" + Math.round(roll / 31.4 * 360) + 'deg"><circle cx="5" cy="5" r="4"></circle><path d="M5 2.7V5l1.6 1"></path></svg>'
+      : "";
     return [
-      '<span class="card-budget" tabindex="0" role="img" aria-label="' + esc(label) + '" data-tip="' + esc(b.tp || "") + '" data-tip-tier="label" style="display:inline-flex;align-items:center;gap:8px">',
-      '<span style="font-size:13px;color:var(--text-secondary);min-width:20px">' + esc(b.lb) + "</span>",
-      '<span style="position:relative;display:inline-block;width:220px;height:12px;background:' + COLOR.track + ';border-radius:5px">',
-      '<span class="card-sheen" style="position:absolute;left:0;top:0;bottom:0;width:' + elapsed + "%;background:" + COLOR.fillLilac + ';border-radius:5px;overflow:hidden"></span>',
+      '<span class="card-budget" tabindex="0" role="img" aria-label="' + esc(b.tp || b.lb) + '" data-tip="' + esc(b.tp || "") + '" data-tip-tier="label" style="display:inline-flex;align-items:center;gap:8px">',
+      '<span style="font-size:13px;color:var(--text-primary);min-width:48px">' + esc(b.lb) + "</span>",
+      '<span style="position:relative;display:inline-block;width:' + BAR_W + "px;height:12px;background:" + COLOR.track + ';border-radius:5px">',
+      '<span class="card-time-fill" style="position:absolute;left:0;top:0;bottom:0;width:' + elapsed + "%;background:" + COLOR.fillLilac + ";border-radius:" + (ahead ? "5px 0 0 5px" : "5px") + '"></span>',
+      blend,
       gap,
-      '<span style="position:absolute;right:6px;top:-1px;font-size:11px;color:' + COLOR.watermark + ';white-space:nowrap">' + esc(b.wm || "") + "</span>",
+      clock,
       '<span' + (signal ? ' class="card-halo"' + strong : "") + ' style="position:absolute;left:' + pct + "%;top:-6px;bottom:-6px;width:3px;border-radius:2px;background:" + marker + ";z-index:2" + (signal ? ";--card-pace-c:color-mix(in srgb," + marker + " 50%,transparent)" : "") + '"></span>',
+      '<span class="card-num" style="position:absolute;left:' + Math.round(numX) + "px;top:0;font-size:11px;line-height:12px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;z-index:3;color:" + marker + ';text-shadow:0 0 2px #1c1d26,0 0 3px #1c1d26,0 0 4px #1c1d26">' + num + "</span>",
       "</span>",
+      b.wm ? '<span class="card-left" style="font-size:11px;color:' + COLOR.time + ';white-space:nowrap">' + esc(b.wm) + "</span>" : "",
       "</span>",
     ].join("");
   }

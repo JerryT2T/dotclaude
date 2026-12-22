@@ -202,7 +202,7 @@ test('home r2: the head says nothing while on; off names the level (C1)', () => 
   expect(offText({ ...on, on: false, projectOff: true }, 'dotclaude')).toBe('Aus · in dotclaude')
   expect(offText({ ...on, on: false, sessionOff: true, projectOff: true }, 'dotclaude')).toBe('Aus · diese Sitzung')
   expect(offText({ ...on, on: false, globalOff: true }, 'dotclaude')).toBe('Aus · überall')
-  expect([barLabel('Wk'), barLabel('Fb'), barLabel('5h')]).toEqual(['Woche', 'Fable', '5 h'])
+  expect([barLabel('Wk'), barLabel('Fb'), barLabel('5h')]).toEqual(['Gesamt', 'Fable', '5 Stunden'])
 })
 
 test('home r4: after the title stands whose state it is — the project, or the session / every project when switched off there', () => {

@@ -30,7 +30,7 @@ Two visual blocks. Nothing between them, nothing under the second one.
 › result line 3                            │  (Desktop: top of the one surface)
 ✓ 3/3 Anforderungen  ✓ 3464 Tests grün  ✓ 4 Live-Checks ok     ← evidence row
 ○ commit → ○ push → ○ PR → ○ merge · branch · Build 176c57d       ← pipeline line
-5h [time bar | usage marker] 3 h 39 m   Wk [...] 6 d 20 h   🧠 1180 Calls  ┘ budget (footer)
+Gesamt [time bar | 45 %] noch 6 d 20 h   Fable [...] noch 6 d 20 h   🧠 1180 Calls  ┘ budget (footer)
 ## 📦 {decision as a question}?            ┐
 › one context line (optional)              │  Block 2 · "what to decide"
 1. reservation / test step                 │  (Desktop: quiet accent-tinted box)
@@ -113,9 +113,13 @@ Replaces the fenced meter. Last line of block 1 — under the pipeline line;
 it is the card's footer, not part of the evidence.
 
 - **Bar = elapsed time of the window, marker = usage.** Fill colour is the
-  accent lilac (`#3b426a` on the widget, 20 % darker than the first `#4a5384` so the
-  usage signal stands out), track `#2b2d3a`. The marker is a
+  accent lilac, kept dark (`#2f3558` on the widget) so the marker and its glow
+  stay the loudest part, track `#2b2d3a`. The marker is a
   3 px bar, taller than the track (−6 px top/bottom), drawn above every label.
+- **The number belongs to the marker**: `45 %` stands right behind it inside the
+  bar, plain text in the marker's colour, no box. It moves before the marker when
+  the usage is behind the time (the glow lies behind the marker) or when there is
+  no room at the end.
 - Marker colour by `usage − time` in percentage points, both directions treated
   alike: ahead > 10 yellow (`#e6c36a`) · > 25 red (`#e07a7a`); behind > 10 mint
   (`#b8e6c4`) · > 25 green (`#7bc98f`), behind only in the window's second half
@@ -124,18 +128,19 @@ it is the card's footer, not part of the evidence.
 - **Pace signal** (any colour but white, concept `20261219-1330-usage-pace-signal`,
   design „Schimmer“): the gap between the marker and the time edge glows in the
   marker colour, strongest at the marker, fading toward the edge, clipped to the
-  bar, and breathes; a halo pulses around the marker. Yellow / mint every 2.4 s,
+  bar (ahead of time the time fill blends into it, no dark dip between the two), and breathes; a halo pulses around the marker. Yellow / mint every 2.4 s,
   red / green every 1.2 s; still under `prefers-reduced-motion`. Card, band and
   Home draw it; the footer (text only) colours the number and adds ▲ (ahead) / ▼
   (behind).
-- Remaining time as a **watermark** inside the track, right-aligned, dim
-  (`#7d84a8`), 10 px: `3 h 39 m` / `6 d 20 h`.
-- Labels `5h` / `Wk` before each bar; nothing after the bar. Percent, delta
-  since last card, "über Plan", reset clock — all in the bar's tooltip:
-  `35 % verbraucht · 27 % der Zeit um · 8 % über Plan · Reset 14:39 (in 3 h 39 m) · +2 % diese Runde`.
-- A light glint (24 px, 12 % white) sweeps once every 4 s across the **filled
-  part only** — never over time that has not passed; disabled under
-  `prefers-reduced-motion`.
+- Remaining time **beside the bar**, in the time's own lilac: `noch 3 h 39 m` /
+  `noch 6 d 20 h` (`6 d 20 h left`).
+- Labels before each bar: `Gesamt` (the weekly limit over all models), `Fable`
+  (the weekly limit of Fable alone), `5h`. Which limit it is, percent and reset sit in
+  the bar's tooltip: `Wochenlimit gesamt: 35% verbraucht · Reset in 3 h 39 m`.
+- **A small clock marks the lilac as time**: it rolls from the start of the bar to
+  "now" and rests there, once every 9 s, never under the number; still under
+  `prefers-reduced-motion`. It replaced the light glint across the fill, which drew
+  more attention than the usage marker (concept `20261222-1145-nutzungsbalken-lesbar`).
 - **When a window shows.** `5h`: from 50 % used or 1 h before reset, and only where a 5-hour window
   applies (no row for Ultra without a window; a delivered value shows on every
   plan, see `plans.md`); with an unknown reset there is no pace verdict.
@@ -148,8 +153,8 @@ it is the card's footer, not part of the evidence.
   percent alone never shows it, and a weekly reset that is not known shows
   nothing (it is never read as 100 % elapsed). With neither window due, the line is
   **omitted entirely**.
-- Terminal / markdown fallback: `5h ▰▰▰▰▰▰▰│▱▱▱▱▱▱ 3 h 39 m   Wk ▰▰│▱▱▱▱▱▱ 6 d 20 h`
-  (▰ = time, │ = usage); any colour but white is written as a leading `⚠`.
+- Terminal / markdown fallback: `Woche gesamt ▰▰▰▰▱▱│45% ▱▱▱▱▱▱▱  noch 4 d 20 h   Woche Fable …`
+  (▰ = time, │ = usage with its number); any colour but white is written as a leading `⚠`.
 - Context health: from the tool-call threshold on, `🧠 1180 Calls` sits dim
   at the right end of the budget line. Below the threshold nothing. It is a
   depth indicator, not a `/compact` advice: a large-context ship runs in a
@@ -338,7 +343,7 @@ alpha **v0.179.0** › beta v0.176.0 (−3) › stable v0.170.0 (−9 · 12 d)
 | `analysis` | `🟩 📊 Analysis — gelesen — umsetzen oder Fragen?`; `readOnly` with no `nextStep` and no `open` point (a pure status relay, #1134): `🟩 📊 Analysis — gelesen — nichts offen.` | `open` points (with ❓/👉 icons), if any (#759) | Umsetzen (with `nextStep`: Empfehlung umsetzen — sends that step); with `open` replies + Nachbessern carrying them | pipeline = `➖ keine Änderungen`; only when nothing changed anywhere — an answer or investigation (#624). Work done outside the repo → `fallback`; implementation handed to still-running agents → `ready`/`test` + `pending`; a mode activation → its override; finished unshipped commits in a linked side session → `ready` + `open: [{ text, reply: "ship" }]`, never `analysis` (#759) |
 | `aborted` | `🟥 📦 Aborted — abgebrochen wegen {reason} — anders versuchen?`; a named abort (`cta.activity`: ship, promote, test, concept, batch, analysis, agents) keeps its activity: `🟥 🚀 Ship — …` | — | Nochmal | context line = alternatives |
 | `fallback` | `🟩 🖥️ System — erledigt — noch etwas?` | — | — | also for work finished outside the repo with no repo diff: a DB op, a delete, a deploy, a data migration, a settings change (#624). Never for a demo / example / preview page the user should open and try: that is `test` + `preview: "<http(s) URL>"` (the URL becomes the linked context line, like the concept page link) |
-| `paused` | `🟦 ✋ Paused — weiter, wann du willst` | — | — | context line `› Schreib hier, um weiterzumachen.`; results = what was stopped and what was kept; for work the user pauses to continue later (#548), never `fallback`; title `🟦 ➜ ✋ `; the run contract treats it as non-final. Also for work whose next step is a Claude Code restart, a reboot or a usage-limit reset (#583) — never `analysis` / `ready` / `fallback` then: `pause: { reason: restart \| reboot \| usage-reset, resetAt? }` names it in the heading (`🟦 🔌 Restart — Claude Code neu starten`, `🟦 💻 Reboot — PC neu starten`, `🟦 🔋 Limit — weiter nach dem Limit-Reset (23:40)`), the context line (the one resume action) and the title (`🟦 ➜ 🔌 `); `reason: user` keeps the plain copy |
+| `paused` | `👉 ✋ Paused — weiter, wann du willst` | — | — | context line `› Schreib hier, um weiterzumachen.`; results = what was stopped and what was kept; for work the user pauses to continue later (#548), never `fallback`; title `👉 ➜ ✋ `; the run contract treats it as non-final. Also for work whose next step is a Claude Code restart, a reboot or a usage-limit reset (#583) — never `analysis` / `ready` / `fallback` then: `pause: { reason: restart \| reboot \| usage-reset, resetAt? }` names it in the heading (`👉 🔌 Restart — Claude Code neu starten`, `👉 💻 Reboot — PC neu starten`, `👉 🔋 Limit — weiter nach dem Limit-Reset (23:40)`), the context line (the one resume action) and the title (`👉 ➜ 🔌 `); `reason: user` keeps the plain copy |
 | pending override | `⏳ 🤖 Team — noch nicht fertig — {what}` | what is running | — | evidence gets `◐ Belege vorläufig` |
 | concept override | by phase: `👉 🧭 Concept — wartet auf deine Entscheidungen` · `⏳ 🧭 Concept — in Iteration — ich melde mich` · `⏳ 🧭 Concept — in Implementierung — ich melde mich` (the icons mirror the session title: `👉 🧭` = your move, `⏳ 🧭` = Claude works); running work as its own sentence (`… in Implementierung. 2 Agenten arbeiten — …`) | the running items | — | context line = the page URL (quiet link); "wartet" during an implementation run is a regression |
 | batch override | `👉 📚 Batch — sammelt — {n} Einträge` | how to collect · fire (`<marker> <text>` / `/do-batch go`) · stop (`/do-batch off`, auto-end bounds) | — | context line = what happens to the next prompt; the card is the whole activation confirmation, no text block beside it |

@@ -993,7 +993,7 @@ describe("render_completion_card — § 3 per-variant table (de + en)", () => {
     {
       name: "paused",
       params: { variant: "paused", changes: [{ area: "Concept", description: "Bridge und Crons gestoppt" }] },
-      de: /^## 🟦 ✋ Paused — weiter, wann du willst$/m, en: /^## 🟦 ✋ Paused — pick it up whenever you like$/m,
+      de: /^## 👉 ✋ Paused — weiter, wann du willst$/m, en: /^## 👉 ✋ Paused — pick it up whenever you like$/m,
     },
     {
       name: "pending override",
@@ -1056,9 +1056,9 @@ describe("render_completion_card — § 3 per-variant table (de + en)", () => {
   // "pick it up whenever you like". The reason now names what unblocks it.
   test("paused with a reason: heading and resume line name what unblocks the work", async () => {
     for (const [lang, reason, resetAt, heading, hint] of [
-      ["de", "restart", undefined, "🟦 🔌 Restart — Claude Code neu starten", "› Claude Code neu starten, dann hier schreiben, um weiterzumachen."],
-      ["en", "reboot", undefined, "🟦 💻 Reboot — restart the PC", "› Restart the PC, then open this session and write here to continue."],
-      ["de", "usage-reset", "23:40", "🟦 🔋 Limit — weiter nach dem Limit-Reset (23:40)", "› Nach dem Limit-Reset um 23:40 hier schreiben, um weiterzumachen."],
+      ["de", "restart", undefined, "👉 🔌 Restart — Claude Code neu starten", "› Claude Code neu starten, dann hier schreiben, um weiterzumachen."],
+      ["en", "reboot", undefined, "👉 💻 Reboot — restart the PC", "› Restart the PC, then open this session and write here to continue."],
+      ["de", "usage-reset", "23:40", "👉 🔋 Limit — weiter nach dem Limit-Reset (23:40)", "› Nach dem Limit-Reset um 23:40 hier schreiben, um weiterzumachen."],
     ]) {
       const text = await cardText({
         variant: "paused", summary: "Plugin-Update wartet", lang, session_id: "test-paused-reason-" + reason,
@@ -1075,7 +1075,7 @@ describe("render_completion_card — § 3 per-variant table (de + en)", () => {
       variant: "paused", summary: "x", lang: "de", session_id: "test-paused-user",
       pause: { reason: "user" }, changes: [{ area: "A", description: "B" }],
     });
-    expect(text).toContain("🟦 ✋ Paused — weiter, wann du willst");
+    expect(text).toContain("👉 ✋ Paused — weiter, wann du willst");
     expect(text).toContain("› Schreib hier, um weiterzumachen.");
   });
 

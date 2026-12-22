@@ -35,6 +35,18 @@
         ]
       }
     ],
+    ".claude/rules/devops.md›result format›status icons": [
+      {
+        "ship": "claude/project-thread-5w215n",
+        "by": "JerryT2T",
+        "value": "blue square dropped, info counts as done",
+        "decided": true,
+        "at": "2026-12-22T15:48:22.070Z",
+        "hunks": [
+          "e3f0c59b4ae8"
+        ]
+      }
+    ],
     "README.md›count:hooks›value": [
       {
         "ship": "#1147",
@@ -395,6 +407,18 @@
         ]
       }
     ],
+    "docs/dev/mods.md›Home head›description": [
+      {
+        "ship": "claude/project-thread-5w215n",
+        "by": "JerryT2T",
+        "value": "old text kept in full, neutral ground + green/grey left edge added",
+        "decided": true,
+        "at": "2026-12-22T13:08:36.338Z",
+        "hunks": [
+          "c80fbf0bf16e"
+        ]
+      }
+    ],
     "docs/dev/mods.md›Home pane: bedtime row›description": [
       {
         "ship": "claude/project-thread-y2u22s",
@@ -516,6 +540,18 @@
         ]
       }
     ],
+    "docs/dev/mods.md›threadStatusText›labels": [
+      {
+        "ship": "claude/project-thread-5w215n",
+        "by": "JerryT2T",
+        "value": "Gesamt 58 % · Fable 24 %",
+        "decided": true,
+        "at": "2026-12-22T13:08:36.338Z",
+        "hunks": [
+          "4d12cf95865f"
+        ]
+      }
+    ],
     "lanes.json›lanes›generated": [
       {
         "ship": "claude/project-thread-iv58su",
@@ -616,6 +652,30 @@
         ]
       }
     ],
+    "plugins/devops/deep-knowledge/completion-card-design.md›pace signal›blend": [
+      {
+        "ship": "claude/project-thread-5w215n",
+        "by": "JerryT2T",
+        "value": "pulse unchanged, time fill blends into the glow",
+        "decided": true,
+        "at": "2026-12-22T13:08:36.338Z",
+        "hunks": [
+          "2e45ea064e2c"
+        ]
+      }
+    ],
+    "plugins/devops/deep-knowledge/completion-card-design.md›paused card›status icon": [
+      {
+        "ship": "claude/project-thread-5w215n",
+        "by": "JerryT2T",
+        "value": "👉",
+        "decided": true,
+        "at": "2026-12-22T15:48:22.070Z",
+        "hunks": [
+          "2de1f5afe115"
+        ]
+      }
+    ],
     "plugins/devops/deep-knowledge/completion-card-design.md›released-beta row›thread close label": [
       {
         "ship": "claude/awesome-spence-d46074",
@@ -637,6 +697,30 @@
         "at": "2026-12-19T13:59:30.637Z",
         "hunks": [
           "6af1736f1c68"
+        ]
+      }
+    ],
+    "plugins/devops/deep-knowledge/completion-card-design.md›terminal bar›format": [
+      {
+        "ship": "claude/project-thread-5w215n",
+        "by": "JerryT2T",
+        "value": "number at the marker, full limit names",
+        "decided": true,
+        "at": "2026-12-22T13:08:36.338Z",
+        "hunks": [
+          "3211f3f49460"
+        ]
+      }
+    ],
+    "plugins/devops/deep-knowledge/completion-card-design.md›usage bar›time fill colour": [
+      {
+        "ship": "claude/project-thread-5w215n",
+        "by": "JerryT2T",
+        "value": "#2f3558",
+        "decided": true,
+        "at": "2026-12-22T13:08:36.338Z",
+        "hunks": [
+          "986bf2a8edbd"
         ]
       }
     ],
@@ -753,6 +837,18 @@
         "at": "2026-12-19T13:59:30.637Z",
         "hunks": [
           "2a93f4e6c5e2"
+        ]
+      }
+    ],
+    "plugins/devops/deep-knowledge/project-instructions-snippet.md›status icons›list": [
+      {
+        "ship": "claude/project-thread-5w215n",
+        "by": "JerryT2T",
+        "value": "👉 🟩 🟥 ⏳",
+        "decided": true,
+        "at": "2026-12-22T15:48:22.070Z",
+        "hunks": [
+          "e2fbdedc6326"
         ]
       }
     ],
@@ -953,6 +1049,42 @@
         ]
       }
     ],
+    "plugins/devops/deep-knowledge/session-title-scheme.md›limit stop›status icon": [
+      {
+        "ship": "claude/project-thread-5w215n",
+        "by": "JerryT2T",
+        "value": "👉 ➜ 🔋",
+        "decided": true,
+        "at": "2026-12-22T15:48:22.070Z",
+        "hunks": [
+          "7b6c9eb58864"
+        ]
+      }
+    ],
+    "plugins/devops/deep-knowledge/session-title-scheme.md›load wait›stopped wording": [
+      {
+        "ship": "claude/project-thread-5w215n",
+        "by": "JerryT2T",
+        "value": "stopped (blue) dropped, state no longer exists",
+        "decided": true,
+        "at": "2026-12-22T15:48:22.070Z",
+        "hunks": [
+          "f4cccb6b3f82"
+        ]
+      }
+    ],
+    "plugins/devops/deep-knowledge/session-title-scheme.md›paused heads›status icon": [
+      {
+        "ship": "claude/project-thread-5w215n",
+        "by": "JerryT2T",
+        "value": "👉",
+        "decided": true,
+        "at": "2026-12-22T15:48:22.070Z",
+        "hunks": [
+          "aadde3a63042"
+        ]
+      }
+    ],
     "plugins/devops/deep-knowledge/session-title-scheme.md›side sessions›keyword and bar": [
       {
         "ship": "claude/chat-title-emoticons-separator-b41eeb",
@@ -974,6 +1106,18 @@
         "at": "2026-11-22T10:22:42.269Z",
         "hunks": [
           "c597502f8430"
+        ]
+      }
+    ],
+    "plugins/devops/deep-knowledge/session-title-scheme.md›sub marker example›status icon": [
+      {
+        "ship": "claude/project-thread-5w215n",
+        "by": "JerryT2T",
+        "value": "🔗 👉 ➜ 🔋 X",
+        "decided": true,
+        "at": "2026-12-22T15:48:22.070Z",
+        "hunks": [
+          "0b9d5356ce50"
         ]
       }
     ],

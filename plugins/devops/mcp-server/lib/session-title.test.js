@@ -57,7 +57,7 @@ describe("SESSION_PREFIX", () => {
     expect(SESSION_PREFIX["concept-working"]).toBe("⏳ ➜ 🧭 ");
     expect(SESSION_PREFIX.batch).toBe("👉 ➜ 📚 ");
     expect(SESSION_PREFIX.blocked).toBe("👉 ➜ 🚧 ");
-    expect(SESSION_PREFIX["paused-user"]).toBe("🟦 ➜ ✋ ");
+    expect(SESSION_PREFIX["paused-user"]).toBe("👉 ➜ ✋ ");
     expect(SESSION_PREFIX.interrupted).toBe("👉 ➜ ⚡ ");
     expect(SESSION_PREFIX.system).toBe("🟩 ➜ 🖥️ ");
   });
@@ -181,12 +181,12 @@ describe("titlePrefixFor", () => {
   // #548 / #583: the paused title names what unblocks the work; every reason
   // variant still strips back to the bare title.
   test("a paused card names its reason, and the prefix strips cleanly", () => {
-    expect(pausedPrefix("restart")).toBe("🟦 ➜ 🔌 ");
-    expect(pausedPrefix("reboot")).toBe("🟦 ➜ 💻 ");
-    expect(pausedPrefix("usage-reset")).toBe("🟦 ➜ 🔋 ");
+    expect(pausedPrefix("restart")).toBe("👉 ➜ 🔌 ");
+    expect(pausedPrefix("reboot")).toBe("👉 ➜ 💻 ");
+    expect(pausedPrefix("usage-reset")).toBe("👉 ➜ 🔋 ");
     expect(pausedPrefix("user")).toBe(SESSION_PREFIX["paused-user"]);
     expect(pausedPrefix(undefined)).toBe(SESSION_PREFIX["paused-user"]);
-    expect(titlePrefixFor({ variant: "paused", pause: { reason: "restart" } }, deps)).toBe("🟦 ➜ 🔌 ");
+    expect(titlePrefixFor({ variant: "paused", pause: { reason: "restart" } }, deps)).toBe("👉 ➜ 🔌 ");
     expect(titlePrefixFor({ variant: "paused", pause: { reason: "user" } }, deps)).toBe(SESSION_PREFIX["paused-user"]);
     for (const r of ["restart", "reboot", "usage-reset", "user"]) {
       expect(stripTitlePrefix(pausedPrefix(r) + "Plugin update"), r).toBe("Plugin update");
@@ -453,7 +453,7 @@ describe("titleInstruction — current title known", () => {
     expect(titleInstruction(SESSION_PREFIX["released-alpha"], "🟩 ➜ 🚀 Login")).toBe("");
     expect(titleInstruction("", "Plain title")).toBe("");
     expect(titleInstruction(SESSION_PREFIX.ready, "👉 ➜ 📦 ")).toBe("");
-    expect(titleInstruction(SESSION_PREFIX["paused-user"], "🟦 ➜ ✋ Job")).toBe("");
+    expect(titleInstruction(SESSION_PREFIX["paused-user"], "👉 ➜ ✋ Job")).toBe("");
   });
 
   test("an empty prefix strips only — the known stripped title", () => {
