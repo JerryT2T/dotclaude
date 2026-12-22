@@ -76,6 +76,32 @@ describe("bridgeLive (#712)", () => {
   });
 });
 
+describe("conceptUrl of an artifact concept (#1407)", () => {
+  let cwd;
+  const rec = (slug, o) => {
+    mkdirSync(join(cwd, ".claude", "concepts", slug), { recursive: true });
+    writeFileSync(join(cwd, ".claude", "concepts", slug, "artifact.json"), typeof o === "string" ? o : JSON.stringify(o));
+  };
+  const url = (id) => `https://claude.ai/artifact/${id}`;
+  beforeEach(() => { cwd = mkdtempSync(join(tmpdir(), "artifact-url-")); });
+  afterEach(() => rmSync(cwd, { recursive: true, force: true }));
+
+  test("the newest open record gives the link; closed, foreign and broken ones never do", () => {
+    rec("old", { open: true, url: url("aaaaaa-1"), updated_at: "2026-12-01T10:00:00Z" });
+    rec("new", { open: true, url: url("bbbbbb-2"), updated_at: "2026-12-20T10:00:00Z" });
+    rec("closed", { open: false, url: url("cccccc-3"), updated_at: "2026-12-21T10:00:00Z" });
+    rec("foreign", { open: true, url: "https://evil.example/artifact/dddddd", updated_at: "2026-12-21T10:00:00Z" });
+    rec("broken", "{");
+    expect(conceptUrl(cwd, { phase: "waiting" })).toBe(url("bbbbbb-2"));
+    expect(conceptUrl(cwd, { phase: "waiting", url: url("aaaaaa-1") })).toBe(url("aaaaaa-1"));
+  });
+
+  test("a card without the concept field never becomes a concept card through a record", () => {
+    rec("a", { open: true, url: url("aaaaaa-1"), updated_at: "2026-12-20T10:00:00Z" });
+    expect(conceptUrl(cwd, undefined)).toBe("");
+  });
+});
+
 describe("conceptUrl / readConceptState / conceptCloseoutOnly against a dead bridge (#712)", () => {
   let cwd, reg, prev;
   const FINAL = '<section data-iteration="2"></section><section data-final-report data-active></section>';
