@@ -17,7 +17,7 @@ describe("title-scheme — new grammar", () => {
     expect(S.headingOf("ready", "Shippen?")).toBe("👉 📦 Ready — Shippen?");
     expect(S.head("released-alpha").text).toBe("🟩 ➜ 🚀");
     expect(S.head("released-alpha", { mandatory: true }).text).toBe("👉 ➜ 🚀");
-    expect(S.head("paused-restart").text).toBe("🟦 ➜ 🔌");
+    expect(S.head("paused-restart").text).toBe("👉 ➜ 🔌");
     expect(S.head("agents").text).toBe("⏳ ➜ 🤖🤖🤖");
   });
 

@@ -22,6 +22,8 @@ import {
   bandBars,
   bandBarsRelevant,
   budgetBarSvg,
+  barLayout,
+  resetText,
   fableFromLive,
   budgetForBand,
   liveIsNewer,
@@ -273,13 +275,13 @@ test('budget band draws the card bars (SVG on desktop, glyphs on the terminal) w
   for (const surface of SURFACES) {
     const band = await $.ui.mount({ ...BAND, surface })
     if (surface === 'terminal') {
-      const line = await band.find({ type: 'Text', text: /5h/ })
-      expect(line?.text).toBe('⚠ 5h ▰▰▰▰▰▰▰▰▱▱│▱▱▱ 2 h 0 m')
+      const line = await band.find({ type: 'Text', text: /5 hours/ })
+      expect(line?.text).toBe('⚠ 5 hours ▰▰▰▰▰▰▰▰▱▱│72% ▱▱▱  2 h 0 m left')
       // The context is the ring chip's text: 170000 of the 187000-token default threshold = 91 %.
       expect((await band.find({ type: 'Text', text: /91 %/ }))?.text).toBe('🧠 91 %')
     } else {
       const bar = await svgIn(await band.find({ key: 'bar-5h' }))
-      expect(bar?.props.source).toMatch(/<animate attributeName="x"/)
+      expect(bar?.props.source).toMatch(/class="bar-clock"/)
       expect(bar?.props.source).toMatch(/fill="#e6c36a"/)
       expect((await svgIn(await band.find({ key: 'idle-ring' })))?.props.width).toBe(14)
     }
@@ -1028,7 +1030,7 @@ test('Projects thread: the band is one slim row (word, usage, ring, chips), no c
   // The footer's stand-in: "devops ›" (the chip opens Home) and every window's number, coloured by its marker level.
   expect(await band.find({ key: 'devops-status' })).toBeDefined()
   expect(slim).toMatch(/"devops"/)
-  expect(slim).toMatch(/Wk 57%/)
+  expect(slim).toMatch(/Total 57%/)
   expect(slim).toContain('{"color":"#e6c36a"},"children":["5h 72%▲"]')
   expect(seen.status.length).toBeGreaterThan(0)
   await band.unmount()
@@ -1085,7 +1087,7 @@ test('isThreadPrompt: wake and relay envelopes, also behind uploads; a typed pro
 test('threadStatusText: usage numbers joined; nothing due → plain active word; inactive keeps the red reason', () => {
   const ok = { hooks: true, mcp: true, misses: 0 }
   const bars = [{ label: 'Wk', pct: 57.6, level: 'white' }, { label: 'Fb', pct: 24, level: 'white' }] as any
-  expect(threadStatusText(ok, bars, null, 0, 'de')).toBe('Wk 58% · Fb 24%')
+  expect(threadStatusText(ok, bars, null, 0, 'de')).toBe('Gesamt 58 % · Fable 24 %')
   expect(threadStatusText(ok, [], null, 0, 'de')).toBe(tr('de', 'stActive'))
   expect(threadStatusText({ hooks: true, mcp: false, misses: 0 }, bars, null, 0, 'de')).toMatch(/^🔴/)
 })
@@ -1095,10 +1097,10 @@ test('threadBars: a calm week still shows its numbers in a thread; a closed 5h w
   const calm = { weekly: 3, weeklyResetsAt: NOW + 6 * day, fable: 3, fableResetsAt: NOW + 6 * day, fiveHour: 0, fiveHourResetsAt: null } as any
   const ok = { hooks: true, mcp: true, misses: 0 }
   expect(bandBarsRelevant(calm, NOW)).toEqual([]) // the footer rule: nothing due ...
-  expect(threadStatusText(ok, threadBars(calm, NOW), null, NOW, 'de')).toBe('Wk 3% · Fb 3%') // ... the thread still reads the numbers
+  expect(threadStatusText(ok, threadBars(calm, NOW), null, NOW, 'de')).toBe('Gesamt 3 % · Fable 3 %') // ... the thread still reads the numbers
   expect(threadBars(null, NOW)).toEqual([])
   const hot = { weekly: 90, weeklyResetsAt: NOW + 6 * day, fiveHour: 40, fiveHourResetsAt: NOW + 3_600_000 * 4 } as any
-  expect(threadStatusText(ok, threadBars(hot, NOW), null, NOW, 'de')).toMatch(/^Wk 90%▲ · 5h 40%/)
+  expect(threadStatusText(ok, threadBars(hot, NOW), null, NOW, 'de')).toMatch(/^Gesamt 90 % ▲ · 5h 40 %/)
 })
 
 test('B1 B3 B4 B5 B7 band with a card: left card part, divider, right rail (ring + Compact), time in the top-right corner; CTA points only', async ($, on) => {
@@ -1272,28 +1274,26 @@ test('A6/A7 footer usage as numbers, one item: inline after the word as "5h 72%"
   const hint = await $.ui.mount({ ...HINT, surface: 'desktop' })
   expect(await hint.find({ key: 'devops-hint-usage' })).toBeUndefined()
   expect(JSON.stringify(await hint.find({ type: 'Text', text: /engine/ }))).toMatch(/engine/)
-  expect(JSON.stringify(await hint.find({ key: 'devops-hint-usage-row' }) ?? '')).not.toMatch(/Wk|5h/)
+  expect(JSON.stringify(await hint.find({ key: 'devops-hint-usage-row' }) ?? '')).not.toMatch(/Total|5h/)
   await hint.unmount()
 })
 
-test('A7 two usage items: both stay inline in the footer row after the word at the tight gap; the line under the input stays the engine row (owner, 2026-12-03)', async ($, on) => {
+test('A7 two short usage items (Fable + 5h below 16 characters) stay inline; the spelled-out names that do not fit go under the input, never cut', async ($, on) => {
   engine(on)
   await $.session.start({ cwd: REPO, surface: 'desktop', isInteractive: true })
   await $.session.measure({ context: { window: 200000, tokens: 20000, percent: 10 }, rateLimits: [RL_WK, RL_5H], changed: ['rateLimits'] } as any)
   const mode = await $.ui.mount({ ...MODE, surface: 'desktop' })
   const group: any = await mode.find({ key: 'devops-mode-usage' })
-  expect(group.children.length).toBe(2)
-  expect(group.props.columnGap).toBe(1)
-  expect((await mode.find({ key: 'devops-mode-row' }) as any).props.columnGap).toBe(1)
+  expect(group).toBeUndefined() // "Total 83% 5h 72%▲" is 17 characters, one more than the slot holds
   // None of our parts gives up width in the slot (2026-12-04: "Fb 100 %" was cut to "Fb 100…" with room left in the row).
   expect((await mode.find({ key: 'devops-mode-row' }) as any).props.flexShrink).toBe(0)
   expect((await mode.find({ key: 'devops-mode-word' }) as any).props.flexShrink).toBe(0)
-  expect(JSON.stringify(await mode.find({ type: 'Text', text: /^Wk 83/ }))).toMatch(/dimColor/) // on pace → white → dim
-  expect(JSON.stringify(await mode.find({ type: 'Text', text: /^5h 72/ }))).toMatch(/#e6c36a/) // 12 points ahead → yellow
   await mode.unmount()
   const hint = await $.ui.mount({ ...HINT, surface: 'desktop' })
-  expect(await hint.find({ key: 'devops-hint-usage' })).toBeUndefined()
-  expect(await hint.find({ key: 'devops-hint-usage-row' })).toBeUndefined()
+  const under: any = await hint.find({ key: 'devops-hint-usage' })
+  expect(under.children.length).toBe(2)
+  expect(JSON.stringify(await hint.find({ type: 'Text', text: /^Total 83/ }))).toMatch(/dimColor/) // on pace → white → dim
+  expect(JSON.stringify(await hint.find({ type: 'Text', text: /^5h 72/ }))).toMatch(/#e6c36a/) // 12 points ahead → yellow
   await hint.unmount()
 })
 
@@ -1335,12 +1335,12 @@ test('A7 three usage items: the footer row holds the word only, the line under t
   const mode = await $.ui.mount({ ...MODE, surface: 'desktop' })
   expect(await mode.find({ key: 'devops-status' })).toBeDefined()
   expect(await mode.find({ key: 'devops-mode-usage' })).toBeUndefined()
-  expect(JSON.stringify(await mode.find({ key: 'devops-mode-row' }))).not.toMatch(/Wk |Fb |5h /)
+  expect(JSON.stringify(await mode.find({ key: 'devops-mode-row' }))).not.toMatch(/Total |Fable \d|5h /)
   await mode.unmount()
   const hint = await $.ui.mount({ ...HINT, surface: 'desktop' })
   const group: any = await hint.find({ key: 'devops-hint-usage' })
   expect(group.children.length).toBe(3)
-  expect(JSON.stringify(group)).toMatch(/Wk 83%.*Fb 61%.*5h 72%/)
+  expect(JSON.stringify(group)).toMatch(/Total 83%.*Fable 61%.*5h 72%/)
   expect(await hint.find({ key: 'devops-status' })).toBeUndefined() // nothing else of devops under the input
   expect(await hint.find({ key: 'devops-optout' })).toBeUndefined()
   expect(JSON.stringify(await hint.find({ type: 'Text', text: /engine/ }))).toMatch(/engine/)
@@ -1425,8 +1425,9 @@ test('B2: bars row = the relevant windows only, 110 px, hours-only watermark wit
   for (const l of ['Wk', '5h']) {
     const bar = await svgIn(await band.find({ key: `bar-${l}` }))
     expect(bar?.props.width).toBe(110)
-    expect(bar?.props.source).toMatch(/<animate attributeName="x"/)
+    expect(bar?.props.source).toMatch(/> ?\d+ %<\/text>/) // the number in the bar
   }
+  expect(JSON.stringify(await band.find({ key: 'bar-Wk' }))).toMatch(/Total.*16 h/) // name before, reset beside the bar
   await band.unmount()
   const t0 = 1_000_000_000_000
   const b = { weekly: 40, weeklyResetsAt: t0 + 19 * 3_600_000 + 5 * 60_000, fable: 12, fableResetsAt: t0 + 45 * 60_000, fiveHour: null, fiveHourResetsAt: null } as any
@@ -1435,10 +1436,11 @@ test('B2: bars row = the relevant windows only, 110 px, hours-only watermark wit
   expect(bars.map(x => x.short)).toEqual(['19 h', '45 m', '–'])
   expect(bars[0].watermark).toBe('19 h 5 m') // full text stays for the alt
   expect(budgetBarAlt(bars[0], 'en')).toMatch(/19 h 5 m/)
-  expect(budgetBarSvg(bars[0], { width: 110, compact: true })).toMatch(/>19 h</)
+  expect(budgetBarSvg(bars[0], { width: 110 })).not.toMatch(/19 h/) // the reset stands beside the bar
   expect(bars[2].empty).toBe(true)
-  const empty = budgetBarSvg(bars[2], { width: 110, compact: true })
-  expect(empty).toMatch(/>–</)
+  const empty = budgetBarSvg(bars[2], { width: 110 })
+  expect(resetText(bars[2], 'de')).toBe('–')
+  expect(empty).not.toMatch(/<text|bar-clock/)
   expect(empty).not.toMatch(/width="3"/) // no usage marker
   expect(bandBars(null, t0).map(x => x.label)).toEqual(['Wk', '5h'])
   expect(bandBars({ ...b, fable: 0 }, t0).map(x => x.label)).toEqual(['Wk', '5h'])
@@ -1901,8 +1903,10 @@ test('defect 4: bar alt, pane bodies, spawn failure and background labels follow
   on('agent.spawn', () => ({ model: 'claude-opus' })) // no agentId, none listed: the run does not start
   await $.session.start({ cwd: REPO, surface: 'desktop', isInteractive: true })
   const bar = { label: '5h' as const, pct: 72, elapsedPct: 60, level: 'yellow' as const, watermark: '2 h 0 m' }
-  expect(budgetBarAlt(bar, 'de')).toBe('5h: 72 % verbraucht · Reset in 2 h 0 m')
-  expect(budgetBarAlt(bar)).toBe('5h: 72 % used · resets in 2 h 0 m')
+  expect(budgetBarAlt(bar, 'de')).toBe('5-Stunden-Limit: 72 % verbraucht · Reset in 2 h 0 m')
+  expect(budgetBarAlt({ ...bar, label: 'Wk' }, 'de')).toMatch(/^Wochenlimit gesamt: /)
+  expect(budgetBarAlt({ ...bar, label: 'Fb' }, 'de')).toMatch(/^Wochenlimit nur Fable: /)
+  expect(budgetBarAlt(bar)).toBe('5-hour limit: 72 % used · resets in 2 h 0 m')
   const agents = await $.ui.mount({ ...pane('devops-agents', 'Agents'), surface: 'desktop' })
   expect((await agents.find({ type: 'Text', text: /Subagenten/ }))?.text).toBe('Noch keine Subagenten in dieser Session.')
   await agents.unmount()
@@ -1917,7 +1921,7 @@ test('defect 4: bar alt, pane bodies, spawn failure and background labels follow
   const cp = await $.ui.mount({ ...pane('devops-cleanup', 'Aufräumen'), surface: 'desktop' })
   expect((await cp.find({ type: 'Markdown' }))?.props.text).toBe('Subagent nicht gestartet: no agent started')
   await cp.unmount()
-  const keys: StrKey[] = ['barAlt', 'dropSaved', 'titleCleanup', 'titleAgents', 'titleShip', 'noAgents', 'noShip', 'shipBranch', 'unknown', 'shipDone', 'shipNone', 'shipNext', 'prLine', 'prNone', 'refresh', 'spawnFailed', 'finishedWord', 'noAnswer', 'planIncomplete']
+  const keys: StrKey[] = ['barAlt', 'barTotal', 'weekTotal', 'weekFable', 'hours5', 'limitWk', 'limitFb', 'limit5h', 'timeLeft', 'dropSaved', 'titleCleanup', 'titleAgents', 'titleShip', 'noAgents', 'noShip', 'shipBranch', 'unknown', 'shipDone', 'shipNone', 'shipNext', 'prLine', 'prNone', 'refresh', 'spawnFailed', 'finishedWord', 'noAnswer', 'planIncomplete']
   for (const loc of LOCALES)
     for (const k of keys) {
       const text = tr(loc, k, { label: 'x', p: 1, w: 'x', b: 'x', steps: 'x', next: 'x', n: 1, state: 'x', pass: 1, fail: 1, pending: 1, why: 'x' })
@@ -3566,7 +3570,7 @@ test('archive helpers: offered only on a green card while idle; isError text bec
   expect(archiveRefusal({ isError: true })).toBe('archive_session failed')
 })
 
-test('limit stop: the band renames the session to "🟦 ➜ 🔋 …" itself; an ordinary answer and a card title are left alone', async ($, on) => {
+test('limit stop: the band renames the session to "👉 ➜ 🔋 …" itself; an ordinary answer and a card title are left alone', async ($, on) => {
   const LIMIT = "You've hit your weekly limit · resets 10:50pm (Europe/Berlin)"
   expect(isLimitStop(LIMIT)).toBe(true)
   expect(isLimitStop('', 'rate_limit')).toBe(true)
@@ -3574,13 +3578,13 @@ test('limit stop: the band renames the session to "🟦 ➜ 🔋 …" itself; an
   expect(isLimitStop('Done.')).toBe(false)
   expect(isLimitStop("You've hit your usage limit on the GitHub API, so I cached the answer.")).toBe(false) // no reset named: not Claude Code's line
   expect(isLimitStop('5-hour limit reached ∙ resets 3pm')).toBe(true)
-  expect(limitTitle('⏳ ➜ 🤖🤖🤖 Home Browser-Wahl')).toBe('🟦 ➜ 🔋 Home Browser-Wahl')
-  expect(limitTitle('🔗 ⏳ ➜ 🤖 Titel ohne Vortext')).toBe('🔗 🟦 ➜ 🔋 Titel ohne Vortext')
-  expect(limitTitle('⏳ ➜ 🚀 v0.400.0 shippen')).toBe('🟦 ➜ 🔋 v0.400.0 shippen')
-  expect(limitTitle('⏳ ➜ 🤖 Team ┃ Home Browser-Wahl')).toBe('🟦 ➜ 🔋 Home Browser-Wahl') // the worded head up to 2.8
-  expect(limitTitle('⏳ Übungen')).toBe('🟦 ➜ 🔋 Übungen')
+  expect(limitTitle('⏳ ➜ 🤖🤖🤖 Home Browser-Wahl')).toBe('👉 ➜ 🔋 Home Browser-Wahl')
+  expect(limitTitle('🔗 ⏳ ➜ 🤖 Titel ohne Vortext')).toBe('🔗 👉 ➜ 🔋 Titel ohne Vortext')
+  expect(limitTitle('⏳ ➜ 🚀 v0.400.0 shippen')).toBe('👉 ➜ 🔋 v0.400.0 shippen')
+  expect(limitTitle('⏳ ➜ 🤖 Team ┃ Home Browser-Wahl')).toBe('👉 ➜ 🔋 Home Browser-Wahl') // the worded head up to 2.8
+  expect(limitTitle('⏳ Übungen')).toBe('👉 ➜ 🔋 Übungen')
   expect(limitTitle('👉 ➜ 📦 Fertig')).toBe(null)
-  expect(limitTitle('🟦 ➜ 🔋 Schon gesetzt')).toBe(null)
+  expect(limitTitle('👉 ➜ 🔋 Schon gesetzt')).toBe(null)
   expect(limitTitle('⏳ ')).toBe(null)
 
   engine(on)
@@ -3599,7 +3603,7 @@ test('limit stop: the band renames the session to "🟦 ➜ 🔋 …" itself; an
   expect(sets).toEqual([]) // a normal turn end renames nothing
   await $.turn.start({ text: 'weiter', turnId: 't2' } as any)
   await $.turn.complete({ answer: LIMIT, durationMs: 1, isAborted: false, turnId: 't2', reason: 'end' } as any)
-  expect(sets).toEqual([{ session_id: 'self', title: '🟦 ➜ 🔋 Home Browser-Wahl' }])
+  expect(sets).toEqual([{ session_id: 'self', title: '👉 ➜ 🔋 Home Browser-Wahl' }])
   // A card already named the outcome: the limit line that follows changes nothing.
   title = '👉 ➜ 📦 Home Browser-Wahl'
   await $.turn.start({ text: 'noch was', turnId: 't3' } as any)
@@ -3887,9 +3891,9 @@ test('#1204 band after a resume: no measure yet, a fresh usage-live.json → the
   tick(10 * 60_000) // past any cache of an earlier test; the file is still fresh (11 min)
   await $.session.start({ cwd: REPO, surface: 'desktop', isInteractive: true })
   const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  const wk = await svgIn(await band.find({ key: 'bar-Wk' }))
-  expect(wk?.props.source).toMatch(/>16 h</)
-  expect(wk?.props.source).not.toMatch(/>–</)
+  const wk = JSON.stringify(await band.find({ key: 'bar-Wk' }))
+  expect(wk).toMatch(/"16 h"/)
+  expect(wk).not.toMatch(/"–"/)
   await band.unmount()
 })
 
@@ -4161,13 +4165,33 @@ test("pace both ways: behind the time counts like ahead, from the window's secon
   const b = { weekly: 20, weeklyResetsAt: t0 + 2 * 24 * 3_600_000, fiveHour: null } as any
   expect(budgetBars(b, t0).map(x => [x.label, x.level])).toEqual([['Wk', 'green']])
   const svg = budgetBarSvg(budgetBars(b, t0)[0])
-  expect(svg).toContain('fill="#3b426a"')
+  expect(svg).toContain('fill="#2f3558"')
   expect(svg).toMatch(/<linearGradient id="pg-Wk-220-12-20-green" x1="0" x2="1"[^>]*><stop offset="0" stop-color="#7bc98f" stop-opacity="0.7"\/>/)
   expect(svg).toContain('--pace-dur:1.2s')
   // Reduced motion leaves the signal static: CSS animation with a media query, no SMIL on the pace rects.
   expect(svg).toContain('@media (prefers-reduced-motion:reduce){.pace-gap,.pace-halo{animation:none}')
   expect(svg).not.toMatch(/<rect class="pace-[^>]*>\s*<animate/)
-  expect(svg).toContain('fill="#7bc98f"/></svg>') // the marker itself
+  expect(svg).toMatch(/<rect x="44" y="0" width="3"[^>]*fill="#7bc98f"\/>/) // the marker itself
+  expect(svg).toMatch(/<text [^>]*fill="#7bc98f"[^>]*>20 %<\/text><\/svg>$/) // its number in the same colour
   const white = budgetBarSvg({ label: 'Wk', pct: 50, elapsedPct: 50, level: 'white', watermark: '2 d' })
   expect(white).not.toContain('linearGradient')
+  // Ahead: the time colour blends into the signal colour. Off: faint and still.
+  const ahead = { label: 'Fb' as const, pct: 48, elapsedPct: 31, level: 'yellow' as const, watermark: '4 d 20 h' }
+  expect(budgetBarSvg(ahead)).toMatch(/id="pt-Fb[^>]*><stop offset="0" stop-color="#2f3558"\/><stop offset="1" stop-color="#e6c36a"/)
+  expect(budgetBarSvg(ahead, { off: true })).toContain('.bar-off *{animation:none!important}')
+})
+
+test('bar number and clock: beside the marker, before it when there is no room, the resting clock never under the number', () => {
+  expect(barLayout(45, 31, 'yellow', 220)).toMatchObject({ x: 99, numX: 107 }) // room behind the marker
+  expect(barLayout(100, 60, 'red', 220).numX).toBeLessThan(barLayout(100, 60, 'red', 220).x) // the end: before it
+  expect(barLayout(62, 78, 'mint', 220).numX).toBeLessThan(136) // behind the time: the glow keeps its place
+  for (const W of [110, 220])
+    for (let p = 0; p <= 100; p += 5)
+      for (let e = 0; e <= 100; e += 5)
+        for (const level of ['white', 'yellow', 'red', 'mint', 'green'] as const) {
+          const l = barLayout(p, e, level, W)
+          const w = p >= 99.5 ? 37 : 29
+          expect(l.numX >= 0 && l.numX + w <= W).toBe(true)
+          expect(l.clockX + 12 <= l.numX || l.clockX >= l.numX + w).toBe(true)
+        }
 })

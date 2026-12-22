@@ -201,7 +201,7 @@ test('mobile: a session outside a project gets the slim row with its usage, no c
   const band = await $.ui.mount({ plugin: 'devops', component: 'AbovePrompt', props: { hasSurvey: false, isCollapsed: false, isWorking: true, view: {} }, surface: 'mobile' } as any)
   expect(await band.find({ key: 'slim' })).toBeDefined()
   expect(await band.find({ key: 'rail' })).toBeUndefined()
-  expect(JSON.stringify(await band.find({ key: 'band' }))).toContain('Wk 57%')
+  expect(JSON.stringify(await band.find({ key: 'band' }))).toContain('Total 57 %')
   await band.unmount()
   // With a card up: one column with its heading and buttons, still no side rail.
   await $.tool.call({ tool: CARD_TOOL, summary: 'x' } as any)

@@ -26,7 +26,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Budget, InfoData, TokenShare } from '../../types/index'
-import { bandBars, budgetBarAlt, budgetBarSvg, CARD_FONT, compactTokens, estimateTextWidth, HOME_BAR_SIZE, infoHeadline, infoIsEmpty, infoRows } from './format'
+import { bandBars, barName, budgetBarAlt, budgetBarSvg, CARD_FONT, compactTokens, estimateTextWidth, HOME_BAR_SIZE, infoHeadline, infoIsEmpty, infoRows, resetText as barResetText, TIME_COLOR } from './format'
 import { featureAllowed, homeDir } from './gate'
 import type { BudgetBar, InfoRow, Locale } from './format'
 
@@ -1134,8 +1134,16 @@ const STATE_COLOR = { waiting: '#d29922', done: '#3fb950' } as const
 /** The head card's two looks (mock r2d1 `.r2-head` / `.r2-head.r2-off`). */
 const HEAD = {
   on: { bg: '#1f2b22', border: '#2f3d33', dot: '#7ee787' },
-  off: { bg: '#222222', border: '#3a3a3a', dot: '#9a9a9a' },
 } as const
+/**
+ * The head card: a neutral ground in both states, a thin edge on its left says whether devops runs in this project (green)
+ * or not (grey). Owner, 2026-12-22: the green ground was too loud beside the usage bars.
+ */
+const HEAD_CARD = { bg: '#242424', border: '#2f2f2f', on: '#3fb950', off: '#4a4a4a' } as const
+/** The edge as a drawing: taller than any head, cut by the clip Box around it (a Box has no one-sided border). */
+export function edgeSvg(on: boolean): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="3" height="600" viewBox="0 0 3 600"><rect width="3" height="600" fill="${on ? HEAD_CARD.on : HEAD_CARD.off}"/></svg>`
+}
 /** The ring of the element a tour step points at (`.r2-spot`). */
 const SPOT = '#f0efec'
 const POPOVER_BG = '#2a2a2a'
@@ -1294,9 +1302,9 @@ export function blankLabel(px: number): string {
   return '⠀'.repeat(Math.max(2, Math.round(px / 8)))
 }
 
-/** The bar's name in the head: the band's short labels spelled out. */
+/** The bar's name in the head. */
 export function barLabel(l: BudgetBar['label']): string {
-  return l === 'Wk' ? 'Woche' : l === 'Fb' ? 'Fable' : '5 h'
+  return l === '5h' ? '5 Stunden' : barName(l, 'de')
 }
 
 /** C8: a plain bed silhouette (headboard, mattress, a sleeper's head), stroked like the other line icons. */
@@ -1879,7 +1887,6 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
   )
 
   // ── head card (C1, C2, C4–C6) ──
-  const H = off ? HEAD.off : HEAD.on
   const bars = bandBars(ctx.budget, now)
   /**
    * A drawing that takes a press. The engine's Button holds strings and Text only (no Box, no Svg), and its text
@@ -1934,7 +1941,10 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
     </Box>
   )
   const head = (
-    <Box key="home-head" flexDirection="column" rowGap={1} borderStyle="round" borderColor={H.border} backgroundColor={H.bg} paddingX={2} paddingY={1} {...spot('head')}>
+    <Box key="home-head" position="relative" flexDirection="column" rowGap={1} borderStyle="round" borderColor={HEAD_CARD.border} backgroundColor={HEAD_CARD.bg} paddingX={2} paddingY={1} {...spot('head')}>
+      <Box key="home-head-edge" position="absolute" top={0} left={0} bottom={0} width={1} overflow="hidden">
+        <Svg source={edgeSvg(!off)} alt="" width={3} height={600} />
+      </Box>
       <Box key="home-head-top" position="relative" flexDirection="row" alignItems="center" columnGap={1}>
         {/* The title is a drawing, not a Text: the largest Text step still reads like body text. No dot: the switch says on / off. */}
         {drawn('home-title', 'devops', { px: TITLE_PX, weight: 600, spacing: -0.3, color: off ? HEAD_TEXT.off : HEAD_TEXT.on })}
@@ -1954,9 +1964,9 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
         <Box key="home-bars" flexDirection="column" rowGap={1}>
           {bars.map(bar => (
             <Box key={`home-bar-${bar.label}`} flexDirection="row" alignItems="center" columnGap={1}>
-              <Box width={8}>{drawn(`home-bar-${bar.label}-name`, barLabel(bar.label), { px: HEAD_PX, color: off ? HEAD_TEXT.offDim : HEAD_TEXT.label })}</Box>
-              <Svg source={budgetBarSvg(bar, { thick: true })} alt={budgetBarAlt(bar, loc)} width={HOME_BAR_SIZE.width} height={HOME_BAR_SIZE.height} isInteractive />
-              {drawn(`home-bar-${bar.label}-pct`, bar.empty ? '–' : `${Math.round(bar.pct)} %`, { px: HEAD_PX, tabular: true, color: off ? HEAD_TEXT.offDim : HEAD_TEXT.on })}
+              <Box width={10}>{drawn(`home-bar-${bar.label}-name`, barLabel(bar.label), { px: HEAD_PX, color: off ? HEAD_TEXT.offDim : HEAD_TEXT.label })}</Box>
+              <Svg source={budgetBarSvg(bar, { thick: true, off })} alt={budgetBarAlt(bar, loc)} width={HOME_BAR_SIZE.width} height={HOME_BAR_SIZE.height} isInteractive />
+              {drawn(`home-bar-${bar.label}-left`, barResetText(bar, 'de'), { px: SECTION_PX, tabular: true, color: off ? HEAD_TEXT.offDim : TIME_COLOR })}
             </Box>
           ))}
         </Box>

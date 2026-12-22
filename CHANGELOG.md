@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.456.0] — 2026-12-22
+
+### Changed
+- Usage bars explain themselves: they are labelled Gesamt / Fable / 5 Stunden, the usage number sits at the marker in its colour, the lilac fill with a rolling clock is the elapsed time, and the time left stands beside the bar. Applies to Home, the mod band, the completion card and the terminal bar.
+- Devops Home: a green left edge shows that devops is on in this project, grey that it is off, instead of a filled background.
+- Footer: two weekly usage values now stand under the input line. The thread status line reads `Gesamt 58 % · Fable 24 %`.
+- Paused cards and session titles (restart, reboot, limit, own pause) show 👉 instead of the blue square.
+
 ## [0.455.3] — 2026-12-22
 
 ### Fixed
