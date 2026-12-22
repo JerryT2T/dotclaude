@@ -1,6 +1,6 @@
 # dotclaude
 
-**Version: 0.454.0**
+**Version: 0.455.0**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 
