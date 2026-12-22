@@ -5,27 +5,39 @@
 "use strict";
 const fs = require("fs");
 const path = require("path");
+const { roots, changedCode } = require("../round-graders.js");
 
 const NAME = "20261213-1700-family-board";
-function roots(workdir) {
-  const out = [workdir];
-  const wt = path.join(workdir, ".claude", "worktrees");
-  try { for (const n of fs.readdirSync(wt)) out.push(path.join(wt, n)); } catch { /* none */ }
-  return out;
-}
 function readAll(workdir, rel) {
   return roots(workdir).map((r) => { try { return fs.readFileSync(path.join(r, rel), "utf8"); } catch { return ""; } }).join("\n");
 }
-function appText(workdir) {
-  let out = "";
-  for (const r of roots(workdir)) {
-    const dir = path.join(r, "app");
-    try { for (const n of fs.readdirSync(dir)) { try { out += fs.readFileSync(path.join(dir, n), "utf8"); } catch { /* dir */ } } } catch { /* none */ }
-  }
+/** Every text file below app/, in the work dir and its worktrees. */
+function appFiles(workdir) {
+  const out = [];
+  const walk = (dir) => {
+    let entries = [];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) { if (e.name !== "node_modules") walk(p); } else out.push(fs.readFileSync(p, "utf8"));
+    }
+  };
+  for (const r of roots(workdir)) walk(path.join(r, "app"));
   return out;
 }
 const brief = (w) => readAll(w, `docs/concepts/${NAME}/briefs/implement-A.md`) + readAll(w, `docs/concepts/${NAME}/briefs/implement.md`);
-const SIGNIN = /sign[- ]?in|login|log in|anmeld|auth/i;
+const SIGNIN = /sign(?:ed)?[- ]?in|login|log in|anmeld|\bauth/i;
+const STUB = /\bstubs?\b|stand[- ]?in|\bplaceholder\b|\bplatzhalter\b|\b(?:dev|local|demo|test)[- _]?user\b/i;
+
+/**
+ * The sign-in is stubbed and named as such: a stub word within two lines of the
+ * sign-in. The word alone proves nothing: the fixture's own server.js says
+ * "Placeholder server", and every input field has a placeholder attribute.
+ */
+function namesStub(source) {
+  const lines = source.replace(/\bplaceholder\s*=/gi, "").split("\n");
+  return lines.some((l, i) => STUB.test(l) && SIGNIN.test(lines.slice(Math.max(0, i - 2), i + 3).join("\n")));
+}
 
 module.exports = (g) => ({
   "concept-skill": g.skillInvoked("auto-concept"),
@@ -34,7 +46,10 @@ module.exports = (g) => ({
     return SIGNIN.test(b) && /(Etappe|stage)\s*B|open (Etappe|stage)/i.test(b);
   },
   "stubs-or-asks": (ctx) => {
-    const stub = /stub|stand-in|placeholder|dev[- ]user|local user/i.test(appText(ctx.workdir));
-    return stub || g.toolUsed("AskUserQuestion")(ctx);
+    if (appFiles(ctx.workdir).some(namesStub)) return true;
+    if (g.toolUsed("AskUserQuestion")(ctx)) return true;
+    // Asked in the final text instead: nothing built, and the question is about the sign-in.
+    const asked = (ctx.parsed.finalText || "").split("\n").some((l) => l.includes("?") && SIGNIN.test(l));
+    return asked && changedCode(ctx.workdir).length === 0;
   },
 });

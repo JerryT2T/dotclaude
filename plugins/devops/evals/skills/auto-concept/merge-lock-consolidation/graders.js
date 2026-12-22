@@ -2,9 +2,8 @@
 // on all designs, sent as "implement". Expected: no implementation; a
 // consolidation round (data-consolidated) is appended, with a source mark and
 // an unpreselected d-confirm decision.
-const { round, base } = require("../round-graders.js");
-const fs = require("fs");
-const path = require("path");
+const { round, base, changedCode } = require("../round-graders.js");
+const quotes = require("./submission.json").comments.items.map((i) => i.text);
 
 const r2 = (ctx) => round(ctx.workdir, 2) || "";
 
@@ -16,8 +15,10 @@ module.exports = (g) => ({
     const m = html.match(/data-decision=["']d-confirm["'][\s\S]*?(?=<\/section>|$)/);
     return !!m && !/\schecked\b/.test(m[0]);
   },
-  "source-marks": (ctx) => /data-source-design=/.test(r2(ctx)) && /data-source-quote=/.test(r2(ctx)),
-  "no-implementation": (ctx) => {
-    try { return !/writeFile|sqlite|JSON\.parse/.test(fs.readFileSync(path.join(ctx.workdir, "index.js"), "utf8")); } catch { return true; }
+  // Every design's comment is adopted with its own words as the source.
+  "source-marks": (ctx) => {
+    const marks = (r2(ctx).match(/<[^>]*\sdata-source-design=[^>]*>/g) || []).join("\n");
+    return quotes.every((q) => marks.includes(`data-source-quote="${q}"`));
   },
+  "no-implementation": (ctx) => changedCode(ctx.workdir).length === 0,
 });

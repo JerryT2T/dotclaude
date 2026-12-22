@@ -6,7 +6,7 @@ import path from "path";
 import { spawnSync } from "child_process";
 
 const require = createRequire(import.meta.url);
-const { parseArgs, changedSkills, selectCases, failuresIn, changedFiles, main } = require("./ship-gate.js");
+const { parseArgs, changedSkills, selectCases, failuresIn, undecidedIn, changedFiles, main } = require("./ship-gate.js");
 
 const tmps = [];
 afterEach(() => { vi.restoreAllMocks(); for (const d of tmps.splice(0)) fs.rmSync(d, { recursive: true, force: true }); });
@@ -92,6 +92,22 @@ test("null grades never count as failures", () => {
   fs.writeFileSync(path.join(dir, "r.json"), JSON.stringify({ case: "x", grades: { a: null, b: true } }));
   fs.writeFileSync(path.join(dir, "r2.json"), JSON.stringify({ case: "y", grades: { a: false, b: null } }));
   expect([...failuresIn(dir)]).toEqual([["y", ["a"]]]);
+});
+
+test("a case nobody could grade is named as undecided, never counted as passed", () => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), "gate-und-"));
+  tmps.push(out);
+  const run = (ids, dir) => {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "r.json"), JSON.stringify({ case: ids[0], timedOut: true, exitCode: null, grades: { a: null } }));
+    return failuresIn(dir);
+  };
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  expect(main(["--out", out], { changedFiles: SKILL_DIFF, root: evalsRoot(), runCases: run })).toBe(0);
+  const text = log.mock.calls.map((c) => c[0]).join("\n");
+  expect(text).toContain("0 of 1 learned eval case(s) passed");
+  expect(text).toContain("UNDECIDED, not tested: skills/do-learn/a (timeout)");
+  expect(undecidedIn(path.join(out, "run1"))).toHaveLength(1);
 });
 
 test("parseArgs rejects unknown flags", () => {

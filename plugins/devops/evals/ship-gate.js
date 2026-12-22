@@ -8,8 +8,8 @@
 //   --dry-run      print the selected cases, run nothing
 //   --out <dir>    results root handed to ab-run.js (default: a temp dir)
 //
-// Exit 0: no learned case applies, or every graded check passed (null =
-// undecided never blocks). Exit 1: a check failed twice (the failing case is
+// Exit 0: no learned case applies, or no graded check failed (null =
+// undecided never blocks, but is named: it is not a pass). Exit 1: a check failed twice (the failing case is
 // rerun once) - one line per failing case on stderr. Exit 2: usage/git error.
 
 "use strict";
@@ -19,6 +19,9 @@ const os = require("os");
 const path = require("path");
 const { spawnSync } = require("child_process");
 const { EVALS_DIR, listCaseIds, loadCase } = require("./lib/case");
+
+/** ab-run's own 5 min ends a concept round before it is graded: every check undecided, nothing tested. */
+const CASE_TIMEOUT_MIN = 45;
 
 const SKILL_PATH = /^plugins\/devops\/skills\/([^/]+)\//;
 
@@ -64,9 +67,8 @@ function selectCases(skills, root = EVALS_DIR, files = []) {
   return ids;
 }
 
-/** Failing graders per case from the result JSONs of one ab-run output dir. */
-function failuresIn(dir) {
-  const failed = new Map();
+/** The result objects of one ab-run output dir. */
+function resultsIn(dir) {
   const runs = [];
   const walk = (d) => {
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
@@ -75,13 +77,25 @@ function failuresIn(dir) {
     }
   };
   if (fs.existsSync(dir)) walk(dir);
-  for (const f of runs) {
-    const r = JSON.parse(fs.readFileSync(f, "utf8"));
+  return runs.map((f) => JSON.parse(fs.readFileSync(f, "utf8")));
+}
+
+/** Failing graders per case from the result JSONs of one ab-run output dir. */
+function failuresIn(dir) {
+  const failed = new Map();
+  for (const r of resultsIn(dir)) {
     for (const [name, grade] of Object.entries(r.grades || {})) {
       if (grade === false) failed.set(r.case, [...(failed.get(r.case) || []), name]);
     }
   }
   return failed;
+}
+
+/** Cases of an output dir with a check nobody could grade, and why: `case (timeout)`. */
+function undecidedIn(dir) {
+  return resultsIn(dir)
+    .filter((r) => Object.values(r.grades || {}).some((g) => g === null))
+    .map((r) => `${r.case} (${r.timedOut ? "timeout" : `exit ${r.exitCode}`})`);
 }
 
 /**
@@ -103,7 +117,7 @@ function isolatedPluginCopy(src = path.join(__dirname, ".."), tmpRoot = os.tmpdi
 function runCases(ids, out) {
   const plugin = isolatedPluginCopy();
   try {
-    const args = [path.join(__dirname, "ab-run.js"), "--runs", "1", "--no-api-credit", "--out", out, "--b", plugin.dir];
+    const args = [path.join(__dirname, "ab-run.js"), "--runs", "1", "--no-api-credit", "--timeout-min", String(CASE_TIMEOUT_MIN), "--out", out, "--b", plugin.dir];
     for (const id of ids) args.push("--case", id);
     const r = spawnSync(process.execPath, args, { stdio: ["ignore", "inherit", "inherit"], windowsHide: true });
     if (r.error) throw r.error;
@@ -135,7 +149,12 @@ function main(argv, deps = {}) {
   const out = opts.out || fs.mkdtempSync(path.join(os.tmpdir(), "ship-gate-"));
   let failed = run(ids, path.join(out, "run1"));
   if (failed.size) failed = run([...failed.keys()], path.join(out, "run2"));
-  if (!failed.size) { console.log(`ship-gate: ${ids.length} learned eval case(s) passed`); return 0; }
+  if (!failed.size) {
+    const open = undecidedIn(path.join(out, "run1"));
+    console.log(`ship-gate: ${ids.length - open.length} of ${ids.length} learned eval case(s) passed`);
+    if (open.length) console.log(`ship-gate: UNDECIDED, not tested: ${open.join(", ")}`);
+    return 0;
+  }
   for (const [id, graders] of failed) console.error(`ship-gate: FAIL ${id} - failed after one rerun: ${graders.join(", ")}`);
   return 1;
 }
@@ -145,4 +164,4 @@ if (require.main === module) {
   catch (err) { console.error(`[ship-gate] ${err.message}`); process.exitCode = 2; }
 }
 
-module.exports = { parseArgs, changedSkills, selectCases, failuresIn, changedFiles, isolatedPluginCopy, main };
+module.exports = { parseArgs, changedSkills, selectCases, failuresIn, undecidedIn, CASE_TIMEOUT_MIN, changedFiles, isolatedPluginCopy, main };
