@@ -71,7 +71,7 @@ import { summarizeShip, shipDurationTest } from "./ship/lib/ship-timings.js";
 import { CARD_VARIANTS, coerceCardInput, validateCardInput, formatIssues, unknownCardKeys } from "./lib/card-input.js";
 import { batchGuide, conceptCloseoutOnly, conceptUrl, readBatch, readRunContractLine, sameProjectRoot, titlePrefixFor, titleInstruction, demandedTitle, currentSessionTitle, isLinkedSub, burnPhaseOf, burnTitlePrefix, titleStateForKey, hasMandatoryStep, onlyTasksPending, isLocalDone, TITLE_SCHEME, projectThreadMode, currentThreadTitle, threadTitleInstruction, coordinatorSession, coordinatorStatusInstruction } from "./lib/mode-state.js";
 import { staleServerLine } from "./lib/server-version.js";
-import { canMinimize, cardDataBlock, conceptOpenButton, cardWidgetInstruction, isDesktopSession, safeSessionId, sessionOpenButton, threadCardWidget, THREAD_WIDGET_TOOL, warmCardClient, writeCardWidgetFile } from "./lib/card-widget.js";
+import { canMinimize, cardDataBlock, conceptOpenButton, cardWidgetInstruction, isDesktopSession, modelButtons, safeSessionId, sessionOpenButton, threadCardWidget, THREAD_WIDGET_TOOL, warmCardClient, writeCardWidgetFile } from "./lib/card-widget.js";
 import { bandCarriesCard, writeBandCard } from "./lib/band-marker.js";
 import { detectLaunchPath } from "./lib/launch-path.js";
 import { linkedPlan, linkedKeepTokens } from "./lib/linked-sessions.js";
@@ -2888,11 +2888,11 @@ function isThreadCard(params) {
 }
 
 /** The tool-result blocks: relay contract, notes, and the markdown unless the widget is the card. */
-function cardResultBlocks(cardMarkdown, titleNote, actionsNote, archiveNote = '', openNote = '', dataBlock = '', { thread = false, statusNote = '', threadWidget = null, resolveNote = '' } = {}) {
+function cardResultBlocks(cardMarkdown, titleNote, actionsNote, archiveNote = '', openNote = '', dataBlock = '', { thread = false, statusNote = '', threadWidget = null, resolveNote = '', decisionNote = '' } = {}) {
   let texts;
   if (thread && threadWidget) {
-    texts = [threadWidgetInstruction(threadWidget), titleNote, statusNote, resolveNote, openNote, `[FALLBACK MARKDOWN — ONLY IF ${THREAD_WIDGET_TOOL} FAILS]\n${threadCardText(cardMarkdown)}`];
-  } else if (thread) texts = [THREAD_RELAY_INSTRUCTION, titleNote, statusNote, resolveNote, openNote, threadCardText(cardMarkdown)];
+    texts = [threadWidgetInstruction(threadWidget), titleNote, decisionNote, statusNote, resolveNote, openNote, `[FALLBACK MARKDOWN — ONLY IF ${THREAD_WIDGET_TOOL} FAILS]\n${threadCardText(cardMarkdown)}`];
+  } else if (thread) texts = [THREAD_RELAY_INSTRUCTION, titleNote, decisionNote, statusNote, resolveNote, openNote, threadCardText(cardMarkdown)];
   else if (actionsNote) texts = [titleNote, archiveNote, openNote, dataBlock, actionsNote];
   else texts = [RELAY_INSTRUCTION, titleNote, openNote, cardMarkdown];
   return texts.filter(Boolean).map(text => ({ type: "text", text }));
@@ -3025,6 +3025,53 @@ function sessionArchiveNote(params, actionsNote) {
   return archive ? archiveInstruction() : '';
 }
 
+/**
+ * No mod band on this Desktop session: the card's actions become one question
+ * under it (hooks/lib/card-question.js) instead of buttons that often cannot
+ * fill the input box. Not where an open question would hold something up or
+ * nobody may answer: work still running (its notification waits behind the
+ * question), a concept page, batch mode, side sessions under way, an
+ * autonomous run or ship queue, a scheduled task, a card that archives the
+ * session. Those keep the buttons. @returns {boolean} the question is owed
+ */
+function saveCardQuestion(params, model, minimal) {
+  let lib;
+  try { lib = cjsRequire(join(PLUGIN_ROOT, 'hooks', 'lib', 'card-question.js')); } catch { return false; }
+  try {
+    const ok = isDesktopSession() && !minimal && process.env.DOTCLAUDE_CARD_QUESTION !== '0' && safeSessionId(params.session_id) !== 'unknown'
+      && !hasPending(params.pending) && !hasConcept(params.concept) && !readBatch(params.cwd) && model.key !== 'vv-running'
+      && !(Array.isArray(params.linked) && params.linked.some(l => l && l.mode !== 'independent' && !['done', 'shipped', 'failed'].includes(l.state)))
+      && !sessionFlagExists('dotclaude-devops-scheduled-task', params.session_id, { exact: true })
+      && !cjsRequire(join(PLUGIN_ROOT, 'hooks', 'lib', 'card-turn-end.js')).holdReason({ session_id: params.session_id, cwd: params.cwd })
+      && !archiveDecision(params, archiveDeps(params)).archive;
+    return lib.saveOwed(params.session_id, ok ? lib.buildCardQuestion({ title: model.title, heading: model.heading, lang: model.lang, buttons: modelButtons(model) }) : null);
+  } catch {
+    lib.saveOwed(params.session_id, null);
+    return false;
+  }
+}
+
+/**
+ * In a Claude Projects thread the counterpart is the thread's own decision card,
+ * where the session offers one. '' when the card has nothing to decide.
+ */
+function threadDecisionNote(params) {
+  if (!isThreadCard(params) || !params._cardModel || process.env.DOTCLAUDE_CARD_QUESTION === '0') return '';
+  try {
+    const lib = cjsRequire(join(PLUGIN_ROOT, 'hooks', 'lib', 'card-question.js'));
+    const m = params._cardModel;
+    const q = lib.buildCardQuestion({ title: m.title, heading: m.heading, lang: m.lang, buttons: modelButtons(m) });
+    if (!q) return '';
+    return '[CARD DECISION — DO NOT OUTPUT THIS BLOCK]\n' +
+      'Only when mcp__hearthbot__request_decision is in your tool list (not every thread has it; missing → skip silently, no numbered list, no coordinator request): ' +
+      'right after the card is posted, ONE request_decision with exactly this question and these options, nothing added. Once per finished result: never again for a repeated or duplicate card of the same result.\n' +
+      JSON.stringify(q.input.questions[0]) + '\n' +
+      'The pick is the person\'s own order and approval for exactly that step: act on its prompt without asking again: ' + JSON.stringify(q.actions);
+  } catch {
+    return '';
+  }
+}
+
 /** The Desktop card-widget instruction (§ 4), '' outside the Desktop app, for
  *  test-minimal, or when the card has no renderable body. Reads the model
  *  `buildCompletionCard` stashed on `params` — never recomputes usage data.
@@ -3041,6 +3088,7 @@ function ctaActionsNote(params, { inline = false } = {}) {
   // Remote Control) → the widget shrinks to answer + heading. Never offline.
   const minimal = !inline && canMinimize(model) && bandCarriesCard(params.session_id);
   params._cardMinimal = minimal;
+  if (model) model.asks = saveCardQuestion(params, model, minimal);
   const widgetFile = writeCardWidgetFile(model, repoUrl, params.session_id, tmpdir(), process.env, { inline, minimal });
   return cardWidgetInstruction(model, repoUrl, process.env, { widgetFile, inline, minimal });
 }
@@ -3626,7 +3674,7 @@ server.registerTool(
       "show_widget call IS the card — mandatory, the LAST action of the turn, no text after it, " +
       "and the app's one no-output nudge that follows gets an empty reply; " +
       "mcp__ccd_turn__wrap_up goes AFTER this render and BEFORE the widget, once, with the WRAP_UP_ARGS the CARD WIDGET block names (the card's own decision, #1132) — never after the card; background tasks are stopped/checked before the render — " +
-      "the card replaces wrap_up's closing message (side sessions too), nothing follows it; " +
+      "the card replaces wrap_up's closing message (side sessions too), nothing follows it, except the ONE AskUserQuestion a [card-question] note names after the widget (no mod band: the card's actions as a question instead of buttons; the pick is the user's order); " +
       "WHEN: call it once ALL work is done, as the first action of the closing step; pass " +
       "`session_id` (from the hook context), `cwd`, `lang` (\"de\" if the user writes German, else \"en\"). `summary` max ~10 words in the user's language. " +
       "VARIANT (exactly one): ship-successful = ship pipeline ran and merged (only after /do-ship + merge); " +
@@ -3879,7 +3927,7 @@ server.registerTool(
     // from the result text: the full card data rides as its own block.
     const dataBlock = params._cardMinimal ? cardDataBlock(params._cardModel, params._repoUrl || '') : '';
 
-    return { content: cardResultBlocks(cardMarkdown, titleNote, actionsNote, archiveNote, [openDropNote(params), openRefuseNote(params)].filter(Boolean).join("\n"), dataBlock, { thread: isThreadCard(params), statusNote: isThreadCard(params) ? coordinatorStatusInstruction(coordinatorSession(params.session_id, params.cwd)) : '', resolveNote: threadResolveNote(params), threadWidget: isThreadCard(params) ? threadCardWidget(params._cardModel || null, params._repoUrl || '') : null }) };
+    return { content: cardResultBlocks(cardMarkdown, titleNote, actionsNote, archiveNote, [openDropNote(params), openRefuseNote(params)].filter(Boolean).join("\n"), dataBlock, { thread: isThreadCard(params), statusNote: isThreadCard(params) ? coordinatorStatusInstruction(coordinatorSession(params.session_id, params.cwd)) : '', resolveNote: threadResolveNote(params), decisionNote: threadDecisionNote(params), threadWidget: isThreadCard(params) ? threadCardWidget(params._cardModel || null, params._repoUrl || '') : null }) };
   }
 );
 

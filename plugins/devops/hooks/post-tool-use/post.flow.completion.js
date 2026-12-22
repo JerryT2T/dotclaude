@@ -116,6 +116,11 @@
  *   Released only with this session's own evidence: a merged ship_release it
  *   saw, the same work tree, a clean tree (lib/session-archive-gate.js).
  *
+ *   And the card's own question: without a mod band the widget carries no
+ *   buttons, and this hook hands Claude ONE AskUserQuestion with the card's
+ *   actions (lib/card-question.js) after the Stop hooks passed; its answer goes
+ *   through post.card.answer.
+ *
  *   A Claude Projects thread (lib/project-thread.js, 0.35.0): the person sees
  *   only what the thread's own tools post. Without the feature project-threads
  *   the card contract and the turn-end line stay away there; with it the
@@ -829,7 +834,7 @@ function threadReplyLines(hook, toolName) {
   const text = String((hook.tool_input && hook.tool_input.text) || '');
   // The card goes out as the widget (its text line carries the marker) or, as a fallback, as the markdown post.
   if (text.includes(CARD_MARKER)) {
-    return ['[completion-flow] Card posted — the turn is over: no further reply. Only set_thread_resolved may follow, when the work has ended (a thread is resolved, never archived).'];
+    return ['[completion-flow] Card posted — the turn is over: no further reply. Only the [CARD DECISION] card its result names (once) or set_thread_resolved may follow, when the work has ended (a thread is resolved, never archived).'];
   }
   const titles = guardedRequire('../lib/session-title');
   const title = projectThread.lastThreadTitle(hook.transcript_path);
@@ -920,8 +925,11 @@ function cardWidgetReply(hook) {
   if (ORCHESTRATOR_HOLDS.has(end.hold)) return contextOf([ORCHESTRATOR_HOLD_LINE]);
   const late = lateBatchNotes(hook);
   if (late) return contextOf(lateBatchNoteLines(late));
+  if (end.end && archiveGate.releaseArchive(hook)) return contextOf(archiveLines());
+  // No mod band: the card's actions follow as one question (lib/card-question.js).
+  const question = guardedRequire('../lib/card-question').takeOwed(hook.session_id);
+  if (question) return contextOf(guardedRequire('../lib/card-question').askLines(question));
   if (end.end) {
-    if (archiveGate.releaseArchive(hook)) return contextOf(archiveLines());
     return JSON.stringify({ continue: false, stopReason: CARD_STOP_REASON });
   }
   return contextOf([
@@ -1297,6 +1305,10 @@ function main(hook) {
     if (reply) return reply;
   }
   if (hook.hook_event_name === 'PostToolUseFailure') return null;
+
+  // The answer to the card's question is a prompt, not work (post.card.answer owns it): a turn
+  // that ends on "not now" runs no Stop hook, so a work flag set here would leak into the next one.
+  if (toolName === 'AskUserQuestion' && guardedRequire('../lib/card-question').isCardQuestion(hook.tool_input)) return null;
 
   const { scheduledTask } = handleShipAndCardFlags(hook, toolName);
   const { editCount, firstOfTurn } = updateEditAndGateFlags(hook, toolName, isCodeEdit);

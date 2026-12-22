@@ -73,6 +73,7 @@ export function postedCardResult(result: string, card: ThreadCard, renamed: bool
       'bring the progress checklist to its end state; files the turn delivers go in one post_message with attached_outputs and a one-line text; ' +
       'then the blocks below. End the turn with set_thread_resolved or no_reply_needed.',
     renamed ? '' : block(result, 'THREAD TITLE'),
+    block(result, 'CARD DECISION'),
     block(result, 'COORDINATOR STATUS'),
     block(result, 'THREAD RESOLVE'),
   ]
