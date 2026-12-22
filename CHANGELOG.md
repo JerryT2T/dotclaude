@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.455.2] — 2026-12-22
+
+### Fixed
+- Concept pages: the bubble of a saved own note no longer flickers open and shut when the pointer rests near its edge; it keeps its width on hover and only grows in height.
+
 ## [0.455.1] — 2026-12-22
 
 ### Fixed
