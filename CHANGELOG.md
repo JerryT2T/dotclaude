@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.455.3] — 2026-12-22
+
+### Fixed
+- Audit: when the concept page cannot be opened, Claude no longer builds a page of its own whose choices reach no session. The findings are in the completion card, with the reason, and the audit files are saved even with "change nothing".
+- Claude Projects threads: the text for the project instructions now asks the project chat not to rename a running thread. After such a rename the thread's status no longer showed in its title.
+
+### Internal
+- Eval runs can no longer open pages or windows on the desktop through the usual commands, in Bash and PowerShell.
+
 ## [0.455.2] — 2026-12-22
 
 ### Fixed

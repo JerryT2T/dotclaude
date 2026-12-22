@@ -715,6 +715,23 @@
         ]
       }
     ],
+    "plugins/devops/deep-knowledge/project-instructions-snippet.md›devops text›version and rename rule": [
+      {
+        "ship": "#1214",
+        "by": "Jerry",
+        "value": "keep that head when you link or rename the thread"
+      },
+      {
+        "ship": "claude/project-thread-qdzz31",
+        "by": "JerryT2T",
+        "value": "devops text (v6): final title at start, never rename a running thread",
+        "decided": true,
+        "at": "2026-12-22T14:44:05.523Z",
+        "hunks": [
+          "8a71a4194186"
+        ]
+      }
+    ],
     "plugins/devops/deep-knowledge/project-instructions-snippet.md›devops text›version marker": [
       {
         "ship": "batch/backlog-20261220",
