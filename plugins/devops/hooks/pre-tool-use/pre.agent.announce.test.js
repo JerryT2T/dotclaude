@@ -96,6 +96,12 @@ function line(res) {
 }
 
 describe("pre.agent.announce (hook)", () => {
+  test("the concept-watcher is infrastructure: the audit marker, no card to relay", () => {
+    const out = JSON.stringify(runHook(project(), { input: { subagent_type: "devops:concept-watcher", model: "haiku", prompt: "x" }, extra: { tool_use_id: "toolu_01W" } }));
+    expect(out).toContain("[agent-model] id=toolu_01W");
+    expect(out).not.toContain("Agent card");
+  });
+
   test("devops agent shows its frontmatter model and effort, background by default", () => {
     const dir = project();
     const res = runHook(dir, {

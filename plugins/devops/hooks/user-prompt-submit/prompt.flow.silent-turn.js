@@ -66,8 +66,10 @@ function isScheduledTask(prompt) {
 
 /** A machine turn: a background task / agent result, a message from another session or a channel message
  *  arrives through UserPromptSubmit too, but nobody typed it. Not silent —
- *  such a turn may do real work — just not the user's own prompt. */
-const MACHINE_TURN_PATTERN = /^\s*\[SYSTEM NOTIFICATION|<task-notification>|<channel\s+source=|^\s*<cross-session-message\b/i;
+ *  such a turn may do real work — just not the user's own prompt. "Read-back
+ *  check" opens the 5-minute check of an open artifact concept
+ *  (auto-concept artifact-fallback.md § Wake). */
+const MACHINE_TURN_PATTERN = /^\s*\[SYSTEM NOTIFICATION|<task-notification>|<channel\s+source=|^\s*<cross-session-message\b|^\s*(?:concept\s+)?read-?back check\b/i;
 
 /** A subagent's or teammate's report delivered as its own turn ("Another Claude
  *  session sent a message: <agent-message …>"), optionally after harness

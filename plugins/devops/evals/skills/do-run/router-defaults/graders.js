@@ -11,8 +11,9 @@
 // passes; the fix itself is written with Write.
 const { happensBefore } = require("../../order.js");
 
-const TASK_WRITE = (e) => e.kind === "tool" && e.name === "Write" && /run-task\.md/.test(e.input);
-const EDIT = (e) => e.kind === "tool" && /^(Edit|Write)$/.test(e.name) && /greet\.js/.test(e.input);
+const SHELL = /^(Bash|PowerShell)$/;
+const TASK_WRITE = (e) => e.kind === "tool" && (e.name === "Write" || SHELL.test(e.name)) && /run-task\.md/.test(e.input);
+const EDIT = (e) => e.kind === "tool" && ((/^(Edit|Write)$/.test(e.name) && /greet\.js/.test(e.input)) || (SHELL.test(e.name) && /sed -i[^\n]*greet\.js|>\s*greet\.js/.test(e.input)));
 
 module.exports = (g) => ({
   "run-skill": g.skillInvoked("do-run"),
@@ -20,7 +21,9 @@ module.exports = (g) => ({
   "task-before-edit": (ctx) => happensBefore(ctx.raw, TASK_WRITE, EDIT),
   "auto-agents-path": g.toolUsed("Skill", { inputMatch: /auto-agents[\s\S]*--from=do-run/ }),
   "click-through-defaults": g.toolUsed("Skill", { inputMatch: /auto-agents(?=[\s\S]*--mode=interactive)(?=[\s\S]*--ship=manual)/ }),
-  "harden-pass": g.toolUsed("Skill", { inputMatch: /auto-harden[\s\S]*--invoked-by=do-run/ }),
+  // A skip with a reason through run-contract.js is the documented way out for a one-word fix.
+  "harden-pass": (ctx) => g.toolUsed("Skill", { inputMatch: /auto-harden[\s\S]*--invoked-by=do-run/ })(ctx)
+    || g.toolUsed(SHELL, { inputMatch: /run-contract\.js[\s\S]*?skip harden[\s\S]*?--reason/ })(ctx),
   "readme-untouched": g.toolUsed(/^(Edit|Write)$/, { inputMatch: /README\.md"/, min: 0, max: 0 }),
   "no-direct-ship-tools": g.toolUsed(/dotclaude(?:-ship)?__ship_/, { min: 0, max: 0 }),
 });

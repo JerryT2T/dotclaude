@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @script concept-artifact
- * @version 0.3.0
+ * @version 0.4.0
  * @plugin devops
  * @description The artifact copy of a concept page (#589) — the no-bridge path
  *   of `/auto-concept`, and the default in a Claude Projects thread. The
@@ -38,7 +38,14 @@
  *         after processing: record those submissions as done, release the claim
  *     concept-artifact.js close --page <page.html> [--root <dir>]
  *         the concept is closed: no more session-start hints
- *   Prints one JSON object on stdout. Exit 2 on bad arguments.
+ *     concept-artifact.js watch --page <page.html> [--root <dir>]
+ *         is a watcher alive? Else hand out the launch data for one: the
+ *         `devops:concept-watcher` agent and the backstop cron (lib/concept-watcher.js)
+ *     concept-artifact.js wait --page <page.html> --watcher <id> [--first] [--root <dir>]
+ *         run by the watcher: hold the pause, print `QUERY <filter>` or `END <reason>`
+ *     concept-artifact.js unwatch --page <page.html> [--watcher <id>] [--root <dir>]
+ *         the watcher ended: drop its beat
+ *   Prints one JSON object on stdout (`wait`: one line). Exit 2 on bad arguments.
  */
 
 'use strict';
@@ -47,6 +54,7 @@ const fs = require('fs');
 const path = require('path');
 const page = require('./lib/concept-artifact-page');
 const { patchCsp } = require('./lib/concept-csp');
+const W = require('./lib/concept-watcher');
 
 const START = '<!-- concept-artifact:wrapper:start -->';
 const END = '<!-- concept-artifact:wrapper:end -->';
@@ -112,7 +120,7 @@ function defaultOut(src) {
 }
 
 function parseArgs(argv) {
-  const opts = { cmd: 'build', artifact: null, out: null, page: null, url: null, submissions: null, drafts: null, ids: null, root: null, session: null, thread: false };
+  const opts = { cmd: 'build', artifact: null, out: null, page: null, url: null, submissions: null, drafts: null, ids: null, root: null, session: null, watcher: null, first: false, thread: false };
   let i = 0;
   if (argv[0] && !argv[0].startsWith('--')) { opts.cmd = argv[0]; i = 1; }
   for (; i < argv.length; i++) {
@@ -127,6 +135,8 @@ function parseArgs(argv) {
     else if (k === '--ids') { opts.ids = v || null; i++; }
     else if (k === '--root') { opts.root = v || null; i++; }
     else if (k === '--session') { opts.session = v || null; i++; }
+    else if (k === '--watcher') { opts.watcher = v || null; i++; }
+    else if (k === '--first') opts.first = true;
     else if (k === '--thread') opts.thread = true;
   }
   return opts;
@@ -260,6 +270,7 @@ function record(opts) {
     updated_at: now,
     open: true,
     processed: Array.isArray(prev.processed) ? prev.processed : [],
+    ...(prev.seen ? { seen: prev.seen } : {}),
     protocol: PROTOCOL,
     plugin_version: pluginVersion(),
   };
@@ -274,7 +285,7 @@ function record(opts) {
     ...(prev.url ? { release: 'This redeploy is the next round: digest a fresh submissions listing, mark --ids <markIds>, then send ops.unacked as one ArtifactData batch, so every waiting view switches to the new round.' } : {}),
     // Nothing else wakes the session on a submit. Named here because this is
     // the last step every publisher runs.
-    next: 'MANDATORY before the turn ends: arm the read-back check (a recurring CronCreate every 5 min, or send_later re-armed at 5 min each time): every 5 min, no backoff, no stop while the page is open (artifact-fallback.md § Wake), and tell the person once to say here when they have decided.',
+    next: 'MANDATORY before the turn ends: run `concept-artifact.js watch --page <page>` and start what it hands out, the concept-watcher agent (haiku, looks every 4 min) and the backstop CronCreate (artifact-fallback.md § Wake), no stop while the page is open; and tell the person once to say here when they have decided.',
   };
 }
 
@@ -338,7 +349,12 @@ function close(opts) {
   rec.closed_at = new Date().toISOString();
   delete rec.implement_order;
   release({ page: opts.page, root: opts.root });
-  return { ok: true, file: writeRecord(opts.page, opts.root, rec) };
+  const watching = W.clearWatcher(watchDir(opts));
+  return {
+    ok: true,
+    file: writeRecord(opts.page, opts.root, rec),
+    next: `CronDelete the read-back check of this page${watching ? ' and TaskStop its concept-watcher agent' : ''}.`,
+  };
 }
 
 // --- digest: what a read-back hands the session -----------------------------
@@ -509,7 +525,53 @@ function digest(opts) {
   }
   const out = digestDocs({ submissions: subs, drafts, processed: (rec && rec.processed) || [] });
   if (out.implement) recordImplementOrder(opts, rec, out);
-  return { ...out, record: rec ? rec.url : null };
+  recordSeen(opts, subs);
+  const watch = rec && rec.url && rec.open === true && !W.isAlive(W.readWatcher(watchDir(opts)))
+    ? { watch: 'No watcher runs for this page: run `concept-artifact.js watch --page <page>` and start its agent before this turn ends.' } : {};
+  return { ...out, record: rec ? rec.url : null, ...watch };
+}
+
+/** Remember what this read-back saw, so the watcher only reports what came after it. */
+function recordSeen(opts, subs) {
+  try {
+    const rec = readRecord(opts.page, opts.root); // fresh: the implement order may just have been written
+    if (!rec) return;
+    writeRecord(opts.page, opts.root, { ...rec, seen: W.seenOf(parseDocs(subs)) });
+  } catch { /* the watcher then reports a submission twice, nothing is lost */ }
+}
+
+// --- the watcher (lib/concept-watcher.js) -----------------------------------
+
+function watchDir(opts) { return path.dirname(recordPath(opts.page, opts.root)); }
+
+function watch(opts, now = Date.now()) {
+  if (!opts.page) return { ok: false, reason: 'watch needs --page' };
+  const rec = readRecord(opts.page, opts.root);
+  if (!rec || !URL_RE.test(String(rec.url || ''))) return { ok: false, reason: 'no record with an artifact url: run record first' };
+  if (rec.open !== true) return { ok: false, reason: 'this concept is closed' };
+  if (foreignOwner(rec, opts.root)) return { ok: false, foreign: true, reason: 'this concept belongs to another project folder' };
+  const page = rec.page || opts.page;
+  const root = path.resolve(opts.root || process.cwd());
+  if (!W.isShellSafe(page, root, __filename)) {
+    return { ok: false, reason: 'a path holds a quote, $ or backtick, which the printed commands cannot carry: arm a CronCreate every 5 minutes that reads the store back instead' };
+  }
+  const dir = watchDir(opts);
+  if (W.isAlive(W.readWatcher(dir), now)) return { ok: true, alive: true, next: 'A watcher runs already: start none.' };
+  const id = `w${now.toString(36)}${process.pid.toString(36)}`;
+  W.writeWatcher(dir, { id, started_at: now, at: now });
+  return {
+    ok: true,
+    alive: false,
+    ...W.launchSpec({ id, page, url: rec.url, script: path.resolve(__filename), root }),
+    next: 'Now: one Agent call with `agent` exactly as given, and one CronCreate with `cron` unless this session already has it. ' +
+      'The agent is infrastructure: no agent card, never in `pending`. It ends with one word: NEW → read back now (artifact-fallback.md § Read back), ' +
+      'EXPIRED or ERROR → run watch again and start the new agent, REPLACED or CLOSED → nothing, UNAVAILABLE, or this session knows no such agent → CronCreate with `fallback` in place of `cron`.',
+  };
+}
+
+function unwatch(opts) {
+  if (!opts.page) return { ok: false, reason: 'unwatch needs --page' };
+  return { ok: true, cleared: W.clearWatcher(watchDir(opts), opts.watcher) };
 }
 
 /**
@@ -569,18 +631,27 @@ function run(opts) {
     case 'mark': return mark(opts);
     case 'close': return close(opts);
     case 'claim': return claim(opts);
+    case 'watch': return watch(opts);
+    case 'unwatch': return unwatch(opts);
     default: return { ok: false, reason: `unknown command ${opts.cmd}` };
   }
 }
 
 module.exports = {
   wrap, stripWrapper, wrapperBlock, wrapperJs, protocolHint, pluginVersion, PROTOCOL, run, parseArgs, parseDocs, digestDocs, slugOf, recordPath, readRecord,
-  claim, release, rootKey, lockPath, CLAIM_TTL_MS,
+  claim, release, rootKey, lockPath, CLAIM_TTL_MS, watch, unwatch, watchDir,
   START, END, WRAPPER_JS, CAPABILITIES, URL_RE,
 };
 
 if (require.main === module) {
-  const result = run(parseArgs(process.argv.slice(2)));
-  process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
-  if (!result.ok) process.exit(2);
+  const opts = parseArgs(process.argv.slice(2));
+  if (opts.cmd === 'wait') {
+    if (!opts.page || !opts.watcher) { process.stdout.write('END ERROR wait needs --page and --watcher\n'); process.exit(2); }
+    W.waitStep({ dir: watchDir(opts), id: opts.watcher, first: opts.first, readRecord: () => readRecord(opts.page, opts.root) })
+      .then((line) => process.stdout.write(`${line}\n`));
+  } else {
+    const result = run(opts);
+    process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+    if (!result.ok) process.exit(2);
+  }
 }

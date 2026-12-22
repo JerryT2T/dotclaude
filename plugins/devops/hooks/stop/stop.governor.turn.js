@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 /**
  * @hook stop.governor.turn
- * @version 0.1.0
+ * @version 0.2.0
  * @event Stop
  * @plugin devops
  * @description Records that the session's turn ended (turnRunning false + time) in the load
  *   governor's turn state; prompt.governor.resume sets it back to running on the next prompt.
  *   The watcher wakes a live, idle session once when its deferred command turns ready (#1386).
+ *   Background work still running at the Stop is counted (`pending`): it wakes the session itself.
  *   Silent, never blocks, fail-open; ignores subagent stops and a disabled governor.
  */
 
@@ -19,7 +20,9 @@ function main(hook) {
   const { paths, loadConfig } = require('../../scripts/governor/config');
   const p = paths();
   if (!loadConfig(p).enabled) return null;
-  require('../../scripts/governor/turn').markTurn(p, String(hook.session_id || '').replace(/[^A-Za-z0-9_-]/g, ''), false);
+  const { payloadOpenTasks } = require('../lib/pending-tasks');
+  require('../../scripts/governor/turn').markTurn(p, String(hook.session_id || '').replace(/[^A-Za-z0-9_-]/g, ''), false, Date.now(),
+    payloadOpenTasks(hook.background_tasks).length);
   return null;
 }
 

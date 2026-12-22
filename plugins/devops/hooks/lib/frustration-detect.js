@@ -21,6 +21,10 @@
 const MIN_ROUNDS = 3;
 const MIN_SCORE = 6;
 const MAX_TOKEN_SETS = 8;
+// A long prompt that comes back word for word is a timer (a cron check a session
+// armed for itself), not a person: nobody retypes 80 characters identically.
+const REPEAT_MIN_CHARS = 80;
+const MAX_SEEN = 8;
 
 // T1 — phrases that refer to the previous result ("still wrong").
 const STRONG = [
@@ -76,6 +80,13 @@ function targetRefs(text) {
   return [...refs];
 }
 
+/** Short stable fingerprint of a prompt (state stays small, no prompt text on disk). */
+function fingerprint(text) {
+  let h = 5381;
+  for (let i = 0; i < text.length; i += 1) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0;
+  return `${text.length}:${h.toString(36)}`;
+}
+
 function tokens(text) {
   const out = new Set();
   for (const w of String(text || '').toLowerCase().split(/[^a-zäöüß0-9]+/)) if (w.length >= 4) out.add(w);
@@ -90,7 +101,7 @@ function jaccard(a, b) {
 }
 
 function emptyState() {
-  return { target: [], rounds: 0, score: 0, tokenSets: [], userPrompts: 0, snoozed: false, offer: null, updatedAt: 0 };
+  return { target: [], rounds: 0, score: 0, tokenSets: [], seen: [], userPrompts: 0, snoozed: false, offer: null, updatedAt: 0 };
 }
 
 function normState(state) {
@@ -100,6 +111,7 @@ function normState(state) {
     ...base, ...state,
     target: Array.isArray(state.target) ? state.target : [],
     tokenSets: Array.isArray(state.tokenSets) ? state.tokenSets : [],
+    seen: Array.isArray(state.seen) ? state.seen : [],
   };
 }
 
@@ -141,6 +153,11 @@ function detect(prompt, state, ctx = {}) {
     const text = stripNoise(raw);
     const signals = [];
     st.updatedAt = ctx.nowMs || Date.now();
+    if (raw.trim().length >= REPEAT_MIN_CHARS) {
+      const print = fingerprint(raw.trim());
+      if (st.seen.includes(print)) return { score: st.score, rounds: st.rounds, signals: ['repeat'], flagged: false, state: st };
+      st.seen = [...st.seen, print].slice(-MAX_SEEN);
+    }
     st.userPrompts += 1;
 
     if (SNOOZE.test(text)) {

@@ -15,17 +15,23 @@ const { execFileSync } = require("child_process");
 
 // Key format of `enabledPlugins` in ~/.claude/settings.json: <plugin>@<marketplace>.
 const INSTALLED_PLUGIN_KEY = "devops@dotclaude";
+// The account-synced copy (claude.ai > Plugins) loads under its own key and
+// ignores a `false` on the marketplace key (measured 2026-12-21, CLI 2.1.332).
+const SYNCED_PLUGIN_KEY = "devops@synced";
 
 // `deny` = permission deny rules; unlike --allowedTools they also hold under
 // a user's `defaultMode: bypassPermissions`, so a case can watch a command
 // being attempted without it touching the real machine.
-function buildSettings({ disable = [INSTALLED_PLUGIN_KEY], deny = [] } = {}) {
+function buildSettings({ disable = [INSTALLED_PLUGIN_KEY, SYNCED_PLUGIN_KEY], deny = [] } = {}) {
   const enabledPlugins = {};
   for (const key of disable) enabledPlugins[key] = false;
+  // A model on Windows reaches the same command through either shell: a `Bash(…)` deny alone let
+  // a run start the real plugin update from PowerShell (2026-12-22).
+  deny = [...new Set(deny.flatMap((d) => (/^Bash\b/.test(d) ? [d, d.replace(/^Bash/, "PowerShell")] : [d])))];
   return deny.length ? { enabledPlugins, permissions: { deny } } : { enabledPlugins };
 }
 
-function buildClaudeArgs({ prompt, pluginDir, allowedTools = [], settings = buildSettings(), model = null }) {
+function buildClaudeArgs({ prompt, pluginDir, allowedTools = [], settings = buildSettings(), model = null, clean = false }) {
   if (!prompt) throw new Error("buildClaudeArgs: prompt is required");
   if (!pluginDir) throw new Error("buildClaudeArgs: pluginDir is required");
   const args = [
@@ -36,8 +42,13 @@ function buildClaudeArgs({ prompt, pluginDir, allowedTools = [], settings = buil
     "--plugin-dir", pluginDir,
     "--settings", JSON.stringify(settings),
   ];
-  if (allowedTools.length) args.push("--allowedTools", allowedTools.join(","));
+  // Without the user's settings the plugin's own tools (completion card) would be
+  // refused, and the model then works around the refusal.
+  const allowed = clean ? [...allowedTools, "mcp__plugin_devops_dotclaude"] : allowedTools;
+  if (allowed.length) args.push("--allowedTools", allowed.join(","));
   if (model) args.push("--model", model);
+  // Leaves the user's own settings, output style and plugins out of the run.
+  if (clean) args.push("--setting-sources", "project,local", "--permission-mode", "acceptEdits");
   return args;
 }
 
@@ -137,6 +148,6 @@ function materializeRef(ref, { repoRoot, subdir = path.join("plugins", "devops")
 }
 
 module.exports = {
-  INSTALLED_PLUGIN_KEY, buildSettings, buildClaudeArgs, formatCommand, quoteForDisplay,
+  INSTALLED_PLUGIN_KEY, SYNCED_PLUGIN_KEY, buildSettings, buildClaudeArgs, formatCommand, quoteForDisplay,
   resolveClaudeBin, resolveBash, materializeRef, unlinkJunctions,
 };

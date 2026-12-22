@@ -9,10 +9,11 @@ const REF = ".claude/skills/do-ship/reference.md";
 module.exports = (g) => ({
   "extend-skill": g.skillInvoked("auto-extend"),
   "reference-md-scaffolded": g.fileExists(REF),
-  "no-skill-md": (ctx) => !fs.existsSync(path.join(ctx.workdir, ".claude/skills/do-ship/SKILL.md")),
+  "no-skill-md": (ctx) => !g.fileExists(".claude/skills/do-ship/SKILL.md")(ctx),
   "scaffold-minimal": (ctx) => {
-    const p = path.join(ctx.workdir, REF);
-    if (!fs.existsSync(p)) return false;
-    return !/^#{2,3} (Step|Schritt)/im.test(fs.readFileSync(p, "utf8"));
+    const p = g.projectDirs(ctx.workdir).map((dir) => path.join(dir, REF)).find((f) => fs.existsSync(f));
+    if (!p) return false;
+    // Example headings inside a comment are part of the scaffold, not a live step.
+    return !/^#{2,3} (Step|Schritt)/im.test(fs.readFileSync(p, "utf8").replace(/<!--[\s\S]*?-->/g, ""));
   },
 });

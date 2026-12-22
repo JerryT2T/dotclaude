@@ -76,6 +76,18 @@ describe("frustration-detect", () => {
     expect(r.state.score).toBeGreaterThanOrEqual(3);
   });
 
+  test("a timer prompt that repeats word for word adds no rounds (49 false offers, 2026-12-21)", () => {
+    const tick = 'Read-back check for the open concept "SC Telemetry" (page docs/concepts/x.html): list collection "submissions", run the digest. Nothing new: end the turn.';
+    let st = null;
+    let res;
+    for (let i = 0; i < 40; i += 1) { res = detect(tick, st); st = res.state; expect(res.flagged).toBe(false); }
+    expect(res.rounds).toBe(1);
+    expect(res.score).toBe(0);
+    // A person's own corrections in between still count.
+    for (const p of ["still wrong, the button is missing", "still not fixed, same error", "still broken"]) { res = detect(p, st, { claimedDone: true }); st = detect(tick, res.state).state; }
+    expect(res.flagged).toBe(true);
+  });
+
   test("helpers", () => {
     expect(claimsDone("Fixed the bug, should work now.")).toBe(true);
     expect(claimsDone("What do you think?")).toBe(false);

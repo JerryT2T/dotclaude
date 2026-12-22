@@ -187,7 +187,7 @@ const TOPIC_MAP = [
     file: 'test-strategy.md',
     specificity: 2,
     full: true,
-    patterns: [/\btest.*strateg/i, /\bwann.*test/i, /\btest.*ausf[uü]hr/i],
+    patterns: [/\btest.*strateg/i, /\bwann.*test/i, /\btest.*ausf[uü]hr(?:en|ung|bar)/i],
   },
   {
     file: 'tool-selection.md',

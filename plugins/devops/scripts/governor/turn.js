@@ -16,10 +16,13 @@ const SAFE_ID = /^[A-Za-z0-9_-]+$/;
 
 function turnFile(p, sessionId) { return path.join(p.turns, `${sessionId}.json`); }
 
-/** @param {boolean} running true on UserPromptSubmit, false on Stop */
-function markTurn(p, sessionId, running, now = Date.now()) {
+/**
+ * @param {boolean} running true on UserPromptSubmit, false on Stop
+ * @param {number} pending background tasks still running at that Stop (their end wakes the session)
+ */
+function markTurn(p, sessionId, running, now = Date.now(), pending = 0) {
   if (!SAFE_ID.test(String(sessionId || ''))) return false;
-  try { S.writeJson(turnFile(p, sessionId), { sessionId, turnRunning: Boolean(running), at: now }); return true; } catch { return false; }
+  try { S.writeJson(turnFile(p, sessionId), { sessionId, turnRunning: Boolean(running), at: now, ...(pending > 0 ? { pending } : {}) }); return true; } catch { return false; }
 }
 
 /** @returns {{turnRunning:boolean, at:number}|null} */

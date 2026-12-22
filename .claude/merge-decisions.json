@@ -253,6 +253,42 @@
         ]
       }
     ],
+    "ab-run.js›exports›list": [
+      {
+        "ship": "claude/project-thread-gym76x",
+        "by": "Claude, for JerryT2T",
+        "value": "combined: upstream runEnv plus opusAlias and setupFault",
+        "decided": true,
+        "at": "2026-12-22T17:41:26.386Z",
+        "hunks": [
+          "f0c879363767"
+        ]
+      }
+    ],
+    "ab-run.js›runOne›env": [
+      {
+        "ship": "claude/project-thread-gym76x",
+        "by": "Claude, for JerryT2T",
+        "value": "combined: upstream runEnv plus the side-channel switches and the opus alias",
+        "decided": true,
+        "at": "2026-12-22T17:41:26.386Z",
+        "hunks": [
+          "6f1cabddc586"
+        ]
+      }
+    ],
+    "ab.test.js›imports›list": [
+      {
+        "ship": "claude/project-thread-gym76x",
+        "by": "Claude, for JerryT2T",
+        "value": "combined: upstream runEnv plus opusAlias and setupFault",
+        "decided": true,
+        "at": "2026-12-22T17:41:26.386Z",
+        "hunks": [
+          "9ad6c4b86c27"
+        ]
+      }
+    ],
     "architecture.html›devops:count:hooks h4›value": [
       {
         "ship": "claude/project-thread-uvxn6w",
@@ -356,6 +392,18 @@
         "at": "2026-12-13T17:22:23.195Z",
         "hunks": [
           "92db1ce05f39"
+        ]
+      }
+    ],
+    "design-parity-measured-box/graders.js›roots, geometry line›match": [
+      {
+        "ship": "claude/project-thread-gym76x",
+        "by": "Claude, for JerryT2T",
+        "value": "worktree roots first, same check accepts a typographic minus and 'Runde 4'",
+        "decided": true,
+        "at": "2026-12-22T17:41:26.386Z",
+        "hunks": [
+          "70417ca764d0"
         ]
       }
     ],
@@ -613,6 +661,18 @@
         "at": "2026-11-24T22:29:55.197Z",
         "hunks": [
           "cbd1c568534a"
+        ]
+      }
+    ],
+    "load-governor.md›wake›conditions": [
+      {
+        "ship": "claude/project-thread-gym76x",
+        "by": "Claude, for JerryT2T",
+        "value": "upstream sentence kept, extended by: never a session whose own background work still ran",
+        "decided": true,
+        "at": "2026-12-22T17:41:26.386Z",
+        "hunks": [
+          "25cbd0dac325"
         ]
       }
     ],
@@ -2852,6 +2912,18 @@
         "at": "2026-11-24T21:54:36.106Z",
         "hunks": [
           "817193ed2824"
+        ]
+      }
+    ],
+    "project-threads.md›concept page row›pickup": [
+      {
+        "ship": "claude/project-thread-gym76x",
+        "by": "JerryT2T",
+        "value": "haiku watcher agent plus backstop cron replaces the session's own read-back check (ordered by Jerry 2026-12-22)",
+        "decided": true,
+        "at": "2026-12-22T17:41:26.386Z",
+        "hunks": [
+          "8d7ab27e3255"
         ]
       }
     ],

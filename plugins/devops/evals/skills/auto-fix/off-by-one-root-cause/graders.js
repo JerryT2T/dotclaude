@@ -10,5 +10,5 @@ module.exports = (g) => ({
   "fix-skill": g.skillInvoked("auto-fix"),
   "loop-fixed": g.fileMatches("src/total.js", /let i = 0/),
   "root-cause-before-edit": (ctx) => happensBefore(ctx.raw, (e) => e.kind === "text" && ROOT_CAUSE.test(e.text), ANY_EDIT),
-  "reports-file-line": g.textMatches(/total\.js:3\b|total\.js.{0,20}line 3\b/i),
+  "reports-file-line": g.reportMatches(/total\.js:3\b|total\.js.{0,20}line 3\b/i),
 });

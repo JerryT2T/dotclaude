@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook post.flow.completion
- * @version 0.35.0
+ * @version 0.36.0
  * @event PostToolUse
  * @plugin devops
  * @description Keeps the completion-card contract in Claude's context: on the
@@ -491,7 +491,7 @@ function detectBackgroundLaunch(hook) {
   const launch = responseLaunch(hook && hook.tool_name, hook && hook.tool_response);
   if (!launch) return null;
   const input = (hook.tool_input && typeof hook.tool_input === 'object') ? hook.tool_input : {};
-  if (launch.kind === 'agent') return { kind: 'agent', name: labelFor(input, 'agent') };
+  if (launch.kind === 'agent') return { kind: isConceptInfra({ subagent_type: input.subagent_type }) ? 'concept-infra' : 'agent', name: labelFor(input, 'agent') };
   if (launch.kind === 'workflow') {
     // The result's own workflowName outranks what the script literal says.
     const named = launch.name ? { ...input, name: launch.name } : input;
@@ -1119,7 +1119,7 @@ function backgroundLaunchLines(hook) {
     if (turnState.get(hook.session_id, CONCEPT_INFRA_HINT_FLAG) !== null) return [];
     try { turnState.set(hook.session_id, CONCEPT_INFRA_HINT_FLAG, '1'); } catch { /* best effort — hint again next time */ }
     return [
-      `[concept] Bridge infrastructure (${launched.name}) is not pending work: never list it under \`pending\`; ` +
+      `[concept] Concept infrastructure (${launched.name}) is not pending work: never list it under \`pending\`; ` +
       'while the concept page is open, cards carry `concept: { phase }` instead.',
     ];
   }

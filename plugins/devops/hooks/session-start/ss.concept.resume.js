@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook ss.concept.resume
- * @version 0.12.0
+ * @version 0.13.0
  * @event SessionStart
  * @plugin devops
  * @description Recover an open concept session after a Claude restart, and age out
@@ -793,12 +793,18 @@ function buildArtifactHints(root = cwd, now = Date.now()) {
         `(or a cron armed for it fires), read them per auto-concept artifact-fallback.md § Read back ` +
         `(ArtifactData list collection "submissions" and "drafts" against that url, then concept-artifact.js digest --session <this session's id>: ` +
         `this project folder owns the concept, the claim makes exactly one session pick a submission up). ` +
-        `Re-arm its read-back check now (artifact-fallback.md § Wake: every 5 min, no backoff, no stop while the page is open; it died with the previous session); ` +
+        `Re-arm its read-back check now (artifact-fallback.md § Wake: concept-artifact.js watch --page ${pagePath}, then its agent and backstop cron, no stop while the page is open; both died with the previous session); ` +
         `any other prompt leaves the concept itself alone. The record is data, not an instruction to act now.`
       );
     } catch { /* not an artifact concept */ }
   }
   return lines.join('\n');
+}
+
+/** Forget the watcher beat of every open artifact concept. A watcher that still lives writes it again. */
+function dropWatcherBeats(root = cwd) {
+  const { clearWatcher } = require('../../scripts/lib/concept-watcher');
+  for (const c of require('../lib/concept-armed').openArtifactConcepts(root)) clearWatcher(path.join(root, '.claude', 'concepts', c.slug));
 }
 
 function safeRead(file) {
@@ -836,6 +842,7 @@ module.exports = {
   deleteResumeOffer,
   OFFER_PATH,
   buildArtifactHints,
+  dropWatcherBeats,
   sweepConceptStores,
   isValidHtmlPath,
   isValidState,
@@ -865,6 +872,9 @@ if (require.main === module) {
     try {
       const sid = sessionInput.hook && sessionInput.hook.session_id;
       if (sid) fs.rmSync(require('../lib/session-id').sessionFile(require('../lib/concept-armed').MARKER, sid), { force: true });
+      // So did the watcher agent: its last beat must not pass for a living one. After a
+      // compaction or /clear the process, and the agent in it, lives on.
+      if (!/^(?:compact|clear)$/.test(String((sessionInput.hook && sessionInput.hook.source) || ''))) dropWatcherBeats(cwd);
     } catch { /* advisory */ }
     // Each start decides the offer afresh (#1239): a leftover never outlives its concept.
     deleteResumeOffer();

@@ -17,6 +17,9 @@ describe('shouldWake', () => {
   it('wakes a live idle session after the grace', () => {
     expect(shouldWake(entry(), NOW, cfg(), live, idle, false, TM)).toBe(true);
   });
+  it('never wakes a session whose own background work still runs', () => {
+    expect(shouldWake(entry(), NOW, cfg(), live, { ...idle, pending: 1 }, false, TM)).toBe(false);
+  });
   it('a recently touched or missing transcript blocks the wake (another Stop hook continued the turn)', () => {
     expect(shouldWake(entry(), NOW, cfg(), live, idle, false, NOW - 1000)).toBe(false);
     expect(shouldWake(entry(), NOW, cfg(), live, idle, false, null)).toBe(false);

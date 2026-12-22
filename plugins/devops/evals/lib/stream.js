@@ -38,6 +38,7 @@ function parseStream(raw) {
   const out = {
     sessionId: null,
     model: null,
+    servedModels: [],
     plugins: [],
     finalText: "",
     assistantText: [],
@@ -65,6 +66,8 @@ function parseStream(raw) {
       out.plugins = Array.isArray(ev.plugins) ? ev.plugins : [];
     } else if (ev.type === "assistant" && ev.message) {
       const msg = ev.message;
+      // `<synthetic>` marks a message the CLI wrote itself, not a model.
+      if (!subagent && msg.model && msg.model[0] !== "<" && !out.servedModels.includes(msg.model)) out.servedModels.push(msg.model);
       // The stream may emit one event per content block of the same message;
       // count each message's usage once.
       if (msg.id && !seenMessages.has(msg.id)) {

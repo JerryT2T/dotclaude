@@ -371,6 +371,11 @@ describe("prompt.knowledge.dispatch — the payload stays under the harness limi
     return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput.additionalContext : "";
   }
 
+  test("„teste ausführlich“ is no question about the test strategy (8 KB injected, 2026-12-21)", () => {
+    expect(run("Bitte teste ausführlich, wie gut das Plugin mit beiden Modellen läuft.")).not.toContain("test-strategy");
+    expect(run("Wann soll ich die Tests ausführen?")).toContain("test-strategy");
+  });
+
   test("two large real docs: the payload fits, each doc names its full path", () => {
     // ui-defaults.md (~18 KB) and test-strategy.md (~9.7 KB): before the cap
     // the first went in whole, the harness showed 2 KB and marked it delivered.

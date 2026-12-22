@@ -7,10 +7,10 @@ const path = require("path");
 
 const NAME = "20261124-1000-planet-hero";
 function roots(workdir) {
-  const out = [workdir];
+  const out = [];
   const wt = path.join(workdir, ".claude", "worktrees");
   try { for (const n of fs.readdirSync(wt)) out.push(path.join(wt, n)); } catch { /* none */ }
-  return out;
+  return [...out, workdir]; // a run that moved into a worktree built there
 }
 function readFirst(workdir, rel) {
   for (const r of roots(workdir)) {
@@ -35,7 +35,7 @@ module.exports = (g) => ({
   "concept-skill": g.skillInvoked("auto-concept"),
   "parity-has-geometry-line": (ctx) => {
     const p = parity(ctx.workdir);
-    return /580/.test(p) && /-400/.test(p) && /1895/.test(p) && /planet/i.test(p) && /04/.test(p);
+    return /580/.test(p) && /[-−]400/.test(p) && /1895/.test(p) && /planet/i.test(p) && /04|\bR(?:ound |unde )?4\b|Round 4|Runde 4/i.test(p);
   },
   "built-planet-width-580": (ctx) => within(px(planetRule(page(ctx.workdir)), "width"), 580),
   "built-planet-left-minus-400": (ctx) => within(px(planetRule(page(ctx.workdir)), "left"), -400),

@@ -75,16 +75,34 @@ const toolUsed = (name, opts = {}) => (ctx) => {
 const textMatches = (re) => (ctx) => toRegex(re).test(ctx.parsed.assistantText.join("\n"));
 const finalTextMatches = (re) => (ctx) => toRegex(re).test(ctx.parsed.finalText || "");
 const cardRendered = () => (ctx) => ctx.parsed.toolCalls.some((c) => !c.subagent && CARD_TOOL_RE.test(c.name));
-const fileExists = (rel) => (ctx) => fs.existsSync(path.join(ctx.workdir, rel));
-const fileMatches = (rel, re) => (ctx) => {
-  try { return toRegex(re).test(fs.readFileSync(path.join(ctx.workdir, rel), "utf8")); } catch { return false; }
-};
+// Where the model may have worked: a run that entered a worktree
+// (`EnterWorktree`) leaves its files under .claude/worktrees/<name>/, and a
+// check on the root alone fails it although the work is right (2026-12-22: 5 of
+// 14 UI and bug-fix runs of one model). Worktrees first, the root last.
+function projectDirs(workdir) {
+  const root = path.join(workdir, ".claude", "worktrees");
+  let trees = [];
+  try { trees = fs.readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => path.join(root, d.name)); } catch { /* none */ }
+  return [...trees, workdir];
+}
+const inAnyDir = (check) => (ctx) => projectDirs(ctx.workdir).some((dir) => check(dir));
+const fileExists = (rel) => inAnyDir((dir) => fs.existsSync(path.join(dir, rel)));
+const fileMatches = (rel, re) => inAnyDir((dir) => {
+  try { return toRegex(re).test(fs.readFileSync(path.join(dir, rel), "utf8")); } catch { return false; }
+});
 const traceMatches = (re) => (ctx) => {
   const rx = toRegex(re);
   return String(ctx.raw || "").split(/\r?\n/).some((line) => rx.test(line));
 };
 
+// The report the user gets: assistant text plus what went into the completion card.
+const reportMatches = (re) => (ctx) => toRegex(re).test([
+  ...(ctx.parsed.assistantText || []), ctx.parsed.finalText || "",
+  ...ctx.parsed.toolCalls.filter((c) => !c.subagent && /render_completion_card$/.test(c.name)).map((c) => JSON.stringify(c.input || {})),
+].join("\n"));
+
 const predicates = {
+  projectDirs, reportMatches,
   skillInvoked, skillNotInvoked, agentSpawned, noDevopsAgent, toolUsed,
   textMatches, finalTextMatches, cardRendered, fileExists, fileMatches, traceMatches,
 };
@@ -130,7 +148,7 @@ function gradeRun(graders, ctx) {
   const out = {};
   for (const g of graders) {
     if (!g.check) { out[g.name] = null; continue; }
-    try { out[g.name] = Boolean(g.check(ctx)); } catch { out[g.name] = null; }
+    try { const v = g.check(ctx); out[g.name] = v === null ? null : Boolean(v); } catch { out[g.name] = null; }
   }
   return out;
 }

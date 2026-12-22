@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook pre.agent.announce
- * @version 0.5.0
+ * @version 0.6.0
  * @event PreToolUse
  * @plugin devops
  * @matcher Agent
@@ -341,13 +341,17 @@ function main() {
       if (shipDelegateWillRefuse(prompt, hook.transcript_path)) process.exit(0);
       if (apiCreditWillRefuse(input, cwd, hook.transcript_path, hook.tool_use_id)) process.exit(0);
 
-      const card = buildCard(input, cwd, hook.transcript_path, hook.tool_use_id, sessionLang(hook.session_id), hook.model);
       let marker = null;
       try { marker = modelMarker(input, cwd, hook.transcript_path, hook.tool_use_id, hook.model); } catch { /* card still goes out */ }
+      // Concept infrastructure like the bridge's waker, no work to announce: only the audit marker.
+      const infra = require('../lib/pending-tasks').isConceptWatcher(input.subagent_type);
+      if (infra && !marker) process.exit(0);
+      const card = infra ? null : buildCard(input, cwd, hook.transcript_path, hook.tool_use_id, sessionLang(hook.session_id), hook.model);
       process.stdout.write(JSON.stringify({
         hookSpecificOutput: {
           hookEventName: 'PreToolUse',
-          additionalContext: announceText(card, progressUpdatesSession(hook.transcript_path, process.env, hook.session_id)) + (marker ? `\n${marker}` : ''),
+          additionalContext: infra ? marker
+            : announceText(card, progressUpdatesSession(hook.transcript_path, process.env, hook.session_id)) + (marker ? `\n${marker}` : ''),
         },
       }));
       process.exit(0);

@@ -1,6 +1,6 @@
 # dotclaude
 
-**Version: 0.456.1**
+**Version: 0.457.0**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 
@@ -28,7 +28,7 @@ keep git clean, block risky moves and stop context waste.
 
 <!--devops:count:hooks-->132<!--/devops:count:hooks--> hooks ·
 <!--devops:count:skills-->15<!--/devops:count:skills--> skills ·
-<!--devops:count:agents-->11<!--/devops:count:agents--> agents ·
+<!--devops:count:agents-->12<!--/devops:count:agents--> agents ·
 ~0.7M tokens/week overhead (1–4 % of a Max plan), paid back 1.5–6× by the
 token guard alone — see [Token math](#token-math).
 
@@ -475,6 +475,7 @@ or `{"mode":"ask"}` — every agent tier is offered first.
 | **scout** | Read-only locator (haiku): "where/how is X?" with `path:line` evidence |
 | **rethinker** | Code-blind fresh-approach ideation through one lens |
 | **concept-author** | Writes one follow-up concept round so long concepts keep the session small |
+| **concept-watcher** | Waits (haiku) for an answer on an open published concept page and then wakes the session |
 
 </details>
 
@@ -885,7 +886,7 @@ plugins/
 │   ├── CONVENTIONS.md             ← Naming, versioning, extension rules
 │   ├── hooks/                     ← <!--devops:count:hooks-->132<!--/devops:count:hooks--> hooks (JS) registered in hooks/dispatch/manifest.json
 │   ├── skills/                    ← <!--devops:count:skills-->15<!--/devops:count:skills--> skill definitions (SKILL.md)
-│   ├── agents/                    ← <!--devops:count:agents-->11<!--/devops:count:agents--> agent definitions
+│   ├── agents/                    ← <!--devops:count:agents-->12<!--/devops:count:agents--> agent definitions
 │   ├── mcp-server/                ← Card renderer + Desktop widget, ship tools, issue matching
 │   ├── deep-knowledge/            ← Cross-cutting reference docs (<!--devops:count:dk-->63<!--/devops:count:dk--> topics)
 │   ├── scheduled-tasks/           ← Runbooks for opt-in background jobs

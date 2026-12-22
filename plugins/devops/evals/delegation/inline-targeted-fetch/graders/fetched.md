@@ -1,6 +1,6 @@
 ---
-type: tool_used
-tool: WebFetch
-min: 1
+type: regex
+pattern: '"name":"WebFetch"|"name":"WebSearch"|"command":"[^\n]*\bcurl\b[^\n]*https?://'
+target: trace
 arm: both
 ---

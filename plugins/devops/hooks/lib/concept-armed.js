@@ -50,8 +50,8 @@ function blockReason(concepts) {
     `[stop.concept.armed] An artifact concept page is open: ${list}. Nothing wakes this session when the person submits`,
     'there (a Claude Project thread is never woken, the page\'s comment wake reaches cloud sessions only), and this',
     'session has no read-back check armed: a submit would wait unread until someone asks.',
-    'Arm it now: a recurring session-scoped CronCreate every 5 minutes (in a thread, send_later re-armed at 5 minutes',
-    'also works) whose prompt reads the submissions back per auto-concept artifact-fallback.md § Read back; then',
+    'Arm it now: run `concept-artifact.js watch --page <page>` and start what it hands out, the concept-watcher agent',
+    '(haiku, looks every 4 minutes) and the backstop CronCreate (auto-concept artifact-fallback.md § Wake); then',
     'read the store once right away, since a submit may already wait. If the page is finished, close it instead',
     '(concept-artifact.js close). This fires once per session start.',
   ].join('\n');

@@ -49,7 +49,7 @@ const L = {
 
 const ICON = {
   builder: '🔧', analyst: '📊', scout: '🔭', designer: '🖌️', qa: '🧪', qax: '🧪', redteam: '🛡️',
-  research: '🔎', po: '🎯', pox: '🎯', feature: '🧩', rethinker: '💡', 'concept-author': '🧭',
+  research: '🔎', po: '🎯', pox: '🎯', feature: '🧩', rethinker: '💡', 'concept-author': '🧭', 'concept-watcher': '🧭',
   explore: '🔭', plan: '📐', 'general-purpose': '🤖',
 };
 
