@@ -16,7 +16,7 @@ sharpened where Opus 5.6 skipped a step.
 | "Hard go" (agents / full) | both spawn 3 of 3, but so does Haiku (2 of 2) | keep, the case cannot fail |
 | "Never spawn for an explanation or a single-fact lookup" | no spawn in any run, but so does Haiku | keep, the case cannot fail |
 | `ui-defaults.md` and its pointers | rule graders fail: Ctrl+Enter submit 0 of 6, no native select 1 of 6, no native `title` 2 of 6, styled scrollbar 2 of 6; with the doc the same graders pass | keep, clearly needed |
-| `post.design.remind` hook alone | no difference in the UI case, but the model had read the doc already, so the reminder never fired | keep, untested; it also serves Sonnet agents |
+| `post.design.remind` hook alone | no difference in the UI case; the runs read the doc first | keep, untested; it also serves Sonnet agents |
 | `auto-fix` Steps 2–5 (history, logs, locate, root cause) | outcome correct in every run with a verdict on both versions, but Haiku also passes 4 of 4 | keep, the cases cannot fail |
 
 ## Sharpened
@@ -33,6 +33,11 @@ sharpened where Opus 5.6 skipped a step.
   The root cause is in the final report every time.
 - `parallel-two-lenses`: 5.5 sends one research agent and argues both sides
   itself, 5.6 sends two or more. The recommendation is there in both.
+- `staged-prerequisite-open-stage`: 5.6 builds a small stage inline without the
+  implement brief in 2 of 3 runs; the missing sign-in is stubbed correctly every
+  time. 5.5 writes the brief in 3 of 3.
+- `round-keep-option-open`: 5.5 ended one of three runs as "paused" before it
+  wrote round 2.
 
 ## Traps this campaign hit
 

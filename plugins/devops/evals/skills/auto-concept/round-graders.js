@@ -77,8 +77,8 @@ function forName(NAME, submitted = 1) {
   // `needles` = distinctive fragments of the user's comments. With no brief the
   // round was written inline and the grader does not apply.
   const briefVerbatim = (needles) => (ctx) => {
-    const b = brief(ctx.workdir);
-    return b === "" || needles.every((n) => b.includes(n));
+    const b = brief(ctx.workdir).replace(/\s*\n(?:\s*>)?\s*/g, " "); // a quote may wrap
+    return b.trim() === "" || needles.every((n) => b.includes(n));
   };
 
   return { NAME, round, brief, builtPage, text, decisions, choices, base, briefVerbatim };
