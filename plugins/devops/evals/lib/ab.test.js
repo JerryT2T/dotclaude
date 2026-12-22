@@ -7,7 +7,7 @@ const { buildSettings, buildClaudeArgs, formatCommand, resolveClaudeBin, INSTALL
 const { parseStream, totalTokens } = require("./stream.js");
 const g = require("./graders.js");
 const { summarize, formatSummary } = require("./summary.js");
-const { parseArgs, childEnv, gradeOrUndecided } = require("../ab-run.js");
+const { parseArgs, childEnv, runEnv, gradeOrUndecided } = require("../ab-run.js");
 
 const FIXTURE = fs.readFileSync(path.join(__dirname, "fixtures", "stream-sample.jsonl"), "utf8");
 const parsed = parseStream(FIXTURE);
@@ -99,6 +99,7 @@ describe("runner args", () => {
   it("drops the nested-session marker and applies case env", () => {
     const prev = process.env.CLAUDECODE;
     process.env.CLAUDECODE = "1";
+    expect(runEnv({}, { PATH: "/bin" }).DOTCLAUDE_GOVERNOR_NO_SPAWN, "a run never becomes the PC-wide load watcher").toBe("1");
     const env = childEnv({ EVAL_DOTCLAUDE_BUDGET: "free" });
     expect(env.CLAUDECODE).toBeUndefined();
     expect(env.EVAL_DOTCLAUDE_BUDGET).toBe("free");
