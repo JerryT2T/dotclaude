@@ -44,6 +44,16 @@ describe("own note layer against mock CSS", () => {
     expect(src).toMatch(/\.upin-bubble:is\(:hover, :focus-within\) \.anno-bubble-question \{ white-space: normal;/);
   });
 
+  // Without a fixed width the wrapped text shrank the bubble from 280px to
+  // 180px on hover, so a pointer at its edge lost :hover and it flickered.
+  // Measured in a browser for all four sides: same width, taller only.
+  test("a saved own note keeps its collapsed width on hover", () => {
+    const rule = src.match(/^\.upin-bubble:is\(:hover, :focus-within\) \{[^}]*\}/m)?.[0] ?? "";
+    expect(rule).toContain("width: max-content;");
+    expect(rule).not.toContain("max-width");
+    expect(src).toMatch(/\.upin-bubble:is\(:hover, :focus-within\) \.anno-bubble-question \{[^}]*overflow-wrap: anywhere;/);
+  });
+
   test("the open editor still rises above the annotation layer", () => {
     expect(src).toMatch(/\.upin-layer:has\(\.upin\[data-editing="true"\]\) \{ z-index: 45 !important; \}/);
   });
