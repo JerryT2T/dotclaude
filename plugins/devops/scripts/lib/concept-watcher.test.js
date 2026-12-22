@@ -96,13 +96,14 @@ describe("digest names a missing watcher", () => {
 describe("waitStep", () => {
   test("holds the pause, beats, and prints the filter of that moment", async () => {
     let t = 1_000_000;
-    W.writeWatcher(dir, { id: "w1", started_at: t, at: t });
+    W.writeWatcher(dir, { id: "w1", started_at: t, looked_at: t, at: t });
     const slept = [];
     const wait = async (ms) => { slept.push(ms); t += ms; if (slept.length === 3) digest({ submission_id: "late" }); };
     const line = await step("w1", { first: false, now: () => t, wait });
     expect(slept.reduce((a, b) => a + b, 0)).toBe(W.PAUSE_MS);
-    expect(line).toBe('QUERY [{"field":"submission_id","op":"not-in","value":["late"]}]');
-    expect(W.readWatcher(dir)).toEqual({ id: "w1", started_at: 1_000_000, at: t });
+    expect(line).toBe("AGAIN"); // half a pause: the next call looks
+    expect(await step("w1", { first: false, now: () => t, wait })).toBe('QUERY [{"field":"submission_id","op":"not-in","value":["late"]}]');
+    expect(W.readWatcher(dir)).toEqual({ id: "w1", started_at: 1_000_000, looked_at: t, at: t });
   });
   test("ends when the page closes, another watcher took over, or it grew old", async () => {
     W.writeWatcher(dir, { id: "w2", started_at: 0, at: 0 });
@@ -115,9 +116,10 @@ describe("waitStep", () => {
     expect(await step("w1")).toMatch(/^QUERY /);
     expect(W.readWatcher(dir).id).toBe("w1");
   });
-  test("the beat outlives a pause plus a slow look", () => {
-    expect(W.STALE_MS).toBeGreaterThan(2 * W.PAUSE_MS);
-    expect(W.PAUSE_MS).toBeLessThan(300_000); // the Bash timeout the agent passes, and its 5-minute cache
+  test("one call ends before the default Bash timeout moves it to the background; the beat outlives several", () => {
+    expect(W.PAUSE_MS).toBeLessThan(120_000);
+    expect(W.LOOK_MS).toBeLessThanOrEqual(2 * W.PAUSE_MS);
+    expect(W.STALE_MS).toBeGreaterThan(4 * W.PAUSE_MS);
   });
   test("the printed WAIT and END commands run as they are", () => {
     const { agent } = A.run({ cmd: "watch", page: PAGE, root });

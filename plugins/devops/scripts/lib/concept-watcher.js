@@ -9,8 +9,8 @@
  *   it catches an agent that died silently and keeps an idle Desktop session open.
  *
  *   The decisions are made here, not by the small model: `wait` holds the pause and prints
- *   the exact filter for the next look, or that the watch is over. The beat file
- *   `.claude/concepts/<slug>/watcher.json` {id, started_at, at} says which watcher is the
+ *   that it goes on (`AGAIN`), the exact filter for the next look, or that the watch is over. The beat file
+ *   `.claude/concepts/<slug>/watcher.json` {id, started_at, looked_at, at} says which watcher is the
  *   current one and whether it lives.
  */
 'use strict';
@@ -19,7 +19,14 @@ const fs = require('fs');
 const path = require('path');
 
 const FILE = 'watcher.json';
-const PAUSE_MS = 240 * 1000;
+/**
+ * One `wait` call. Claude Code moves a subagent's foreground command to the background after
+ * 180 s, and earlier at the default Bash timeout of 120 s: the agent then ends its turn and
+ * wakes the session for nothing (both live runs of 2026-12-22 did). So a pause is two calls.
+ */
+const PAUSE_MS = 110 * 1000;
+/** Time between two looks at the store. */
+const LOOK_MS = 210 * 1000;
 /** No beat for this long: the watcher is dead (a beat comes every pause). */
 const STALE_MS = 10 * 60 * 1000;
 /** A watcher's context grows with every look; a fresh one is cheaper than an old one. */
@@ -116,7 +123,7 @@ const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
 /**
  * One step of the watcher: pause (unless `now`), then say what to do. Ends early when the
  * page is closed or another watcher took over.
- * @returns {Promise<string>} `QUERY <filter json>` or `END <CLOSED|REPLACED|EXPIRED>`
+ * @returns {Promise<string>} `AGAIN`, `QUERY <filter json>` or `END <CLOSED|REPLACED|EXPIRED>`
  */
 async function waitStep({ dir, id, first, readRecord, pauseMs = PAUSE_MS, tickMs = 5000, now = Date.now, wait = sleep }) {
   const until = now() + (first ? 0 : pauseMs);
@@ -128,14 +135,16 @@ async function waitStep({ dir, id, first, readRecord, pauseMs = PAUSE_MS, tickMs
     const startedAt = w && Number.isFinite(w.started_at) ? w.started_at : now();
     if (now() - startedAt >= MAX_AGE_MS) return 'END EXPIRED';
     if (now() >= until) {
-      writeWatcher(dir, { id, started_at: startedAt, at: now() });
-      return `QUERY ${JSON.stringify(unseenFilter(rec))}`;
+      const lookedAt = w && Number.isFinite(w.looked_at) ? w.looked_at : 0;
+      const look = first || now() - lookedAt >= LOOK_MS;
+      writeWatcher(dir, { id, started_at: startedAt, looked_at: look ? now() : lookedAt, at: now() });
+      return look ? `QUERY ${JSON.stringify(unseenFilter(rec))}` : 'AGAIN';
     }
     await wait(Math.min(tickMs, Math.max(1, until - now())));
   }
 }
 
 module.exports = {
-  AGENT, BACKSTOP_CRON, FALLBACK_CRON, STALE_MS, MAX_AGE_MS, MAX_IDS, PAUSE_MS,
+  AGENT, BACKSTOP_CRON, FALLBACK_CRON, STALE_MS, MAX_AGE_MS, MAX_IDS, PAUSE_MS, LOOK_MS,
   watcherPath, readWatcher, writeWatcher, clearWatcher, isAlive, unseenFilter, seenOf, launchSpec, waitStep,
 };
