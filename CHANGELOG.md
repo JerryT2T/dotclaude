@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.454.0] — 2026-12-22
+
+### Added
+- Quiet output style: when expected work has to wait or takes much longer than announced, Claude says so once in a message (what it waits for, what continues by itself, whether you must act), not only on the checklist.
+
+### Changed
+- Quiet output style: about 12 % shorter, since every model call carries it; a test caps its size at 8 KB.
+
+### Fixed
+- Quiet output style in Claude Projects threads: no second text after the posted answer, which reached no one.
+
+## [0.453.0] — 2026-12-22
+
+### Changed
+- Claude Projects threads: the devops band row now starts with the footer's look, a pressable "devops ›" and Wk / Fb coloured by pace, instead of a plain status line. As a trial the same also goes beside the prompt box (not pressable there, the app allows no buttons in that slot).
+
 ## [0.452.0] — 2026-12-22
 
 ### Added
