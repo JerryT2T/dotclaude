@@ -193,7 +193,16 @@ thread panel raises no `SessionMode` row, so the plain status line
 first, no 🟢 and no "aktiv"; inactive keeps 🔴 + reason). Unlike the footer it
 lists every window with data (`threadBars`), not only the due ones: it is the
 thread's only usage display, so a calm week read a bare "devops aktiv" (2026-12-20),
-refreshed on every `session.measure`, and is never cleared.
+refreshed on every `session.measure`. Since 2026-12-22 that status line is only
+the stand-in before the first draw: the footer's look ("devops ›" with the Home
+chip, usage coloured by marker level via `footerBarEl`) leads the `slim` row
+(`threadWordRow`), and the status line is cleared once it drew. The row the
+thread panel draws under its prompt ("Opus 5.6 Mittel") is the panel's own, no
+mod reaches it (mods reference § Render sites: `SessionMode` is Terminal and
+Desktop only; Remote Control views draw nothing of a mod). As a trial the same
+word + usage also go to `BesidePrompt` (2.1.331+, not documented for threads);
+that slot draws only Box, Text and Client, so the word there is not pressable.
+Once it draws (`besideDrawn`), the slim row drops its copy.
 No card part (title, heading, points, buttons, time), no rail, no bars row.
 Recap, concept offer, info card, batch and cleanup run rows stay, without the
 fixed info width. The mod cannot measure width, so the switch is the thread
