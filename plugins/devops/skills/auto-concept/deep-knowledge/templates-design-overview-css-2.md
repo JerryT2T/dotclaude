@@ -130,9 +130,12 @@ body.upin-armed section[data-screen][data-screen-active="true"] * { cursor: cros
 }
 .anno-bubble-summary:not(#_) { padding: 0.45rem 0.7rem; margin: 0; color: var(--text-color, #c9d1d9); }
 /* A saved own note shows its full text on hover or keyboard focus, never only
-   the cut-off first line. */
-.upin-bubble:is(:hover, :focus-within) .anno-bubble-question { white-space: normal; overflow: visible; }
-.upin-bubble:is(:hover, :focus-within) { max-width: min(360px, 80vw); z-index: 2; }
+   the cut-off first line. It keeps the collapsed width and grows in height
+   only: once the text may wrap, shrink-to-fit (the pin wrapper is 28px wide)
+   falls back to the 180px minimum, the edge slides out from under the pointer,
+   :hover ends and the bubble flips open and shut without end. */
+.upin-bubble:is(:hover, :focus-within) .anno-bubble-question { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+.upin-bubble:is(:hover, :focus-within) { width: max-content; z-index: 2; }
 .upin[data-flip-x="true"] .upin-editor { left: auto; right: 32px; }
 .upin[data-flip-y="true"] .upin-editor { top: auto; bottom: 30px; }
 .upin-editor[hidden] { display: none; }
