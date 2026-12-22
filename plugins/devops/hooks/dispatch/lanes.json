@@ -447,6 +447,9 @@
       "hooks/lib/git-sync-bg.js",
       "hooks/lib/knowledge-anchor.js"
     ],
+    "ss.concept.resume": [
+      "scripts/lib/concept-watcher.js"
+    ],
     "pre.merge.guard": [
       "hooks/lib/knowledge-anchor.js"
     ],
@@ -464,6 +467,9 @@
       "hooks/lib/git-sync-bg.js",
       "hooks/lib/knowledge-anchor.js",
       "hooks/lib/merge-queue.js"
+    ],
+    "prompt.skill.enforce": [
+      "scripts/lib/concept-watcher.js"
     ]
   }
 }
