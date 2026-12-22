@@ -307,6 +307,9 @@ Pick the wording that matches the `[ui-locale: ...]` hint injected by
 
 ## Completion cards while the concept is open
 
+Holds for a bridge page and for an artifact page alike (`artifact-fallback.md`
+step 7: there the `url` is the artifact's).
+
 Every turn that ends with the concept still open — right after opening the
 page, after each processing round, after a stale wake — renders its completion
 card with the `concept` field **and `cwd` set to the session cwd** (where

@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.455.2] — 2026-12-22
+
+### Fixed
+- Concept pages: the bubble of a saved own note no longer flickers open and shut when the pointer rests near its edge; it keeps its width on hover and only grows in height.
+
+## [0.455.1] — 2026-12-22
+
+### Fixed
+- Ship under machine load: a build that the project's own time limit ends while the PC is busy counts as a load timeout, not as a broken build, and the ship waits and tries again up to three times. Build, lint and test steps can read how long they may run from `DEVOPS_STEP_TIMEOUT_SEC`. (#1405)
+- Concept page: when the connection to Claude is gone for three minutes, a submitted round says so and names the way back (write "continue" in the chat) instead of "reconnecting" forever. In a Claude Projects thread the connection is restored without asking. (#1406)
+- Completion card: a concept page published as an artifact now gets "Concept öffnen" as the first button while it waits for decisions, with no ship button beside it. (#1407)
+- Concept rounds: a solution you propose in a note counts as decided in the next round, also with "maybe" in front, and is no longer asked again. (#1408)
+
 ## [0.455.0] — 2026-12-22
 
 ### Added

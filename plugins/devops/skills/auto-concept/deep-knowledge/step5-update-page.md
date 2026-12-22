@@ -119,7 +119,8 @@ first (`step2-build.md` § Legacy pages).
    the new round.
 4.5. **Coverage:** run `concept-coverage.js` on the saved payload and fill
    every evidence slot of `checks/NN.md` (SKILL.md Step 5c); a `REPEAT` line
-   is fixed in this round before the reload.
+   is fixed in this round before the reload. A `PROPOSAL` line needs evidence
+   that the proposal stands there as settled text and no decision offers it.
 5. POST to the bridge: `curl -s -X POST http://localhost:{port}/reload`.
    The browser's `pollReload` loop sees the counter bump and calls
    `location.reload()`. The reload lands on the new active iteration

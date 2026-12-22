@@ -245,6 +245,9 @@ Step 5a/5b are done:
      `data-source-quote`, unpreselected `d-confirm`);
    - the user's feedback in their own words: comments verbatim, decisions as a
      list;
+   - a `Fest steht` list: every decision, and every solution the user proposed
+     in a note or comment, verbatim and also when hedged (`decision-modes.md`
+     § Rules). Such a proposal never goes under open points;
    - attachment paths (screenshots: the agent opens them);
    - what to carry over from the previous round;
    - open points;

@@ -721,6 +721,39 @@ describe("ship_build — machine load: the governor is asked before every heavy 
   });
 });
 
+describe("ship_build — a project's own build guard under machine load (#1405)", () => {
+  const PRESSED = { pressed: true, reason: "priority:game.exe", text: "CPU: game.exe has priority" };
+  const GUARD = "[build-guard] ng build exceeded the 300000ms hard ceiling\n";
+  const build = (p) => { spawn.mockImplementation((cmd) => (String(cmd).includes("npm run build") ? proc(p) : proc())); };
+  const go = () => handler({ cwd: CWD, buildCmd: "npm run build", lintCmd: null, testCmd: null, buildIdOnly: false });
+
+  test("the step's process learns how long it may run, raises included; the environment stays", async () => {
+    await go();
+    const env = spawn.mock.calls.find(([c]) => String(c).includes("npm run build"))[1].env;
+    expect(Number(env.DEVOPS_STEP_TIMEOUT_SEC)).toBeGreaterThan(1400); // 25 min ceiling − 1 min margin
+    expect(env.CLAUDE_PLUGIN_ROOT).toBe(PLUGIN_ROOT);
+  });
+
+  test.each([["stderr", { stderr: GUARD }], ["stdout beside other stderr", { stdout: GUARD, stderr: "warning x\n" }]])("ended by its own guard on a pressed machine → a load timeout (%s)", async (_n, streams) => {
+    machinePressed.mockImplementation(() => PRESSED);
+    build({ status: 1, ...streams });
+    const res = await go();
+    expect(res.success).toBe(false);
+    expect(res.timeoutHit).toMatchObject({ step: "build", inner: true, reason: "priority:game.exe" });
+  });
+
+  test("the same line on a free machine, or a real build error under load, stays a red build", async () => {
+    machinePressed.mockImplementation(() => ({ pressed: false }));
+    build({ status: 1, stderr: GUARD });
+    expect((await go()).timeoutHit).toBeUndefined();
+    machinePressed.mockImplementation(() => PRESSED);
+    for (const line of ["error TS2322: Type 'string' is not assignable", "bundle initial exceeded maximum budget. Budget 500.00 kB was not met by 12 kB", "Test timed out after 5000ms", "build: connect timed out after 30 s", "Module exceeded 3 ms budget limit"]) {
+      build({ status: 1, stderr: `${line}\n` });
+      expect((await go()).timeoutHit, line).toBeUndefined();
+    }
+  });
+});
+
 describe("ship_build — a step at its limit on a pressed machine gets more time in place", () => {
   const PRESSED = { pressed: true, resources: ["cpu"], reason: "priority:game.exe", text: "CPU: game.exe has priority" };
   let child;
