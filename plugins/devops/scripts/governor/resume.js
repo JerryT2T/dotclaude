@@ -46,6 +46,10 @@ function shouldWake(e, now, cfg, liveIds, turn, waiter, transcriptMtime) {
   if (!r.enabled || !r.wake || !e || e.status !== 'ready' || e.resumedAt || e.wokenAt) return false;
   if (!e.sessionId || !SAFE_ID.test(e.sessionId) || !e.registered || !liveIds.has(e.sessionId)) return false;
   if (!turn || turn.turnRunning !== false || waiter) return false;
+  // Its own background work still runs: the end of that work wakes the session. A headless second copy
+  // finds those tasks missing and writes them into the shared transcript as stopped, and the finish
+  // notification never reached the session (2026-12-21: a test campaign lay finished for four hours).
+  if (turn.pending > 0) return false;
   const grace = Number.isFinite(r.wakeGraceMs) ? r.wakeGraceMs : 300000;
   // Stop also fires when another Stop hook blocks and the turn continues: a transcript written within
   // the grace says the session still works. No transcript found = no proof of idleness = no wake.

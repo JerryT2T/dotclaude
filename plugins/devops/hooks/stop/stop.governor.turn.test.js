@@ -27,4 +27,13 @@ describe("governor turn flag", () => {
     stop.main({ session_id: "s1", agent_id: "sub" });
     expect(T.readTurn(p, "s1").turnRunning).toBe(true);
   });
+
+  test("stop counts the background work still running", () => {
+    const p = paths(home);
+    const task = (id, status) => ({ id, type: "shell", status, command: "node pool.js", description: "Run tests" });
+    stop.main({ session_id: "s1", background_tasks: [task("b1abc234", "running"), task("b2abc234", "completed")] });
+    expect(T.readTurn(p, "s1")).toMatchObject({ turnRunning: false, pending: 1 });
+    stop.main({ session_id: "s1", background_tasks: [] });
+    expect(T.readTurn(p, "s1").pending).toBeUndefined();
+  });
 });
