@@ -1089,17 +1089,17 @@ function formatResetSpaced(minutes) {
   return h + ' h ' + m + ' m';
 }
 
-/** Terminal fallback glyph bar: ▰ time elapsed · │ usage marker · ▱ time left. */
+/** Terminal fallback glyph bar: ▰ time elapsed · │ usage marker with its number right behind it ("│45% ▱▱") · ▱ time left. */
 function budgetGlyphBar(pct, elapsedPct, width = BUDGET_BAR_WIDTH) {
   const usagePos = Math.min(width - 1, Math.round(clampPct(pct) / 100 * width));
   const elapsedEnd = Math.round(clampPct(elapsedPct) / 100 * width);
   let bar = '';
   for (let i = 0; i < width; i++) {
-    if (i === usagePos) bar += '│';
+    if (i === usagePos) bar += '│' + Math.round(pct) + '% ';
     else if (i < elapsedEnd) bar += '▰';
     else bar += '▱';
   }
-  return bar;
+  return bar.trimEnd();
 }
 
 /**
@@ -1212,11 +1212,18 @@ function buildBudgetModel(usageData, delta5h, deltaWk, healthLine, lang = 'de') 
   return { omitted: bars.length === 0, bars, warn, contextHealth: healthLine || '' };
 }
 
-function renderBudgetLineMd(budget) {
+/** The terminal line's bar names and its reset text; the widget has its own in card-widget.js. */
+const BUDGET_LINE_TEXT = {
+  de: { Wk: 'Woche gesamt', Fb: 'Woche Fable', '5h': '5 Stunden', left: (t) => 'noch ' + t },
+  en: { Wk: 'Week total', Fb: 'Week Fable', '5h': '5 hours', left: (t) => t + ' left' },
+};
+
+function renderBudgetLineMd(budget, lang = 'de') {
   if (!budget) return '';
   if (budget.expiredNote) return budget.expiredNote;
   if (budget.omitted) return '';
-  const segs = budget.bars.map(b => b.label + ' ' + budgetGlyphBar(b.pct, b.elapsedPct) + ' ' + b.watermark);
+  const text = BUDGET_LINE_TEXT[lang] || BUDGET_LINE_TEXT.de;
+  const segs = budget.bars.map(b => (text[b.label] || b.label) + ' ' + budgetGlyphBar(b.pct, b.elapsedPct) + '  ' + (/\d/.test(b.watermark) ? text.left(b.watermark) : b.watermark));
   let line = (budget.warn ? '⚠ ' : '') + segs.join('   ');
   if (budget.contextHealth) line += '   ' + budget.contextHealth;
   return line;
@@ -2621,7 +2628,7 @@ function renderCard(input, usageData, delta5h, deltaWk, healthLine, buildId, { t
     if (input._overridesLine) parts.push(input._overridesLine);
     const ladderLine = renderChannelLadderMd(buildChannelLadder(input), lang);
     if (ladderLine) parts.push(ladderLine);
-    const budgetLine = renderBudgetLineMd(buildBudgetModel(usageData, delta5h, deltaWk, healthLine, lang));
+    const budgetLine = renderBudgetLineMd(buildBudgetModel(usageData, delta5h, deltaWk, healthLine, lang), lang);
     if (budgetLine) parts.push(budgetLine);
     if (input._staleServerLine) parts.push(input._staleServerLine);
   } else if (resultLines[0]) {

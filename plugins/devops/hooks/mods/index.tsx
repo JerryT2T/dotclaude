@@ -90,6 +90,8 @@ import {
   BUDGET_BAR_SIZE,
   budgetBars,
   budgetBarSvg,
+  barName,
+  TIME_COLOR,
   budgetFrom,
   fableFromLive,
   budgetForBand,
@@ -586,21 +588,25 @@ function statusWordEl($: EngineInterface, c: { Box: any; Button: any; Text: any 
 /**
  * One usage item of the footer (SessionMode row or the line under the input). The ONE place that decides how a bar is
  * drawn there: only Text shows in that slot (Svg and Box-drawn bars are not drawn, verified on a real Desktop 2026-11-29),
- * the owner chose the number form "Wk 83%" (no bar, no reset time); the marker level is the text colour (yellow / red as
+ * the owner chose the number form "Gesamt 83%" (no bar, no reset time); the marker level is the text colour (yellow / red as
  * on the card, white = dim). No space before "%": the Desktop slot cut "Fb 100 %" to "Fb 100…" with two items inline
  * (owner, 2026-12-04); the slot's width is the app's, the mod can only stop its own parts from shrinking and stay narrow.
  */
-function footerBarEl(bar: BudgetBar, c: { Text: any }) {
+function footerBarEl(bar: BudgetBar, c: { Text: any }, loc: Locale) {
   const { Text } = c
   const tone = bar.level === 'red' ? { color: STATUS_RED } : bar.level === 'yellow' ? { color: AMBER }
     : bar.level === 'green' ? { color: STATUS_GREEN } : bar.level === 'mint' ? { color: MINT } : { dimColor: true }
-  // The slot draws no animation: an arrow names the direction instead (▲ ahead of time, ▼ behind it).
-  const dir = bar.level === 'red' || bar.level === 'yellow' ? '▲' : bar.level === 'green' || bar.level === 'mint' ? '▼' : ''
   return (
     <Text key={`footer-bar-${bar.label}`} {...tone}>
-      {`${bar.label} ${Math.round(bar.pct)}%${dir}`}
+      {footerBarText(bar, loc)}
     </Text>
   )
+}
+
+/** The item's text. The slot draws no animation: an arrow names the direction instead (▲ ahead of time, ▼ behind it). */
+function footerBarText(bar: BudgetBar, loc: Locale): string {
+  const dir = bar.level === 'red' || bar.level === 'yellow' ? '▲' : bar.level === 'green' || bar.level === 'mint' ? '▼' : ''
+  return `${barName(bar.label, loc)} ${Math.round(bar.pct)}%${dir}`
 }
 
 /**
@@ -612,21 +618,27 @@ function footerBarEl(bar: BudgetBar, c: { Text: any }) {
  * engine mode label already takes that room: then the group moves under the input (footerUsageInline).
  */
 const FOOTER_USAGE_INLINE_MAX = 2
+/**
+ * ... and only while their text fits that measured room (16 characters). The spelled-out names ("Gesamt 45%▲ Fable 48%▲",
+ * owner 2026-12-22) are longer, so two weekly items go to the line under the input instead of being cut.
+ */
+const FOOTER_USAGE_INLINE_CHARS = 16
 /** The engine's mode labels the SessionMode row drew last (focus, memory paused): the PromptHint hook reads them for the same decision. */
 let footerModes = 0
 /** Whether the usage group sits in the footer row (true) or on the line under the input (false). One rule for both hooks. */
-function footerUsageInline(count: number, note: string, modes: number): boolean {
-  return count > 0 && count <= FOOTER_USAGE_INLINE_MAX && !note && modes === 0
+function footerUsageInline(bars: BudgetBar[], note: string, modes: number, loc: Locale): boolean {
+  const chars = bars.map(b => footerBarText(b, loc)).join(' ').length
+  return bars.length > 0 && bars.length <= FOOTER_USAGE_INLINE_MAX && chars <= FOOTER_USAGE_INLINE_CHARS && !note && modes === 0
 }
 /** The word in the footer line while devops is active: the bright text of the model name beside it (dark theme, as the band's other colours). */
 const FOOTER_WORD = '#f3f1ee'
 
 /** The usage group (never split across the two lines). */
-function footerUsageEl(bars: BudgetBar[], c: { Box: any; Text: any }, key: string) {
+function footerUsageEl(bars: BudgetBar[], c: { Box: any; Text: any }, key: string, loc: Locale) {
   const { Box, Text } = c
   return (
     <Box key={key} flexDirection="row" alignItems="center" columnGap={1} flexShrink={0}>
-      {bars.map(bar => footerBarEl(bar, { Text }))}
+      {bars.map(bar => footerBarEl(bar, { Text }, loc))}
     </Box>
   )
 }
@@ -2227,7 +2239,7 @@ export const register: Register = on => {
     footerDrawn = true
     footerModes = (e.props.modes ?? []).length
     const bars = await footerBars($)
-    const inline = footerUsageInline(bars.length, note, footerModes)
+    const inline = footerUsageInline(bars, note, footerModes, loc)
     const engineRow = await next(e)
     const { Box, Button, Text } = $.ui.resolve(e)
     // No flexWrap: the SessionMode slot cuts what does not fit instead of wrapping (verified on a real Desktop 2026-11-29).
@@ -2238,7 +2250,7 @@ export const register: Register = on => {
           {statusWordEl($, { Box, Button, Text }, ok, inactiveReason(state, loc), 'devops-word-wrap', true)}
           {note && <Text key="devops-note" dimColor>{note}</Text>}
         </Box>
-        {inline && footerUsageEl(bars, { Box, Text }, 'devops-mode-usage')}
+        {inline && footerUsageEl(bars, { Box, Text }, 'devops-mode-usage', loc)}
         {engineRow}
       </Box>
     )
@@ -2256,14 +2268,15 @@ export const register: Register = on => {
       const bars = await footerBars($)
       if (bars.length === 0) return next(e)
       const ok = isActive(await read($, health))
-      const note = ok ? echoText((await read($, echo)).last, await $.clock.now(), (await sharedNow($)).loc) : ''
-      if (footerUsageInline(bars.length, note, footerModes)) return next(e)
+      const loc = (await sharedNow($)).loc
+      const note = ok ? echoText((await read($, echo)).last, await $.clock.now(), loc) : ''
+      if (footerUsageInline(bars, note, footerModes, loc)) return next(e)
       const engineRow = await next(e)
       const { Box, Text } = $.ui.resolve(e)
       return (
         <Box key="devops-hint-usage-row" flexDirection="row" alignItems="center" columnGap={2}>
           {engineRow}
-          {footerUsageEl(bars, { Box, Text }, 'devops-hint-usage')}
+          {footerUsageEl(bars, { Box, Text }, 'devops-hint-usage', loc)}
         </Box>
       )
     }
@@ -2589,7 +2602,7 @@ export const register: Register = on => {
       )
     // The same native button as "Aufräumen" (round-4 review: the square amber pill read as foreign); the amber ring carries the urgency.
     const compactBtn = advised && !working ? <Button key="compact" label={tr(loc, 'compact')} onPress={() => $.session.compact()} /> : null
-    const budgetEl = !bars.length || Svg ? null : <Text key="budget" dimColor>{budgetLine(b, now)}</Text>
+    const budgetEl = !bars.length || Svg ? null : <Text key="budget" dimColor>{budgetLine(b, now, loc)}</Text>
     // Fallback only: a host that never draws the footer row (SessionMode) keeps the status word and the relevant bars in the
     // band's last row. Once the footer row has been drawn, the band has no permanent last row any more (the word and the
     // bars live in the footer line, concept 20261129-0215-devops-ui-nachschaerfen A6).
@@ -2599,8 +2612,9 @@ export const register: Register = on => {
         <Box key="budget" flexDirection="row" alignItems="center" columnGap={2} flexWrap="wrap">
           {bandBarsRelevant(b, now).map(bar => (
             <Box key={`bar-${bar.label}`} flexDirection="row" alignItems="center" columnGap={1}>
-              <Text dimColor>{bar.label}</Text>
-              <Svg source={budgetBarSvg(bar, { width: BAND_BAR_SIZE.width, compact: true })} alt={budgetBarAlt(bar, loc)} width={BAND_BAR_SIZE.width} height={BAND_BAR_SIZE.height} isInteractive />
+              <Text>{barName(bar.label, loc)}</Text>
+              <Svg source={budgetBarSvg(bar, { width: BAND_BAR_SIZE.width })} alt={budgetBarAlt(bar, loc)} width={BAND_BAR_SIZE.width} height={BAND_BAR_SIZE.height} isInteractive />
+              <Text size="footnote" color={TIME_COLOR}>{bar.short ?? bar.watermark}</Text>
             </Box>
           ))}
         </Box>

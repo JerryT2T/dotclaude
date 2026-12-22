@@ -89,11 +89,10 @@ How the card reaches the user: the Desktop `show_widget` card body, its buttons,
   border**. Exactly four text sizes: `h3` 16px/500 for the title and the
   decision heading; 14px for result lines, evidence posts and points; 13px for
   the context line, the buttons (30px tall), the budget label and the pipeline
-  line; 11px for the bar watermark and the context-health note. Two bordered
+  line; 11px for the bar's number and reset time and the context-health note. Two bordered
   boxes, an h2, or a fifth size anywhere in the widget are a regression. The
-  budget sweep stays clipped to the elapsed fill (a glint over time that has
-  not passed made no sense), narrow and soft so it reads as a glint, not as
-  a second bar. Every `›` line (result lines, context,
+  bar's clock rolls only over the elapsed fill (never over time that has not
+  passed) and rests at "now", dim, so the usage marker stays the loudest part. Every `›` line (result lines, context,
   points) draws the glyph in lilac at weight 500, inset 6px from the heading
   edge and hugging its text (8px column, 4px gap, 4px vertical margin), with the text in
   `--text-secondary`: the glyph leads, the line does
@@ -117,10 +116,10 @@ How the card reaches the user: the Desktop `show_widget` card body, its buttons,
   60 %), fitted so the dark theme keeps its muted palette (`#8fae8f`,
   `#e0a0a0`, `#d9c58a`, `#aab4e6`): 7.2–7.9:1 light, 8.2–8.9:1 dark. The dim
   lines (pipeline line, all-✓ run-contract line, ladder labels, context-health
-  note) are the watermark hue `#7d84a8` pulled 25 % toward `--text-primary`:
+  note) are the lilac grey `#7d84a8` pulled 25 % toward `--text-primary`:
   5.0:1 light, 7.1:1 dark, still a step quieter than the body text. Measured
   on Claude Desktop 2.9939's own tokens (canvas `--surface-0`). Only the bar
-  graphics keep literals (track, fill, marker, and the watermark inside the
+  graphics keep literals (track, fill, clock, marker and its number inside the
   always-dark track); the unmixed role tokens were rejected because they turn
   the dark theme's green and amber loud.
 - The `ready-red` heading names what is actually red: `N roten Tests` only
