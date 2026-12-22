@@ -92,9 +92,9 @@ function failuresIn(dir) {
 }
 
 /** Cases of an output dir with a check nobody could grade, and why: `case (timeout)`. */
-function undecidedIn(dir) {
+function undecidedIn(dir, except = []) {
   return resultsIn(dir)
-    .filter((r) => Object.values(r.grades || {}).some((g) => g === null))
+    .filter((r) => !except.includes(r.case) && Object.values(r.grades || {}).some((g) => g === null))
     .map((r) => `${r.case} (${r.timedOut ? "timeout" : `exit ${r.exitCode}`})`);
 }
 
@@ -148,9 +148,11 @@ function main(argv, deps = {}) {
   const run = deps.runCases || runCases;
   const out = opts.out || fs.mkdtempSync(path.join(os.tmpdir(), "ship-gate-"));
   let failed = run(ids, path.join(out, "run1"));
-  if (failed.size) failed = run([...failed.keys()], path.join(out, "run2"));
+  const rerun = [...failed.keys()];
+  if (rerun.length) failed = run(rerun, path.join(out, "run2"));
   if (!failed.size) {
-    const open = undecidedIn(path.join(out, "run1"));
+    // A rerun replaces the first verdict, so its own undecided cases count, not the first run's.
+    const open = [...undecidedIn(path.join(out, "run1"), rerun), ...(rerun.length ? undecidedIn(path.join(out, "run2")) : [])];
     console.log(`ship-gate: ${ids.length - open.length} of ${ids.length} learned eval case(s) passed`);
     if (open.length) console.log(`ship-gate: UNDECIDED, not tested: ${open.join(", ")}`);
     return 0;

@@ -110,6 +110,22 @@ test("a case nobody could grade is named as undecided, never counted as passed",
   expect(undecidedIn(path.join(out, "run1"))).toHaveLength(1);
 });
 
+test("a rerun that times out is undecided, not passed", () => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), "gate-rerun-"));
+  tmps.push(out);
+  const run = (ids, dir) => {
+    fs.mkdirSync(dir, { recursive: true });
+    const first = dir.endsWith("run1");
+    fs.writeFileSync(path.join(dir, "r.json"), JSON.stringify({ case: ids[0], timedOut: !first, exitCode: first ? 0 : null, grades: { a: first ? false : null } }));
+    return failuresIn(dir);
+  };
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  expect(main(["--out", out], { changedFiles: SKILL_DIFF, root: evalsRoot(), runCases: run })).toBe(0);
+  const text = log.mock.calls.map((c) => c[0]).join("\n");
+  expect(text).toContain("0 of 1 learned eval case(s) passed");
+  expect(text).toContain("UNDECIDED, not tested: skills/do-learn/a (timeout)");
+});
+
 test("parseArgs rejects unknown flags", () => {
   expect(() => parseArgs(["--nope"])).toThrow();
   expect(parseArgs(["--base", "main"]).base).toBe("main");
