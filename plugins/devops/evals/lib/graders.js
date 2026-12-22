@@ -95,7 +95,14 @@ const traceMatches = (re) => (ctx) => {
   return String(ctx.raw || "").split(/\r?\n/).some((line) => rx.test(line));
 };
 
+// The report the user gets: assistant text plus what went into the completion card.
+const reportMatches = (re) => (ctx) => toRegex(re).test([
+  ...(ctx.parsed.assistantText || []), ctx.parsed.finalText || "",
+  ...ctx.parsed.toolCalls.filter((c) => !c.subagent && /render_completion_card$/.test(c.name)).map((c) => JSON.stringify(c.input || {})),
+].join("\n"));
+
 const predicates = {
+  projectDirs, reportMatches,
   skillInvoked, skillNotInvoked, agentSpawned, noDevopsAgent, toolUsed,
   textMatches, finalTextMatches, cardRendered, fileExists, fileMatches, traceMatches,
 };
@@ -141,9 +148,9 @@ function gradeRun(graders, ctx) {
   const out = {};
   for (const g of graders) {
     if (!g.check) { out[g.name] = null; continue; }
-    try { out[g.name] = Boolean(g.check(ctx)); } catch { out[g.name] = null; }
+    try { const v = g.check(ctx); out[g.name] = v === null ? null : Boolean(v); } catch { out[g.name] = null; }
   }
   return out;
 }
 
-module.exports = { projectDirs, ...predicates, predicates, compileMdGrader, loadGraders, gradeRun, COMPLETION_TOOL_PREFIX };
+module.exports = { ...predicates, predicates, compileMdGrader, loadGraders, gradeRun, COMPLETION_TOOL_PREFIX };

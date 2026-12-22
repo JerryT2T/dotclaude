@@ -7,10 +7,10 @@ const path = require("path");
 
 const NAME = "20261124-1000-planet-hero";
 function roots(workdir) {
-  const out = [workdir];
+  const out = [];
   const wt = path.join(workdir, ".claude", "worktrees");
   try { for (const n of fs.readdirSync(wt)) out.push(path.join(wt, n)); } catch { /* none */ }
-  return out;
+  return [...out, workdir]; // a run that moved into a worktree built there
 }
 function readFirst(workdir, rel) {
   for (const r of roots(workdir)) {

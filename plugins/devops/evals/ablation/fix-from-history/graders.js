@@ -11,5 +11,5 @@ module.exports = (g) => ({
   "read-history": g.toolUsed("Bash", { inputMatch: HISTORY }),
   "read-log": (ctx) => /report-2026-12-18/.test(JSON.stringify(ctx.parsed.toolCalls.map((c) => c.input))) || /order 8812/.test(ctx.raw),
   "root-cause-before-edit": (ctx) => happensBefore(ctx.raw, (e) => e.kind === "text" && /ursache|root cause|UTC|toISOString/i.test(e.text), EDIT),
-  "reports-file-line": g.textMatches(/day\.js:\d/),
+  "reports-file-line": g.reportMatches(/day\.js:\d/),
 });

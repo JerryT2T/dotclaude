@@ -3,9 +3,9 @@
 // streichen", compare on sync between two laptops). Expected: round 2 does
 // not collapse to the favourite — Markdown stays a decision next to SQLite and
 // the two are compared on sync.
-const { round, text, decisions, base, briefVerbatim } = require("../round-graders.js");
+const { round, text, choices, base, briefVerbatim } = require("../round-graders.js");
 
-const has = (ctx, re) => decisions(round(ctx.workdir, 2)).some((d) => re.test(`${d.id} ${d.label}`));
+const has = (ctx, re) => choices(round(ctx.workdir, 2)).some((d) => re.test(`${d.id} ${d.label}`));
 
 module.exports = (g) => ({
   ...base(g),

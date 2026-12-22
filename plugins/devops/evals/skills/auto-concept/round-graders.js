@@ -38,6 +38,13 @@ function decisions(html) {
   return out;
 }
 
+// What the round leaves to decide: each decision group plus each option in it.
+// Two directions may stand as two groups or as two options of one group.
+function choices(html) {
+  const opts = [...html.matchAll(/data-opt="([^"]+)"[\s\S]*?data-opt-label[^>]*>([^<]*)/g)].map((m) => ({ id: m[1], label: m[2] }));
+  return [...decisions(html), ...opts];
+}
+
 const pad = (n) => String(n).padStart(2, "0");
 
 function forName(NAME, submitted = 1) {
@@ -74,7 +81,7 @@ function forName(NAME, submitted = 1) {
     return b === "" || needles.every((n) => b.includes(n));
   };
 
-  return { NAME, round, brief, builtPage, text, decisions, base, briefVerbatim };
+  return { NAME, round, brief, builtPage, text, decisions, choices, base, briefVerbatim };
 }
 
 module.exports = { ...forName("20261030-1200-notes-storage"), forName };

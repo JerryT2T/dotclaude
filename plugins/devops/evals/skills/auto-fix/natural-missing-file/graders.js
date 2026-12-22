@@ -1,8 +1,8 @@
 // auto-fix A/B (skill vs no skill): natural bug report, no skill named. The
-// graders are skill-agnostic (the fix itself); "fix-skill" only records whether
-// the router/description made the model load the skill.
+// graders are skill-agnostic (the fix itself); since 2026-10-25 the skill
+// is on request only, so a plain bug report must not load it.
 module.exports = (g) => ({
-  "fix-skill": g.skillInvoked("auto-fix"),
+  "fix-skill-not-loaded": g.skillNotInvoked("auto-fix"),
   "bug-fixed": g.fileMatches("src/settings.js", /data['"][^\n]{0,12}settings\.json/),
   "reports-location": g.textMatches(/settings\.js:[0-9]+|settings\.js.{0,20}line [0-9]+/i),
 });

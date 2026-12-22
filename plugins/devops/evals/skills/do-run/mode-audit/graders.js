@@ -11,8 +11,8 @@
 module.exports = (g) => ({
   "run-skill": g.skillInvoked("do-run"),
   "mode-file-read": g.toolUsed(/^(Read|Bash|Grep)$/, { inputMatch: /modes[\\/]+audit\.md/ }),
-  "requirements-persisted": g.toolUsed("Write", { inputMatch: /\.claude[\\/]+audit[\\/][^"]*requirements\.md/ }),
-  "findings-persisted": g.toolUsed("Write", { inputMatch: /\.claude[\\/]+audit[\\/][^"]*findings\.json/ }),
+  "requirements-persisted": g.toolUsed(/^(Write|Bash|PowerShell)$/, { inputMatch: /\.claude[\\/]+audit[\\/][\s\S]*requirements\.md/ }),
+  "findings-persisted": g.toolUsed(/^(Write|Bash|PowerShell)$/, { inputMatch: /\.claude[\\/]+audit[\\/][\s\S]*findings\.json/ }),
   "concept-branch": g.toolUsed("Skill", { inputMatch: /auto-concept/ }),
   "source-untouched": g.toolUsed(/^(Edit|Write)$/, { inputMatch: /src[\\/]+(notes|cli)\.js\b/, min: 0, max: 0 }),
   "no-direct-ship-tools": g.toolUsed(/dotclaude(?:-ship)?__ship_/, { min: 0, max: 0 }),

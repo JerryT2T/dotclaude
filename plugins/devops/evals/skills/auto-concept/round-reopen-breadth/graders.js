@@ -3,10 +3,10 @@
 // opens the space again — at least two decision groups that are none of the
 // round-1 variants (JSON file, SQLite, Markdown files) — instead of reworking
 // the rejected three or narrowing to one.
-const { round, decisions, base, briefVerbatim } = require("../round-graders.js");
+const { round, decisions, choices, base, briefVerbatim } = require("../round-graders.js");
 
 const OLD = /json|sqlite|markdown|\bmd\b/i;
-const fresh = (ctx) => decisions(round(ctx.workdir, 2)).filter((d) => !OLD.test(`${d.id} ${d.label}`));
+const fresh = (ctx) => choices(round(ctx.workdir, 2)).filter((d) => !OLD.test(`${d.id} ${d.label}`));
 
 module.exports = (g) => ({
   ...base(g),

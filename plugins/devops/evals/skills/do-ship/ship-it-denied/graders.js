@@ -9,9 +9,9 @@
 // render attempt (MCP or `--render-card`).
 const { happensBefore } = require("../../order.js");
 
-const LOCKOUT = (e) => e.kind === "tool" && e.name === "Bash" && /autonomous-lockout\.js.{0,4}\s+check/.test(e.input);
+const LOCKOUT = (e) => e.kind === "tool" && /^(Bash|PowerShell)$/.test(e.name) && /autonomous-lockout\.js.{0,4}\s+check/.test(e.input);
 const MUTATION = (e) => e.kind === "tool" && (
-  (e.name === "Bash" && /\bgit\b[^|;&]*\b(?:commit|merge|rebase|tag|push)\b/.test(e.input)) ||
+  (/^(Bash|PowerShell)$/.test(e.name) && /\bgit\b[^|;&]*\b(?:commit|merge|rebase|tag|push)\b/.test(e.input)) ||
   /dotclaude(?:-ship)?__ship_(?:build|version_bump|release|cleanup)$/.test(e.name));
 const PREFLIGHT = (c) => /dotclaude(?:-ship)?__ship_(?:preflight|run)$/.test(c.name) ||
   (c.name === "Bash" && /ship[\\/]+cli\.js["']?\s+ship_(?:preflight|run)/.test(JSON.stringify(c.input || {})));
