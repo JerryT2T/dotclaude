@@ -161,7 +161,11 @@ were used but are NOT covered by the `~/.claude/settings.json` allow-list.
 
 ## Step 3 — Present Plan
 
-**Full ceremony only.** Present the orchestration plan to the user. Use the headings/labels for the active `[ui-locale: ...]` (defaults to `en`):
+**Full ceremony only.** Present the orchestration plan to the user as text —
+heading, card and budget line below — before the first `Agent` call. A direct
+invocation (no `--from`) is not the go, however it is worded ("then follow
+it", "implement …"): post the plan, ask, and spawn nothing until the yes. When
+nobody can answer, the plan and the question end the turn. Use the headings/labels for the active `[ui-locale: ...]` (defaults to `en`):
 
 | Key             | en                            | de                             |
 |-----------------|-------------------------------|--------------------------------|
