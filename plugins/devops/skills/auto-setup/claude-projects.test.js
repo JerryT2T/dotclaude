@@ -42,6 +42,9 @@ describe("auto-setup § Claude Projects (D4)", () => {
     expect(TEXT).toContain("✨✨✨ <title> ✨✨✨");
     expect(TEXT).toMatch(/quote that status line/);
     expect(TEXT).toContain("<status> ➜ <icon> \": keep that head");
+    // A title the coordinator sets later hides every rename of the thread itself (2026-12-22).
+    expect(TEXT).toContain("never rename it afterwards");
+    expect(TEXT).not.toMatch(/keep that head\s+when you link or rename/);
     expect(TEXT).toMatch(/One issue = one thread/);
     expect(TEXT).toMatch(/in the thread's task/);
     expect(TEXT).toMatch(/Do not put the issue number into the thread title/);
