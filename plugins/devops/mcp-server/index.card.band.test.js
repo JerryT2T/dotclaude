@@ -168,6 +168,15 @@ describe("concept open button in the band data (#1186)", () => {
       expect(b.p).toBe(`${prefix} ${url}`);
     }
   });
+  test("an artifact page counts the same: it is the first button of a ready card and nothing offers a ship (#1407)", async () => {
+    env("CLAUDE_CODE_ENTRYPOINT", "claude-desktop");
+    const art = "https://claude.ai/artifact/0a1b2c3d-1111-2222-3333-444455556666";
+    const text = allText(await render({ variant: "ready", summary: "x", lang: "de", session_id: "band-concept-artifact", concept: { phase: "waiting", url: art } }));
+    const bt = dataOf(text).bt || [];
+    expect(bt[0]).toMatchObject({ l: "Concept öffnen", p: `Im Standardbrowser öffnen: ${art}` });
+    expect(bt.some((x) => /ship/i.test(`${x.l} ${x.p}`))).toBe(false);
+    expect(text).toContain("wartet auf deine Entscheidungen");
+  });
   test("implementing and a card without a concept carry none", async () => {
     env("CLAUDE_CODE_ENTRYPOINT", "claude-desktop");
     for (const extra of [{ concept: { phase: "implementing", url } }, {}]) {

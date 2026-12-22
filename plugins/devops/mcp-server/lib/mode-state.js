@@ -18,7 +18,7 @@
  * Pure reads, all failures swallowed: a card must never die on a missing or
  * half-written state file.
  */
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -670,7 +670,10 @@ export function conceptCloseoutOnly(cwd) {
  * the state URL (or '' without a live state) replaces them (#1086). Otherwise
  * `{cwd}/.claude/concept-active.json`
  * (`port` + `html_path`, written by /auto-concept Step 3) yields the bridge URL the
- * page was opened with.
+ * page was opened with. A page published as an artifact has no state file: with
+ * a `concept` field and no bridge page, the newest open artifact record of
+ * `cwd` gives the link (#1407). Never without the field: a record stays open
+ * for weeks, and other work in the folder must not turn into a concept card.
  *
  * @param {string|undefined} cwd project root the card is rendered for
  * @param {string|object|undefined} concept the card's `concept` field
@@ -686,7 +689,7 @@ export function conceptUrl(cwd, concept) {
   const stateUrl = state
     ? `http://localhost:${state.port}/${String(state.html_path).replace(/\\/g, "/").replace(/^\.?\//, "")}`
     : "";
-  if (!explicit) return stateUrl;
+  if (!explicit) return stateUrl || (concept ? artifactUrl(cwd) : "");
   // The bridge serves the page only at `/<html_path>`: an explicit url on the
   // bridge itself that names another path (its bare root above all) is a 404
   // at the moment the user is asked to decide (#1086). Other hosts stay an
@@ -700,6 +703,31 @@ export function conceptUrl(cwd, concept) {
   }
   if (local && bareRoot) return stateUrl;
   return explicit;
+}
+
+const ARTIFACT_URL_RE = /^https:\/\/claude\.ai\/(code\/)?artifact\/[A-Za-z0-9-]{6,}\/?$/;
+
+/**
+ * The url of the newest open artifact concept recorded under
+ * `{cwd}/.claude/concepts/<slug>/artifact.json` (scripts/concept-artifact.js
+ * `record`), or ''. File reads only; never throws.
+ */
+export function artifactUrl(cwd) {
+  if (!cwd) return "";
+  const base = join(cwd, ".claude", "concepts");
+  let names = [];
+  try { names = readdirSync(base); } catch { return ""; }
+  let best = "";
+  let bestAt = -1;
+  for (const slug of names) {
+    try {
+      const rec = JSON.parse(readFileSync(join(base, slug, "artifact.json"), "utf8"));
+      if (!rec || rec.open !== true || !ARTIFACT_URL_RE.test(String(rec.url || ""))) continue;
+      const at = Date.parse(rec.updated_at || rec.recorded_at || "") || 0;
+      if (at > bestAt) { best = rec.url; bestAt = at; }
+    } catch { /* no artifact concept */ }
+  }
+  return best;
 }
 
 /**

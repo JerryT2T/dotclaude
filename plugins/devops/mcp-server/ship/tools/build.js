@@ -130,7 +130,7 @@ export const schema = z.object({
   buildCmd: z.string().nullable().default(null).describe("Build command (null = auto-detect from package.json)"),
   lintCmd: z.string().nullable().default(null).describe("Lint command (null = auto-detect from package.json)"),
   testCmd: z.string().nullable().default(null).describe("Test command (null = auto-detect from package.json)"),
-  stepTimeoutSec: z.number().int().min(30).max(3600).default(DEFAULT_STEP_TIMEOUT_SEC).describe("Per-step limit (build, lint, test) in seconds. Default 300. A step stopped by it fails with failure: 'timeout' and the result names the limit (timeoutHit) — a harness stop, not a red test."),
+  stepTimeoutSec: z.number().int().min(30).max(3600).default(DEFAULT_STEP_TIMEOUT_SEC).describe("Per-step limit (build, lint, test) in seconds. Default 300. A step stopped by it fails with failure: 'timeout' and the result names the limit (timeoutHit) — a harness stop, not a red test. The step's process gets the longest time it may run as env DEVOPS_STEP_TIMEOUT_SEC; a build its own time guard ended under machine load comes back as timeoutHit with inner: true."),
   buildIdOnly: z.boolean().default(false).describe("Skip build, only compute build-ID"),
   loadWaitSec: z.number().int().min(0).max(3600).default(loadGate.DEFAULT_LOAD_WAIT_SEC).describe("How long the build, lint and test steps together may wait for a free machine before they start. Each step asks the load governor first (the same admission a shell command passes) and, while CPU, disk or RAM is pressed, waits and asks again every few seconds; the wait never counts against the step limit. After it the step starts anyway. 0 = never wait. Result: loadWait { waitedMs, waits[] }. A step that reaches its limit while the machine is pressed gets its limit doubled in place instead of being stopped (result: limitStretched[]), inside the 25 min call ceiling."),
   reuseGreen: z.boolean().default(true).describe("Skip the test step when a green run of the same testCmd on the identical tree (git tree hash) is recorded and younger than 24 h — the result then carries testsReused. false = always run."),
@@ -168,6 +168,26 @@ function timeoutNote(step, res) {
       note: `${step} was stopped at the ${res.limitSec} s step limit (not a failing ${step}). Re-run ship_build with a higher stepTimeoutSec, or run the step separately and pass a narrower testCmd.`,
     },
   };
+}
+
+/**
+ * The build's OWN time guard ended it ("ng build exceeded the 300000ms hard ceiling", "timed out after 300 s").
+ * Wording is all there is to go by, so it only counts for the build step and only while the machine is pressed
+ * (innerCeiling in the handler): on a free machine the same line stays a red build. (#1405)
+ */
+const INNER_CEILING_RE = /\b(?:exceed(?:ed|s)?|timed[ -]?out|timeout)\b[^\n]*?\b(\d+)\s*(ms|s|sec|secs|seconds?|min|minutes?)\b/i;
+/** A guard around a whole build is never shorter; a 5 s test or connect timeout inside a build is a real error. */
+const MIN_INNER_CEILING_MS = 60_000;
+
+/** The line in which the build's own time guard names itself, or "". */
+function ownCeilingLine(text) {
+  for (const line of String(text).split("\n")) {
+    const m = INNER_CEILING_RE.exec(line);
+    if (!m || !/\bbuild\b/i.test(line)) continue;
+    const ms = Number(m[1]) * (/^ms$/i.test(m[2]) ? 1 : /^m/i.test(m[2]) ? 60_000 : 1000);
+    if (ms >= MIN_INNER_CEILING_MS) return line.trim().slice(0, 160);
+  }
+  return "";
 }
 
 /** Output cap per stream (the former spawnSync/execSync maxBuffer); beyond it the step is stopped as output-overflow. */
@@ -209,7 +229,7 @@ function capture() {
  * Resolves, never rejects:
  * { status, signal, stdout, stderr, failure: "timeout"|"output-overflow"|null, error, limitSec, stretched }.
  */
-function spawnCapped(cmd, cwd, limitSec, { label = "step", progress = null, onLimit = null } = {}) {
+function spawnCapped(cmd, cwd, limitSec, { label = "step", progress = null, onLimit = null, maxMs = null } = {}) {
   return new Promise((resolve) => {
     const started = Date.now();
     let limitMs = limitSec * 1000;
@@ -238,6 +258,9 @@ function spawnCapped(cmd, cwd, limitSec, { label = "step", progress = null, onLi
     try {
       child = spawn(cmd, {
         cwd, shell: true, windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
+        // The longest this step may run, raises under load included: a project's own build guard that reads it
+        // does not end the build before the harness would (#1405).
+        env: { ...process.env, DEVOPS_STEP_TIMEOUT_SEC: String(Math.round(Math.max(limitMs, maxMs || 0) / 1000)) },
         // POSIX: own process group, so the kill reaches the shell's grandchildren too.
         detached: process.platform !== "win32",
       });
@@ -301,7 +324,9 @@ async function run(cmd, cwd, limitSec = DEFAULT_STEP_TIMEOUT_SEC, ctx = {}) {
   const tail = (r.stderr || r.stdout || r.error?.message || "").slice(-2000);
   const out = { success: false, output: tail, ...stretchNote(r) };
   const failure = harnessFailure(r);
-  return failure ? nameFailure(out, failure, r.limitSec ?? limitSec, tail) : out;
+  if (failure) return nameFailure(out, failure, r.limitSec ?? limitSec, tail);
+  const ownCeiling = ownCeilingLine(`${r.stdout || ""}\n${r.stderr || ""}`);
+  return ownCeiling ? { ...out, ownCeiling } : out;
 }
 
 /** Tail kept of a red test step's output; failing test names are returned separately and in full. */
@@ -507,17 +532,36 @@ export async function handler(params, ctx = {}) {
       }
     } catch { /* never hold a step back on a gate error */ }
   };
+  const pressedNow = async () => {
+    const load = gate.machinePressed();
+    if (load !== null && load !== undefined) return load;
+    // No governor on this machine: measure the CPU the way the test step's load note does.
+    const cpu = await sampleCpu();
+    return cpu && cpu.busyPct != null && cpu.busyPct >= BUSY_PCT
+      ? { pressed: true, reason: `cpu:${cpu.busyPct}%`, text: `CPU ${cpu.busyPct}% busy` }
+      : { pressed: false };
+  };
+  /** `timeoutHit` for a build its own time guard ended while the machine is pressed, else nothing (#1405). */
+  const innerCeiling = async (r) => {
+    if (!r.ownCeiling) return {};
+    let load;
+    try { load = await pressedNow(); } catch { return {}; }
+    const stretched = stretches.find((s) => s.step === "build");
+    if (!load.pressed && !stretched) return {};
+    return {
+      timeoutHit: {
+        step: "build",
+        limitSec,
+        inner: true,
+        reason: load.reason || stretched?.reason || "pressed",
+        note: `the build's own time guard ended it ("${r.ownCeiling}") while the machine is under load: slow, not broken. A higher stepTimeoutSec alone does not move that guard: raise it in buildCmd (its env var), or let the project read DEVOPS_STEP_TIMEOUT_SEC.`,
+      },
+    };
+  };
   const onLimit = (step) => async ({ limitMs }) => {
     const grant = Math.min(limitMs, deadline - Date.now() - laterMs(step));
     if (grant < MIN_STRETCH_MS) return 0;
-    let load = gate.machinePressed();
-    if (load === null || load === undefined) {
-      // No governor on this machine: measure the CPU the way the test step's load note does.
-      const cpu = await sampleCpu();
-      load = cpu && cpu.busyPct != null && cpu.busyPct >= BUSY_PCT
-        ? { pressed: true, reason: `cpu:${cpu.busyPct}%`, text: `CPU ${cpu.busyPct}% busy` }
-        : { pressed: false };
-    }
+    const load = await pressedNow();
     if (!load.pressed) return 0;
     const fromSec = Math.round(limitMs / 1000);
     const toSec = Math.round((limitMs + grant) / 1000);
@@ -525,7 +569,7 @@ export async function handler(params, ctx = {}) {
     if (progress) progress(`${step}: reached the ${fromSec} s limit while the machine is under load (${load.text || load.reason}) — limit raised to ${toSec} s`);
     return grant;
   };
-  const stepCtx = (step) => ({ label: step, progress, onLimit: onLimit(step) });
+  const stepCtx = (step) => ({ label: step, progress, onLimit: onLimit(step), maxMs: deadline - Date.now() - laterMs(step) });
   /** loadWait / limitStretched for the result, on every exit. */
   const loadFields = () => ({
     ...(loadWaits.length ? { loadWait: { waitedMs: loadWaits.reduce((n, w) => n + w.waitedMs, 0), waits: loadWaits } } : {}),
@@ -573,7 +617,7 @@ export async function handler(params, ctx = {}) {
     const buildResult = await run(buildCmd, cwd, limitSec, stepCtx("build"));
     steps.push({ step: "build", cmd: buildCmd, ...buildResult });
     if (!buildResult.success) {
-      return { success: false, buildId: null, steps, failedAt: "build", ...timeoutNote("build", buildResult), ...loadFields(), warnings: [...genWarnings, ...loadWarnings] };
+      return { success: false, buildId: null, steps, failedAt: "build", ...timeoutNote("build", buildResult), ...(await innerCeiling(buildResult)), ...loadFields(), warnings: [...genWarnings, ...loadWarnings] };
     }
   }
 
@@ -605,7 +649,7 @@ export async function handler(params, ctx = {}) {
       : narrowed ? () => decideNarrowedScope({ testCmd, ...ciInputs() }) : null;
     // A narrowed run never reuses a recorded green: it is no full-suite proof either way.
     const reuseGreen = narrowed ? false : params.reuseGreen;
-    const { step: testResult, extra } = await testStep(testCmd, cwd, limitSec, reuseGreen, planScope, { progress, onLimit: onLimit("test"), admit });
+    const { step: testResult, extra } = await testStep(testCmd, cwd, limitSec, reuseGreen, planScope, { ...stepCtx("test"), admit });
     testExtra = extra;
     steps.push(testResult);
     if (!testResult.success) {

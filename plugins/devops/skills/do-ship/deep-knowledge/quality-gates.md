@@ -96,7 +96,16 @@ The load is asked again at each new limit; the 25 min ceiling of the call stays.
 `ship_run` does not retry a step that was stretched and still timed out — the
 same load would only repeat the wait: `build-red` then carries `timeoutHit`
 and `partial.machineLoad`. Without a governor on the machine a CPU sample
-(≥ 85 % busy) decides. Ships of other repos are held back only by this — the
+(≥ 85 % busy) decides.
+
+Every step's process gets `DEVOPS_STEP_TIMEOUT_SEC`: the longest time it may
+run, raises under load included. A project with its own build guard should use
+it as that guard's ceiling. A guard that ends the build anyway while the machine
+is pressed comes back as `timeoutHit: { step: "build", inner: true }`, not as a
+plain red build; `ship_run` does not retry it, because a higher step limit does
+not move the guard. On a free machine the same message stays a red build.
+
+Ships of other repos are held back only by this — the
 turn order and the full-suite lock are per repo.
 
 ## Deploy-Parity Build (Step 2.5)
