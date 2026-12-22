@@ -102,8 +102,9 @@ has `covers: [path/prefix/, …]` matching a changed file, for a rule that lives
 a hook or a shared doc. A `/do-learn` that turns a model-behaviour rule into
 an eval case tags it `learned`. Runs go through `ab-run.js --runs 1
 --no-api-credit` (plan login, `deep-knowledge/api-credits.md` § Evals). Exit 0:
-no case applies or every graded check passed (`null`, undecided, never
-blocks); exit 1: a check failed, was rerun once for that case and failed again,
+no case applies or no graded check failed (`null`, undecided, never
+blocks, but the gate names the case as `UNDECIDED, not tested`; a case gets 45
+minutes, since a concept round needs far more than ab-run's 5); exit 1: a check failed, was rerun once for that case and failed again,
 one `ship-gate: FAIL <case> ...` line per case; exit 2: usage or git error.
 The gate runs a copy of the plugin outside the repo (uncommitted changes included), because a plugin path inside the source repo misleads the routing of branch A cases.
 Wired into this repo's ship extension (`.claude/skills/do-ship/reference.md`).

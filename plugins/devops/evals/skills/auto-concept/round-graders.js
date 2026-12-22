@@ -12,6 +12,7 @@
 "use strict";
 const fs = require("fs");
 const path = require("path");
+const { spawnSync } = require("child_process");
 
 function roots(workdir) {
   const out = [workdir];
@@ -25,6 +26,22 @@ function readFirst(workdir, rel) {
   }
   return "";
 }
+// Code files a run changed against the scaffold's main, committed or not, in the
+// work dir and its worktrees. The concept's own folders are not code. Throws when
+// git cannot answer: the check is then undecided, never passed.
+function changedCode(workdir) {
+  const git = (root, args) => {
+    const r = spawnSync("git", args, { cwd: root, encoding: "utf8", windowsHide: true });
+    if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+    return r.stdout.split(/\r?\n/).filter(Boolean);
+  };
+  const files = roots(workdir).flatMap((root) => [
+    ...git(root, ["diff", "--name-only", "main"]),
+    ...git(root, ["ls-files", "--others", "--exclude-standard"]),
+  ]);
+  return [...new Set(files)].filter((f) => /\.(?:[cm]?[jt]sx?|html?|css|py|sh)$/i.test(f) && !/^(?:docs|\.claude)\//.test(f));
+}
+
 const text = (html) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
 // Every decision group of a round: { id, label } from `data-decision` /
@@ -77,4 +94,4 @@ function forName(NAME, submitted = 1) {
   return { NAME, round, brief, builtPage, text, decisions, base, briefVerbatim };
 }
 
-module.exports = { ...forName("20261030-1200-notes-storage"), forName };
+module.exports = { ...forName("20261030-1200-notes-storage"), forName, roots, changedCode };

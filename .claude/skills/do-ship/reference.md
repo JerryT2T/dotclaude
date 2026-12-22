@@ -52,7 +52,8 @@ eval cases of those skills and runs them through `ab-run.js` (plan login, one
 run each; real model runs). **Exit 1 stops the ship**: relay its
 `ship-gate: FAIL <case> ...` lines verbatim and fix the skill or the case;
 never skip the gate silently. Exit 0 (no case applies, all pass, or only
-undecided `null` grades) continues. `--dry-run` prints the selection. Details:
+undecided `null` grades) continues; a `ship-gate: UNDECIDED, not tested` line goes
+on the card as its own test line, never as passed. `--dry-run` prints the selection. Details:
 `plugins/devops/evals/README.md` "Ship gate".
 
 ## Step 6.5 — Announce the local channel outcome IN the completion card

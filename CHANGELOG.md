@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.456.1] — 2026-12-22
+
+### Internal
+- Learned eval cases before a ship get 45 minutes instead of 5, and a case that ran out of time is reported as not tested instead of passed.
+- Two checks of the concept eval cases that could never fail now judge what the run built, with tests that prove they turn red on a defect.
+- Eval runs no longer take over the PC-wide load watcher from a temporary plugin copy.
+
 ## [0.456.0] — 2026-12-22
 
 ### Changed
