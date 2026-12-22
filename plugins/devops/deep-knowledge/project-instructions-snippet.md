@@ -7,13 +7,17 @@ This doc holds four fenced blocks. The first is the devops text; its title line 
 ## devops text
 
 ```
-devops text (v5)
+devops text (v6)
 Threads on my computer end their work with a devops completion card: a reply
 whose heading reads "✨✨✨ <title> ✨✨✨", followed by a line that starts with a
 status icon (👉 🟩 🟥 ⏳). When you report such a thread's result in the
 project chat, quote that status line and the numbered points under it as they
 are. A thread title may start with "<status> ➜ <icon> ": keep that head
-when you link or rename the thread.
+when you link the thread.
+
+Give a thread its final title when you start it and never rename it afterwards.
+The thread keeps its own status in its title, and once you have renamed it, its
+own changes no longer show. Rename one only when I ask you to.
 
 One issue = one thread. When I name a GitHub issue to work on, start one thread
 for it and name the issue (number and title) in the thread's task, the first
