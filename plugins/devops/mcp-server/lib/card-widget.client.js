@@ -293,7 +293,7 @@
         ? '<div class="card-points" style="margin:2px 0 8px">' + d.pt.map(function (p) { return glyphLineHtml("card-point", warnMarks(linkify(p, d.tx))); }).join("") + "</div>"
         : "",
       d.ts ? '<div class="card-thread-status" style="font-size:13px;color:' + COLOR.dim + ';padding:2px 0 6px">' + esc(d.ts) + "</div>" : "",
-      buttonsRowHtml(d.bt),
+      d.nb ? "" : buttonsRowHtml(d.bt), // nb: the actions follow as a question under the card
       "</div>",
     ].filter(Boolean).join("\n  ");
   }

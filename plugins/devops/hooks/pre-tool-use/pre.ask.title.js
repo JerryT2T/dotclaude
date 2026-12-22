@@ -61,6 +61,8 @@ function main(hook) {
   if (hook.agent_id) return null;
   const redirect = threadRedirect(hook);
   if (redirect) return redirect;
+  // The card's own question: the card just set the title (👉 / 🟩), it stays.
+  if (hook.tool_name === 'AskUserQuestion' && require('../lib/card-question').isCardQuestion(hook.tool_input)) return null;
   // A non-blocking own_initiative / proposal start still carries its head (🔗 ⏳ ➜ 🤖 Solo).
   if (hook.tool_name && !ask.isBlockingCall(hook.tool_name, hook.tool_input)) return startReply(hook);
   return refusal(hook) || startReply(hook);

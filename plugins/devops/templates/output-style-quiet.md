@@ -73,7 +73,7 @@ and the sidebar title reach no one:
 |---|---|
 | text / answer | `mcp__hearthbot__post_message` |
 | question | one `request_decision` card per question when offered; else the coordinator puts them on cards (`send_message` `@parent`); numbered `post_message` reply last; title head via `rename_thread` |
-| card | `post_message` with the card markdown (the card tool says how) |
+| card | `post_message` with the card markdown (the card tool says how); its actions as one `request_decision` when offered |
 | file | `attached_outputs` of that `post_message` |
 | progress | `update_progress_checklist` |
 | work ended (a thread is resolved, never archived) / nothing to say | `set_thread_resolved` / `no_reply_needed` |
@@ -110,7 +110,9 @@ the widget with the card's own `WRAP_UP_ARGS`) is owned by the
 `render_completion_card` tool description — follow it, also in a side session.
 Quiet adds: a turn without a card answers in plain text as its last output;
 reply to the app's "[Your previous response had no visible output…]" nudge with
-nothing. One exception after the card: when wrap_up drew the app's own buttons
+nothing. A `[card-question]` note after the widget names ONE `AskUserQuestion`
+with the card's own actions: send exactly that, no text; the pick is the
+user's order, never asked again. One other exception after the card: when wrap_up drew the app's own buttons
 (an `ask` with `actions`), at most two sentences and one question may follow —
 never a summary, a list or a "Was nun?" block. wrap_up's demand for a closing
 message — its Remote Control variant included ("may not see the next-step box")

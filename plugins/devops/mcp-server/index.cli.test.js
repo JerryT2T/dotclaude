@@ -28,7 +28,8 @@ const ENTRY = join(dirname(fileURLToPath(import.meta.url)), "index.js");
 // Desktop cases override it explicitly.
 // These cards carry gaps on purpose, so the card pre-check is off — the
 // pre-check cases switch it back on (DEVOPS_CARD_PREGATE: "1").
-const CHILD_ENV = { ...process.env, DEVOPS_COMPLETION_NO_USAGE: "1", CLAUDE_CODE_ENTRYPOINT: "cli", DEVOPS_CARD_PREGATE: "0" };
+// The button row is what these Desktop cases check; the question that replaces it without a mod band: index.card.question.test.js.
+const CHILD_ENV = { ...process.env, DEVOPS_COMPLETION_NO_USAGE: "1", CLAUDE_CODE_ENTRYPOINT: "cli", DEVOPS_CARD_PREGATE: "0", DOTCLAUDE_CARD_QUESTION: "0" };
 const PREGATE_ON = { DEVOPS_CARD_PREGATE: "1" };
 
 // Session ids carry a per-run tag: every dotclaude worktree runs this suite
