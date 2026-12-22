@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.455.0] — 2026-12-22
+
+### Added
+- Completion card without the mod: its actions now follow as one question right under the card, marked "✨ Card" with the card's title, instead of buttons that often could not fill the input box. A pick counts as your own order, so "Ship" is not asked again. `DOTCLAUDE_CARD_QUESTION=0` brings the buttons back.
+- Claude Projects threads: the card's actions go on a decision card where the thread offers one.
+
+### Changed
+- The app's next-step box no longer repeats a decision the card already asks as a question.
+
 ## [0.454.0] — 2026-12-22
 
 ### Added

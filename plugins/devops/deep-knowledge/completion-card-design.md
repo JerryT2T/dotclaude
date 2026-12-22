@@ -237,7 +237,9 @@ alpha **v0.179.0** › beta v0.176.0 (−3) › stable v0.170.0 (−9 · 12 d)
   Such points were 10 of 451 between 2026-08-20 and 2026-09-25; on a ship card
   their `Nachbessern` answer had the user fix the topic a second time in the
   session that had just shipped, and ship again.
-- **Buttons** (Desktop widget only, hidden in the terminal): the two verbs
+- **Buttons** (mod band, and the Desktop widget where no question follows it:
+  completion-card-widget.md § The question under the card; hidden in the
+  terminal): the two verbs
   of the variant, primary first; each has a tooltip explaining what it
   triggers (`Fix` → "…, dann wird geshippt." — a deferred ship, `isDeferredShip`;
   `Trotzdem shippen` → "Ship mit skipChecks — die roten Tests
