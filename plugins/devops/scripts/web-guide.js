@@ -344,6 +344,9 @@ const PLAN_MAX_STEPS = 20;
 // One browser_batch call is cut off after about two minutes (measured: a batch
 // of 150 s died, one of 95 s never did). A cut costs no event, only a turn.
 const POLL_CHAIN = 3;
+// Below the 30 s of the old wait: on a loaded PC a 30 s page timer overran the
+// 45 s limit of a CDP call.
+const POLL_MS = 25000;
 
 function planFilePath(cwd) {
   return path.join(path.dirname(guideActiveFilePath(cwd)), PLAN_FILE);
@@ -391,7 +394,7 @@ function buildBundle(src, plan, links) {
     .replace('var SNAPSHOT = "__WG_SNAPSHOT__";', () => `var SNAPSHOT = ${pageSnapshot.toString()};`)
     .trim();
   return `(function (WG_TOKEN, WG_AT, WG_ACK, WG_N) {\nvar r = ${body}\n`
-    + `return WG_N === undefined || !/injected$|^replan:ok$/.test(r) ? r : window.claudeGuide.poll(${WAIT_DEFAULT_MS}, WG_TOKEN, WG_ACK, WG_N);\n})\n`;
+    + `return WG_N === undefined || !/injected$|^replan:ok$/.test(r) ? r : window.claudeGuide.poll(${POLL_MS}, WG_TOKEN, WG_ACK, WG_N);\n})\n`;
 }
 
 // Typed by the model, so every character costs time. A file input takes the

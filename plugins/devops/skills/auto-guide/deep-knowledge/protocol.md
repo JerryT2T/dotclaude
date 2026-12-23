@@ -26,7 +26,7 @@ and for every new document the model retyped the ~50 KB overlay source (about
 1. The model never types the source. `file_upload` puts it into the page, and
    `sessionStorage` carries it to every further document of the site.
 2. No step waits for a model turn unless Claude has something to decide.
-3. One turn listens for 90 seconds and survives page changes by itself.
+3. One turn listens for 75 seconds and survives page changes by itself.
 
 A scripted route on a local test site then took about 1 s per step and about 4 s
 across a page change, all in one model turn.
@@ -402,8 +402,8 @@ plan → LOAD → poll × 3 ─┬─ timeout   → LISTEN
                         └─ error     → recovery.md § Listening
 ```
 
-- `poll` budget is **30 000 ms** — safely under the ≈45 s CDP limit even with
-  a few seconds of timer drift.
+- `poll` budget is **25 000 ms**: on a loaded PC (a game in front) a 30 s page timer
+  overran the ≈45 s CDP limit.
 - One `browser_batch` is cut off after about two minutes, so a chain has three polls.
 - In a hidden tab the timers may overrun that limit. The call then dies, the events
   do not: the next one asks with the same `ack`.

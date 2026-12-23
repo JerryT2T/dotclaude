@@ -149,7 +149,7 @@ compaction): recovery.md § Resuming in a new turn.
 ### 5a · Listen
 
 Send LISTEN, with `ACK` = the highest `ts` read so far. One call covers about a
-minute and a half and any number of page changes on the same site: the panel comes back by
+good minute and any number of page changes on the same site: the panel comes back by
 itself. Each poll answers with one of these
 (`deep-knowledge/protocol.md` § poll):
 
