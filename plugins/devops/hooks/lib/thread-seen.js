@@ -1,7 +1,7 @@
 'use strict';
 /**
  * @module thread-seen
- * @version 0.5.0
+ * @version 0.6.0
  * @plugin devops
  * @description "A Claude Project thread ran on this machine" — a persisted
  *   marker, so the cloud-copy lag is judged by whether cloud threads exist, not
@@ -18,8 +18,10 @@
  *   one-time setup hint (`projects`: id → ISO time, `projectHinted` /
  *   `markProjectHinted`). A second sibling map, `blockChecked` (id →
  *   `<value>@v<N>`), records for which location value and block version the
- *   "Where threads run" check was last asked of a project. The Desktop Home
- *   reads a third, `projectNames` (id → string). The wake envelope carries no
+ *   "Where threads run" check was last asked of a project, and `blockAsked` (id →
+ *   `{ n, at }`) how often and when: a request the coordinator never carried out
+ *   is asked again (`blockDue`). The Desktop Home
+ *   reads `projectNames` (id → string). The wake envelope carries no
  *   name, so `setProjectName` records the folder a thread first works in
  *   (prompt.thread.notices) or the name the user gives
  *   (`scripts/thread-location.js name`). `recordThreadSeen` rewrites the file as
@@ -107,6 +109,18 @@ function blockChecked(id, home = os.homedir()) {
   return typeof v === 'string' ? v : null;
 }
 
+/** A check for the same stamp repeats after a day, three times in all: the thread stays silent once the block is there. */
+const BLOCK_ASK_MAX = 3;
+const BLOCK_ASK_GAP_MS = 24 * 60 * 60 * 1000;
+
+/** Is the location-block check due for `id`: a new stamp, or an earlier check a day ago with asks left? */
+function blockDue(id, stamp, { home = os.homedir(), now = Date.now() } = {}) {
+  if (blockChecked(id, home) !== stamp) return true;
+  const asked = (readMarker(home).blockAsked || {})[id];
+  if (!asked || typeof asked.n !== 'number') return false;
+  return asked.n < BLOCK_ASK_MAX && now - Date.parse(asked.at) >= BLOCK_ASK_GAP_MS;
+}
+
 /**
  * Record that the location-block check for `id` was emitted for `stamp` (`<value>@v<N>`).
  * Keeps every other field and sibling map.
@@ -117,8 +131,10 @@ function markBlockChecked(id, stamp, { home = os.homedir(), now = Date.now() } =
   const iso = new Date(now).toISOString();
   const known = readMarker(home) || { firstSeen: iso, lastSeen: iso };
   const map = known.blockChecked && typeof known.blockChecked === 'object' ? known.blockChecked : {};
+  const asked = known.blockAsked && typeof known.blockAsked === 'object' ? known.blockAsked : {};
+  const n = map[id] === stamp && asked[id] && typeof asked[id].n === 'number' ? asked[id].n + 1 : 1;
   try {
-    save(home, { ...known, blockChecked: { ...map, [id]: stamp } });
+    save(home, { ...known, blockChecked: { ...map, [id]: stamp }, blockAsked: { ...asked, [id]: { n, at: iso } } });
     return true;
   } catch { return false; }
 }
@@ -179,4 +195,4 @@ function setProjectName(id, name, { home = os.homedir(), now = Date.now(), overw
   } catch { return false; }
 }
 
-module.exports = { FILE, FLAG_PREFIX, NAME_MAX, readMarker, threadSeen, recordThreadSeen, liveFlag, projectHinted, markProjectHinted, blockChecked, markBlockChecked, projectName, setProjectName };
+module.exports = { FILE, FLAG_PREFIX, NAME_MAX, readMarker, threadSeen, recordThreadSeen, liveFlag, projectHinted, markProjectHinted, blockChecked, blockDue, markBlockChecked, projectName, setProjectName };

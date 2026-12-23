@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @script thread-location
- * @version 0.3.0
+ * @version 0.4.0
  * @plugin devops
  * @description Where Claude Project threads start (hooks/lib/thread-location.js):
  *   the global value, the per-project exceptions, and the text block for the
@@ -19,9 +19,7 @@
  *   devops text and the location block into the project instructions itself.
  *
  *   `inherit` (only with --project) removes that project's exception.
- *   `block` prints the text for the value in effect; for cloud-first there is
- *   none and the output says the block must be removed from the project
- *   instructions. `name` gives a project the name the Home pane shows (the
+ *   `block` prints the text for the value in effect. `name` gives a project the name the Home pane shows (the
  *   wake envelope carries only the id; without a name the folder of its first
  *   local thread stands in). Exit 0 on success, 1 on a usage or validation
  *   error, 126 when the feature `project-threads` is not on this channel.
@@ -122,10 +120,9 @@ function main() {
     } else if (cmd === 'block') {
       if (project && !lib.isProjectId(project)) fail(`malformed project id "${project}" — expected chan_<id>`);
       const d = blockData(project);
-      if (d.value !== 'cloud-first' && !d.block) fail(`no text block for "${d.value}" in deep-knowledge/project-instructions-snippet.md`);
+      if (!d.block) fail(`no text block for "${d.value}" in deep-knowledge/project-instructions-snippet.md`);
       if (json) out(JSON.stringify(d));
-      else if (d.block) out(d.block);
-      else out('cloud-first has no text block: remove the "Where threads run" block from the project instructions.');
+      else out(d.block);
     } else if (cmd === 'request') {
       if (project && !lib.isProjectId(project)) fail(`malformed project id "${project}" — expected chan_<id>`);
       const value = lib.effective(project).value;

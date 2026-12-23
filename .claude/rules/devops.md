@@ -23,12 +23,13 @@ Written by the devops plugin and kept current by it. Your own text goes outside 
   what works now, what was tested and how, what is open (branch and PR link in the last point).
 
 ## Where a thread runs
-- Local threads first. A Claude Project thread (a `<wake …><project …>` prompt) that runs in a cloud
-  container (environment `CLAUDE_CODE_REMOTE=true`): end the FIRST reply with one line that it runs in
-  the cloud, and ask the coordinator in that same turn to start the next threads of this project with
-  "Work locally" on a device that has this repo checked out. Do the work anyway. Anywhere else, say nothing.
-- Skip the request (keep the line) when the project instructions say that threads start in the cloud
-  or that the coordinator asks each time.
+- A Claude Project thread (a `<wake …><project …>` prompt) in a cloud container (`CLAUDE_CODE_REMOTE=true`):
+  end the FIRST reply with one line that it runs in the cloud. When the project instructions have no block
+  "Where threads run", also ask the coordinator to start the next threads with "Work locally" on a device
+  that has this repo checked out. Do the work anyway. Anywhere else, say nothing.
+- The rest needs the person's computer: push the branch, then name in the last reply the branch, what is left
+  and why it only works there, and offer "continue locally". On a yes ask the coordinator for that local
+  thread. It starts once a device is online.
 
 ## Claude Project thread without the devops plugin
 - Only when no skill named `devops:…` is loaded in this session and the prompt is a Claude Project thread

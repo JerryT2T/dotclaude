@@ -213,7 +213,7 @@ const SCHEMA = Object.freeze({
     default: Object.freeze({
       type: 'enum', default: 'local-first', globalOnly: true,
       values: Object.freeze(['local-first', 'local-only', 'cloud-first', 'ask']),
-      doc: 'Where Claude Project threads start: local-first = on your computer, the cloud only when it cannot be reached; local-only = never in the cloud; cloud-first = no local rule; ask = ask each time. A request to the coordinator in the project instructions, not enforced. Also in the devops Home pane (Einstellungen).',
+      doc: 'Where Claude Project threads start: local-first = on your computer, a question only where the cloud pays off or the computer is offline; local-only = never in the cloud; cloud-first = in the cloud, on your computer what needs it; ask = ask each time. An unanswered question starts by the setting after 3 minutes. A request to the coordinator in the project instructions, not enforced. Also in the devops Home pane (Einstellungen).',
     }),
     projects: Object.freeze({
       type: 'list', default: Object.freeze([]), globalOnly: true,

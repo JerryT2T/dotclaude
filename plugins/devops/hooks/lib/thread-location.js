@@ -1,7 +1,7 @@
 'use strict';
 /**
  * @module thread-location
- * @version 0.3.0
+ * @version 0.4.0
  * @plugin devops
  * @description Where Claude Project threads start: on the user's computer first
  *   (default), only there, in the cloud first, or ask each time. One global
@@ -10,8 +10,8 @@
  *   in hooks/lib/devops-config.js. The text a project's instructions carry for
  *   the value in effect lives in deep-knowledge/project-instructions-snippet.md
  *   (single source): each block is a fenced block whose first line is
- *   `Where threads run (devops <value>, v<BLOCK_VERSION>)`. `cloud-first` has no
- *   block. The order is a request to the coordinator, not an enforced rule.
+ *   `Where threads run (devops <value>, v<BLOCK_VERSION>)`: raise BLOCK_VERSION
+ *   with every change of a block. The order is a request to the coordinator, not an enforced rule.
  *
  *   `opts`: { home, cwd, pluginRoot } (tests pass a temp home).
  */
@@ -21,7 +21,7 @@ const path = require('path');
 
 const VALUES = Object.freeze(['local-first', 'local-only', 'cloud-first', 'ask']);
 const DEFAULT = 'local-first';
-const BLOCK_VERSION = 1;
+const BLOCK_VERSION = 2;
 const TEXT_VERSION = 6;
 const INHERIT = 'inherit';
 const PROJECT_ID = /^chan_[A-Za-z0-9_-]+$/;
@@ -95,9 +95,9 @@ function set(value, { project } = {}, opts = {}) {
   return read(opts);
 }
 
-/** `devops local-first, v1`, or null for a value without a block (cloud-first, unknown). */
+/** `devops local-first, v2`, or null for an unknown value. */
 function marker(value) {
-  return VALUES.includes(value) && value !== 'cloud-first' ? `devops ${value}, v${BLOCK_VERSION}` : null;
+  return VALUES.includes(value) ? `devops ${value}, v${BLOCK_VERSION}` : null;
 }
 
 /** The snippet doc, where every block lives. */
@@ -108,8 +108,7 @@ function snippetFile(opts = {}) {
 
 /**
  * The block text for `value`: the content of the fenced block in the snippet doc
- * whose first line carries the value's marker. null for cloud-first or when the
- * doc has no such block.
+ * whose first line carries the value's marker. null when the doc has no such block.
  */
 function block(value, opts = {}) {
   const m = marker(value);
@@ -158,25 +157,27 @@ function stamp(value) {
 function coordinatorRequest(value, opts = {}) {
   const text = devopsText(opts);
   if (!text) return null;
-  const where = value === 'cloud-first' ? null : block(value, opts);
-  if (value !== 'cloud-first' && !where) return null;
+  const where = block(value, opts);
+  if (!where) return null;
   const steps = [
     'devops plugin update request for THIS project\'s instructions (Project settings > Memory > Project instructions).',
     'Please edit them yourself now, do not ask the person to copy anything:',
     '1. The devops text (the block whose first line starts with "devops text (", or an older copy without that line ' +
       'that begins "Threads on my computer end their work with a devops completion card" and runs to its last paragraph): ' +
       'replace it with block A below; add block A when there is none.',
-    where
-      ? '2. The block whose first line starts with "Where threads run (devops ": replace it with block B below; add block B when there is none.'
-      : '2. Remove the block whose first line starts with "Where threads run (devops ", if there is one: threads of this project start in the cloud first.',
+    '2. The block whose first line starts with "Where threads run (devops ": replace it with block B below; add block B when there is none.',
     'Keep everything else in the instructions unchanged. Then answer this thread in one line: done, or why you could not (then the person pastes the blocks).',
     '',
     'Block A:',
     '```',
     text,
     '```',
+    '',
+    'Block B:',
+    '```',
+    where,
+    '```',
   ];
-  if (where) steps.push('', 'Block B:', '```', where, '```');
   return steps.join('\n');
 }
 

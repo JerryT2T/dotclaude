@@ -135,14 +135,12 @@ test('home: Thread-Ort data, labels and the project name fallback', () => {
   expect(THREAD_REQUEST_NOTE).toContain('kein erzwungener Schalter')
 })
 
-test('home: the copy button copies a block, and says to remove it for cloud-first', () => {
+test('home: the copy button copies the block of every value', () => {
   const c = threadCopyFrom(JSON.stringify({ value: 'local-first', marker: 'm', block: 'text' }))!
-  expect(c).toEqual({ kind: 'copy', text: 'text', value: 'local-first' })
+  expect(c).toEqual({ text: 'text', value: 'local-first' })
   expect(threadCopyNote(c, true)).toContain('„Lokal zuerst“ kopiert')
   expect(threadCopyNote(c, false)).toBe('Kopieren fehlgeschlagen.')
-  const r = threadCopyFrom(JSON.stringify({ value: 'cloud-first', marker: null, block: null }))!
-  expect(r.kind).toBe('remove')
-  expect(threadCopyNote(r, true)).toContain('Entferne den Block')
+  expect(threadCopyNote(threadCopyFrom(JSON.stringify({ value: 'cloud-first', block: 'b' }))!, true)).toContain('„Cloud zuerst“ kopiert')
   expect(threadCopyFrom(JSON.stringify({ value: 'ask', block: null }))).toBe(null)
   expect(threadCopyFrom('x')).toBe(null)
 })

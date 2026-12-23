@@ -162,7 +162,7 @@ chrome|in-app|auto` (it refuses a browser that is not installed), not
 
 | Key | Default | Meaning |
 |---|---|---|
-| `default` | `local-first` | `local-first` = start threads on the user's computer, in the cloud only when it cannot be reached. `local-only` = never in the cloud. `cloud-first` = no local rule (the text block is removed from the project instructions). `ask` = ask each time. |
+| `default` | `local-first` | `local-first` = start threads on the user's computer, with one question where the cloud pays off or the computer is offline. `local-only` = never in the cloud. `cloud-first` = in the cloud, on the computer only what needs it. `ask` = ask each time. A question unanswered for 3 minutes starts by the setting. |
 | `projects` | empty | Per-project exceptions: comma-separated `chan_<id>=<value>` entries. An entry with an unknown value or a malformed id is ignored on read and refused on write. |
 
 A request to the coordinator in the project instructions, not an enforced

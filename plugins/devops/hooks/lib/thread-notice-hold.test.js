@@ -261,7 +261,7 @@ describe("change B: one setup hint per new project", () => {
     TL.set("ask", {}, { home });
     const second = text(run("blk-3", wake("again", "chan_BLK1")));
     expect(second).toContain("[thread-block-check]");
-    expect(second).toContain("Where threads run (devops ask, v1)");
+    expect(second).toContain("Where threads run (devops ask, v2)");
     expect(second).not.toContain("[thread-hint]");
     expect(seen.blockChecked("chan_BLK1", home)).toBe(TL.stamp("ask"));
     expect(text(run("blk-4", wake("again", "chan_BLK1")))).not.toContain("[thread-block-check]");
@@ -269,8 +269,22 @@ describe("change B: one setup hint per new project", () => {
     TL.set("cloud-first", { project: "chan_BLK1" }, { home });
     const third = text(run("blk-5", wake("again", "chan_BLK1")));
     expect(third).toContain("[thread-block-check]");
-    expect(third).toMatch(/line that starts with `Where threads run \(devops `/);
+    expect(third).toContain("Where threads run (devops cloud-first, v2)");
     expect(seen.blockChecked("chan_BLK1", home)).toBe(TL.stamp("cloud-first"));
+  });
+
+  test("a block that never arrived is asked for again after a day, three times in all", () => {
+    const day = 24 * 60 * 60 * 1000;
+    const id = "chan_DUE";
+    expect(seen.blockDue(id, "s1", { home, now: 0 })).toBe(true);
+    for (let n = 0; n < 3; n++) {
+      seen.markBlockChecked(id, "s1", { home, now: n * day });
+      expect(seen.blockDue(id, "s1", { home, now: n * day + 1000 })).toBe(false);
+      expect(seen.blockDue(id, "s1", { home, now: (n + 1) * day })).toBe(n < 2);
+    }
+    expect(seen.blockDue(id, "s2", { home, now: 3 * day })).toBe(true);
+    seen.markBlockChecked(id, "s2", { home, now: 3 * day });
+    expect(seen.blockDue(id, "s2", { home, now: 4 * day })).toBe(true);
   });
 
   test("block check: not in a cloud container, nothing recorded", () => {
