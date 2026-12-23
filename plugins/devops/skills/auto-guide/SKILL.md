@@ -70,7 +70,8 @@ step done. Every step still written *after* a click costs the user 10–25 s.
 
 So write the complete route now, as a JSON array of 3–8 steps per
 `deep-knowledge/authoring.md`. Where a label or a page is not certain, look it
-up first (provider docs, or a sync probe of the start page). Each step carries
+up first (provider docs, or a sync probe of the start page). Each step names the
+control to use in `target` (the panel frames it on the page) and carries
 `expect` (what the page shows once it is done) or `hold: true` (Claude must
 decide what comes next); a `secret` or `choice` step holds by itself. The done
 step is not part of the plan: Claude sends it after verifying `$GOAL`.
@@ -109,7 +110,7 @@ never used (`{PLUGIN_ROOT}/deep-knowledge/browser-tool-strategy.md` § Edge rule
    recovery.md § Companion panel; never another tool or URL around the block.
 4. `node "{PLUGIN_ROOT}/scripts/web-guide.js" guide active` (#526): marks the
    guide active for `stop.flow.guard` so it does not force the completion
-   card that would end the wait() loop below. Re-run it on every turn that
+   card that would end the loop below. Re-run it on every turn that
    resumes the guide — the marker expires after 30 minutes idle.
 5. Windows: `node "{PLUGIN_ROOT}/scripts/web-guide-ping.js" install` with the
    **PowerShell tool**, never Bash (recovery.md § Sleeping says why).
@@ -118,7 +119,7 @@ never used (`{PLUGIN_ROOT}/deep-knowledge/browser-tool-strategy.md` § Edge rule
 
 ```bash
 node "{PLUGIN_ROOT}/scripts/web-guide.js" plan - --tab $TAB_ID --url "$START_URL" <<'PLAN'
-[{"id":"1","index":1,"total":5,"title":"…","text":"…","expect":{"url":"/settings/keys"}}, …]
+[{"id":"1","index":1,"total":5,"title":"…","text":"…","target":"API keys","expect":{"url":"/settings/keys"}}, …]
 PLAN
 ```
 
@@ -184,10 +185,12 @@ several coming steps change, run Step 4 again without `--url`, with
 The panel proves *that* a step happened; Claude checks that it was the *right*
 one, in the background, without holding the user:
 
-- **Labels ahead.** Compare `page.buttons` and `page.dialogs` with the labels the
-  coming steps name (language, wording). A difference → `setStep` with that
-  step's id: a coming step is corrected silently (`"patched"`). Do it as soon as
-  it shows, not when the user gets there.
+- **Labels.** `target` in an answer means the shown step names a control the page
+  does not have (`missing`) or has several times (`many`): correct the step's label
+  from `page.buttons` at once (`setStep`, same id). For the steps ahead, compare
+  `page.buttons` and `page.dialogs` with the labels they name (language, wording). A
+  difference → `setStep` with that step's id: a coming step is corrected silently
+  (`"patched"`). Do it as soon as it shows, not when the user gets there.
 - **User ahead?** The panel skips steps the page proves done. When `page` shows
   more than that, `go("<id>",T)` to the first action not yet done. Never ask the
   user for, or send a step about, something the page already shows.

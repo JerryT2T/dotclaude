@@ -35,6 +35,15 @@ is in [protocol.md](protocol.md); this file is about *content*.
   check before an irreversible or paid click, or a route that forks on what the
   page shows. Every other hold makes the user wait 10 s for nothing.
 
+## `target` — the frame around the control
+
+`"target": ["Create key", "Schlüssel erstellen"]` = the exact, whole label of the
+**one** link, button, tab or menu item the step is about, with the wording of the
+other language as an alternative. The panel frames it on the page and says when it
+lies above or below the visible part. No match or several → no frame, and Claude
+gets `target: missing` / `many` with the next answer. Leave it out for a text field
+or when the label repeats on the page ("Edit" in every row).
+
 ## Language and tone
 
 - Steps are written in the user's chat language (German for this plugin's

@@ -50,7 +50,8 @@ anyway: it runs in the same world with the same rights (§ Event, untrusted data
 
 **How the panel moves.** Twice a second, in a visible tab, it compares the
 address and the page's visible text with the `expect` of the shown step. Only "met
-or not" leaves the page. A signal counts only after it was seen *unmet*.
+or not" leaves the page. A signal counts only after it was seen *unmet* (a text: on a page that had a second
+to settle).
 
 | Situation | Panel | Claude gets |
 |---|---|---|
@@ -63,6 +64,27 @@ or not" leaves the page. A signal counts only after it was seen *unmet*.
 | gate (`hold`, `secret`, `choice`), end of the route | stays, „Claude prüft den Schritt …" | `next` |
 | question, „Ich komme nicht weiter" | stays usable, the user may go on | `comment` / `help` |
 | Zurück | an earlier step, without any effect | nothing |
+
+### Why Claude does not read along live (evaluated 2026-12-23)
+
+The guide already runs through the Claude extension in Edge: every call goes through
+it, and the panel lives in the page only because of it. The next step would be Claude
+watching the page all the time and the panel only showing instructions. Decided
+against:
+
+- **Slower.** The extension pushes nothing. Every look is a model turn of 3–6 s; the
+  panel looks twice a second for free.
+- **Secrets.** A page that shows a new key hands it over in full: `read_page` on a test
+  page returned a dummy `sk-ant-…` key in clear text, a screenshot shows it too. It
+  would lie in the transcript without the user having given it. The panel passes on
+  only "signal met", the path, dialog headings and masked button labels; LOAD's
+  `read_page` stops after 60 characters, behind the panel's own input.
+- **Not everywhere.** claude.ai Settings, Customize and Plugins are refused under any
+  permission; on Anthropic's own sites each new document needs a second call; some
+  categories (finance among them) are blocked or ask first.
+
+What live reading would be good for is in the panel instead: it notices by itself that
+a step is done, and frames the control the step is about.
 
 ## Sleeping — the zero-token wake ping (Windows)
 
@@ -193,7 +215,8 @@ not the one shown) or puts a new one in front of the first step with a higher
 ```
 
 - `type` is `events` when one of them needs Claude, else `timeout` (then `events`
-  holds only `quiet` ones, or is missing). `at` = the step shown. `page` comes with
+  holds only `quiet` ones, or is missing). `at` = the step shown; `target` =
+  `missing` / `many` when its control was not found or not unique. `page` comes with
   events and whenever it changed.
 - **Nothing gets lost.** An event stays queued until a later call's `ack` reaches
   its `ts`; an answer nobody read comes again.
@@ -245,6 +268,7 @@ page without the overlay (it navigated between two calls) they return
 | `checklist` | Optional, **2-4** strings (1-140 chars each, no HTML). Locally tickable sub-actions for one screen that needs more than one click; purely client-side UI state, never emitted as an event, and it does not participate in verification. |
 | `input` | Optional. Types: `text`, `secret`, `choice`, `confirm`. `secret` renders `<input type="password">` — value is still returned in the event (see § Secrets). `choice` renders one button per `options[]` entry; clicking one is the event (no separate Weiter). `confirm` is a checkbox the user must tick before Weiter. `required: true` disables Weiter until non-empty; `secret` and `confirm` are always required, and a secret is trimmed (whitespace alone never enables Weiter). |
 | `expect` | The signal that proves the step done: `url` (part of host + path + query, without `https://`) and/or `text` (visible text, case ignored; a list = any of them). Both given = both must hold. Every planned step but the last needs `expect`, `hold` or an `input`. Writing rules: authoring.md § `expect`. |
+| `target` | Exact label (or alternatives) of the one control the step is about: the panel frames it. It never clicks it. |
 | `hold` | `true` = a gate: the panel waits for Claude's `go`. `secret` and `choice` steps are gates by themselves. |
 | `done` | `true` on the final step: panel shows a ✅ state, primary button reads **Fertig**, the hint says „Klicke **Fertig** — danach kannst du den Tab schließen." |
 

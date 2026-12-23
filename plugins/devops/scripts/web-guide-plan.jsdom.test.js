@@ -56,10 +56,15 @@ function page({ plan = PLAN, at, url = "https://site.example/", body = "<h1>Star
 }
 const until = (fn) => vi.waitFor(() => { if (!fn()) throw new Error("not yet"); }, { timeout: 5000, interval: 50 });
 
+// The panel says so itself once a missing signal is on record.
+const armed = (p) => until(() => [...p.shadow().querySelectorAll(".auto")]
+  .some((e) => e.textContent.startsWith("Geht von selbst") && e.style.display !== "none"));
+
 describe("the panel moves on by itself", () => {
   test("a met signal advances without a click, and only quietly", async () => {
     const p = page({ url: "https://site.example/settings", plan: PLAN.slice(1) });
     expect(p.result).toBe("injected");
+    await armed(p);
     p.show("<h2>New key</h2>");
     await until(() => p.id() === "3");
     expect(p.status()).toContain("Erledigt: Schritt 2");
@@ -77,10 +82,18 @@ describe("the panel moves on by itself", () => {
     expect(p.id()).toBe("3");
   });
 
+  test("a text that only loads late is no proof", async () => {
+    const p = page({ plan: PLAN.slice(1), body: "" });
+    setTimeout(() => p.show("<button>New key</button>"), 300);
+    await new Promise((r) => setTimeout(r, 2200));
+    expect(p.id()).toBe("2");
+  });
+
   test("a quiet event does not end a waiting poll, a question does", async () => {
     const p = page({ plan: PLAN.slice(1) });
     let answer = null;
     p.poll(30000).then((r) => { answer = r; });
+    await armed(p);
     p.show("<h2>New key</h2>");
     await until(() => p.id() === "3");
     expect(answer).toBe(null);
@@ -116,6 +129,7 @@ describe("Weiter is checked on the spot", () => {
 
   test("not visible yet, then it appears: moves on alone", async () => {
     const p = page({ plan: PLAN.slice(1) });
+    await armed(p);
     p.btn("Weiter").click();
     p.show("<h2>Neuer Key</h2>");
     await until(() => p.id() === "3");
@@ -123,6 +137,7 @@ describe("Weiter is checked on the spot", () => {
 
   test("the person is ahead: a later proven step takes the earlier ones along", async () => {
     const p = page({ plan: PLAN });
+    await new Promise((r) => setTimeout(r, 1700));
     p.show("<h2>Key created</h2>"); // step 3 done, 1 and 2 no longer provable
     p.btn("Weiter").click();
     expect(p.id()).toBe("4");
@@ -131,6 +146,7 @@ describe("Weiter is checked on the spot", () => {
 
   test("Zurück shows an earlier step and never throws the person forward", async () => {
     const p = page({ plan: PLAN.slice(1) });
+    await armed(p);
     p.show("<h2>New key</h2>");
     await until(() => p.id() === "3");
     p.btn("Zurück").click();
@@ -140,6 +156,44 @@ describe("Weiter is checked on the spot", () => {
     p.btn("Weiter").click();
     expect(p.id()).toBe("3");
     expect((await p.poll()).events).toHaveLength(1);
+  });
+});
+
+describe("the frame around the control a step names", () => {
+  const boxed = (p, rect) => {
+    p.w.Element.prototype.getBoundingClientRect = function () {
+      return { left: 10, top: 20, right: 110, bottom: 50, width: 100, height: 30, ...(this.dataset && this.dataset.hide ? { width: 0, height: 0 } : rect) };
+    };
+  };
+  const plan = [step("1", { target: ["Schlüssel erstellen", "Create key"], expect: { text: "New key" } }), step("2", { hold: true })];
+
+  test("one match is framed; Danach names the next step", async () => {
+    const p = page({ plan });
+    boxed(p);
+    p.show("<button data-hide=1>Create key</button><button>Create  key</button>");
+    await until(() => !p.shadow().querySelector(".ring").hidden);
+    expect(p.shadow().querySelector(".ring").style.width).toBe("112px");
+    expect(p.shadow().querySelector(".body").textContent).toContain("Danach: Schritt 2");
+    expect((await p.poll()).target).toBeUndefined();
+  });
+
+  test("no match and several matches frame nothing, and Claude hears of it", async () => {
+    const p = page({ plan });
+    boxed(p);
+    await until(() => p.shadow().querySelector(".ring").hidden);
+    expect((await p.poll()).target).toBe("missing");
+    p.show("<button>Create key</button><a>Create key</a>");
+    await new Promise((r) => setTimeout(r, 700));
+    expect((await p.poll()).target).toBe("many");
+    expect(p.shadow().querySelector(".ring").hidden).toBe(true);
+  });
+
+  test("a control outside the view is announced in the panel", async () => {
+    const p = page({ plan });
+    boxed(p, { top: 5000, bottom: 5030 });
+    p.show("<button>Create key</button>");
+    await until(() => p.shadow().querySelector(".body").textContent.includes("Weiter unten"));
+    expect(p.shadow().querySelector(".ring").hidden).toBe(true);
   });
 });
 
@@ -167,6 +221,7 @@ describe("gates wait for Claude", () => {
 
   test("a hold step with a signal reports itself, but does not move", async () => {
     const p = page({ plan: [step("1", { hold: true, expect: { text: "Saved" } }), step("2", { hold: true })] });
+    await new Promise((r) => setTimeout(r, 1700));
     p.show("<p>Saved</p>");
     await until(() => (p.status() || "").includes("Claude prüft"));
     expect(p.id()).toBe("1");

@@ -133,6 +133,10 @@
   // the step got done (a label that was there all along proves nothing).
   var seenUnmet = {};
   var WATCH_MS = 500;
+  // A page still filling itself in lacks everything. Only an address counts as
+  // unmet at once; a text has to be missing on a page that had time to settle.
+  var SETTLE_MS = 1000;
+  var settledAt = 0, autoEl = null;
   var watchTimer = null, metTicks = 0, unmetClick = false, askPending = "", doneNotice = "", lastSnap = "";
   // Set when the page starts to go away: a poll() then ends cleanly instead of
   // dying with the document, and the next one in the chain brings the panel back.
@@ -169,6 +173,10 @@
     return list.length > 0 && list.every((t) => typeof t === "string" && t.trim().length > 0);
   }
 
+  function isValidTarget(t) {
+    return [].concat(t).every((x) => typeof x === "string" && x.trim().length > 0) && [].concat(t).length > 0;
+  }
+
   function sanitizeStep(step) {
     if (!step || typeof step !== "object") return null;
     if (typeof step.id !== "string" || !step.id) return null;
@@ -182,6 +190,7 @@
     if (step.checklist !== undefined && !isValidChecklist(step.checklist)) return null;
     if (step.expect !== undefined && !isValidExpect(step.expect)) return null;
     if (step.hold !== undefined && typeof step.hold !== "boolean") return null;
+    if (step.target !== undefined && !isValidTarget(step.target)) return null;
     var out = { id: step.id, index: step.index, total: step.total, title: step.title, text: step.text };
     if (step.done !== undefined) out.done = step.done;
     if (step.location !== undefined) out.location = step.location;
@@ -190,6 +199,7 @@
     if (step.checklist !== undefined) out.checklist = step.checklist.slice();
     if (step.expect !== undefined) out.expect = { url: step.expect.url, text: step.expect.text };
     if (step.hold !== undefined) out.hold = step.hold;
+    if (step.target !== undefined) out.target = step.target;
     var input = step.input;
     if (input === undefined) return out;
     if (!input || typeof input !== "object") return null;
@@ -379,6 +389,8 @@
     ".prog{height:4px;background:#e9d5ff;flex:none}",
     ".prog i{display:block;height:100%;background:#a855f7;transition:width .25s}",
     ".auto{font-size:12px;color:#666;margin:0 0 10px}",
+    ".ring{position:fixed;pointer-events:none;border:3px solid #a855f7;border-radius:8px;box-shadow:0 0 0 4px rgba(168,85,247,.35)}",
+    ".ring[hidden]{display:none}",
     ".body{padding:12px}",
     ".t{font-weight:700;margin:0 0 6px}",
     ".x{line-height:1.4;margin:0 0 10px}",
@@ -625,6 +637,49 @@
   shadow.appendChild(edgeTabBtn);
 
 
+  // A frame around the control the step names, so nobody has to search for it.
+  // It only marks: the overlay never clicks, and an ambiguous label marks nothing.
+  var ring = mk("div", "ring");
+  ring.hidden = true;
+  ring.setAttribute("aria-hidden", "true");
+  shadow.insertBefore ? shadow.insertBefore(ring, fabButton) : shadow.appendChild(ring);
+  var targetEl = null, targetState = "", whereEl = null;
+  var CONTROLS = "a,button,summary,label,input[type=submit],input[type=button],[role=button],[role=link],[role=tab],[role=menuitem]";
+  function labelOf(el) {
+    return String(el.innerText || el.textContent || el.value || el.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim().toLowerCase();
+  }
+  function findTarget() {
+    targetEl = null;
+    targetState = "";
+    var step = currentStep;
+    if (!step || !step.target || planPos < maxPos || sentFlag || typeof document.querySelectorAll !== "function") return;
+    var want = [].concat(step.target).map((t) => t.replace(/\s+/g, " ").trim().toLowerCase());
+    var hits = Array.prototype.filter.call(document.querySelectorAll(CONTROLS), function (el) {
+      if (want.indexOf(labelOf(el)) === -1 && want.indexOf(String(el.getAttribute("aria-label") || "").trim().toLowerCase()) === -1) return false;
+      var r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && window.getComputedStyle(el).visibility !== "hidden";
+    });
+    // A button inside a link (or the other way round) is one control: keep the outer one.
+    hits = hits.filter((el) => !hits.some((o) => o !== el && o.contains(el)));
+    targetState = hits.length === 1 ? "found" : hits.length ? "many" : "missing";
+    if (hits.length === 1) targetEl = hits[0];
+  }
+  function placeRing() {
+    var r = targetEl && targetEl.isConnected && !edgeTab ? targetEl.getBoundingClientRect() : null;
+    var vh = window.innerHeight || 600;
+    var where = !r ? "" : r.bottom < 0 ? "↑ Weiter oben auf der Seite" : r.top > vh ? "↓ Weiter unten auf der Seite" : "";
+    if (whereEl) {
+      if (whereEl.textContent !== where) whereEl.textContent = where;
+      whereEl.style.display = where ? "" : "none";
+    }
+    ring.hidden = !r || !!where;
+    if (ring.hidden) return;
+    ring.style.left = Math.round(r.left - 6) + "px";
+    ring.style.top = Math.round(r.top - 6) + "px";
+    ring.style.width = Math.round(r.width + 12) + "px";
+    ring.style.height = Math.round(r.height + 12) + "px";
+  }
+
   function clampPosition() {
     var vw = window.innerWidth || 800;
     var vh = window.innerHeight || 600;
@@ -753,7 +808,11 @@
   }
 
   // #516: resize repositions whichever of fab/panel or the edge tab is shown.
+  function onScroll() {
+    if (targetEl) placeRing();
+  }
   function onResize() {
+    onScroll();
     if (edgeTab) applyEdgeTabPosition();
     else applyPosition();
   }
@@ -951,9 +1010,13 @@
   }
   function noteUnmet(text) {
     var added = false;
+    if (document.readyState !== "complete") settledAt = 0;
+    else if (!settledAt) settledAt = Date.now() + SETTLE_MS;
+    var settled = settledAt && Date.now() >= settledAt;
     for (var i = Math.max(planPos, 0); i < plan.length; i++) {
       var key = "#" + plan[i].id;
-      if (plan[i].expect && !seenUnmet[key] && !isMet(plan[i], text)) seenUnmet[key] = added = true;
+      if (!plan[i].expect || (!settled && !plan[i].expect.url)) continue;
+      if (!seenUnmet[key] && !isMet(plan[i], text)) seenUnmet[key] = added = true;
     }
     return added;
   }
@@ -962,7 +1025,10 @@
     planPos = p;
     maxPos = Math.max(maxPos, p);
     metTicks = 0;
+    targetEl = null;
     openStep(plan[p], auto);
+    findTarget();
+    placeRing();
   }
 
   // Finish the current step: gates and the end of the route wait for Claude,
@@ -1022,7 +1088,10 @@
       var began = Date.now();
       var text = pageText();
       if (noteUnmet(text)) saveState();
+      if (autoEl && seenUnmet["#" + currentStep.id]) autoEl.style.display = "";
       metTicks = provenDone(currentStep, text) && currentStep.id === plan[planPos].id ? metTicks + 1 : 0;
+      findTarget();
+      placeRing();
       cost = Date.now() - began;
       // Two ticks in a row, so a label flashing by does not count.
       if (metTicks === 2 && (!sentFlag || unmetClick)) {
@@ -1146,6 +1215,7 @@
     statusEl = null;
     spinnerEl = null;
     waitLabelEl = null;
+    whereEl = autoEl = null;
     enterSubmit = null;
     commentSubmit = null;
     confirmBtns = [];
@@ -1389,9 +1459,18 @@
         body.appendChild(checklistEl);
       }
 
-      if (plan && planPos === maxPos && currentStep.expect && !currentStep.input && seenUnmet["#" + stepId]) {
-        body.appendChild(mk("p", "auto", "Geht von selbst weiter, sobald es auf der Seite erledigt ist."));
+      if (plan && planPos === maxPos && currentStep.expect && !currentStep.input && !currentStep.hold) {
+        autoEl = mk("p", "auto", "Geht von selbst weiter, sobald es auf der Seite erledigt ist.");
+        if (!seenUnmet["#" + stepId]) autoEl.style.display = "none";
+        body.appendChild(autoEl);
       }
+      if (currentStep.target) {
+        whereEl = mk("p", "auto");
+        whereEl.style.display = "none";
+        body.appendChild(whereEl);
+      }
+      var coming = plan && plan[planPos + 1];
+      if (coming) body.appendChild(mk("p", "auto", "Danach: " + coming.title));
 
       input = currentStep.input;
       var readValue = function () {
@@ -1696,6 +1775,7 @@
     document.documentElement.appendChild(host);
     document.documentElement.addEventListener("focusout", onRootFocusOut);
     window.addEventListener("resize", onResize);
+    window.addEventListener("scroll", onScroll, true);
     KEY_TYPES.forEach(function (type) {
       window.addEventListener(type, onWinKeyCap, true);
     });
@@ -1752,6 +1832,7 @@
     var ans = nativeObjectCreate(null);
     setOwn(ans, "type", wake ? "events" : "timeout");
     setOwn(ans, "at", currentStep ? currentStep.id : null);
+    if (targetState && targetState !== "found") setOwn(ans, "target", targetState);
     if (list.length) {
       setOwn(ans, "events", list);
       open.forEach((e) => { setOwn(e, "handed", true); });
@@ -2046,7 +2127,9 @@
       if (host.parentNode) host.parentNode.removeChild(host);
       document.documentElement.removeEventListener("focusout", onRootFocusOut);
       window.removeEventListener("resize", onResize);
+      window.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("beforeunload", onLeave);
+      targetEl = null;
       KEY_TYPES.forEach(function (type) {
         window.removeEventListener(type, onWinKeyCap, true);
       });

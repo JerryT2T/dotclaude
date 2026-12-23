@@ -483,7 +483,7 @@ function planCmd(args) {
 // ---------------------------------------------------------------------------
 
 const INPUT_TYPES = ['text', 'secret', 'choice', 'confirm'];
-const STEP_KEYS = new Set(['id', 'index', 'total', 'title', 'text', 'input', 'done', 'location', 'note', 'copy', 'checklist', 'expect', 'hold']);
+const STEP_KEYS = new Set(['id', 'index', 'total', 'title', 'text', 'input', 'done', 'location', 'note', 'copy', 'checklist', 'expect', 'hold', 'target']);
 const INPUT_KEYS = new Set(['type', 'name', 'label', 'placeholder', 'options', 'required']);
 const NAME_RE = /^[a-z][a-z0-9_]{0,39}$/;
 const COPY_KEYS = new Set(['label', 'value']);
@@ -542,6 +542,12 @@ function validateStep(step) {
 
   if (step.hold !== undefined && typeof step.hold !== 'boolean') errors.push('hold must be a boolean');
   if (step.expect !== undefined) errors.push(...validateExpect(step.expect));
+  if (step.target !== undefined) {
+    const list = Array.isArray(step.target) ? step.target : [step.target];
+    if (!list.length || !list.every((t) => typeof t === 'string' && t.trim().length > 0 && t.length <= 80)) {
+      errors.push('target must be the exact label of one control (1-80 chars), or a list of alternatives');
+    }
+  }
 
   if (step.location !== undefined) {
     if (typeof step.location !== 'string' || step.location.length === 0 || step.location.length > 80) {
