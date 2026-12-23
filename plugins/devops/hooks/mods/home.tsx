@@ -335,10 +335,10 @@ export function browserNote(b: BrowserState): string {
 export const INHERIT = 'inherit'
 const THREAD_LABELS: Record<string, string> = { 'local-first': 'Lokal zuerst', 'local-only': 'Nur lokal', 'cloud-first': 'Cloud zuerst', ask: 'Jedes Mal fragen' }
 const THREAD_MEANING: Record<string, string> = {
-  'local-first': 'Threads starten auf diesem Computer. Die Cloud nur, wenn er nicht erreichbar ist.',
+  'local-first': 'Threads starten auf diesem Computer. Lohnt sich die Cloud oder ist er offline, kommt eine Rückfrage. Ohne Antwort geht es nach 3 Minuten von selbst los.',
   'local-only': 'Threads starten nur auf diesem Computer. Ist er nicht erreichbar, startet nichts in der Cloud.',
-  'cloud-first': 'Threads starten in der Cloud. Der Textblock gehört nicht in die Projektanweisungen.',
-  ask: 'Der Koordinator fragt bei jedem neuen Thread, wo er laufen soll.',
+  'cloud-first': 'Threads starten in der Cloud. Was diesen Computer braucht, startet hier, mit Begründung.',
+  ask: 'Der Koordinator fragt bei jedem neuen Thread, wo er laufen soll. Ohne Antwort startet er nach 3 Minuten auf diesem Computer.',
 }
 export const THREAD_REQUEST_NOTE = 'Das ist eine Bitte an den Koordinator des Projekts (der Textblock in den Projektanweisungen), kein erzwungener Schalter. Allein die Einstellung ändert auf claude.ai nichts, solange der Block nicht in den Projektanweisungen steht.'
 
@@ -393,7 +393,7 @@ export function threadProjectLabel(p: ThreadProject): string {
 }
 
 /** `scripts/thread-location.js block --json` → what the copy button does. */
-export type ThreadCopy = { kind: 'copy'; text: string; value: string } | { kind: 'remove'; value: string }
+export type ThreadCopy = { text: string; value: string }
 export function threadCopyFrom(text: string): ThreadCopy | null {
   let v: unknown
   try {
@@ -403,13 +403,11 @@ export function threadCopyFrom(text: string): ThreadCopy | null {
   }
   const o = v && typeof v === 'object' ? (v as { value?: unknown; block?: unknown }) : null
   if (!o || typeof o.value !== 'string') return null
-  if (typeof o.block === 'string' && o.block.trim()) return { kind: 'copy', text: o.block, value: o.value }
-  return o.value === 'cloud-first' ? { kind: 'remove', value: o.value } : null
+  return typeof o.block === 'string' && o.block.trim() ? { text: o.block, value: o.value } : null
 }
 
 /** The toast after the copy button ran. */
 export function threadCopyNote(c: ThreadCopy, copied: boolean): string {
-  if (c.kind === 'remove') return 'Cloud zuerst hat keinen Textblock. Entferne den Block „Where threads run“ aus den Projektanweisungen.'
   return copied ? `Textblock „${threadLabel(c.value)}“ kopiert. Füge ihn in die Projektanweisungen ein.` : 'Kopieren fehlgeschlagen.'
 }
 
@@ -798,7 +796,7 @@ function copyThreadBlock($: EngineInterface, project?: string): void {
       $.ui.toast('Textblock konnte nicht gelesen werden.', { timeoutMs: 8000 })
       return
     }
-    const ok = c.kind === 'copy' ? await copyText($, c.text) : false
+    const ok = await copyText($, c.text)
     $.ui.toast(threadCopyNote(c, ok), { timeoutMs: 8000 })
   })()
 }

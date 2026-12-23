@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook prompt.thread.notices
- * @version 0.6.0
+ * @version 0.7.0
  * @event UserPromptSubmit
  * @plugin devops
  * @description Five things at the first prompts of a Claude Projects thread.
@@ -27,10 +27,11 @@
  *   3. One block check per project and block version/value. A local thread
  *      starts with the project instructions in its context; a context block asks
  *      the model to look there for the marker line `Where threads run (devops
- *      <value>, v<N>)` and to append ONE hint when it is missing or outdated
- *      (cloud-first: when a block is still there). Recorded in the sibling map
+ *      <value>, v<N>)` and to append ONE hint when it is missing or outdated.
+ *      Recorded in the sibling map
  *      `blockChecked` (id → `<value>@v<N>`) when the block is emitted, so a
- *      changed value or a new block version asks once again. A project that
+ *      changed value or a new block version asks again; the same one repeats after
+ *      a day, three times in all (`thread-seen.js` `blockDue`). A project that
  *      gets hint 2 in the same prompt gets that note only (it covers the
  *      block). This is a working rule for the model, NOT a check by code: the
  *      plugin cannot read the project instructions.
@@ -77,16 +78,16 @@ const SNIPPET_REL = 'deep-knowledge/project-instructions-snippet.md';
  * The setup note once the coordinator was asked to write the instructions itself:
  * only what the coordinator cannot change is left for the person.
  */
-function setupSentText(lang, withBlock) {
+function setupSentText(lang) {
   if (lang === 'en') {
     return 'Setup for this project: it is new to devops. ' +
       '(1) devops is enabled once for your claude.ai account under Plugins, not per project. ' +
-      `(2) I asked the project chat to write the devops text${withBlock ? ' and the "Where threads run" block' : ''} into the project instructions itself: you copy nothing. ` +
+      '(2) I asked the project chat to write the devops text and the "Where threads run" block into the project instructions itself: you copy nothing. ' +
       '(3) For local threads: Project settings > Environment > "Your computer" on.';
   }
   return 'Einrichtung für dieses Projekt: es ist neu für devops. ' +
     '(1) devops wird einmal für dein claude.ai-Konto unter Plugins aktiviert, nicht pro Projekt. ' +
-    `(2) Den devops-Text${withBlock ? ' und den Block „Where threads run“' : ''} habe ich beim Projekt-Chat beantragt, er trägt sie selbst in die Projektanweisungen ein: du kopierst nichts. ` +
+    '(2) Den devops-Text und den Block „Where threads run“ habe ich beim Projekt-Chat beantragt, er trägt sie selbst in die Projektanweisungen ein: du kopierst nichts. ' +
     '(3) Für lokale Threads: Umgebung > „Dein Computer“ einschalten.';
 }
 
@@ -107,24 +108,24 @@ function sendRule(pluginRoot, projectId) {
     'or message_coordinator; never a project-chat post by the person). This is a request to a colleague, not a progress note.';
 }
 
-/** The setup note; `withBlock` false (value cloud-first) leaves the "Where threads run" block out. */
-function setupText(lang, withBlock) {
+/** The setup note when no coordinator route works. */
+function setupText(lang) {
   if (lang === 'en') {
     return 'Setup for this project: it is new to devops, and some entries are probably still missing (the plugin cannot verify them). ' +
       '(1) devops is enabled once for your claude.ai account under Plugins, not per project. ' +
-      `(2) Project settings > Memory > Project instructions: add the devops text${withBlock ? ' and the "Where threads run" block' : ''}. ` +
+      '(2) Project settings > Memory > Project instructions: add the devops text and the "Where threads run" block. ' +
       '(3) For local threads: Project settings > Environment > "Your computer" on. ' +
-      `Reply "show the text" and I post ${withBlock ? 'them' : 'it'} here, or ask Claude in the project chat to add ${withBlock ? 'them' : 'it'}.`;
+      'Reply "show the text" and I post them here, or ask Claude in the project chat to add them.';
   }
   return 'Einrichtung für dieses Projekt: es ist neu für devops, und einige Einträge fehlen vermutlich noch (das Plugin kann sie nicht prüfen). ' +
     '(1) devops wird einmal für dein claude.ai-Konto unter Plugins aktiviert, nicht pro Projekt. ' +
-    `(2) Projekteinstellungen > Gedächtnis > Projektanweisungen: den devops-Text${withBlock ? ' und den Block „Where threads run“' : ''} eintragen. ` +
+    '(2) Projekteinstellungen > Gedächtnis > Projektanweisungen: den devops-Text und den Block „Where threads run“ eintragen. ' +
     '(3) Für lokale Threads: Umgebung > „Dein Computer“ einschalten. ' +
-    `Antworte „Text zeigen“, dann poste ich ${withBlock ? 'sie' : 'ihn'} hier, oder bitte Claude im Projekt-Chat, ${withBlock ? 'sie' : 'ihn'} einzutragen.`;
+    'Antworte „Text zeigen“, dann poste ich sie hier, oder bitte Claude im Projekt-Chat, sie einzutragen.';
 }
 
-/** The setup note for a project whose location value has a block (de + en). */
-const HINT_TEXT = { en: setupText('en', true), de: setupText('de', true) };
+/** The setup note (de + en). */
+const HINT_TEXT = { en: setupText('en'), de: setupText('de') };
 
 /** The note when the project's "Where threads run" block is missing or outdated (de + en). */
 const BLOCK_TEXT = {
@@ -132,14 +133,6 @@ const BLOCK_TEXT = {
     'Reply "show the text" and I post the current block here. Paste it into Project settings > Memory > Project instructions.',
   de: (m) => `Der Block „Where threads run“ in den Projektanweisungen fehlt oder ist veraltet (aktuell: ${m}). ` +
     'Antworte „Text zeigen“, dann poste ich den aktuellen Block hier. Trage ihn unter Projekteinstellungen > Gedächtnis > Projektanweisungen ein.',
-};
-
-/** The reverse note for the value cloud-first: a block still in the instructions should go (de + en). */
-const BLOCK_REMOVE_TEXT = {
-  en: 'The project instructions still carry a "Where threads run (devops …)" block, but threads here are set to start in the cloud first. ' +
-    'Remove that block under Project settings > Memory > Project instructions.',
-  de: 'Die Projektanweisungen enthalten noch einen Block „Where threads run (devops …)“, Threads starten hier aber zuerst in der Cloud. ' +
-    'Entferne den Block unter Projekteinstellungen > Gedächtnis > Projektanweisungen.',
 };
 
 /** @returns {string|null} the context line, or null (not a thread, feature off, already said, or held back by code). */
@@ -162,26 +155,22 @@ const requestCmd = (pluginRoot, projectId) =>
 /**
  * The one-time setup hint for a project, or null. One combined note: it also
  * covers the "Where threads run" block, so the block check is not asked again.
- * @param {{ mode: string, projectId: string, hinted: boolean, remote: boolean, lang?: string, pluginRoot?: string, value?: string }} o
- *   `value`: the location value in effect (default `local-first`; `cloud-first` has no block).
+ * @param {{ mode: string, projectId: string, hinted: boolean, remote: boolean, lang?: string, pluginRoot?: string }} o
  * @returns {string|null}
  */
-function hint({ mode, projectId, hinted, remote, lang = 'de', pluginRoot = path.resolve(__dirname, '..', '..'), value = 'local-first' }) {
+function hint({ mode, projectId, hinted, remote, lang = 'de', pluginRoot = path.resolve(__dirname, '..', '..') }) {
   if (mode !== 'on' || !projectId || hinted || remote) return null;
   const snippet = path.join(pluginRoot, SNIPPET_REL).replace(/\\/g, '/');
   const l = lang === 'en' ? 'en' : 'de';
-  const withBlock = value !== 'cloud-first';
-  const how = withBlock
-    ? `When the person asks for the text, post two things as replies in this thread: (a) the devops text: read ${snippet} and post its FIRST fenced block verbatim, ` +
-      `(b) the location block for this project: run \`${scriptCmd(pluginRoot, projectId)}\` and post its plain output verbatim.`
-    : `When the person asks for the text: read ${snippet} and post its FIRST fenced block verbatim as a reply in this thread. ` +
-      'This project starts threads cloud-first and needs no "Where threads run" block.';
+  const how =
+    `When the person asks for the text, post two things as replies in this thread: (a) the devops text: read ${snippet} and post its FIRST fenced block verbatim, ` +
+      `(b) the location block for this project: run \`${scriptCmd(pluginRoot, projectId)}\` and post its plain output verbatim.`;
   return '[thread-hint] This Claude Project is new to devops (once per project, never again). ' +
     `First, ${sendRule(pluginRoot, projectId)} ` +
     "Then append a short note to your FIRST reply in this thread (the thread post, in the person's language), in these words: " +
-    `"${setupSentText(l, withBlock)}" ` +
+    `"${setupSentText(l)}" ` +
     'Only when no route reaches the coordinator (the send is missing or refused): append this note instead: ' +
-    `"${setupText(l, withBlock)}" ${how}`;
+    `"${setupText(l)}" ${how}`;
 }
 
 /**
@@ -200,10 +189,6 @@ function blockCheck({ mode, projectId, remote, checked, value, version, lang = '
   const tail = "append ONE short hint to your FIRST reply in this thread (the thread post, in the person's language), in these words: ";
   const send = `${sendRule(pluginRoot, projectId)} Then ${tail}"${SENT_TEXT[l]}" Only when no route reaches the coordinator (the send is missing or refused): `;
   const textLine = `\`${textMarker}\``;
-  if (value === 'cloud-first') {
-    return `${intro}Search them for the line ${textLine} and for a line that starts with \`Where threads run (devops \`. ` +
-      `The text line is there and no "Where threads run" line: say nothing. Otherwise: ${send}${tail}"${BLOCK_REMOVE_TEXT[l]}"`;
-  }
   const marker = `devops ${value}, v${version}`;
   return `${intro}Search them for the line ${textLine} and the line \`Where threads run (${marker})\`. Both found: say nothing. ` +
     `One is missing, or carries another value or an older version: ${send}${tail}"${BLOCK_TEXT[l](marker)}" ` +
@@ -266,14 +251,14 @@ if (require.main === module) {
         const TL = require('../lib/thread-location');
         const value = TL.effective(id).value;
         const stamp = TL.stamp(value);
-        const text = hint({ mode, projectId: id, hinted: seen.projectHinted(id), remote, lang, value });
+        const text = hint({ mode, projectId: id, hinted: seen.projectHinted(id), remote, lang });
         if (text) {
           // One combined note: the setup hint also covers the location block.
           seen.markProjectHinted(id);
           seen.markBlockChecked(id, stamp);
           parts.push(text);
         } else {
-          const check = blockCheck({ mode, projectId: id, remote, checked: seen.blockChecked(id) === stamp, value, version: TL.BLOCK_VERSION, lang });
+          const check = blockCheck({ mode, projectId: id, remote, checked: !seen.blockDue(id, stamp), value, version: TL.BLOCK_VERSION, lang });
           if (check) { seen.markBlockChecked(id, stamp); parts.push(check); }
         }
       } catch { /* advisory */ }
@@ -284,4 +269,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { decide, prNotice, PR_LINE, PR_FLAG, hint, blockCheck, nameProject, LINE, FLAG, HINT_TEXT, BLOCK_TEXT, BLOCK_REMOVE_TEXT, SENT_TEXT, setupSentText };
+module.exports = { decide, prNotice, PR_LINE, PR_FLAG, hint, blockCheck, nameProject, LINE, FLAG, HINT_TEXT, BLOCK_TEXT, SENT_TEXT, setupSentText };

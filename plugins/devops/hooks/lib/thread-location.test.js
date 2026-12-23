@@ -38,7 +38,7 @@ describe("schema", () => {
     expect(cfg.SCHEMA.threadLocation.default.default).toBe(lib.DEFAULT);
     expect(cfg.SCHEMA.threadLocation.default.globalOnly).toBe(true);
     expect(cfg.SCHEMA.threadLocation.projects).toMatchObject({ type: "list", globalOnly: true });
-    expect(lib.BLOCK_VERSION).toBe(1);
+    expect(lib.BLOCK_VERSION).toBe(2);
   });
 });
 
@@ -87,24 +87,48 @@ describe("read / effective / set", () => {
 
 describe("marker / block (single source: the snippet doc)", () => {
   test("marker per value", () => {
-    expect(lib.marker("local-first")).toBe("devops local-first, v1");
-    expect(lib.marker("ask")).toBe("devops ask, v1");
-    expect(lib.marker("cloud-first")).toBeNull();
+    expect(lib.marker("local-first")).toBe("devops local-first, v2");
+    expect(lib.marker("ask")).toBe("devops ask, v2");
+    expect(lib.marker("cloud-first")).toBe("devops cloud-first, v2");
+    expect(lib.marker("nope")).toBeNull();
   });
 
-  test("each block starts with its marker line; cloud-first has none", () => {
-    for (const v of ["local-first", "local-only", "ask"]) {
+  test("each block starts with its marker line", () => {
+    for (const v of lib.VALUES) {
       const b = lib.block(v);
       expect(b.split("\n")[0]).toBe(`Where threads run (${lib.marker(v)})`);
       expect(b).not.toMatch(/[—;]/);
     }
-    expect(lib.block("cloud-first")).toBeNull();
     expect(lib.block("local-first")).toContain('Start every thread with "Work locally"');
     expect(lib.block("local-first")).toContain("never from a saved path");
     expect(lib.block("local-first")).not.toMatch(/[A-Z]:\\|\/Users\/|\/home\//);
     expect(lib.block("local-first")).toContain("temporary");
     expect(lib.block("local-only")).toMatch(/start nothing in the cloud/);
     expect(lib.block("ask")).toMatch(/on my computer or in the cloud/);
+  });
+
+  test("a question never holds up the work: 3 minutes, then the project's setting", () => {
+    const flat = (v) => lib.block(v).replace(/\s+/g, " ");
+    for (const v of ["local-first", "cloud-first", "ask"]) {
+      expect(flat(v)).toMatch(/reminder for 3 minutes later\. No answer by then/);
+      expect(flat(v)).toMatch(/cannot set a reminder/);
+      expect(flat(v)).toMatch(/moves no running thread/);
+      expect(flat(v)).toMatch(/"continue locally"/);
+    }
+    expect(flat("local-first")).toMatch(/start locally \(question 2: in the cloud\), as if you had not asked/);
+    expect(flat("cloud-first")).toMatch(/start in the cloud, as if you had not asked/);
+    expect(flat("ask")).toMatch(/start on my computer, in the cloud only when it is offline/);
+    expect(flat("local-only")).not.toMatch(/reminder|continue locally/);
+  });
+
+  test("local-first offers the cloud narrowly and remembers the answer; cloud-first starts PC-only tasks locally", () => {
+    const l = lib.block("local-first").replace(/\s+/g, " ");
+    expect(l).toMatch(/no more than 2 of the last 10 starts/);
+    expect(l).toMatch(/you remember no answer for this kind of task/);
+    expect(l).toMatch(/No answer is nothing to remember/);
+    const c = lib.block("cloud-first").replace(/\s+/g, " ");
+    expect(c).toMatch(/right away, without asking, and give the reason in one line/);
+    for (const t of [l, c]) expect(t).toMatch(/accounts and mailboxes I am signed in to there/);
   });
 
   test("a CRLF checkout of the doc still yields the blocks, without carriage returns", () => {
@@ -148,8 +172,7 @@ describe("devops text and the coordinator request (the person copies nothing)", 
     expect(r).toMatch(/older copy without that line/);
     const cf = lib.coordinatorRequest("cloud-first");
     expect(cf).toContain(lib.devopsText());
-    expect(cf).toMatch(/2\. Remove the block whose first line starts with "Where threads run \(devops "/);
-    expect(cf).not.toContain("Block B");
+    expect(cf).toContain(lib.block("cloud-first"));
   });
   test("script: request prints the message, --json the stamp", () => {
     const home = mkHome();
@@ -170,7 +193,7 @@ describe("scripts/thread-location.js end to end", () => {
     const r = run(home, "list", "--json");
     expect(r.code).toBe(0);
     const d = JSON.parse(r.out);
-    expect(d).toMatchObject({ default: "local-first", global: "local-first", blockVersion: 1 });
+    expect(d).toMatchObject({ default: "local-first", global: "local-first", blockVersion: 2 });
     expect(d.values).toEqual([
       { id: "local-first", label: "Local first" },
       { id: "local-only", label: "Local only" },
@@ -228,20 +251,16 @@ describe("scripts/thread-location.js end to end", () => {
     expect(run(home, "bogus").code).toBe(1);
   });
 
-  test("block prints the text, --json the structure, cloud-first the removal note", () => {
+  test("block prints the text, --json the structure", () => {
     const home = mkHome();
     const plain = run(home, "block");
     expect(plain.code).toBe(0);
-    expect(plain.out.split("\n")[0]).toBe("Where threads run (devops local-first, v1)");
+    expect(plain.out.split("\n")[0]).toBe("Where threads run (devops local-first, v2)");
     run(home, "set", "ask", "--project", "chan_a");
     const j = JSON.parse(run(home, "block", "--project", "chan_a", "--json").out);
-    expect(j).toMatchObject({ value: "ask", source: "project", marker: "devops ask, v1" });
-    expect(j.block.split("\n")[0]).toBe("Where threads run (devops ask, v1)");
+    expect(j).toMatchObject({ value: "ask", source: "project", marker: "devops ask, v2" });
+    expect(j.block.split("\n")[0]).toBe("Where threads run (devops ask, v2)");
     run(home, "set", "cloud-first");
-    const c = run(home, "block", "--json");
-    expect(JSON.parse(c.out)).toEqual({ value: "cloud-first", source: "global", marker: null, block: null });
-    const cp = run(home, "block");
-    expect(cp.code).toBe(0);
-    expect(cp.out).toMatch(/remove the "Where threads run" block/);
+    expect(run(home, "block").out.split("\n")[0]).toBe("Where threads run (devops cloud-first, v2)");
   });
 });

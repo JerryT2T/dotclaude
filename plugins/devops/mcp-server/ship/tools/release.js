@@ -1051,6 +1051,13 @@ export async function handler(params) {
                 gitArgs(["push", "origin", channelTag], { ...opts, timeout: NETWORK_TIMEOUT });
                 return true;
               } catch (e) {
+                // tag-on-version.yml may have tagged this merge between our check and the push: take its tag.
+                const now = gitTry(["ls-remote", "--tags", "origin", channelTag, `${channelTag}^{}`], { ...opts, timeout: NETWORK_TIMEOUT });
+                const there = now ? parseLsRemoteTagOutput(now, channelTag) : null;
+                if (there && there === gitTry(["rev-parse", `${channelTag}^{commit}`], opts)?.trim()) {
+                  gitTry(["fetch", "--force", "origin", `refs/tags/${channelTag}:refs/tags/${channelTag}`], { ...opts, timeout: NETWORK_TIMEOUT });
+                  return true;
+                }
                 if (!isPermanentPushError(e)) throw e;
                 refused = e;
                 return false;

@@ -53,10 +53,6 @@ describe("hint and blockCheck texts", () => {
     const t = hook.hint({ mode: "on", projectId: "chan_T1", hinted: false, remote: false, lang: "en", pluginRoot: "/pr" });
     expect(t).toContain('node "/pr/scripts/thread-location.js" block --project chan_T1');
     expect(t).toMatch(/FIRST fenced block/);
-    const cf = hook.hint({ mode: "on", projectId: "chan_T1", hinted: false, remote: false, lang: "en", pluginRoot: "/pr", value: "cloud-first" });
-    expect(cf).not.toContain("block --project");
-    expect(cf).not.toContain("text and the \"Where threads run\" block");
-    expect(cf).toContain("add the devops text.");
   });
   test("hint stays silent when hinted, remote, feature off or no id", () => {
     const o = { mode: "on", projectId: "chan_T1", hinted: false, remote: false };
@@ -72,11 +68,8 @@ describe("hint and blockCheck texts", () => {
     expect(t).toContain('node "/pr/scripts/thread-location.js" block --project chan_T1');
     expect(t).toMatch(/nothing else checks it/);
   });
-  test("blockCheck for cloud-first is the reverse: remove a block that is still there", () => {
-    const t = hook.blockCheck({ ...base, value: "cloud-first" });
-    expect(t).toContain("Where threads run (devops ");
-    expect(t).toMatch(/no "Where threads run" line: say nothing/);
-    expect(t).toContain(hook.BLOCK_REMOVE_TEXT.en);
+  test("blockCheck for cloud-first asks for its own block", () => {
+    expect(hook.blockCheck({ ...base, value: "cloud-first" })).toContain("Where threads run (devops cloud-first, v1)");
   });
   test("the person copies nothing: hint and blockCheck send the coordinator the update request first", () => {
     const cmd = 'node "/pr/scripts/thread-location.js" request --project chan_T1';
@@ -87,11 +80,11 @@ describe("hint and blockCheck texts", () => {
       expect(t).toContain('send_message to "@parent"');
       expect(t).toMatch(/Only when no route reaches the coordinator/);
     }
-    expect(h).toContain(hook.setupSentText("de", true));
-    expect(h.indexOf(cmd)).toBeLessThan(h.indexOf(hook.setupSentText("de", true)));
+    expect(h).toContain(hook.setupSentText("de"));
+    expect(h.indexOf(cmd)).toBeLessThan(h.indexOf(hook.setupSentText("de")));
     expect(b).toContain(hook.SENT_TEXT.en);
     expect(b).toContain("`devops text (v");
-    expect(hook.setupSentText("de", true)).not.toMatch(/Text zeigen/);
+    expect(hook.setupSentText("de")).not.toMatch(/Text zeigen/);
   });
   test("blockCheck: silent when checked, remote, off or no project", () => {
     expect(hook.blockCheck({ ...base, checked: true })).toBeNull();
@@ -100,7 +93,7 @@ describe("hint and blockCheck texts", () => {
     expect(hook.blockCheck({ ...base, projectId: "" })).toBeNull();
   });
   test("the block texts exist in de and en without dashes or semicolons", () => {
-    for (const s of [hook.BLOCK_TEXT.en("devops ask, v1"), hook.BLOCK_TEXT.de("devops ask, v1"), hook.BLOCK_REMOVE_TEXT.en, hook.BLOCK_REMOVE_TEXT.de]) {
+    for (const s of [hook.BLOCK_TEXT.en("devops ask, v1"), hook.BLOCK_TEXT.de("devops ask, v1")]) {
       expect(s).not.toMatch(/—|;/);
     }
     expect(hook.BLOCK_TEXT.de("x")).toMatch(/„Text zeigen“|Text zeigen/);

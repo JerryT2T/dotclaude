@@ -1076,6 +1076,24 @@ describe("ship_release — #398 post-merge truth contract", () => {
     expect(res.tagError).toBeUndefined();
   });
 
+  test("tag-on-version.yml tagged the merge first: the refused push takes that tag, no error", async () => {
+    let ls = 0;
+    gitLib.git.mockImplementation((cmd) => {
+      if (cmd.includes("ls-remote --tags")) return ++ls === 1 ? "" : "0b1ec7\trefs/tags/alpha/v1.0.0\nmergeSha\trefs/tags/alpha/v1.0.0^{}";
+      if (cmd === "rev-parse alpha/v1.0.0^{commit}") return "mergeSha\n";
+      return "remoteSha";
+    });
+    let pushes = 0;
+    gitLib.gitStrict.mockImplementation((cmd) => {
+      if (cmd === "push origin alpha/v1.0.0") { pushes += 1; throw new Error("! [rejected] alpha/v1.0.0 (already exists)"); }
+      return "";
+    });
+    const res = await handler(params({ tagVerifyAttempts: 3 }));
+    expect(pushes).toBe(1);
+    expect(res.tagVerified).toBe(true);
+    expect(res.tagError).toBeUndefined();
+  });
+
   test("a tag push that fails every attempt is reported as tagError with merged intact", async () => {
     createPathLsRemote();
     gitLib.gitStrict.mockImplementation((cmd) => {
