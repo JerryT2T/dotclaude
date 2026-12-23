@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.458.0] — 2026-12-23
+
+### Added
+- Claude Projects, "local first": the project chat offers the cloud before a thread starts, but only for tasks where it pays off and that need nothing from your computer, at most 3 of 10 starts. It remembers your answer per kind of task.
+- A question about cloud or local never holds up the work: without an answer the thread starts after 3 minutes the way the project is set.
+- Cloud threads can hand over to your computer: the completion card offers "Lokal weitermachen" with the reason, and waits while the computer is offline.
+
+### Changed
+- "Cloud first" now has its own text for the project instructions: tasks that need your computer start there at once, with a one-line reason.
+- A location text that never reached the project instructions is requested again after a day, three times in all.
+
+### Fixed
+- Ship: a release tag that GitHub created first no longer counts as a failed tag.
+
+### Internal
+- dotclaude releases are tagged by GitHub itself (`tag-on-version.yml`), so a ship from a cloud thread no longer needs the computer for the tag.
+
 ## [0.457.0] — 2026-12-22
 
 ### Added
