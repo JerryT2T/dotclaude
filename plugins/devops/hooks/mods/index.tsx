@@ -182,7 +182,7 @@ import { HOME_PANE, homeClosed, renderHome, toggleHome } from './home'
 import type { HomeCtx } from './home'
 import { readOptState, switchOff, switchOn } from './optout'
 import { SESSION_LIST_DENY, SESSION_LIST_TOOL, sessionListUnbounded } from './checks'
-import { postedCardResult, postThreadCard, recordThreadTitle, renameThread, statusOf, threadCardFrom, threadTitle, titleRequest, withStatus, withText } from './thread'
+import { hasOpenStep, pausedTitle, postedCardResult, postThreadCard, recordThreadTitle, renameThread, statusOf, threadCardFrom, threadTitle, titleRequest, withStatus, withText } from './thread'
 import type { OptScope, OptState } from './optout'
 
 /** The switch popup: OFF form while devops is on (session / project / cancel), ON form while it is off. */
@@ -354,6 +354,8 @@ const INFO_WIDTH = 64
 // Thread title: what it was before this turn's ⏳ (null = nothing to give back), and before a wait on the person.
 let titleBefore: string | null = null
 let titleBeforeWait: string | null = null
+// The thread's last progress checklist still has open steps; a posted card settles it.
+let stepsOpen = false
 // The line under the prompt was drawn on this surface: the plain status line would only repeat it.
 let hintDrawn = false
 // The footer row (SessionMode) was drawn on a graphical surface: it carries the word and the usage, the band and PromptHint rely on it.
@@ -1602,13 +1604,19 @@ async function titleGoesOn($: EngineInterface): Promise<void> {
   if ((await threadTitle($)) === withStatus(back, '👉')) await renameThread($, back)
 }
 
-/** A main turn ended without a card: a ⏳ the mod set for it goes back, unless background work still runs. */
-async function giveTitleBack($: EngineInterface): Promise<void> {
+/**
+ * A main turn ended without a card: a ⏳ the mod set for it goes back, unless background work still runs. With steps
+ * open on the thread's checklist it becomes the paused head instead: a bare or green title would read as finished (#1418).
+ */
+async function giveTitleBack($: EngineInterface, limit: boolean): Promise<void> {
   const before = titleBefore
   titleBefore = null
-  if (before === null || (await read($, card)) !== null) return
+  if ((before === null && !stepsOpen) || (await read($, card)) !== null) return
   if (Object.keys(await read($, shells)).length > 0 || (await read($, agents)).some(a => typeof a.endedAt !== 'number')) return
-  if (statusOf(await threadTitle($)) === '⏳' && statusOf(before) !== '⏳') await renameThread($, before)
+  const now = await threadTitle($)
+  if (statusOf(now) !== '⏳') return
+  const target = stepsOpen ? pausedTitle(now, limit ? '🔋' : '✋') : statusOf(before) !== '⏳' ? before : null
+  if (target) await renameThread($, target)
 }
 
 /** Posts a thread's card and its title head; the result the model reads then, or null when it has to post itself. */
@@ -1619,6 +1627,7 @@ async function postCard($: EngineInterface, text: string, record: unknown): Prom
   if (!(await postThreadCard($, c))) return null
   const renamed = !!c.title && (await renameThread($, c.title))
   titleBefore = null
+  stepsOpen = false
   return withText(record, postedCardResult(text, c, renamed))
 }
 
@@ -1895,6 +1904,7 @@ export const register: Register = on => {
       // The model's own rename: the title on record follows it.
       const named = (e as { title?: unknown }).title
       if (tool === 'mcp__hearthbot__rename_thread' && typeof named === 'string') await recordThreadTitle($, named)
+      if (tool === 'mcp__hearthbot__update_progress_checklist') stepsOpen = hasOpenStep((e as { text?: unknown }).text)
       // A resolved thread asks nothing of the person and runs nothing any more.
       if (tool === 'mcp__hearthbot__set_thread_resolved' && (e as { resolved?: unknown }).resolved === true) {
         const now = await threadTitle($)
@@ -1991,9 +2001,10 @@ export const register: Register = on => {
       }
       // A usage limit cut the turn: no model turn is left to rename the session, so the band does it.
       const end = e as { answer?: unknown; reason?: unknown }
-      if (isLimitStop(end.answer, end.reason)) await markLimit($)
+      const limit = isLimitStop(end.answer, end.reason)
+      if (limit) await markLimit($)
       await titleGoesOn($)
-      await giveTitleBack($)
+      await giveTitleBack($, limit)
       // The merge turn is over: a mode it retired takes the row with it; one still armed (merge failed) offers Go again.
       await update($, batchPress, p => (p === 'going' ? null : p))
     }

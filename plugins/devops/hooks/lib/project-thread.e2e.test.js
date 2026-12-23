@@ -102,11 +102,12 @@ describe("a project thread with the feature (alpha)", () => {
     expect(out).toContain("Project thread: the card is your result reply");
   });
 
-  test("a reply without the card under a ⏳ title gets the head-off rename, once per prompt", async () => {
+  test("a reply without the card under a ⏳ title gets the paused and the head-off rename, once per prompt", async () => {
     w.append(renameEntry(`⏳ ➜ 🤖 ${TITLE}`));
     const reply = tool("mcp__hearthbot__post_message", { text: "Nothing renamed yet." });
     const first = await hook("post-tool-use/post.flow.completion.js", w, reply);
-    expect(first).toContain(`mcp__hearthbot__rename_thread {title:"${TITLE}"}`);
+    expect(first).toContain(`nothing is open → mcp__hearthbot__rename_thread {title:"${TITLE}"}`);
+    expect(first).toMatch(new RegExp(`work still open[^\\n]*?→ mcp__hearthbot__rename_thread \\{title:"👉 ➜ ✋ ${TITLE}"\\}`));
     const second = await hook("post-tool-use/post.flow.completion.js", w, reply);
     expect(second).not.toContain("rename_thread");
   });

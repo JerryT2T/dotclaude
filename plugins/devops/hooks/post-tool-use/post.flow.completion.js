@@ -126,7 +126,8 @@
  *   the card contract and the turn-end line stay away there; with it the
  *   contract names the thread reply, a checklist with every step done is a
  *   turn-end signal, the posted card ends the turn, and a reply without the
- *   card under a ⏳ thread title gets the exact head-off rename once per prompt.
+ *   card under a ⏳ thread title gets two exact renames once per prompt: the
+ *   paused head for a stop with open work, the plain title for none (#1418).
  *
  *   Stdin, parsing and the reply go through lib/hook-input.js's runHook; main()
  *   runs the numbered sections below in order and returns the reply. Its git
@@ -825,9 +826,10 @@ const THREAD_REPLY_KEY = 'threadReplyHinted';
 /**
  * 2g. A reply in a Claude Projects thread (lib/project-thread.js, feature on).
  * The card went out with it → the turn is over. A reply without the card while
- * the thread title still says Claude works → once per prompt the exact rename
- * that takes the head off, for the case that the turn ends here: no Stop hook
- * can correct a title there, and a stale ⏳ on an idle thread misleads.
+ * the thread title still says Claude works → once per prompt the exact renames
+ * for the case that the turn ends here: the paused head while work is open (a
+ * bare title reads as finished, #1418), the plain title when nothing is. No
+ * Stop hook can correct a title there, and a stale ⏳ on an idle thread misleads.
  */
 function threadReplyLines(hook, toolName) {
   if (toolName !== projectThread.POST_TOOL && toolName !== projectThread.WIDGET_TOOL) return [];
@@ -842,13 +844,18 @@ function threadReplyLines(hook, toolName) {
   if (kind !== 'work' && kind !== 'shipping' && kind !== 'process') return [];
   const plain = titles.stripPrefixes(title).trim();
   if (!plain) return [];
+  const scheme = guardedRequire('../lib/title-scheme');
+  const paused = (state) => scheme.carrySubMark(title, scheme.prefixOf(state) + plain);
+  const icon = (state) => scheme.prefixOf(state).trim().split(' ').pop();
   const turnState = guardedRequire('../lib/turn-state');
   const id = currentPromptId(hook) || '-';
   if (turnState.get(hook.session_id, THREAD_REPLY_KEY) === id) return [];
   try { turnState.set(hook.session_id, THREAD_REPLY_KEY, id); } catch { /* best effort — may repeat once */ }
   return [
     '[completion-flow] Project thread: this reply went out without the completion card and the thread title still says ⏳. ' +
-    `More work this turn → carry on (the card comes with the result). The turn ends here → ${projectThread.renameCall(plain)} now, so the title stops claiming work.`,
+    'More work this turn → carry on (the card comes with the result). The turn ends here with work still open (paused, an open step, a question waiting) → ' +
+    `${projectThread.renameCall(paused('paused-user'))} now; the reason replaces ✋: ${icon('paused-usage-reset')} usage limit, ${icon('paused-restart')} restart, ${icon('paused-reboot')} reboot. ` +
+    `The turn ends here and nothing is open → ${projectThread.renameCall(plain)} now, so the title stops claiming work.`,
   ];
 }
 
