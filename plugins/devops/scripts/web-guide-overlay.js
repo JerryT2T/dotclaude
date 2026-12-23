@@ -1,6 +1,6 @@
 /**
  * @script web-guide-overlay
- * @version 1.15.0
+ * @version 2.0.0
  * @plugin devops
  * @description In-page overlay for /auto-guide. Injected verbatim via the
  *   Claude-in-Chrome javascript_tool into a third-party page. Renders a
@@ -27,7 +27,7 @@
   var nativeObjectCreate = Object.create;
   var nativeDefineProperty = Object.defineProperty;
 
-  var VERSION = "1.17.0";
+  var VERSION = "2.0.0";
   // AUD-C007: per-guide channel token, substituted by `web-guide.js payload
   // inject` (32 hex chars). setStep()/wait() must pass it and every event
   // echoes it, so a page script can neither push steps nor steal events.
@@ -44,6 +44,12 @@
   var sessionApp = SESSION_LINKS && APP_LINK_RE.test(SESSION_LINKS.app) ? SESSION_LINKS.app : "";
   var sessionWeb = SESSION_LINKS && WEB_LINK_RE.test(SESSION_LINKS.web) ? SESSION_LINKS.web : "";
 
+  // `web-guide.js plan` builds a bundle in which these two placeholders become
+  // the planned route ({ rev, at, plan }) and the value-free page snapshot
+  // function. The raw source has neither.
+  var BOOT = "__WG_BOOT__";
+  var SNAPSHOT = "__WG_SNAPSHOT__";
+
   // AUD-C007: the global is non-writable + non-configurable once defined, so
   // a page cannot replace it after injection. A same-version global is ours
   // (or a spoof — the skill treats "already-injected" on a fresh document as
@@ -52,7 +58,11 @@
   var prior = Object.getOwnPropertyDescriptor(window, "claudeGuide");
   if (prior) {
     var priorApi = window.claudeGuide;
-    if (priorApi && priorApi.version === VERSION) return "already-injected";
+    if (priorApi && priorApi.version === VERSION) {
+      // Loading a bundle twice into one document re-plans the running overlay.
+      if (BOOT.plan && !prior.configurable && priorApi.state().rev !== BOOT.rev) return "replan:" + priorApi.setPlan(BOOT.plan, TOKEN, BOOT.at, BOOT.rev);
+      return "already-injected";
+    }
     if (!prior.configurable) return priorApi && typeof priorApi.version === "string" ? "reload-needed" : "blocked";
     try {
       // This branch only runs when `prior.configurable` is true — our own
@@ -116,6 +126,22 @@
   var savedValues = {}, savedChecklist = [], savedCommentText = "";
   var commentSubmit = null, confirmBtns = [], headCloseBtn = null;
 
+  // The planned route (protocol.md § Plan): the panel moves on by itself the
+  // moment the page shows a step is done, and Claude checks along behind it.
+  var plan = null, planPos = -1, maxPos = -1, planRev = "";
+  // Step ids whose `expect` was seen unmet: only such a signal can prove that
+  // the step got done (a label that was there all along proves nothing).
+  var seenUnmet = {};
+  var WATCH_MS = 500;
+  // A page still filling itself in lacks everything. Only an address counts as
+  // unmet at once; a text has to be missing on a page that had time to settle.
+  var SETTLE_MS = 1000;
+  var settledAt = 0, autoEl = null;
+  var watchTimer = null, metTicks = 0, unmetClick = false, askPending = "", doneNotice = "", lastSnap = "";
+  // Set when the page starts to go away: a poll() then ends cleanly instead of
+  // dying with the document, and the next one in the chain brings the panel back.
+  var leavingAt = 0, LEAVING_MS = 8000;
+
   function isNum(n) {
     return typeof n === "number" && isFinite(n);
   }
@@ -138,6 +164,19 @@
       && list.every((item) => typeof item === "string" && item.length > 0);
   }
 
+  function isValidExpect(x) {
+    if (!x || typeof x !== "object") return false;
+    if (x.url === undefined && x.text === undefined) return false;
+    if (x.url !== undefined && (typeof x.url !== "string" || !x.url)) return false;
+    if (x.text === undefined) return true;
+    var list = Array.isArray(x.text) ? x.text : [x.text];
+    return list.length > 0 && list.every((t) => typeof t === "string" && t.trim().length > 0);
+  }
+
+  function isValidTarget(t) {
+    return [].concat(t).every((x) => typeof x === "string" && x.trim().length > 0) && [].concat(t).length > 0;
+  }
+
   function sanitizeStep(step) {
     if (!step || typeof step !== "object") return null;
     if (typeof step.id !== "string" || !step.id) return null;
@@ -149,12 +188,18 @@
     if (step.note !== undefined && (typeof step.note !== "string" || step.note.length > 400)) return null;
     if (step.copy !== undefined && !isValidCopy(step.copy)) return null;
     if (step.checklist !== undefined && !isValidChecklist(step.checklist)) return null;
+    if (step.expect !== undefined && !isValidExpect(step.expect)) return null;
+    if (step.hold !== undefined && typeof step.hold !== "boolean") return null;
+    if (step.target !== undefined && !isValidTarget(step.target)) return null;
     var out = { id: step.id, index: step.index, total: step.total, title: step.title, text: step.text };
     if (step.done !== undefined) out.done = step.done;
     if (step.location !== undefined) out.location = step.location;
     if (step.note !== undefined) out.note = step.note;
     if (step.copy !== undefined) out.copy = step.copy.map((c) => ({ label: c.label, value: c.value }));
     if (step.checklist !== undefined) out.checklist = step.checklist.slice();
+    if (step.expect !== undefined) out.expect = { url: step.expect.url, text: step.expect.text };
+    if (step.hold !== undefined) out.hold = step.hold;
+    if (step.target !== undefined) out.target = step.target;
     var input = step.input;
     if (input === undefined) return out;
     if (!input || typeof input !== "object") return null;
@@ -177,6 +222,13 @@
     return out;
   }
 
+  function sanitizePlan(list) {
+    if (!Array.isArray(list) || !list.length || list.length > 40) return null;
+    var out = list.map(sanitizeStep);
+    var ids = out.map((x) => x && x.id);
+    return out.every(Boolean) && ids.every((id, i) => ids.indexOf(id) === i) ? out : null;
+  }
+
   function loadState() {
     try {
       var saved = JSON.parse(sessionStorage.getItem(STORAGE_KEY) || "null");
@@ -184,6 +236,16 @@
         if (saved.step && typeof saved.ts === "number" && Date.now() - saved.ts <= STEP_TTL_MS) {
           var sanitized = sanitizeStep(saved.step);
           if (sanitized) currentStep = sanitized;
+          // The stored route carries Claude's later corrections. It only counts
+          // for the route this bundle was built from (same rev).
+          var route = sanitized && (!BOOT.rev || saved.rev === BOOT.rev) ? sanitizePlan(saved.plan) : null;
+          if (route && isNum(saved.planPos) && isNum(saved.maxPos)) {
+            plan = route;
+            planRev = String(saved.rev || "");
+            planPos = clampNum(Math.floor(saved.planPos), 0, route.length - 1);
+            maxPos = clampNum(Math.floor(saved.maxPos), planPos, route.length - 1);
+            (Array.isArray(saved.unmet) ? saved.unmet : []).forEach((id) => { seenUnmet["#" + id] = true; });
+          }
         }
         collapsed = !!saved.collapsed;
         edgeTab = !!saved.edgeTab; // #516: "Guide ausblenden" edge-tab state
@@ -197,7 +259,10 @@
 
   function saveState() {
     try {
-      sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ step: currentStep, collapsed, edgeTab, pos, ts: Date.now() }));
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify({
+        step: currentStep, collapsed, edgeTab, pos, ts: Date.now(),
+        plan: plan || undefined, planPos, maxPos, rev: planRev, unmet: Object.keys(seenUnmet).map((k) => k.slice(1)),
+      }));
     } catch {}
     try {
       localStorage.setItem(POS_STORAGE_KEY, JSON.stringify(pos));
@@ -321,6 +386,11 @@
     ".collapse:disabled{opacity:.5;cursor:not-allowed}",
     // Session links in the header: same box as » / ×, as anchors.
     "a.collapse{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;font-size:13px;flex:none}",
+    ".prog{height:4px;background:#e9d5ff;flex:none}",
+    ".prog i{display:block;height:100%;background:#a855f7;transition:width .25s}",
+    ".auto{font-size:12px;color:#666;margin:0 0 10px}",
+    ".ring{position:fixed;pointer-events:none;border:3px solid #a855f7;border-radius:8px;box-shadow:0 0 0 4px rgba(168,85,247,.35)}",
+    ".ring[hidden]{display:none}",
     ".body{padding:12px}",
     ".t{font-weight:700;margin:0 0 6px}",
     ".x{line-height:1.4;margin:0 0 10px}",
@@ -359,7 +429,7 @@
     ".status{font-size:12px;color:#666;display:flex;align-items:center;gap:6px;padding:0 12px 10px}",
     ".spin{width:12px;height:12px;border-radius:50%;border:2px solid #ccc;border-top-color:#6d28d9;animation:wgs .8s linear infinite}",
     "@keyframes wgs{to{transform:rotate(360deg)}}",
-    "@media(prefers-reduced-motion:reduce){.spin{animation:none}}",
+    "@media(prefers-reduced-motion:reduce){.spin{animation:none}.prog i{transition:none}}",
     ".tip{position:fixed;max-width:260px;padding:6px 10px;border-radius:8px;background:#fff;color:#111;border:1px solid #ddd;",
     "  box-shadow:0 6px 20px rgba(0,0,0,.25);font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:13px;line-height:1.45;pointer-events:auto}",
     ".tip[hidden]{display:none}",
@@ -387,7 +457,8 @@
     "  .confirm .card{background:#26262d}",
     "  .chip{background:#2a2a31}",
     "  .chipbtn{background:#3a3a44;color:#eee}",
-    "  .status{color:#aaa}",
+    "  .status,.auto{color:#aaa}",
+    "  .prog{background:#2e1065}",
     "  :focus-visible{outline-color:#e9d5ff}",
     "  .head :focus-visible{outline-color:#fff}",
     "}",
@@ -566,6 +637,49 @@
   shadow.appendChild(edgeTabBtn);
 
 
+  // A frame around the control the step names, so nobody has to search for it.
+  // It only marks: the overlay never clicks, and an ambiguous label marks nothing.
+  var ring = mk("div", "ring");
+  ring.hidden = true;
+  ring.setAttribute("aria-hidden", "true");
+  shadow.insertBefore ? shadow.insertBefore(ring, fabButton) : shadow.appendChild(ring);
+  var targetEl = null, targetState = "", whereEl = null;
+  var CONTROLS = "a,button,summary,label,input[type=submit],input[type=button],[role=button],[role=link],[role=tab],[role=menuitem]";
+  function labelOf(el) {
+    return String(el.innerText || el.textContent || el.value || el.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim().toLowerCase();
+  }
+  function findTarget() {
+    targetEl = null;
+    targetState = "";
+    var step = currentStep;
+    if (!step || !step.target || planPos < maxPos || sentFlag || typeof document.querySelectorAll !== "function") return;
+    var want = [].concat(step.target).map((t) => t.replace(/\s+/g, " ").trim().toLowerCase());
+    var hits = Array.prototype.filter.call(document.querySelectorAll(CONTROLS), function (el) {
+      if (want.indexOf(labelOf(el)) === -1 && want.indexOf(String(el.getAttribute("aria-label") || "").trim().toLowerCase()) === -1) return false;
+      var r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && window.getComputedStyle(el).visibility !== "hidden";
+    });
+    // A button inside a link (or the other way round) is one control: keep the outer one.
+    hits = hits.filter((el) => !hits.some((o) => o !== el && o.contains(el)));
+    targetState = hits.length === 1 ? "found" : hits.length ? "many" : "missing";
+    if (hits.length === 1) targetEl = hits[0];
+  }
+  function placeRing() {
+    var r = targetEl && targetEl.isConnected && !edgeTab ? targetEl.getBoundingClientRect() : null;
+    var vh = window.innerHeight || 600;
+    var where = !r ? "" : r.bottom < 0 ? "↑ Weiter oben auf der Seite" : r.top > vh ? "↓ Weiter unten auf der Seite" : "";
+    if (whereEl) {
+      if (whereEl.textContent !== where) whereEl.textContent = where;
+      whereEl.style.display = where ? "" : "none";
+    }
+    ring.hidden = !r || !!where;
+    if (ring.hidden) return;
+    ring.style.left = Math.round(r.left - 6) + "px";
+    ring.style.top = Math.round(r.top - 6) + "px";
+    ring.style.width = Math.round(r.width + 12) + "px";
+    ring.style.height = Math.round(r.height + 12) + "px";
+  }
+
   function clampPosition() {
     var vw = window.innerWidth || 800;
     var vh = window.innerHeight || 600;
@@ -694,7 +808,11 @@
   }
 
   // #516: resize repositions whichever of fab/panel or the edge tab is shown.
+  function onScroll() {
+    if (targetEl) placeRing();
+  }
   function onResize() {
+    onScroll();
     if (edgeTab) applyEdgeTabPosition();
     else applyPosition();
   }
@@ -739,9 +857,13 @@
     var deadAt = pendingWaiter ? pendingWaiterArmedAt + CALLER_TIMEOUT_MS : 0;
     return Date.now() - Math.max(lastPoll, deadAt) > NO_LISTENER_GAP_MS;
   }
+  function askText() {
+    return (askPending === "help" ? "Hilfe angefordert" : "Frage gesendet")
+      + " – Claude antwortet hier. Du kannst schon weitermachen.";
+  }
   function tickHeartbeat() {
     if (waitLabelEl) {
-      var mine = currentStep ? eventQueue.filter((e) => e.stepId === currentStep.id) : [];
+      var mine = currentStep ? eventQueue.filter((e) => (plan ? !e.quiet : e.stepId === currentStep.id) && !e.handed) : [];
       var undelivered = mine.length > 0;
       var sent = undelivered ? mine[mine.length - 1].type : lastSentType;
       var deadAt = pendingWaiter ? pendingWaiterArmedAt + CALLER_TIMEOUT_MS : 0;
@@ -757,6 +879,10 @@
         // #530: the click reached Claude, but no new setStep/wait since —
         // most likely a question is sitting unanswered in the chat.
         text = "Claude braucht länger – steht im Chat eine Frage, antworte bitte dort.";
+      } else if (askPending && !sentFlag) {
+        text = askText();
+      } else if (unmetClick) {
+        text = "Auf der Seite ist das noch nicht zu sehen – Claude schaut nach …";
       } else {
         text = SENT_TEXT[sent] || "Warte auf Claude…";
       }
@@ -781,8 +907,11 @@
     } catch {}
   }
 
-  function deliverEvent(event) {
+  // `ts` doubles as the acknowledgement number of poll(): strictly rising.
+  var lastTs = 0;
+  function queueEvent(event) {
     event.id = ++lastEventId;
+    event.ts = lastTs = Math.max(event.ts, lastTs + 1);
     noListenerAtClick = noListenerNow();
     eventQueue.push(event);
     saveQueue();
@@ -795,6 +924,14 @@
     if (pendingWaiter && Date.now() - pendingWaiterArmedAt < CALLER_TIMEOUT_MS) {
       var waiterFn = pendingWaiter;
       pendingWaiter = null;
+      if (waiterFn.poll) {
+        if (event.quiet) { // the page proved the step done: nothing for Claude to decide
+          pendingWaiter = waiterFn;
+          return;
+        }
+        waiterFn(); // poll() keeps the event queued until Claude acknowledges it
+        return;
+      }
       var queued = eventQueue.shift();
       saveQueue();
       lastDeliveredId = queued.id;
@@ -805,6 +942,10 @@
       // itself (via the natives captured at injection) right before resolving.
       waiterFn(queued);
     }
+  }
+
+  function deliverEvent(event) {
+    queueEvent(event);
     secretLost = false;
     clickAgain = false;
     lastSentType = event.type;
@@ -824,8 +965,141 @@
       if (extra) {
         for (var key in extra) setOwn(evt, key, extra[key]);
       }
-      deliverEvent(evt);
+      if (!plan) deliverEvent(evt);
+      else if (type === "next") planNext(evt);
+      else if (type === "abort") deliverEvent(evt);
+      else {
+        // A question never blocks the route: the person may go on meanwhile.
+        askPending = type;
+        doneNotice = "";
+        queueEvent(evt);
+        render();
+      }
     };
+  }
+
+  // ---- the planned route ------------------------------------------------
+
+  // The page's visible text, read here and compared here: only "met or not"
+  // ever leaves the page. Built at most once per check, and only when a signal
+  // needs it: innerText is slow on a big page, the address costs nothing.
+  function pageText() {
+    var cached = null;
+    return function () {
+      if (cached !== null) return cached;
+      var b = document.body;
+      var t = b ? (typeof b.innerText === "string" ? b.innerText : b.textContent) : "";
+      return (cached = String(t || "").replace(/\s+/g, " ").toLowerCase());
+    };
+  }
+  function isMet(step, text) {
+    var x = step.expect;
+    if (!x) return false;
+    var l = window.location;
+    if (x.url && (l.host + l.pathname + l.search + l.hash).indexOf(x.url) === -1) return false;
+    if (x.text === undefined) return true;
+    return [].concat(x.text).some((t) => text().indexOf(t.replace(/\s+/g, " ").trim().toLowerCase()) !== -1);
+  }
+  // A gate waits for Claude: marked `hold`, or its answer decides what follows.
+  function isGate(step) {
+    return !!(step.hold || step.done || (step.input && (step.input.type === "secret" || step.input.type === "choice")));
+  }
+  // Done as far as the page can prove it.
+  function provenDone(step, text) {
+    return !step.input && !step.done && !!seenUnmet["#" + step.id] && isMet(step, text);
+  }
+  function noteUnmet(text) {
+    var added = false;
+    if (document.readyState !== "complete") settledAt = 0;
+    else if (!settledAt) settledAt = Date.now() + SETTLE_MS;
+    var settled = settledAt && Date.now() >= settledAt;
+    for (var i = Math.max(planPos, 0); i < plan.length; i++) {
+      var key = "#" + plan[i].id;
+      if (!plan[i].expect || (!settled && !plan[i].expect.url)) continue;
+      if (!seenUnmet[key] && !isMet(plan[i], text)) seenUnmet[key] = added = true;
+    }
+    return added;
+  }
+
+  function showPos(p, auto) {
+    planPos = p;
+    maxPos = Math.max(maxPos, p);
+    metTicks = 0;
+    targetEl = null;
+    openStep(plan[p], auto);
+    findTarget();
+    placeRing();
+  }
+
+  // Finish the current step: gates and the end of the route wait for Claude,
+  // everything else moves on at once and Claude only hears about it.
+  function finishStep(evt, from, text, auto) {
+    var to = from + 1;
+    var skipped = [];
+    while (to < plan.length && !isGate(plan[to]) && provenDone(plan[to], text)) skipped.push(plan[to++].id);
+    if (skipped.length) setOwn(evt, "skipped", skipped);
+    if (isGate(plan[planPos]) || to >= plan.length) {
+      deliverEvent(evt);
+      return;
+    }
+    setOwn(evt, "now", plan[to].id);
+    if (auto || (!evt.forced && isMet(plan[from], text))) setOwn(evt, "quiet", true);
+    doneNotice = "✓ Erledigt: " + currentStep.title;
+    showPos(to, auto);
+    queueEvent(evt); // last: a waiting poll() answers with the new step as `at`
+  }
+
+  function planNext(evt) {
+    if (planPos < maxPos) { // looking back: Weiter only turns the page
+      showPos(planPos + 1);
+      return;
+    }
+    if (isGate(currentStep)) {
+      deliverEvent(evt);
+      return;
+    }
+    var text = pageText();
+    if (!currentStep.expect || isMet(currentStep, text) || evt.forced) {
+      finishStep(evt, planPos, text);
+      return;
+    }
+    // The person is ahead: a later step is provably done, so this one is too.
+    for (var i = plan.length - 1; i > planPos; i--) {
+      var between = plan.slice(planPos + 1, i + 1);
+      if (provenDone(plan[i], text) && !between.some((x) => isGate(x) || x.input)) {
+        setOwn(evt, "skipped", between.map((x) => x.id));
+        finishStep(evt, i, text);
+        return;
+      }
+    }
+    setOwn(evt, "unmet", true);
+    unmetClick = true;
+    deliverEvent(evt);
+    render();
+  }
+
+  // Twice a second, only in a visible tab: has the page caught up?
+  function watch() {
+    clearTimeout(watchTimer);
+    watchTimer = null;
+    if (!plan || destroyed) return;
+    var cost = 0;
+    if (!document.hidden && currentStep && planPos === maxPos) {
+      var began = Date.now();
+      var text = pageText();
+      if (noteUnmet(text)) saveState();
+      if (autoEl && seenUnmet["#" + currentStep.id]) autoEl.style.display = "";
+      metTicks = provenDone(currentStep, text) && currentStep.id === plan[planPos].id ? metTicks + 1 : 0;
+      findTarget();
+      placeRing();
+      cost = Date.now() - began;
+      // Two ticks in a row, so a label flashing by does not count.
+      if (metTicks === 2 && (!sentFlag || unmetClick)) {
+        var evt = { type: "next", stepId: currentStep.id, url: window.location.href, ts: Date.now(), auto: true };
+        finishStep(evt, planPos, text, true);
+      }
+    }
+    watchTimer = setTimeout(watch, Math.min(2000, Math.max(WATCH_MS, cost * 10))); // go easy on a slow page
   }
 
   // #530: the single place sentFlag becomes true, and the single place
@@ -941,6 +1215,7 @@
     statusEl = null;
     spinnerEl = null;
     waitLabelEl = null;
+    whereEl = autoEl = null;
     enterSubmit = null;
     commentSubmit = null;
     confirmBtns = [];
@@ -1055,6 +1330,13 @@
     var focusTarget = null;
     var input = null;
     var foot = mk("div", "foot");
+    if (plan) {
+      var prog = mk("div", "prog");
+      var bar = mk("i");
+      bar.style.width = Math.round(((currentStep.done ? currentStep.total : currentStep.index - 1) / currentStep.total) * 100) + "%";
+      prog.appendChild(bar);
+      panel.insertBefore(prog, body);
+    }
 
     if (currentStep.done) {
       var doneTitle = mk("p", "t", "✅ " + (currentStep.title || "Fertig"));
@@ -1177,6 +1459,19 @@
         body.appendChild(checklistEl);
       }
 
+      if (plan && planPos === maxPos && currentStep.expect && !currentStep.input && !currentStep.hold) {
+        autoEl = mk("p", "auto", "Geht von selbst weiter, sobald es auf der Seite erledigt ist.");
+        if (!seenUnmet["#" + stepId]) autoEl.style.display = "none";
+        body.appendChild(autoEl);
+      }
+      if (currentStep.target) {
+        whereEl = mk("p", "auto");
+        whereEl.style.display = "none";
+        body.appendChild(whereEl);
+      }
+      var coming = plan && plan[planPos + 1];
+      if (coming) body.appendChild(mk("p", "auto", "Danach: " + coming.title));
+
       input = currentStep.input;
       var readValue = function () {
         return undefined;
@@ -1287,8 +1582,22 @@
         if (commentSubmit) commentSubmit.input.value = "";
         emit("help", undefined, typed || undefined);
       });
+      if (askPending === "help") helpBtn.disabled = true;
+      if (unmetClick) {
+        // Not in activeBtns: it stays clickable while Claude looks at the page.
+        foot.appendChild(makeButton("Trotzdem weiter", "primary", function () {
+          unmetClick = false;
+          emit("next", input ? input.name : undefined, readValue(), { forced: true });
+        }));
+      }
       foot.appendChild(helpBtn);
       activeBtns.push(helpBtn);
+      if (plan && planPos > 0) {
+        foot.appendChild(makeButton("Zurück", "secondary", function () {
+          doneNotice = "";
+          showPos(planPos - 1);
+        }));
+      }
     }
 
     panel.appendChild(foot);
@@ -1330,6 +1639,14 @@
       statusEl.style.display = "flex";
       spinnerEl.style.display = "none";
       waitLabelEl.textContent = "Hinweis aktualisiert – lies den Schritt noch einmal.";
+    } else if (askPending) {
+      statusEl.style.display = "flex";
+      waitLabelEl.textContent = askText();
+      armHeartbeat();
+    } else if (doneNotice) {
+      statusEl.style.display = "flex";
+      spinnerEl.style.display = "none";
+      waitLabelEl.textContent = doneNotice;
     }
 
     if (abortConfirm && !collapsed && !currentStep.done) {
@@ -1444,11 +1761,21 @@
     if (e.relatedTarget === host) e.stopPropagation();
   }
 
+  function onLeave() {
+    leavingAt = Date.now();
+    if (!pendingWaiter || !pendingWaiter.poll) return;
+    var waiter = pendingWaiter;
+    pendingWaiter = null;
+    waiter("leaving");
+  }
+
   function mount() {
     destroyed = false;
+    window.addEventListener("beforeunload", onLeave);
     document.documentElement.appendChild(host);
     document.documentElement.addEventListener("focusout", onRootFocusOut);
     window.addEventListener("resize", onResize);
+    window.addEventListener("scroll", onScroll, true);
     KEY_TYPES.forEach(function (type) {
       window.addEventListener(type, onWinKeyCap, true);
     });
@@ -1463,10 +1790,167 @@
     return !!sa && !!sb && nativeStringify(sa) === nativeStringify(sb);
   }
 
+  // Put a genuinely new step on the panel. A step the page reached by itself
+  // (`auto`) neither pops a hidden panel open nor takes the focus.
+  function openStep(step, auto) {
+    clickAgain = contentUpdated = sentFlag = secretLost = noListenerAtClick = abortConfirm = unmetClick = false;
+    awaitingResponse = false;
+    if (!auto) collapsed = edgeTab = false;
+    savedValues = {};
+    savedChecklist = [];
+    currentStep = step;
+    clearHeartbeat();
+    render(!auto && focusIsFreeForOverlay());
+    saveState();
+  }
+
+  // Claude's correction inside a route: a known id replaces that step, a new
+  // one goes in front of the first step with a higher number.
+  function mergeIntoPlan(step) {
+    var at = plan.findIndex((x) => x.id === step.id);
+    if (at === -1) {
+      at = plan.findIndex((x) => x.index > step.index);
+      if (at === -1) at = plan.length;
+      plan.splice(at, 0, step);
+    } else {
+      plan[at] = step;
+    }
+    planPos = maxPos = at;
+    metTicks = 0;
+  }
+
+  // One answer for poll(): everything Claude has not acknowledged yet, plus the
+  // page snapshot when it is news. The token is stamped on the envelope.
+  function pollAnswer(chained) {
+    var open = eventQueue.filter((e) => !chained || !e.handed);
+    var wake = open.some((e) => !e.quiet);
+    var list = open.map(function (e) {
+      var out = nativeObjectCreate(null);
+      for (var k in e) if (k !== "handed" && k !== "id") setOwn(out, k, e[k]);
+      return out;
+    });
+    var ans = nativeObjectCreate(null);
+    setOwn(ans, "type", wake ? "events" : "timeout");
+    setOwn(ans, "at", currentStep ? currentStep.id : null);
+    if (targetState && targetState !== "found") setOwn(ans, "target", targetState);
+    if (list.length) {
+      setOwn(ans, "events", list);
+      open.forEach((e) => { setOwn(e, "handed", true); });
+      saveQueue();
+      lastDeliveredStepId = open[open.length - 1].stepId;
+      lastDeliveredId = open[open.length - 1].id;
+      awaitingResponse = true;
+      lastDeliveredAt = Date.now();
+    }
+    try {
+      var snap = typeof SNAPSHOT === "function" ? SNAPSHOT() : null;
+      var key = nativeStringify(snap);
+      if (snap && (list.length || key !== lastSnap)) setOwn(ans, "page", snap);
+      lastSnap = key;
+    } catch {}
+    return nativeStringify(list.length ? stamp(ans) : ans);
+  }
+
   var api = {
     version: VERSION,
+    // The whole route at once. `at` = id to show (default: the step already
+    // shown when the new route still has it, else the first).
+    setPlan: function (steps, token, at, rev) {
+      if (!authorized(token)) return "bad-token";
+      var route = sanitizePlan(steps);
+      if (!route) return "invalid-plan";
+      if (destroyed) mount();
+      var want = at || (currentStep && currentStep.id);
+      var p = Math.max(0, route.findIndex((x) => x.id === want));
+      plan = route;
+      planRev = String(rev || "");
+      planPos = maxPos = p;
+      askPending = doneNotice = "";
+      sleeping = false;
+      noteUnmet(pageText());
+      showPos(p);
+      watch();
+      return "ok";
+    },
+    // Claude's go after a gate: show a planned step (default: the next one).
+    go: function (id, token) {
+      if (!authorized(token)) return "bad-token";
+      var p = !plan ? -1 : id ? plan.findIndex((x) => x.id === id) : planPos + 1;
+      if (p < 0 || p >= plan.length) return "no-such-step";
+      doneNotice = "✓ Geprüft: " + currentStep.title;
+      planPos = maxPos = p;
+      showPos(p);
+      return "ok";
+    },
+    // Claude's answer to a question, on whatever step the person is now.
+    note: function (text, token) {
+      if (!authorized(token)) return "bad-token";
+      if (!currentStep || typeof text !== "string" || !text || text.length > 400) return "invalid-note";
+      askPending = doneNotice = "";
+      currentStep = Object.assign({}, currentStep, { note: text });
+      sentFlag = unmetClick = awaitingResponse = false;
+      contentUpdated = false;
+      render();
+      saveState();
+      return "ok";
+    },
+    // Long-poll that survives a lost answer: events stay queued until a later
+    // call acknowledges them (`ack` = the highest `ts` Claude has read). `n` is
+    // the position in a chain of polls sent as one batch: once an answer is
+    // out, the rest of the chain returns at once.
+    poll: function (ms, token, ack, n) {
+      if (!authorized(token)) return Promise.resolve('{"type":"bad-token"}');
+      noListenerAtClick = sleeping = awaitingResponse = false;
+      pingedAt = 0;
+      lastPoll = Date.now();
+      if (pendingWaiter) {
+        var stale = pendingWaiter;
+        pendingWaiter = null;
+        stale({ type: "superseded" });
+      }
+      if (ack) {
+        eventQueue = eventQueue.filter((e) => e.ts > ack);
+        saveQueue();
+      }
+      if (n && eventQueue.some((e) => e.handed && !e.quiet)) {
+        awaitingResponse = true;
+        return Promise.resolve("seen");
+      }
+      if (eventQueue.some((e) => !e.quiet) || ms === 0) return Promise.resolve(pollAnswer(n));
+      if (leavingAt && Date.now() - leavingAt < LEAVING_MS) return Promise.resolve("leaving");
+      return new Promise(function (resolve) {
+        var timer = null;
+        var waiter = function (raw) {
+          clearTimeout(timer);
+          lastPoll = Date.now();
+          resolve(typeof raw === "string" ? raw : raw ? nativeStringify(raw) : pollAnswer(n));
+        };
+        waiter.poll = true;
+        timer = setTimeout(function () {
+          if (pendingWaiter === waiter) pendingWaiter = null;
+          waiter();
+        }, ms);
+        pendingWaiter = waiter;
+        pendingWaiterArmedAt = Date.now();
+      });
+    },
     setStep: function (step, token) {
       if (!authorized(token)) return "bad-token"; // AUD-C007
+      if (plan) {
+        step = sanitizeStep(step);
+        if (!step) return "invalid-step";
+        // A coming (or past) step is corrected in place, never pushed at the person.
+        var known = plan.findIndex((x) => x.id === step.id);
+        if (known !== -1 && currentStep && currentStep.id !== step.id) {
+          plan[known] = step;
+          delete seenUnmet["#" + step.id];
+          saveState();
+          return "patched";
+        }
+        askPending = doneNotice = "";
+        unmetClick = false;
+        mergeIntoPlan(step);
+      }
       if (destroyed) mount();
       // A re-send/re-inject of the SAME step id must not force the panel
       // open again or steal focus — only a genuinely new step does (#516/#507).
@@ -1476,7 +1960,7 @@
       // #513 queue preserved) exactly as it is — unless the panel still shows
       // a click that was already delivered: then the re-send is Claude asking
       // again (SKILL.md 5c) and the step must become answerable once more.
-      var queuedHere = !!step && eventQueue.some((e) => e.stepId === step.id);
+      var queuedHere = !!step && eventQueue.some((e) => e.stepId === step.id && !e.handed);
       if (!isNewStep && sameStepContent(step, currentStep) && (queuedHere || !sentFlag)) {
         saveState();
         return "ok";
@@ -1506,7 +1990,7 @@
       abortConfirm = false;
       // AUD-C008: drop only events of another step — a queued click on this
       // very step is still the user's answer.
-      eventQueue = eventQueue.filter((e) => !!step && e.stepId === step.id);
+      if (!plan) eventQueue = eventQueue.filter((e) => !!step && e.stepId === step.id);
       saveQueue();
       clearHeartbeat();
       // Only steal focus for a genuinely new step, and only when the user
@@ -1627,6 +2111,8 @@
         sent: sentFlag,
         sleeping,
         destroyed,
+        plan: plan ? plan.length : 0,
+        rev: planRev,
       };
     },
     // The global cannot be deleted any more (AUD-C007): destroy() unmounts
@@ -1641,10 +2127,18 @@
       if (host.parentNode) host.parentNode.removeChild(host);
       document.documentElement.removeEventListener("focusout", onRootFocusOut);
       window.removeEventListener("resize", onResize);
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("beforeunload", onLeave);
+      targetEl = null;
       KEY_TYPES.forEach(function (type) {
         window.removeEventListener(type, onWinKeyCap, true);
       });
       clearHeartbeat();
+      clearTimeout(watchTimer);
+      plan = null;
+      planPos = maxPos = -1;
+      seenUnmet = {};
+      askPending = doneNotice = lastSnap = "";
       currentStep = null;
       eventQueue = [];
       destroyed = true;
@@ -1658,6 +2152,7 @@
       savedChecklist = [];
       try {
         sessionStorage.removeItem(STORAGE_KEY);
+        sessionStorage.removeItem("wgS"); // the stored panel source (web-guide.js LOADER)
       } catch {}
       try {
         sessionStorage.removeItem(QUEUE_STORAGE_KEY);
@@ -1686,9 +2181,20 @@
     loadQueue();
     // Fix 2: a restored, still-undelivered click must render as "sent"
     // immediately, before any setStep() call re-establishes sentFlag.
-    sentFlag = !!currentStep && eventQueue.some((e) => e.stepId === currentStep.id);
+    sentFlag = !!currentStep && eventQueue.some((e) => e.stepId === currentStep.id && (!plan || e.type === "next"));
+    if (plan) lastTs = eventQueue.reduce((m, e) => Math.max(m, e.ts || 0), 0);
     applyPosition();
-    render();
+    if (BOOT.plan && !plan) {
+      // A new origin (or a new route) knows nothing yet: start from the bundle.
+      currentStep = null;
+      sentFlag = false;
+      api.setPlan(BOOT.plan, TOKEN, BOOT.at, BOOT.rev);
+      // Named by Claude = shown before the page changed: its signal may count.
+      if (BOOT.at && currentStep && currentStep.id === BOOT.at) seenUnmet["#" + BOOT.at] = true;
+    } else {
+      render();
+    }
+    if (plan) watch();
   } catch {
     currentStep = null;
     collapsed = true;

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @script web-guide
- * @version 0.2.0
+ * @version 0.3.0
  * @description CLI helper for the `/auto-guide` skill. Builds the three
  *   `javascript_tool` payloads exchanged with `web-guide-overlay.js` (inject /
  *   step / wait) and manages the `store` command that upserts a secret the
@@ -17,6 +17,9 @@
  *     relative to this file's directory). Test-only escape hatch.
  *
  * Commands:
+ *   plan <plan.json>|- --tab <id>     → the normal way in: overlay + route as
+ *     <project>/.claude/auto-guide-panel.js, loaded by the browser itself via
+ *     file_upload, so the model never retypes the ~50 KB source.
  *   payload inject [--raw] [--allow-untokened]
  *                                      → prints the overlay source, lean by
  *     default (see leanSource below); --raw prints it byte-for-byte. Without
@@ -61,8 +64,9 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { execFileSync, spawnSync } = require('child_process');
+const crypto = require('crypto');
 const {
-  markGuideActive, clearGuideActive, pauseGuide, touchGuideToken, readGuideToken, recordGuideStep, getGuideStatus,
+  guideActiveFilePath, markGuideActive, clearGuideActive, pauseGuide, touchGuideToken, readGuideToken, recordGuideStep, getGuideStatus,
   sleepGuide, readPingKey,
 } = require('./guide-active-state');
 const ping = require('./web-guide-ping');
@@ -102,6 +106,14 @@ const PAUSE_MIN_S = 1;
 const PAUSE_MAX_S = 55;
 
 const USAGE = `usage:
+  node web-guide.js plan <plan.json>|- --tab <id> [--url <start>] [--at <id>]
+                                                       (validates the route,
+                                                        writes the panel file,
+                                                        prints the two
+                                                        browser_batch calls;
+                                                        without a file: prints
+                                                        them for the stored
+                                                        route)
   node web-guide.js payload inject [--raw] [--allow-untokened]
   node web-guide.js payload step <step.json>|-
   node web-guide.js payload wait [ms]                  (0 drains a stranded
@@ -324,11 +336,154 @@ function payloadInject(args) {
 }
 
 // ---------------------------------------------------------------------------
+// plan — the whole route in one file the browser loads itself
+// ---------------------------------------------------------------------------
+
+const PLAN_FILE = 'auto-guide-panel.js';
+const PLAN_MAX_STEPS = 20;
+// One browser_batch call is cut off after about two minutes (measured: a batch
+// of 150 s died, one of 95 s never did). A cut costs no event, only a turn.
+const POLL_CHAIN = 3;
+// Below the 30 s of the old wait: on a loaded PC a 30 s page timer overran the
+// 45 s limit of a CDP call.
+const POLL_MS = 25000;
+
+function planFilePath(cwd) {
+  return path.join(path.dirname(guideActiveFilePath(cwd)), PLAN_FILE);
+}
+
+/**
+ * Validate a planned route (protocol.md § Plan).
+ * @param {*} steps
+ * @returns {string[]} reasons; empty array means valid.
+ */
+function validatePlan(steps) {
+  if (!Array.isArray(steps) || steps.length === 0) return ['plan must be a non-empty array of steps'];
+  if (steps.length > PLAN_MAX_STEPS) return [`plan must have at most ${PLAN_MAX_STEPS} steps`];
+  const errors = [];
+  const ids = new Set();
+  let index = 0;
+  steps.forEach((step, i) => {
+    for (const e of validateStep(step)) errors.push(`step ${i + 1}: ${e}`);
+    if (!isPlainObject(step)) return;
+    if (ids.has(step.id)) errors.push(`step ${i + 1}: duplicate id ${step.id}`);
+    ids.add(step.id);
+    if (step.index < index) errors.push(`step ${i + 1}: index must not go down`);
+    index = step.index;
+    if (step.done) errors.push(`step ${i + 1}: the done step is never planned - send it after Claude verified the goal`);
+    const last = i === steps.length - 1;
+    if (!last && !step.expect && !step.hold && !step.input) {
+      errors.push(`step ${i + 1}: needs expect (the signal that it is done) or hold: true`);
+    }
+  });
+  return errors;
+}
+
+/**
+ * The bundle: overlay + route as ONE expression that evaluates to a function
+ * (token, at, ack, n). It mounts the panel where the document has none and,
+ * with `n`, returns the poll() promise - so the same short call works on every
+ * document of the site. The token is no part of the file: the page can see the
+ * file, so it arrives as an argument only.
+ */
+function buildBundle(src, plan, links) {
+  const rev = crypto.createHash('sha256').update(JSON.stringify(plan)).digest('hex').slice(0, 12);
+  const body = leanSource(withSession(src, links))
+    .replace(TOKEN_LINE, 'var TOKEN = WG_TOKEN;')
+    .replace('var BOOT = "__WG_BOOT__";', () => `var BOOT = { rev: "${rev}", at: WG_AT, plan: ${JSON.stringify(plan)} };`)
+    .replace('var SNAPSHOT = "__WG_SNAPSHOT__";', () => `var SNAPSHOT = ${pageSnapshot.toString()};`)
+    .trim();
+  return `(function (WG_TOKEN, WG_AT, WG_ACK, WG_N) {\nvar r = ${body}\n`
+    + `return WG_N === undefined || !/injected$|^replan:ok$/.test(r) ? r : window.claudeGuide.poll(${POLL_MS}, WG_TOKEN, WG_ACK, WG_N);\n})\n`;
+}
+
+// Typed by the model, so every character costs time. A file input takes the
+// bundle (file_upload), its text goes to sessionStorage and from there into
+// every further document of the same origin. The eval in the calls below runs
+// synchronously inside the CDP evaluation - only then the page's CSP does not
+// apply to it.
+const LOADER = '(()=>{let i=document.createElement("input");i.type="file";i.style="position:fixed;top:0;opacity:.01";'
+  + 'i.oninput=()=>{i.files[0].text().then(t=>sessionStorage.wgS=t);i.remove()};document.body.prepend(i)})()';
+
+/**
+ * The browser_batch calls of a guide. `listen` is a chain of polls with a
+ * one-second pause between them: when the page changes, the running poll ends
+ * with "leaving" and the next one puts the panel into the new document, without
+ * a model turn in between.
+ */
+function batches({ tab, url, at, token, file }) {
+  const js = (text) => ({ name: 'javascript_tool', input: { action: 'javascript_exec', tabId: tab, text } });
+  const chain = (len, ack, first) => Array.from({ length: len }, (_, n) => [
+    js(`await(0,eval)(sessionStorage.wgS)("${token}",${JSON.stringify(n ? '' : first || '')},${ack},${n})`),
+    { name: 'computer', input: { action: 'wait', duration: 1, tabId: tab } },
+  ]).flat().slice(0, -1);
+  const load = [
+    js(LOADER),
+    { name: 'read_page', input: { tabId: tab, filter: 'interactive', max_chars: 60 } },
+    { name: 'file_upload', input: { tabId: tab, ref: 'ref_1', paths: [file] } },
+    ...chain(POLL_CHAIN - 1, 0, at),
+  ];
+  if (url) load.unshift({ name: 'navigate', input: { tabId: tab, url } });
+  return { load, listen: chain(POLL_CHAIN, 'ACK') };
+}
+
+function readOpts(args) {
+  const opts = { _: [] };
+  for (let i = 0; i < args.length; i++) {
+    if (/^--(tab|url|at)$/.test(args[i])) opts[args[i].slice(2)] = args[++i];
+    else opts._.push(args[i]);
+  }
+  return opts;
+}
+
+/** `plan <file>|- --tab <id> [--url <start>] [--at <id>]`; without a file: print the calls of the stored plan. */
+function planCmd(args) {
+  const opts = readOpts(args);
+  const fail = (lines) => {
+    for (const l of [].concat(lines)) process.stderr.write(`${l}\n`);
+    process.exitCode = 1;
+  };
+  const cwd = process.cwd();
+  const tab = Number(opts.tab);
+  if (!Number.isInteger(tab) || tab <= 0) return fail('--tab <id> is required (a number, from tabs_context_mcp)');
+  if (opts.url !== undefined && !/^https?:\/\/\S+$/.test(opts.url)) return fail('--url must be an http(s) address');
+  const token = touchGuideTokenSafe();
+  if (!token) return fail('no active guide marker - run `web-guide.js guide active` first');
+  const file = planFilePath(cwd);
+
+  if (opts._.length) {
+    let steps;
+    try {
+      steps = JSON.parse(readStepArg(opts._[0]));
+    } catch (err) {
+      return fail(`cannot read the plan: ${err.message}`);
+    }
+    const errors = validatePlan(steps);
+    if (errors.length) return fail(errors);
+    if (opts.at && !steps.some((x) => x.id === opts.at)) return fail(`--at: no step ${opts.at} in the plan`);
+    let src;
+    try {
+      src = fs.readFileSync(overlayPath(), 'utf8');
+    } catch {
+      return fail(`overlay source not found: ${overlayPath()}`);
+    }
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, buildBundle(src, steps, sessionLinks()));
+  } else if (!fs.existsSync(file)) {
+    return fail('no stored plan - pass one');
+  }
+
+  const b = batches({ tab, url: opts.url, at: opts.at, token, file });
+  process.stdout.write(`LOAD (browser_batch actions; again on another origin: without navigate, the shown step's id as 2nd argument of the first eval):\n${JSON.stringify(b.load)}\n\n`
+    + `LISTEN (browser_batch actions; ACK = highest ts you have read, 0 before the first):\n${JSON.stringify(b.listen)}\n`);
+}
+
+// ---------------------------------------------------------------------------
 // payload step — validation
 // ---------------------------------------------------------------------------
 
 const INPUT_TYPES = ['text', 'secret', 'choice', 'confirm'];
-const STEP_KEYS = new Set(['id', 'index', 'total', 'title', 'text', 'input', 'done', 'location', 'note', 'copy', 'checklist']);
+const STEP_KEYS = new Set(['id', 'index', 'total', 'title', 'text', 'input', 'done', 'location', 'note', 'copy', 'checklist', 'expect', 'hold', 'target']);
 const INPUT_KEYS = new Set(['type', 'name', 'label', 'placeholder', 'options', 'required']);
 const NAME_RE = /^[a-z][a-z0-9_]{0,39}$/;
 const COPY_KEYS = new Set(['label', 'value']);
@@ -385,6 +540,15 @@ function validateStep(step) {
     errors.push('done must be a boolean');
   }
 
+  if (step.hold !== undefined && typeof step.hold !== 'boolean') errors.push('hold must be a boolean');
+  if (step.expect !== undefined) errors.push(...validateExpect(step.expect));
+  if (step.target !== undefined) {
+    const list = Array.isArray(step.target) ? step.target : [step.target];
+    if (!list.length || !list.every((t) => typeof t === 'string' && t.trim().length > 0 && t.length <= 80)) {
+      errors.push('target must be the exact label of one control (1-80 chars), or a list of alternatives');
+    }
+  }
+
   if (step.location !== undefined) {
     if (typeof step.location !== 'string' || step.location.length === 0 || step.location.length > 80) {
       errors.push('location must be a string of 1-80 chars');
@@ -409,6 +573,27 @@ function validateStep(step) {
     errors.push(...validateChecklist(step.checklist));
   }
 
+  return errors;
+}
+
+/**
+ * Validate Step.expect — the signal that proves the step is done.
+ * @param {*} x
+ * @returns {string[]}
+ */
+function validateExpect(x) {
+  if (!isPlainObject(x)) return ['expect must be an object'];
+  const errors = Object.keys(x).filter((k) => k !== 'url' && k !== 'text').map((k) => `expect: unknown key: ${k}`);
+  if (x.url === undefined && x.text === undefined) errors.push('expect needs url and/or text');
+  if (x.url !== undefined && (typeof x.url !== 'string' || !x.url || /^https?:/.test(x.url))) {
+    errors.push('expect.url must be a part of host + path, without https://');
+  }
+  if (x.text !== undefined) {
+    const list = Array.isArray(x.text) ? x.text : [x.text];
+    if (!list.length || !list.every((t) => typeof t === 'string' && t.trim().length > 1)) {
+      errors.push('expect.text must be a visible text of 2+ chars, or a list of alternatives');
+    }
+  }
   return errors;
 }
 
@@ -961,6 +1146,8 @@ function main(argv) {
     return;
   }
 
+  if (cmd === 'plan') return planCmd([sub, ...rest].filter((v) => v !== undefined));
+
   if (cmd === 'pause') return pause(sub);
 
   if (cmd === 'store') {
@@ -994,6 +1181,7 @@ function main(argv) {
       // AUD-C061: a failed unlink is a failure, not "guide-cleared".
       try {
         disarmPing();
+        fs.rmSync(planFilePath(process.cwd()), { force: true });
         const file = clearGuideActive(process.cwd());
         process.stdout.write(`guide-cleared ${file}\n`);
       } catch (err) {
@@ -1016,6 +1204,12 @@ module.exports = {
   validateInput,
   validateCopy,
   validateChecklist,
+  validateExpect,
+  validatePlan,
+  buildBundle,
+  batches,
+  planFilePath,
+  LOADER,
   upsertEnv,
   quoteValue,
   overlayPath,

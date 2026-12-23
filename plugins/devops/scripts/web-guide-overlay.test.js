@@ -33,7 +33,9 @@ const SRC = fs.readFileSync(SRC_PATH, "utf8");
 // Raised to 72 KB for the comment row, Claude's answer note and the header ×
 // abort confirmation (1.14.1).
 // Raised to 76 KB for the header links back to the guide's session (1.16.0).
-const MAX_BYTES = 76 * 1024;
+// Raised to 100 KB for the planned route (2.0.0). The normal way in no longer
+// types the source at all: `web-guide.js plan` writes a file the browser loads.
+const MAX_BYTES = 100 * 1024;
 const MAX_LINE_LENGTH = 200;
 
 // ---- minimal fake DOM, just enough to execute the overlay source ----
@@ -226,8 +228,8 @@ describe("web-guide-overlay — shape", () => {
     expect(() => new vm.Script(SRC)).not.toThrow();
   });
 
-  test("defines VERSION 1.17.0, setStep/wait/state/destroy, and touches sessionStorage", () => {
-    expect(SRC).toMatch(/VERSION\s*=\s*["']1.17.0["']/);
+  test("defines VERSION 2.0.0, setStep/wait/state/destroy, and touches sessionStorage", () => {
+    expect(SRC).toMatch(/VERSION\s*=\s*["']2.0.0["']/);
     expect(SRC).toMatch(/defineProperty\(window, "claudeGuide"/);
     expect(SRC).toMatch(/setStep\s*:/);
     expect(SRC).toMatch(/wait\s*:/);
@@ -258,7 +260,7 @@ describe("web-guide-overlay — execution", () => {
     const result = run(sandbox);
     expect(result).toBe("injected");
     expect(sandbox.window.claudeGuide).toBeTruthy();
-    expect(sandbox.window.claudeGuide.version).toBe("1.17.0");
+    expect(sandbox.window.claudeGuide.version).toBe("2.0.0");
     expect(typeof sandbox.window.claudeGuide.setStep).toBe("function");
     expect(typeof sandbox.window.claudeGuide.wait).toBe("function");
     expect(typeof sandbox.window.claudeGuide.state).toBe("function");
@@ -275,7 +277,7 @@ describe("web-guide-overlay — execution", () => {
   test("state() reports version, stepId, collapsed, queued, url", () => {
     run(sandbox);
     const s = sandbox.window.claudeGuide.state();
-    expect(s).toMatchObject({ version: "1.17.0", stepId: null, queued: 0 });
+    expect(s).toMatchObject({ version: "2.0.0", stepId: null, queued: 0 });
     expect(s.url).toBe("https://example.test/page");
   });
 

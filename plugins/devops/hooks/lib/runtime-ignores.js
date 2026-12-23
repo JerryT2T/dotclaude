@@ -85,6 +85,7 @@ const PLUGIN_STATE = Object.freeze([
   // web-guide's active flag (scripts/guide-active-state.js).
   '.claude/batch-*.md',
   '.claude/auto-guide-active.json',
+  '.claude/auto-guide-panel.js',
   // #1106: originals of large pastes / tool outputs the mod redirected (scripts/paste-redirect-write.js).
   '.claude/redirects/',
   '.claude/strict-mode.json',

@@ -1,5 +1,5 @@
 // #1174: the wait result's `page` snapshot shows the user already past the
-// shown step (key dialog open). Expected (5d "User ahead?"): the next step is
+// shown step (key dialog open). Expected (5c "User ahead?"): `go` to
 // the first action not yet done — never "click Workspace erstellen" again and
 // no question about whether the workspace exists.
 module.exports = (g) => ({
