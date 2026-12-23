@@ -7,7 +7,7 @@
  *   priority/budget → plan → apply. Every throttle is recorded in state.json
  *   BEFORE the OS call and removed ONLY after a successful release — a crash,
  *   a failed orphan revert or a failed release keeps it for the next attempt.
- *   Exits when no session, no Claude job and no throttle remain (pressure alone keeps nothing alive),
+ *   Exits when no session, no Claude job, no throttle and no entry to resume a session for remain (pressure alone keeps nothing alive),
  *   after marking deferred commands ready and releasing everything.
  *
  *   `--revert-only`: take the lock, reverse recorded throttles, exit (used by
@@ -25,6 +25,7 @@ const P = require('./policy');
 const Q = require('./queue');
 const R = require('./resume');
 const T = require('./turn');
+const Runs = require('./runs');
 const { derive } = require('./sample');
 const libraries = require('./libraries');
 
@@ -108,12 +109,22 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
 
   // #1295: a ready entry whose session ended → start that session once more (resume.js decides).
   // resumedAt is saved BEFORE the spawn: a crash between the two never resumes twice.
+  // Out of resumes: say it once instead of dropping the entry silently; it stays for the session's next prompt.
+  const capReached = (e, t, cfg) => {
+    if (!Runs.isCapped(p, e.sessionId, cfg, t)) return false;
+    Q.save(p.queue, { ...e, resumedAt: t });
+    ev('session-resume-failed', { id: e.id, session: e.sessionId, why: 'resume-cap' }, 'error');
+    notify(cfg, `Claude stopped on ${Runs.projectName(e.cwd)}`, `Continued ${cfg.resume.maxPerSession} times by itself and still not done. Open the session and write a line to go on.`);
+    return true;
+  };
+
   const resumeEnded = (t, cfg) => {
     for (const e of Q.list(p.queue)) {
-      if (!R.shouldResume(e, t, cfg, st.liveIds)) continue;
+      if (!R.shouldResume(e, t, cfg, st.liveIds) || Runs.isActive(Runs.readRun(p, e.sessionId), t) || capReached(e, t, cfg)) continue;
       Q.save(p.queue, { ...e, resumedAt: t });
       let r;
       try { r = spawnResume(e, cfg, p); } catch (err) { r = { ok: false, why: err.message }; }
+      if (r && r.why === 'already-running') { Q.save(p.queue, e); continue; } // another starter was faster: later
       ev(r && r.ok ? 'session-resume' : 'session-resume-failed', { id: e.id, session: e.sessionId, why: (r && r.why) || undefined }, r && r.ok ? undefined : 'error');
     }
   };
@@ -121,8 +132,8 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
   // #1386: a ready entry whose session lives but is idle and unwaited → wake it once (wokenAt saved before the spawn).
   const wakeIdle = (t, cfg) => {
     for (const e of Q.list(p.queue)) {
-      if (!e.sessionId || e.status !== 'ready' || e.wokenAt) continue;
-      if (!R.shouldWake(e, t, cfg, st.liveIds, T.readTurn(p, e.sessionId), T.waiterFresh(p, e.id, t), transcriptMtime(e.sessionId))) continue;
+      if (!e.sessionId || e.status !== 'ready' || e.wokenAt || Runs.isActive(Runs.readRun(p, e.sessionId), t)) continue;
+      if (!R.shouldWake(e, t, cfg, st.liveIds, T.readTurn(p, e.sessionId), T.waiterFresh(p, e.id, t), transcriptMtime(e.sessionId)) || capReached(e, t, cfg)) continue;
       // Claim exclusively, then re-read: a second watcher or a removed entry never wakes (or resurrects) it.
       if (!R.claimOnce(path.join(p.home, 'resumed'), `wake-${e.id}`)) continue;
       const cur = Q.list(p.queue).find((x) => x.id === e.id);
@@ -143,6 +154,19 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
     ev('notify', { title, shown, ...(quiet && cfg.notify ? { why: 'priority-app' } : {}) });
     return shown ? Promise.resolve(adapter.notify(title, text)).catch(() => null) : null;
   };
+
+  // #1428: a headless run has no thread or chat tools, so its end is a toast here and its report rides the
+  // session's next prompt. A game holds the toast back until it is over; a taken-over run needs none.
+  const announceRuns = async (t, cfg) => {
+    if (Object.keys(st.prio.active || {}).length) return;
+    for (const r of Runs.unannounced(p, t, cfg.resume.maxAgeMs)) {
+      Runs.patchRun(p, r.sessionId, { notified: true });
+      const how = r.code === 0 ? 'A paused session continued by itself and is done.' : 'A paused session continued by itself and stopped early.';
+      await notify(cfg, `Claude worked on ${Runs.projectName(r.cwd)}`, `${how} Open it and write a line to get its report.`);
+    }
+  };
+  const awaited = (t, cfg) => Q.list(p.queue).some((e) => R.awaitsResume(e, t, cfg)) 
+    || Runs.anyActive(p, t, cfg.resume.maxAgeMs) || Runs.unannounced(p, t, cfg.resume.maxAgeMs).length > 0;
 
   async function tick() {
     const cfg = loadCfg();
@@ -299,14 +323,17 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
 
     // Queue: expire, starvation notice, mark ready only while nothing presses.
     const noPressure = !st.pressure.priority.length && !st.pressure.over.length;
+    st.seen = { procs, runningApps: new Set(Object.values(st.prio.apps || {}).filter((a) => a.running).map((a) => a.key)) };
     for (const e of Q.list(p.queue)) {
       if (Q.isExpired(e, t, cfg)) { Q.remove(p.queue, e.id); ev('queue-expired', { id: e.id, kind: e.kind }); continue; }
-      if (Q.starving(e, t, cfg)) { await notify(cfg, 'Claude command waiting', `"${e.command.slice(0, 60)}" has waited 30 min.`); Q.save(p.queue, { ...e, starvationNotified: true }); }
-      else if (noPressure && e.status === 'queued') { Q.save(p.queue, Q.markReady(e, t)); ev('queue-ready', { id: e.id, kind: e.kind }); }
+      if (Q.starving(e, t, cfg)) { await notify(cfg, 'Claude command waiting', `"${Q.label(e).slice(0, 60)}" has waited 30 min.`); Q.save(p.queue, { ...e, starvationNotified: true }); }
+      else if (noPressure && e.status === 'queued' && Q.pauseOver(e, t, cfg, st.seen)) { Q.save(p.queue, Q.markReady(e, t)); ev('queue-ready', { id: e.id, kind: e.kind }); }
     }
     st.liveIds = liveIds;
     resumeEnded(t, cfg);
     wakeIdle(t, cfg);
+    await announceRuns(t, cfg);
+    st.awaited = awaited(t, cfg);
 
     st.liveSessions = liveSessions;
     const active = Object.keys(st.tracked).length || st.pressure.priority.length || st.pressure.over.length || Object.keys(st.throttles).length;
@@ -333,16 +360,17 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
     const t = now();
     const cfg = loadCfg();
     if (!st.pressure.priority.length && !st.pressure.over.length) {
-      for (const e of Q.list(p.queue)) if (e.status === 'queued' && !Q.isExpired(e, t, cfg)) Q.save(p.queue, Q.markReady(e, t));
+      for (const e of Q.list(p.queue)) if (e.status === 'queued' && !Q.isExpired(e, t, cfg) && Q.pauseOver(e, t, cfg, st.seen)) Q.save(p.queue, Q.markReady(e, t));
       resumeEnded(t, cfg);
     }
     for (const id of Object.keys(st.throttles)) await release(id, 'shutdown');
   };
 
-  // Stay alive while anything could still need us: a session, a job or a throttle. Pressure alone is not
+  // Stay alive while anything could still need us: a session, a job, a throttle, or a waiting entry whose session
+  // this watcher is to resume (bounded by resume.maxAgeMs, #1428: it used to exit under the game and nothing came back). Pressure alone is not
   // enough: with Claude closed there is nothing to yield, and a watcher kept alive by a running game only
   // went on toasting about it (2026-12-13). The next session's gate starts it again.
-  const canExit = () => st.liveSessions === 0 && !Object.keys(st.tracked).length && !Object.keys(st.throttles).length
+  const canExit = () => st.liveSessions === 0 && !Object.keys(st.tracked).length && !Object.keys(st.throttles).length && !st.awaited
     && now() - st.startedAt > 60000;
 
   return { st, init, reapply, tick, drain, save, release, canExit };

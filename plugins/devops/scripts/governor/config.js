@@ -58,7 +58,9 @@ const DEFAULTS = Object.freeze({
   queueExpiryMs: 24 * 3600000,
   // #1295: a deferred command turns ready after its session ended → start that session once more,
   // headless (`<command> -p --resume <id>`), for deferrals at most maxAgeMs old (scripts/governor/resume.js).
-  resume: { enabled: true, maxAgeMs: 6 * 3600000, command: 'claude', wake: true, wakeGraceMs: 300000 },
+  // maxPerSession: resumes of one session within maxAgeMs, so a run that pauses itself again never loops.
+  // pauseMinMs: a pause without an app to wait for turns ready no earlier than this.
+  resume: { enabled: true, maxPerSession: 3, pauseMinMs: 120000, maxAgeMs: 6 * 3600000, command: 'claude', wake: true, wakeGraceMs: 300000 },
   foregroundTtlMs: 6 * 3600000,
   // Apps (top-level folder or exe name, case-insensitive substring of the app key).
   alwaysPriority: [],

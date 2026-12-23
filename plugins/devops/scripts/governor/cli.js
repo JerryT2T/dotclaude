@@ -3,7 +3,10 @@
  * @module governor/cli
  * @description `node cli.js status | priority on|off | not-priority <app> |
  *   always-priority <app> | queue | log | report [--hours N] |
- *   wait <queue-id> | wait --command "<cmd>" [--timeout 15m] | stop`.
+ *   wait <queue-id> | wait --command "<cmd>" [--timeout 15m] | stop |
+ *   pause --note "<what is left>" [--reason game|load] [--until-exit <exe>] | unpause <id>`.
+ *   `pause` (#1428) registers work Claude stopped by itself: the watcher continues the session once the
+ *   app is gone and nothing presses, also after its process ended.
  *   Writes only CLI-owned files (control.json, config.json); the watcher
  *   picks them up on its next tick. `wait` polls the same admission rule the
  *   gate uses: exit 0 = admitted (re-run the SAME command now: for `wait <id>`
@@ -39,6 +42,7 @@ async function waitFor({ p, cfg, id, command, timeoutMs = 15 * 60000, pollMs = 3
   let entry = null;
   if (id) {
     entry = Q.list(p.queue).find((x) => x.id === id);
+    if (entry && entry.type === 'pause') { out('wait: a pause has no command to wait for — the watcher continues the session by itself'); return 1; }
     if (!entry) { out(`wait: no queue entry ${id} (expired or already re-run) — just re-run the command; the gate decides again`); return 1; }
     cmd = entry.command;
   }
@@ -80,6 +84,35 @@ function editConfig(p, fn) {
   const raw = S.readJson(p.config, {});
   fn(raw);
   S.writeJson(p.config, raw);
+}
+
+/** Exit 0 only when the watcher can really bring the session back; 1 says in words that nothing continues. */
+function registerPause({ p, cfg, note, reason, untilExit, sessionId, cwd, now, out, git, startWatcher }) {
+  const no = (why) => { out(`pause NOT registered: ${why}. Nothing will continue by itself: say so instead of promising it.`); return 1; };
+  if (!cfg.enabled || !cfg.resume.enabled) return no('the governor or its resume is switched off');
+  if (!require('./adapters').hasAdapter()) return no('no governor on this platform');
+  if (!sessionId) return no('no session id ($CLAUDE_CODE_SESSION_ID is not set)');
+  if (!require('fs').existsSync(require('path').join(p.sessions, `${sessionId}.json`))) return no('the governor does not know this session');
+  if (require('./runs').isCapped(p, sessionId, cfg, now)) return no(`this session was already continued ${cfg.resume.maxPerSession} times`);
+  let g = {};
+  try {
+    const { gitOut } = require('../../hooks/lib/git-timeout');
+    g = git ? git(cwd) : { branch: gitOut(cwd, ['rev-parse', '--abbrev-ref', 'HEAD']), head: gitOut(cwd, ['rev-parse', 'HEAD']) };
+  } catch { g = {}; }
+  const st = S.readState(p);
+  const fresh = st && now - (st.heartbeat || 0) < cfg.admission.staleMs;
+  const holder = fresh && st.pressure && (st.pressure.priority || []).length && st.priorityBy !== 'manual' ? st.priorityBy : null;
+  const e = Q.record(p.queue, Q.newPause({ note, reason, untilExit, untilApp: untilExit ? null : holder, cwd, branch: g.branch, head: g.head, sessionId, registered: true, now }), now, cfg);
+  if (!fresh) (startWatcher || spawnWatcher)();
+  const what = e.untilExit || (e.untilApp ? P.appLabel(e.untilApp) : null);
+  out(`pause ${e.id} registered: this session continues by itself once ${what ? `${what} is closed and ` : ''}the load is down, also when its process has ended (within ${Math.round(cfg.resume.maxAgeMs / 3600000)} h, while this PC stays on). `
+    + `Continued before that → drop it: unpause ${e.id}`);
+  return 0;
+}
+
+function spawnWatcher() {
+  if (process.env.DOTCLAUDE_GOVERNOR_NO_SPAWN === '1') return;
+  try { require('child_process').spawn(process.execPath, [require('path').join(__dirname, 'watcher.js')], { detached: true, stdio: 'ignore', windowsHide: true }).unref(); } catch { /* the next session starts it */ }
 }
 
 function run(argv, out = (s) => process.stdout.write(`${s}\n`)) {
@@ -143,7 +176,20 @@ function run(argv, out = (s) => process.stdout.write(`${s}\n`)) {
     case 'queue': {
       const list = Q.list(p.queue);
       if (!list.length) out('queue empty');
-      for (const e of list) out(`${e.id}  ${e.status}  ${new Date(e.created_at).toISOString()}  ${e.cwd}  ${e.command}`);
+      for (const e of list) out(`${e.id}  ${e.status}  ${new Date(e.created_at).toISOString()}  ${e.cwd}  ${Q.label(e)}`);
+      return 0;
+    }
+    case 'pause': {
+      const opt = (name) => { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : null; };
+      const note = opt('--note');
+      if (!note) { out('usage: pause --note "<what is left to do>" [--reason game|load] [--until-exit <exe>]'); return 1; }
+      return registerPause({ p, cfg: loadConfig(p), note, reason: opt('--reason') || 'load', untilExit: opt('--until-exit'), sessionId: opt('--session') || process.env.CLAUDE_CODE_SESSION_ID, cwd: process.cwd(), now, out });
+    }
+    case 'unpause': {
+      const e = Q.list(p.queue).find((x) => x.id === arg && x.type === 'pause');
+      if (!e) { out(`unpause: no pause ${arg || ''}`); return 1; }
+      Q.remove(p.queue, e.id);
+      out(`pause ${e.id} dropped`);
       return 0;
     }
     case 'stop': {
@@ -172,7 +218,7 @@ function run(argv, out = (s) => process.stdout.write(`${s}\n`)) {
       return 0;
     }
     default:
-      out('usage: governor status | priority on|off | not-priority <app> | always-priority <app> | queue | log [--runs N] [--tail] | report [--hours N] | wait <queue-id> | wait --command "<cmd>" [--timeout 15m] | stop');
+      out('usage: governor status | priority on|off | not-priority <app> | always-priority <app> | queue | log [--runs N] [--tail] | report [--hours N] | wait <queue-id> | wait --command "<cmd>" [--timeout 15m] | pause --note "<what is left>" [--reason game|load] [--until-exit <exe>] | unpause <id> | stop');
       return 2;
   }
 }
@@ -181,4 +227,4 @@ if (require.main === module) {
   Promise.resolve(run(process.argv.slice(2))).then((code) => { if (code !== null) process.exitCode = code; }, () => { process.exitCode = 1; });
 }
 
-module.exports = { run, waitFor, parseDuration };
+module.exports = { registerPause, run, waitFor, parseDuration };

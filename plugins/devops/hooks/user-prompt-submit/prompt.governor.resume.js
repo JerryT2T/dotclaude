@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook prompt.governor.resume
- * @version 0.1.0
+ * @version 0.2.0
  * @event UserPromptSubmit
  * @plugin devops
  * @description Tells the session when deferred heavy commands can run again.
@@ -14,6 +14,9 @@
  *   Also relays, once, the report of a headless resume of THIS session
  *   (scripts/governor/resume.js takeReport): that run had no thread or chat
  *   tools, so the person has not seen what it did.
+ *   Before that it ends a headless run of this session that still works (a window left open gets no
+ *   SessionStart) and hands Claude the note on what that run did (runs.js, #1428). A pause of this
+ *   session that still waits is named once, so work continued by hand drops it.
  *   Silent and fail-open when disabled or nothing is ready.
  */
 
@@ -36,6 +39,17 @@ function main(hook) {
   const now = Date.now();
   const liveSessions = new Set(S.readDir(p.sessions).map((x) => x.data.sessionId).filter(Boolean));
   const out = [];
+  // A headless run is no reader: what waits here for the person (takeover note, report, waiting pause) stays.
+  const headless = require('../lib/title-pending').isHeadless();
+  if (!headless) try {
+    // Its record can be gone although the window is open (a headless run of it ended): a missing one means "ended".
+    const rec = S.readJson(require('path').join(p.sessions, `${sessionId}.json`), null);
+    if (sessionId && Number(process.env.CLAUDE_PID) && !(rec && S.isAlive(rec.claudePid))) require('../session-start/ss.governor.attach').register(p, hook);
+    const Runs = require('../../scripts/governor/runs');
+    Runs.takeOver(p, sessionId, { transcript: hook.transcript_path, now });
+    const note = Runs.takeNote(p, sessionId);
+    if (note) out.push(note);
+  } catch { /* fail open */ }
   // Fixed instruction prose in full once per session, one short line afterwards.
   // The report relay and the command list below are always printed in full.
   let told = false;
@@ -43,7 +57,7 @@ function main(hook) {
     const { sessionFile } = require('../lib/session-id');
     require('fs').writeFileSync(sessionFile('dotclaude-devops-governor-resume-told', sessionId), '1', { flag: 'wx' });
   } catch { told = true; }
-  const report = require('../../scripts/governor/resume').takeReport(p, sessionId, now);
+  const report = headless ? null : require('../../scripts/governor/resume').takeReport(p, sessionId, now);
   if (report) {
     const at = new Date(report.at);
     const hhmm = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
@@ -55,14 +69,25 @@ function main(hook) {
     out.push(lead
       + report.text.split('\n').map((l) => `  | ${l}`).join('\n'));
   }
+  const cli = require('path').resolve(__dirname, '..', '..', 'scripts', 'governor', 'cli.js').replace(/\\/g, '/');
+  for (const e of Q.list(p.queue)) {
+    if (headless || e.type !== 'pause' || e.status !== 'queued' || e.mentioned || e.sessionId !== sessionId) continue;
+    Q.save(p.queue, { ...e, mentioned: true });
+    out.push(`[governor] Your pause ${e.id} still waits (${e.note}). Doing that work now → node "${cli}" unpause ${e.id}, else the session is continued again later.`);
+  }
   const ready = Q.readyFor(Q.list(p.queue), now, cfg, { cwd, sessionId, liveSessions });
   if (!ready.length) return out.length ? out.join('\n\n') : null;
   const lines = ready.map((e) => {
     const drift = e.branch ? ` (deferred on branch ${e.branch}@${String(e.head || '').slice(0, 8)}; re-check the tree still matches before running)` : '';
     S.removeFile(require('path').join(p.queue, `${e.id}.json`));
-    return `  - ${e.command}${drift}`;
+    return `  - ${Q.label(e)}${drift}`;
   });
   require('../../scripts/governor/log').hookLogger(p, cfg, 'resume').event('queue-inject', { session: sessionId, n: ready.length, ids: ready.map((e) => e.id) });
+  const cmds = ready.filter((e) => e.type !== 'pause').length;
+  if (cmds < ready.length) {
+    out.push(`[governor] Resources are free again. Still open from before${cmds ? ' (re-run commands under normal permissions)' : ''}, continue what is still needed:\n${lines.join('\n')}`);
+    return out.join('\n\n');
+  }
   const head = told
     ? `[governor] ${ready.length} deferred command(s) can run again; re-run the ones still needed:`
     : `[governor] ${ready.length} deferred command(s) can run again — resources are free. Re-run the ones still needed, under normal permissions:`;

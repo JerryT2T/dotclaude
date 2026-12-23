@@ -75,10 +75,10 @@ describe('governor resume', () => {
     delete process.env.DOTCLAUDE_GOVERNOR_NO_SPAWN;
     try {
       const envs = [];
-      const spawn = (file, args, o) => { envs.push(o.env); return { pid: 1, on() {}, unref() {} }; };
+      const spawn = (file, args, o) => { envs.push(o.env); return { pid: 999999999, on() {}, unref() {} }; };
       const cfg = { resume: { enabled: true, command: process.execPath } };
       const p = { home: dir, logs: path.join(dir, 'logs'), sessions: path.join(dir, 'sessions') };
-      expect(spawnSession({ sessionId: 'abc', cwd: dir, prompt: 'x' }, cfg, p, { spawn })).toEqual({ ok: true, pid: 1 });
+      expect(spawnSession({ sessionId: 'abc', cwd: dir, prompt: 'x' }, cfg, p, { spawn })).toEqual({ ok: true, pid: 999999999 });
       const viaConcept = resumeConcept({ sessionId: 'abc', cwd: dir, version: 2 }, { p, cfg, spawn: (s, c, pp) => spawnSession(s, c, pp, { spawn }) });
       expect(viaConcept.ok).toBe(true);
       expect(envs.map((e) => isHeadless(e))).toEqual([true, true]);
@@ -130,7 +130,7 @@ describe('governor resume', () => {
     delete process.env.DOTCLAUDE_GOVERNOR_NO_SPAWN;
     try {
       const p = { home: dir, logs: path.join(dir, 'logs') };
-      const spawn = () => ({ pid: 1, on() {}, unref() {} });
+      const spawn = () => ({ pid: 999999999, on() {}, unref() {} });
       spawnSession({ sessionId: 's3', cwd: dir, prompt: 'x' }, { resume: { enabled: true, command: process.execPath } }, p, { spawn });
       expect(fs.existsSync(path.join(dir, 'reports', 's3.json'))).toBe(true);
       fs.appendFileSync(path.join(p.logs, 'resume-s3.log'), 'done\n[resume exit 0]\n');

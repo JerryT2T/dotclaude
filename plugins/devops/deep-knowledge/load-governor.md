@@ -213,6 +213,32 @@ MCP servers are never throttled. Concept:
    dropped; Claude re-runs the same command itself under normal
    permissions — the gate checks it again, it is never bypassed), 2 on
    timeout, 1 for an unknown id. `wait` itself is a light command for the gate.
+   **Work Claude pauses by itself → register a pause** (#1428). `wait` and the
+   resume above need a command the gate deferred. A job Claude stops on its own
+   because of a game has none, and a self-built background shell that polls for
+   the game dies with the session. So: `cli.js pause --note "<what is left>"
+   [--until-exit <exe>]`. The entry (`type: "pause"`) turns `ready` once that
+   exe, or the app that held priority when it was registered, is gone and
+   nothing presses (without an app: after `resume.pauseMinMs`, 2 min); then the
+   same resume / wake starts the session with the note. Exit 0 is the only basis
+   for "I continue by myself"; exit 1 says why nothing will. Continued by hand
+   before that → `unpause <id>`. The watcher stays alive for every entry it has
+   to resume a session for, at most `resume.maxAgeMs`. A reboot ends the wait:
+   the next session in the repo starts the watcher again.
+   **One process per session** (`scripts/governor/runs.js`). A spawn writes
+   `governor/runs/<id>.json`; a second one for the same session is refused while
+   the first works, and governor resumes stop after `resume.maxPerSession` (3)
+   within the window (`pause` then exits 1, a waiting entry shows a toast). A run
+   never replaces the governor record of a session that is still open and never
+   takes its report; the watcher stays until the run ended. When somebody opens or prompts the session meanwhile,
+   `ss.governor.attach` / `prompt.governor.resume` end that run (only when its
+   command line is this session's `-p --resume <id>`, never on the pid alone)
+   and the prompt gets a note: since when it ran, why, which commands and files
+   the transcript names. Unreadable command line → nothing is ended, the note
+   says it may still run. A run that ends by itself shows one toast on the PC
+   (held back while a game has priority); its report rides the next prompt.
+   A headless run never leaves long work in the background: it waits for it, or
+   registers a new pause.
    While a deferral of the session is open, its title's status reads **🧘**
    (`🧘 ➜ 🧪 X`): Claude watches the load and carries on by itself — not ⏳,
    not a pause. The gate's refusal carries the rename, `post.governor.clear`
@@ -279,6 +305,8 @@ node <plugin>/scripts/governor/cli.js log [--runs N] [--tail]
 node <plugin>/scripts/governor/cli.js report [--hours 24]
 node <plugin>/scripts/governor/cli.js wait <queue-id> [--timeout 15m]
 node <plugin>/scripts/governor/cli.js wait --command "<cmd>" [--timeout 15m]
+node <plugin>/scripts/governor/cli.js pause --note "<what is left>" [--reason game|load] [--until-exit <exe>]
+node <plugin>/scripts/governor/cli.js unpause <id>
 node <plugin>/scripts/governor/cli.js stop
 ```
 
