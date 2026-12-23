@@ -351,7 +351,10 @@ non-empty text, `[]` otherwise. A pin's `x` / `y` are percent of the screen's
 content box (the `.device-frame`, else the screen's first element), measured
 from its top-left corner; `target` names the element under the click — `#id`
 when it has one, else `tag.class` plus its first ~40 characters of text — so
-Claude can find the spot without the coordinates. How Claude applies both:
+Claude can find the spot without the coordinates. A note set on a device
+frame also carries `view` (`phone` | `tablet`) and `orient` (`portrait` |
+`landscape`), and its `x` / `y` are percent of that frame's whole content;
+no `view` = desktop. How Claude applies both:
 step5-process.md § 5a → Favourite and user pins.
 
 `annotations` is **optional** and only present when the page uses the
@@ -524,6 +527,8 @@ function collectDesignDecisions() {
     .filter(p => p && typeof p.text === 'string' && p.text.trim())
     .map(p => ({
       id: p.id, design: p.design, screen: p.screen, x: p.x, y: p.y, target: p.target || '', text: p.text.trim(),
+      // Set in a device view (absent = desktop).
+      ...(p.view ? { view: p.view, orient: p.orient } : {}),
       // Own pins take attachments like every other note (slot `upin-ta-<id>`).
       attachments: (typeof attachmentsFor === 'function') ? attachmentsFor('upin-ta-' + p.id) : []
     }));

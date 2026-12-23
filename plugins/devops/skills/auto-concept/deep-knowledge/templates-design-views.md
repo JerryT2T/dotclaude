@@ -393,7 +393,8 @@ icon, when the traits are not exactly three, when the round has no
 - **User pins** — hold `Ctrl` (hint bar bottom centre, crosshair) and click
   the current screen: a pin with a comment field only, `Enter` saves, `Esc`
   discards. Persisted like annotation answers (localStorage + bridge draft),
-  shown read-only on a frozen round, payload `userPins[]`.
+  shown read-only on a frozen round, payload `userPins[]`. Works on phone and
+  tablet frames too; such a note carries `view` / `orient`.
 - **☰ panel** — each design row gets a small icon prefix; its pages stay
   indented below; a row's hotkey keycap appears on row hover.
 - **Round changes** — from round 2 on, every page is compared with the same

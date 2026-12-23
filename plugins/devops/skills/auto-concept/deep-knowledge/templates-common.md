@@ -378,6 +378,9 @@ must see their own language. The locale hint is authoritative.
 | `design.upin_keys`             | Enter saves · Esc discards      | Enter speichert · Esc verwirft |
 | `design.upin_delete` | Delete note | Notiz löschen |
 | `design.upin_label` | Your note {n} | Deine Notiz {n} |
+| `design.upin_outside` | Notes go on the screen inside the device frame | Notizen gehören auf den Bildschirm im Geräterahmen |
+| `design.upin_unmapped` | This spot cannot take a note in this device view | Diese Stelle nimmt in dieser Geräteansicht keine Notiz an |
+| `design.upin_show_desktop` | Show desktop view | Desktop-Ansicht zeigen |
 | `dock.crumb_concept`           | Concept                         | Concept |
 | `dock.tag_general`             | general                         | allgemein |
 | `dock.tip_title`               | Did you know?                   | Wusstest du schon? |
