@@ -74,7 +74,8 @@ MCP servers are never throttled. Concept:
    Defender/OS processes that merely scan its children. Kinds: server (listens on a port), foreground (Claude
    waits on it), generator (heavy > 2 min), build.
 4. **Pressure** = foreign priority per resource ∪ over budget.
-   - **Priority** (decays 10 min after the app's last load). Only the
+   - **Priority** (a running app: decays 10 min after its last load; an app
+     that exited: gone after `foreign.exitGraceMs`, 20 s). Only the
      foreground app and known apps get it: an unknown app's measured load
      counts only while it owns the foreground window and the system uses
      ≥ `foreign.contendPct` (60 %) of that resource (disk: while pressed);

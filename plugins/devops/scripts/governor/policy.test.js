@@ -158,14 +158,40 @@ describe('updatePriority', () => {
   it('no priority below threshold', () => {
     expect(P.updatePriority({}, [game({ cpuPct: 5 })], 0, ctx()).active).toEqual({});
   });
-  it('decays 10 min after last load, also after exit', () => {
+  it('a running app below the thresholds decays 10 min after its last load', () => {
     let st = P.updatePriority({}, [game({ cpuPct: 50 })], 0, ctx({ foreground: fgq() }));
-    st = P.updatePriority(st, [game({ cpuPct: 1 })], 9 * MIN, ctx());
-    expect(st.active.cpu).toBeTruthy();
-    st = P.updatePriority(st, [], 9.9 * MIN, ctx());
-    expect(st.active.cpu).toBeTruthy();
-    st = P.updatePriority(st, [], 10.1 * MIN, ctx());
+    for (const at of [MIN, 9.9 * MIN]) {
+      st = P.updatePriority(st, [game({ cpuPct: 1 })], at, ctx());
+      expect(st.active.cpu).toBeTruthy();
+    }
+    st = P.updatePriority(st, [game({ cpuPct: 1 })], 10.1 * MIN, ctx());
     expect(st.active).toEqual({});
+  });
+  describe('an app that exited (#1423)', () => {
+    const grace = cfg.foreign.exitGraceMs;
+    const learned = { 'c:/games/foo': { resources: ['cpu', 'gpu', 'disk'] } };
+    const start = () => P.updatePriority({}, [game({ cpuPct: 50, gpuPct: 60 })], 0, ctx({ learned, foreground: fgq() }));
+    it('loses every claim once the grace is over, however fresh its load was', () => {
+      let st = start();
+      expect(Object.keys(st.active).sort()).toEqual(['cpu', 'disk', 'gpu']);
+      st = P.updatePriority(st, [], grace - S, ctx({ learned }));
+      expect(st.active.gpu).toBe('c:/games/foo');
+      st = P.updatePriority(st, [], grace + S, ctx({ learned }));
+      expect(st.active).toEqual({});
+      expect(P.pressureOf(st, { over: {} }).priority).toEqual([]);
+    });
+    it('keeps the claim over a restart, and a later exit gets a full grace again', () => {
+      let st = P.updatePriority(start(), [], grace - S, ctx({ learned }));
+      st = P.updatePriority(st, [game({ pid: 51, cpuPct: 1 })], grace, ctx({ learned }));
+      expect(st.active.cpu).toBeTruthy();
+      st = P.updatePriority(st, [], 2 * grace - S, ctx({ learned }));
+      expect(st.active.cpu).toBeTruthy();
+      st = P.updatePriority(st, [], 2 * grace, ctx({ learned }));
+      expect(st.active).toEqual({});
+    });
+    it('the grace outlasts one empty process scan', () => {
+      expect(grace).toBeGreaterThan(cfg.procScanMs);
+    });
   });
   it('foreground interactive app with load → yield on ALL resources (RAM included as system resource, not as trigger)', () => {
     const fg = { pid: 50, fullscreen: false, idleMs: 1000 };
