@@ -1,0 +1,298 @@
+// The planned route (protocol.md § Plan): the panel holds all steps, moves on
+// by itself when the page proves a step done, survives a page change without a
+// model turn, and stops only where Claude has to decide.
+import { describe, test, expect, vi, afterEach } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const { JSDOM } = require("jsdom");
+const { buildBundle, validatePlan, validateExpect, batches, LOADER } = require("./web-guide.js");
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const CLI = path.join(__dirname, "web-guide.js");
+const SRC = fs.readFileSync(path.join(__dirname, "web-guide-overlay.js"), "utf8");
+const TOKEN = "0123456789abcdef0123456789abcdef";
+
+const step = (id, extra) => ({ id, index: Number(id), total: 5, title: `Schritt ${id}`, text: `Mach **${id}**.`, ...extra });
+const PLAN = [
+  step("1", { expect: { url: "/settings" } }),
+  step("2", { expect: { text: ["Neuer Key", "New key"] } }),
+  step("3", { expect: { text: "Key created" } }),
+  step("4", { input: { type: "secret", name: "api_key", label: "API-Key" } }),
+];
+
+const windows = [];
+afterEach(() => { for (const w of windows.splice(0)) w.close(); });
+
+function page({ plan = PLAN, at, url = "https://site.example/", body = "<h1>Start</h1>", session } = {}) {
+  const dom = new JSDOM(`<!doctype html><html><body>${body}</body></html>`, { url, runScripts: "outside-only", pretendToBeVisual: true });
+  const w = dom.window;
+  windows.push(w);
+  if (session) for (const [k, v] of Object.entries(session)) w.sessionStorage.setItem(k, v);
+  let shadow = null;
+  const orig = w.Element.prototype.attachShadow;
+  w.Element.prototype.attachShadow = function (o) { shadow = orig.call(this, o); return shadow; };
+  const start = w.eval(buildBundle(SRC, plan, null));
+  const result = start(TOKEN, at);
+  w.Element.prototype.attachShadow = orig;
+  const p = {
+    w, start, result, api: w.claudeGuide, shadow: () => shadow,
+    id: () => w.claudeGuide.state().stepId,
+    btn: (text) => [...shadow.querySelectorAll("button")].find((b) => b.textContent === text),
+    status: () => (shadow.querySelector(".status") || {}).textContent,
+    show: (html) => { w.document.body.innerHTML = html; },
+    poll: async (ms = 0, ack = 0, n = 0) => {
+      const r = await w.claudeGuide.poll(ms, TOKEN, ack, n);
+      return r[0] === "{" ? JSON.parse(r) : r;
+    },
+    session: () => Object.fromEntries(Object.keys(w.sessionStorage).map((k) => [k, w.sessionStorage.getItem(k)])),
+  };
+  return p;
+}
+const until = (fn) => vi.waitFor(() => { if (!fn()) throw new Error("not yet"); }, { timeout: 5000, interval: 50 });
+
+describe("the panel moves on by itself", () => {
+  test("a met signal advances without a click, and only quietly", async () => {
+    const p = page({ url: "https://site.example/settings", plan: PLAN.slice(1) });
+    expect(p.result).toBe("injected");
+    p.show("<h2>New key</h2>");
+    await until(() => p.id() === "3");
+    expect(p.status()).toContain("Erledigt: Schritt 2");
+    const r = await p.poll();
+    expect(r.type).toBe("timeout"); // nothing for Claude to decide
+    expect(r.at).toBe("3");
+    expect(r.events).toEqual([expect.objectContaining({ type: "next", stepId: "2", now: "3", auto: true, quiet: true })]);
+  });
+
+  test("a signal that was there from the start proves nothing", async () => {
+    const p = page({ plan: PLAN.slice(1), body: "<button>New key</button>" });
+    await new Promise((r) => setTimeout(r, 1300));
+    expect(p.id()).toBe("2");
+    p.btn("Weiter").click(); // the person says so: that counts
+    expect(p.id()).toBe("3");
+  });
+
+  test("a quiet event does not end a waiting poll, a question does", async () => {
+    const p = page({ plan: PLAN.slice(1) });
+    let answer = null;
+    p.poll(30000).then((r) => { answer = r; });
+    p.show("<h2>New key</h2>");
+    await until(() => p.id() === "3");
+    expect(answer).toBe(null);
+    const field = p.shadow().querySelector(".comment input");
+    field.value = "Brauche ich Admin-Rechte?";
+    field.dispatchEvent(new p.w.Event("input"));
+    p.btn("Senden").click();
+    await until(() => answer);
+    expect(answer.type).toBe("events");
+    expect(answer.events.map((e) => e.type)).toEqual(["next", "comment"]);
+    // the route stays open while Claude answers
+    expect(p.status()).toContain("Du kannst schon weitermachen");
+    expect(p.btn("Weiter").disabled).toBe(false);
+    expect(p.api.note("Nein, **Member** reicht.", TOKEN)).toBe("ok");
+    expect(p.shadow().querySelector(".note").textContent).toContain("Member");
+  });
+});
+
+describe("Weiter is checked on the spot", () => {
+  test("not visible yet: stays, tells Claude, and the person can still go on", async () => {
+    const p = page({ plan: PLAN.slice(1) });
+    p.btn("Weiter").click();
+    expect(p.id()).toBe("2");
+    expect(p.status()).toContain("noch nicht zu sehen");
+    const r = await p.poll();
+    expect(r).toMatchObject({ type: "events", at: "2", events: [{ type: "next", stepId: "2", unmet: true }] });
+    p.btn("Trotzdem weiter").click();
+    expect(p.id()).toBe("3");
+    const again = await p.poll(0, r.events[0].ts);
+    expect(again.events).toEqual([expect.objectContaining({ forced: true, now: "3" })]);
+    expect(again.type).toBe("events"); // forced past a missing signal: Claude looks
+  });
+
+  test("not visible yet, then it appears: moves on alone", async () => {
+    const p = page({ plan: PLAN.slice(1) });
+    p.btn("Weiter").click();
+    p.show("<h2>Neuer Key</h2>");
+    await until(() => p.id() === "3");
+  });
+
+  test("the person is ahead: a later proven step takes the earlier ones along", async () => {
+    const p = page({ plan: PLAN });
+    p.show("<h2>Key created</h2>"); // step 3 done, 1 and 2 no longer provable
+    p.btn("Weiter").click();
+    expect(p.id()).toBe("4");
+    expect((await p.poll()).events[0]).toMatchObject({ stepId: "1", skipped: ["2", "3"], now: "4" });
+  });
+
+  test("Zurück shows an earlier step and never throws the person forward", async () => {
+    const p = page({ plan: PLAN.slice(1) });
+    p.show("<h2>New key</h2>");
+    await until(() => p.id() === "3");
+    p.btn("Zurück").click();
+    expect(p.id()).toBe("2");
+    await new Promise((r) => setTimeout(r, 1300));
+    expect(p.id()).toBe("2");
+    p.btn("Weiter").click();
+    expect(p.id()).toBe("3");
+    expect((await p.poll()).events).toHaveLength(1);
+  });
+});
+
+describe("gates wait for Claude", () => {
+  test("a secret step holds, go() and setStep() release it", async () => {
+    const p = page({ plan: [PLAN[3], step("5", { hold: true })] });
+    const field = p.shadow().querySelector("input[type=password]");
+    field.value = "sk-1";
+    field.dispatchEvent(new p.w.Event("input"));
+    p.btn("Weiter").click();
+    expect(p.id()).toBe("4");
+    expect(JSON.stringify(p.session())).not.toContain(p.w.btoa("sk-1"));
+    const r = await p.poll();
+    expect(r.events[0]).toMatchObject({ name: "api_key", encoding: "base64", value: p.w.btoa("sk-1") });
+    expect(r.token).toBe(TOKEN);
+    expect(p.api.go("", "wrong")).toBe("bad-token");
+    expect(p.api.go("", TOKEN)).toBe("ok");
+    expect(p.id()).toBe("5");
+    expect(p.api.go("", TOKEN)).toBe("no-such-step");
+    expect(p.api.setStep({ id: "done", index: 5, total: 5, title: "Fertig", text: "Alles da.", done: true }, TOKEN)).toBe("ok");
+    expect(p.id()).toBe("done");
+    p.btn("Fertig").click();
+    expect((await p.poll(0, r.events[0].ts)).events[0]).toMatchObject({ type: "next", stepId: "done" });
+  });
+
+  test("a hold step with a signal reports itself, but does not move", async () => {
+    const p = page({ plan: [step("1", { hold: true, expect: { text: "Saved" } }), step("2", { hold: true })] });
+    p.show("<p>Saved</p>");
+    await until(() => (p.status() || "").includes("Claude prüft"));
+    expect(p.id()).toBe("1");
+    expect((await p.poll()).events[0]).toMatchObject({ auto: true, stepId: "1" });
+  });
+
+  test("a correction goes in front of the open steps; the route continues after it", () => {
+    const p = page({ plan: PLAN.slice(1) });
+    expect(p.api.setStep({ ...step("2b", {}), index: 2 }, TOKEN)).toBe("ok");
+    expect(p.id()).toBe("2b");
+    p.btn("Weiter").click();
+    expect(p.id()).toBe("3");
+    expect(p.api.setStep({ id: "x" }, TOKEN)).toBe("invalid-step");
+    expect(p.api.setStep({ ...PLAN[3], title: "Neu" }, TOKEN)).toBe("patched"); // a coming step: stays put
+    expect(p.id()).toBe("3");
+    p.btn("Zurück").click();
+    expect(p.id()).toBe("2b");
+  });
+});
+
+describe("poll() loses nothing", () => {
+  test("events come again until they are acknowledged; the rest of a chain returns at once", async () => {
+    const p = page({ plan: [step("1", { hold: true }), step("2", { hold: true })] });
+    p.btn("Weiter").click();
+    const a = await p.poll(30000, 0, 0);
+    expect(await p.poll(30000, 0, 1)).toBe("seen");
+    const b = await p.poll(30000, 0, 0); // the answer got lost: asked again
+    expect(b.events).toEqual(a.events);
+    expect((await p.poll(0, a.events[0].ts)).events).toBeUndefined();
+  });
+
+  test("a wrong token gets nothing", async () => {
+    const p = page();
+    expect(JSON.parse(await p.api.poll(0, "nope", 0, 0))).toEqual({ type: "bad-token" });
+    expect(p.api.setPlan(PLAN, "nope")).toBe("bad-token");
+    expect(p.api.note("x", "nope")).toBe("bad-token");
+  });
+
+  test("a leaving page ends the poll cleanly", async () => {
+    const p = page();
+    const waiting = p.poll(30000);
+    p.w.dispatchEvent(new p.w.Event("beforeunload"));
+    expect(await waiting).toBe("leaving");
+    expect(await p.poll(30000, 0, 1)).toBe("leaving");
+  });
+});
+
+describe("page changes", () => {
+  test("same origin: the stored route goes on, and the reached address counts as done", async () => {
+    const a = page();
+    const b = page({ session: a.session(), url: "https://site.example/settings" });
+    expect(b.result).toBe("injected");
+    await until(() => b.id() === "2");
+    // a correction made before the change survives it
+    b.api.setStep({ ...step("2", { expect: { text: "Neu" } }), title: "Anders" }, TOKEN);
+    const c = page({ session: b.session(), url: "https://site.example/settings/x" });
+    expect(c.shadow().querySelector(".t").textContent).toBe("Anders");
+  });
+
+  test("another origin: starts at the step Claude names", async () => {
+    const p = page({ at: "2", url: "https://login.example/", body: "<h2>New key</h2>" });
+    expect(p.id()).toBe("2");
+    await until(() => p.id() === "3"); // it was open before the change, so its signal counts
+  });
+
+  test("a new route replaces the running one, the same file again changes nothing", () => {
+    const p = page();
+    expect(p.start(TOKEN)).toBe("already-injected");
+    const next = p.w.eval(buildBundle(SRC, [step("7", { hold: true })], null));
+    expect(next(TOKEN)).toBe("replan:ok");
+    expect(p.id()).toBe("7");
+  });
+
+  test("destroy() leaves no trace of the route", () => {
+    const p = page();
+    p.w.sessionStorage.setItem("wgS", "x");
+    expect(p.api.destroy(TOKEN)).toBe("ok");
+    expect(p.session()).toEqual({});
+  });
+});
+
+describe("web-guide.js plan", () => {
+  test("validatePlan: every step says how it is recognised as done", () => {
+    expect(validatePlan(PLAN)).toEqual([]);
+    expect(validatePlan([step("1"), step("2", { hold: true })]).join()).toContain("needs expect");
+    expect(validatePlan([step("1", { hold: true }), step("1", { hold: true })]).join()).toContain("duplicate id");
+    expect(validatePlan([step("1", { done: true })]).join()).toContain("done step is never planned");
+    expect(validatePlan([])).toHaveLength(1);
+    expect(validateExpect({ url: "https://x.y/z" }).join()).toContain("without https");
+    expect(validateExpect({}).join()).toContain("needs url and/or text");
+    expect(validateExpect({ html: "x" }).join()).toContain("unknown key");
+  });
+
+  test("the file never holds the token; the calls do, and stay short", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "wg-plan-"));
+    try {
+      const run = (args, input) => spawnSync(process.execPath, [CLI, ...args], { cwd: dir, input, encoding: "utf8" });
+      expect(run(["plan", "-", "--tab", "7"], JSON.stringify(PLAN)).stderr).toContain("guide active");
+      run(["guide", "active"]);
+      const r = run(["plan", "-", "--tab", "7", "--url", "https://site.example/"], JSON.stringify(PLAN));
+      expect(r.status).toBe(0);
+      const [load, listen] = r.stdout.split("\n").filter((l) => l.startsWith("[")).map((l) => JSON.parse(l));
+      expect(load.map((a) => a.name).slice(0, 5)).toEqual(["navigate", "javascript_tool", "read_page", "file_upload", "javascript_tool"]);
+      const file = load[3].input.paths[0];
+      const token = /"([0-9a-f]{32})"/.exec(listen[0].input.text)[1];
+      expect(fs.readFileSync(file, "utf8")).not.toContain(token);
+      expect(JSON.stringify(load).length).toBeLessThan(2200); // 48 KB before
+      expect(run(["plan", "--tab", "7"]).stdout).toContain("LISTEN"); // the stored route again
+      expect(run(["plan", "-", "--tab", "x"], "[]").status).toBe(1);
+      run(["guide", "clear"]);
+      expect(fs.existsSync(file)).toBe(false);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("the loader puts the file's text where every document of the site finds it", async () => {
+    const dom = new JSDOM("<body><p>x</p></body>", { url: "https://site.example/", runScripts: "outside-only" });
+    windows.push(dom.window);
+    dom.window.eval(LOADER);
+    const input = dom.window.document.body.firstChild;
+    expect(input.type).toBe("file");
+    Object.defineProperty(input, "files", { value: [{ text: () => Promise.resolve("SRC") }] });
+    input.dispatchEvent(new dom.window.Event("input"));
+    await until(() => dom.window.sessionStorage.getItem("wgS") === "SRC");
+    expect(dom.window.document.querySelector("input")).toBe(null);
+    expect(batches({ tab: 7, at: "3", token: TOKEN, file: "f" }).load[3].input.text).toContain(`"${TOKEN}","3",0,0`);
+  });
+});
