@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.459.0] — 2026-12-23
+
+### Added
+- Web guide: a purple frame marks the button or link the current step is about, and the panel says when it lies further up or down the page.
+- Web guide: the panel names the step that comes next, has a "Zurück" button and a progress bar, and offers "Trotzdem weiter" when it cannot see yet that a step is done.
+
+### Changed
+- Web guide: the next step appears in about a second instead of about 25. All steps lie in the panel from the start, and it moves on by itself as soon as the page shows that a step is done. Claude checks along in the background and only holds you where it has to decide something: a key you hand over, a choice, the last look before an irreversible click.
+- Web guide: after a page change the panel is back within seconds instead of about three minutes.
+- Web guide: a question to Claude no longer blocks the guide, you can go on while it answers.
+
+### Fixed
+- Web guide: a click that Claude missed is handed over again instead of being lost.
+
 ## [0.458.0] — 2026-12-23
 
 ### Added
