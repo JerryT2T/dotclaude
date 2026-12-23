@@ -18,6 +18,18 @@
         ]
       }
     ],
+    ".claude/rules/devops.md›Where a thread runs›request for local threads": [
+      {
+        "ship": "claude/project-thread-mnf2w0",
+        "by": "Jerry",
+        "value": "only without a Where threads run block; plus hand-over to the computer",
+        "decided": true,
+        "at": "2026-12-23T11:46:15.051Z",
+        "hunks": [
+          "5a7e83a06366"
+        ]
+      }
+    ],
     ".claude/rules/devops.md›plugin-not-active›wording": [
       {
         "ship": "#1219",
@@ -784,6 +796,18 @@
         ]
       }
     ],
+    "plugins/devops/deep-knowledge/devops-config.md›threadLocation.default›meaning": [
+      {
+        "ship": "claude/project-thread-mnf2w0",
+        "by": "Jerry",
+        "value": "local-first asks where the cloud pays off; cloud-first starts PC-only tasks locally",
+        "decided": true,
+        "at": "2026-12-23T11:46:15.051Z",
+        "hunks": [
+          "a4816f2cdf0d"
+        ]
+      }
+    ],
     "plugins/devops/deep-knowledge/load-governor.md›admission›slotsOverBudget": [
       {
         "ship": "#1208",
@@ -844,6 +868,18 @@
         "at": "2026-12-20T01:59:27.884Z",
         "hunks": [
           "f05bc8418781"
+        ]
+      }
+    ],
+    "plugins/devops/deep-knowledge/project-instructions-snippet.md›Where threads run›blocks": [
+      {
+        "ship": "claude/project-thread-mnf2w0",
+        "by": "Jerry",
+        "value": "v2 blocks with narrow question and 3-minute fallback, cloud-first gets a block",
+        "decided": true,
+        "at": "2026-12-23T11:46:15.051Z",
+        "hunks": [
+          "9363cc5149c9"
         ]
       }
     ],
@@ -1000,6 +1036,18 @@
         "at": "2026-11-23T21:58:27.740Z",
         "hunks": [
           "6f1f23fbedd2"
+        ]
+      }
+    ],
+    "plugins/devops/deep-knowledge/project-threads.md›Where threads run›description": [
+      {
+        "ship": "claude/project-thread-mnf2w0",
+        "by": "Jerry",
+        "value": "describes the v2 blocks",
+        "decided": true,
+        "at": "2026-12-23T11:46:15.051Z",
+        "hunks": [
+          "d29597a06a81"
         ]
       }
     ],
