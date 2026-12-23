@@ -13,12 +13,12 @@ const SERVER = join(dirname(fileURLToPath(import.meta.url)), "index.js");
 let dir;
 let repo;
 
-function render(payload) {
+function render(payload, env = {}) {
   const file = join(dir, "payload.json");
   const out = join(dir, "out.txt");
   writeFileSync(file, JSON.stringify({ summary: "Doku", lang: "de", cwd: repo, ...payload }));
   // stdout goes through a file: the CLI exits right after writing and a pipe can truncate.
-  try { execSync(`node "${SERVER}" --render-card "${file}" > "${out}" 2>&1`, { env: { ...process.env, CLAUDE_CODE_ENTRYPOINT: "claude-desktop", DEVOPS_COMPLETION_NO_USAGE: "1", DEVOPS_CARD_PREGATE: "0" } }); } catch { /* exit code read from the output */ }
+  try { execSync(`node "${SERVER}" --render-card "${file}" > "${out}" 2>&1`, { env: { ...process.env, CLAUDE_CODE_REMOTE: "", ...env, CLAUDE_CODE_ENTRYPOINT: "claude-desktop", DEVOPS_COMPLETION_NO_USAGE: "1", DEVOPS_CARD_PREGATE: "0" } }); } catch { /* exit code read from the output */ }
   const text = readFileSync(out, "utf8");
   return {
     title: (text.match(/set the title to "([^"]*)"/) || [])[1],
@@ -142,6 +142,24 @@ describe("hand-off to an existing session (#1085)", () => {
     const r = render({ variant: "ready", handoff: { session: "abc", title: "X" } });
     expect(r.heading).not.toContain("übergeben");
     expect(r.buttons).not.toContain("Session öffnen");
+  }, 30000);
+});
+
+describe("cloud thread: the rest needs the person's computer (continueLocal)", () => {
+  const C = { reason: "Der Drag-and-drop-Test braucht das App-Fenster" };
+
+  test("the card names the reason and offers the hand-over beside Ship", () => {
+    const r = render({ variant: "ready", continueLocal: C }, { CLAUDE_CODE_REMOTE: "true" });
+    expect(r.context.join(" ")).toContain("Danach an deinem Computer: Der Drag-and-drop-Test braucht das App-Fenster");
+    expect(r.buttons).toEqual(["Ship", "Lokal weitermachen"]);
+    const en = render({ variant: "ready", lang: "en", continueLocal: { reason: "needs the app window" } }, { CLAUDE_CODE_REMOTE: "true" });
+    expect(en.buttons).toEqual(["Ship", "Continue locally"]);
+  }, 60000);
+
+  test("a session on the computer never offers it", () => {
+    const r = render({ variant: "ready", continueLocal: C });
+    expect(r.buttons).not.toContain("Lokal weitermachen");
+    expect(r.context.join(" ")).not.toContain("Danach an deinem Computer");
   }, 30000);
 });
 

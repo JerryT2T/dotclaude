@@ -71,7 +71,7 @@ import { summarizeShip, shipDurationTest } from "./ship/lib/ship-timings.js";
 import { CARD_VARIANTS, coerceCardInput, validateCardInput, formatIssues, unknownCardKeys } from "./lib/card-input.js";
 import { batchGuide, conceptCloseoutOnly, conceptUrl, readBatch, readRunContractLine, sameProjectRoot, titlePrefixFor, titleInstruction, demandedTitle, currentSessionTitle, isLinkedSub, burnPhaseOf, burnTitlePrefix, titleStateForKey, hasMandatoryStep, onlyTasksPending, isLocalDone, TITLE_SCHEME, projectThreadMode, currentThreadTitle, threadTitleInstruction, coordinatorSession, coordinatorStatusInstruction } from "./lib/mode-state.js";
 import { staleServerLine } from "./lib/server-version.js";
-import { canMinimize, cardDataBlock, conceptOpenButton, cardWidgetInstruction, isDesktopSession, modelButtons, safeSessionId, sessionOpenButton, threadCardWidget, THREAD_WIDGET_TOOL, warmCardClient, writeCardWidgetFile } from "./lib/card-widget.js";
+import { canMinimize, cardDataBlock, conceptOpenButton, continueLocalButton, cardWidgetInstruction, isDesktopSession, modelButtons, safeSessionId, sessionOpenButton, threadCardWidget, THREAD_WIDGET_TOOL, warmCardClient, writeCardWidgetFile } from "./lib/card-widget.js";
 import { bandCarriesCard, writeBandCard } from "./lib/band-marker.js";
 import { detectLaunchPath } from "./lib/launch-path.js";
 import { linkedPlan, linkedKeepTokens } from "./lib/linked-sessions.js";
@@ -2296,7 +2296,20 @@ function buildDecisionBlock(input, lang, key, delivery, state) {
     return base;
   }
   const block = baseDecisionBlock(input, lang, key, delivery, state);
-  return withHandoff(input, lang, key, delivery, state, withLines(plan && plan.secondary ? { ...block, extraButtons: plan.secondary } : block));
+  return withContinueLocal(input, lang, withHandoff(input, lang, key, delivery, state, withLines(plan && plan.secondary ? { ...block, extraButtons: plan.secondary } : block)));
+}
+
+/**
+ * `continueLocal`: a cloud thread whose rest only works on the person's computer. The card names the reason and
+ * offers the hand-over beside its own actions. Ignored outside a cloud container: a local session is already there.
+ */
+function withContinueLocal(input, lang, block) {
+  const reason = input.continueLocal && typeof input.continueLocal.reason === 'string' ? input.continueLocal.reason.trim() : '';
+  if (!reason || process.env.CLAUDE_CODE_REMOTE !== 'true' || hasConcept(input.concept)) return block;
+  const line = (lang === 'en' ? '› Then on your computer: ' : '› Danach an deinem Computer: ') + reason;
+  const context = [block.context, line].filter(Boolean).join('\n');
+  if (block.customButtons) return { ...block, context, customButtons: [...block.customButtons, continueLocalButton(reason, lang)] };
+  return { ...block, context, extraButtons: [...(block.extraButtons || []), continueLocalButton(reason, lang, !block.buttonsKey)] };
 }
 
 /**
@@ -3815,6 +3828,12 @@ server.registerTool(
           ship: z.boolean().optional().describe("true = this turn ALSO has own shippable work: Ship stays beside 'Session öffnen'. Default false: only 'Session öffnen'."),
         }).optional(),
       ).describe("The turn's outcome was handed to an EXISTING session via send_message (not a start_session child — that is `linked`). On a ready card: heading names the hand-off and the button opens that session."),
+      continueLocal: z.preprocess(
+        v => typeof v === 'string' ? tryParse(v) : v,
+        z.object({
+          reason: z.string().describe("Why the rest only works on the person's computer, one short clause in the card's language."),
+        }).optional(),
+      ).describe("Cloud thread only: the work left over needs the person's computer (app window, sign-in, local files or devices). Push the branch first. The card names the reason and offers 'Lokal weitermachen'."),
       pendingDismissed: z.string().optional().describe("Answer to the pending gate when the listed work is NOT live work of yours: one sentence why (hook-spawned, not mine / already finished, output checked). Only after checking the task output; accepted once. NEVER to hide running work."),
       concept: z.preprocess(
         v => typeof v === 'string' ? tryParse(v) : v,

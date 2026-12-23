@@ -614,6 +614,27 @@ export function sessionOpenButton(title, id, lang, primary = false) {
   return { label, icon: "arrow-right", prompt: s.prompt(title, id), tooltip: s.tooltip, ...(primary ? { primary: true } : {}) };
 }
 
+/** "Lokal weitermachen": a cloud thread hands the part only the person's computer can do to a local thread. */
+const CONTINUE_LOCAL = {
+  de: {
+    label: "Lokal weitermachen",
+    tooltip: (r) => `Der Rest geht nur an deinem Computer: ${r}. Ist er offline, wartet die Übergabe, bis er online ist.`,
+    prompt: (r) => `Lokal weitermachen: Der Rest geht nur an meinem Computer, weil: ${r}. Committe und pushe den Stand. Gib dann dem Koordinator den Branch, was fertig ist, was noch fehlt und diesen Grund, damit er dort einen lokalen Thread startet. Ist mein Computer offline, frag mich einmal, ob die Übergabe wartet, bis er online ist, und nenn mir dabei den Grund. Ohne Antwort wartet sie und startet, sobald er online ist.`,
+  },
+  en: {
+    label: "Continue locally",
+    tooltip: (r) => `The rest only works on your computer: ${r}. While it is offline, the hand-over waits until it is online.`,
+    prompt: (r) => `Continue locally: the rest only works on my computer, because: ${r}. Commit and push the work. Then give the coordinator the branch, what is done, what is left and this reason, so it starts a local thread there. If my computer is offline, ask me once whether the hand-over waits until it is online, and give me the reason. Without an answer it waits and starts once the computer is online.`,
+  },
+};
+
+/** The hand-over button for a cloud thread's card; `reason`: why the rest needs the person's computer. */
+export function continueLocalButton(reason, lang, primary = false) {
+  const t = CONTINUE_LOCAL[lang] || CONTINUE_LOCAL.de;
+  const r = String(reason).trim().replace(/[.\s]+$/, "");
+  return { label: t.label, icon: "arrow-right", prompt: t.prompt(r), tooltip: t.tooltip(r), ...(primary ? { primary: true } : {}) };
+}
+
 /** Per-language status texts the button script shows after a click. */
 const SEND_TEXT = {
   de: { sent: "Im Eingabefeld, Enter sendet", failed: "Nicht übernommen, Eingabefeld leeren und erneut klicken" },
