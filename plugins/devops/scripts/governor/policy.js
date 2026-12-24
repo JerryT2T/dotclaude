@@ -498,8 +498,9 @@ function updatePriority(prev, foreign, now, ctx) {
   // An app that stopped keeps its claim only for exitGraceMs; the long decay is for running apps (#1423).
   for (const [key, old] of Object.entries(prevApps)) {
     if (apps[key] || listed(cfg.neverPriority, key, old.name)) continue;
-    if (now - old.lastSeen >= f.exitGraceMs) continue;
-    if (Object.values(old.res || {}).some((t) => now - t < f.decayMs)) apps[key] = { ...old, running: false, pids: [], gpuSince: null };
+    const lastSeen = old.lastSeen ?? now; // state written before this field existed: the grace starts now
+    if (now - lastSeen >= f.exitGraceMs) continue;
+    if (Object.values(old.res || {}).some((t) => now - t < f.decayMs)) apps[key] = { ...old, lastSeen, running: false, pids: [], gpuSince: null };
   }
   const active = {};
   for (const a of Object.values(apps)) {

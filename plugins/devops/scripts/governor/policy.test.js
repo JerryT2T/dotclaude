@@ -180,6 +180,14 @@ describe('updatePriority', () => {
       expect(st.active).toEqual({});
       expect(P.pressureOf(st, { over: {} }).priority).toEqual([]);
     });
+    it('gives a record from before the lastSeen field one grace, not the long decay', () => {
+      const st0 = start();
+      delete st0.apps['c:/games/foo'].lastSeen;
+      let st = P.updatePriority(st0, [], S, ctx({ learned }));
+      expect(st.active.gpu).toBe('c:/games/foo');
+      st = P.updatePriority(st, [], S + grace, ctx({ learned }));
+      expect(st.active).toEqual({});
+    });
     it('keeps the claim over a restart, and a later exit gets a full grace again', () => {
       let st = P.updatePriority(start(), [], grace - S, ctx({ learned }));
       st = P.updatePriority(st, [game({ pid: 51, cpuPct: 1 })], grace, ctx({ learned }));
