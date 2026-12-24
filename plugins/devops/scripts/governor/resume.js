@@ -11,11 +11,14 @@
  *   never twice (`resumedAt` is written before the spawn), never past
  *   `resume.maxAgeMs` after the deferral. Off with `"resume": { "enabled": false }`
  *   in governor/config.json. Decisions are pure; the spawn is injectable.
+ *   A `pause` entry (queue.js, #1428) resumes the same way with its note instead of a command.
+ *   runs.js keeps one headless run per session and hands over to a session somebody opens meanwhile.
  */
 'use strict';
 
 const fs = require('fs');
 const path = require('path');
+const Runs = require('./runs');
 
 const SAFE_ID = /^[A-Za-z0-9_-]+$/;
 
@@ -74,13 +77,33 @@ function transcriptMtime(sessionId, claudeHome = path.join(require('os').homedir
   return best;
 }
 
+/** What a headless run must not do: work that outlasts it dies with it, and nobody hears about it. */
+const LASTING = 'Work you start here ends with this run: wait for a long command in this run instead of leaving it in the background. '
+  + 'Cannot go on because of the load → register a pause (governor `cli.js pause --note "<what is left>"`) and say so in your report. ';
+
+function pausePrompt(e, ended) {
+  const at = new Date(e.created_at || Date.now());
+  const when = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+  const tree = e.branch ? ` It was paused on branch ${e.branch}@${String(e.head || '').slice(0, 8)}: check that the tree still matches first.` : '';
+  return `[governor ${ended ? 'resume' : 'wake'}] At ${when} you paused your own work (${e.reason || 'load'})${ended ? ' and this session ended meanwhile' : ''}. What was left:\n`
+    + `  ${e.note}\n`
+    + `The reason for the pause is gone, so the governor started this session once more, headless.${tree}\n`
+    + `Continue that work and finish the task as you would have. ${LASTING}`
+    + 'Nobody can answer a question in this run: a step that needs a decision or an approval stays open and goes into your report. '
+    + 'If this session reports to a thread or chat and its tools are here, report there as usual; '
+    + 'if they are missing, make your final reply that report: the session\'s next prompt relays it to the person.';
+}
+
 function wakePrompt(e) {
+  if (e.type === 'pause') return pausePrompt(e, false);
   return `[governor wake] Your deferred command can run now and your turn had ended, so nothing was waiting for it:\n  ${e.command}\n`
     + 'Resources are free again. Re-run it unchanged (check the tree still matches the branch it was deferred on), then continue the work that waited for it. '
+    + LASTING
     + 'Nobody can answer a question in this run: a step that needs a decision stays open and goes into your report.';
 }
 
 function resumePrompt(e) {
+  if (e.type === 'pause') return pausePrompt(e, true);
   const at = new Date(e.created_at || Date.now());
   const hhmm = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
   const tree = e.branch ? ` It was deferred on branch ${e.branch}@${String(e.head || '').slice(0, 8)}: check that the tree still matches before you run it.` : '';
@@ -88,6 +111,7 @@ function resumePrompt(e) {
     + `  ${e.command}\n`
     + `The resources are free again, so the governor started this session once more, headless.${tree}\n`
     + 'Continue the work that waited for this command: re-run it unchanged, then finish the task as you would have. '
+    + LASTING
     + 'Nobody can answer a question in this run: a step that needs a decision or an approval stays open and goes into your report. '
     + 'If this session reports to a thread or chat and its tools are here, report there as usual; '
     + 'if they are missing, make your final reply that report: the session\'s next prompt relays it to the person.';
@@ -122,8 +146,11 @@ function resolveCommand(cmd, deps = {}) {
   return shim ? { file: shim, shell: true } : null;
 }
 
-/** `<resume.command> -p --resume <id>` in cwd, prompt on stdin, output to governor/logs/resume-<id>.log. */
-function spawnSession({ sessionId, cwd, prompt }, cfg, p, deps = {}) {
+/**
+ * `<resume.command> -p --resume <id>` in cwd, prompt on stdin, output to governor/logs/resume-<id>.log.
+ * One run per session at a time (runs.js); `capped` counts it toward resume.maxPerSession.
+ */
+function spawnSession({ sessionId, cwd, prompt, why, capped = false }, cfg, p, deps = {}) {
   if (process.env.DOTCLAUDE_GOVERNOR_NO_SPAWN === '1') return { ok: false, why: 'no-spawn' };
   if (!SAFE_ID.test(String(sessionId || ''))) return { ok: false, why: 'bad-session-id' };
   if (!cwd || !fs.existsSync(cwd)) return { ok: false, why: 'cwd-missing' };
@@ -133,6 +160,9 @@ function spawnSession({ sessionId, cwd, prompt }, cfg, p, deps = {}) {
   const { HEADLESS_ENV } = require('../../hooks/lib/title-pending');
   fs.mkdirSync(p.logs, { recursive: true });
   const logFile = path.join(p.logs, `resume-${sessionId}.log`);
+  const startedAt = Date.now();
+  const claim = Runs.claimRun(p, { sessionId, why, cwd, logFile, capped }, cfg, startedAt);
+  if (!claim.ok) return claim;
   let offset = 0;
   try { offset = fs.statSync(logFile).size; } catch { /* first run */ }
   const out = fs.openSync(logFile, 'a');
@@ -143,8 +173,9 @@ function spawnSession({ sessionId, cwd, prompt }, cfg, p, deps = {}) {
     env: { ...childEnv(), [HEADLESS_ENV]: '1' },
   });
   // The exit code lands in the log: an empty log used to hide a run that never happened.
-  child.on('exit', (code) => { try { fs.appendFileSync(logFile, `\n[resume exit ${code}]\n`); } catch { /* best effort */ } });
-  child.on('error', () => {});
+  child.on('exit', (code) => { Runs.endRun(p, sessionId, startedAt, Date.now(), code); try { fs.appendFileSync(logFile, `\n[resume exit ${code}]\n`); } catch { /* best effort */ } });
+  child.on('error', () => Runs.endRun(p, sessionId, startedAt));
+  if (child.pid) Runs.patchRun(p, sessionId, { pid: child.pid });
   if (child.stdin) { child.stdin.on('error', () => {}); child.stdin.end(prompt); }
   child.unref();
   try { fs.closeSync(out); } catch { /* the child holds its own handle */ }
@@ -178,7 +209,7 @@ function recordReport(p, sessionId, rec) {
 
 /**
  * Take the unrelayed report of a headless run of `sessionId`, once. Null while the run still works
- * (no exit line yet, under REPORT_WAIT_MS), when nothing is pending, or when the run printed nothing.
+ * (its record says so, or no exit line yet and under REPORT_WAIT_MS), when nothing is pending, or when the run printed nothing.
  * @returns {{at:number, text:string}|null}
  */
 function takeReport(p, sessionId, now = Date.now()) {
@@ -188,7 +219,10 @@ function takeReport(p, sessionId, now = Date.now()) {
   try { rec = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
   let log = '';
   try { log = fs.readFileSync(rec.logFile, 'utf8').slice(rec.offset || 0); } catch { /* gone: nothing to relay */ }
-  const exited = /\[resume exit [^\]]*\]/.test(log);
+  const run = Runs.readRun(p, sessionId);
+  if (Runs.isActive(run, now)) return null; // an exit line of an earlier run says nothing about this one
+  // A run whose process is gone has ended, also when the watcher that would write the exit line was replaced.
+  const exited = Boolean(run && run.pid) || /\[resume exit [^\]]*\]/.test(log);
   if (!exited && now - (rec.at || 0) < REPORT_WAIT_MS) return null;
   try { fs.unlinkSync(file); } catch { /* another prompt took it */ return null; }
   let text = log.split(/\[resume exit [^\]]*\]/).map((t) => t.trim()).filter(Boolean).join('\n\n');
@@ -197,13 +231,15 @@ function takeReport(p, sessionId, now = Date.now()) {
 }
 
 /** Wake a live idle session: same transport as the resume (`claude -p --resume`), other prompt. */
+const reasonOf = (e) => (e.type === 'pause' ? `to continue paused work: ${String(e.note).slice(0, 120)}` : `to re-run a deferred command: ${String(e.command).slice(0, 120)}`);
+
 function spawnWake(e, cfg, p) {
-  return spawnSession({ sessionId: e.sessionId, cwd: e.cwd, prompt: wakePrompt(e) }, cfg, p);
+  return spawnSession({ sessionId: e.sessionId, cwd: e.cwd, prompt: wakePrompt(e), why: reasonOf(e), capped: true }, cfg, p);
 }
 
 /** Default spawn for a governor queue entry. */
 function spawnResume(e, cfg, p) {
-  return spawnSession({ sessionId: e.sessionId, cwd: e.cwd, prompt: resumePrompt(e) }, cfg, p);
+  return spawnSession({ sessionId: e.sessionId, cwd: e.cwd, prompt: resumePrompt(e), why: reasonOf(e), capped: true }, cfg, p);
 }
 
 /** First caller for `key` wins (file created with 'wx'); every later one gets false. */
@@ -244,8 +280,16 @@ function resumeConcept({ sessionId, cwd, version, action }, deps = {}) {
   if (!cfg.resume || !cfg.resume.enabled) return { ok: false, why: 'disabled' };
   if (!sessionId || !SAFE_ID.test(sessionId)) return { ok: false, why: 'no-session' };
   if ((deps.sessionLive || sessionLive)(p, sessionId)) return { ok: false, why: 'session-live' };
+  if (Runs.isActive(Runs.readRun(p, sessionId))) return { ok: false, why: 'already-running' }; // before the claim: this round stays open
   if (!(deps.claimOnce || claimOnce)(path.join(p.home, 'resumed'), `concept-${sessionId}-${version || 0}`)) return { ok: false, why: 'already-resumed' };
-  return (deps.spawn || spawnSession)({ sessionId, cwd, prompt: conceptPrompt({ version, action }) }, cfg, p);
+  return (deps.spawn || spawnSession)({ sessionId, cwd, prompt: conceptPrompt({ version, action }), why: 'to read a submitted concept page' }, cfg, p);
 }
 
-module.exports = { transcriptMtime, recordReport, takeReport, shouldResume, shouldWake, wakePrompt, spawnWake, resumePrompt, childEnv, resolveCommand, spawnSession, spawnResume, claimOnce, sessionLive, conceptPrompt, resumeConcept };
+/** An entry a resume may still serve once it turns ready: the watcher stays for it after the last session ended. */
+function awaitsResume(e, now, cfg) {
+  const r = cfg.resume || {};
+  return Boolean(r.enabled && e && !e.resumedAt && !e.wokenAt && e.registered && e.sessionId && SAFE_ID.test(e.sessionId)
+    && e.cwd && now - (e.created_at || 0) <= r.maxAgeMs);
+}
+
+module.exports = { awaitsResume, transcriptMtime, recordReport, takeReport, shouldResume, shouldWake, wakePrompt, spawnWake, resumePrompt, childEnv, resolveCommand, spawnSession, spawnResume, claimOnce, sessionLive, conceptPrompt, resumeConcept };

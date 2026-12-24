@@ -73,6 +73,7 @@ function sweep(p, now, { maxAgeMs = 3600000, queueExpiryMs = 24 * 3600000, passT
   const out = { tmp: 0, foreground: 0, sessions: 0, queue: 0, passes: 0, stale: 0, total: 0 };
   try {
     const old = (file) => { try { return now - fs.statSync(file).mtimeMs > maxAgeMs; } catch { return false; } };
+    const old24 = (file) => { try { return now - fs.statSync(file).mtimeMs > 24 * 3600000; } catch { return false; } };
     for (const dir of [p.home, p.sessions, p.foreground, p.queue, p.passes, p.inflight, ...listDir(p.inflight)]) {
       for (const f of listDir(dir)) if (f.endsWith('.tmp') && old(f) && removeFile(f)) out.tmp++;
     }
@@ -82,6 +83,7 @@ function sweep(p, now, { maxAgeMs = 3600000, queueExpiryMs = 24 * 3600000, passT
     for (const dir of [p.turns, p.waiters]) {
       if (dir) for (const f of listDir(dir)) if (now - (fs.statSync(f, { throwIfNoEntry: false }) || { mtimeMs: now }).mtimeMs > 24 * 3600000 && removeFile(f)) out.stale++;
     }
+    for (const f of listDir(path.join(p.home, 'runs'))) if (old24(f) && removeFile(f)) out.stale++;
     if (p.passes) for (const { file, data } of readDir(p.passes)) if (now - (Number(data.at) || 0) >= passTtlMs && removeFile(file)) out.passes++;
   } catch { /* never throw */ }
   out.total = out.tmp + out.foreground + out.sessions + out.queue + out.passes + out.stale;

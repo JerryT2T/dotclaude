@@ -78,6 +78,29 @@ body.upin-armed section[data-screen][data-screen-active="true"] * { cursor: cros
   position: absolute; left: var(--upin-x); top: var(--upin-y);
   transform: translate(-4px, -100%); pointer-events: auto;
 }
+/* Device frames are scaled: the note keeps its real size (the tip stays on
+   the spot), and its layer never adds to the frame's scroll height. */
+.device-viewport > .upin-layer { overflow: clip; }
+.device-viewport .upin { scale: var(--upin-unscale, 1); transform-origin: 0 0; }
+/* In a small window the frame is narrower than a bubble's 180px minimum. */
+.device-viewport .upin-bubble { min-width: 0; max-width: min(360px, var(--upin-room, 80vw)); }
+/* Why a spot takes no note, with the switch where one helps. */
+.upin-why {
+  position: fixed; left: 50%; bottom: 2rem; transform: translateX(-50%); z-index: 99;
+  display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 0.6rem;
+  width: max-content; max-width: calc(100vw - 2rem); box-sizing: border-box;
+  padding: 0.4rem 0.9rem; border-radius: 999px;
+  background: var(--panel-bg, #0d1117); color: var(--text-color, #c9d1d9); font-size: 0.82rem;
+  border: 1px dashed color-mix(in srgb, var(--accent-color) 60%, transparent);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+body:has(.draft-offline-strip:not([hidden])) .upin-why { bottom: 4.75rem; }
+.upin-why-switch {
+  appearance: none; font: inherit; cursor: pointer; padding: 0.2rem 0.7rem; border-radius: 999px;
+  background: var(--input-bg, #0d1117); color: var(--text-color, #c9d1d9);
+  border: 1px solid var(--border-color, #30363d);
+}
+.upin-why-switch:focus-visible { outline: 2px solid var(--accent-color, #58a6ff); outline-offset: 2px; }
 .upin-pin {
   position: relative; width: 28px; height: 28px; padding: 0; border-radius: 50% 50% 50% 4px; border: 0;
   background: linear-gradient(160deg, #ecd9ff, var(--upin-color));

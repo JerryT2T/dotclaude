@@ -103,6 +103,17 @@ export function statusOf(title: string | null | undefined): string | null {
   return HEAD_RE.exec(title || '')?.[2] ?? null
 }
 
+/** `title` with a paused head (hooks/lib/title-scheme.js `paused-*`): the thread stopped, work is open. Null without a devops head. */
+export function pausedTitle(title: string | null | undefined, icon = '✋'): string | null {
+  const m = HEAD_RE.exec(title || '')
+  return m ? `${m[1] || ''}👉 ➜ ${icon} ${m[4]}` : null
+}
+
+/** Whether a progress checklist still has a step in progress (✱) or not started (○). */
+export function hasOpenStep(checklist: unknown): boolean {
+  return typeof checklist === 'string' && /^\s*[✱○]/mu.test(checklist)
+}
+
 /** Where the thread's title is recorded for the hooks (hooks/lib/project-thread.js `modTitle`). */
 export function threadTitleFile(home: string, sid: string): string {
   return `${home}/.claude/devops-band/thread-title-${String(sid).replace(/[^\w.-]/g, '_')}.json`

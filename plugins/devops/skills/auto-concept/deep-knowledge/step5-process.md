@@ -135,7 +135,9 @@ instead, there is no starting point to pick.
   (percent of the screen's content box, from the top-left) and `target`
   (`#id` or `tag.class "text…"` of the element hit) name the place. Treat a
   pin exactly like a screen note about that element; when the next round
-  changes the element, the pin is answered.
+  changes the element, the pin is answered. `view` / `orient` (only on notes
+  set in a phone or tablet view) say which layout the reviewer saw: apply the
+  remark to that layout, and to the others only where it holds there too.
 
 - **Document rounds (`decision` / `free`)** carry `userPins[]` as well
   (`[]` when none): same fields plus `anchor` — `{ section, kind, index,

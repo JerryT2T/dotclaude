@@ -1109,6 +1109,23 @@
         ]
       }
     ],
+    "plugins/devops/deep-knowledge/project-threads.md›thread turn without a card›title head": [
+      {
+        "ship": "#1193",
+        "by": "Jerry",
+        "value": "always the plain title"
+      },
+      {
+        "ship": "#1430",
+        "by": "claude/project-thread-59kzxt",
+        "value": "paused head when work is still open, plain title otherwise (issue #1418)",
+        "decided": true,
+        "at": "2026-12-24T05:48:48.468Z",
+        "hunks": [
+          "589d879a860d"
+        ]
+      }
+    ],
     "plugins/devops/deep-knowledge/project-threads.md›whole doc›structure": [
       {
         "ship": "claude/claude-code-project-structure-4aa260",

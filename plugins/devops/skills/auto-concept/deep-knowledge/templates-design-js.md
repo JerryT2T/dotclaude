@@ -565,7 +565,10 @@ design round has: the three row builders and the ordering of stash → rebuild
     // Same reason as the top-level filter in renderDeviceStage: a layer
     // nested deeper than the screen's direct children must not reach a frame
     // either, or its answers become unpersistable.
+    // Own-note layers never travel into a frame: each frame draws its own.
     clone.querySelectorAll('[data-anno-layer]').forEach(el => el.remove());
+    clone.querySelectorAll('.upin-layer').forEach(el => el.remove());
+    clone.classList.remove('upin-host');
     [clone].concat([...clone.querySelectorAll('*')]).forEach(el => {
       if (el.id) el.id = prefix + el.id;
       const name = el.getAttribute('name');
@@ -627,7 +630,8 @@ design round has: the three row builders and the ordering of stash → rebuild
     // would be silently lost. Annotations therefore stay a desktop-view
     // affordance and the frames show the mockup itself.
     const source = [...screen.children]
-      .filter(el => !el.classList.contains('device-stage') && !el.hasAttribute('data-anno-layer'));
+      .filter(el => !el.classList.contains('device-stage') && !el.classList.contains('upin-layer')
+        && !el.hasAttribute('data-anno-layer'));
     if (!source.length) return;
 
     const stage = document.createElement('div');
@@ -701,14 +705,16 @@ design round has: the three row builders and the ordering of stash → rebuild
     const SEL = 'input, select, textarea';
     const sync = e => {
       const el = e.target;
-      if (!el || !el.matches || !el.matches(SEL)) return;
+      // An own note's editor is not a mock field: never copy it to the twin.
+      if (!el || !el.matches || !el.matches(SEL) || el.closest('.upin')) return;
       const shell = el.closest('.device-shell');
       if (!shell) return;
-      const idx = [...shell.querySelectorAll(SEL)].indexOf(el);
+      const fields = s => [...s.querySelectorAll(SEL)].filter(f => !f.closest('.upin'));
+      const idx = fields(shell).indexOf(el);
       if (idx < 0) return;
       pair.querySelectorAll('.device-shell').forEach(other => {
         if (other === shell) return;
-        const twin = other.querySelectorAll(SEL)[idx];
+        const twin = fields(other)[idx];
         if (!twin) return;
         if (twin.type === 'checkbox' || twin.type === 'radio') twin.checked = el.checked;
         else twin.value = el.value;
@@ -743,6 +749,8 @@ design round has: the three row builders and the ordering of stash → rebuild
     const res = bestFit(frames, box.width, box.height, gap);
     pair.dataset.axis = res.axis;
     pair.style.transform = 'scale(' + res.scale + ')';
+    // Own notes counter-scale with this, so a note stays readable.
+    pair.style.setProperty('--upin-unscale', String(1 / (res.scale || 1)));
     fitBox.style.width = Math.ceil(res.width * res.scale) + 'px';
     fitBox.style.height = Math.ceil(res.height * res.scale) + 'px';
     stage.dataset.clamped = res.clamped ? 'true' : 'false';
@@ -822,6 +830,8 @@ design round has: the three row builders and the ordering of stash → rebuild
     renderViewportToggle(spec);
     renderDeviceStage(spec);
     fitDeviceStage();
+    // The frames are new (or gone): § User pins redraws its notes on this.
+    document.dispatchEvent(new CustomEvent('viewport:changed', { detail: { mode: viewportMode } }));
   }
   window.applyViewport = applyViewport;
 

@@ -27,9 +27,11 @@ const DEFAULTS = Object.freeze({
   heavy: { cpuPct: 25, gpuPct: 20, diskBps: 20 * MB, diskOps: 500, ramMB: 1024, sustainMs: 20000, dipMs: 6000, generatorMs: 120000, churnPerScan: 8 },
   // "Noticeable load" of a foreign (non-Claude, non-OS) app, per resource. An unknown app's load earns
   // priority only while the system uses >= contendPct of that resource (games/learned apps: always).
+  // decayMs: a RUNNING app keeps its claim this long after its last load (loading screen, pause menu).
+  // exitGraceMs: an app that is gone keeps it only this long (restart, one failed scan; must exceed procScanMs).
   foreign: {
     cpuPct: 10, gpuPct: 10, diskBps: 10 * MB, diskOps: 300, contendPct: 60,
-    decayMs: 10 * 60000, learnFullscreenMs: 15000, learnMs: 60000, interactiveIdleMs: 120000,
+    decayMs: 10 * 60000, exitGraceMs: 20000, learnFullscreenMs: 15000, learnMs: 60000, interactiveIdleMs: 120000,
   },
   // The 80 % rule (always on), the same bar for every resource: CPU/GPU > highPct, disk active time
   // >= diskActivePct, RAM in use >= 100 - ramFreePct. Disk = busiest physical disk: active AND slow
@@ -56,7 +58,9 @@ const DEFAULTS = Object.freeze({
   queueExpiryMs: 24 * 3600000,
   // #1295: a deferred command turns ready after its session ended → start that session once more,
   // headless (`<command> -p --resume <id>`), for deferrals at most maxAgeMs old (scripts/governor/resume.js).
-  resume: { enabled: true, maxAgeMs: 6 * 3600000, command: 'claude', wake: true, wakeGraceMs: 300000 },
+  // maxPerSession: resumes of one session within maxAgeMs, so a run that pauses itself again never loops.
+  // pauseMinMs: a pause without an app to wait for turns ready no earlier than this.
+  resume: { enabled: true, maxPerSession: 3, pauseMinMs: 120000, maxAgeMs: 6 * 3600000, command: 'claude', wake: true, wakeGraceMs: 300000 },
   foregroundTtlMs: 6 * 3600000,
   // Apps (top-level folder or exe name, case-insensitive substring of the app key).
   alwaysPriority: [],

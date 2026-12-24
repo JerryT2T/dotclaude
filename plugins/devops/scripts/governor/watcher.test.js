@@ -374,4 +374,76 @@ describe('watcher tick with a fake adapter', () => {
     expect(woken).toEqual(['idle']);
   });
 
+  // #1428 Beweis: a pause without a command, whose session ended under the game, is continued once the game is gone.
+  it('continues a paused session after the game closed: the watcher waits for it, resumes once, never for a running game', async () => {
+    const clock = { t: 0 };
+    const Q = require('./queue');
+    Q.save(p.queue, Q.newPause({ note: 'render the video', reason: 'game', untilExit: 'g.exe', cwd: dir, sessionId: 's1', registered: true, now: 0 }));
+    const spawned = [];
+    writeCfg();
+    const game = { pid: 50, ppid: 1, name: 'g.exe', path: 'C:\\Games\\Foo\\g.exe', cmd: '', startMs: 0, cpuPct: 0, gpuPct: 0, memMB: 0 };
+    const adapter = createFakeAdapter({ samples: [] });
+    const w = createWatcher({ adapter, p, loadCfg: cfg, now: () => clock.t, deps: { version: '0.246.0', spawnResume: (e) => { spawned.push(e); return { ok: true }; } } });
+    await w.init(null);
+    for (clock.t = 0; clock.t <= 300000; clock.t += 60000) { adapter.samples = [sample(clock.t, [game])]; await w.tick(); }
+    expect(Q.list(p.queue)[0].status).toBe('queued'); // the game idles below every threshold and still runs
+    expect(w.canExit()).toBe(false); // no session left, but this one is owed a resume
+    await w.drain(); // a handover to a newer watcher must not release it either
+    expect(Q.list(p.queue)[0].status).toBe('queued');
+    for (; clock.t <= 480000; clock.t += 60000) { adapter.samples = [sample(clock.t, [{ ...game, pid: 9, name: 'other.exe', path: 'C:\\x\\other.exe' }])]; await w.tick(); }
+    expect(spawned.map((e) => e.note)).toEqual(['render the video']);
+    expect(w.canExit()).toBe(true);
+  });
+
+  it('two ready entries of one session wait for its one run; the end of the run shows one toast, held back under priority', async () => {
+    const clock = { t: 0 };
+    const Q = require('./queue');
+    const Runs = require('./runs');
+    writeCfg({ notify: true });
+    Q.save(p.queue, Q.newEntry({ command: 'npm test', cwd: dir, sessionId: 's1', registered: true, now: 0 }));
+    Q.save(p.queue, Q.newEntry({ command: 'npm run lint', cwd: dir, sessionId: 's1', registered: true, now: 0 }));
+    const spawned = [];
+    const adapter = createFakeAdapter({ samples: [sample(0, [])] });
+    const w = createWatcher({ adapter, p, loadCfg: cfg, now: () => clock.t, deps: { version: '0.246.0', spawnResume: (e) => {
+      spawned.push(e.command);
+      Runs.claimRun(p, { sessionId: 's1', cwd: 'P:/x/demo/.claude/worktrees/a-b' }, cfg(), clock.t);
+      Runs.patchRun(p, 's1', { pid: process.pid });
+      return { ok: true };
+    } } });
+    await w.init(null);
+    await w.tick();
+    clock.t = 90000; await w.tick();
+    expect(spawned.length).toBe(1);
+    expect(w.canExit()).toBe(false); // the run it started still works: its end is this watcher's to record
+    expect(Q.list(p.queue).filter((e) => e.resumedAt !== undefined).length).toBe(1); // the other one is not used up
+    Runs.endRun(p, 's1', 0, clock.t);
+    Q.list(p.queue).forEach((e) => Q.remove(p.queue, e.id));
+    fs.writeFileSync(p.control, JSON.stringify({ manual: true, at: -1 }));
+    clock.t = 93000; await w.tick();
+    const toasts = () => adapter.calls.filter((c) => c[0] === 'notify');
+    expect(toasts()).toEqual([]);
+    fs.writeFileSync(p.control, JSON.stringify({ manual: false, at: -1 }));
+    for (clock.t = 96000; clock.t <= 102000; clock.t += 3000) await w.tick();
+    expect(toasts().length).toBe(1);
+    expect(JSON.stringify(toasts()[0])).toContain('worked on demo');
+    expect(w.canExit()).toBe(true);
+  });
+
+  it('a session out of resumes is named once instead of being dropped silently', async () => {
+    const clock = { t: 0 };
+    const Q = require('./queue');
+    const Runs = require('./runs');
+    writeCfg({ notify: true });
+    for (const t of [-3, -2, -1]) { Runs.claimRun(p, { sessionId: 's1', capped: true }, cfg(), t, () => false); Runs.endRun(p, 's1', t, t, 0); }
+    Runs.patchRun(p, 's1', { notified: true });
+    Q.save(p.queue, Q.newEntry({ command: 'npm test', cwd: 'P:/x/demo', sessionId: 's1', registered: true, now: 0 }));
+    const spawned = [];
+    const adapter = createFakeAdapter({ samples: [sample(0, [])] });
+    const w = createWatcher({ adapter, p, loadCfg: cfg, now: () => clock.t, deps: { version: '0.246.0', spawnResume: () => { spawned.push(1); return { ok: true }; } } });
+    await w.init(null);
+    for (clock.t = 1000; clock.t <= 7000; clock.t += 3000) await w.tick();
+    expect(spawned).toEqual([]);
+    expect(adapter.calls.filter((c) => c[0] === 'notify').length).toBe(1);
+    expect(Q.list(p.queue)[0].status).toBe('ready'); // the next prompt of the session still gets it
+  });
 });

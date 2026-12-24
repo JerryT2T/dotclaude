@@ -3,7 +3,7 @@
 // Run: npm run test:mods. The hooks `on` registers here stand for the engine.
 import { expect, test } from 'claude-code/testing'
 import { sessionListUnbounded } from './checks'
-import { postedCardResult, threadCardFrom, titleRequest, withStatus, withText } from './thread'
+import { hasOpenStep, pausedTitle, postedCardResult, threadCardFrom, titleRequest, withStatus, withText } from './thread'
 
 const HOME = 'C:/Users/tester'
 const TITLE_FILE = '/.claude/devops-band/thread-title-s1.json'
@@ -123,6 +123,44 @@ test('prompt: the mod renames the thread and the request leaves the context; a r
   expect(thread().map(c => [c.tool, c.args.title])).toEqual([['rename_thread', '⏳ ➜ 🤖 Mods']])
   expect(JSON.parse(files[TITLE_FILE]).title).toBe('⏳ ➜ 🤖 Mods')
   // The turn ends without a card and nothing runs: the title from before comes back.
+  await end($)
+  expect(thread().at(-1)?.args.title).toBe('👉 ➜ 📦 Mods')
+})
+
+test('pausedTitle and hasOpenStep', () => {
+  expect(pausedTitle('⏳ ➜ 🤖 Mods')).toBe('👉 ➜ ✋ Mods')
+  expect(pausedTitle('🔗 ⏳ ➜ 🚀 Mods', '🔋')).toBe('🔗 👉 ➜ 🔋 Mods')
+  expect(pausedTitle('Mods')).toBeNull()
+  expect(hasOpenStep('Mods\n\n✓ a\n✱ b')).toBe(true)
+  expect(hasOpenStep('Mods\n\n✓ a\n○ b')).toBe(true)
+  expect(hasOpenStep('Mods\n\n✓ a')).toBe(false)
+  expect(hasOpenStep(undefined)).toBe(false)
+})
+
+const CHECKLIST = 'mcp__hearthbot__update_progress_checklist'
+
+test('a turn that ends without a card and with open steps leaves the paused head, a finished list the title from before', async ($, on) => {
+  const { thread } = engine(on, { title: '🟩 ➜ 🚀 Mods', context: [ASK('⏳ ➜ 🤖 Mods')] })
+  await startThread($)
+  await $.classic.UserPromptSubmit({ prompt: WAKE } as any)
+  await $.tool.call({ tool: CHECKLIST, text: 'Mods\n\n✓ a\n○ b' } as any)
+  await end($)
+  expect(thread().at(-1)?.args.title).toBe('👉 ➜ ✋ Mods')
+  await $.turn.start({ text: WAKE, turnId: 't2' } as any)
+  await $.classic.UserPromptSubmit({ prompt: WAKE } as any)
+  await $.tool.call({ tool: CHECKLIST, text: 'Mods\n\n✓ a\n✓ b' } as any)
+  await end($)
+  expect(thread().at(-1)?.args.title).toBe('👉 ➜ ✋ Mods') // what it said before this turn
+})
+
+test('open steps: a paused head the model set, and a card, both stand', async ($, on) => {
+  const { thread } = engine(on, { title: '⏳ ➜ 🤖 Mods' })
+  await startThread($)
+  await $.tool.call({ tool: CHECKLIST, text: '○ b' } as any)
+  await $.tool.call({ tool: 'mcp__hearthbot__rename_thread', title: '👉 ➜ 🔌 Mods' } as any)
+  await end($)
+  expect(thread()).toEqual([])
+  await $.tool.call({ tool: CARD_TOOL, summary: 'x' } as any)
   await end($)
   expect(thread().at(-1)?.args.title).toBe('👉 ➜ 📦 Mods')
 })

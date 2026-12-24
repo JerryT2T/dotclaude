@@ -46,7 +46,12 @@ returns — the single-design page is untouched.
 - **Pins on the overview.** Ctrl + click (or the armed pin button) on the
   centre preview places an own pin there (#887): the preview is an inert
   clone, so the spot is measured on the clone, the design opens on the
-  previewed page and the note editor sits at the same place.
+  previewed page and the note editor sits at the same place. In a phone or
+  tablet view the hit element is looked up in the default frame instead (the
+  layouts differ); where it cannot be shown there, a line says so.
+- **Pins in device views** (#1426). Each frame hosts its own notes, percent
+  of the frame's content, with `view` + `orient` on the pin; a note shows
+  only where it was set.
 - **Header = the eye only.** `#design-header` holds nothing but the
   annotation eye (`.design-header-eye`), bare and dimmed until pointed at —
   no breadcrumb, no back item, no title, no ★, no box. Back to the overview:
@@ -161,7 +166,9 @@ returns — the single-design page is untouched.
     upinHint: '{{design.upin_hint}}', upinArm: '{{design.upin_arm}}',
     upinTap: '{{design.upin_tap_hint}}', upinPlaceholder: '{{design.upin_placeholder}}',
     upinKeys: '{{design.upin_keys}}', upinDelete: '{{design.upin_delete}}',
-    upinLabel: '{{design.upin_label}}', submit: '{{panel.submit_iterate}}',
+    upinLabel: '{{design.upin_label}}', upinOutside: '{{design.upin_outside}}',
+    upinUnmapped: '{{design.upin_unmapped}}', upinShowDesktop: '{{design.upin_show_desktop}}',
+    submit: '{{panel.submit_iterate}}',
     views: '{{design.nav_views_heading}}', anno: '{{anno.toggle_hide}}',
     prev: '{{design.overview_prev}}', nextDesign: '{{design.overview_next}}',
     countPlain: '{{design.overview_count_plain}}', overlay: '{{design.overview_overlay}}',
@@ -420,7 +427,10 @@ returns — the single-design page is untouched.
     if (Array.isArray(st.pins)) {
       out.pins = st.pins.filter(p => p && typeof p.id === 'string' && typeof p.screen === 'string' && !p.anchor)
         .map(p => ({ id: p.id, design: String(p.design || ''), screen: p.screen,
-          x: Number(p.x) || 0, y: Number(p.y) || 0, target: String(p.target || ''), text: String(p.text || '') }));
+          x: Number(p.x) || 0, y: Number(p.y) || 0, target: String(p.target || ''), text: String(p.text || ''),
+          // Device views only; no `view` means desktop (older notes).
+          ...(p.view === 'phone' || p.view === 'tablet'
+            ? { view: p.view, orient: p.orient === 'landscape' ? 'landscape' : 'portrait' } : {}) }));
     }
     return out;
   }
@@ -450,7 +460,8 @@ returns — the single-design page is untouched.
     if (!isLive(it)) return st;
     const found = new Map();
     it.querySelectorAll('textarea[id^="upin-ta-"]').forEach(t => {
-      if (!t.closest('[data-device-clone]') && !t.readOnly) found.set(t.id.slice(8), t.value);
+      // A note's own editor sits inside a device frame (a clone) and counts.
+      if ((t.closest('.upin') || !t.closest('[data-device-clone]')) && !t.readOnly) found.set(t.id.slice(8), t.value);
     });
     if (typeof STORAGE_KEY !== 'undefined') {
       let blob = {};
@@ -2066,7 +2077,7 @@ returns — the single-design page is untouched.
     return fills.length === 1 ? fills[0] : screen;
   }
   // Everything that is the engine's own UI: a pin is never set over it.
-  const PIN_OWN_UI = '.upin, .anno, .device-stage, #feedback-dock, #decision-panel, #design-header, .design-ov, .anno-bubble, textarea, input, select';
+  const PIN_OWN_UI = '.upin, .upin-why, .anno, .device-stage, #feedback-dock, #decision-panel, #design-header, .design-ov, .anno-bubble, textarea, input, select';
   function describeTarget(node, screen) {
     if (!node || node.nodeType !== 1 || node === screen) return '';
     let s = node.tagName.toLowerCase();
@@ -2078,6 +2089,71 @@ returns — the single-design page is untouched.
     const text = (node.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 40);
     return text ? s + ' "' + text + '"' : s;
   }
+  // ── Device views (#1426) ────────────────────────────────────────────────
+  // Phone / tablet show clones of the screen inside `.device-viewport`. A
+  // note set there is percent of that frame's own content box (so it survives
+  // the fit scale and scrolling) and records `view` + `orient`.
+  const framedView = () => {
+    const m = body.dataset.viewportMode;
+    return m && m !== 'desktop' ? m : '';
+  };
+  // The box a pin's percentages refer to, in screen pixels.
+  function hostBox(host) {
+    const r = host.getBoundingClientRect();
+    if (!host.classList.contains('device-viewport')) return r;
+    const k = host.offsetWidth && r.width ? r.width / host.offsetWidth : 1;
+    return { left: r.left - host.scrollLeft * k, top: r.top - host.scrollTop * k,
+      width: host.clientWidth ? host.clientWidth * k : r.width,
+      height: host.scrollHeight ? host.scrollHeight * k : r.height };
+  }
+  const pctOf = (v, lo, size) => Math.round(Math.min(100, Math.max(0, ((v - lo) / (size || 1)) * 100)) * 10) / 10;
+  const newPinId = () => 'up-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const framePlace = vp => ({ view: framedView(), orient: (vp.closest('.device-shell') || vp).dataset.orientation || 'portrait' });
+  // A spot that cannot take a note says why, with a switch where one helps.
+  let whyTimer = 0;
+  function sayWhy(text, action, act) {
+    document.querySelectorAll('.upin-why').forEach(n => n.remove());
+    clearTimeout(whyTimer);
+    const line = el('div', 'upin-why');
+    line.setAttribute('role', 'status');
+    line.appendChild(el('span', '', text));
+    if (act) {
+      const b = el('button', 'upin-why-switch', action);
+      b.type = 'button';
+      b.addEventListener('click', () => { line.remove(); act(); });
+      line.appendChild(b);
+    }
+    body.appendChild(line);
+    whyTimer = setTimeout(() => line.remove(), 8000);
+  }
+  function sayUnmapped() {
+    const desktop = document.querySelector('.viewport-mode[data-mode="desktop"]');
+    sayWhy(L.upinUnmapped, L.upinShowDesktop, desktop && (() => desktop.click()));
+  }
+  // Child-index paths match the overview clone to a device frame: both are
+  // copies of the authored screen, less the engine's layers and scripts.
+  const cloneKids = n => [...n.children].filter(c => c.tagName !== 'SCRIPT'
+    && !c.matches('[data-anno-layer], .device-stage, .upin-layer'));
+  // The overview preview is an unframed layout, so its percentages do not
+  // hold in a device view: find the same element in the default frame and
+  // keep the offset inside it. `null` = it cannot be shown there.
+  function mapToFrame(screen, path, fx, fy) {
+    const vp = screen.querySelector(':scope > .device-stage .device-viewport');
+    const node = vp && path.reduce((n, i) => n && cloneKids(n)[i], vp);
+    if (!node) return null;
+    let b = node.getBoundingClientRect();
+    if (!b.width || !b.height) return null;
+    const v = vp.getBoundingClientRect();
+    const y = b.top + fy * b.height;
+    if (v.height && (y < v.top || y > v.bottom)) {
+      const k = vp.offsetWidth ? v.width / vp.offsetWidth : 1;
+      vp.scrollTop += (y - v.top - v.height / 2) / (k || 1);
+      b = node.getBoundingClientRect();
+    }
+    const box = hostBox(vp);
+    return { x: pctOf(b.left + fx * b.width, box.left, box.width), y: pctOf(b.top + fy * b.height, box.top, box.height),
+      ...framePlace(vp) };
+  }
   // Ctrl+click on the overview's centre preview (#887): the clone is inert,
   // so the spot is measured on the clone; then the design opens on the
   // previewed page with the draft at the same place.
@@ -2086,7 +2162,6 @@ returns — the single-design page is untouched.
     const preview = e.target.closest && e.target.closest('.design-ov-slide[data-pos="cur"] .design-ov-preview');
     const entry = preview && ovPreviews.get(preview);
     if (!entry || !entry.screen || !isLive(it) || body.classList.contains('viewing-frozen')) return false;
-    if (body.dataset.viewportMode && body.dataset.viewportMode !== 'desktop') return false;
     const wrap = preview.querySelector('.design-ov-scale');
     const box = wrap && (wrap.querySelector(':scope > .device-frame') || wrap.firstElementChild || wrap);
     if (!box) return false;
@@ -2103,15 +2178,24 @@ returns — the single-design page is untouched.
       const b = n.getBoundingClientRect();
       if (b.width && b.height && e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top && e.clientY <= b.bottom) hit = n;
     });
-    const pct = (v, lo, size) => Math.round(Math.min(100, Math.max(0, ((v - lo) / size) * 100)) * 10) / 10;
-    draft = {
-      id: 'up-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-      design: entry.design, screen: entry.screen.id,
-      x: pct(e.clientX, r.left, r.width), y: pct(e.clientY, r.top, r.height),
+    const spot = hit || box;
+    const h = spot.getBoundingClientRect();
+    const path = [];
+    for (let n = spot; n !== wrap; n = n.parentElement) path.unshift(cloneKids(n.parentElement).indexOf(n));
+    const note = {
+      id: newPinId(), design: entry.design, screen: entry.screen.id,
+      x: pctOf(e.clientX, r.left, r.width), y: pctOf(e.clientY, r.top, r.height),
       target: describeTarget(hit, box).split(entry.prefix).join(''), text: ''
     };
-    if (body.classList.contains('anno-hidden')) freshPins.add(draft.id);
+    draft = null;
     entry.open();
+    if (framedView()) {
+      const at = mapToFrame(entry.screen, path, (e.clientX - h.left) / h.width, (e.clientY - h.top) / h.height);
+      if (!at) { sayUnmapped(); return true; }
+      Object.assign(note, at);
+    }
+    draft = note;
+    if (body.classList.contains('anno-hidden')) freshPins.add(draft.id);
     const now = visibleIteration();
     renderPins(now, readState(now), true);
     return true;
@@ -2127,7 +2211,7 @@ returns — the single-design page is untouched.
   // the section nav / quick nav act on pointerdown, before any click.
   document.addEventListener('pointerdown', e => {
     if (e.pointerType !== 'mouse' || !(armed || e.ctrlKey || e.metaKey) || !on() || mode() !== 'design') return;
-    if (body.classList.contains('viewing-frozen') || (body.dataset.viewportMode && body.dataset.viewportMode !== 'desktop')) return;
+    if (body.classList.contains('viewing-frozen')) return;
     const it = visibleIteration();
     const screen = isLive(it) && activeScreenOf(activeDesignOf(it));
     if (!screen || screen.contains(e.target) || !overChrome(e, screen)) return;
@@ -2142,15 +2226,29 @@ returns — the single-design page is untouched.
     const d = activeDesignOf(it);
     const screen = activeScreenOf(d);
     if (!screen) return;
-    if (e.target.closest('.upin, .anno, .device-stage')) return;
-    if (body.dataset.viewportMode && body.dataset.viewportMode !== 'desktop') return;
-    const box = contentBox(screen);
-    const r = box.getBoundingClientRect();
-    // Page chrome (table of contents, section nav) that floats over the
-    // screen takes a pin too (#992): the point only has to lie on the screen.
-    if (!screen.contains(e.target) && !overChrome(e, screen)) return;
-    const w = r.width || 1, h = r.height || 1;
-    const pct = (v, lo, size) => Math.round(Math.min(100, Math.max(0, ((v - lo) / size) * 100)) * 10) / 10;
+    if (e.target.closest('.upin, .upin-why, .anno')) return;
+    let box, frame = null;
+    if (framedView()) {
+      // Only the simulated screen takes a note; page chrome floating over it
+      // counts as the frame under the point.
+      const inside = screen.contains(e.target);
+      frame = inside ? e.target.closest('.device-viewport') : overChrome(e, screen)
+        && [...screen.querySelectorAll('.device-viewport')].find(v => {
+          const b = v.getBoundingClientRect();
+          return e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top && e.clientY <= b.bottom;
+        });
+      if (!frame) {
+        if (inside) { e.preventDefault(); e.stopImmediatePropagation(); sayWhy(L.upinOutside); }
+        return;
+      }
+      box = hostBox(frame);
+    } else {
+      if (e.target.closest('.device-stage')) return;
+      box = contentBox(screen).getBoundingClientRect();
+      // Page chrome (table of contents, section nav) that floats over the
+      // screen takes a pin too (#992): the point only has to lie on the screen.
+      if (!screen.contains(e.target) && !overChrome(e, screen)) return;
+    }
     e.preventDefault();
     e.stopPropagation();
     e.stopImmediatePropagation();
@@ -2158,11 +2256,13 @@ returns — the single-design page is untouched.
     // Setting a new pin closes every other open note first (own editors and
     // annotation bubbles), keeping what was typed in them.
     closeOtherNotes(null);
+    // A frame clone prefixes its ids (`dv1-`): name the authored element.
+    const target = describeTarget(e.target, frame || screen);
     draft = {
-      id: 'up-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-      design: d.dataset.design, screen: screen.id,
-      x: pct(e.clientX, r.left, w), y: pct(e.clientY, r.top, h),
-      target: describeTarget(e.target, screen), text: ''
+      id: newPinId(), design: d.dataset.design, screen: screen.id,
+      x: pctOf(e.clientX, box.left, box.width), y: pctOf(e.clientY, box.top, box.height),
+      target: frame ? target.replace(/^#dv\d+-/, '#') : target, text: '',
+      ...(frame ? framePlace(frame) : {})
     };
     // Set while everything is hidden: this note stays visible (data-upin-fresh).
     if (body.classList.contains('anno-hidden')) freshPins.add(draft.id);
@@ -2177,7 +2277,7 @@ returns — the single-design page is untouched.
   document.addEventListener('pointerdown', e => {
     cancelLongPress();
     if (e.pointerType === 'mouse' || !e.isPrimary || !on() || mode() !== 'design') return;
-    if (e.target.closest('.upin, .anno, .device-stage, button, a, textarea, input, select, #feedback-dock')) return;
+    if (e.target.closest('.upin, .upin-why, .anno, button, a, textarea, input, select, #feedback-dock')) return;
     const x = e.clientX, y = e.clientY, target = e.target;
     lp = { x, y, timer: setTimeout(() => {
       lp = null;
@@ -2297,6 +2397,17 @@ returns — the single-design page is untouched.
       ed.style.top = (top - wrap.getBoundingClientRect().top) + 'px';
       ed.style.bottom = 'auto';
     }
+    // A device frame is narrow, so the clamp can land the editor on its own
+    // pin: move it under (else over) the pin where there is room.
+    if (!host.classList.contains('device-viewport')) return;
+    r = ed.getBoundingClientRect();
+    const p = wrap.querySelector('.upin-pin').getBoundingClientRect();
+    if (r.right <= p.left || r.left >= p.right || r.bottom <= p.top || r.top >= p.bottom) return;
+    const top = p.bottom + gap + r.height <= b.bottom - gap ? p.bottom + gap
+      : p.top - gap - r.height >= b.top + gap ? p.top - gap - r.height : null;
+    if (top === null) return;
+    ed.style.top = (top - wrap.getBoundingClientRect().top) + 'px';
+    ed.style.bottom = 'auto';
   }
   // Own pins take attachments like every other note: the textarea carries
   // data-attachable and an .attach-slot, slot key `upin-ta-<pin id>`.
@@ -2420,7 +2531,7 @@ returns — the single-design page is untouched.
           try { btn.setPointerCapture(ev.pointerId); } catch (err) { /* released */ }
         }
         ev.preventDefault();
-        const r = host.getBoundingClientRect();
+        const r = hostBox(host);
         if (!r.width || !r.height) return;
         pin.x = Math.round(Math.min(100, Math.max(0, ((ev.clientX - r.left) / r.width) * 100)) * 10) / 10;
         pin.y = Math.round(Math.min(100, Math.max(0, ((ev.clientY - r.top) / r.height) * 100)) * 10) / 10;
@@ -2482,29 +2593,52 @@ returns — the single-design page is untouched.
     document.querySelectorAll('.upin-layer').forEach(n => n.remove());
     document.querySelectorAll('.upin-host').forEach(n => n.classList.remove('upin-host'));
     if (!on() || mode() !== 'design' || !it) return;
-    if (body.dataset.viewportMode && body.dataset.viewportMode !== 'desktop') return;
     const d = activeDesignOf(it);
     const screen = activeScreenOf(d);
     if (!screen) return;
-    const pins = st.pins.filter(p => p.screen === screen.id && (!p.design || p.design === d.dataset.design));
+    const view = framedView();
+    const onScreen = st.pins.filter(p => p.screen === screen.id && (!p.design || p.design === d.dataset.design));
     // A draft that already reached the store renders as the saved pin.
-    const showDraft = live && draft && draft.screen === screen.id && !pins.some(p => p.id === draft.id);
-    if (!pins.length && !showDraft) return;
-    const box = contentBox(screen);
-    box.classList.add('upin-host');
-    const layer = el('div', 'upin-layer');
-    pins.forEach((p, i) => layer.appendChild(pinNode(p, i + 1, live, false).wrap));
+    const pending = live && draft && draft.screen === screen.id && !onScreen.some(p => p.id === draft.id) ? draft : null;
+    // Desktop: the content box. Device view: one host per frame, and a note
+    // shows only in the view and orientation it was set in.
+    const frames = view ? [...screen.querySelectorAll(':scope > .device-stage .device-viewport')] : [null];
     let drafted = null;
-    if (showDraft) {
-      drafted = pinNode(draft, pins.length + 1, true, true);
-      layer.appendChild(drafted.wrap);
-    }
-    box.appendChild(layer);
-    const hb = visibleBounds(box);
-    layer.querySelectorAll('.upin').forEach(w => placeNoteBubble(w, hb));
+    frames.forEach(frame => {
+      const orient = frame ? framePlace(frame).orient : '';
+      const here = p => (p.view || '') === view && (!view || p.orient === orient);
+      const pins = onScreen.filter(here);
+      const showDraft = !!pending && here(pending);
+      if (!pins.length && !showDraft) return;
+      const box = frame || contentBox(screen);
+      const height = frame ? frame.scrollHeight : 0;
+      box.classList.add('upin-host');
+      const layer = el('div', 'upin-layer');
+      // The layer spans the frame's whole content, so pins scroll with it.
+      if (height) layer.style.height = height + 'px';
+      if (frame) layer.style.setProperty('--upin-room', Math.max(0, hostBox(frame).width - 16) + 'px');
+      pins.forEach((p, i) => layer.appendChild(pinNode(p, i + 1, live, false).wrap));
+      if (showDraft) {
+        drafted = pinNode(pending, pins.length + 1, true, true);
+        layer.appendChild(drafted.wrap);
+      }
+      box.appendChild(layer);
+      // A frame's bubbles are fitted to its whole content, not the part in
+      // view: they stay beside their pins while the frame scrolls.
+      const c = frame && hostBox(frame);
+      const hb = c ? { left: c.left, top: c.top, right: c.left + c.width, bottom: c.top + c.height } : visibleBounds(box);
+      layer.querySelectorAll('.upin').forEach(w => placeNoteBubble(w, hb));
+    });
     if (typeof initCommentAttachments === 'function') initCommentAttachments();
     if (drafted) { placeEditor(drafted.wrap); drafted.ta.focus(); }
   }
+
+  // A view switch rebuilds the device frames: draw the notes of that view.
+  document.addEventListener('viewport:changed', () => {
+    if (!on()) return;
+    const it = visibleIteration();
+    renderPins(it, readState(it), isLive(it));
+  });
 
   // ── Hotkeys ────────────────────────────────────────────────────────────
   document.addEventListener('keydown', e => {

@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.459.1] — 2026-12-24
+
+### Fixed
+- Load governor: a game or app that has exited gives its priority back after 20 seconds. Before, tests and builds could wait up to 10 minutes for a program that was already closed. (#1423)
+- Load governor: work Claude paused on its own because of a game or high load now continues by itself once the PC is free. Only one process per session runs at a time, and the open session gets the report of what was done meanwhile. (#1428)
+- Claude Projects: a thread that pauses with work still open keeps its paused title instead of looking finished. (#1418)
+- Concept pages: notes can be placed on phone and tablet frames, separately per view and orientation. (#1426)
+
 ## [0.459.0] — 2026-12-23
 
 ### Added
