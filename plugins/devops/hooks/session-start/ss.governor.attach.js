@@ -32,7 +32,7 @@ function register(p, hook, env = process.env) {
     if (cur && S.isAlive(cur.claudePid)) return false;
   }
   let version = '0.0.0';
-  try { version = require('../../.claude-plugin/plugin.json').version; } catch {}
+  try { version = require('../../.claude-plugin/plugin.json').version; } catch { /* unreadable manifest: 0.0.0 marks the version as unknown */ }
   S.writeJson(file, {
     // The session's Claude Code process: Claude exports CLAUDE_PID to its children; the hook's own
     // parent may be a short-lived shell. The watcher walks up from here to the Claude root.
