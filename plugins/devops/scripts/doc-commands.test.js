@@ -21,7 +21,7 @@ function docs(dir) {
   });
 }
 
-const DOCS = [...docs(path.join(ROOT, "deep-knowledge")), ...docs(path.join(ROOT, "skills"))].map(p => ({
+const DOCS = ["deep-knowledge", "skills", "agents"].flatMap(d => docs(path.join(ROOT, d))).map(p => ({
   rel: path.relative(ROOT, p).split(path.sep).join("/"),
   // Shell continuation lines belong to one command.
   body: fs.readFileSync(p, "utf8").replace(/\\\r?\n\s*/g, " "),
@@ -48,7 +48,7 @@ function knowsFlag(src, flag) {
   return new RegExp(`${flag}(?![\\w-])|["'\`]${name}["'\`]|\\.${camel}\\b`).test(src);
 }
 
-describe("commands named in skills and deep-knowledge", () => {
+describe("commands named in skills, agents and deep-knowledge", () => {
   test("every {PLUGIN_ROOT} file exists", () => {
     const missing = [];
     for (const { rel, body } of DOCS)
@@ -73,6 +73,64 @@ describe("commands named in skills and deep-knowledge", () => {
       }
     expect(checked).toBeGreaterThan(100);
     expect(unknown).toEqual([]);
+  });
+
+  test("every subcommand passed to a plugin script is known to it", () => {
+    const unknown = [];
+    let checked = 0;
+    for (const { rel, body } of DOCS)
+      for (const [, ref, word] of body.matchAll(/node\s+"?\{plugin[-_]root\}\/([\w./-]+\.js)["']?[ \t]+([a-z][\w-]*)(?![\w./:])/gi)) {
+        const file = path.join(ROOT, ref);
+        if (!fs.existsSync(file)) continue;
+        checked++;
+        // A string, or the key of a command table (`status({ cwd }) {`).
+        if (!new RegExp(`["'\`]${word}["'\`]|^\\s*(?:async )?${word}\\(`, "m").test(sourceOf(file))) unknown.push(`${rel}: ${ref} ${word}`);
+      }
+    expect(checked).toBeGreaterThan(80);
+    expect(unknown).toEqual([]);
+  });
+
+  test("every plugin MCP tool named is registered", () => {
+    const servers = ["mcp-server/index.js", "mcp-server/ship/server.js", "mcp-server/issues/server.js"]
+      .map(f => fs.readFileSync(path.join(ROOT, f), "utf8")).join("\n");
+    const named = DOCS.flatMap(({ rel, body }) =>
+      [...body.matchAll(/mcp__plugin_devops_dotclaude__([a-z_]+)/g)].map(m => [rel, m[1]]));
+    expect(named.length).toBeGreaterThan(20);
+    expect(named.filter(([, t]) => !servers.includes(`"${t}"`)).map(n => n.join(": "))).toEqual([]);
+  });
+
+  test("a numbered § of another doc is one of its numbered headings", () => {
+    const missing = [];
+    let checked = 0;
+    for (const { rel, body } of DOCS)
+      for (const [, ref, n] of body.matchAll(/\{plugin[-_]root\}\/([\w./-]+\.md)`?\)?\s*§\s?(\d+)\b/gi)) {
+        const file = path.join(ROOT, ref);
+        if (!fs.existsSync(file)) continue;
+        checked++;
+        if (!new RegExp(`^#{2,4} ${n}[. ]`, "m").test(fs.readFileSync(file, "utf8"))) missing.push(`${rel}: ${ref} § ${n}`);
+      }
+    expect(checked).toBeGreaterThan(5);
+    expect(missing).toEqual([]);
+  });
+
+  test("a default stated for a ship limit is the one in the code", () => {
+    const num = (file, name) => Number(
+      new RegExp(`${name} = ([\\d_]+)`).exec(fs.readFileSync(path.join(ROOT, file), "utf8"))[1].replace(/_/g, ""));
+    const limits = [
+      [/`DOTCLAUDE_SHIP_DELEGATE_THRESHOLD`[^\d`]*default (\d+) k/g, num("hooks/lib/ship-delegate.js", "DEFAULT_THRESHOLD") / 1000],
+      [/`checksTimeoutSec[^`]*` \(default (\d+)/g, num("mcp-server/ship/lib/github.js", "DEFAULT_CHECKS_TIMEOUT_SEC")],
+      [/`ship_build`'s (\d+) s per-step/g, num("mcp-server/ship/tools/build.js", "DEFAULT_STEP_TIMEOUT_SEC")],
+    ];
+    for (const [re, real] of limits) {
+      const said = DOCS.flatMap(({ rel, body }) => [...body.matchAll(re)].map(m => [rel, Number(m[1])]));
+      expect(said.length, String(re)).toBeGreaterThan(0);
+      expect(said.filter(([, v]) => v !== real), `code: ${real}`).toEqual([]);
+    }
+  });
+
+  test("no doc runs Codex through /codex:rescue, which has no time limit", () => {
+    const bad = DOCS.filter(({ body }) => /\*\*Automatically (?:run|invoke)\*\*\s+`\/codex:rescue`|\*\*Skill:\*\* `\/codex:rescue`/.test(body));
+    expect(bad.map(d => d.rel)).toEqual([]);
   });
 
   test("every devops-config key is documented", () => {

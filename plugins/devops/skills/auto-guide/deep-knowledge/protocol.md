@@ -341,7 +341,7 @@ asked in the chat) turns the line into "Claude braucht länger – steht im
 Chat eine Frage, antworte bitte dort." The Claude loop separately counts
 time: 5 min without a real event → it re-sends the current step, 10 min →
 the guide sleeps (§ Sleeping; without the wake ping it pauses at 20 min,
-recovery.md § Waiting) — unrelated to the heartbeat, which only concerns the
+recovery.md § Listening) — unrelated to the heartbeat, which only concerns the
 status text. While a wake is pending (a click launched the ping less than
 60 s ago) the line reads "Claude wird geweckt … Fragt Edge, ob „Claude
 Webguide“ geöffnet werden darf: bitte „Öffnen“ klicken."
