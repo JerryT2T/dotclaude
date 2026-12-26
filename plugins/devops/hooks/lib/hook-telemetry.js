@@ -194,6 +194,7 @@ function foldPending(file) {
   const rp = rollupPath(file);
   withLock(`${rp}.lock`, () => {
     const roll = loadRollup(file);
+    const read = [];
     for (const name of pending) {
       const full = path.join(dir, name);
       let text;
@@ -202,7 +203,7 @@ function foldPending(file) {
         mergeDays(roll.days, aggregateText(text, {}));
         roll.folded.push(name);
       }
-      try { fs.renameSync(full, `${file}.1`); } catch { try { fs.unlinkSync(full); } catch { /* ignore */ } }
+      read.push(full);
     }
     const cutoff = new Date(Date.now() - KEEP_DAYS * 86400000).toISOString().slice(0, 10);
     for (const day of Object.keys(roll.days)) if (day < cutoff) delete roll.days[day];
@@ -210,6 +211,8 @@ function foldPending(file) {
     const tmp = `${rp}.${process.pid}-${Math.random().toString(36).slice(2)}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(roll));
     try { fs.renameSync(tmp, rp); } catch (e) { try { fs.unlinkSync(tmp); } catch { /* ignore */ } throw e; }
+    // Only now: a rollup that could not be saved leaves the raw records for the next rotation.
+    for (const full of read) try { fs.renameSync(full, `${file}.1`); } catch { try { fs.unlinkSync(full); } catch { /* ignore */ } }
   });
 }
 
