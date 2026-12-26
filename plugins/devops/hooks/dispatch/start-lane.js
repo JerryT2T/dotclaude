@@ -6,7 +6,7 @@
  * @description What keeps the standing rules of a session from getting lost at its start.
  *
  *   Order — the manifest marks the modules that carry the rules `"first": true` (rank 0) and those
- *   that name waiting work `"early": true` (rank 1). The dispatcher runs rank 0 alone, on the
+ *   that name waiting work or register the session with the load governor `"early": true` (rank 1). The dispatcher runs rank 0 alone, on the
  *   event's budget, then the rest at most `poolSize()` at a time: ~28 worker threads starting at
  *   once on a loaded machine (load > 100) each needed longer than their 5 s, and all were lost.
  *
