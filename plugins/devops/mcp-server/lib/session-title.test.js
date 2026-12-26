@@ -113,7 +113,7 @@ describe("stripTitlePrefix", () => {
 
 describe("titleStateForKey / hasMandatoryStep", () => {
   test("every decision key maps to a scheme state", () => {
-    const keys = ["ready", "ready-local", "question", "test", "test-local", "ready-red", "vv-unverified", "vv-running",
+    const keys = ["ready", "ready-local", "ready-uncommitted", "question", "test", "test-local", "ready-red", "vv-unverified", "vv-running",
       "ship-blocked", "ship-successful", "ship-successful-kept", "ship-successful-closeout", "ship-successful-deploy",
       "released-beta", "released-stable", "ready-files", "test-minimal", "analysis", "aborted", "paused", "fallback",
       "pending", "concept-waiting", "concept-working", "batch"];

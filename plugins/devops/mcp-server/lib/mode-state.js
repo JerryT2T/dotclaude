@@ -147,6 +147,7 @@ export function titleStateForKey(key, ctx = {}) {
     case "ship-successful-deploy": return "not-deployed";
     case "released-beta": return ctx.shipInRun ? "released-beta" : "promoted-beta";
     case "released-stable": return ctx.shipInRun ? "released-stable" : "promoted-stable";
+    case "ready-uncommitted":
     case "ready-files": return "files";
     case "test-minimal": return "started";
     case "analysis": return "analysis";
