@@ -22,6 +22,14 @@
 
 const fs = require('fs');
 const cfg = require('../hooks/lib/devops-config');
+const { isCloud } = require('../hooks/lib/environment');
+const { lost } = require('../hooks/lib/cloud-profile');
+
+/** Cloud container: only the global thread location has a place that survives (the repo's cloud profile). */
+function cloudStore(key, value, args) {
+  if (key !== 'threadLocation.default' || args.scope !== 'global') fail(lost(`${key} (${args.scope})`));
+  process.stdout.write(require('./cloud-profile').save(`threadLocation=${value}`, { cwd: args.cwd }) + '\n');
+}
 
 /**
  * Hand-edited values the loader ignores because their JSON type is wrong
@@ -156,12 +164,14 @@ function main() {
       case 'set': {
         if (value === undefined) fail('usage: set <section.key> <value> --project|--global');
         if (!args.scope) fail('set needs --project or --global — which one is the user\'s call');
+        if (isCloud()) { cloudStore(key, value, args); break; }
         const r = cfg.setValue(key, value, args.scope, args.cwd);
         process.stdout.write(`${r.key} = ${r.value}  (${args.scope}: ${r.file})\n`);
         break;
       }
       case 'unset': {
         if (!args.scope) fail('unset needs --project or --global');
+        if (isCloud()) { cloudStore(key, '', args); break; }
         const r = cfg.unsetValue(key, args.scope, args.cwd);
         process.stdout.write(r.removed
           ? `${r.key} removed from ${args.scope} (${r.file})\n`

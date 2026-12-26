@@ -1049,6 +1049,10 @@ function main(argv = process.argv.slice(2)) {
     ].join('\n'));
     return 2;
   }
+  if ((command === 'setup' || command === 'disable') && require('../hooks/lib/environment').isCloud()) {
+    process.stderr.write(`${require('../hooks/lib/cloud-profile').lost('the backup job')}\n`);
+    return 1;
+  }
   let result;
   try {
     result = handler();
