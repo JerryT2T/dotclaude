@@ -411,6 +411,17 @@ an" · off: "WIP-Wächter aus". Runbook: [`wip-watch.md`](plugins/devops/deep-kn
 
 </details>
 
+### Cloud threads (claude.ai)
+
+In a cloud container the plugin finds the clone below the start folder, skips
+everything meant for a shared computer (worktrees, setup offer, desktop steps)
+and says so when nothing there can wake a session later. On your own computer
+none of this runs.
+
+- Let the cloud use your channel, delegation and language: ask Claude to write the cloud profile (`scripts/cloud-profile.js write`) and commit the resulting `.claude/devops-cloud.json`. Without it the cloud runs as `stable`.
+- "devops status" in a cloud thread names version, channel, repo, wake-up route and GitHub access.
+- Changing sides: Claude leaves a handoff note with branch, commit, rest and last test result, so the other side continues without searching.
+
 ## Customize
 
 Every skill reads two extension layers on top of the plugin: your global
