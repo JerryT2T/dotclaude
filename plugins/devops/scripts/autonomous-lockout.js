@@ -17,10 +17,10 @@
  * then works in a worktree of the same repo is still locked there, and its
  * `clear` removes both; another session's lockout never crosses worktrees.
  *
- * Orphans: a lockout whose session has no live process on this machine any more
- * (crash, closed app) is stale at once, whatever its age. Judged only when both
- * sides are known: the session armed it itself (`home` is set), and Claude
- * Code keeps live session records here (~/.claude/sessions).
+ * Orphans: a lockout whose session crashed or was closed is stale before its TTL.
+ * All of it must hold: the session armed it itself (`home` is set), Claude Code
+ * keeps live session records here and none names it, and neither the lockout nor
+ * the session's transcript was touched for GONE_QUIET_MS.
  *
  * Staleness (TTL): a run that crashes or compacts between `arm` and `clear`
  * would otherwise leave the sentinel behind forever — the trigger router stays
@@ -116,14 +116,24 @@ function lockoutFilesFor(dir, session = currentSession()) {
   return files;
 }
 
-/** Is the session that armed this lockout provably gone? Unknown reads as no. */
-function sessionGone(data) {
+/** A run without a live record is only gone once it was also silent this long: a record can be missing. */
+const GONE_QUIET_MS = HOUR_MS;
+
+/**
+ * Is the session that armed this lockout provably gone? Unknown reads as no: losing the lockout of a
+ * live run costs a night at a question, keeping a dead one only until its TTL.
+ */
+function sessionGone(data, armedMs, now) {
   if (typeof data.session !== 'string' || !data.session || data.home !== os.homedir()) return false;
   if (data.session === currentSession()) return false;
   try {
-    const { readRecords } = require('./sessions-active.js');
-    const live = readRecords(path.join(os.homedir(), '.claude', 'sessions'), { bootMs: Date.now() - os.uptime() * 1000 });
-    return live.length > 0 && !live.some((x) => x.sessionId === data.session || x.hostSessionId === data.session);
+    if (!(now - armedMs >= GONE_QUIET_MS)) return false;
+    const { readRecords, indexTranscripts, transcriptOf } = require('./sessions-active.js');
+    const home = path.join(os.homedir(), '.claude');
+    const live = readRecords(path.join(home, 'sessions'), { bootMs: Date.now() - os.uptime() * 1000 });
+    if (!live.length || live.some((x) => x.sessionId === data.session || x.hostSessionId === data.session)) return false;
+    const { life } = transcriptOf(indexTranscripts(path.join(home, 'projects')).get(data.session));
+    return life > 0 && now - life >= GONE_QUIET_MS;
   } catch {
     return false;
   }
@@ -165,7 +175,7 @@ function inspectFile(p, now) {
   let t = since ? Date.parse(since) : NaN;
   if (!Number.isFinite(t)) t = mtimeMs;
   const ageMs = Number.isFinite(t) ? Math.max(0, now - t) : null;
-  const stale = (ageMs !== null && ageMs > ttlFor(owner)) || sessionGone(data);
+  const stale = (ageMs !== null && ageMs > ttlFor(owner)) || sessionGone(data, t, now);
   return { owner, since, session, ageMs, stale };
 }
 

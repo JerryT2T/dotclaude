@@ -218,18 +218,37 @@ describe("autonomous-lockout — the run that owns it", () => {
     expect(fs.existsSync(lockoutPathFor(wt))).toBe(false);
   });
 
-  test("the lockout of a session whose process is gone does not mute the next one", () => {
+  test("the lockout of a crashed run stops muting the next session; a silent record alone proves nothing", () => {
     const { main } = checkout();
     const home = mkdtemp();
     const records = path.join(home, ".claude", "sessions");
-    const live = (id) => fs.writeFileSync(path.join(records, `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: id, startedAt: Date.now() }));
-    as("s-run", home)(main, "arm", "backlog-runner");
-    const next = as("s-next", home);
-    expect(next(main, "check")).toMatchObject({ active: true }); // no records kept here: unknown, stays locked
+    const transcript = path.join(home, ".claude", "projects", "p", "s-run.jsonl");
     fs.mkdirSync(records, { recursive: true });
-    live("s-run");
-    expect(next(main, "check")).toMatchObject({ active: true });
+    const live = (id) => fs.writeFileSync(path.join(records, `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: id, startedAt: Date.now() }));
+    const age = (hours) => {
+      const f = lockoutPathFor(main);
+      fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, "utf8")), since: new Date(Date.now() - hours * HOUR).toISOString() }));
+    };
+    const wrote = (hours) => {
+      fs.mkdirSync(path.dirname(transcript), { recursive: true });
+      fs.writeFileSync(transcript, "{}\n");
+      const at = new Date(Date.now() - hours * HOUR);
+      fs.utimesSync(transcript, at, at);
+    };
+    const active = () => as("s-next", home)(main, "check").active;
+    as("s-run", home)(main, "arm", "backlog-runner");
     live("s-next");
-    expect(next(main, "check")).toMatchObject({ active: false, stale: true, removed: true });
+    wrote(2);
+    expect(active()).toBe(true); // armed a moment ago
+    age(3);
+    wrote(0);
+    expect(active()).toBe(true); // the run still writes, only its record is missing
+    fs.unlinkSync(transcript);
+    expect(active()).toBe(true); // no transcript: unknown
+    wrote(2);
+    live("s-run");
+    expect(active()).toBe(true); // its process lives
+    live("s-next");
+    expect(as("s-next", home)(main, "check")).toMatchObject({ active: false, stale: true, removed: true });
   });
 });

@@ -44,6 +44,9 @@ describe("machine prompts are never collected", () => {
   test.each([
     ["autonomous-mode autostart", "AUTONOMOUS_AUTOSTART: resume Step 5 with task=…"],
     ["worktree resume nudge", "AUTONOMOUS_RESUME: weiter"],
+    ["burn start timeout", "BURN_AUTOSTART: no answer — start the burn with the defaults"],
+    ["burn window resume", "BURN_RESUME: token-window reset reached"],
+    ["burn hold retry", "BURN_TICK: look again"],
     ["backlog-mode autostart", "RUN_BACKLOG_AUTOSTART: presence timeout. phase=presence, queue=1,2,3"],
   ])("%s (silent-turn gap)", (_label, prompt) => {
     expect(isMachinePrompt(prompt)).toBe(true);

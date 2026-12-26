@@ -431,10 +431,14 @@ function rederiveTarget(state, { pc, usage, nowMs }) {
     : (state.plan && state.plan.remainingAtStart);
   const own = !t.stale && typeof first === 'number' ? Math.max(0, first - usage.weeklyRemaining) : 0;
   const prior = t.stale ? 0 : (t.priorBurnPct || 0);
+  // Hours the person asked for run from the start: a target derived again keeps their end.
+  const endMs = Date.parse(t.horizonAt);
+  const keepEnd = !t.stale && t.horizonWhy === 'asked' && endMs > nowMs;
   // Last week's goal says nothing about a new week.
-  const next = deriveTarget({ usage, nowMs, pc: pc || t.pc, hardness: t.hardness, horizon: t.horizonAsked, weekTarget: t.stale ? undefined : t.weekTargetPct, burnSpentPct: prior + own });
+  const next = deriveTarget({ usage, nowMs, pc: pc || t.pc, hardness: t.hardness, horizon: keepEnd ? (endMs - nowMs) / 3600000 : t.horizonAsked, weekTarget: t.stale ? undefined : t.weekTargetPct, burnSpentPct: prior + own });
   // A state from before `reserveAskedPct` knows its reserve only where it raised the keep.
   applyReserve(next, t.reserveAskedPct !== undefined ? t.reserveAskedPct : (t.keepWhy === 'reserve' ? t.keepPct : undefined));
+  if (keepEnd) next.horizonAsked = t.horizonAsked;
   next.priorBurnPct = prior;
   if (t.pcFixed) next.pcFixed = true;
   return next;
@@ -777,6 +781,7 @@ function newState({ slug, integrationBranch, plan, queue, usage, nowMs, sessionI
       remainingPct: usage.weeklyRemaining,
       sessionPct: usage.sessionUsed,
       checkedAt: iso(nowMs),
+      ...(usage.hasWindow === false ? { hasWindow: false } : {}),
       ...(usage.sessionResetMin != null ? { sessionResetAt: iso(nowMs + usage.sessionResetMin * 60000) } : {}),
     },
     readings: [],
@@ -1251,6 +1256,12 @@ function gate(state, usage, nowMs, calibration, { claim = true, env = {} } = {})
   }
   const cal = calibrationFor(calibration, (s.plan && s.plan.planName) || (usage && usage.plan));
   const burnActive = !!(s.burn && s.burn.active);
+  // A run with the burn off burns no budget that a weekly reset could end: it goes on in the new week.
+  if (!burnActive && s.weekResetAt && nowMs >= Date.parse(s.weekResetAt)) {
+    s.weekResetAt = null;
+    if (s.target) s.target = { ...s.target, stale: true };
+  }
+  if (!s.weekResetAt && usage && usage.ok && usage.weeklyResetMin > 0) s.weekResetAt = iso(nowMs + usage.weeklyResetMin * 60000);
   const runProfile = burnActive ? s.profile : 'standard';
   const refill = burnActive && s.refill && s.refill.enabled ? s.refill : null;
   // A run with the burn switched off is a normal session: it yields to nobody.
@@ -1865,17 +1876,18 @@ function formatReport(r) {
  */
 function calibrationSamples(state, finalRemaining, nowMs) {
   if (!state || !state.plan || typeof finalRemaining !== 'number' || !Number.isFinite(finalRemaining)) return null;
+  // `startedAt` and `remainingAtStart` move with every resume: work before it is not in `spent`.
   const startedAt = Date.parse(state.plan.startedAt);
   const hours = (nowMs - startedAt) / 3600000;
   const spent = state.plan.remainingAtStart - finalRemaining;
   if (!(hours >= RECAL_MIN_HOURS) || !(spent >= 2)) return null;
-  const done = (state.done || []).filter((t) => t.claimedAt && t.landedAt);
+  const done = (state.done || []).filter((t) => t.claimedAt && Date.parse(t.landedAt) >= startedAt);
   if (!done.length) return null;
   let laneHours = 0;
   let weight = 0;
   let depthWeightedHours = 0;
   for (const t of done) {
-    const h = (Date.parse(t.landedAt) - Date.parse(t.claimedAt)) / 3600000;
+    const h = (Date.parse(t.landedAt) - Math.max(startedAt, Date.parse(t.claimedAt))) / 3600000;
     const f = (PROFILES[t.profile] || PROFILES.standard).depthFactor;
     if (h > 0) { laneHours += h; depthWeightedHours += h * f; }
     weight += (SIZE_WEIGHT[t.size] || SIZE_WEIGHT.M) * f;
@@ -2982,7 +2994,8 @@ function stateOp(op, id, file, opts, now, finishUsage) {
           // What this burn took from the week, for the next burn's pace.
           const first = s.plan && typeof s.plan.remainingAtFirstStart === 'number' ? s.plan.remainingAtFirstStart : null;
           const weekRolled = s.weekResetAt && now >= Date.parse(s.weekResetAt);
-          if (usage.ok && first !== null && !weekRolled && first - usage.weeklyRemaining > 0 && s.weekResetAt) {
+          const oldWeek = weekRolled || !!(s.target && s.target.stale); // `first` was read before the reset
+          if (usage.ok && first !== null && !oldWeek && first - usage.weeklyRemaining > 0 && s.weekResetAt) {
             try {
               writeJsonAtomic(LEDGER_FILE(), ledgerAdd(readJson(LEDGER_FILE()), {
                 weekResetAt: s.weekResetAt, spentPct: round1(first - usage.weeklyRemaining),

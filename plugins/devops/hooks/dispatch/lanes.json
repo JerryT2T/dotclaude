@@ -398,6 +398,9 @@
         "prompt.run.contract"
       ],
       [
+        "prompt.poweroff.hint"
+      ],
+      [
         "prompt.flow.silent-turn"
       ],
       [
@@ -476,7 +479,6 @@
       "hooks/lib/knowledge-anchor.js"
     ],
     "prompt.knowledge.dispatch": [
-      "scripts/autonomous-shutdown-timer.js",
       "scripts/bedtime-shutdown.js",
       "scripts/burn-plan.js"
     ],
@@ -489,13 +491,11 @@
       "hooks/lib/merge-queue.js"
     ],
     "prompt.skill.enforce": [
-      "scripts/autonomous-shutdown-timer.js",
       "scripts/bedtime-shutdown.js",
       "scripts/burn-plan.js",
       "scripts/lib/concept-watcher.js"
     ],
     "prompt.cloud.state": [
-      "scripts/autonomous-shutdown-timer.js",
       "scripts/bedtime-shutdown.js",
       "scripts/burn-plan.js",
       "scripts/statusline-usage.js",

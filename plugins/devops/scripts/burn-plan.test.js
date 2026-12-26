@@ -1988,3 +1988,74 @@ describe("third review — a run that was ended stays ended, a run that can go o
 test("normalizeUsage: weekly null is no reading, never an unused week", () => {
   expect(bp.normalizeUsage({ ...raw(), weekly: null }, NOW, 10)).toEqual({ ok: false, reason: "no-data" });
 });
+
+describe("2026-12-26 audit — wrong stops, no stops and wrong estimates on the PC", () => {
+  const u0 = usage({ weeklyUsed: 40, weeklyResetMin: 30 * 60, sessionUsed: 20, sessionResetMin: 120 });
+  const q = [task("p0", "M", "P0"), task("i1")];
+  const p = bp.derivePlan({ usage: u0, queue: q, plan: "Max 20x" });
+  const blind = { ok: false, reason: "no-data" };
+
+  test("a sample after a resume counts only the work since that resume", () => {
+    let s = stateFor(p, [task("old", "L"), task("new", "L")], u0);
+    s = bp.landTask(bp.claimTask(s, "old", NOW), "old", {}, NOW + 60 * 60000);
+    const at = NOW + 5 * 3600000;
+    s = bp.applyResume(bp.pauseState(s, { reason: "window" }, NOW + 61 * 60000), { trigger: "auto", choice: "continue", usage: usage({ weeklyUsed: 50 }), nowMs: at }).state;
+    s = bp.landTask(bp.claimTask(s, "new", at), "new", {}, at + 60 * 60000);
+    const depth = bp.PROFILES[s.done[1].profile].depthFactor;
+    const sample = bp.calibrationSamples(s, 46, at + 60 * 60000);
+    expect(sample.unitCostPct).toBeCloseTo(4 / (5 * depth), 5);
+    expect(sample.laneHourlyPct).toBeCloseTo(4 / depth, 5);
+  });
+
+  test("hours the person asked for do not start again when the PC answer changes", () => {
+    const target = bp.deriveTarget({ usage: u0, nowMs: NOW, pc: "on", horizon: 3 });
+    const s = stateFor(p, q, u0, { target });
+    const moved = bp.retarget(s, { pc: "off", usage: usage({ weeklyUsed: 50 }), nowMs: NOW + 2 * 3600000 });
+    expect(moved.target).toMatchObject({ pc: "off", horizonAt: target.horizonAt, horizonWhy: "asked", horizonAsked: 3 });
+  });
+
+  test("a plan without a 5-hour window never pauses for one when the first gate is blind", () => {
+    const u = noWindowUsage({ weeklyUsed: 20, weeklyResetMin: 30 * 60 });
+    const many = Array.from({ length: 12 }, (_, i) => task(`t${i}`, "L", "P1"));
+    let s = stateFor(bp.derivePlan({ usage: u, queue: many }), many, u);
+    let g;
+    for (let i = 0; i < 40; i++) {
+      g = bp.gate(s, blind, NOW + i * 60000, null);
+      s = g.state;
+      if (g.decision === "spawn") s = bp.landTask(s, g.task.id, {}, NOW + i * 60000);
+      if (!["hold", "spawn"].includes(g.decision)) break;
+    }
+    expect(g.decision).not.toBe("pause");
+  });
+
+  test("a run whose burn is off goes on after the weekly reset", () => {
+    const later = NOW + 31 * 3600000;
+    const u = bp.normalizeUsage({ ...raw({ weeklyUsed: 2, weeklyResetMin: 167 * 60 }), timestamp: new Date(later).toISOString() }, later, 2);
+    const off = bp.burnOff(stateFor(p, q, u0), "user", NOW);
+    const g = bp.gate(off, u, later, null);
+    expect(g.decision).toBe("spawn");
+    expect(Date.parse(g.state.weekResetAt)).toBeGreaterThan(later);
+    // the same when the resume after the reset could not read the usage
+    const r = bp.applyResume(bp.pauseState(stateFor(p, q, u0), { reason: "window" }, NOW), { trigger: "auto", choice: "continue", usage: blind, nowMs: later });
+    expect(r).toMatchObject({ applied: "off", why: "week-reset" });
+    expect(bp.gate(r.state, u, later, null).decision).toBe("spawn");
+    expect(bp.gate(r.state, blind, later, null).decision).toBe("hold");
+  });
+
+  test("a run that crossed the weekly reset leaves no spend in the new week's ledger", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "burn-ledger-"));
+    const at = (f) => path.join(dir, f);
+    const env = { ...process.env, DEVOPS_BURN_USAGE_FILE: at("usage.json"), DEVOPS_BURN_CALIBRATION: at("cal.json"), DEVOPS_BURN_LEDGER: at("ledger.json"), DEVOPS_BURN_SOLO: "1", DEVOPS_BURN_NOW: String(NOW) };
+    fs.writeFileSync(at("usage.json"), JSON.stringify(raw({ weeklyUsed: 50, weeklyResetMin: 100 * 60 })));
+    const finish = (target) => {
+      const s = { ...stateFor(p, q, u0, { target }), weekResetAt: new Date(NOW + 100 * 3600000).toISOString() };
+      fs.writeFileSync(at("BURN-STATE.json"), JSON.stringify(s));
+      execFileSync(process.execPath, [SCRIPT, "state", "finish", "--no-refresh", `--state=${at("BURN-STATE.json")}`], { env, timeout: 30_000 });
+      return fs.existsSync(at("ledger.json"));
+    };
+    const target = bp.deriveTarget({ usage: u0, nowMs: NOW });
+    expect(finish({ ...target, stale: true })).toBe(false);
+    expect(finish(target)).toBe(true);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+});

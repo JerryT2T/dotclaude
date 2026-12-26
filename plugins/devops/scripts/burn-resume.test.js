@@ -134,7 +134,7 @@ describe("burn-resume script", () => {
     const s = sched();
     armAt(s, 117);
     const unreg = [];
-    const r = await br.run(base({ now: T0 + 120 * MIN, spawnFn: errSpawn(), unregister: (n) => unreg.push(n) }));
+    const r = await br.run(base({ now: T0 + 120 * MIN, spawnFn: errSpawn(), io: s.io, unregister: (n) => unreg.push(n) }));
     expect(r).toMatchObject({ stalled: 1, launched: [], cleared: false });
     expect(record().resumeTrigger.name).toBe(NAME);
     expect(unreg).toEqual([]);
@@ -148,10 +148,31 @@ describe("burn-resume script", () => {
     const unreg = [];
     const ok = okSpawn();
     const spawnFn = (cmd, args, o) => (o.cwd === "/proj/b" ? errSpawn()() : ok(cmd, args, o));
-    const r = await br.run(base({ now: T0 + 120 * MIN, spawnFn, unregister: (n) => unreg.push(n) }));
+    const r = await br.run(base({ now: T0 + 120 * MIN, spawnFn, io: s.io, unregister: (n) => unreg.push(n) }));
     expect(r).toMatchObject({ stalled: 2, launched: ["/proj/a"], cleared: false, kept: true });
     expect(record().resumeTrigger.name).toBe(NAME);
     expect(unreg).toEqual([]);
+  });
+
+  test("a failed launch gets a new one-shot fire time, at most three times", async () => {
+    stallTwo();
+    const s = sched();
+    armAt(s, 117);
+    const armed = () => s.calls.filter((c) => c.cmd === "powershell.exe").length;
+    let now = T0 + 120 * MIN;
+    for (let i = 1; i <= br.RETRY_MAX; i++) {
+      const r = await br.run(base({ now, spawnFn: errSpawn(), io: s.io, command: ["n"] }));
+      expect(r).toMatchObject({ kept: true, cleared: false });
+      expect(armed()).toBe(1 + i);
+      expect(Date.parse(record().resumeTrigger.fireAt)).toBe(now + 10 * MIN);
+      // a retry is no resume after the next limit: the gate must not burn to 100 % on it
+      expect(ba.resumeArmed({ now, file, registered: () => true })).toBe(false);
+      now += 10 * MIN;
+    }
+    const last = await br.run(base({ now, spawnFn: errSpawn(), io: s.io, command: ["n"], unregister: (n) => s.jobs.delete(n) }));
+    expect(last).toMatchObject({ launched: [], cleared: true });
+    expect(record().resumeTrigger).toBeUndefined();
+    expect(s.jobs.size).toBe(0);
   });
 
   test("a live but idle session is not relaunched", () => {
