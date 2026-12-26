@@ -2013,4 +2013,18 @@ describe("2026-12-26 audit — wrong stops, no stops and wrong estimates on the 
     const moved = bp.retarget(s, { pc: "off", usage: usage({ weeklyUsed: 50 }), nowMs: NOW + 2 * 3600000 });
     expect(moved.target).toMatchObject({ pc: "off", horizonAt: target.horizonAt, horizonWhy: "asked", horizonAsked: 3 });
   });
+
+  test("a plan without a 5-hour window never pauses for one when the first gate is blind", () => {
+    const u = noWindowUsage({ weeklyUsed: 20, weeklyResetMin: 30 * 60 });
+    const many = Array.from({ length: 12 }, (_, i) => task(`t${i}`, "L", "P1"));
+    let s = stateFor(bp.derivePlan({ usage: u, queue: many }), many, u);
+    let g;
+    for (let i = 0; i < 40; i++) {
+      g = bp.gate(s, blind, NOW + i * 60000, null);
+      s = g.state;
+      if (g.decision === "spawn") s = bp.landTask(s, g.task.id, {}, NOW + i * 60000);
+      if (!["hold", "spawn"].includes(g.decision)) break;
+    }
+    expect(g.decision).not.toBe("pause");
+  });
 });

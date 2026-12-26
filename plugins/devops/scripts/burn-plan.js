@@ -781,6 +781,7 @@ function newState({ slug, integrationBranch, plan, queue, usage, nowMs, sessionI
       remainingPct: usage.weeklyRemaining,
       sessionPct: usage.sessionUsed,
       checkedAt: iso(nowMs),
+      ...(usage.hasWindow === false ? { hasWindow: false } : {}),
       ...(usage.sessionResetMin != null ? { sessionResetAt: iso(nowMs + usage.sessionResetMin * 60000) } : {}),
     },
     readings: [],
