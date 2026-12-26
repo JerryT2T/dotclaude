@@ -181,6 +181,24 @@ describe("detection", () => {
     expect(f.suggestion.action).toBe("review");
   }, 60000);
 
+  test("deletions are dated by the folder they left, not by HEAD's age", () => {
+    const w = world();
+    write(w.repo, "keep.txt", "k\n");
+    write(w.repo, "dir/one.txt", "1\n");
+    g(w.repo, "add", "-A");
+    const old = new Date(Date.now() - 100 * DAY).toISOString();
+    execFileSync("git", ["commit", "-q", "-m", "old"], { cwd: w.repo, env: { ...ENV, GIT_COMMITTER_DATE: old, GIT_AUTHOR_DATE: old } });
+    const dirty = () => findings(w, { now: Date.now() + 3 * DAY }).find((x) => x.kind === "worktree-dirty");
+
+    fs.rmSync(path.join(w.repo, "dir"), { recursive: true }); // the folder is gone too
+    expect(dirty().suggestion.action).toBe("commit");
+    expect(dirty().ageDays).toBeLessThan(4);
+
+    const t = new Date(Date.now() - 90 * DAY);
+    fs.utimesSync(w.repo, t, t); // a deletion that really is old stays discardable
+    expect(dirty().suggestion.action).toBe("discard");
+  }, 60000);
+
   test("dirty main checkout is found too", () => {
     const w = world();
     write(w.repo, "a.txt", "changed\n");
