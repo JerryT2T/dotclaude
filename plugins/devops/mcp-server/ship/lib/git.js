@@ -205,13 +205,15 @@ export function isWorktree(opts) {
 /**
  * Get all branches currently attached to active worktrees.
  * Returns a Set of branch names (e.g. "claude/priceless-goldwasser").
- * Includes the main working tree's branch as well.
+ * Includes the main working tree's branch as well, unless `linkedOnly`: git lists the
+ * main working tree first, and then an unreadable list is null instead of empty.
  */
-export function getWorktreeBranches(opts) {
+export function getWorktreeBranches(opts, { linkedOnly = false } = {}) {
   const output = git("worktree list --porcelain", opts);
-  if (!output) return new Set();
+  if (!output) return linkedOnly ? null : new Set();
   const branches = new Set();
-  for (const line of output.split("\n")) {
+  const records = output.split(/\n\s*\n/).slice(linkedOnly ? 1 : 0);
+  for (const line of records.join("\n").split("\n")) {
     if (line.startsWith("branch refs/heads/")) {
       branches.add(line.slice("branch refs/heads/".length));
     }

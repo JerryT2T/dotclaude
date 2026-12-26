@@ -80,17 +80,24 @@ Outside a worktree the merge step uses `--delete-branch`; inside one `ship_relea
 deletes the remote head itself right after the merge (`remoteBranchDeleted`, #442) —
 consumer repos generally do NOT have `delete_branch_on_merge` enabled (34 stale
 `claude/*` heads accumulated on one before #442), so nothing else deletes it. Neither
-path is guaranteed (API hiccups, manual merges). Always verify:
+path is guaranteed (API hiccups, manual merges). `ship_cleanup` asks origin and deletes
+what is left, here and there, only with proof: the local tip **and** the tip origin
+reports must be in `origin/<base>` (ancestor, rebased commits, or the exact squash of
+the branch). A commit that arrived after the merge exists nowhere else, so then the
+branch is kept and the result says so (`branchKept: { branch, reason }` plus a warning):
+name it on the card as open. Origin not answering counts as unknown and keeps it too.
+
+By hand the same order: read the tip, check that its content is on the base, delete with
+a lease on exactly that tip.
 
 ```bash
-git ls-remote --heads origin <shipped-branch>
+git ls-remote origin refs/heads/<shipped-branch>
+git push --force-with-lease=refs/heads/<shipped-branch>:<tip> origin --delete <shipped-branch>
+git update-ref -d refs/remotes/origin/<shipped-branch>
 ```
 
-If the branch still exists on the remote, delete it explicitly:
-
-```bash
-git push origin --delete <shipped-branch>
-```
+The last line matters in a clone that tracks only `main`: nothing prunes that ref there,
+and the next push would be rejected as "stale info".
 
 In a Claude Projects thread whose turn a coordinator note started (no message of the person attached) this delete and the `git branch -D` of step 4 are denied (`pre.thread.rights`). `ship_cleanup` does both and is not affected; by hand, leave them to the branch cleanup and go on.
 

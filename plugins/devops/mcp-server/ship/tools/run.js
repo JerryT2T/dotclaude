@@ -726,6 +726,7 @@ async function runStages(params, deps, held) {
       const c = await call("ship_cleanup", { branch: pre.branch, base: pre.base, keep: !!keep });
       out.cleanup = c;
       out.porcelain = c.porcelain || [];
+      if (c.branchKept) out.warnings.push(`branch ${c.branchKept.branch} was kept: ${c.branchKept.reason}`);
     }
     out.kept = !!keep;
 
