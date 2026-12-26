@@ -856,34 +856,69 @@ def _clear_unprocessed_marker():
         pass
 
 
-def _store_restore():
-    """Reload state.json at boot so a restarted bridge serves the SAME pending
-    submission and version it held before it died. This single function is
-    what turns #284's "version: 0, indistinguishable from never submitted"
-    into a faithful resume."""
-    global _decisions, _version, _processed_at, _picked_up_at, _phase, _progress
-    if not _store_ok or not os.path.exists(_state_path):
+def _read_state():
+    """state.json as a dict, or None when it is missing, damaged or locked."""
+    if not os.path.exists(_state_path):
         return None
     try:
         with open(_state_path, 'r', encoding='utf-8') as f:
             snap = json.load(f)
-    except (OSError, ValueError):
-        sys.stderr.write("[concept-server] state.json unreadable — starting clean\n")
-        return None
-    if not isinstance(snap, dict):
-        return None
-    decisions = snap.get('decisions')
-    version = snap.get('version')
-    if not isinstance(decisions, str) or not isinstance(version, int) or version < 0:
-        return None
+        if (isinstance(snap, dict) and isinstance(snap.get('version'), int) and snap['version'] >= 0
+                and isinstance(json.loads(snap['decisions']), dict)):
+            return snap
+    except (OSError, ValueError, TypeError, KeyError):
+        pass
+    sys.stderr.write("[concept-server] state.json unreadable — using the journal\n")
+    return None
+
+
+def _journal_last_submission():
+    """The last submission of the journal as a state snapshot, or None."""
+    snap = None
     try:
-        parsed = json.loads(decisions)
-        if not isinstance(parsed, dict):
-            return None
-    except (ValueError, TypeError):
+        with open(_journal_path, 'r', encoding='utf-8') as f:
+            for line in f:
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(rec, dict) or not isinstance(rec.get('version'), int):
+                    continue
+                if rec.get('type') == 'submission' and isinstance(rec.get('payload'), str):
+                    snap = {'decisions': rec['payload'], 'version': rec['version']}
+                elif rec.get('type') == 'processed' and snap and rec['version'] >= snap['version']:
+                    snap = {'decisions': _decisions, 'version': rec['version'],
+                            'processed_at': rec.get('processed_at')}
+    except OSError:
         return None
-    _decisions = decisions
-    _version = version
+    return snap
+
+
+def _store_restore():
+    """Reload the store at boot so a restarted bridge serves the SAME pending
+    submission and version it held before it died. This single function is
+    what turns #284's "version: 0, indistinguishable from never submitted"
+    into a faithful resume.
+
+    The journal is written BEFORE state.json, so where the two differ it is
+    right: a state.json that could not be replaced (Windows: a scanner holds
+    it), a crash between the two writes, or a damaged state.json. Without it
+    the page's retry of that submission is answered "duplicate" (its id is in
+    the journal) while nothing is pending."""
+    global _decisions, _version, _processed_at, _picked_up_at, _phase, _progress
+    if not _store_ok:
+        return None
+    snap = _read_state()
+    last = _journal_last_submission()
+    if last and (snap is None or last['version'] > snap['version']
+                 or (last['version'] == snap['version'] and not _is_submitted(last['decisions']))):
+        snap = last
+        if _is_submitted(last['decisions']):
+            _set_unprocessed_marker(last['version'], 'journal')
+    if snap is None:
+        return None
+    _decisions = snap['decisions']
+    _version = snap['version']
     _processed_at = snap.get('processed_at') if isinstance(snap.get('processed_at'), str) else ''
     _picked_up_at = snap.get('picked_up_at') if isinstance(snap.get('picked_up_at'), str) else ''
     _phase = snap.get('phase') if isinstance(snap.get('phase'), str) else ''
