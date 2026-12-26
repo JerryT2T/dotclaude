@@ -397,3 +397,10 @@ describe("CLI", () => {
     expect(r.stderr).toMatch(/strict is NOT on|could not arm/);
   });
 });
+
+describe("a question about the scope arms nothing", () => {
+  test.each([["kann man nur das ändern was rot ist?", false], ["wie kann ich nur das ändern", false],
+    ["kannst du bitte nur das ändern?", true], ["kann ich das haben? bitte nur das ändern", true]])("%j -> %s", (p, on) => {
+    expect(S.detectCommand(p).mentioned).toBe(on);
+  });
+});
