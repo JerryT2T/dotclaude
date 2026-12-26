@@ -221,7 +221,8 @@ function relayWords(body) {
  * @returns {{cardId: string, index: number, label: string}|null}
  */
 function decisionPick(prompt) {
-  if (!isWholeWake(prompt)) return null;
+  // A second wake in the turn means one of them is quoted text: no pick rather than a forged one.
+  if (!isWholeWake(prompt) || prompt.match(/<wake\b/g).length !== 1) return null;
   const raw = envelopeOf(prompt);
   if (!/^\s*<wake\b[^>]*\sreason="decision-chosen"/.test(raw) || RELAY_BLOCK.test(raw)) return null;
   const t = findTrigger(raw);

@@ -142,12 +142,13 @@ function listRuns({ cwd, base, mergeSha }) {
   }
   const raw = gh(
     ["run", "list", ...(sha ? ["--commit", sha] : ["--branch", base]), "--limit", "50",
-      "--json", "databaseId,headSha,status,conclusion,workflowName,url,createdAt"],
+      "--json", "databaseId,headSha,status,conclusion,workflowName,url,createdAt,event"],
     cwd,
     { allowFail: true },
   );
   if (!raw) return null;
-  try { return JSON.parse(raw); } catch { return null; }
+  // A scheduled or manual run on the same commit says nothing about this merge.
+  try { return JSON.parse(raw).filter((r) => !r.event || r.event === "push" || r.event === "workflow_run"); } catch { return null; }
 }
 
 function watchRun({ cwd, runId, maxWaitSec }) {
