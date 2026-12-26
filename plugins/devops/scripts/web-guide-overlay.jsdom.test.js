@@ -885,4 +885,31 @@ describe("the panel on a foreign page", () => {
     p.w.dispatchEvent(new p.w.Event("resize"));
     expect(p.shadow().host.style.getPropertyValue("--wg-zoom")).toBe("0.5");
   });
+
+  test("the panel moves off the control it points to, once per step", () => {
+    const p = page();
+    const W = 1280, H = 800;
+    Object.defineProperty(p.w, "innerWidth", { value: W });
+    Object.defineProperty(p.w, "innerHeight", { value: H });
+    const site = p.w.document.createElement("button");
+    site.textContent = "Generate token";
+    p.w.document.body.appendChild(site);
+    const rect = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height });
+    p.w.Element.prototype.getBoundingClientRect = function () {
+      if (this === site) return rect(1130, 660, 110, 21);
+      const s = this.style;
+      if (this.className === "fab") return rect(W - px(s.right) - 56, H - px(s.bottom) - 56, 56, 56);
+      if (this.className === "panel") return rect(W - px(s.right) - 340, s.bottom ? H - px(s.bottom) - 400 : px(s.top), 340, 400);
+      return rect(0, 0, 0, 0);
+    };
+    const plan = [
+      { ...STEP, id: "a", index: 1, total: 2, target: "Generate token" },
+      { ...STEP, id: "b", index: 2, total: 2 },
+    ];
+    expect(p.api().setPlan(plan, TOKEN)).toBe("ok");
+    expect(p.shadow().querySelector(".ring").hidden).toBe(false);
+    expect(px(inline(p, ".fab").right)).toBe(W - 56 - 8); // the other side
+    expect(px(inline(p, ".fab").bottom)).toBe(24); // same height
+    p.api().destroy(TOKEN); // ends the watch timer
+  });
 });

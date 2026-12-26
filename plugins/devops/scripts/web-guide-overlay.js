@@ -684,8 +684,43 @@
     ring.style.width = Math.round(r.width + 12) + "px";
     ring.style.height = Math.round(r.height + 12) + "px";
   }
+  // The panel must not hide the very control it points to: move it to a free
+  // corner, once per step, and never again after the person dragged it there.
+  var movedFor = null;
+  function uncoverTarget() {
+    if (ring.hidden || !targetEl || movedFor === currentStep.id) return;
+    var t = targetEl.getBoundingClientRect();
+    var covered = function () {
+      return [panel, fabButton].some(function (el) {
+        var r = el.getBoundingClientRect();
+        return r.width > 0 && r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top;
+      });
+    };
+    if (!covered()) return;
+    movedFor = currentStep.id;
+    var home = pos, far = 1e6; // applyPosition() clamps to the window
+    var corners = [{ right: far, bottom: home.bottom }, { right: home.right, bottom: far }, { right: far, bottom: far }, { right: 24, bottom: 24 }];
+    for (var i = 0; i < corners.length; i++) {
+      pos = corners[i];
+      applyPosition();
+      if (!covered()) {
+        saveState();
+        return;
+      }
+    }
+    pos = home;
+    applyPosition();
+  }
+
+  // `html{zoom:1.5}` would scale the panel away from the window pixels it is
+  // placed in (and the ring away from its control): undo it for the overlay.
+  function undoPageZoom() {
+    var z = document.documentElement.currentCSSZoom;
+    if (isNum(z) && z > 0) host.style.setProperty("--wg-zoom", String(1 / z));
+  }
 
   function clampPosition() {
+    undoPageZoom();
     var vw = window.innerWidth || 800;
     var vh = window.innerHeight || 600;
     pos.right = clampNum(pos.right, 8, vw - 56 - 8);
@@ -720,7 +755,6 @@
       edgeTabBtn.textContent = "▴";
     }
   }
-    undoPageZoom();
 
   // Fix 3: the panel is placed relative to the FAB (never a fixed offset),
   // flipping above/below as space allows and clamping fully inside the
@@ -750,6 +784,19 @@
       panel.style.bottom = "";
     }
     var right = clampNum(pos.right, M, Math.max(M, vw - panelW - M));
+    // Neither side of the FAB has room (a low window, a high zoom): use the full
+    // height next to the FAB, or over it when the window is narrow as well.
+    var space = Math.max(spaceAbove, spaceBelow);
+    if (space < 200) {
+      var beside = vw - pos.right - FAB - GAP - M >= panelW ? pos.right + FAB + GAP
+        : pos.right - GAP - M >= panelW ? pos.right - GAP - panelW : -1;
+      if (beside >= 0 || space < 160) {
+        if (beside >= 0) right = beside;
+        maxH = Math.max(0, vh - M * 2);
+        panel.style.top = above ? "" : M + "px";
+        panel.style.bottom = above ? M + "px" : "";
+      }
+    }
     panel.style.right = Math.round(right) + "px";
     panel.style.left = "";
     panel.style.maxHeight = Math.round(maxH) + "px";
@@ -784,19 +831,6 @@
       // matching click to `el`, never to the child (#516).
       if (startsOnInteractive(el, e)) return;
       dragging = true;
-    // Neither side of the FAB has room (a low window, a high zoom): use the full
-    // height next to the FAB, or over it when the window is narrow as well.
-    var space = Math.max(spaceAbove, spaceBelow);
-    if (space < 200) {
-      var beside = vw - pos.right - FAB - GAP - M >= panelW ? pos.right + FAB + GAP
-        : pos.right - GAP - M >= panelW ? pos.right - GAP - panelW : -1;
-      if (beside >= 0 || space < 160) {
-        if (beside >= 0) right = beside;
-        maxH = Math.max(0, vh - M * 2);
-        panel.style.top = above ? "" : M + "px";
-        panel.style.bottom = above ? M + "px" : "";
-      }
-    }
       dragged = false;
       startX = e.clientX;
       startY = e.clientY;
@@ -812,6 +846,7 @@
       var dx = e.clientX - startX;
       var dy = e.clientY - startY;
       if (Math.abs(dx) > 4 || Math.abs(dy) > 4) dragged = true;
+      if (dragged && currentStep) movedFor = currentStep.id;
       pos = { right: startRight - dx, bottom: startBottom - dy };
       applyPosition();
     });
@@ -1053,6 +1088,7 @@
     openStep(plan[p], auto);
     findTarget();
     placeRing();
+    uncoverTarget();
   }
 
   // Finish the current step: gates and the end of the route wait for Claude,
@@ -1116,6 +1152,7 @@
       metTicks = provenDone(currentStep, text) && currentStep.id === plan[planPos].id ? metTicks + 1 : 0;
       findTarget();
       placeRing();
+      uncoverTarget();
       cost = Date.now() - began;
       // Two ticks in a row, so a label flashing by does not count.
       if (metTicks === 2 && (!sentFlag || unmetClick)) {
