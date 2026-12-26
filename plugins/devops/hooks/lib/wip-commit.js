@@ -131,8 +131,11 @@ async function savablePaths(wt, { timeout } = {}) {
         const st = fs.lstatSync(path.join(wt, rel));
         if (st.isFile() && st.size > MAX_FILE_BYTES) why = 'large';
         else if (st.isFile() && st.size > 0) why = sniff(path.join(wt, rel));
+        // A tracked file that became a folder: `add -f` would take everything in it, ignored secrets
+        // too. Its savable files are listed on their own; git drops the old entry when they are added.
+        else if (st.isDirectory() && !(git(['--literal-pathspecs', 'ls-files', '-s', '--', rel], wt, { timeout }) || '').startsWith('160000 ')) continue;
         // a submodule: its new commit is saved below, what is uncommitted inside it cannot be
-        else if (st.isDirectory() && fs.existsSync(path.join(wt, rel, '.git')) && git(['status', '--porcelain'], path.join(wt, rel), { timeout })) skipped.push({ path: rel, why: 'submodule' });
+        else if (st.isDirectory() && git(['status', '--porcelain'], path.join(wt, rel), { timeout })) skipped.push({ path: rel, why: 'submodule' });
       } catch { if (stagedNew(rel)) continue; /* any other deleted file: keep */ }
     }
     if (why) skipped.push({ path: rel, why });

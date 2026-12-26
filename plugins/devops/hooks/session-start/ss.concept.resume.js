@@ -37,6 +37,7 @@
 const fs = require('fs');
 const path = require('path');
 const http = require('http');
+const os = require('os');
 const conceptState = require('../lib/concept-state');
 
 // The session's directory, not the hook process's: Desktop starts hooks of a
@@ -147,8 +148,17 @@ function servedElsewhere(entry, now = Date.now()) {
   const me = parseInt(process.env.CLAUDE_PID, 10);
   if (!me) return false; // cannot tell our own watchers from another session's
   const b = conceptState.readBeat(entry.root, entry.state.port);
-  if (!b || !(b.owner_pid > 0) || b.owner_pid === me || !(now - b.ts < BEAT_FRESH_MS)) return false;
-  try { process.kill(b.owner_pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
+  if (!b || !(b.owner_pid > 0) || b.owner_pid === me) return false;
+  try { process.kill(b.owner_pid, 0); } catch (e) { if (e.code !== 'EPERM') return false; }
+  if (now - b.ts < BEAT_FRESH_MS) return true;
+  // The waker ends with the submission it picked up, so the beat ages while its session works on
+  // the round. That session still owns the page if its record is older than the beat: a pid that
+  // was handed to a new process has a younger one, or none.
+  if (!(now - b.ts < STALE_AFTER_MS)) return false;
+  try {
+    const rec = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude', 'sessions', `${b.owner_pid}.json`), 'utf8'));
+    return Number.isFinite(rec.startedAt) && rec.startedAt <= b.ts;
+  } catch { return false; }
 }
 
 /**
@@ -917,6 +927,9 @@ if (require.main === module) {
 
 /** What is true of one concept right now. Shuts the bridge of a vanished page down. */
 async function inspect({ state, root }) {
+  // Whose it is comes first: a page that is briefly gone (a branch switch, a move) in another
+  // living session's worktree is not ours to shut down.
+  if (servedElsewhere({ state, root })) return { store: readStore(storeDirFor(state.html_path, root)), elsewhere: true };
   // Consistency check: the concept HTML on disk is the source of truth for
   // "is this session still real?" If the file is gone, the concept was
   // discarded / moved / never persisted and any running bridge is an orphan.
@@ -933,7 +946,6 @@ async function inspect({ state, root }) {
     await postShutdown(state.port);
     return { store, gone: true };
   }
-  if (servedElsewhere({ state, root })) return { store, elsewhere: true };
   const html = safeRead(htmlAbs);
   if (isPaused(state) && !store.unprocessed) return { store, html };
   const [heartbeat, tryIt] = await Promise.all([

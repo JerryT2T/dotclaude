@@ -24,14 +24,18 @@ function store(root, name, { decisions = "{}", journal = [] } = {}) {
   const old = new Date(Date.now() - 30 * H);
   fs.utimesSync(path.join(d, "journal.jsonl"), old, old);
 }
-function run(cwd, { channel } = {}) {
+function run(cwd, { channel, record } = {}) {
   const home = tmp();
   fs.mkdirSync(path.join(home, ".claude", "plugins"), { recursive: true });
   fs.writeFileSync(path.join(home, ".claude", "settings.json"), JSON.stringify({ enabledPlugins: { "devops@dotclaude": true } }));
+  if (record) {
+    fs.mkdirSync(path.join(home, ".claude", "sessions"));
+    fs.writeFileSync(path.join(home, ".claude", "sessions", `${record.pid}.json`), JSON.stringify(record));
+  }
   if (channel) fs.writeFileSync(path.join(home, ".claude", "plugins", ".channels.json"), JSON.stringify({ dotclaude: channel }));
   return spawnSync(process.execPath, [HOOK], {
     cwd, encoding: "utf8", timeout: 20_000, input: JSON.stringify({ session_id: `multi-${Date.now()}`, source: "startup" }),
-    env: { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_PLUGIN_ROOT: path.resolve(import.meta.dirname, "..", "..") },
+    env: { ...process.env, CLAUDE_PID: "999999", HOME: home, USERPROFILE: home, CLAUDE_PLUGIN_ROOT: path.resolve(import.meta.dirname, "..", "..") },
   }).stdout;
 }
 const open = (root) => CS.list(root).map((e) => e.state.slug).sort();
@@ -86,5 +90,26 @@ describe("ss.concept.resume with several concepts", () => {
     const out = run(root);
     expect(out).toContain(`--state "${path.join(root, ".claude", "concept-active.json")}" --owner "o"`);
     expect(out).toContain(`--state "${path.join(root, ".claude", "concept-active.a.json")}" --owner "own1"`);
+  });
+
+  // The test process stands for the other session: it is alive.
+  const beat = (root, port, ago) => fs.writeFileSync(path.join(root, ".claude", `concept-waker-${port}.json`), JSON.stringify({ id: "w", ts: Date.now() - ago, owner_pid: process.pid }));
+
+  test("another living session's concept survives while its page is missing", () => {
+    const base = tmp();
+    const [a, b] = ["w1", "w2"].map((n) => path.join(base, ".claude", "worktrees", n));
+    add(a, "theirs", 1, {}, { page: false }); beat(a, 1, 1000);
+    add(b, "ours", 2);
+    expect(run(base)).toMatch(/"?theirs"?.*belongs to another running Claude session/);
+    expect(open(a)).toEqual(["theirs"]);
+  });
+
+  test("a session that works on a round keeps its page although the waker is gone; a reused pid does not", () => {
+    const root = tmp();
+    add(root, "a", 1); beat(root, 1, 10 * 60_000);
+    store(root, "a", { decisions: JSON.stringify({ submitted: true }) });
+    expect(run(root, { record: { pid: process.pid, startedAt: Date.now() - H } })).toMatch(/belongs to another running Claude session/);
+    expect(run(root, { record: { pid: process.pid, startedAt: Date.now() - 60_000 } })).toMatch(/RECOVERY/);
+    expect(run(root)).toMatch(/RECOVERY/);
   });
 });

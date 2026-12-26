@@ -112,3 +112,32 @@ describe('nothing is reported as saved that is not', () => {
     expect((await wipCommit(wt, 'wip')).committed).toBe(false);
   });
 });
+
+describe('a tracked file replaced by a folder of the same name', () => {
+  it('takes the new files, never what git ignores in there', async () => {
+    const { wt } = setup();
+    put(wt, 'conf', 'x');
+    put(wt, '.gitignore', '.env\nbig/\n');
+    git(wt, 'add', '.');
+    git(wt, 'commit', '-qm', 'conf');
+    fs.rmSync(path.join(wt, 'conf'));
+    put(wt, 'conf/.env', 'KEY=1');
+    put(wt, 'conf/big/b', 'b');
+    put(wt, 'conf/new.txt', 'n');
+    expect((await wipCommit(wt, 'wip')).committed).toBe(true);
+    expect(git(wt, 'ls-tree', '-r', '--name-only', 'HEAD').split('\n').filter((f) => f.startsWith('conf'))).toEqual(['conf/new.txt']);
+  });
+
+  it('a nested repo in its place does not stop the save', async () => {
+    const { wt } = setup();
+    put(wt, 'conf', 'x');
+    git(wt, 'add', '.');
+    git(wt, 'commit', '-qm', 'conf');
+    fs.rmSync(path.join(wt, 'conf'));
+    put(wt, 'conf/x.txt', 'x');
+    git(path.join(wt, 'conf'), 'init', '-q');
+    put(wt, 'work.txt', 'w');
+    expect((await wipCommit(wt, 'wip')).committed).toBe(true);
+    expect(git(wt, 'ls-tree', '-r', '--name-only', 'HEAD').split('\n')).toContain('work.txt');
+  });
+});
