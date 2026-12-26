@@ -1163,6 +1163,17 @@ describe("wrapUpArgs", () => {
 });
 
 describe("shipForeignButtons (#1263)", () => {
+  test("a long repo name never cuts the PR number: the label names the PR the prompt ships", () => {
+    const item = (repo, pr, extra = {}) => ({ repo, pr, ...extra });
+    const de = shipForeignButtons([item("JerryT2T/verse-companion-web", 1234), item(`o/${"x".repeat(60)}`, 98765), item("JerryT2T/verse-companion-web", 77, { dependabot: true })], "de");
+    expect(de.map((b) => b.label)).toEqual([
+      "Shippen verse-companion-web#1234",
+      expect.stringMatching(/^Shippen x+…#98765$/),
+      "Dependabot shippen verse-companion-w…#77",
+    ]);
+    de.forEach((b) => expect(b.label.length).toBeLessThanOrEqual(40));
+  });
+
   const pr = (n, over = {}) => ({ repo: "r", pr: String(n), owner: "", dependabot: false, ...over });
   test("1-2 items: one button each, an owned one routes to its session", () => {
     const b = shipForeignButtons([pr(1, { owner: "local_x" }), pr(2)], "de");
