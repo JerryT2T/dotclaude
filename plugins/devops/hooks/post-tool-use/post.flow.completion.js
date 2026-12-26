@@ -1156,6 +1156,17 @@ function editInGitRepo(hook) {
   }
 }
 
+/** False only when the edited file's repo surely has no remote: a ship has nowhere to go. */
+function editRepoHasRemote(hook) {
+  try {
+    const gitFs = require('../lib/git-fs');
+    const file = path.resolve(hook.cwd || process.cwd(), hook.tool_input.file_path);
+    return gitFs.hasRemote(gitFs.workTree(path.dirname(file))) !== false;
+  } catch {
+    return true;
+  }
+}
+
 /**
  * 2e. Edit milestones fire on the edit that reaches them — the counter stays
  * at its value on every later call, and "=== 1" / ">= 5" on the count alone
@@ -1188,7 +1199,7 @@ function editMilestoneLines(hook, isCodeEdit, editCount) {
   // B4: a file in no git repo has nothing to ship — neither the release hint nor the
   // desktop-test question (the edit still counts for the gates, as before).
   if (isCodeEdit && editCount === SHIP_NUDGE_EDITS && editInGitRepo(hook)) {
-    lines.push(
+    if (editRepoHasRemote(hook)) lines.push(
       '',
       `SHIP: ${editCount} code edits this session. Recommend /do-ship when task is done.`,
     );
