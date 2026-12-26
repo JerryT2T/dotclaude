@@ -170,8 +170,9 @@ export function insertChangelogEntry(text, version, entry, now = Date.now()) {
   const src = text || "";
   const esc = version.replace(/\./g, "\\.");
   if (new RegExp(`^##\\s.*\\bv?${esc}\\b`, "m").test(src)) return null;
-  const body = String(entry || "").replace(/^\s*##\s[^\n]*\n+/, "").trim();
-  const lines = src.split("\n");
+  const body = String(entry || "").replace(/^\s*##\s[^\n]*\n+/, "").trim().replace(/\r\n/g, "\n");
+  const eol = src.includes("\r\n") ? "\r\n" : "\n";
+  const lines = src.split(/\r?\n/);
   const idx = lines.findIndex((l) => /^##\s.*\d+\.\d+\.\d+/.test(l));
   let heading = `## [${version}] — ${today(now)}`;
   if (idx !== -1) {
@@ -182,9 +183,9 @@ export function insertChangelogEntry(text, version, entry, now = Date.now()) {
   const block = `${heading}\n\n${body}\n`;
   if (idx === -1) {
     const pre = src.trim() ? src.replace(/\s*$/, "\n\n") : "# Changelog\n\n";
-    return `${pre}${block}`;
+    return `${pre}${block}`.replace(/\r?\n/g, eol);
   }
-  return [...lines.slice(0, idx), block, ...lines.slice(idx)].join("\n");
+  return [...lines.slice(0, idx), ...block.split("\n"), ...lines.slice(idx)].join(eol);
 }
 
 /** Bump targets (everything verifyVersionFiles checks except the editorial CHANGELOG/README) that do not carry `vNew`. */

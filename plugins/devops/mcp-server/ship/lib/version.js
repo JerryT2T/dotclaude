@@ -7,6 +7,16 @@ import { readFileSync, writeFileSync, readdirSync } from "node:fs";
 import { join, resolve, relative, isAbsolute } from "node:path";
 import { resolveGitRoot } from "./resolve-root.js";
 
+/** npm and Windows editors accept a BOM in front of a JSON file, JSON.parse does not. */
+const parseJson = (text) => JSON.parse(text.replace(/^\uFEFF/, ""));
+
+/** `obj` written the way `raw` was: BOM, line ends and indent stay, so a bump changes one line and not the file. */
+function jsonLike(raw, obj) {
+  const indent = /^\uFEFF?\s*[{[]\r?\n([ \t]+)\S/.exec(raw)?.[1] || 2;
+  const text = JSON.stringify(obj, null, indent) + "\n";
+  return (raw.startsWith("\uFEFF") ? "\uFEFF" : "") + (/\r\n/.test(raw) ? text.replace(/\n/g, "\r\n") : text);
+}
+
 /**
  * First released version heading of a changelog. `## [Unreleased]` (Keep a
  * Changelog) is a placeholder, not a version — matching it first made every
@@ -31,7 +41,7 @@ export function detectProjectType(cwd = process.cwd()) {
     return "plugin";
   } catch {
     try {
-      const pkg = JSON.parse(readFileSync(join(cwd, "package.json"), "utf8"));
+      const pkg = parseJson(readFileSync(join(cwd, "package.json"), "utf8"));
       if (pkg.version) return "npm";
     } catch { /* skip */ }
     try {
@@ -53,7 +63,7 @@ export function detectHaManifest(cwd = process.cwd()) {
     const base = join(cwd, "custom_components");
     for (const d of readdirSync(base, { withFileTypes: true }).filter((e) => e.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))) {
       try {
-        const raw = JSON.parse(readFileSync(join(base, d.name, "manifest.json"), "utf8"));
+        const raw = parseJson(readFileSync(join(base, d.name, "manifest.json"), "utf8"));
         if (typeof raw.version === "string") return `custom_components/${d.name}/manifest.json`;
       } catch { /* no manifest here */ }
     }
@@ -69,15 +79,15 @@ export function detectHaManifest(cwd = process.cwd()) {
 export function readVersion(cwd = process.cwd(), versionFiles = []) {
   const type = detectProjectType(cwd);
   if (type === "plugin") {
-    const raw = JSON.parse(readFileSync(join(cwd, ".claude-plugin", "plugin.json"), "utf8"));
+    const raw = parseJson(readFileSync(join(cwd, ".claude-plugin", "plugin.json"), "utf8"));
     return { version: raw.version, type, file: ".claude-plugin/plugin.json" };
   }
   if (type === "npm") {
-    const raw = JSON.parse(readFileSync(join(cwd, "package.json"), "utf8"));
+    const raw = parseJson(readFileSync(join(cwd, "package.json"), "utf8"));
     return { version: raw.version, type, file: "package.json" };
   }
   if (type === "marketplace") {
-    const raw = JSON.parse(readFileSync(join(cwd, ".claude-plugin", "marketplace.json"), "utf8"));
+    const raw = parseJson(readFileSync(join(cwd, ".claude-plugin", "marketplace.json"), "utf8"));
     return { version: raw.metadata.version, type, file: ".claude-plugin/marketplace.json" };
   }
   if (Array.isArray(versionFiles) && versionFiles.length > 0) {
@@ -86,7 +96,7 @@ export function readVersion(cwd = process.cwd(), versionFiles = []) {
   }
   const ha = detectHaManifest(cwd);
   if (ha) {
-    const raw = JSON.parse(readFileSync(join(cwd, ha), "utf8"));
+    const raw = parseJson(readFileSync(join(cwd, ha), "utf8"));
     return { version: raw.version, type: "home-assistant", file: ha };
   }
   return { version: null, type: null, file: null };
@@ -125,7 +135,7 @@ export function updateVersionFiles(oldVersion, newVersion, cwd = process.cwd(), 
     const absPath = join(cwd, relPath);
     try {
       const raw = readFileSync(absPath, "utf8");
-      const obj = JSON.parse(raw);
+      const obj = parseJson(raw);
       const nested = field.split(".");
       let target = obj;
       for (let i = 0; i < nested.length - 1; i++) target = target[nested[i]];
@@ -136,7 +146,7 @@ export function updateVersionFiles(oldVersion, newVersion, cwd = process.cwd(), 
         // Force-set to newVersion regardless of current value.
         // Prevents silent drift when a satellite file is already out of sync.
         target[key] = newVersion;
-        writeFileSync(absPath, JSON.stringify(obj, null, 2) + "\n");
+        writeFileSync(absPath, jsonLike(raw, obj));
         results.push({ file: relPath, updated: true });
       } else {
         results.push({ file: relPath, updated: false, reason: "field missing or not a string" });
@@ -169,7 +179,7 @@ export function updateVersionFiles(oldVersion, newVersion, cwd = process.cwd(), 
     const absPath = join(cwd, ".claude-plugin", "marketplace.json");
     try {
       const raw = readFileSync(absPath, "utf8");
-      const obj = JSON.parse(raw);
+      const obj = parseJson(raw);
       if (Array.isArray(obj.plugins)) {
         let changed = false;
         for (const p of obj.plugins) {
@@ -179,7 +189,7 @@ export function updateVersionFiles(oldVersion, newVersion, cwd = process.cwd(), 
           }
         }
         if (changed) {
-          writeFileSync(absPath, JSON.stringify(obj, null, 2) + "\n");
+          writeFileSync(absPath, jsonLike(raw, obj));
           results.push({ file: ".claude-plugin/marketplace.json (plugins[])", updated: true });
         }
       }
@@ -190,7 +200,7 @@ export function updateVersionFiles(oldVersion, newVersion, cwd = process.cwd(), 
   const updateNestedPluginJsonFiles = () => {
     try {
       const mktRaw = readFileSync(join(cwd, ".claude-plugin", "marketplace.json"), "utf8");
-      const mkt = JSON.parse(mktRaw);
+      const mkt = parseJson(mktRaw);
       if (Array.isArray(mkt.plugins)) {
         for (const p of mkt.plugins) {
           if (p.source) {
@@ -243,7 +253,7 @@ export function updateVersionFiles(oldVersion, newVersion, cwd = process.cwd(), 
     const mktPath = join(gitRoot, ".claude-plugin", "marketplace.json");
     try {
       const raw = readFileSync(mktPath, "utf8");
-      const obj = JSON.parse(raw);
+      const obj = parseJson(raw);
       let changed = false;
       if (typeof obj.metadata?.version === "string" && obj.metadata.version !== newVersion) {
         obj.metadata.version = newVersion;
@@ -258,7 +268,7 @@ export function updateVersionFiles(oldVersion, newVersion, cwd = process.cwd(), 
         }
       }
       if (changed) {
-        writeFileSync(mktPath, JSON.stringify(obj, null, 2) + "\n");
+        writeFileSync(mktPath, jsonLike(raw, obj));
         results.push({ file: "(repo-root) .claude-plugin/marketplace.json", updated: true });
       }
     } catch { /* no marketplace.json at repo root — skip */ }
@@ -285,7 +295,7 @@ function readDeclaredVersion({ path: relPath, key, pattern }, cwd) {
   try { content = readFileSync(absPath, "utf8"); } catch { return { error: "not found" }; }
   if (key) {
     let obj;
-    try { obj = JSON.parse(content); } catch { return { error: "not valid JSON" }; }
+    try { obj = parseJson(content); } catch { return { error: "not valid JSON" }; }
     const nested = key.split(".");
     let target = obj;
     for (let i = 0; i < nested.length - 1; i++) target = target?.[nested[i]];
@@ -293,7 +303,7 @@ function readDeclaredVersion({ path: relPath, key, pattern }, cwd) {
     if (!target || typeof target[last] !== "string") return { error: `key '${key}' missing or not a string` };
     return {
       found: target[last],
-      write: (v) => { target[last] = v; writeFileSync(absPath, JSON.stringify(obj, null, 2) + "\n"); },
+      write: (v) => { target[last] = v; writeFileSync(absPath, jsonLike(content, obj)); },
     };
   }
   if (pattern) {
@@ -331,7 +341,7 @@ export function verifyVersionFiles(expectedVersion, cwd = process.cwd(), version
 
   const checkJson = (relPath, field = "version") => {
     try {
-      const obj = JSON.parse(readFileSync(join(cwd, relPath), "utf8"));
+      const obj = parseJson(readFileSync(join(cwd, relPath), "utf8"));
       const nested = field.split(".");
       let val = obj;
       for (const k of nested) val = val[k];
@@ -371,7 +381,7 @@ export function verifyVersionFiles(expectedVersion, cwd = process.cwd(), version
 
   const checkMarketplacePlugins = () => {
     try {
-      const obj = JSON.parse(readFileSync(join(cwd, ".claude-plugin", "marketplace.json"), "utf8"));
+      const obj = parseJson(readFileSync(join(cwd, ".claude-plugin", "marketplace.json"), "utf8"));
       if (Array.isArray(obj.plugins)) {
         for (let i = 0; i < obj.plugins.length; i++) {
           const v = obj.plugins[i].version;
@@ -389,7 +399,7 @@ export function verifyVersionFiles(expectedVersion, cwd = process.cwd(), version
 
   const checkNestedPluginJsonFiles = () => {
     try {
-      const mkt = JSON.parse(readFileSync(join(cwd, ".claude-plugin", "marketplace.json"), "utf8"));
+      const mkt = parseJson(readFileSync(join(cwd, ".claude-plugin", "marketplace.json"), "utf8"));
       if (Array.isArray(mkt.plugins)) {
         for (const p of mkt.plugins) {
           if (p.source) {
@@ -435,7 +445,7 @@ export function verifyVersionFiles(expectedVersion, cwd = process.cwd(), version
 
     // marketplace.json at repo root
     try {
-      const obj = JSON.parse(readFileSync(join(gitRoot, ".claude-plugin", "marketplace.json"), "utf8"));
+      const obj = parseJson(readFileSync(join(gitRoot, ".claude-plugin", "marketplace.json"), "utf8"));
       if (typeof obj.metadata?.version === "string" && obj.metadata.version !== expectedVersion) {
         mismatches.push({ file: "(repo-root) .claude-plugin/marketplace.json (metadata)", expected: expectedVersion, found: obj.metadata.version });
       }
