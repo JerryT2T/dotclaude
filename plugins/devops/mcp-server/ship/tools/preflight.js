@@ -9,6 +9,7 @@ import { execFileSync } from "node:child_process";
 import { readdirSync, statSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { gitArgs, gitTry, currentBranch, dirtyState, commitsAhead, unpushedCommits, isWorktree, detectParentBranch, detectDefaultBranch, branchExists, fileOverlap, getConfig, parkedConceptPaths, NETWORK_TIMEOUT } from "../lib/git.js";
+import { trackRemoteBranch } from "../lib/remote-branch.js";
 import { dirtySessionWorktrees } from "../lib/worktree.js";
 import { readVersion, verifyVersionFiles } from "../lib/version.js";
 import { versionFilesSchema } from "./version-bump.js";
@@ -72,7 +73,7 @@ export function pushOwnBranch({ branch, base, defaultBranch = null, cwd, count =
 export function openEarlyDraft({ branch, base, cwd }) {
   const opts = { cwd };
   // #1202: track origin/<branch> explicitly (a narrow-refspec clone never does), so the lease is current.
-  try { gitArgs(["fetch", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`], { cwd, timeout: 60_000 }); } catch { /* not on origin yet */ }
+  trackRemoteBranch(branch, opts);
   try {
     gitArgs(["push", "-u", "origin", branch, "--force-with-lease"], { cwd, timeout: 60_000 });
   } catch (e) {

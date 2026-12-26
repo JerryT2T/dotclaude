@@ -571,6 +571,14 @@ describe("watchPRChecks", () => {
 // #442 — the remote head of a worktree ship is deleted after the merge by a
 // REST ref delete (no local checkout involved), falling back to git push.
 describe("deleteRemoteBranch (#442)", () => {
+  test("a branch GitHub deleted itself counts as deleted, an unreadable origin does not", () => {
+    const fail = (text) => () => { throw new Error(text); };
+    routeExec({ "gh api -X": fail("HTTP 422: Reference does not exist"), "git push origin": fail("remote ref does not exist"), "git ls-remote origin": "" });
+    expect(deleteRemoteBranch("claude/x")).toEqual({ ok: true, method: "already-gone" });
+    routeExec({ "gh api -X": fail("HTTP 502"), "git push origin": fail("timeout"), "git ls-remote origin": fail("timeout") });
+    expect(deleteRemoteBranch("claude/x").ok).toBe(false);
+  });
+
   test("deletes the ref through gh api first", () => {
     routeExec({ "gh api -X": "" });
     expect(deleteRemoteBranch("claude/x")).toEqual({ ok: true, method: "gh-api" });

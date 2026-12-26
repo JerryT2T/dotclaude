@@ -4,6 +4,7 @@
  */
 
 import { execFileSync } from "node:child_process";
+import { remoteBranchTip, dropTracking } from "./remote-branch.js";
 
 const DEFAULT_TIMEOUT = 30_000;
 
@@ -159,10 +160,11 @@ function restChecks(prNumber, opts) {
  * on its local branch, and the next push re-creates the remote head.
  *
  * Tries the REST ref delete first (no local checkout involved), then
- * `git push origin --delete`. Never throws — the merge already landed and a
- * failed delete is a warning, not a failure (#398 post-merge contract).
+ * `git push origin --delete`. A branch that is proven to be gone already
+ * (`delete_branch_on_merge`) counts as deleted. Never throws — the merge already
+ * landed and a failed delete is a warning, not a failure (#398 post-merge contract).
  *
- * @returns {{ ok: boolean, method?: "gh-api"|"git-push", error?: string }}
+ * @returns {{ ok: boolean, method?: "gh-api"|"git-push"|"already-gone", error?: string }}
  */
 export function deleteRemoteBranch(branch, opts = {}) {
   const errors = [];
@@ -179,6 +181,8 @@ export function deleteRemoteBranch(branch, opts = {}) {
   } catch (e) {
     errors.push(`git push --delete: ${sanitizeError(e) || "failed"}`);
   }
+  const tip = remoteBranchTip(branch, opts);
+  if (tip.known && !tip.sha) return { ok: true, method: "already-gone" };
   return { ok: false, error: errors.join("; ") };
 }
 
@@ -457,7 +461,8 @@ function mergePRWith(prNumber, base, opts, flags) {
   const warnings = [];
   if (restMerged && state === "MERGED" && !flags.skipDeleteBranch && flags.headBranch) {
     const del = deleteRemoteBranch(flags.headBranch, opts);
-    if (!del.ok) warnings.push(`merged, but the head branch was not deleted (${del.error})`);
+    if (del.ok) dropTracking(flags.headBranch, opts);
+    else warnings.push(`merged, but the head branch was not deleted (${del.error})`);
   }
 
   if (state !== "MERGED") {
