@@ -238,11 +238,11 @@ describe("commitsAhead", () => {
     expect(commitsAhead("main")).toBe(5);
   });
 
-  test("returns 0 on failure", () => {
+  test("a failed count is null, never 0 (0 reads as nothing to ship)", () => {
     route(() => {
       throw new Error("fatal");
     });
-    expect(commitsAhead("main")).toBe(0);
+    expect(commitsAhead("main")).toBeNull();
   });
 });
 

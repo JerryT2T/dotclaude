@@ -86,7 +86,7 @@ import * as guardLib from "../lib/ci-workflow-guard.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isWorktree, fileOverlap, dirtyState, gitTry, branchExists, parkedConceptPaths, unpushedCommits } from "../lib/git.js";
+import { commitsAhead, isWorktree, fileOverlap, dirtyState, gitTry, branchExists, parkedConceptPaths, unpushedCommits } from "../lib/git.js";
 import { dirtySessionWorktrees } from "../lib/worktree.js";
 import { scanConflictMarkers } from "../lib/conflict-markers.js";
 import { detectRepoMode } from "../lib/repo-mode.js";
@@ -110,6 +110,22 @@ beforeEach(() => {
 function checkByName(result, name) {
   return result.checks.find((c) => c.name === name);
 }
+
+describe("ship_preflight — unknown is never nothing", () => {
+  test("commits ahead that cannot be counted block the ship as unknown, not as \"nothing to ship\"", async () => {
+    commitsAhead.mockReturnValueOnce(null);
+    const result = await handler({ cwd: CWD });
+    expect(result.ready).toBe(false);
+    expect(result.errors.join("\n")).toMatch(/could not be counted/);
+    expect(result.errors.join("\n")).not.toMatch(/nothing to ship/);
+  });
+
+  test("the ship's own worktree that cannot be read blocks it", async () => {
+    dirtySessionWorktrees.mockReturnValue([{ path: "/r/.claude/worktrees/x", branch: "feat/topic", dirty: true, changes: null, unreadable: true }]);
+    const result = await handler({ cwd: CWD });
+    expect(result.errors.join("\n")).toMatch(/could not be read/);
+  });
+});
 
 describe("ship_preflight — session-worktree-clean gate", () => {
   test("clean case: shipping from main with no dirty session worktree → ok, ready", async () => {

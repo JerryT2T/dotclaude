@@ -164,11 +164,12 @@ export function dirtyState(opts) {
 }
 
 /**
- * Count commits ahead of base branch.
+ * Count commits ahead of base branch; null when git could not count (never 0:
+ * that reads as "nothing to ship").
  */
 export function commitsAhead(base = "main", opts) {
   const count = gitTry(["rev-list", "--count", `${base}..HEAD`], opts);
-  return count ? parseInt(count, 10) : 0;
+  return count ? parseInt(count, 10) : null;
 }
 
 /**

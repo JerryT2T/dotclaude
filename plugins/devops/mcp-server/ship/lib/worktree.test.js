@@ -134,7 +134,12 @@ describe("worktreeDirty", () => {
     expect(worktreeDirty(WT_CLEAN)).toEqual({ path: WT_CLEAN, dirty: false, changes: 0 });
   });
 
-  test("git failure reports not-dirty (no false positive)", () => {
+  test("a path that is there but cannot be read is unknown, not clean", () => {
+    execSync.mockImplementation(() => { throw new Error("ETIMEDOUT"); });
+    expect(worktreeDirty(process.cwd())).toEqual({ path: process.cwd(), dirty: true, changes: null, unreadable: true });
+  });
+
+  test("git failure on a path that is gone reports not-dirty (no false positive)", () => {
     execSync.mockImplementation(() => {
       throw new Error("path gone");
     });

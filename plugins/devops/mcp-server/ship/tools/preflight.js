@@ -362,6 +362,7 @@ export async function handler(params) {
   const ahead = commitsAhead(aheadRef, opts);
   const noAheadError = ahead === 0 ? `No commits ahead of ${base} — nothing to ship` : null;
   if (noAheadError) errors.push(noAheadError);
+  if (ahead === null) errors.push(`Commits ahead of ${aheadRef} could not be counted (git rev-list failed) — unknown, not zero; fetch ${base} and retry`);
   checks.push({ name: "commits-ahead", value: ahead, ok: ahead > 0 });
 
   // 7. Unpushed commits (must be 0 before shipping; skip when no remote). The ship's own
@@ -561,7 +562,7 @@ export async function handler(params) {
       checks.push({ name: "session-worktree-clean", ok: true });
     } else {
       for (const wt of dirtyWts) {
-        const desc = `Session worktree '${wt.path}' (branch '${wt.branch || "detached"}') has ${wt.changes} uncommitted change(s)`;
+        const desc = `Session worktree '${wt.path}' (branch '${wt.branch || "detached"}') ${wt.unreadable ? "could not be read (git status failed), so uncommitted changes are unknown" : `has ${wt.changes} uncommitted change(s)`}`;
         // Hard-block ONLY the worktree that belongs to THIS ship — its branch is
         // the branch (or base) being shipped. An unrelated session worktree (a
         // different concurrent session — common when several agents run in
