@@ -56,7 +56,8 @@
  *   with the directory in effect at the wrapper and its own `cd`s (which do
  *   not leak out). A here-doc that is content (`cat > f <<EOF`) is not.
  *   Also followed: `$(…)` and backticks, in quotes and unquoted here-docs too,
- *   and `cat <<EOF | bash`. Not seen: `ssh host '…'`, `eval "…"`, `bash <<< "…"`.
+ *   `cat <<EOF | bash`, `echo '…' | bash`, `bash <<< '…'`, `eval '…'`, `iex '…'`
+ *   and `wsl git …`. Not seen: `ssh host '…'`, a script file, a git alias.
  *
  *   Read-only git commands (status, log, diff, fetch, branch listing) pass
  *   through untouched.
@@ -75,12 +76,12 @@
 // A lib that fails to load (half-written during a plugin update, version skew)
 // makes this hook a silent no-op instead of a hook error on every Bash call
 // (AUD-028).
-let gitOut, gitRun, hasNoCommits, isFirstCommitOnly, insideSafe, sentinelActive, isLinkedWorktree, gitCommonDir, samePath, isFastForwardOfMain, branchFix, foreignFix, threadWorktreeFor, ownWorktreeDecided, BYPASS, isCloud, gitCommandRe, gitSegments, unattributedGitWrite, WORD_END, remoteDeleteTargets, shellOfTool, harmlessWrite, pushDestinations, switchTarget;
+let gitOut, gitRun, hasNoCommits, isFirstCommitOnly, insideSafe, sentinelActive, isLinkedWorktree, gitCommonDir, samePath, isFastForwardOfMain, branchFix, foreignFix, threadWorktreeFor, ownWorktreeDecided, BYPASS, isCloud, gitCommandRe, gitSegments, unattributedGitWrite, WORD_END, remoteDeleteTargets, shellOfTool, harmlessWrite, discardsWork, pushDestinations, switchTarget;
 try {
   require('../lib/plugin-guard');
   ({ gitCommandRe, gitSegments, unattributedGitWrite, isFastForwardOfMain, WORD_END, remoteDeleteTargets } = require('../lib/ship-guard-match'));
   ({ shellOfTool } = require('../lib/shell-scan'));
-  ({ harmlessWrite, pushDestinations, switchTarget } = require('../lib/git-reach'));
+  ({ harmlessWrite, discardsWork, pushDestinations, switchTarget } = require('../lib/git-reach'));
   ({ gitOut, gitRun } = require('../lib/git-timeout'));
   ({ hasNoCommits, isFirstCommitOnly } = require('../lib/empty-repo'));
   ({ insideSafe } = require('../lib/thread-rights'));
@@ -100,7 +101,7 @@ try {
 // `git -c k=v commit` are caught; a commit message or echo that merely
 // mentions "git commit" is not (lib/ship-guard-match.js).
 const WRITE_PATTERNS = [
-  'commit', 'merge', 'rebase', 'cherry-pick', 'revert', String.raw`reset\s+--hard`,
+  'commit', 'merge', 'rebase', 'cherry-pick', 'revert', String.raw`reset\s+(?:\S+\s+)*--ha(?:rd?)?`,
   'apply', 'am', 'restore', String.raw`checkout\s+(?:--ours|--theirs|--patch|-p)`,
   'clean', String.raw`stash\s+(?:pop|drop|apply|clear)`, 'update-ref',
 ].map(rest => gitCommandRe(rest + WORD_END));
@@ -125,6 +126,12 @@ const onlySetupPush = (cmd) => !/push|\$|`/i.test(cmd.replace(SETUP_PUSH, '$1'))
 
 function currentBranch(cwd) {
   return gitOut(cwd, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
+}
+
+/** Is `word` of `git checkout <word>` a file, not a branch? */
+function isTrackedFile(cwd, word) {
+  try { if (!require('fs').existsSync(require('path').resolve(cwd, word))) return false; } catch { return false; }
+  return gitOut(cwd, ['rev-parse', '--verify', '--quiet', `${word}^{commit}`]) === null;
 }
 
 function isGitRepo(cwd) {
@@ -241,7 +248,7 @@ process.stdin.on('end', () => {
   for (const seg of segments) {
     const dir = seg.dir || cwd;
     const push = matches(seg, [PUSH_PATTERN]);
-    const other = matches(seg, WRITE_PATTERNS) && !harmlessWrite(seg.argv);
+    const other = (matches(seg, WRITE_PATTERNS) && !harmlessWrite(seg.argv)) || discardsWork(seg.argv, (word) => isTrackedFile(dir, word));
     const head = heads.step(seg, dir);
     if (push) pushes.push({ dir, argv: seg.argv, head });
     if (!other && !push) continue;
