@@ -26,7 +26,7 @@ keep git clean, block risky moves and stop context waste.
 - **Runs while you are away** — `/do-run` works off a backlog, a task or the leftover weekly budget, and ships each item
 - **Per-project tuning** — extend any skill with a `reference.md`, no fork
 
-<!--devops:count:hooks-->137<!--/devops:count:hooks--> hooks ·
+<!--devops:count:hooks-->138<!--/devops:count:hooks--> hooks ·
 <!--devops:count:skills-->15<!--/devops:count:skills--> skills ·
 <!--devops:count:agents-->12<!--/devops:count:agents--> agents ·
 ~0.7M tokens/week overhead (1–4 % of a Max plan), paid back 1.5–6× by the
@@ -540,7 +540,7 @@ A different stack: extend the skills per project — see [Customize](#customize)
 </details>
 
 <details>
-<summary><strong>Hooks</strong> — <!--devops:count:hooks-->137<!--/devops:count:hooks--> hooks by lifecycle and by category</summary>
+<summary><strong>Hooks</strong> — <!--devops:count:hooks-->138<!--/devops:count:hooks--> hooks by lifecycle and by category</summary>
 
 ```
 SessionStart  ──>  UserPromptSubmit  ──>  PreToolUse  ──>  PostToolUse  ──>  Stop
@@ -585,7 +585,7 @@ SessionStart  ──>  UserPromptSubmit  ──>  PreToolUse  ──>  PostToolU
 - `prompt.flow.open-url` — Opens a local page in the default browser when the prompt is the card widget's open p…
 - `prompt.batch.collect` — Collect mode for `/do-batch`: while active, blocks the user prompt (JSON `decision: "…
 - `prompt.run.contract` — Arm, refresh or pre-arm the do-run RUN CONTRACT from the prompt (run-contract spec B,…
-- `prompt.poweroff.hint` — Names an armed power-off of this session's autonomous run and the command that cancels i…
+- `prompt.poweroff.hint` — The person writes in the session whose autonomous run armed a power-off: they are bac…
 - `prompt.flow.silent-turn` — Detects background/cron-injected prompts and marks the turn as "silent" so post.flow.…
 - `prompt.thread.notices` — Five things at the first prompts of a Claude Projects thread.
 - `prompt.cleanup.gate` — Claude Projects thread form of the /auto-cleanup Dry-Run confirm (lib/cleanup-gate.js…
@@ -779,7 +779,6 @@ SessionStart  ──>  UserPromptSubmit  ──>  PreToolUse  ──>  PostToolU
 
 - `ss.run.task` *(SessionStart)*
 - `prompt.run.contract` *(UserPromptSubmit)*
-- `prompt.poweroff.hint` *(UserPromptSubmit)*
 - `prompt.burn.resume` *(UserPromptSubmit)*
 - `pre.agent.model` *(PreToolUse)*
 - `pre.agent.apicredit` *(PreToolUse)*
@@ -848,6 +847,7 @@ SessionStart  ──>  UserPromptSubmit  ──>  PreToolUse  ──>  PostToolU
 - `ss.setup.firstrun` *(SessionStart)*
 - `ss.backup.stale` *(SessionStart)*
 - `ss.ci.workflows.sweep` *(SessionStart)*
+- `prompt.poweroff.hint` *(UserPromptSubmit)*
 - `prompt.thread.notices` *(UserPromptSubmit)*
 - `prompt.hook.hardend` *(UserPromptSubmit)*
 - `prompt.cloud.wake` *(UserPromptSubmit)*
@@ -907,7 +907,7 @@ plugins/
 │   ├── .claude-plugin/plugin.json ← Plugin manifest (SemVer, tags v0.x.y)
 │   ├── .mcp.json                  ← MCP servers: completion card, ship, issues
 │   ├── CONVENTIONS.md             ← Naming, versioning, extension rules
-│   ├── hooks/                     ← <!--devops:count:hooks-->137<!--/devops:count:hooks--> hooks (JS) registered in hooks/dispatch/manifest.json
+│   ├── hooks/                     ← <!--devops:count:hooks-->138<!--/devops:count:hooks--> hooks (JS) registered in hooks/dispatch/manifest.json
 │   ├── skills/                    ← <!--devops:count:skills-->15<!--/devops:count:skills--> skill definitions (SKILL.md)
 │   ├── agents/                    ← <!--devops:count:agents-->12<!--/devops:count:agents--> agent definitions
 │   ├── mcp-server/                ← Card renderer + Desktop widget, ship tools, issue matching
