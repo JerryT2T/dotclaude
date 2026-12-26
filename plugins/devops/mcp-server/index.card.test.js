@@ -1455,7 +1455,7 @@ describe("render_completion_card — concept close-out after the implement ship 
       expect(live).toContain("› " + link);
       expect(live).toMatch(/Abschlussbericht wartet/);
       // Dead: the registry pid belongs to a process that already exited.
-      const deadPid = spawnSync(process.execPath, ["-e", "0"]).pid;
+      const deadPid = 2147483632; // a freed pid can be reused at once on Windows; this one is never handed out
       writeFileSync(join(reg, "4321.json"), JSON.stringify({ port: 4321, pid: deadPid }));
       const dead = await cardText({ ...kept, summary: "x", lang: "de", session_id: "test-closeout-dead", cwd });
       expect(dead).not.toContain("localhost");

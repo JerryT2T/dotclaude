@@ -146,7 +146,7 @@ describe("isMcpServerAlive — heartbeat PID probe", () => {
       fs.writeFileSync(file, String(process.pid));
       expect(isMcpServerAlive("dotclaude")).toBe(true);
       // A child that has already exited leaves a PID nobody answers for.
-      const gone = spawnSync(process.execPath, ["-e", "0"]).pid;
+      const gone = 2147483632; // a freed pid can be reused at once on Windows; this one is never handed out
       fs.writeFileSync(file, String(gone));
       expect(isMcpServerAlive("dotclaude")).toBe(false);
       fs.writeFileSync(file, "not-a-pid");
