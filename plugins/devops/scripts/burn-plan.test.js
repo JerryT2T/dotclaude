@@ -2027,4 +2027,18 @@ describe("2026-12-26 audit — wrong stops, no stops and wrong estimates on the 
     }
     expect(g.decision).not.toBe("pause");
   });
+
+  test("a run whose burn is off goes on after the weekly reset", () => {
+    const later = NOW + 31 * 3600000;
+    const u = bp.normalizeUsage({ ...raw({ weeklyUsed: 2, weeklyResetMin: 167 * 60 }), timestamp: new Date(later).toISOString() }, later, 2);
+    const off = bp.burnOff(stateFor(p, q, u0), "user", NOW);
+    const g = bp.gate(off, u, later, null);
+    expect(g.decision).toBe("spawn");
+    expect(Date.parse(g.state.weekResetAt)).toBeGreaterThan(later);
+    // the same when the resume after the reset could not read the usage
+    const r = bp.applyResume(bp.pauseState(stateFor(p, q, u0), { reason: "window" }, NOW), { trigger: "auto", choice: "continue", usage: blind, nowMs: later });
+    expect(r).toMatchObject({ applied: "off", why: "week-reset" });
+    expect(bp.gate(r.state, u, later, null).decision).toBe("spawn");
+    expect(bp.gate(r.state, blind, later, null).decision).toBe("hold");
+  });
 });

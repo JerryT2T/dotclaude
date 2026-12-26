@@ -1256,6 +1256,12 @@ function gate(state, usage, nowMs, calibration, { claim = true, env = {} } = {})
   }
   const cal = calibrationFor(calibration, (s.plan && s.plan.planName) || (usage && usage.plan));
   const burnActive = !!(s.burn && s.burn.active);
+  // A run with the burn off burns no budget that a weekly reset could end: it goes on in the new week.
+  if (!burnActive && s.weekResetAt && nowMs >= Date.parse(s.weekResetAt)) {
+    s.weekResetAt = null;
+    if (s.target) s.target = { ...s.target, stale: true };
+  }
+  if (!s.weekResetAt && usage && usage.ok && usage.weeklyResetMin > 0) s.weekResetAt = iso(nowMs + usage.weeklyResetMin * 60000);
   const runProfile = burnActive ? s.profile : 'standard';
   const refill = burnActive && s.refill && s.refill.enabled ? s.refill : null;
   // A run with the burn switched off is a normal session: it yields to nobody.
