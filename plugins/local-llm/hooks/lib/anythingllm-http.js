@@ -43,31 +43,40 @@ function requestJson({ baseUrl, path, method = 'GET', apiKey, body, timeoutMs = 
     if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
 
     const lib = parsed.protocol === 'https:' ? https : http;
-    const req = lib.request(
-      {
-        protocol: parsed.protocol,
-        hostname: parsed.hostname.replace(/^\[|\]$/g, ''),
-        port: parsed.port || (parsed.protocol === 'https:' ? 443 : 80),
-        path: parsed.pathname + parsed.search,
-        method,
-        headers,
-        timeout: timeoutMs,
-      },
-      (res) => {
-        const chunks = [];
-        res.on('data', (c) => chunks.push(c));
-        res.on('end', () => {
-          const raw = Buffer.concat(chunks).toString('utf8');
-          let data = null;
-          try { data = raw ? JSON.parse(raw) : null; } catch { data = raw; }
-          resolve({
-            ok: res.statusCode >= 200 && res.statusCode < 300,
-            status: res.statusCode,
-            data,
+    let req;
+    // request() throws on a protocol or a header value it cannot send (a key pasted with an ellipsis).
+    try {
+      req = lib.request(
+        {
+          protocol: parsed.protocol,
+          hostname: parsed.hostname.replace(/^\[|\]$/g, ''),
+          port: parsed.port || (parsed.protocol === 'https:' ? 443 : 80),
+          path: parsed.pathname + parsed.search,
+          method,
+          headers,
+          timeout: timeoutMs,
+        },
+        (res) => {
+          const chunks = [];
+          res.on('data', (c) => chunks.push(c));
+          // The backend died mid-answer: 'end' never comes, and req gets no 'error' any more.
+          res.on('error', (err) => resolve({ ok: false, errorType: 'connection_lost', error: `Connection lost during the answer: ${err.message}` }));
+          res.on('end', () => {
+            const raw = Buffer.concat(chunks).toString('utf8');
+            let data = null;
+            try { data = raw ? JSON.parse(raw) : null; } catch { data = raw; }
+            resolve({
+              ok: res.statusCode >= 200 && res.statusCode < 300,
+              status: res.statusCode,
+              data,
+            });
           });
-        });
-      }
-    );
+        }
+      );
+    } catch (err) {
+      resolve({ ok: false, errorType: 'bad_request', error: err.message });
+      return;
+    }
 
     req.on('timeout', () => {
       req.destroy();
