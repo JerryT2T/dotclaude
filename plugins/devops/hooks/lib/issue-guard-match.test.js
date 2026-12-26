@@ -224,6 +224,25 @@ describe("gh api issue writes (R10)", () => {
     expect(isRawIssueWriteCommand(cmd)).toBe(false);
   });
 
+  test.each([
+    ["assign a pull request", "gh api -X POST repos/o/r/issues/7/assignees -f 'assignees[]=X'"],
+    ["implicit POST", "gh api repos/{owner}/{repo}/issues/7/assignees -f assignees[]=X"],
+    ["unassign", 'gh api --method DELETE "repos/o/r/issues/7/assignees" -f "assignees[]=X"'],
+  ])("assignees only: %s → not a write", (_name, cmd) => {
+    expect(isRawIssueWriteCommand(cmd)).toBe(false);
+  });
+
+  test.each([
+    ["PATCH on assignees", "gh api -X PATCH repos/o/r/issues/7/assignees -f assignees[]=X"],
+    ["a second method wins", "gh api -X POST repos/o/r/issues/7/assignees -X PATCH -f a=b"],
+    ["edit chained after it", "gh api -X POST repos/o/r/issues/7/assignees -f assignees[]=X && gh issue edit 7 --title y"],
+    ["labels chained after it", "gh api repos/o/r/issues/7/assignees -f assignees[]=X; gh api repos/o/r/issues/7/labels -f labels[]=bug"],
+    ["state change that names the path", "gh api -X PATCH repos/o/r/issues/7 -f state=closed -f body='repos/o/r/issues/7/assignees'"],
+    ["issue create that names the path", "gh api repos/o/r/issues -f title=x -f body='repos/o/r/issues/7/assignees'"],
+  ])("assignees: %s → still a write", (_name, cmd) => {
+    expect(isRawIssueWriteCommand(cmd)).toBe(true);
+  });
+
   test("a marked gh api write counts as marked", () => {
     expect(hasSetupIssueMarker("gh api -X POST repos/a/b/issues -f title=x  # via setup-issue")).toBe(true);
   });

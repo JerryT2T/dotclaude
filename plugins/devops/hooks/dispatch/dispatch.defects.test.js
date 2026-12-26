@@ -157,3 +157,15 @@ describe("title-work in a cloud container", () => {
     expect(r.stdout).toMatch(/ccd_session_mgmt/);
   });
 });
+
+describe("issue guard: assigning is no issue write", () => {
+  const assign = "gh api -X POST repos/o/r/issues/7/assignees -f 'assignees[]=X'";
+  test("the assignees call passes", { timeout: 60_000 }, () => {
+    expect(bash("i", "t1", assign).stderr).not.toMatch(/issue write/);
+  });
+  test("an edit in the same command is still blocked", { timeout: 60_000 }, () => {
+    const r = bash("i", "t2", `${assign} && gh issue edit 7 --title y`);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toMatch(/issue write/);
+  });
+});
