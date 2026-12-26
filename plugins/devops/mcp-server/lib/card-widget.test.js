@@ -32,7 +32,7 @@ const terminal = { CLAUDE_CODE_ENTRYPOINT: "cli" };
 // The widget's text colours (card-widget.js COLOR): host tokens, so the
 // light theme has its own counterpart; the dark-tuned literals only survive
 // on the bar graphics.
-const DIM = "color-mix(in srgb, #7d84a8 75%, var(--text-primary))";
+const DIM = "color-mix(in srgb, #7d84a8 65%, var(--text-primary))";
 const RED = "color-mix(in srgb, var(--text-danger) 55%, var(--text-secondary))";
 const YELLOW = "color-mix(in srgb, var(--text-warning) 40%, var(--text-secondary))";
 const LILAC = "color-mix(in srgb, var(--text-tint-violet) 60%, var(--text-secondary))";
