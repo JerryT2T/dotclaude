@@ -12,7 +12,7 @@
 'use strict';
 
 const { maskNonProse } = require('./issue-refs');
-const { clauseAt, isAsking, isRefused } = require('./prompt-clause');
+const { foldUmlauts, clauseAt, isAsking, isRefused } = require('./prompt-clause');
 
 const FILL = '(?:(?:mal|bitte|jetzt|nochmal|kurz|erst|erstmal|einfach|dann|neu|please|now)\\s+)*';
 const ART = '(?:(?:die|den|das|der|the|my|our|unsere?n?|eine?n?|a|an)\\s+)?';
@@ -36,7 +36,7 @@ const OCCASION = /(?:\b(?:beim|nach|bei|vor|seit|after|on|during|before|der|steh
  * @returns {boolean}
  */
 function isStartIntent(text) {
-  const lower = maskNonProse(text).toLowerCase();
+  const lower = foldUmlauts(maskNonProse(text)).toLowerCase();
   if (BARE_START.test(lower) || PREVIEW_ONLY.test(lower)) return true;
   const ordered = (re, last) => [...lower.matchAll(re)].some((m) => {
     const { before, after } = clauseAt(lower, m.index, m.index + m[0].length);

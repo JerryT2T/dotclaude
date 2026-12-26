@@ -404,3 +404,7 @@ describe("a question about the scope arms nothing", () => {
     expect(S.detectCommand(p).mentioned).toBe(on);
   });
 });
+
+test("umlauts typed as ae/oe/ue arm strict", () => {
+  expect(S.detectCommand("bitte nur das aendern").route).toBe("task");
+});

@@ -97,7 +97,7 @@
 
 const { RENAMED, FOLDED, modeForPhrase } = require('./skill-names');
 const { gatedSkills } = require('./features');
-const { clauseAt, isAsking, isRefused } = require('./prompt-clause');
+const { foldUmlauts, clauseAt, isAsking, isRefused } = require('./prompt-clause');
 
 /** Skills owned by a dedicated UserPromptSubmit hook: `do-ship`
  *  (prompt.ship.detect), `do-batch` (prompt.batch.collect). Strict is no
@@ -227,7 +227,7 @@ const GLUE_CHAR_RE = /[\p{L}\p{N}_\-/\\]/u;
 /** Lowercase + collapse whitespace + straighten typographic apostrophes, so
  *  phrases compare with plain indexOf. Apply to haystack and needle alike. */
 function normalizeForMatch(text) {
-  return String(text).toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, ' ');
+  return foldUmlauts(text).toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, ' ');
 }
 
 /** Straight / curly single quotes only count at a word edge ("doesn't"). */

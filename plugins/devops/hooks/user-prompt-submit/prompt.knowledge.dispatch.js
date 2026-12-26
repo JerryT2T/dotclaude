@@ -350,7 +350,7 @@ process.stdin.on('end', () => {
   const rawMessage = require('../lib/prompt-text').rawPrompt(hook);
   const userMessage = require('../lib/prompt-text').ownWords(rawMessage).toLowerCase();
   // Code fences and pasted log lines name no topic.
-  const topicText = require('../lib/issue-refs').maskPasted(require('../lib/prompt-text').ownWords(rawMessage)).toLowerCase();
+  const topicText = require('../lib/prompt-clause').foldUmlauts(require('../lib/issue-refs').maskPasted(require('../lib/prompt-text').ownWords(rawMessage))).toLowerCase();
   if (!userMessage || userMessage.length < 5) process.exit(0);
 
   const sessionId = hook.session_id || 'unknown';

@@ -310,7 +310,7 @@ function numberRuns(prose) {
  */
 function issueRefs(message) {
   if (typeof message !== 'string' || !message) return { track: [], ask: [] };
-  const prose = maskNonProse(message);
+  const prose = require('./prompt-clause').foldUmlauts(maskNonProse(message));
   const track = [];
   const mentioned = [];
   for (const run of numberRuns(prose)) {

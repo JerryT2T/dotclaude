@@ -380,8 +380,8 @@ function detectCommand(text) {
   const task = WORD_TASK_RE.exec(text);
   if (task) return { mentioned: true, route: 'task', rest: task[1].trim(), via: 'word' };
 
-  const prose = proseOnly(text).toLowerCase();
-  const { clauseAt } = require('./prompt-clause');
+  const { clauseAt, foldUmlauts } = require('./prompt-clause');
+  const prose = foldUmlauts(proseOnly(text)).toLowerCase();
   if ([...prose.matchAll(LITERAL_SCOPE_RE)].some(m => !SCOPE_ASKED_RE.test(clauseAt(prose, m.index, m.index + m[0].length).before))) {
     return { mentioned: true, route: 'task', rest: text.trim(), via: 'phrase' };
   }

@@ -35,7 +35,7 @@ const CONTINUE = [
 
 /** True when the prompt continues whatever was interrupted. */
 function isContinuation(prompt) {
-  const p = String(prompt || '').trim();
+  const p = require('./prompt-clause').foldUmlauts(prompt || '').trim();
   if (!p || p.length > 120) return false;
   return CONTINUE.some((re) => re.test(p));
 }
