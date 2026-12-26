@@ -14,7 +14,9 @@ const os = require("os");
 const path = require("path");
 const { spawnSync } = require("child_process");
 
-const HEAD_BYTES = 64 * 1024;
+const CHUNK_BYTES = 64 * 1024;
+/** A pasted image or log in the first prompt puts the first `cwd` far beyond one chunk. */
+const HEAD_BYTES = 8 * 1024 * 1024;
 
 /** Claude Desktop's throwaway session folders are no projects. */
 const SCRATCH_WORKSPACE = /[\\/]scratch[\\/]workspaces[\\/]/i;
@@ -23,17 +25,29 @@ function configRoot(env = process.env) {
   return env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude");
 }
 
+function cwdOfLine(line) {
+  if (!line.includes('"cwd"')) return null;
+  try { const o = JSON.parse(line); return o && typeof o.cwd === "string" && o.cwd ? o.cwd : null; } catch { return null; /* partial last line */ }
+}
+
 /** First `cwd` found in the head of a transcript, or null. */
 function cwdFromHead(file) {
   let fd;
   try {
     fd = fs.openSync(file, "r");
-    const buf = Buffer.alloc(HEAD_BYTES);
-    const n = fs.readSync(fd, buf, 0, HEAD_BYTES, 0);
-    for (const line of buf.toString("utf8", 0, n).split(/\r?\n/)) {
-      if (!line.includes('"cwd"')) continue;
-      try { const o = JSON.parse(line); if (o && typeof o.cwd === "string" && o.cwd) return o.cwd; } catch { /* partial last line */ }
+    const buf = Buffer.alloc(CHUNK_BYTES);
+    let open = []; // chunks of the line that has no end yet
+    for (let pos = 0, n; pos < HEAD_BYTES && (n = fs.readSync(fd, buf, 0, CHUNK_BYTES, pos)) > 0; pos += n) {
+      let from = 0;
+      for (let nl; (nl = buf.subarray(0, n).indexOf(10, from)) !== -1; from = nl + 1) {
+        const line = Buffer.concat([...open, buf.subarray(from, nl)]).toString("utf8");
+        open = [];
+        const cwd = cwdOfLine(line);
+        if (cwd) return cwd;
+      }
+      open.push(Buffer.from(buf.subarray(from, n)));
     }
+    return cwdOfLine(Buffer.concat(open).toString("utf8"));
   } catch { /* unreadable */ } finally { if (fd !== undefined) try { fs.closeSync(fd); } catch { /* ignore */ } }
   return null;
 }
