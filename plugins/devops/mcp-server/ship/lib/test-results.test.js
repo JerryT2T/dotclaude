@@ -1,6 +1,6 @@
 import { describe, test, expect, beforeEach, afterEach } from "vitest";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -62,6 +62,18 @@ describe("treeKey", () => {
     expect(treeKey(dir).treeHash).toBe(base);
     writeFileSync(join(dir, "untracked.txt"), "x");
     expect(treeKey(dir).treeHash).not.toBe(base);
+  });
+
+  test("a same-size edit in the second of the last commit is not missed", () => {
+    git("config", "core.trustctime", "false");
+    const then = Math.floor(Date.now() / 1000) - 60;
+    utimesSync(join(dir, "a.txt"), then, then);
+    git("add", "--renormalize", "a.txt");
+    git("update-index", "--refresh");
+    writeFileSync(join(dir, "a.txt"), "two\n");
+    utimesSync(join(dir, "a.txt"), then, then);
+    utimesSync(join(dir, ".git", "index"), then, then);
+    expect(treeKey(dir).treeHash).not.toBe(git("rev-parse", "HEAD^{tree}"));
   });
 
   test("outside a git repo → null", () => {
