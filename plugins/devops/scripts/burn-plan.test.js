@@ -33,6 +33,7 @@ function raw({ weeklyUsed = 70, weeklyResetMin = 30 * 60, sessionUsed = 10, sess
   };
 }
 const usage = (o = {}, maxAge = 10) => bp.normalizeUsage(raw(o), NOW, maxAge);
+const noWindowUsage = (o) => bp.normalizeUsage({ ...raw(o), session: undefined, plan: "Ultra" }, NOW, 10);
 const task = (id, size = "M", priority = "P2", extra = {}) => ({ id, task: id, size, priority, ...extra });
 
 function stateFor(plan, queue, u, extra = {}) {
@@ -366,6 +367,27 @@ describe("targets — how much of the week stays, and when the burn ends by itse
     expect(all).toMatch(/bis 99 % \(du hast „alles“ gesagt\)/);
     expect(all).not.toMatch(/hebt das auf/);
     expect(all).toMatch(/der PC bleibt an\.$/);
+  });
+});
+
+describe("every end time the burn shows names its reason (#1429)", () => {
+  const off = (u) => bp.deriveTarget({ usage: u, nowMs: NOW, pc: "off" });
+  const line = (u, t = off(u)) => bp.startLine({ ok: true }, t, u);
+
+  test("start line without a 5-hour window: a fixed night length, maybe before the week target", () => {
+    expect(line(noWindowUsage())).toMatch(/Ende spätestens [^·]*\(feste 8 Stunden ab jetzt, weil der Plan kein 5h-Fenster hat und der PC ausgehen soll – auch wenn das Wochenziel dann noch nicht erreicht ist\)/);
+  });
+
+  test("start line: the other reasons", () => {
+    expect(line(usage())).toMatch(/Ende spätestens [^·]*\(letzter 5h-Reset dieser Nacht\)/);
+    expect(line(noWindowUsage({ weeklyResetMin: 180 }))).toMatch(/Ende spätestens [^·]*\(dann wird die Woche zurückgesetzt\)/);
+    const asked = bp.deriveTarget({ usage: noWindowUsage(), nowMs: NOW, horizon: 4 });
+    expect(line(noWindowUsage(), asked)).toMatch(/Ende spätestens [^·]*\(so lange, wie du gesagt hast\)/);
+  });
+
+  test("the report says why the burn's time was up", () => {
+    const r = { endReason: "horizon", week: {}, window: {}, groups: [], open: {}, target: { horizonWhy: "night" } };
+    expect(bp.formatReport(r)).toMatch(/Zeitfenster des Burns ist um \(feste 8 Stunden, weil der Plan kein 5h-Fenster hat\)/);
   });
 });
 
@@ -1590,6 +1612,13 @@ describe("brief — everything the one question needs, and the start when nobody
     expect(b).toMatchObject({ askPc: false, pc: "off", pcSource: "answer", askedBy: "A", peers: 1, activity: "act1" });
     // the activity's "everything" is in the preview
     expect(b.ifPcOff).toMatchObject({ keepPct: bp.WEEK_FLOOR_PCT, keepWhy: "all" });
+  });
+
+  test("every clock time comes with why it is one and how long it is (#1429)", () => {
+    const b = brief({ usage: noWindowUsage({ weeklyUsed: 40 }) });
+    expect(b.ifPcOff).toMatchObject({ horizonWhy: "night", horizonHours: bp.NIGHT_HOURS });
+    expect(b.ifPcOn).toMatchObject({ horizonWhy: "pc-on", horizonHours: null });
+    expect(brief().ifPcOff).toMatchObject({ horizonWhy: "windows", horizonHours: 8.3 });
   });
 
   test("a thread is never asked; 'talk first' moves the autostart ten minutes out", () => {

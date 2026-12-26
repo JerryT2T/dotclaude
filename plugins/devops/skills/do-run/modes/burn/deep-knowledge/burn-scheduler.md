@@ -66,7 +66,9 @@ Two numbers, derived once at `init` and stored as `state.target`:
 - **The horizon** (`horizonAt`): when the burn ends by itself. PC stays on →
   none, it runs until the week is at its keep. PC goes off → the last
   5-hour window that resets within 11 hours (no window: 8 hours). `--horizon`
-  (`reset`, or hours) overrides; never later than the weekly reset.
+  (`reset`, or hours) overrides; never later than the weekly reset. A time
+  shown to the user carries its reason (`horizonWhy`, in `brief` also
+  `horizonHours`) in the same sentence.
 
 `init` prints the one `startLine` that names all of it; the user can
 overrule it with a word ("alles leer", "PC bleibt an", "bis zum Reset").

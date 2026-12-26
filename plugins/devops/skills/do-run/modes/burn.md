@@ -199,8 +199,27 @@ asked: not how hard, not which sources, not the plan.
    Ohne Antwort starte ich um {autostart.fireAtLocal} mit dem Standard.
    ```
 
-   Without a 5-hour window (`ifPcOff.horizonLocal` is then eight hours out)
-   option 1 reads "… arbeitet bis {ifPcOff.horizonLocal} und bringt …".
+   **A clock time never stands without its reason** — read
+   `ifPcOff.horizonWhy`, never guess it from the time.
+
+   Without a 5-hour window (`ifPcOff.horizonWhy: "night"`) option 1 is this,
+   word for word:
+
+   ```
+   1 · 🔴 PC ausmachen (Standard) — der Burn arbeitet bis {ifPcOff.horizonLocal}: feste {ifPcOff.horizonHours} Stunden ab Start, weil der Plan kein 5h-Fenster hat, und nur bei „PC ausmachen“. Er bringt die Woche bis dahin Richtung {100 − ifPcOff.keepPct} %; dann fährt der PC herunter, sobald keine Session mehr arbeitet.
+   ```
+
+   - `usage.unknown` (also reported as `night`): the reason is "weil die
+     Nutzung gerade nicht lesbar ist", not the missing window.
+   - `ifPcOff.horizonWhy: "week-reset"` (with or without a window): option 1
+     reads "… bis {ifPcOff.horizonLocal}, weil dann die Woche zurückgesetzt
+     wird".
+   - The user named a weekly target ({Ziel} %): add this line under option 1,
+     since the time may come first:
+
+   ```
+   Bei „PC ausmachen“ kann er um {ifPcOff.horizonLocal} aufhören, bevor dein Wochenziel von {Ziel} % erreicht ist; „PC anlassen“ hat keine Uhrzeit und läuft bis {100 − ifPcOn.keepPct} %.
+   ```
 5. **Resolve.** The next prompt is the user's reply or the cron.
    - A reply ("1", "2", "aus", "anlassen", "2b", a sentence) → `CronDelete`
      the autostart job. PC answer → `burn-activity.js pc --set=<off|on>

@@ -1795,7 +1795,8 @@ const END_REASON_TEXT = {
 
 function formatReport(r) {
   const lines = [];
-  const end = r.endReason ? (END_REASON_TEXT[r.endReason] || r.endReason) : (r.status === 'finished' ? 'von Hand beendet' : 'läuft noch');
+  let end = r.endReason ? (END_REASON_TEXT[r.endReason] || r.endReason) : (r.status === 'finished' ? 'von Hand beendet' : 'läuft noch');
+  if (r.endReason === 'horizon' && r.target && r.target.horizonWhy === 'night') end += ` (feste ${NIGHT_HOURS} Stunden, weil der Plan kein 5h-Fenster hat)`;
   lines.push(`Burn: ${r.result || r.status || '?'} · ${end}${r.hours != null ? ` · ${r.hours} h` : ''}`);
   if (r.week.spentPct != null) {
     const keepNote = r.target && r.target.hardness !== 'all' && r.week.keepPct > WEEK_FLOOR_PCT
@@ -2808,13 +2809,22 @@ const KEEP_WHY_TEXT = {
   unknown: 'Reset-Zeit unbekannt',
 };
 
+/** Why the burn ends at its horizon — a clock time never stands alone (#1429). */
+const HORIZON_WHY_TEXT = {
+  windows: 'letzter 5h-Reset dieser Nacht',
+  night: `feste ${NIGHT_HOURS} Stunden ab jetzt, weil der Plan kein 5h-Fenster hat und der PC ausgehen soll – auch wenn das Wochenziel dann noch nicht erreicht ist`,
+  'week-reset': 'dann wird die Woche zurückgesetzt',
+  asked: 'so lange, wie du gesagt hast',
+};
+
 /** The one line the burn says when it starts — every decision it took for the user, in words. */
 function startLine(plan, target, usage) {
   const parts = [];
   parts.push(usage.hasWindow !== false ? 'füllt jedes 5h-Fenster bis zum Reset' : 'kein 5h-Fenster auf diesem Plan');
   parts.push(`Woche: ${round1(usage.weeklyUsed)} % verbraucht, der Burn geht bis ${round1(100 - target.keepPct)} % (${KEEP_WHY_TEXT[target.keepWhy] || target.keepWhy})`);
   if (target.hardness !== 'all' && target.keepPct > WEEK_FLOOR_PCT) parts.push('„alles leer“ im Prompt hebt das auf');
-  parts.push(target.horizonAt ? `Ende spätestens ${localStamp(Date.parse(target.horizonAt))}` : 'läuft, bis das Wochenziel erreicht ist');
+  const why = HORIZON_WHY_TEXT[target.horizonWhy];
+  parts.push(target.horizonAt ? `Ende spätestens ${localStamp(Date.parse(target.horizonAt))}${why ? ` (${why})` : ''}` : 'läuft, bis das Wochenziel erreicht ist');
   parts.push(target.pc === 'off' ? 'danach fährt der PC herunter' : 'der PC bleibt an');
   return `Burn: ${parts.join(' · ')}.`;
 }
@@ -2830,7 +2840,7 @@ function buildBrief({ usage, joined, thread, now, discuss }) {
   const fireMs = (Math.floor(now / 60000) + (discuss ? DISCUSS_MIN : Math.ceil(AUTOSTART_MIN_SEC / 60) + 1)) * 60000;
   const preview = (choice) => {
     const t = deriveTarget({ usage, nowMs: now, pc: choice, hardness: (joined && joined.hardness && joined.hardness.choice) || 'expiring', burnSpentPct: ledgerSpent(readJson(LEDGER_FILE()), usage && usage.ok && usage.weeklyResetMin != null ? now + usage.weeklyResetMin * 60000 : NaN) });
-    return { keepPct: t.keepPct, keepWhy: t.keepWhy, burnablePct: usage && usage.ok ? round1(Math.max(0, usage.weeklyRemaining - t.keepPct)) : null, horizonAt: t.horizonAt, horizonLocal: t.horizonAt ? localStamp(Date.parse(t.horizonAt)) : null };
+    return { keepPct: t.keepPct, keepWhy: t.keepWhy, burnablePct: usage && usage.ok ? round1(Math.max(0, usage.weeklyRemaining - t.keepPct)) : null, horizonAt: t.horizonAt, horizonLocal: t.horizonAt ? localStamp(Date.parse(t.horizonAt)) : null, horizonWhy: t.horizonWhy, horizonHours: t.horizonAt ? round1((Date.parse(t.horizonAt) - now) / 3600000) : null };
   };
   return {
     ok: true,
