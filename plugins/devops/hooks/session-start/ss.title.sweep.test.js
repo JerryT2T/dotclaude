@@ -202,6 +202,21 @@ describe("findStaleTitles", () => {
       expect(findB()).toEqual([]);
     });
 
+    test("another page's living bridge in the same directory does not count", () => {
+      session("C--r-app", "c2", "👉 ➜ 🧭 Older", 30);
+      const dir = path.join(tmp, "two");
+      fs.mkdirSync(path.join(dir, ".claude"), { recursive: true });
+      withCwd("c2", dir);
+      const state = path.join(dir, ".claude", "concept-active.a.json");
+      fs.writeFileSync(state, JSON.stringify({ port: 8805, html_path: "docs/concepts/a.html" }));
+      fs.writeFileSync(path.join(tmp, "dotclaude-devops-concept-state-c2"), state);
+      const entry = (port) => fs.writeFileSync(path.join(reg, `${port}.json`), JSON.stringify({ port, pid: 4242, worktree: dir, started_at: new Date(NOW - 20 * MIN).toISOString() }));
+      entry(8806);
+      expect(findB()).toHaveLength(1);
+      entry(8805);
+      expect(findB()).toEqual([]);
+    });
+
     test("no known cwd keeps a waiting concept as it is", () => {
       session("C--r-app", "cn", "👉 ➜ 🧭 Unknown", 30);
       expect(findB()).toEqual([]);

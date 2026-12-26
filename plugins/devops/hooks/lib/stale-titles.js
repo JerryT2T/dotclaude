@@ -46,6 +46,7 @@
 
 const fs = require('fs');
 const os = require('os');
+const conceptState = require('./concept-state');
 const path = require('path');
 const {
   STATUS, INTERRUPTED_PREFIX, LIMIT_PREFIX, CONCEPT_PREFIX, CONCEPT_WORKING_PREFIX, CONCEPT_OFFLINE_PREFIX,
@@ -177,11 +178,25 @@ function conceptRoots(sessionId, jsonl, tmpDir = os.tmpdir()) {
   const roots = [];
   const cwd = transcriptCwd(jsonl);
   if (cwd) roots.push(cwd);
-  try {
-    const state = fs.readFileSync(path.join(tmpDir, `dotclaude-devops-concept-state-${sessionId}`), 'utf8').trim();
-    if (state) roots.push(path.dirname(path.dirname(state)));
-  } catch { /* no pointer */ }
+  const state = launchedState(sessionId, tmpDir);
+  if (state) roots.push(path.dirname(path.dirname(state)));
   return roots;
+}
+
+/** The state path the session launched its concept watcher for, or ''. */
+function launchedState(sessionId, tmpDir = os.tmpdir()) {
+  try { return fs.readFileSync(path.join(tmpDir, `dotclaude-devops-concept-state-${sessionId}`), 'utf8').trim(); } catch { return ''; }
+}
+
+/**
+ * Is this session's concept bridge alive? Several concepts may share a
+ * directory: the session's own state file names the port, so another page's
+ * living bridge does not pass for this one.
+ */
+function conceptAlive(sessionId, jsonl, bridge) {
+  const launched = launchedState(sessionId, bridge.tmpDir);
+  const own = launched && !conceptState.isLegacy(launched) ? conceptState.read(launched) : null;
+  return bridgeAlive(conceptRoots(sessionId, jsonl, bridge.tmpDir), own ? { ...bridge, port: own.port } : bridge);
 }
 
 /**
@@ -190,9 +205,9 @@ function conceptRoots(sessionId, jsonl, tmpDir = os.tmpdir()) {
  * root known → true (no evidence, keep the title).
  *
  * @param {string[]} roots
- * @param {{ registryDir?: string, bootMs?: number, isAlive?: (pid: number) => boolean }} [o]
+ * @param {{ registryDir?: string, bootMs?: number, port?: number, isAlive?: (pid: number) => boolean }} [o]
  */
-function bridgeAlive(roots, { registryDir, bootMs, isAlive = pidAlive } = {}) {
+function bridgeAlive(roots, { registryDir, bootMs, port = 0, isAlive = pidAlive } = {}) {
   if (!roots.length) return true;
   const dir = registryDir || process.env.CONCEPT_BRIDGE_REGISTRY_DIR || path.join(os.homedir(), '.claude', 'concept-bridges');
   const boot = Number.isFinite(bootMs) ? bootMs : Date.now() - os.uptime() * 1000;
@@ -200,7 +215,7 @@ function bridgeAlive(roots, { registryDir, bootMs, isAlive = pidAlive } = {}) {
   try { names = fs.readdirSync(dir); } catch { return false; }
   const want = new Set(roots.map(normPath));
   for (const n of names) {
-    if (!/^\d+\.json$/.test(n)) continue;
+    if (!/^\d+\.json$/.test(n) || (port && n !== `${port}.json`)) continue;
     let e;
     try { e = JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8')); } catch { continue; }
     if (!e || !want.has(normPath(e.worktree))) continue;
@@ -263,14 +278,14 @@ function findStaleTitles({
     // limit check. A kept concept title still needs its page to be reachable.
     if (kept && title === kept.from && !kept.prompted) {
       const red = offlineFor(kept.title);
-      const next = red && !bridgeAlive(conceptRoots(sessionId, jsonl, bridge.tmpDir), bridge) ? red : kept.title;
+      const next = red && !conceptAlive(sessionId, jsonl, bridge) ? red : kept.title;
       out.push({ sessionId, title, next, mtimeMs: tm, jsonl });
       continue;
     }
     // A concept page whose bridge is gone cannot reach Claude: say so in red,
     // whether the page waited (👉) or Claude was working on it (⏳).
     const offline = offlineFor(title);
-    if (offline && !bridgeAlive(conceptRoots(sessionId, jsonl, bridge.tmpDir), bridge)) {
+    if (offline && !conceptAlive(sessionId, jsonl, bridge)) {
       out.push({ sessionId, title, next: offline, mtimeMs: tm, jsonl });
       continue;
     }
@@ -313,7 +328,7 @@ function stillStale(stale, { bridge = {} } = {}) {
     const cur = mtime(s.jsonl);
     if (cur === null || cur > s.mtimeMs) return false;
     if (startsWithPrefix(String(s.next), CONCEPT_OFFLINE_PREFIX)
-      && bridgeAlive(conceptRoots(s.sessionId, s.jsonl, bridge.tmpDir), bridge)) return false;
+      && conceptAlive(s.sessionId, s.jsonl, bridge)) return false;
     return true;
   });
 }
