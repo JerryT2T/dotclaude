@@ -468,6 +468,7 @@
       "hooks/lib/knowledge-anchor.js"
     ],
     "post.secrets.inventory": [
+      "scripts/secret-inventory.js",
       "scripts/wip-watch.js"
     ],
     "stop.git.sync": [
