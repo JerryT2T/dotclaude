@@ -58,6 +58,7 @@ describe('governor resume', () => {
     const win = (out) => ({ platform: 'win32', where: () => out });
     expect(resolveCommand('claude', win('C:\\x\\claude.cmd\r\nC:\\y\\claude.exe\r\n'))).toEqual({ file: 'C:\\y\\claude.exe', shell: false });
     expect(resolveCommand('claude', win('C:\\x\\claude.cmd\r\n'))).toEqual({ file: 'C:\\x\\claude.cmd', shell: true });
+    expect(resolveCommand('claude', win('C:\\Users\\Max Muster\\npm\\claude.cmd\r\n'))).toEqual({ file: '"C:\\Users\\Max Muster\\npm\\claude.cmd"', shell: true });
     expect(resolveCommand('claude', { platform: 'win32', where: () => { throw new Error('INFO: not found'); } })).toBe(null);
     expect(resolveCommand('claude', { platform: 'linux' })).toEqual({ file: 'claude', shell: false });
   });
