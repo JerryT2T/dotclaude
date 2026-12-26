@@ -377,7 +377,7 @@ function readNotes(cwd) {
 }
 
 /** The project folder every thread of a Claude Project shares; it outlives the container. */
-const SHARED_DIR = process.env.DEVOPS_BATCH_SHARED_DIR || '/mnt/project-files';
+const SHARED_DIR = process.env.DEVOPS_BATCH_SHARED_DIR || process.env.DEVOPS_PROJECT_FILES || '/mnt/project-files';
 
 const repoName = (cwd) => path.basename(path.dirname(claudeDir(cwd)));
 

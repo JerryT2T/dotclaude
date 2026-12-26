@@ -43,7 +43,7 @@ const path = require('path');
 const { cloudRepo, isCloud } = require('../hooks/lib/environment');
 const { findRepoRoot } = require('../hooks/lib/project-root');
 
-const SHARED = '/mnt/project-files';
+const SHARED = process.env.DEVOPS_PROJECT_FILES || '/mnt/project-files';
 const MAX_TASKS = 50;
 const MAX_HOURS = 24;
 const TRIES = 2;

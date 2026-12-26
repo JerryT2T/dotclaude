@@ -27,7 +27,7 @@ const { git, isProtected, defaultBranch, inProgress, isSecretPath, SECRET_CONTEN
 const { isCloud, cloudRepo } = require('../hooks/lib/environment');
 const { ghCommand } = require('./lib/gh');
 
-const SHARED = '/mnt/project-files';
+const SHARED = process.env.DEVOPS_PROJECT_FILES || '/mnt/project-files';
 const CONSENT = 'devops.handoffPush';
 
 function ghJson(args, cwd) {
