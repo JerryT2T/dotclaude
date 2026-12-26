@@ -9,7 +9,7 @@
  */
 
 import { execSync } from "node:child_process";
-import { readFileSync, writeFileSync, symlinkSync, mkdirSync, existsSync, unlinkSync, lstatSync, rmSync } from "node:fs";
+import { readFileSync, writeFileSync, symlinkSync, mkdirSync, existsSync, unlinkSync, lstatSync, rmSync, statSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -33,13 +33,24 @@ const INSTALLING = join(PLUGIN_DATA, ".installing");
 // runtime dep here so a corrupt/partial node_modules gets detected and redone.
 const REQUIRED_DEPS = ["@modelcontextprotocol/sdk", "zod"];
 
-function dataModulesIntact() {
-  if (!existsSync(DATA_MODULES)) return false;
-  return REQUIRED_DEPS.every((dep) => existsSync(join(DATA_MODULES, dep)));
+// The manifest, not the folder: an interrupted install leaves folders without one.
+function hasDeps(modules) {
+  return REQUIRED_DEPS.every((dep) => existsSync(join(modules, dep, "package.json")));
+}
+
+/** Another session's hook is installing right now (its marker names a live process, younger than the hook limit). */
+function installingElsewhere() {
+  try {
+    if (Date.now() - statSync(INSTALLING).mtimeMs > 90_000) return false;
+    process.kill(Number(readFileSync(INSTALLING, "utf8")), 0);
+    return true;
+  } catch (err) {
+    return err.code === "EPERM";
+  }
 }
 
 function needsInstall() {
-  if (existsSync(INSTALLING) || !existsSync(CACHED_PKG) || !dataModulesIntact()) return true;
+  if (existsSync(INSTALLING) || !existsSync(CACHED_PKG) || !hasDeps(DATA_MODULES)) return true;
   try {
     const source = readFileSync(SOURCE_PKG, "utf8");
     const cached = readFileSync(CACHED_PKG, "utf8");
@@ -49,10 +60,14 @@ function needsInstall() {
   }
 }
 
-if (needsInstall()) {
+if (needsInstall() && installingElsewhere()) {
+  console.error("[local-llm] MCP dependencies are being installed by another session.");
+} else if (needsInstall()) {
   console.error("[local-llm] Installing MCP dependencies...");
   try {
     mkdirSync(PLUGIN_DATA, { recursive: true });
+    // npm trusts node_modules/.package-lock.json and reports "up to date" over a broken folder.
+    if (existsSync(INSTALLING) || !hasDeps(DATA_MODULES)) rmSync(DATA_MODULES, { recursive: true, force: true });
     writeFileSync(INSTALLING, String(process.pid));
     writeFileSync(CACHED_PKG, readFileSync(SOURCE_PKG, "utf8"));
 
@@ -78,10 +93,6 @@ if (needsInstall()) {
 // pointing at the authoritative PLUGIN_DATA install.
 const target = join(PLUGIN_ROOT, "mcp-server", "node_modules");
 
-function targetIsIntact(p) {
-  return REQUIRED_DEPS.every((dep) => existsSync(join(p, dep)));
-}
-
 try {
   // dangling symlink/junction: existsSync() is false, symlinkSync would hit EEXIST
   try { if (!existsSync(target) && lstatSync(target).isSymbolicLink()) rmSync(target, { force: true }); } catch { /* absent */ }
@@ -89,7 +100,7 @@ try {
     const stat = lstatSync(target);
     if (stat.isSymbolicLink()) process.exit(0);
     if (stat.isDirectory()) {
-      if (targetIsIntact(target)) process.exit(0);
+      if (hasDeps(target)) process.exit(0);
       // Corrupt leftover — wipe and re-symlink.
       console.error("[local-llm] mcp-server/node_modules is incomplete — replacing with symlink.");
       rmSync(target, { recursive: true, force: true });
