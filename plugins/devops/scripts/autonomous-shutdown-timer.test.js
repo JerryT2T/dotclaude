@@ -2,6 +2,7 @@ import { describe, test, expect } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 import {
   planArm,
   planCancel,
@@ -190,4 +191,57 @@ describe("owner marker — several sessions share ONE Windows shutdown (H1)", ()
 test("weekly null: the timer still follows the 5h window", () => {
   const usage = { timestamp: new Date(0).toISOString(), session: { resetInMinutes: 120 }, weekly: null };
   expect(computeShutdownDelaySeconds(usage, 0)).toMatchObject({ minutes: 120, source: "reset-window" });
+});
+
+// The real script with a fake Windows: spawnSync never reaches a real shutdown.
+describe("a marker whose shutdown is gone", () => {
+  function setup({ pending, broken = false }) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "shutdown-fake-"));
+    const state = path.join(dir, "pending");
+    const marker = path.join(dir, "marker.json");
+    const preload = path.join(dir, "fake.cjs");
+    if (pending) fs.writeFileSync(state, "1");
+    fs.writeFileSync(preload, `
+      const fs = require("fs"), S = ${JSON.stringify(state)};
+      Object.defineProperty(process, "platform", { value: "win32" });
+      require("child_process").spawnSync = (exe, args) => {
+        if (!/shutdown\\.exe$/.test(exe)) throw new Error("unexpected " + exe);
+        const on = fs.existsSync(S);
+        if (args[0] === "/a") { if (on) fs.unlinkSync(S); return on ? { status: 0 } : { status: 1116, stderr: "(1116)" }; }
+        if (${broken}) return { status: 5, stderr: "Access denied (5)" };
+        if (on) return { status: 1190, stderr: "Das Herunterfahren wurde bereits geplant.(1190)" };
+        fs.writeFileSync(S, "1");
+        return { status: 0 };
+      };`);
+    fs.writeFileSync(marker, JSON.stringify({ sessionId: "other", fireAt: Date.now() + 5 * 3600_000 }));
+    const run = (...args) => {
+      const r = spawnSync(process.execPath, ["-r", preload, path.join(import.meta.dirname, "autonomous-shutdown-timer.js"), ...args],
+        { encoding: "utf8", env: { ...process.env, AUTONOMOUS_SHUTDOWN_MARKER: marker, CLAUDE_CODE_SESSION_ID: "me" } });
+      return JSON.parse(r.stdout);
+    };
+    return { dir, state, marker, run };
+  }
+
+  test("after a manual `shutdown /a` the next session arms its own", () => {
+    const t = setup({ pending: false });
+    expect(t.run("arm", "100")).toMatchObject({ ok: true, armed: true });
+    expect(readMarker(t.marker).sessionId).toBe("me");
+    expect(fs.existsSync(t.state)).toBe(true);
+    fs.rmSync(t.dir, { recursive: true, force: true });
+  });
+
+  test("a later shutdown that is really pending is still kept", () => {
+    const t = setup({ pending: true });
+    expect(t.run("arm", "100")).toMatchObject({ ok: true, armed: false, kept: true, owner: "other" });
+    expect(readMarker(t.marker).sessionId).toBe("other");
+    fs.rmSync(t.dir, { recursive: true, force: true });
+  });
+
+  test("a failed re-arm leaves no marker for the shutdown it removed", () => {
+    const t = setup({ pending: true, broken: true });
+    writeMarker({ sessionId: "me", fireAt: Date.now() + 3600_000 }, t.marker);
+    expect(t.run("arm", "100").ok).toBe(false);
+    expect(readMarker(t.marker)).toBeNull();
+    fs.rmSync(t.dir, { recursive: true, force: true });
+  });
 });
