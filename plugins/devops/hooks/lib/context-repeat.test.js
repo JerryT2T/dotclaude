@@ -71,4 +71,27 @@ describe("standing rules are not repeated while they are in context", () => {
     w.git(w.repo, "checkout", "-q", "-b", "feat/y");
     expect(git("resume")).toContain("`feat/y`");
   }, 60_000);
+
+  test("cloud rules: not on a resume that still has them, but after a compaction", () => {
+    const rules = (source) => {
+      w.env.CLAUDE_CODE_REMOTE = "true";
+      try { return hook("session-start/ss.cloud.rules.js", { hook_event_name: "SessionStart", source }); } finally { delete w.env.CLAUDE_CODE_REMOTE; }
+    };
+    const first = rules("startup");
+    expect(first).toContain("[cloud]");
+    expect(rules("resume")).toBe("");
+    expect(rules("compact")).toBe(first);
+  }, 60_000);
+
+  test("orphan nudge: once per session, and never a merged branch the session works on", () => {
+    const report = path.join(w.base, "orphans.json");
+    const nudge = (source, repo) => {
+      fs.writeFileSync(report, JSON.stringify({ generatedAt: new Date().toISOString(), repos: [{ path: w.repo, atRisk: [], parked: [], ...repo }] }));
+      w.env.DEVOPS_ORPHAN_REPORT = report;
+      return hook("session-start/ss.orphan.nudge.js", { hook_event_name: "SessionStart", source });
+    };
+    expect(nudge("compact", { mainOnLanded: "feat/x" })).toBe("");
+    expect(nudge("startup", { mainOnLanded: "feat/x" })).toContain("feat/x");
+    expect(nudge("compact", { landedOutside: 2 })).toBe("");
+  }, 60_000);
 });
