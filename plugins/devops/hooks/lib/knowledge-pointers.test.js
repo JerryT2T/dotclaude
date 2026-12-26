@@ -35,6 +35,10 @@ describe("knowledge-pointers", () => {
     ["/claude-strict on", "strict.md"],
     ["bitte Projekt einrichten", "project-setup.md"],
     ["add license please", "project-setup.md"],
+    ["Richte das Projekt ein", "project-setup.md"],
+    ["please add a license", "project-setup.md"],
+    ["füg bitte eine Lizenz hinzu", "project-setup.md"],
+    ["leg eine gitignore an", "project-setup.md"],
     ["mach das mit /setup-project", "project-setup.md"],
     ["mach es robust und pack es in ein neues GitHub-Repo", "project-setup.md"],
     ["cleanup einstellen: Hinweis erst ab 80", "devops-config.md"],
@@ -47,6 +51,8 @@ describe("knowledge-pointers", () => {
   test.each([
     "set `strict` in tsconfig",
     "the readme is fine",
+    "setz das Projekt auf Pause",
+    "richte den Text am Rand aus",
     "",
   ])("no pointer for %j", (msg) => {
     expect(files(msg)).toEqual([]);

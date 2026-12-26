@@ -2,7 +2,7 @@ import { describe, test, expect } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawnSync, execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
@@ -522,6 +522,19 @@ describe("post.flow.completion — reaches the model, and only when it changes s
     expect(fifth).not.toContain("[desktop-testing]");
     // the edit still counts for the gates, as before
     expect(fs.readFileSync(flag(dir, "edits", sid), "utf8")).toBe("5");
+    cleanup(dir);
+  });
+
+  test("a repo without a remote gets no ship nudge: a ship has nowhere to go", () => {
+    const dir = project();
+    execFileSync("git", ["init", "-q"], { cwd: dir });
+    const sid = "s-gate-edit5-noremote";
+    fs.writeFileSync(flag(dir, "work-happened", sid), "Read");
+    fs.writeFileSync(flag(dir, "edits", sid), "4");
+    expect(runHook(dir, sid, "Edit")).not.toContain("SHIP:");
+    execFileSync("git", ["remote", "add", "origin", "https://github.com/a/b.git"], { cwd: dir });
+    fs.writeFileSync(flag(dir, "edits", sid), "4");
+    expect(runHook(dir, sid, "Edit")).toContain("SHIP: 5 code edits");
     cleanup(dir);
   });
 

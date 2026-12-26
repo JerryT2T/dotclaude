@@ -1,6 +1,6 @@
 /**
  * @module browsertest-guard
- * @version 0.8.2
+ * @version 0.9.0
  * @description Pure decision logic for the Light-verification enforcement gate
  *   (the "V" in the V&V gate). Split out of stop.flow.browsertest.js so the
  *   rules can be unit-tested without mocking stdin or temp files.
@@ -349,8 +349,29 @@ function isBrowserScriptRun(toolName, command, cwd) {
 
 // Test-runner invocations in a Bash command. Anchored so "npm install" etc. do
 // not match; "npm run test:unit" matches via the word boundary after "test".
-const TEST_RUNNER_RE =
-  /\b(npm|pnpm|yarn)\s+(run\s+)?test\b|\bnpm\s+t\b|\b(vitest|jest|mocha|ava|jasmine|pytest|rspec|phpunit|nose2)\b|\bnode\s+--test\b|\bpython\s+-m\s+(pytest|unittest)\b|\bgo\s+test\b|\bcargo\s+test\b|\bdotnet\s+test\b|\b(mvn|gradle|gradlew)\s+(test|verify|check)\b|\bnpx\s+(vitest|jest|mocha|playwright\s+test)\b|\bplaywright\s+test\b/i;
+// Written from the ecosystems consumer projects use, not only this repo's npm:
+// an unrecognised runner leaves the gate blocking although the tests are green.
+const PM_FLAGS = String.raw`(?:\s+(?:(?:-w|--workspace|--prefix|-C|--dir|--cwd|--filter|-F)(?:\s+|=)[^\s;&|]+|workspace\s+[^\s;&|]+|-[^\s;&|]+))*`;
+const TEST_RUNNER_RE = new RegExp([
+  String.raw`\b(?:npm|pnpm|yarn|bun)${PM_FLAGS}\s+(?:run${PM_FLAGS}\s+)?(?:test|e2e)\b`,
+  String.raw`\bnpm${PM_FLAGS}\s+t\b`,
+  String.raw`\b(?:vitest|jest|mocha|ava|jasmine|pytest|rspec|phpunit|pest|nose2|ctest)\b`,
+  String.raw`\bnode\s+--test\b`,
+  String.raw`\b(?:python[\d.]*|py)(?:\.exe)?(?:\s+[^\s;&|]+)*?\s+-m\s+(?:pytest|unittest)\b`,
+  String.raw`\bmanage\.py\s+test\b`,
+  String.raw`\b(?:go|cargo|dotnet|deno|swift|flutter|dart|mix|bazel|sbt|stack|cabal|zig)\s+test\b`,
+  String.raw`\bcargo\s+nextest\s+run\b`,
+  String.raw`\b(?:mvnw?|gradlew?)(?:\.cmd|\.bat)?(?:\s+[^\s;&|]+)*?\s+(?:[\w.:-]*:)?(?:test(?!Classes\b)\w*|verify|check)\b`,
+  String.raw`\b(?:ng|playwright)\s+(?:test|e2e)\b`,
+  String.raw`\bcypress\s+run\b`,
+  String.raw`\b(?:nx|turbo)\s+(?:(?:run|run-many|affected)\s+)?(?:(?:-t|--targets?)(?:\s+|=))?(?:[\w@/.-]+:)?(?:test|e2e)\b`,
+  String.raw`\b(?:rake|rails)\s+(?:test|spec)\b`,
+  String.raw`\bcomposer\s+(?:run(?:-script)?\s+)?test\b`,
+  String.raw`\bartisan\s+test\b`,
+  // Everyday words: only as the command itself, never inside a commit message.
+  String.raw`(?:^|[;&|\n]|\buv\s+run|\bpoetry\s+run)\s*(?:tox|nox)(?=\s|$)`,
+  String.raw`(?:^|[;&|\n])\s*(?:g?make|just|task)(?:\s+(?:-C\s+[^\s;&|]+|-[^\s;&|]+|\w+=[^\s;&|]*))*\s+(?:test|check)\b`,
+].join('|'), 'i');
 
 /**
  * Did a test runner run? Only shell tools count (Bash on *nix, PowerShell on
@@ -418,9 +439,19 @@ const FAIL_COUNT_RE =
 //   maven/surefire `Tests run: 5, Failures: 1, Errors: 0`
 //   dotnet legacy `Failed!  - Failed:     1, Passed: 2`   dotnet 8+ `Test summary: total: 3, failed: 1`
 const COLON_FAIL_COUNT_RE = /\b(?:Failures|Errors|Failed):\s*[1-9]|\bTest summary:.*\bfailed:\s*[1-9]/m;
+// Runners of other ecosystems, their summary line and its red form:
+//   karma (ng test) `Executed 5 of 5 (1 FAILED) (0.1 secs)`   ctest `80% tests passed, 1 tests failed out of 5`
+//   XCTest `Executed 5 tests, with 1 failure (0 unexpected)`   flutter `00:02 +4 -1: Some tests failed.`
+//   bun ` 5 pass` / ` 1 fail`   ExUnit `5 tests, 1 failure`, minitest `5 runs, 5 assertions, 0 failures, 1 errors`
+//   tox `congratulations :)` / `evaluation failed :(`   nox `nox > Session tests was successful.`
+//   cypress `All specs passed!` / `1 of 3 failed (33%)`
+const OTHER_SUMMARY_RE =
+  /\bExecuted \d+ of \d+\b.*\b(?:SUCCESS|FAILED|ERROR|DISCONNECTED)\b|^\s*\d+% tests passed, \d+ tests? failed out of \d+|^\s*Executed \d+ tests?, with (?:\d+ tests? skipped and )?\d+ failures?\b|\s\+\d+(?: ~\d+)?(?: -\d+)?: (?:All tests passed!|Some tests failed\.)|^\s*\d+ (?:pass|fail)\s*$|^\s*(?:\d+ \w+, )+\d+ failures?\b|^\s*(?:congratulations :\)|evaluation failed :\()|^nox > Session \S+ (?:was successful|failed)|\bAll specs passed!|^\W*\d+ of \d+ failed \(/m;
+const OTHER_FAIL_RE =
+  /\bExecuted \d+ of \d+\b.*\b(?:ERROR|DISCONNECTED)\b|\b[1-9]\d* tests? failed out of \d|: Some tests failed\.|^\s*[1-9]\d* fail\s*$|\d failures?, [1-9]\d* errors?\b|^\s*evaluation failed :\(|^nox > Session \S+ failed|^\W*[1-9]\d* of \d+ failed \(/m;
 /** @param {string} s @returns {boolean} a non-zero failure count in s */
 function hasFailCount(s) {
-  return FAIL_COUNT_RE.test(s) || COLON_FAIL_COUNT_RE.test(s);
+  return FAIL_COUNT_RE.test(s) || COLON_FAIL_COUNT_RE.test(s) || OTHER_FAIL_RE.test(s);
 }
 // A runner's own red marker at the start of a line: vitest/jest `FAIL  x.test.js`,
 // go `FAIL pkg` / `--- FAIL: TestX`, unittest `FAIL: test_x` / `FAILED (failures=1)`,
@@ -486,7 +517,7 @@ const RUNNER_OUTPUT_RE =
 function hasRunnerOutput(text) {
   if (!text) return false;
   const s = String(text).replace(ANSI_RE, '');
-  return RUNNER_OUTPUT_CS_RE.test(s) || RUNNER_OUTPUT_RE.test(s);
+  return RUNNER_OUTPUT_CS_RE.test(s) || RUNNER_OUTPUT_RE.test(s) || OTHER_SUMMARY_RE.test(s);
 }
 
 /**
@@ -560,7 +591,7 @@ function verdictFromText(text) {
   const sawPassingTest = lines.length < all.length && all.some(line => PASSING_TEST_LINE_RE.test(line));
   const body = lines.join('\n');
   if (FAIL_MARKER_RE.test(body)) return 'fail';
-  const summaryLines = lines.filter(line => SUMMARY_LINE_RE.test(line));
+  const summaryLines = lines.filter(line => SUMMARY_LINE_RE.test(line) || OTHER_SUMMARY_RE.test(line));
   if (summaryLines.length > 0) {
     return summaryLines.some(hasFailCount) ? 'fail' : 'pass';
   }

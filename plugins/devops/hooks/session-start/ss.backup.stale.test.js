@@ -78,7 +78,7 @@ describe('ss.backup.stale buildLine', () => {
 
 describe('ss.backup.stale as a process', () => {
   const run = () => spawnSync(process.execPath, [HOOK], {
-    input: '{}', encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home },
+    input: '{}', encoding: 'utf8', env: { ...process.env, DOTCLAUDE_OS_LOCALE: 'de', HOME: home, USERPROFILE: home },
   });
 
   it('prints nothing when the backup is not enabled, and exits 0', () => {
@@ -96,5 +96,10 @@ describe('ss.backup.stale as a process', () => {
     const out = JSON.parse(r.stdout);
     expect(out.hookSpecificOutput.hookEventName).toBe('SessionStart');
     expect(out.hookSpecificOutput.additionalContext).toContain('vor 9 Tagen');
+  });
+
+  it('an English session gets an English line', () => {
+    put('home-backup-state.json', { lastBackupAt: ago(4) });
+    expect(buildLine({ home, enabled: true, now: NOW, lang: 'en' })).toBe('⚠ Claude config backup: last backed up 4 days ago → "backup details"');
   });
 });
