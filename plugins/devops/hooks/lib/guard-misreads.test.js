@@ -55,6 +55,24 @@ describe("A — git writes behind quotes and comments are seen", () => {
     ["cat <<'EOF' | bash\ngit commit -m x\nEOF", COMMIT],
     ["bash <<'EOF' >log 2>&1\ngit commit -m x\nEOF", COMMIT],
     ["bash -s -- a <<EOF\ngit commit -m x\nEOF", COMMIT],
+    // text handed to a shell in the command itself
+    ["echo 'git commit -m x' | bash", COMMIT],
+    ["echo git commit -m x | sh -s", COMMIT],
+    ["printf '%s\\n' 'cd a' 'git commit -m x' | bash", COMMIT],
+    ["printf 'git %s -m x' commit | tee log | bash", COMMIT],
+    ["bash <<< 'git commit -m x'", COMMIT],
+    ["bash <<<'git commit -m x'", COMMIT],
+    ["eval \"git commit -m x\"", COMMIT],
+    ["wsl git commit -m x", COMMIT],
+    ["wsl -d Ubuntu -- git commit -m x", COMMIT],
+    ["wsl.exe -e bash -c 'git commit -m x'", COMMIT],
+    // a variable in front may be empty, its default may be the command
+    ["${x}git commit -m x", COMMIT],
+    ["$x git commit -m x", COMMIT],
+    ["$(true) git commit -m x", COMMIT],
+    ["${x:-git commit} -m x", COMMIT],
+    ["${GIT:-git} commit -m x", COMMIT],
+    ["${x=git commit -m x}", COMMIT],
     // a quote that never closes hides nothing
     ["echo it's; git commit -m x", COMMIT],
     ["echo \"oops; git commit -m x", COMMIT],
@@ -74,6 +92,9 @@ describe("A — git writes behind quotes and comments are seen", () => {
     ["git -C `\n  a commit -m x", COMMIT],
     ["$r = git commit -m x", COMMIT],
     ["& git commit -m x", COMMIT],
+    ["iex \"git commit -m x\"", COMMIT],
+    ["Invoke-Expression -Command 'git commit -m x'", COMMIT],
+    ["'git commit -m x' | iex", COMMIT],
   ])("PowerShell: %j", (cmd, res) => {
     expect(matchesGitCommand(cmd, res, PS)).toBe(true);
   });
@@ -96,6 +117,12 @@ describe("A — text is not a command", () => {
     ["awk '{print $1; # git commit\n}' f"],
     ["echo \\; git commit"],
     ["node -e \"const a = 'x'; // git commit\n\""],
+    ["echo 'git commit' | tee notes.txt"],
+    ["echo 'git commit'; ls | bash"],
+    ["echo 'git commit' | bash script.sh"],
+    ["grep x <<< 'git commit -m x'"],
+    ["echo ${x:-git commit}"],
+    ["$EDITOR notes.txt; echo $git commit"],
   ])("%j", (cmd) => {
     expect(matchesGitCommand(cmd, COMMIT)).toBe(false);
   });
@@ -162,10 +189,12 @@ describe("A — whole-side picks", () => {
     ["# it's a whole side\ngit checkout --theirs a && echo 'done'"],
     ["echo '\"' && git merge -X ours b"],
     ["bash -c 'git checkout --ours a'"],
+    ["git checkout \"--ours\" a"],
   ])("seen: %j", (cmd) => expect(takesWholeSide(cmd)).toBe(true));
   test.each([
     ["echo '\"'; echo \"; git checkout --theirs a\""],
     ["git commit -m \"never git checkout --theirs\""],
+    ["git merge -m '--ours' feat/x"],
     ["git checkout main -- a"],
   ])("not: %j", (cmd) => expect(takesWholeSide(cmd)).toBe(false));
 });
@@ -213,6 +242,14 @@ describe("B — the colleague rights", () => {
     ["echo it's; rm -rf src"],
     ["git push -f 2>&1 | tail -3"],
     ["bash -ce 'rm -rf src'"],
+    ["rm -rf /tmp/{a,../srv/x}"],
+    ["rm -rf {/tmp/a,/home/u}"],
+    ["rm -rf /tmp/{a,/home/u}"],
+    ["rm -rf /tmp/.*/srv"],
+    ["rm -rf /tmp/.?/srv"],
+    ["rm -rf /t*/x"],
+    ["echo 'rm -rf src' | bash"],
+    ["$SUDO rm -rf src"],
   ])("denied: %j", (cmd) => expect(destructiveReason(cmd, cwd)).toBeTruthy());
 
   test.each([
@@ -236,6 +273,7 @@ describe("B — the colleague rights", () => {
     ["git push -u origin feat/x 2>&1 | tail -3"],
     ["git push origin feat/x && gh pr create --fill"],
     ["rm -rf \"/tmp/a b\" && ls"],
+    ["rm -rf /tmp/x/* /tmp/x/.[!.]* /tmp/x/.??*"],
     ["cd \"C:\\Users\\me\\proj\" && git push origin feat/x"],
     ["git log --format='%h %s' -n 5"],
     ["node -e \"console.log('rm -rf src')\""],

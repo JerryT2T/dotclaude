@@ -218,6 +218,18 @@ describe("D — harmless forms on main", () => {
     ["echo \"$(git push origin main)\"; git push origin --delete feat/y"],
     ["bash -c 'git push origin main'; git push origin --delete feat/y"],
     ["git switch -c feat/z && git commit -m x"],
+    ["git reset \"--hard\""],
+    ["git reset -q --hard"],
+    ["git reset HEAD~1 --hard"],
+    ["git checkout ."],
+    ["git checkout -f"],
+    ["git checkout -qf"],
+    ["git checkout --force feat/z"],
+    ["git switch --discard-changes feat/z"],
+    ["git checkout HEAD ."],
+    ["git checkout HEAD~1 x.txt"],
+    ["git checkout x.txt"],
+    ["git checkout '*.txt'"],
   ])("still blocked: %j", (command) => {
     expect(sh(command, m).status).toBe(2);
   }, TIMEOUT);
@@ -232,6 +244,13 @@ describe("D — harmless forms on main", () => {
     ["git worktree add ../w -b feat/w origin/main && cd ../w"],
     ["gh pr list --json title --jq '.[] | \"; git commit \\(.title)\"'"],
     ["git push origin --delete feat/y"],
+    ["git checkout feat/z"],
+    ["git checkout -q -b feat/z origin/main"],
+    ["git checkout -bf-x"],
+    ["git checkout --track origin/feat"],
+    ["git checkout sub-branch; git switch feat/z"],
+    ["git reset HEAD x.txt; git reset -q"],
+    ["git reset --soft HEAD~1"],
   ])("everyday, free: %j", (command) => {
     expect(sh(command, m).status).toBe(0);
   }, TIMEOUT);

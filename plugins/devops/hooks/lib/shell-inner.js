@@ -1,6 +1,6 @@
 /**
  * @module shell-inner
- * @version 0.2.0
+ * @version 0.3.0
  * @description Which commands a shell call really runs, shared by
  *   ship-guard-match, issue-guard-match and thread-rights. Reads the command
  *   with lib/shell-scan.js and follows
@@ -9,7 +9,12 @@
  *     - shells that run another command: `bash|sh|zsh|dash|ksh -c '…'` (also
  *       `-lc`, `-ce`), `cmd /c …`, `pwsh|powershell -c|-Command …`;
  *     - a here-doc fed to a shell: `bash <<'EOF'`, `bash -s <<EOF`,
- *       `cat <<EOF | bash`. Any other here-doc is data.
+ *       `cat <<EOF | bash`. Any other here-doc is data;
+ *     - text handed to a shell in the command itself: `echo '…' | bash`,
+ *       `bash <<< '…'`, `eval '…'`, PowerShell's `iex '…'` and `'…' | iex`;
+ *     - the default of a variable as command: `${x:-git commit}`.
+ *   A variable in front of a command may be empty (`$SUDO git push`,
+ *   `${x}git push`): the command after it counts.
  *   Wrappers in front of a command (`sudo -u x`, `env A=b`, `timeout 60`,
  *   `xargs -n 1`) and shell keywords (`then`, `do`) are skipped.
  *
@@ -29,7 +34,7 @@ const WRAPPERS = {
   env: /^-[uCS]$/, command: null, builtin: null, exec: /^-a$/, nohup: null, setsid: null,
   sudo: /^-[ugCTDhpRUrt]$/, doas: /^-[uC]$/,
   time: /^-[fo]$/, nice: /^-n$/, ionice: /^-[cnp]$/, stdbuf: /^-[ioe]$/,
-  timeout: /^-[sk]$/, xargs: /^-[nIPLdasE]$/,
+  timeout: /^-[sk]$/, wsl: /^(?:-[du]|--(?:distribution|user|cd))$/, xargs: /^-[nIPLdasE]$/,
 };
 const KEYWORDS = new Set(['then', 'do', 'else', 'elif', 'if', 'while', 'until', '!', '{']);
 const ASSIGNMENT = /^[A-Za-z_]\w*\+?=/;
@@ -82,6 +87,38 @@ function bodyText(src, h) {
   return h.quoted ? text : text.replace(/\\([$`\\])/g, '$1');
 }
 
+/** What `echo` / `printf` (`head`) writes, as far as it stands in the command. */
+function printed(args, head) {
+  const words = args.slice(1);
+  if (head !== 'printf') {
+    while (words.length && /^-[neE]+$/.test(words[0])) words.shift();
+    return words.join(' ').replace(/\\n/g, '\n');
+  }
+  let next = 1;
+  const text = (words[0] || '').replace(/%[sbq]/g, () => words[next++] || '');
+  return [text, ...words.slice(next)].join('\n').replace(/\\n/g, '\n');
+}
+
+const PRINTERS = new Set(['echo', 'printf', 'write-output', 'write-host']);
+const EVALS = new Set(['eval', 'iex', 'invoke-expression']);
+/** A word that is only expansions: it can be empty. */
+const EXPANSION = /^(?:\$\w+|\$\{\w+\}|\$\([^()]*\)|`[^`]*`)+$/;
+const DEFAULT_WORD = /^\$\{\w+:?[-=+]([\s\S]+)\}$/;
+
+/** The code `command` hands to a shell or runs itself, as `{src, shell}[]`, or null when it is an ordinary command. */
+function innerCode(command, unit, docs, fed) {
+  const { head, args, herestrings } = command;
+  const own = DEFAULT_WORD.exec(args[0] || '');
+  if (own && unit.shell === 'bash') return [{ src: [own[1], ...args.slice(1)].join(' '), shell: 'bash' }];
+  if (EVALS.has(head)) return [{ src: args.slice(1).filter((a) => !/^-command$/i.test(a)).join(' ') || fed, shell: unit.shell }];
+  if (!SHELLS.has(head)) return null;
+  const shell = dialectOf(head);
+  const inner = innerCommand(args, head);
+  if (inner && inner !== '-') return [{ src: inner, shell }];
+  if (!readsStdin(args, head)) return [];
+  return [...docs.filter((h) => h.bodyStart !== -1).map((h) => bodyText(unit.src, h)), ...herestrings, fed].map((src) => ({ src, shell }));
+}
+
 /** A pipe between two commands, also behind a closed group and across a newline. */
 const PIPED = /^[)}\n]*\|&?\n*$/;
 
@@ -108,24 +145,32 @@ function walk(unit, visit, dir, level, parent) {
   const state = { dir, stack: [] };
   const groups = [];
   let docs = [];
+  let fed = ''; // what an `echo` in front of the pipe writes
   for (const c of commandsOf(unit)) {
     for (const ch of c.before) {
       if (ch === '(') groups.push(state.dir);
       else if (ch === ')' && groups.length) state.dir = groups.pop();
     }
     const values = c.words.map((w) => w.v);
-    const at = skipPrefix(values, unit.shell);
+    let at = skipPrefix(values, unit.shell);
+    if (unit.shell === 'bash') {
+      for (let k = 0; k < 8 && at + 1 < values.length && EXPANSION.test(values[at]); k++) at += 1 + skipPrefix(values.slice(at + 1), unit.shell);
+      const bare = (values[at] || '').replace(/\$\w+|\$\{\w+\}/g, '');
+      if (bare) values[at] = bare; // `${x}git`
+    }
     const command = { ...c, at, args: values.slice(at), env: values.slice(0, at), head: headName(values[at]), unit, level, parent };
     for (const sub of c.subs) walk(sub, visit, state.dir, level, command);
-    docs = PIPED.test(c.before) ? [...docs, ...c.heredocs] : c.heredocs;
+    const piped = PIPED.test(c.before);
+    docs = piped ? [...docs, ...c.heredocs] : c.heredocs;
     if (!values.length) continue;
-    if (SHELLS.has(command.head)) {
-      const inner = innerCommand(command.args, command.head);
-      const bodies = inner && inner !== '-' ? [inner]
-        : readsStdin(command.args, command.head) ? docs.filter((h) => h.bodyStart !== -1).map((h) => bodyText(unit.src, h)) : [];
-      if (level < MAX_DEPTH) for (const b of bodies) walk(scanShell(b, dialectOf(command.head)), visit, state.dir, level + 1, command);
+    const code = innerCode(command, unit, docs, piped ? fed : '');
+    if (code) {
+      if (level < MAX_DEPTH) for (const { src, shell } of code) if (src) walk(scanShell(src, shell), visit, state.dir, level + 1, command);
       docs = [];
     }
+    if (PRINTERS.has(command.head)) fed = printed(command.args, command.head);
+    else if (unit.shell === 'powershell' && c.words.length === 1 && /^_/.test(c.words[0].m)) fed = values[0]; // `'…' | iex`
+    else if (!piped || code) fed = '';
     visit(command, state);
   }
 }

@@ -6,6 +6,7 @@
  *   quotes and redirections gone, git's global options gone). Pure; no I/O.
  *
  *   harmlessWrite(argv)      a write subcommand in a form that changes nothing
+ *   discardsWork(argv)       a checkout / switch that overwrites files like `checkout -- <path>`
  *   switchTarget(argv)       the branch a `switch` / `checkout` moves HEAD to
  *   pushDestinations(argv)   the branches a `push` writes to
  */
@@ -39,6 +40,27 @@ function harmlessWrite(argv) {
   return opts.every((a) => rule.allows.test(a)) && opts.some((a) => rule.needs.test(a));
 }
 
+const CREATE = { switch: /^(?:-[a-zA-Z]*[cC]|--create|--force-create|--orphan)(?:=(.+))?$/, checkout: /^(?:-[a-zA-Z]*[bB]|--orphan)(?:=(.+))?$/ };
+
+/**
+ * Does a `checkout` / `switch` overwrite files of the work tree, spelled
+ * without the ` -- ` of `git checkout -- <path>`? `checkout -f`, `switch
+ * --discard-changes`, `checkout .`, `checkout *.js`, `checkout <commit> <path>`.
+ * A single other word is a branch or a file: `isFile(word)` decides.
+ * @param {string[]} argv
+ * @param {(word: string) => boolean} isFile
+ */
+function discardsWork(argv, isFile) {
+  const [sub, ...args] = argv;
+  if (sub !== 'switch' && sub !== 'checkout') return false;
+  if (args.some((a) => /^(?:-[a-zA-Z]*f[a-zA-Z]*|--force|--discard-changes)$/.test(a) && !/^-[a-zA-Z]*[bBcC]f/.test(a))) return true;
+  if (sub === 'switch' || args.includes('--') || args.some((a) => CREATE.checkout.test(a) || /^(?:-t|--track|--detach|-d)/.test(a))) return false;
+  const words = args.filter((a, i) => !a.startsWith('-') && args[i - 1] !== '--conflict');
+  if (words.length > 1) return true;
+  // no branch name can look like the first four
+  return words.length === 1 && (/^\.{1,2}(?:[\\/]|$)|^:|[*?[]/.test(words[0]) || isFile(words[0]));
+}
+
 /**
  * The branch `git switch` / `git checkout` moves HEAD to: a name, '-' (the
  * branch before), null (detached), or undefined when the call moves no HEAD
@@ -59,8 +81,7 @@ function switchTarget(argv) {
       continue;
     }
     if (a === '-' || !a.startsWith('-')) { names.push(a); continue; }
-    const create = sub === 'switch' ? /^(?:-[a-zA-Z]*[cC]|--create|--force-create|--orphan)(?:=(.+))?$/ : /^(?:-[a-zA-Z]*[bB]|--orphan)(?:=(.+))?$/;
-    const m = create.exec(a);
+    const m = CREATE[sub].exec(a);
     if (m) return readable(m[1] || argv[i + 1]);
     if (/^(?:-t|--track(?:=.*)?)$/.test(a)) track = true;
     else if (a === '--detach' || a === '-d') detach = true;
@@ -124,4 +145,4 @@ function pushDestinations(argv, head) {
   return { remote: words[0] || repo, all, refs, dryRun, bare: !all && !tags && !specs.length };
 }
 
-module.exports = { harmlessWrite, switchTarget, pushDestinations };
+module.exports = { harmlessWrite, discardsWork, switchTarget, pushDestinations };

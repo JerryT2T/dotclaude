@@ -11,7 +11,9 @@
  *   `destructiveReason(command, cwd)` is the pure half: the reason a command
  *   is destructive, or null. pre.thread.rights applies it for a colleague
  *   origin only. The check is syntactic and conservative: a path it cannot
- *   resolve (a variable, `~`) outside the temp folders counts as outside.
+ *   resolve (a variable, `~`) outside the temp folders counts as outside; a
+ *   variable set once to a literal path in the same command is resolved
+ *   (lib/shell-vars.js). A relative path counts from the `cd` before it.
  *   Out of scope by design: `git reset --hard`, `git clean`, a plain push.
  *
  *   Also a promote to beta / stable: a push of a channel tag (`beta/vX.Y.Z`,
@@ -31,6 +33,7 @@
  */
 
 const { eachCommand, headName, gitVerbIndex } = require('./shell-inner');
+const { certainVars, fillIn } = require('./shell-vars');
 const os = require('os');
 const path = require('path');
 
@@ -47,8 +50,20 @@ function safeRoots() {
   return [...roots];
 }
 
+/**
+ * What the shell expands before `rm` sees it can lead out of the folder it is
+ * written in: braces (`/tmp/{a,../x}`) and a glob that matches `..` (`/tmp/.*`).
+ * `.[!.]*` and `.??*` cannot.
+ */
+const LEADS_OUT = /[{}]|(^|[\\/])\.(?:\*|\?(?!\?)|\[(?![!^]\.))/;
+
+/** Braces over plain names (`{a,b.txt}`): every result stays in the folder they are written in. */
+const NAME_LIST = /\{[\w@+-][\w.@+-]*(?:,[\w@+-][\w.@+-]*)+\}/g;
+
 /** True when `target` lies inside a scratch / temp folder (the session scratchpad lives under the temp root). */
 function insideSafe(target, cwd) {
+  target = (target || '').replace(NAME_LIST, 'x');
+  if (LEADS_OUT.test(target)) return false;
   if (!target || /[$%`]|^~/.test(target) || /(^|[\\/])\.\.([\\/]|$)/.test(target)) return false;
   if (/^\/(?:var\/)?tmp\/[^/]/.test(target)) return true; // a POSIX shell on Windows: /tmp is the temp folder
   const abs = norm(path.isAbsolute(target) || DRIVE.test(target) ? target : path.join(cwd || process.cwd(), target));
@@ -214,6 +229,22 @@ function ghReason(words) {
   return null;
 }
 
+const DELETES = new Set(['rm', 'remove-item', 'ri', 'rd', 'rmdir', 'del', 'erase', 'find']);
+const MOVES = new Set(['cd', 'chdir', 'pushd', 'popd', 'set-location', 'sl', 'push-location', 'pop-location']);
+/** A folder that is never safe: where the command went cannot be read, or is outside. */
+const ELSEWHERE = '/elsewhere';
+
+/**
+ * The folder relative targets count from after a `cd`: `dir` as long as it
+ * stays inside the temp folders. A `cd` can fail, so one into a temp folder
+ * never makes an outside `dir` safe.
+ */
+function dirAfter(args, dir) {
+  const to = args.length > 1 ? args[args.length - 1] : '';
+  if (!to || /^[-+]/.test(to)) return ELSEWHERE;
+  return insideSafe(`${to}/x`, dir) ? dir : ELSEWHERE;
+}
+
 /**
  * The reason `command` is destructive (or promotes a release channel), or null.
  * @param {string} command
@@ -225,10 +256,19 @@ function destructiveReason(command, cwd, { shell } = {}) {
   let found = null;
   let createsChannelTag = false;
   let pushes = false;
-  eachCommand(command, shell, ({ args }) => {
-    if (found || !args.length) return;
-    const t = commandTokens(args);
+  let vars = null;
+  const filled = (words, { level, a }) => {
+    if (shell === 'powershell' || level || !words.some((w) => w.includes('$'))) return words;
+    vars = vars || certainVars(command);
+    return words.map((w) => fillIn(w, vars, a));
+  };
+  eachCommand(command, shell, (c, state) => {
+    if (found || !c.args.length) return;
+    let t = commandTokens(c.args);
     const head = t[0];
+    if (DELETES.has(head) || MOVES.has(head)) t = filled(t, c);
+    if (MOVES.has(head)) state.dir = dirAfter(t, state.dir);
+    const dir = state.dir;
     let reason = null;
     if (head === 'git') {
       reason = gitReason(t);
@@ -239,16 +279,16 @@ function destructiveReason(command, cwd, { shell } = {}) {
     } else if (HTTP_CLIENTS.has(head)) {
       reason = dispatchReason(t);
     } else if (head === 'rm') {
-      reason = rmReason(t, cwd);
+      reason = rmReason(t, dir);
     } else if (head === 'remove-item' || head === 'ri') {
-      reason = removeItemReason(t, cwd);
+      reason = removeItemReason(t, dir);
     } else if (head === 'rd' || head === 'rmdir' || head === 'del' || head === 'erase') {
-      reason = cmdDeleteReason(t, cwd);
+      reason = cmdDeleteReason(t, dir);
     } else if (head === 'find') {
-      reason = findReason(t, cwd);
+      reason = findReason(t, dir);
     }
     if (reason) found = reason;
-  });
+  }, cwd || process.cwd());
   if (found) return found;
   if (createsChannelTag && pushes) return PROMOTE_REASON;
   return null;
