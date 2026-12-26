@@ -38,7 +38,8 @@ const SUB_SESSION_BRIEF = /^(Background|Task) \(from the session\b/;
  */
 function prefixOf(prompt, resumesShip = false) {
   // "<work>, dann ship" works first — the ship's own title comes with do-ship.
-  if (isShipIntent(prompt) && !isDeferredShip(prompt)) return SHIPPING_PREFIX;
+  // A notification or another session's message that says "ship it" is no ship here.
+  if (!isMachineTurn(prompt) && isShipIntent(prompt) && !isDeferredShip(prompt)) return SHIPPING_PREFIX;
   return resumesShip ? SHIPPING_PREFIX : WORK_PREFIX;
 }
 

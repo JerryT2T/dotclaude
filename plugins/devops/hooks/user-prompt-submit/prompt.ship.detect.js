@@ -159,6 +159,8 @@ process.stdin.on('end', () => {
   catch { process.exit(0); }
 
   const { userText } = require('../lib/prompt-text');
+  // A notification, a cron tick or another session's message orders no ship (#473).
+  if (require('../lib/non-user-prompt').isNonUserPrompt(require('../lib/prompt-text').rawPrompt(hook))) process.exit(0);
   const userMessage = userText(hook).toLowerCase();
   if (!userMessage) process.exit(0);
 

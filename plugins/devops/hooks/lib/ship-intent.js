@@ -29,6 +29,8 @@
  */
 
 const { maskNonProse } = require('./issue-refs');
+const { ownWords } = require('./prompt-text');
+const { NEGATION_TOKEN, NEGATION_WINDOW, words, clauseAt, isRefused } = require('./prompt-clause');
 
 /** A slash invocation of the do-ship skill — `/do-ship`, `/devops:do-ship` or the
  *  pre-PR-2 `/ship`, with or without arguments. Matched on the raw prompt
@@ -64,10 +66,6 @@ const SHIP_KEYWORDS = Object.freeze([
   /\bpr\s+erstellen\b/,
 ]);
 
-/** A clause that asks or reports instead of ordering, also without a "?":
- *  dictated prompts rarely carry one ("warum hat er geshippt"). "wie
- *  besprochen shippen" stays an order. */
-const ASKING_CLAUSE = /^\s*(?:(?:und|and|aber|but|hey|sag\s+mal)\s+)?(?:warum|wieso|weshalb|wann|was|wer|wo|welche[rsmn]?|wie(?!\s+(?:besprochen|gesagt|immer|abgemacht|geplant|gehabt))|why|when(?!\s+(?:done|ready|green|finished))|how|what|who|where|which)\s/;
 /** Right before the keyword these make it a noun: "der letzte ship", "beim
  *  shippen", "the ship". */
 const NOUN_BEFORE = /(?:^|\s)(?:(?:der|dem|des|ein|eine[nmr]?|nen|kein|mein|dein|unser|jede[rmn]?|diese[rmsn]?|beim|zum|vom|am|im|mit|nach|vor|seit|the|an?|my|our|your|every|each|last|letzte[rnms]?|button|dialog|befehl|command)|(?:der|den|dem|die|das|the|an?|my|our)\s+(?:last|new|old|next|first|current|letzte[nrms]?|neue[nrms]?|nächste[nrms]?|erste[nrms]?|alte[nrms]?))\s+$/;
@@ -76,13 +74,8 @@ const NOUN_BEFORE = /(?:^|\s)(?:(?:der|dem|des|ein|eine[nmr]?|nen|kein|mein|dein
 const NOUN_AFTER = /^[\s-]+(?:skill|hook|script|skript|workflow|command|befehl|button|dialog|modal|card|karte|page|seite|detail|details|model|modell|name|names|list|liste|type|typ|detection|detect|intent|step|schritt|pipeline|prozess|process|log|logs|title|titel|status|agent|gate|guard|check|notes|date|dauert|dauerte|ging|geht|klappt|klappte|lassen|hat|hatte|ist|war|wird|läuft|lief|fehlt|hängt|schlägt|bricht|is|was|has|failed|fails)(?![\p{L}])/u;
 /** "das ship im hangar" is a noun, "mach das ship" and "das ship bitte" are not. */
 const DAS_SHIP = /(?:^|\s)das\s+$/;
-/** Negated right after: "ship es noch nicht", "shippe das nicht". A named
- *  channel after the negation keeps the ship ("ship, aber nicht auf stable"). */
-const NOT_AFTER = /^(?:\s+(?:it|this|that|das|es|den|die|dies|hier|bitte|jetzt|doch|lieber|besser|erstmal|erst|noch|mal))*\s+(?:nicht|not)(?![\p{L}])(?!\s+(?:vergessen|nur|only|just|(?:auf|nach|to|in|into)\s|alpha|beta|stable))/u;
 /** Put off to later: "shippen erst morgen", "ship it tomorrow". */
 const LATER_AFTER = /^(?:\s+[\p{L}]+){0,3}\s+(?:morgen|später|tomorrow|later)(?![\p{L}])/u;
-/** "kein Problem dann shippen", "vergiss nicht zu shippen" negate nothing. */
-const NO_WORRY = /\b(?:kein(?:e)?|no)\s+(?:problem|ding|sorge|worries|thema)\b|\b(?:vergiss|don[’']?t|do\s+not)\s+(?:nicht|forget)(?:\s+(?:zu|to))?\b/g;
 /** "fertig" orders a ship only as the whole message ("fertig!", "ok, bin
  *  fertig") — "mach das menü fertig", "bin gleich fertig" are ordinary talk. */
 const DONE_ONLY = /^(?:(?:ok|okay|so|gut|passt|super|alles|das|ist|ich|bin|wir|sind|jetzt)[,.!]?\s+)*fertig[\s.!]*$/;
@@ -107,20 +100,13 @@ function ordersShip(lower) {
     for (const m of lower.matchAll(new RegExp(re.source, 'g'))) {
       const word = m[0];
       if (word === 'fertig') continue;
-      const clauseStart = Math.max(...[...lower.slice(0, m.index).matchAll(/[,;:.!?\n]/g)].map((x) => x.index), -1) + 1;
       const end = m.index + word.length;
-      const before = lower.slice(clauseStart, m.index);
-      const rest = lower.slice(end);
       // A file, path or identifier ("./ship.js", "ship-flow") is no word.
-      if (/[\w/\\.-]$/.test(before) && !/(?:^|\s)do-$/.test(before) || /^(?:[\\/]|[.-][\p{L}\p{N}_])/u.test(rest)) continue;
-      const stop = rest.search(/[,;:!?\n]|\.(?:\s|$)/);
-      const after = stop === -1 ? rest : rest.slice(0, stop);
-      if (rest[stop] === '?' || ASKING_CLAUSE.test(before)) continue;
-      const near = words(before.replace(NO_WORRY, ' ').split(/\s(?:sondern|aber|but|dann|then)\s/).pop()).slice(-NEGATION_WINDOW);
-      // "ohne tests shippen" is an order, "ohne (zu) shippen" is not.
-      const refused = near.some((w, i) => NEGATION_TOKEN.test(w)
-        && (!/^(?:ohne|without)$/.test(w) || i >= near.length - 1 || /^(?:zu|to)$/.test(near[i + 1])))
-        || NOT_AFTER.test(after) || LATER_AFTER.test(after);
+      if (/[\w/\\.-]$/.test(lower.slice(0, m.index)) && !/(?:^|\s)do-$/.test(lower.slice(0, m.index))) continue;
+      if (/^(?:[\\/]|[.-][\p{L}\p{N}_])/u.test(lower.slice(end))) continue;
+      const { before, after, asked } = clauseAt(lower, m.index, end);
+      if (asked) continue;
+      const refused = isRefused(before, after) || LATER_AFTER.test(after);
       let order = !refused;
       if (order && word === 'release') order = RELEASE_ORDER.test(before + word + after);
       else if (order && /^(?:ausliefern|raushauen)$/.test(word)) order = !SOMEONE_ELSE.test(before);
@@ -164,18 +150,9 @@ function isQuestion(trimmed) {
   return /[?？]\s*$/.test(trimmed);
 }
 
-/** A negation word (de + en). "bloß nicht" / "lieber nicht" carry "nicht". */
-const NEGATION_TOKEN = /^(?:nicht|kein|keine|keinen|keinem|keiner|keines|ohne|nie|niemals|nein|not|no|never|without|nope|dont|don[’']t|doesn[’']t|didn[’']t|shouldn[’']t|mustn[’']t|won[’']t|can[’']t)$/;
-/** How many words before a channel mention may carry its negation. */
-const NEGATION_WINDOW = 4;
 /** A negation right after the channel mention: "auf stable heben — lieber
  *  nicht", "ship to stable, not yet", "promote stable, doch nicht". */
 const TRAILING_NEGATION = /^[\s,—–-]*(?:(?:lieber|doch|besser|bitte|noch|aber|but|oh|well|ach|hmm|—|–|-)\s+)*(?:nicht|not|no|nein|never|nie|nope)\b(?!\s+(?:(?:auf|nach|to|into|in)\s+)?(?:alpha|beta|stable)\b)/;
-
-/** Words of `s`, punctuation stripped from their edges. */
-function words(s) {
-  return s.split(/\s+/).map((w) => w.replace(/^[^\p{L}\p{N}’']+|[^\p{L}\p{N}’']+$/gu, '')).filter(Boolean);
-}
 
 /**
  * Is the channel mention at [start, end) negated? A negation in the last
@@ -255,7 +232,8 @@ function stripCode(text) {
  */
 function classify(prompt) {
   const none = { ship: false, promote: false, channel: null };
-  const raw = String(prompt || '');
+  // Harness reminders and pasted blocks are not the user's order.
+  const raw = ownWords(String(prompt || ''));
   const trimmed = raw.trim();
   if (!trimmed) return none;
   const lower = trimmed.toLowerCase();
@@ -382,7 +360,7 @@ const BARE_THEN_SHIP_RE = /^\s*(?:(?:ok|okay|ja|yes|gut|passt|super|alles\s+(?:k
  * @returns {boolean}
  */
 function isDeferredShip(prompt) {
-  const raw = String(prompt || '');
+  const raw = ownWords(String(prompt || ''));
   if (!isShipIntent(raw) || parseShipRequest(raw).promote) return false;
   if (BARE_THEN_SHIP_RE.test(raw)) return false;
   return DEFERRED_SHIP_RE.test(raw.trim());
