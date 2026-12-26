@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook prompt.flow.title-work
- * @version 0.15.0
+ * @version 0.16.0
  * @event UserPromptSubmit
  * @plugin devops
  * @description Marks a session as "being worked on" in the sidebar: on the
@@ -113,6 +113,10 @@
  *   0.15.0: silent in a cloud container. The session tools the instruction
  *   names are the Desktop app's; a thread with the project-threads feature
  *   keeps its `rename_thread` line.
+ *
+ *   0.16.0: the standing rules of the direct instruction go out once per session
+ *   (again after a compaction: ss.knowledge.index drops the marker); later
+ *   prompts get only their exact calls.
  */
 
 require('../lib/plugin-guard');
@@ -140,7 +144,7 @@ const {
 } = require('../lib/session-title');
 // The pure computation (#1102 Part A): instructions, prefixes and the early title.
 const {
-  titlePlan, threadTitlePlan, earlyTitleOf, replyOf, prefixOf, topicLine, directInstruction, freshInstruction, instruction, questionLine,
+  titlePlan, threadTitlePlan, earlyTitleOf, replyOf, prefixOf, topicLine, directInstruction, freshInstruction, instruction, questionLine, DIRECT_HEAD,
 } = require('../lib/title-plan');
 const thread = require('../lib/project-thread');
 
@@ -210,7 +214,16 @@ function planFor(hook, prompt, cwd) {
     resumesShip: prefixFor(prompt, cwd) === SHIPPING_PREFIX,
     batchArmed: batchArmedIn(cwd),
     burn,
+    repeat: rulesSent(hook),
   });
+}
+
+/** Key in lib/turn-state.js: the direct instruction's standing rules are in this session's context. */
+const RULES_KEY = 'titleRulesSent';
+const turnState = require('../lib/turn-state');
+
+function rulesSent(hook) {
+  return !!(hook && hook.session_id) && turnState.get(hook.session_id, RULES_KEY) !== null;
 }
 
 /**
@@ -293,6 +306,9 @@ if (require.main === module) {
     // real user message later in the same turn (a "Do it here" click, a card
     // button) would otherwise find it taken and never mark the title (#1094).
     else if (isMachineTurn(prompt) || origin === 'machine' || thread.isColleagueOrigin(origin)) releaseOnce(ONCE_KEY, hook.session_id);
+    if (out.includes(DIRECT_HEAD)) {
+      try { turnState.set(hook.session_id, RULES_KEY, '1'); } catch { /* the rules come once more */ }
+    }
     process.exit(0);
   });
 }

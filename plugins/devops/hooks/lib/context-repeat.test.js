@@ -1,0 +1,57 @@
+import { describe, test, expect, beforeAll, afterAll } from "vitest";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { createRequire } from "node:module";
+
+// Standing rules go into the context once. A later turn gets only what changed,
+// a compaction (which drops them) brings them back in full. Each hook runs as
+// its own process, so no dispatcher budget can make this flap.
+const { createWorld, PLUGIN_ROOT } = createRequire(import.meta.url)("../cloud/cloud-sim.js");
+
+describe("standing rules are not repeated while they are in context", () => {
+  let w;
+  beforeAll(() => { w = createWorld({ remote: false }); }, 60_000);
+  afterAll(() => w.dispose());
+
+  function hook(rel, payload) {
+    const r = spawnSync(process.execPath, [path.join(PLUGIN_ROOT, "hooks", rel)], {
+      cwd: w.repo, env: w.env, encoding: "utf8", windowsHide: true,
+      input: JSON.stringify({ session_id: w.session, cwd: w.repo, ...payload }),
+    });
+    try { return JSON.parse(r.stdout).hookSpecificOutput.additionalContext || ""; } catch { return r.stdout; }
+  }
+  const start = (source) => hook("session-start/ss.knowledge.index.js", { hook_event_name: "SessionStart", source });
+
+  test("title rules: once, then the exact calls, again after a compaction", () => {
+    const prompt = () => {
+      fs.rmSync(path.join(w.tmp, `dotclaude-prompt-title-work-${w.session}`), { force: true }); // stop.flow.guard's release
+      return hook("user-prompt-submit/prompt.flow.title-work.js", { prompt: "fix the login", session_title: "👉 ➜ 📦 Login", transcript_path: path.join(w.repo, "README.md") });
+    };
+    const first = prompt();
+    expect(first).toContain("skip silently");
+    const later = prompt();
+    expect(later).toContain('mcp__ccd_session_mgmt__set_session_title {session_id:"self", title:"⏳ ➜ 🤖 Login"}');
+    expect(later).toContain('title:"👉 ➜ ❓ Login"');
+    expect(later).not.toContain("skip silently");
+    start("compact");
+    expect(prompt()).toBe(first);
+  }, 60_000);
+
+  test("issue-status rules: once, then the list, again after a compaction", () => {
+    const flag = (name) => path.join(w.tmp, `dotclaude-devops-${name}-${w.session}`);
+    const turn = () => {
+      fs.rmSync(flag("work-happened"), { force: true });
+      fs.rmSync(flag("card-contract-sent"), { force: true });
+      return hook("post-tool-use/post.flow.completion.js", { hook_event_name: "PostToolUse", tool_name: "Read", tool_input: {}, tool_response: {} });
+    };
+    fs.writeFileSync(flag("tracked-issues"), "[42]");
+    expect(turn()).toContain("Did this session work on it?");
+    fs.writeFileSync(flag("tracked-issues"), "[42,43]");
+    const later = turn();
+    expect(later).toContain("[issue-status] Tracked issues this session: #42, #43");
+    expect(later).not.toContain("Did this session work on it?");
+    start("compact");
+    expect(turn()).toContain("Did this session work on it?");
+  }, 60_000);
+});
