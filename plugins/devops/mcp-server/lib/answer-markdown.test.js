@@ -17,7 +17,7 @@ describe("answerHtml", () => {
   });
 
   test("links: http(s) only, quotes cannot break out of href", () => {
-    expect(answerHtml("[PR](https://github.com/o/r/pull/1)")).toContain('<a href="https://github.com/o/r/pull/1" target="_blank" rel="noopener noreferrer">PR</a>');
+    expect(answerHtml("[PR](https://github.com/o/r/pull/1)")).toContain('<a href="https://github.com/o/r/pull/1" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:underline;text-underline-offset:2px">PR</a>');
     expect(answerHtml("[x](javascript:alert(1))")).not.toContain("<a ");
     const h = answerHtml('[x](https://e.com/"onmouseover="a)');
     expect(h).not.toMatch(/href="[^"]*"onmouseover/);
@@ -117,7 +117,7 @@ describe("answerHtml", () => {
 describe("answerHtml — what a real answer contains", () => {
   test("a bare URL is a link, without its sentence punctuation, and never doubled", () => {
     const h = answerHtml("Siehe https://e.org/a?x=1&y=2. Und [PR](https://e.org/p) (https://e.org/q)");
-    expect(h).toContain('<a href="https://e.org/a?x=1&amp;y=2" target="_blank" rel="noopener noreferrer">https://e.org/a?x=1&amp;y=2</a>.');
+    expect(h).toContain('<a href="https://e.org/a?x=1&amp;y=2" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:underline;text-underline-offset:2px">https://e.org/a?x=1&amp;y=2</a>.');
     expect(h.match(/<a /g)).toHaveLength(3);
     expect(h).toContain('>https://e.org/q</a>)');
     expect(answerHtml("[https://e.org/a](https://e.org/a)").match(/<a /g)).toHaveLength(1);
@@ -140,5 +140,11 @@ describe("answerHtml — what a real answer contains", () => {
     expect(h).toMatch(/<blockquote[^>]*>Zitat <strong[^>]*>eins<\/strong><br>zwei<\/blockquote>/);
     expect(h).toContain("<hr");
     expect(h).not.toMatch(/####|&gt;|---/);
+  });
+
+  test("a link takes the text colour, not the browser's dark blue", () => {
+    for (const md of ["[PR](https://e.org/1)", "https://e.org/1"]) {
+      expect(answerHtml(md)).toMatch(/<a [^>]*style="color:inherit;text-decoration:underline/);
+    }
   });
 });

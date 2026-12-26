@@ -29,6 +29,7 @@ const S = {
     "background:color-mix(in srgb, var(--text-primary) 9%, transparent)",
   pre: "margin:0 0 8px;padding:8px 10px;border-radius:6px;overflow-x:auto;" +
     "background:color-mix(in srgb, var(--text-primary) 7%, transparent)",
+  a: "color:inherit;text-decoration:underline;text-underline-offset:2px", // else the browser's dark blue, unreadable on dark
   h: "margin:10px 0 6px;font-size:14px;font-weight:600",
   tableWrap: "margin:0 0 8px;overflow-x:auto",
   table: "border-collapse:collapse;font-size:13px;overflow-wrap:normal",
@@ -90,7 +91,7 @@ function inline(escaped) {
   let s = escaped.replace(/`([^`]+)`/g, (_, c) => keep(`<code style="${S.code}">${c}</code>`));
   // Links: the target was escaped too, so `&quot;` etc. cannot break out of href.
   // The tag is kept aside, so `*` in an address is never read as bold or italic.
-  const open = (href) => `<a href="${href}" target="_blank" rel="noopener noreferrer">`;
+  const open = (href) => `<a href="${href}" target="_blank" rel="noopener noreferrer" style="${S.a}">`;
   s = s.replace(LINK, (m, text, href) => {
     if (href) return `${keep(open(href))}${text}</a>`;
     const url = m.replace(/(?:[.,:!?)\]*]|(?<!&amp);)+$/, "");
