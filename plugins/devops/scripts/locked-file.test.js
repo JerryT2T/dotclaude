@@ -58,6 +58,31 @@ describe("a file that cannot be read right now is not overwritten", () => {
     expect(after()).toBe(text);
   });
 
+  test("concept-artifact: the url and the processed ids of a concept", () => {
+    const { run, recordPath } = require("./concept-artifact.js");
+    const o = { page: "docs/concepts/x.html", root: dir };
+    const url = "https://claude.ai/artifact/abcdef123";
+    run({ ...o, cmd: "record", url });
+    expect(run({ ...o, cmd: "mark", ids: "s1" }).ok).toBe(true);
+    const file = recordPath(o.page, dir);
+    const text = fs.readFileSync(file, "utf8");
+    const after = lock(file, text);
+    expect(run({ ...o, cmd: "mark", ids: "s2" })).toMatchObject({ ok: false, reason: expect.stringMatching(/EBUSY/) });
+    expect(run({ ...o, cmd: "record", url })).toMatchObject({ ok: false });
+    expect(after()).toBe(text);
+  });
+
+  test("batch: no image is pruned while a note that may name it cannot be read", () => {
+    const B = require("../hooks/lib/batch-state.js");
+    const img = path.join(B.assetsDir(dir), "2026-01-01T00-00-00-000Z-1.png");
+    fs.mkdirSync(path.dirname(img), { recursive: true });
+    fs.writeFileSync(img, "png");
+    fs.utimesSync(img, new Date(0), new Date(0));
+    lock(B.notesPath(dir), `[Anhang-Datei] ${img}\n`);
+    expect(B.pruneAssets(dir)).toEqual([]);
+    expect(fs.existsSync(img)).toBe(true);
+  });
+
   test("devops-setup: ~/.claude/settings.json", () => {
     const text = '{"permissions":{"allow":["Bash"]}}';
     const after = lock(path.join(dir, ".claude", "settings.json"), text);

@@ -163,6 +163,18 @@ function readRecord(pagePath, root) {
   try { return JSON.parse(fs.readFileSync(recordPath(pagePath, root), 'utf8')); } catch { return null; }
 }
 
+/** The refusal for a record that is there but cannot be read (Windows: held open): starting a new one would drop the url and every processed id. */
+function lockedRecord(opts) {
+  const f = recordPath(opts.page, opts.root);
+  for (let i = 0; ; i++) {
+    try { fs.readFileSync(f); return null; } catch (e) {
+      if (e.code === 'ENOENT') return null;
+      if (i >= 5) return { ok: false, reason: `the record ${f} cannot be read right now (${e.code}): nothing was changed, call again` };
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    }
+  }
+}
+
 function writeRecord(pagePath, root, rec) {
   const f = recordPath(pagePath, root);
   fs.mkdirSync(path.dirname(f), { recursive: true });
@@ -259,6 +271,8 @@ function release(opts) {
 function record(opts) {
   if (!opts.page || !opts.url) return { ok: false, reason: 'record needs --page and --url' };
   if (!URL_RE.test(opts.url)) return { ok: false, reason: 'not a claude.ai artifact url' };
+  const locked = lockedRecord(opts);
+  if (locked) return locked;
   const prev = readRecord(opts.page, opts.root) || {};
   const now = new Date().toISOString();
   const rec = {
@@ -324,6 +338,8 @@ function hasRoundAfter(page, root, round) {
 
 function mark(opts) {
   if (!opts.page || !opts.ids) return { ok: false, reason: 'mark needs --page and --ids' };
+  const locked = lockedRecord(opts);
+  if (locked) return locked;
   // No record (a thread that never ran record): start one, the ids matter more than the url.
   const rec = readRecord(opts.page, opts.root) || { slug: slugOf(opts.page), page: String(opts.page).replace(/\\/g, '/'), url: null, open: true, processed: [] };
   const ids = String(opts.ids).split(',').map((s) => s.trim()).filter(Boolean);
