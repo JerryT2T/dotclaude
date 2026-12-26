@@ -179,8 +179,21 @@ function parseWorktrees(text) {
 }
 
 /**
+ * mtime of `rel`; for a deleted file that of the nearest folder still there
+ * (removing an entry moves it). null when neither can be read.
+ */
+function touchedAt(wtPath, rel) {
+  for (let p = rel; ; p = path.posix.dirname(p)) {
+    try { return fs.statSync(path.join(wtPath, p)).mtimeMs; } catch (e) {
+      if ((e.code !== 'ENOENT' && e.code !== 'ENOTDIR') || p === '.') return null;
+    }
+  }
+}
+
+/**
  * Last activity of a dirty worktree: `at` (ms) is the newest mtime of its dirty
- * files, else HEAD's commit time. `-uall` because a folder's mtime does not move
+ * files (a deleted one counts with the folder it left), else HEAD's commit time.
+ * `-uall` because a folder's mtime does not move
  * when a file in it is edited. `partial` = not every change could be dated (git
  * failed, more than MAX_STATS entries, or a nested repo git does not list):
  * the worktree may be younger than `at`, so it must never be called stale.
@@ -198,7 +211,9 @@ function lastActivity(wtPath, headTimeMs) {
     const rel = e.slice(3);
     if (x === 'R' || x === 'C') i++; // next entry is the rename source
     if (rel.endsWith('/')) partial = true;
-    try { newest = Math.max(newest, fs.statSync(path.join(wtPath, rel)).mtimeMs); } catch { /* deleted */ }
+    const mtime = touchedAt(wtPath, rel);
+    if (mtime === null) partial = true;
+    else newest = Math.max(newest, mtime);
   }
   return { at: newest || headTimeMs, partial };
 }

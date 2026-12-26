@@ -59,7 +59,7 @@ a git call cannot answer fails closed: action `review`, never landed.
 | branch, ahead and `git merge-tree --write-tree` is clean | `push-pr` | push, open a PR / merge |
 | branch, conflicts or >= 50 commits behind | `reimplement` | redo on current main |
 | branch, uninspectable | `review` | check by hand |
-| dirty worktree | `commit` | commit and secure; `discard` if every dirty file (untracked ones listed one by one) is untouched > `discardAfterWeeks`; `review` when old but not every change could be dated (over 300 entries, nested repo) |
+| dirty worktree | `commit` | commit and secure; `discard` if every dirty file (untracked ones listed one by one, a deleted one dated by the folder it left) is untouched > `discardAfterWeeks`; `review` when old but not every change could be dated (over 300 entries, nested repo) |
 | old stash | `stash-branch` | secure as branch; `stash-drop` if older than `discardAfterWeeks` |
 | broken worktree | `prune` | `git worktree prune` |
 
