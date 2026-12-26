@@ -14,6 +14,11 @@ describe("batch landing lane is the default (#1016)", () => {
     expect(backlog).toContain("--batch=<M>");
     expect(backlog).toMatch(/closes #N/);
   });
+  it("both autostart crons carry the lane, so --per-item survives a timeout", () => {
+    const crons = backlog.match(/RUN_BACKLOG_AUTOSTART: (?:presence|confirmation) timeout[\s\S]*?" \}\)/g) || [];
+    expect(crons).toHaveLength(2);
+    for (const c of crons) expect(c).toContain("lane=<batch|per-item>");
+  });
   it("router and do-ship name the flags", () => {
     expect(read("plugins/devops/skills/do-run/SKILL.md")).toContain("--per-item");
     const ship = read("plugins/devops/skills/do-ship/SKILL.md");

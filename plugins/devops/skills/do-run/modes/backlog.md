@@ -31,7 +31,7 @@ timeout fired and the user is AFK. Step 1a arms this cron **before the first
 question**, and every presence question re-arms it, so the timeout covers the
 whole Präsenz phase — not just the final confirmation. Do NOT re-ask anything.
 Parse `phase`, `queue`, `milestones`, `shutdown`, `autoResume`, `burnMode`,
-`ship`, `passes`, `strict`, `branch`.
+`ship`, `passes`, `strict`, `lane` (missing → `batch`), `branch`.
 
 **The cron fired, so the session was idle.** A scheduled prompt reaches only
 an idle session: it cannot arrive while an `AskUserQuestion` is open or a
@@ -141,7 +141,7 @@ CronCreate({ recurring: false, cron: "<now+3min>",
   queue=<all trusted open milestone issue numbers; or all trusted open loose
   issue numbers when there are no milestones>, milestones=<all open titles>,
   shutdown=<presence default below>, autoResume=no, burnMode=no, ship=<router $SHIP>,
-  passes=<router $PASSES>, strict=<on|off>, branch=<current-branch>." })
+  passes=<router $PASSES>, strict=<on|off>, lane=<batch|per-item>, branch=<current-branch>." })
 ```
 
 **`shutdown` in this cron follows the do-run router's Q2 answer** (already
@@ -365,7 +365,7 @@ referencing its deep-knowledge — do NOT duplicate that prose here.
      /do-run backlog Step 4 loop with: queue=<issue numbers>,
      milestones=<titles>, shutdown=<y/n>, autoResume=<y/n>, burnMode=<y/n>,
      ship=<auto|manual>, passes=harden,polish, strict=<on|off>,
-     branch=<branch>." })
+     lane=<batch|per-item>, branch=<branch>." })
    ```
    On re-entry the Step 0.1 `phase=gate` branch resumes the Step 4 loop (skips
    Steps 1–3).
