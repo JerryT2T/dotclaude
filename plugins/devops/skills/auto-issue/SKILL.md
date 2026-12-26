@@ -117,7 +117,9 @@ Multiple issues in one request: gate each one in isolation **before the first
 tell: a `**User value:**` line that needs another issue ("noticed once #2 is
 in") fails. If several only pass together, create none of them: propose the
 merged issue (title, sub-task checklist) and end the turn; where nobody can
-answer, create the merged one.
+answer, create the merged one. The inverse: topics that could each be fixed and
+closed alone are one issue each, cross-linked with `Related: #N`, also when the
+user asked for "an issue" and named both in one sentence.
 
 ## Step 2 — Create the issue
 
