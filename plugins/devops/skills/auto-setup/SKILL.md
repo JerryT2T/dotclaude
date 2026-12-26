@@ -24,6 +24,13 @@ answer; nothing outside the list below is touched.
 
 Injected by the override loader (`[skill-overrides]` block); none shown → none exist.
 
+## Cloud container (`CLAUDE_CODE_REMOTE=true`)
+
+`~/.claude` is lost with the container. Skip Steps 1 and 3 and say why in one line (the style and the
+API-credit switch live there); the intro counts the remaining questions. `devops-setup.js` writes language
+and delegation into the repo's `.claude/devops-cloud.json` by itself: commit and push it, and say that it
+applies to cloud sessions of this repo.
+
 ## Rules
 
 - Language: `[ui-locale]` (de | en). The texts below are given in both; use the one matching.

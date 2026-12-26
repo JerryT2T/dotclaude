@@ -11,6 +11,9 @@
  *     show  [repo]   the committed profile and what this computer would write
  *     check [repo]   exit 1 when the file is missing or differs from this computer
  *     write [repo] [key=value …]   write it; `key=` leaves a key out
+ *
+ * In a cloud container `write` starts from the committed file, not from the container's own
+ * (empty) settings, and only the given keys change.
  */
 
 const fs = require('fs');
@@ -18,6 +21,7 @@ const os = require('os');
 const path = require('path');
 const P = require('../hooks/lib/cloud-profile');
 const { projectRoot, findRepoRoot } = require('../hooks/lib/project-root');
+const { isCloud, cloudRepo } = require('../hooks/lib/environment');
 
 /** The values in effect on this computer; keys the user never set stay out (language) or carry their default. */
 function localValues({ home = os.homedir(), root } = {}) {
@@ -44,9 +48,10 @@ function applyArgs(values, args) {
   return out;
 }
 
-function main(argv, { home = os.homedir(), log = console.log } = {}) {
+function main(argv, { home = os.homedir(), log = console.log, env = process.env, cwd = process.cwd() } = {}) {
   const [cmd = 'show', ...rest] = argv;
-  const repo = rest.find((a) => !a.includes('=')) || process.cwd();
+  // A cloud session starts in the folder above its clone.
+  const repo = rest.find((a) => !a.includes('=')) || cloudRepo({ cwd, env }).root || cwd;
   if (!findRepoRoot(repo)) { log(`not a git repository: ${path.resolve(repo)}`); return 2; }
   const root = projectRoot(repo);
   const file = path.join(root, P.REL_PATH);
@@ -62,7 +67,8 @@ function main(argv, { home = os.homedir(), log = console.log } = {}) {
   }
   if (cmd === 'write') {
     let text;
-    try { text = P.render(applyArgs(local, rest.filter((a) => a.includes('=')))); } catch (e) { log(e.message); return 2; }
+    const base = isCloud(env) ? P.readFile(root) : local;
+    try { text = P.render(applyArgs(base, rest.filter((a) => a.includes('=')))); } catch (e) { log(e.message); return 2; }
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, text);
     log(`wrote ${file}\n${text}`);
