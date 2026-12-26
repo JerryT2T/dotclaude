@@ -11,6 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 const shared = createRequire(import.meta.url)("../../hooks/lib/issue-match.js");
+const { cloudRepo } = createRequire(import.meta.url)("../../hooks/lib/environment.js");
 
 export const tokenize = shared.tokenize;
 export const scoreIssue = shared.scoreIssue;
@@ -26,7 +27,9 @@ export const ISSUE_LIST_LIMIT = 100;
 export function resolveCwd(arg, env = process.env) {
   if (typeof arg === "string" && arg.trim()) return arg;
   const e = env && env.CLAUDE_PROJECT_DIR;
-  return typeof e === "string" && e.trim() ? e : undefined;
+  if (typeof e !== "string" || !e.trim()) return undefined;
+  // A cloud session starts in the folder above the clone.
+  return cloudRepo({ cwd: e, env }).root || e;
 }
 
 /**

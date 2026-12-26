@@ -3530,7 +3530,9 @@ const server = new McpServer({
 let OPTED_OUT = false;
 try {
   const O = (await import("../hooks/lib/devops-optout.js")).default;
-  OPTED_OUT = O.optedOut({ cwd: process.env.CLAUDE_PROJECT_DIR || process.cwd(), pluginRoot: process.env.CLAUDE_PLUGIN_ROOT });
+  const { cloudRepo } = (await import("../hooks/lib/environment.js")).default;
+  const dir = process.env.CLAUDE_PROJECT_DIR || process.cwd();
+  OPTED_OUT = O.optedOut({ cwd: cloudRepo({ cwd: dir }).root || dir, pluginRoot: process.env.CLAUDE_PLUGIN_ROOT });
 } catch { /* resolver unreadable: stay on */ }
 if (OPTED_OUT) {
   const { ListToolsRequestSchema } = await import("@modelcontextprotocol/sdk/types.js");
