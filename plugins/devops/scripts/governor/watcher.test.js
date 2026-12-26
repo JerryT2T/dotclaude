@@ -103,6 +103,32 @@ describe('watcher tick with a fake adapter', () => {
     expect(fs.existsSync(path.join(p.sessions, 's1.json'))).toBe(false);
   });
 
+  it('a failed apply is retried until it succeeds, then left alone', async () => {
+    const clock = { t: 0 };
+    fs.writeFileSync(p.control, JSON.stringify({ manual: true, at: -1 }));
+    process.env.DOTCLAUDE_GOVERNOR_SCOPE_PID = '100';
+    const adapter = createFakeAdapter({ samples: [sample(0, [claudeProc(), busy()])] });
+    let fail = true;
+    let attempts = 0;
+    const apply = adapter.apply;
+    adapter.apply = async (...a) => { attempts++; if (fail) throw new Error('apply failed'); return apply(...a); };
+    const w = mkWatcher(adapter, clock);
+    await w.init(null);
+    const run = async (from, to) => {
+      for (clock.t = from; clock.t <= to; clock.t += 2000) { adapter.samples = [sample(clock.t, [claudeProc(), busy()])]; await w.tick(); }
+    };
+    await run(0, 16000);
+    expect(attempts).toBeGreaterThan(1);
+    expect(S.readState(p).throttles.length).toBe(1); // kept: a partial apply must stay releasable
+    fail = false;
+    await run(18000, 18000);
+    expect(adapter.calls.filter((c) => c[0] === 'apply').length).toBe(1);
+    const applied = attempts;
+    await run(20000, 24000);
+    expect(attempts).toBe(applied);
+    delete process.env.DOTCLAUDE_GOVERNOR_SCOPE_PID;
+  });
+
   it('R3: a failed orphan revert keeps the record (carried into the throttles), retried on reapply', async () => {
     let fail = true;
     const adapter = createFakeAdapter({ samples: [sample(0, [claudeProc()])], failRelease: () => fail });

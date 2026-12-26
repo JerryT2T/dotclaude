@@ -26,7 +26,7 @@
  *   landedOutside = clean landed worktrees outside .claude/worktrees (nudge only)
  *   truncated = units left unclassified because the repo ran past REPO_BUDGET_MS
  *   units = { total, scanned } classified units of the repo
- *   partial (report level) = { reposScanned, reposTotal, unchecked[], unitsScanned,
+ *   partial (report level) = { reposScanned, reposTotal, unchecked[], failed[], unitsScanned,
  *     unitsTotal, incompleteFolders, budgetMs, reason } when a budget (per worktree
  *     folder, per repo, overall --budget-ms) cut the scan short: a PARTIAL report,
  *     the rest is unchecked, never no report. The report is also written after every
@@ -375,16 +375,21 @@ async function scanAll(repos, { fetch: doFetch, budgetMs = OVERALL_BUDGET_MS, cl
   const overallDeadline = clock() + budgetMs;
   const entries = [];
   const unchecked = [];
+  const failed = []; // the unchecked repos that broke, as opposed to ones the budget never reached
   const build = (inProgress) => {
     const unitsTotal = entries.reduce((n, e) => n + ((e.units && e.units.total) || 0), 0);
     const unitsScanned = entries.reduce((n, e) => n + ((e.units && e.units.scanned) || 0), 0);
     const incompleteFolders = entries.reduce((n, e) => n + (e.reparseFolders || []).filter((f) => f.incomplete).length, 0);
-    const cut = unchecked.length > 0 || unitsScanned < unitsTotal || incompleteFolders > 0;
-    if (!cut && !inProgress) return null;
+    const timedOut = unchecked.length > failed.length || unitsScanned < unitsTotal || incompleteFolders > 0;
+    if (!timedOut && !failed.length && !inProgress) return null;
+    const reasons = [
+      ...(timedOut ? ['time budget reached - the rest is unchecked'] : []),
+      ...(failed.length ? [`${failed.length} repo(s) could not be scanned`] : []),
+    ];
     return {
-      reposScanned: entries.length, reposTotal: repos.length, unchecked: [...unchecked], unitsScanned, unitsTotal, incompleteFolders, budgetMs,
+      reposScanned: entries.length, reposTotal: repos.length, unchecked: [...unchecked], failed: [...failed], unitsScanned, unitsTotal, incompleteFolders, budgetMs,
       ...(inProgress ? { inProgress: true } : {}),
-      reason: unchecked.length || unitsScanned < unitsTotal || incompleteFolders ? 'time budget reached - the rest is unchecked' : 'scan in progress',
+      reason: reasons.join('; ') || 'scan in progress',
     };
   };
   for (const repo of repos) {
@@ -392,8 +397,8 @@ async function scanAll(repos, { fetch: doFetch, budgetMs = OVERALL_BUDGET_MS, cl
     try {
       const r = await scan(repo, { fetch: doFetch, clock, overallDeadline });
       if (r) entries.push(r.entry);
-      else unchecked.push(repo);
-    } catch { unchecked.push(repo); /* one broken repo never stops the scan */ }
+      else { unchecked.push(repo); failed.push(repo); }
+    } catch { unchecked.push(repo); failed.push(repo); /* one broken repo never stops the scan */ }
     if (onProgress) onProgress(entries, build(true));
   }
   return { entries, partial: build(false) };
