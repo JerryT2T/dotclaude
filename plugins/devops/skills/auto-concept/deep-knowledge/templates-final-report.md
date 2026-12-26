@@ -419,7 +419,7 @@ sheet beside them. After the close-out the body shows what became of each Fund
   </section>
   <section data-handoffs hidden aria-label="{{final.group_handoffs}}">
     <ul>
-      <li data-todo-id="h-secret" data-crit="high" data-guide="web">Neues Token-Secret im Hosting-Dashboard hinterlegen</li>
+      <li data-todo-id="h-secret" data-crit="high" data-guide="web">Neues Token-Secret im Hosting hinterlegen</li>
     </ul>
   </section>
 </section>
