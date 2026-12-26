@@ -18,6 +18,7 @@
  *   Style mirrors ship/lib/git.js (thin execSync wrappers, null-on-failure).
  */
 
+import { existsSync } from "node:fs";
 import { git } from "./git.js";
 
 // Path segment that marks a worktree as an agent session worktree.
@@ -84,12 +85,14 @@ export function isSessionWorktreePath(p) {
  * `--untracked-files=all` keeps new files visible under a
  * `status.showUntrackedFiles=no` config (AUD-C013).
  *
- * On git failure (path gone, not a worktree) we report dirty:false — a path we
- * cannot inspect must not manufacture a false-positive block.
+ * On git failure: a path that is gone holds nothing (dirty:false). One that is there
+ * but cannot be read is not clean: { dirty: true, changes: null, unreadable: true }.
  */
 export function worktreeDirty(path, opts = {}) {
   const status = git("status --porcelain --untracked-files=all", { ...opts, cwd: path });
-  if (status === null) return { path, dirty: false, changes: 0 };
+  if (status === null) {
+    return existsSync(path) ? { path, dirty: true, changes: null, unreadable: true } : { path, dirty: false, changes: 0 };
+  }
   const lines = status.split("\n").filter(Boolean);
   return { path, dirty: lines.length > 0, changes: lines.length };
 }
@@ -102,7 +105,7 @@ export function worktreeDirty(path, opts = {}) {
  * worktree that was never inspected because the git-mutating work + ship were
  * driven from the main repo root instead of inside the worktree.
  *
- * Returns an array of { path, branch, dirty, changes }. Excluding `cwd` means
+ * Returns an array of { path, branch, dirty, changes, unreadable? }. Excluding `cwd` means
  * the normal in-worktree ship (where the session worktree IS the cwd) does not
  * flag itself — preflight's own clean-tree check already covers that case.
  */
@@ -111,8 +114,7 @@ export function sessionWorktrees(opts = {}) {
   return listWorktrees(opts)
     .filter((w) => isSessionWorktreePath(w.path) && normPath(w.path) !== cwdNorm)
     .map((w) => {
-      const { dirty, changes } = worktreeDirty(w.path, opts);
-      return { path: w.path, branch: w.branch, dirty, changes };
+      return { branch: w.branch, ...worktreeDirty(w.path, opts) };
     });
 }
 

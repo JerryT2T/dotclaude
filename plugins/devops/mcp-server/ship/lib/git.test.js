@@ -166,6 +166,15 @@ describe("dirtyState", () => {
     expect(state.error).toMatch(/ETIMEDOUT/);
   });
 
+  test("untracked runtime state of the plugin is listed apart and is no dirt; a tracked change to it is", () => {
+    execSync.mockReturnValue("?? .claude/.ship-in-progress\0?? .claude/skills/new.md\0");
+    expect(dirtyState()).toMatchObject({ dirty: true, untracked: [".claude/skills/new.md"], runtime: [".claude/.ship-in-progress"] });
+    execSync.mockReturnValue("?? .claude/.ship-checkpoint.json\0");
+    expect(dirtyState()).toMatchObject({ dirty: false, runtime: [".claude/.ship-checkpoint.json"] });
+    execSync.mockReturnValue(" M .claude/.ship-checkpoint.json\0");
+    expect(dirtyState().dirty).toBe(true);
+  });
+
   test("modified and untracked files (-z format)", () => {
     // -z: NUL-terminated, first entry unstaged modification, second untracked.
     execSync.mockReturnValue(" M src/index.js\0?? new-file.txt\0");
@@ -229,11 +238,11 @@ describe("commitsAhead", () => {
     expect(commitsAhead("main")).toBe(5);
   });
 
-  test("returns 0 on failure", () => {
+  test("a failed count is null, never 0 (0 reads as nothing to ship)", () => {
     route(() => {
       throw new Error("fatal");
     });
-    expect(commitsAhead("main")).toBe(0);
+    expect(commitsAhead("main")).toBeNull();
   });
 });
 

@@ -270,7 +270,7 @@ describe("ship_run — switches and helpers", () => {
 });
 
 describe("ship_run — landPr (#955)", () => {
-  const prData = { author: "app/dependabot", isDraft: false, mergeable: "MERGEABLE", state: "OPEN", headRefName: "dependabot/npm/x", baseRefName: "main", statusCheckRollup: [{ status: "COMPLETED", conclusion: "SUCCESS", name: "t" }] };
+  const prData = { author: "app/dependabot", isDraft: false, mergeable: "MERGEABLE", state: "OPEN", headRefName: "dependabot/npm/x", headSha: "f00", baseRefName: "main", statusCheckRollup: [{ status: "COMPLETED", conclusion: "SUCCESS", name: "t" }] };
   const land = (pr = prData, over = {}) => {
     const h = harness();
     const github = { readPR: vi.fn(() => pr), merge: vi.fn(() => ({ sha: "abc1234", verified: true })), deleteBranch: vi.fn(() => ({ ok: true })), ...over };
@@ -282,7 +282,7 @@ describe("ship_run — landPr (#955)", () => {
     const r = await run();
     expect(r.ok).toBe(true);
     expect(r.landed).toMatchObject({ pr: 37, mergeSha: "abc1234", verified: true });
-    expect(github.merge).toHaveBeenCalledWith(37, "main", { cwd: "/repo" }, { strategy: "squash", skipDeleteBranch: true });
+    expect(github.merge).toHaveBeenCalledWith(37, "main", { cwd: "/repo" }, { strategy: "squash", skipDeleteBranch: true, headSha: "f00" });
     expect(github.deleteBranch).toHaveBeenCalledWith("dependabot/npm/x", { cwd: "/repo" });
     expect(h.names()).toEqual([]);
   });

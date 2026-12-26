@@ -6,6 +6,7 @@
 import { z } from "zod";
 import { execFileSync } from "node:child_process";
 import { gitArgs, gitTry, currentBranch, headShort, dirtyState, isWorktree, isRebasedOnto, fileOverlap, syncLocalBranch, treeOf, detectDefaultBranch, NETWORK_TIMEOUT } from "../lib/git.js";
+import { trackRemoteBranch } from "../lib/remote-branch.js";
 import { getRemoteTagRest, createPR, mergePR, findExistingPR, watchPRChecks, deleteRemoteBranch, markPRReady, DEFAULT_CHECKS_TIMEOUT_SEC } from "../lib/github.js";
 import { acquireLandingLock, LANDING_LOCK_TTL_MS, LANDING_LOCK_HEARTBEAT_MS } from "../lib/landing-lock.js";
 import { beatShipTurns } from "../lib/ship-turn.js";
@@ -423,7 +424,7 @@ export async function handler(params) {
         // the repo's .gitignore lacks the managed block. v0.281.1 committed it.
         const { isRuntimeState } = createRequire(import.meta.url)("../../../hooks/lib/runtime-ignores.js");
         const stagedUntracked = [];
-        const skippedRuntime = [];
+        const skippedRuntime = [...(state.runtime || [])];
         for (const file of state.untracked) {
           if (isRuntimeState(file)) { skippedRuntime.push(file); continue; }
           // `:/${file}` resolves against repo root regardless of cwd.
@@ -565,13 +566,9 @@ export async function handler(params) {
     let remoteBranchSha = null;
     // #1202: a narrow-refspec clone (cloud sessions fetch only +refs/heads/main)
     // never tracks origin/<branch>, so the lease would be stale or missing.
-    // Fetch the branch ref explicitly first; a branch not on origin yet fails
-    // here and simply has no lease to pin.
-    try {
-      gitArgs(["fetch", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`], { cwd, timeout: NETWORK_TIMEOUT });
-    } catch {
-      /* not on origin yet */
-    }
+    // Fetch the branch ref explicitly first; a branch that is not on origin
+    // (new, or deleted after an earlier merge) has no lease to pin.
+    trackRemoteBranch(branch, { cwd });
     try {
       remoteBranchSha = gitArgs(["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${branch}`], opts) || null;
     } catch {

@@ -83,6 +83,13 @@ describe("mergePR — success path", () => {
     expect(mergePR(42, "main", undefined, noSleep)).toEqual({ sha: "bbbbbbb", verified: true, fullSha: oid });
   });
 
+  test("pins the merge to the tested head", () => {
+    routeExec({ "gh pr merge": "", "gh pr view": "MERGED", "git fetch origin": "", "git rev-parse --short": "abc\n" });
+    mergePR(42, "main", undefined, { ...noSleep, headSha: "c".repeat(40) });
+    const args = execFileSync.mock.calls[0][1];
+    expect(args[args.indexOf("--match-head-commit") + 1]).toBe("c".repeat(40));
+  });
+
   test("includes --delete-branch by default", () => {
     routeExec({ "gh pr merge": "", "gh pr view": "MERGED", "git fetch origin": "", "git rev-parse --short": "abc\n" });
     mergePR(42, "main", undefined, noSleep);
@@ -253,6 +260,11 @@ describe("findExistingPR", () => {
 });
 
 describe("watchPRChecks", () => {
+  test("an answer that is no JSON is unknown, not \"no checks\"", () => {
+    execFileSync.mockReturnValue("<html>");
+    expect(watchPRChecks(42, undefined, { noChecksGraceMs: 0, sleep: () => {} }).status).toBe("probe-error");
+  });
+
   test("returns no-checks when gh reports no checks configured", () => {
     execFileSync.mockImplementation(() => {
       const err = new Error("no checks");
@@ -571,6 +583,14 @@ describe("watchPRChecks", () => {
 // #442 — the remote head of a worktree ship is deleted after the merge by a
 // REST ref delete (no local checkout involved), falling back to git push.
 describe("deleteRemoteBranch (#442)", () => {
+  test("a branch GitHub deleted itself counts as deleted, an unreadable origin does not", () => {
+    const fail = (text) => () => { throw new Error(text); };
+    routeExec({ "gh api -X": fail("HTTP 422: Reference does not exist"), "git push origin": fail("remote ref does not exist"), "git ls-remote origin": "" });
+    expect(deleteRemoteBranch("claude/x")).toEqual({ ok: true, method: "already-gone" });
+    routeExec({ "gh api -X": fail("HTTP 502"), "git push origin": fail("timeout"), "git ls-remote origin": fail("timeout") });
+    expect(deleteRemoteBranch("claude/x").ok).toBe(false);
+  });
+
   test("deletes the ref through gh api first", () => {
     routeExec({ "gh api -X": "" });
     expect(deleteRemoteBranch("claude/x")).toEqual({ ok: true, method: "gh-api" });
@@ -617,9 +637,9 @@ describe("readPRForLand / landEligibility (#955)", () => {
   const pr = (over = {}) => ({ author: "app/dependabot", isDraft: false, mergeable: "MERGEABLE", state: "OPEN", statusCheckRollup: green, ...over });
 
   test("reads and normalises the gh JSON", () => {
-    execFileSync.mockReturnValue(JSON.stringify({ author: { login: "app/dependabot" }, isDraft: false, mergeable: "MERGEABLE", statusCheckRollup: green, headRefName: "dependabot/npm/x", baseRefName: "main", state: "OPEN" }));
+    execFileSync.mockReturnValue(JSON.stringify({ author: { login: "app/dependabot" }, isDraft: false, mergeable: "MERGEABLE", statusCheckRollup: green, headRefName: "dependabot/npm/x", headRefOid: "abc", baseRefName: "main", state: "OPEN" }));
     const r = readPRForLand(37, { cwd: "/r" });
-    expect(r).toMatchObject({ author: "app/dependabot", headRefName: "dependabot/npm/x", baseRefName: "main" });
+    expect(r).toMatchObject({ author: "app/dependabot", headRefName: "dependabot/npm/x", headSha: "abc", baseRefName: "main" });
     expect(execFileSync.mock.calls[0][1]).toEqual(expect.arrayContaining(["pr", "view", "37", "--json"]));
   });
 
@@ -771,7 +791,7 @@ describe("REST path when GraphQL is blocked (#1202)", () => {
     routeApi({
       "GET pulls/5$": { head: { sha: "c".repeat(40) } },
       "GET check-runs": () => JSON.stringify({ check_runs: [{ name: "test", status: round++ === 0 ? "in_progress" : "completed", conclusion: "success", app: { name: "GitHub Actions" } }] }),
-      "GET /status$": { statuses: [] },
+      "GET /status\\?": { statuses: [] },
     });
     let t = 0;
     const r = watchPRChecks(5, {}, { timeoutSec: 600, intervalSec: 1, noChecksGraceMs: 0, sleep: (ms) => { t += ms; }, now: () => t });
@@ -781,13 +801,13 @@ describe("REST path when GraphQL is blocked (#1202)", () => {
     routeApi({
       "GET pulls/5$": { head: { sha: "c".repeat(40) } },
       "GET check-runs": { check_runs: [{ name: "lint", status: "completed", conclusion: "failure" }, { name: "e2e", status: "queued" }] },
-      "GET /status$": { statuses: [{ context: "vercel", state: "success" }] },
+      "GET /status\\?": { statuses: [{ context: "vercel", state: "success" }] },
     });
     const f = watchPRChecks(5, {}, { noChecksGraceMs: 0, sleep: () => {}, now: () => 0 });
     expect(f.status).toBe("failed");
     expect(f.failed.map((c) => c.name)).toEqual(["lint"]);
 
-    routeApi({ "GET pulls/5$": { head: { sha: "c".repeat(40) } }, "GET check-runs": { check_runs: [] }, "GET /status$": { statuses: [] } });
+    routeApi({ "GET pulls/5$": { head: { sha: "c".repeat(40) } }, "GET check-runs": { check_runs: [] }, "GET /status\\?": { statuses: [] } });
     expect(watchPRChecks(5, {}, { noChecksGraceMs: 0, sleep: () => {}, now: () => 0 }).status).toBe("no-checks");
   });
 
