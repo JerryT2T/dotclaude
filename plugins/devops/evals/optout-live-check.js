@@ -121,15 +121,28 @@ function findTranscript(home, sessionId) {
   return null;
 }
 
-function commandFor(bin, sessionId, model) {
+function commandFor(bin, sessionId, model, pluginDir) {
   // Hand-built argv: the A/B runner's --plugin-dir/--settings would hide the real plugin set.
-  return [bin, ["-p", PROMPT, "--model", model, "--output-format", "json", "--session-id", sessionId]];
+  // `pluginDir` is the cloud case only, see syncedCopy().
+  return [bin, ["-p", PROMPT, "--model", model, "--output-format", "json", "--session-id", sessionId, ...(pluginDir ? ["--plugin-dir", pluginDir] : [])]];
+}
+
+/**
+ * The account-synced devops copy of a claude.ai cloud container. The platform
+ * hands it to the main session only, a nested `claude -p` loads no plugin at
+ * all, so the check has to name it. Same copy, same guard, same evidence.
+ */
+function syncedCopy(home) {
+  const root = path.join(home, ".claude", "plugins", "synced");
+  let dirs = [];
+  try { dirs = fs.readdirSync(root); } catch { return null; }
+  return dirs.map((d) => path.join(root, d, "devops")).find((d) => fs.existsSync(path.join(d, ".claude-plugin", "plugin.json"))) || null;
 }
 
 function runOne(label, optedOut, ctx) {
   const dir = fs.mkdtempSync(path.join(ctx.tmp, `optout-${label}-`));
   const sessionId = ctx.uuid();
-  const [bin, args] = commandFor(ctx.bin, sessionId, ctx.model);
+  const [bin, args] = commandFor(ctx.bin, sessionId, ctx.model, ctx.pluginDir);
   const out = { label, optedOut, sessionId, command: formatCommand(bin, args), cwd: dir };
   try {
     scaffold(dir, optedOut);
@@ -171,6 +184,7 @@ function runCheck(opts = {}, deps = {}) {
     tmp: deps.tmp || os.tmpdir(),
     env: childEnv(parentEnv, billing.key),
     model: o.model, keep: o.keep, timeoutMs: o.timeoutMin * 60_000,
+    pluginDir: o.pluginDir,
   };
   const control = runOne("control", false, ctx);
   const optedOut = runOne("optedout", true, ctx);
@@ -186,6 +200,8 @@ function runCheck(opts = {}, deps = {}) {
       const again = runCheck({ ...o, billing: "plan" }, deps);
       return { ...again, billing: `${again.billing} (after the API-key control lacked the marker)` };
     }
+    const synced = parentEnv.CLAUDE_CODE_REMOTE === "true" && !o.pluginDir ? syncedCopy(ctx.home) : null;
+    if (synced) return runCheck({ ...o, pluginDir: synced }, deps);
     return { ...res, status: "fail", reason: `control project has no "${MARKER}" in its transcript — the check cannot tell opt-out from a broken setup` };
   }
   if (optedOut.hasMarker) {
