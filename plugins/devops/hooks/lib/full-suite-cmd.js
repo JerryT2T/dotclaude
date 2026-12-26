@@ -1,7 +1,7 @@
 'use strict';
 /**
  * @module full-suite-cmd
- * @version 0.2.0
+ * @version 0.2.1
  * @description Recognises a FULL test-suite run in a shell command: `npm test`,
  *   `npm run test`, `npm t`, `npx vitest run`, `vitest run` with no test-file
  *   filter. Shared by pre.ship.test-guard (blocks it during a ship) and
@@ -86,9 +86,17 @@ function andChain(cmd) {
   return s.split('&&').map((x) => x.trim()).filter(Boolean);
 }
 
+/** Flags that make a run part of the suite, or another suite: its pass says nothing about the full one. */
+const NARROWS = /(?:^|\s)(?:-t|--testNamePattern|--shard|--dir|-r|--root|--project|--exclude|-c|--config|-h|--help)(?=[\s=]|$)/;
+/** Any way to change the directory; only the forms CD_TO reads are understood. */
+const CD = /^(?:cd|chdir|pushd|popd|sl|set-location|push-location|pop-location)(?:\s|$)/i;
+const CD_TO = /^\S+\s+(?:"([^"]+)"|'([^']+)'|([^\s"'-][^\s"']*))$/;
+
 /**
  * The full-suite segment when `cmd` is `[cd x &&] … && <full suite>` and ends
  * with it, so "tool succeeded" means "suite green on the tree as it is now".
+ * Null too for a narrowed run and for a directory change this cannot read: the
+ * pass would be recorded for the wrong tree.
  * @param {string} cmd
  * @returns {{segment: string, cdTo: (string|null)}|null}
  */
@@ -96,13 +104,24 @@ function trailingFullSuite(command) {
   const cmd = unwrapFiltered(command);
   const segs = andChain(cmd);
   if (!segs || segs.length === 0) return null;
-  if (!isFullSuiteSegment(segs[segs.length - 1])) return null;
-  let cdTo = null;
-  for (const s of segs.slice(0, -1)) {
-    const m = /^cd\s+(\S+)$/.exec(s);
-    if (m) cdTo = m[1].replace(/^["']|["']$/g, '');
+  const last = segs[segs.length - 1];
+  if (!isFullSuiteSegment(last) || NARROWS.test(last)) return null;
+  // Blanking keeps the length, so the split points hold for the text as typed.
+  const raw = [];
+  let at = 0;
+  for (const part of blankQuoted(cmd).split('&&')) {
+    raw.push(String(cmd).slice(at, at + part.length).trim());
+    at += part.length + 2;
   }
-  return { segment: String(cmd).split('&&').pop().trim(), cdTo };
+  let cdTo = null;
+  for (const s of raw.filter(Boolean).slice(0, -1)) {
+    if (!CD.test(s)) continue;
+    const m = CD_TO.exec(s);
+    if (!m) return null;
+    const to = m[1] || m[2] || m[3];
+    cdTo = cdTo === null || /^(?:[\\/~]|[A-Za-z]:)/.test(to) ? to : `${cdTo}/${to}`;
+  }
+  return { segment: raw[raw.length - 1], cdTo };
 }
 
 module.exports = { isFullSuiteSegment, containsFullSuite, trailingFullSuite, blankQuoted, unwrapFiltered };
