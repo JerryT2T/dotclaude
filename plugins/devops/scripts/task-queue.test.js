@@ -1,12 +1,14 @@
 import { describe, test, expect, beforeEach, afterEach } from "vitest";
 import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
 const require = createRequire(import.meta.url);
 const { run, isOpen, read, sessionId, SOURCES } = require("./task-queue.js");
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 let dir, file;
 const T0 = 1_800_000_000_000;
 const q = (args, now = T0) => run(args, { file, now });
@@ -39,10 +41,10 @@ describe("task-queue", () => {
   });
 
   test("a container that died mid-task gives the task back once, then it is given up", () => {
-    q(["init", "--max", "5", "--hours", "2", "a", "b"]);
+    q(["init", "--max", "5", "--hours", "8", "a", "b"]);
     q(["next"]);
-    expect(q(["next"])).toMatchObject({ resumed: true, task: { id: 1 } });
-    expect(q(["next"])).toMatchObject({ resumed: false, task: { id: 2 } });
+    expect(q(["next"], T0 + 3600000 * 1.3)).toMatchObject({ resumed: true, task: { id: 1 } });
+    expect(q(["next"], T0 + 3600000 * 2.6)).toMatchObject({ resumed: false, task: { id: 2 } });
     expect(read(file).tasks[0].state).toBe("given-up");
   });
 
@@ -209,7 +211,7 @@ describe("task-queue with several sessions on one repo", () => {
       expect(r.task).toBeUndefined();
     }
     expect(read(file).tasks[0]).toMatchObject({ state: "running", tries: 1 });
-    expect(as("A", ["next"], T0 + 6 * MIN)).toMatchObject({ resumed: true, task: { id: 1 } });
+    expect(as("A", ["next"], T0 + 6 * MIN)).toMatchObject({ task: { id: 1 }, running: expect.any(String) });
   });
 
   test("a silent session loses its task after two hours, a sign of life keeps it", () => {
@@ -225,7 +227,7 @@ describe("task-queue with several sessions on one repo", () => {
     as("A", ["next"]);
     as("A", ["fail", "1", "--result", "no"]);
     as("A", ["next"]);
-    expect(as("A", ["next"])).toMatchObject({ resumed: true, task: { id: 1 } });
+    expect(as("A", ["next", "--again"])).toMatchObject({ resumed: true, task: { id: 1 } });
   });
 
   test("the number of tasks holds while two sessions work", () => {
@@ -300,6 +302,49 @@ describe("task-queue with several sessions on one repo", () => {
     expect(sessionId({ CLAUDE_CODE_REMOTE_SESSION_ID: "r", CLAUDE_CODE_SESSION_ID: "s" })).toBe("r");
     expect(sessionId({ CLAUDE_CODE_SESSION_ID: "s" })).toBe("s");
     expect(sessionId({})).toBe(os.hostname());
+  });
+});
+
+describe("task-queue: its own task is still running", () => {
+  const MIN = 60000;
+  const as = (args, min = 0) => run(args, { file, now: T0 + min * MIN, session: "A" });
+  const start = () => { as(["init", "--max", "9", "--hours", "8", "a", "b"]); as(["next"]); };
+
+  test("a background agent at work over many wake-ups is never a new try", () => {
+    start();
+    for (let min = 30; min <= 180; min += 30) {
+      // the order the wake-up asks for
+      expect(as(["status"], min).ok).toBe(true);
+      const { prompt } = as(["wake"], min);
+      expect(prompt).toMatch(/`running`.*`next --again`/);
+      const r = as(["next"], min);
+      expect(r.running).toBe(`task 1 still running since ${new Date(T0).toISOString()}: check your agent; \`done 1\` or \`fail 1\` it, or \`next --again\` to restart it`);
+      expect(r.resumed).toBeUndefined();
+    }
+    expect(read(file).tasks[0]).toMatchObject({ state: "running", tries: 1 });
+    expect(read(file).tasks[1].state).toBe("open");
+  });
+
+  test("75 minutes without a sign of life is a break, also when `status` speaks first", () => {
+    start();
+    expect(as(["next"], 74).running).toBeDefined();
+    as(["status"], 150);
+    expect(as(["next"], 150)).toMatchObject({ resumed: true, task: { id: 1, tries: 2 } });
+    expect(as(["next"], 151).running).toBeDefined(); // the new try is at work
+  });
+
+  test("`next --again` restarts it, and the second break gives it up", () => {
+    start();
+    expect(as(["next", "--again"], 1)).toMatchObject({ resumed: true, task: { id: 1 } });
+    expect(as(["next", "--again"], 2)).toMatchObject({ resumed: false, task: { id: 2 } });
+    expect(read(file).tasks[0]).toMatchObject({ state: "given-up", result: "broke off twice" });
+  });
+
+  test("burn.md tells what to do with `running`", () => {
+    const md = fs.readFileSync(path.join(__dirname, "..", "skills", "do-run", "modes", "burn.md"), "utf8");
+    const cloud = md.slice(md.indexOf("## Cloud"), md.indexOf("## Step 0.3"));
+    expect(cloud).toContain("`running`");
+    expect(cloud).toContain("`Q next --again`");
   });
 });
 

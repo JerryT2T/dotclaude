@@ -12,7 +12,7 @@
  *                                                 a new list; --max and --hours are required
  *     add "<task>" …                              never raises the limits; the answer to `refill`
  *     add --none                                  the source named by `refill` had nothing
- *     next                                        the task to do now, `refill`, or why the run ends
+ *     next [--again]                              the task to do now, `refill`, or why the run ends
  *     wake [--refused]                            the ONE wake-up to arm now, or that none is needed
  *     done <id> --result "<text>" [--commit <sha>]
  *     fail <id> --result "<text>"                 twice failed is given up, not tried again
@@ -24,6 +24,7 @@
  *   `refill` → find the next round of tasks at the source it names, `add`, `next` again;
  *   `stop` → write the report. Limits: at most 50 tasks and 24 hours, also with refill.
  *   `wait` → what is left runs in another session: no report, no `end`, come back at the wake-up.
+ *   `running` → the own task is not done yet: check the agent on it; `--again` restarts it.
  *
  *   Several sessions can share one list. A running task and an asked refill belong to their
  *   session until it has been silent for STALE_MIN; wake-ups are armed per session. Every
@@ -58,6 +59,12 @@ const LAST_READING_MS = 60000;
  * enough for a run of hours. A replaced container keeps its session and need not wait.
  */
 const STALE_MIN = 4 * WAKE_MIN;
+/**
+ * An own running task counts as broken off only after this long without any call of its session.
+ * An agent at work is met by a wake-up every WAKE_MIN, so this forgives one missed wake-up; it
+ * stays below STALE_MIN, so the session notices before another one may take the task.
+ */
+const QUIET_MIN = 75;
 /** The lock is held for milliseconds. Unchanged for `staleMs` of waiting → its holder is gone. */
 const LOCK = { staleMs: 10000, waitMs: 30000 };
 
@@ -205,7 +212,7 @@ function run(argv, { file, now = Date.now(), usage = null, refused = false, sess
   const o = { text: [] };
   for (let i = 0; i < rest.length; i++) {
     const m = /^--(max|hours|result|commit|until-week|session)$/.exec(rest[i]);
-    const flag = /^--(refill|none|refused|force)$/.exec(rest[i]);
+    const flag = /^--(refill|none|refused|force|again)$/.exec(rest[i]);
     if (flag) o[flag[1]] = true; else if (m) o[m[1]] = rest[++i]; else o.text.push(rest[i]);
   }
   const me = o.session || session;
@@ -227,7 +234,13 @@ function apply(cmd, o, { file, now, usage, refused, me }) {
   const q = read(file);
   const task = (text, id) => ({ id, text, state: 'open', tries: 0 });
   const topId = q ? Math.max(0, ...q.tasks.map((t) => t.id)) : 0;
-  if (q) q.seen = { ...q.seen, [me]: now };
+  if (q) {
+    // Noted before this call counts: the wake-up runs `status` first, which would hide the silence.
+    for (const t of q.tasks) {
+      if (t.state === 'running' && t.session === me && now - Math.max((q.seen || {})[me] || 0, t.started || 0) >= QUIET_MIN * 60000) t.lost = true;
+    }
+    q.seen = { ...q.seen, [me]: now };
+  }
 
   if (cmd === 'init') {
     if (isOpen(q, now)) return { ok: false, error: others(q, me, now).length ? 'a list of another session is open: join it with `next` only when the person asks; `end --force` stops its run' : 'a list is still open: go on with `next`, or close it with `end`', ...report(q, now, me) };
@@ -286,7 +299,7 @@ function apply(cmd, o, { file, now, usage, refused, me }) {
     save(file, q);
     return {
       ok: true, arm: true, tool: 'mcp__claude-code-remote__send_later', at: new Date(due).toISOString(), inMinutes: Math.round((due - now) / 60000),
-      prompt: `QUEUE_RESUME: The task list of this run goes on, by modes/burn.md § Cloud of devops:do-run: task-queue.js \`status\`, \`wake\` for the next wake-up, then \`next\`. A turn that is working on the list already runs \`status\` and goes on. wakeId=${id}`,
+      prompt: `QUEUE_RESUME: The task list of this run goes on, by modes/burn.md § Cloud of devops:do-run: task-queue.js \`status\`, \`wake\` for the next wake-up, then \`next\`. It answers \`running\` while your task is open: check the agent on it, \`next --again\` only when it is gone. A turn that is working on the list already runs \`status\` and goes on. wakeId=${id}`,
       refused: 'run `wake --refused` and say its `why` in the start line',
     };
   }
@@ -299,6 +312,11 @@ function apply(cmd, o, { file, now, usage, refused, me }) {
       save(file, q);
       return { ok: true, wait: `${why}: nothing for this thread now, the run is not over`, until: new Date(q.deadline).toISOString(), ...rest() };
     };
+    const own = q.tasks.find((x) => x.state === 'running' && x.session === me);
+    if (own && !own.lost && !o.again) { // most likely its background agent is still at work
+      save(file, q);
+      return { ok: true, running: `task ${own.id} still running since ${new Date(own.started).toISOString()}: check your agent; \`done ${own.id}\` or \`fail ${own.id}\` it, or \`next --again\` to restart it`, task: own, ...rest() };
+    }
     // A running task whose turn died comes first, its pushed commits are kept: the own one, then one of a silent session.
     let t;
     for (;;) {
@@ -325,7 +343,7 @@ function apply(cmd, o, { file, now, usage, refused, me }) {
       save(file, q);
       return { ok: true, refill: { round: q.refill.round, source, lastCall }, until: new Date(q.deadline).toISOString(), ...rest() };
     }
-    Object.assign(t, { breaks: breaks(t) + (resumed ? 1 : 0), fails: fails(t), state: 'running', tries: t.tries + 1, session: me, started: now });
+    Object.assign(t, { breaks: breaks(t) + (resumed ? 1 : 0), fails: fails(t), state: 'running', tries: t.tries + 1, session: me, started: now, lost: false });
     save(file, q);
     return { ok: true, task: t, resumed, ...rest() };
   }
@@ -342,7 +360,7 @@ function apply(cmd, o, { file, now, usage, refused, me }) {
     save(file, q);
     return { ok: true, task: t, ...report(q, now, me) };
   }
-  return { ok: false, error: 'usage: task-queue.js init --max <n> --hours <h> [--refill] [--until-week <percent|auto>] "<task>"… | add "<task>"… | add --none | next | wake [--refused] | done <id> --result <text> | fail <id> --result <text> | status | end [--force]' };
+  return { ok: false, error: 'usage: task-queue.js init --max <n> --hours <h> [--refill] [--until-week <percent|auto>] "<task>"… | add "<task>"… | add --none | next [--again] | wake [--refused] | done <id> --result <text> | fail <id> --result <text> | status | end [--force]' };
 }
 
 if (require.main === module) {

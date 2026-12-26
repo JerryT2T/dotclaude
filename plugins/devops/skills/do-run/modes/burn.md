@@ -75,6 +75,10 @@ session; another thread gets the next open one. A session without any call for
    - `task` → do it, commit, push the branch, `Q done <id> --result "<one
      line>" --commit <sha>` (or `fail`), `Q next` again. `resumed: true` was cut
      off: read its pushed commits first.
+   - `running` → your task is not closed yet. Its agent still works → end the
+     turn (step 3 when not armed). It finished → `Q done` / `fail`. It is gone (a
+     replaced container, a dead turn) → `Q next --again`; a second break gives
+     the task up.
    - `refill` → one round at its `source` by
      `{PLUGIN_ROOT}/skills/auto-agents/deep-knowledge/burn-refill.md` (brief,
      floor, last call; the agent returns the array, `B state` does not exist
