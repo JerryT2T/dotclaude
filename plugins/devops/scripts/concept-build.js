@@ -52,6 +52,7 @@ const { readTemplates } = require('../skills/auto-concept/templates-source.js');
 const { scanBlocks, localeMap } = require('./build-concept-fixture.js');
 const gate = require('../hooks/lib/concept-gate.js');
 const { inlineLiveCss } = require('./concept-live-css.js');
+const { storeName } = require('../hooks/lib/concept-state.js');
 const { patchCsp } = require('./lib/concept-csp.js');
 const tryIt = require('../hooks/lib/try-it-check.js');
 
@@ -606,7 +607,7 @@ function tabsHtml(rounds, liveN) {
  * textarea bodies or JSON script blocks is touched — user content keeps its
  * braces.
  */
-function substitute(html, locale, slug) {
+function substitute(html, locale, slug, store = slug) {
   const spans = [];
   // A <style> or engine <script> block is matched first and skipped whole: a
   // CSS comment naming `<textarea data-comment>` is no textarea, and taking it
@@ -620,7 +621,7 @@ function substitute(html, locale, slug) {
   }
   return html.replace(/\{\{([a-z_.]+)\}\}/g, (whole, k, offset) => {
     if (inSpan(spans, offset)) return whole;
-    if (k === 'slug') return slug;
+    if (k === 'slug') return html.slice(0, offset).endsWith('.claude/concepts/') ? store : slug;
     return locale.has(k) ? locale.get(k) : whole;
   });
 }
@@ -629,7 +630,7 @@ function substitute(html, locale, slug) {
  * Assemble the page from the engine (templates of THIS plugin) and the
  * source folder's content. Pure: returns { html, problems, … }.
  */
-function assemble({ page, head, fragments, slug = 'concept', md = readTemplates() }) {
+function assemble({ page, head, fragments, slug = 'concept', store = slug, md = readTemplates() }) {
   const problems = [];
   const blocks = scanBlocks(md);
   const htmlBlocks = blocks.filter(b => b.info === 'html');
@@ -747,7 +748,7 @@ function assemble({ page, head, fragments, slug = 'concept', md = readTemplates(
   }
 
   html = html.replace(/(<nav class="iteration-tabs"[^>]*>)[\s\S]*?(<\/nav>)/, (_, a, b) => `${a}\n${tabsHtml(rounds, liveN)}\n${b}`);
-  html = substitute(html, locale, slug);
+  html = substitute(html, locale, slug, store);
   html = html.replace(/\{generation-timestamp\}/g, version);
   return { html, rounds: rounds.map(r => r.n), liveN, liveTemplate, problems };
 }
@@ -844,7 +845,7 @@ function build(dir, opts = {}) {
   });
   const slug = path.basename(out).replace(/\.html?$/i, '');
   if (!page.pageVersion) page.pageVersion = stamp();          // fixed from the first build on
-  const res = assemble({ page, head: head.html, fragments, slug, md: opts.md });
+  const res = assemble({ page, head: head.html, fragments, slug, store: storeName(out), md: opts.md });
   const g = runGate(out, res.html);
   g.warnings = [...(g.warnings || []), ...liveWarnings, ...tryItWarnings(res.html, opts)];
   const problems = [...res.problems, ...liveProblems];

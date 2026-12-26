@@ -545,6 +545,23 @@ def _repair_torn_tail(path):
         pass
 
 
+def _store_name(html):
+    """Folder name of a page's store below `.claude/concepts/`.
+
+    The same rule as `storeName` in hooks/lib/concept-state.js, which every
+    reader uses: change both. A page directly in docs/concepts/ gets its plain
+    file name, one in a folder below its folder, name and a hash:
+    `a/index.html` and `b/index.html` are two concepts.
+    """
+    page = re.sub(r'^(?:\.?/)+', '', html.replace('\\', '/'))
+    nested = re.search(r'(?:^|/)docs/concepts/(.+/[^/]+)$', page, re.I)
+    if not nested:
+        return os.path.splitext(page.rsplit('/', 1)[-1])[0]
+    base = re.sub(r'\.html$', '', nested.group(1), flags=re.I)
+    safe = re.sub(r'[^A-Za-z0-9_-]+', '-', base)[:60]
+    return f"{safe}-{hashlib.sha1(base.encode('utf-8', 'replace')).hexdigest()[:8]}"
+
+
 def _store_init(store_dir):
     """Create the store and prove it is writable. Returns True on success.
 
@@ -3106,7 +3123,7 @@ if __name__ == '__main__':
     parser.add_argument('--store', default=None,
                         help='Durable store directory for submissions, progress '
                              'checkpoints and attachments. Defaults to '
-                             '.claude/concepts/<html-basename>/ inside <directory>. '
+                             '.claude/concepts/<page>/ inside <directory> (see _store_name). '
                              'Without a usable store the bridge refuses to start — '
                              'a bridge that cannot persist is the bug (#284).')
     parser.add_argument('--max-attachment-bytes', type=int, default=None,
@@ -3166,8 +3183,7 @@ if __name__ == '__main__':
     if args.store:
         store_dir = os.path.abspath(args.store)
     elif args.html:
-        slug = os.path.splitext(os.path.basename(args.html))[0]
-        store_dir = os.path.abspath(os.path.join('.claude', 'concepts', slug))
+        store_dir = os.path.abspath(os.path.join('.claude', 'concepts', _store_name(args.html)))
     else:
         store_dir = os.path.abspath(os.path.join('.claude', 'concepts', f'port-{port}'))
 

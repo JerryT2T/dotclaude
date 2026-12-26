@@ -57,6 +57,7 @@ const { patchCsp } = require('./lib/concept-csp');
 const W = require('./lib/concept-watcher');
 const { isCloud } = require('../hooks/lib/environment');
 const { CLOUD_WAKE } = require('../hooks/lib/concept-armed');
+const { storeName } = require('../hooks/lib/concept-state');
 const { rootKey, savePointer, restoreRecords } = require('../hooks/lib/concept-pointer');
 
 const START = '<!-- concept-artifact:wrapper:start -->';
@@ -149,7 +150,8 @@ function parseArgs(argv) {
 
 /** `docs/concepts/x.html` and `x.artifact.html` are the same concept. */
 function slugOf(pagePath) {
-  return path.basename(String(pagePath || ''), path.extname(String(pagePath || ''))).replace(/\.artifact$/, '');
+  const p = String(pagePath || '');
+  return storeName(p.slice(0, p.length - path.extname(p).length).replace(/\.artifact$/, ''));
 }
 
 function recordPath(pagePath, root) {

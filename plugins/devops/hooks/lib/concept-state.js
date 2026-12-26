@@ -44,6 +44,18 @@ function keyFor(html) {
   return safe && safe === base ? safe : `${safe || 'page'}-${crypto.createHash('sha1').update(base).digest('hex').slice(0, 8)}`;
 }
 
+/**
+ * Folder name of a page's durable store and artifact record below `.claude/concepts/`.
+ * `_store_name` in scripts/concept-server.py is the same rule: change both. A page directly in
+ * docs/concepts/ keeps its plain file name (every store written so far), one in a folder below has its key.
+ */
+function storeName(html) {
+  const p = normHtml(html);
+  return /(?:^|\/)docs\/concepts\/.+\/[^/]+$/i.test(p) ? keyFor(p) : path.posix.basename(p).replace(/\.html$/i, '');
+}
+
+const storeDir = (root, html) => path.join(dirOf(root), 'concepts', storeName(html));
+
 const pathFor = (root, html) => path.join(dirOf(root), `concept-active.${keyFor(html)}.json`);
 
 /** One state file as an object, or null while it is missing, half-written or not an object. */
@@ -210,6 +222,6 @@ function pause(statePath, { owner, port, now = Date.now() } = {}) {
 }
 
 module.exports = {
-  LEGACY, NAME_RE, isStateFile, isLegacy, legacyPath, pathFor, keyFor, rootOf, claudePid,
+  LEGACY, NAME_RE, isStateFile, isLegacy, legacyPath, pathFor, keyFor, storeName, storeDir, rootOf, claudePid,
   read, readBeat, list, any, resolve, open, write, remove, pause,
 };
