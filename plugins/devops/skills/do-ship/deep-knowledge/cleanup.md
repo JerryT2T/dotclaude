@@ -76,8 +76,9 @@ If the refs differ, resolve before reporting success. See
 
 ### 3. Verify remote branch is gone
 
-Outside a worktree the merge step uses `--delete-branch`; inside one `ship_release`
-deletes the remote head itself right after the merge (`remoteBranchDeleted`, #442) —
+`ship_release` deletes the remote head itself right after the merge
+(`remoteBranchDeleted` in a worktree, #442), but only while origin still holds the
+merged commit: a branch somebody pushed to in the meantime stays, with a warning —
 consumer repos generally do NOT have `delete_branch_on_merge` enabled (34 stale
 `claude/*` heads accumulated on one before #442), so nothing else deletes it. Neither
 path is guaranteed (API hiccups, manual merges). `ship_cleanup` asks origin and deletes
@@ -163,7 +164,7 @@ itself is broken, when in reality the content is fine at the main path.
 
 ## Keep-mode: the remote branch (Step 5c)
 
-The remote branch is gone either way — deleted by the GitHub merge (`--delete-branch`)
+The remote branch is gone either way — deleted right after the merge
 outside a worktree, by `ship_release` itself inside one (`remoteBranchDeleted: true`; it
 also drops the stale remote-tracking ref so the next lease-pinned push is not rejected).
 The next commit + push in this worktree re-creates it via

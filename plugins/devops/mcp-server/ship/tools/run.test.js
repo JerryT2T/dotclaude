@@ -283,7 +283,7 @@ describe("ship_run — landPr (#955)", () => {
     expect(r.ok).toBe(true);
     expect(r.landed).toMatchObject({ pr: 37, mergeSha: "abc1234", verified: true });
     expect(github.merge).toHaveBeenCalledWith(37, "main", { cwd: "/repo" }, { strategy: "squash", skipDeleteBranch: true, headSha: "f00" });
-    expect(github.deleteBranch).toHaveBeenCalledWith("dependabot/npm/x", { cwd: "/repo" });
+    expect(github.deleteBranch).toHaveBeenCalledWith("dependabot/npm/x", { cwd: "/repo", expectSha: "f00" });
     expect(h.names()).toEqual([]);
   });
 

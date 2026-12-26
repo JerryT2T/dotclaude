@@ -40,6 +40,7 @@ if ((m = /^pulls\\/(\\d+)\\/merge$/.exec(route))) {
   Object.assign(p, { merged: true, state: "closed", merge_commit_sha: sha }); save();
   const v = JSON.parse(git("show", sha + ":package.json")).version;
   try { git("tag", "-a", "alpha/v" + v, sha, "-m", "ci"); } catch { /* taken */ }
+  if (process.env.FAKE_PUSH_AFTER_MERGE) git("update-ref", "refs/heads/" + p.head.ref, git("commit-tree", tip + "^{tree}", "-p", tip, "-m", "late"));
   say({ merged: true, sha });
 }
 if ((m = /^pulls\\/(\\d+)$/.exec(route))) { const p = prs[m[1] - 1]; if (!p.merged) p.head.sha = git("rev-parse", p.head.ref); say({ ...p, mergeable: true }); }
@@ -150,6 +151,15 @@ describe.skipIf(process.platform === "win32")("two cloud containers ship at the 
     expect(r.success).toBe(false);
     expect(r.error).toMatch(/Head branch was modified/);
     expect(r.prLeftOpen.number).toBe(1);
+  });
+
+  test("a commit pushed right after the merge keeps the branch on origin", async () => {
+    const a = container("a");
+    vi.stubEnv("FAKE_PUSH_AFTER_MERGE", "1");
+    const r = await ship(a);
+    expect(r).toMatchObject({ success: true, merged: "main", tagVerified: true });
+    expect(r.mergeWarning).toMatch(/claude\/a got commits after the merge/);
+    expect(git(path.join(dir, "origin.git"), "log", "-1", "--format=%s", "claude/a")).toBe("late");
   });
 
   test("after the ship the assigned branch stays and starts from the new base", async () => {

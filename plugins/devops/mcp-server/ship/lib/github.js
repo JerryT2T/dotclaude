@@ -187,25 +187,54 @@ function restChecks(prNumber, opts) {
  * (`delete_branch_on_merge`) counts as deleted. Never throws — the merge already
  * landed and a failed delete is a warning, not a failure (#398 post-merge contract).
  *
- * @returns {{ ok: boolean, method?: "gh-api"|"git-push"|"already-gone", error?: string }}
+ * `expectSha`: the merged head. Somebody can push between the merge and the delete; then the
+ * branch holds work that is in no base, so it stays (`moved`). An unreadable tip keeps it too.
+ *
+ * @param {string} branch
+ * @param {{ cwd?: string, timeout?: number, expectSha?: string|null }} [opts]
+ * @returns {{ ok: boolean, moved?: boolean, method?: "gh-api"|"git-push"|"already-gone", error?: string }}
  */
 export function deleteRemoteBranch(branch, opts = {}) {
+  const pinned = "expectSha" in opts;
+  const { expectSha, ...callOpts } = opts;
   const errors = [];
-  try {
-    gh(["api", "-X", "DELETE", `repos/{owner}/{repo}/git/refs/heads/${branch.split("/").map(encodeURIComponent).join("/")}`], opts);
-    return { ok: true, method: "gh-api" };
-  } catch (e) {
-    errors.push(`gh api: ${sanitizeError(e) || "failed"}`);
+  const check = () => {
+    const tip = remoteBranchTip(branch, callOpts);
+    if (!tip.known) return { ok: false, error: `origin did not say where ${branch} stands, so it was kept` };
+    if (!tip.sha) return { ok: true, method: "already-gone" };
+    if (!expectSha) return { ok: false, error: `the merged commit of ${branch} is unknown, so it was kept` };
+    if (tip.sha !== expectSha) return { ok: false, moved: true, error: `origin/${branch} got commits after the merge (${tip.sha.slice(0, 8)}, merged was ${expectSha.slice(0, 8)}), so it was kept` };
+    return null;
+  };
+  const viaApi = () => {
+    gh(["api", "-X", "DELETE", `repos/{owner}/{repo}/git/refs/heads/${branch.split("/").map(encodeURIComponent).join("/")}`], callOpts);
+    return "gh-api";
+  };
+  const viaPush = () => {
+    const { cwd = process.cwd(), timeout = DEFAULT_TIMEOUT } = callOpts;
+    // Pinned: origin itself refuses when the branch moved. No hook: nothing is pushed.
+    const args = pinned ? ["push", "--no-verify", `--force-with-lease=refs/heads/${branch}:${expectSha}`, "origin", "--delete", `refs/heads/${branch}`] : ["push", "origin", "--delete", branch];
+    execFileSync("git", args, { windowsHide: true, cwd, encoding: "utf8", timeout, stdio: ["pipe", "pipe", "pipe"] });
+    return "git-push";
+  };
+  // REST cannot pin the tip. The cloud proxy refuses the push form, so REST comes first there.
+  const ways = pinned && !restMode() ? [["git push --delete", viaPush], ["gh api", viaApi]] : [["gh api", viaApi], ["git push --delete", viaPush]];
+  for (const [name, way] of ways) {
+    const stop = pinned && check();
+    if (stop) return stop;
+    try {
+      return { ok: true, method: way() };
+    } catch (e) {
+      errors.push(`${name}: ${sanitizeError(e) || "failed"}`);
+    }
   }
-  try {
-    const { cwd = process.cwd(), timeout = DEFAULT_TIMEOUT } = opts;
-    execFileSync("git", ["push", "origin", "--delete", branch], { windowsHide: true, cwd, encoding: "utf8", timeout, stdio: ["pipe", "pipe", "pipe"] });
-    return { ok: true, method: "git-push" };
-  } catch (e) {
-    errors.push(`git push --delete: ${sanitizeError(e) || "failed"}`);
+  if (pinned) {
+    const stop = check();
+    if (stop && (stop.ok || stop.moved)) return stop;
+  } else {
+    const tip = remoteBranchTip(branch, callOpts);
+    if (tip.known && !tip.sha) return { ok: true, method: "already-gone" };
   }
-  const tip = remoteBranchTip(branch, opts);
-  if (tip.known && !tip.sha) return { ok: true, method: "already-gone" };
   return { ok: false, error: errors.join("; ") };
 }
 
@@ -467,7 +496,9 @@ function mergePRWith(prNumber, base, opts, flags) {
   const args = ["pr", "merge", String(prNumber), `--${strategy}`, "--admin"];
   // `--admin` skips GitHub's own up-to-date rule: pin the head that was tested here.
   if (flags.headSha) args.push("--match-head-commit", flags.headSha);
-  if (!flags.skipDeleteBranch) args.push("--delete-branch");
+  // gh deletes whatever the branch holds by then. With the merged head known it is deleted below, pinned to it.
+  const pinnedDelete = !flags.skipDeleteBranch && !!flags.headBranch && !!flags.headSha;
+  if (!flags.skipDeleteBranch && !pinnedDelete) args.push("--delete-branch");
 
   let mergeCmdError = null;
   let restMerged = false;
@@ -486,8 +517,8 @@ function mergePRWith(prNumber, base, opts, flags) {
 
   const { state, lastError } = pollPRState(prNumber, opts, { sleep });
   const warnings = [];
-  if (restMerged && state === "MERGED" && !flags.skipDeleteBranch && flags.headBranch) {
-    const del = deleteRemoteBranch(flags.headBranch, opts);
+  if ((restMerged || pinnedDelete) && state === "MERGED" && !flags.skipDeleteBranch && flags.headBranch) {
+    const del = deleteRemoteBranch(flags.headBranch, { ...opts, ...(flags.headSha && { expectSha: flags.headSha }) });
     if (del.ok) dropTracking(flags.headBranch, opts);
     else warnings.push(`merged, but the head branch was not deleted (${del.error})`);
   }

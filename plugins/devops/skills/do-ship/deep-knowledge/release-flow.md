@@ -35,7 +35,7 @@ This prevents the historical failure mode where lokal grün + merge → CI rot a
 Merge the PR via the GitHub API:
 
 - Strategy: squash merge
-- Pass `--delete-branch` to request remote branch deletion
+- The remote branch is deleted after the merge, pinned to the merged head; one that moved on stays
 - Verify remote branch is gone: `git ls-remote --heads origin <branch>`
 - If branch persists (API hiccup), cleanup step 3 handles it as a fallback
 

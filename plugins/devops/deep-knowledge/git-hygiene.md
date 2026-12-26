@@ -63,7 +63,7 @@ Commit message format and granularity: [commit-conventions.md](commit-convention
 
 - Feature branches are short-lived — ship and delete promptly.
 - Never force-push to `main`/`master` without explicit user confirmation.
-- After merge: local branch is deleted, remote branch is deleted by `--delete-branch`.
+- After merge: local branch is deleted, remote branch is deleted while it still holds the merged commit.
 - Stale branches (upstream gone, no worktree) are cleaned up by the ship flow.
 - After ship, `main` is checked out locally as a side-effect of cleanup. The next
   unit of work must start with a fresh branch — in the main checkout via

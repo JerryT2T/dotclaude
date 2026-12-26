@@ -979,7 +979,7 @@ export async function handler(params) {
     // Only the head goes: `base` (a parent feature branch in hierarchical
     // merges) is never touched. Failure is reported, never thrown (#442, #398).
     if (worktree) {
-      const del = deleteRemoteBranch(branch, { ...opts, timeout: NETWORK_TIMEOUT });
+      const del = deleteRemoteBranch(branch, { ...opts, timeout: NETWORK_TIMEOUT, expectSha: headSha });
       result.remoteBranchDeleted = del.ok;
       if (del.ok) {
         try {
@@ -988,9 +988,10 @@ export async function handler(params) {
           /* the ref was never fetched — nothing to drop */
         }
       } else {
-        result.remoteBranchWarning =
-          `PR merged, but the remote branch origin/${branch} could not be deleted (${del.error}) — ` +
-          `the cleanup page removes it (say "branch cleanup").`;
+        result.remoteBranchWarning = del.moved
+          ? `PR merged, but ${del.error}. Those commits are not in ${base}: ship them or delete the branch.`
+          : `PR merged, but the remote branch origin/${branch} could not be deleted (${del.error}) — ` +
+            `the cleanup page removes it (say "branch cleanup").`;
       }
     }
 

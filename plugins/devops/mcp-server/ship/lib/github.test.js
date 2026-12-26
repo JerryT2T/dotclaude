@@ -100,6 +100,14 @@ describe("mergePR — success path", () => {
     );
   });
 
+  test("with the merged head known gh deletes nothing itself; the delete is pinned to that head", () => {
+    const sha = "c".repeat(40);
+    routeExec({ "gh pr merge": "", "gh pr view": "MERGED", "git fetch origin": "", "git rev-parse --short": "abc\n", "git ls-remote origin": `${sha}\trefs/heads/feat/x\n`, "git push --no-verify": "", "git update-ref": "" });
+    expect(mergePR(42, "main", undefined, { ...noSleep, headSha: sha, headBranch: "feat/x" }).warning).toBeUndefined();
+    expect(execFileSync.mock.calls[0][1]).not.toContain("--delete-branch");
+    expect(execFileSync).toHaveBeenCalledWith("git", expect.arrayContaining([`--force-with-lease=refs/heads/feat/x:${sha}`, "--delete", "refs/heads/feat/x"]), expect.any(Object));
+  });
+
   test("skips --delete-branch when skipDeleteBranch flag set", () => {
     routeExec({ "gh pr merge": "", "gh pr view": "MERGED", "git fetch origin": "", "git rev-parse --short": "abc\n" });
     mergePR(42, "main", undefined, { skipDeleteBranch: true, ...noSleep });
