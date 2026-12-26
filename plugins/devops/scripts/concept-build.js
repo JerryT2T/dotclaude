@@ -208,20 +208,25 @@ function isDesignExempt(attrs) {
  * Freeze one round fragment: `data-active` is the ONLY attribute removed from
  * the section, `hidden` is added, every control inside is disabled (text
  * fields and textareas additionally readonly; a design round's textareas stay
- * readonly-only so the submitted text stays legible). Idempotent.
+ * readonly-only so the submitted text stays legible). Every radio joins the
+ * round's own form (`frozenForms`): radio groups are per name AND form, so a
+ * later round that reuses a decision id cannot uncheck this round's answer.
+ * Idempotent.
  */
 function freezeFragment(fragment) {
   const root = rootSection(fragment);
   if (!root) return fragment;
   const template = normTemplate(getAttr(root.attrs, 'data-iteration-template') || 'decision');
   let out = replaceRootAttrs(fragment, a => setAttr(removeAttr(a, 'data-active'), 'hidden', true));
+  const formId = frozenFormId(getAttr(root.attrs, 'data-iteration'));
   const spans = opaqueSpans(out, { textarea: false });
   out = out.replace(tagRe('input|textarea|select|button'), (tag, name, attrs, offset) => {
     if (inSpan(spans, offset)) return tag;
     const n = name.toLowerCase();
-    if (template === 'design' && isDesignExempt(attrs)) return tag;
     let a = attrs;
     const type = (getAttr(a, 'type') || 'text').toLowerCase();
+    if (n === 'input' && type === 'radio') a = setAttr(a, 'form', formId);
+    if (template === 'design' && isDesignExempt(attrs)) return `<${name}${a}>`;
     const textual = n === 'textarea' || (n === 'input' && ['text', 'search', 'email', 'url', 'tel', 'number', 'password'].includes(type));
     if (textual) a = setAttr(a, 'readonly', true);
     const keepEnabled = template === 'design' && n === 'textarea';
@@ -230,6 +235,15 @@ function freezeFragment(fragment) {
   });
   return out;
 }
+
+const frozenFormId = n => `frozen-i${n}`;
+/**
+ * One empty, hidden form per frozen round. They must stand BEFORE the rounds:
+ * the parser resolves `form="…"` when it inserts the radio, and a radio whose
+ * form does not exist yet falls back into the shared group.
+ */
+const frozenForms = (rounds, liveN) => rounds.filter(r => r.n !== liveN)
+  .map(r => `<form id="${esc(frozenFormId(r.n))}" hidden></form>\n`).join('');
 
 /** The live round: data-active on, hidden off. */
 function activateFragment(fragment) {
@@ -672,6 +686,7 @@ function assemble({ page, head, fragments, slug = 'concept', md = readTemplates(
     return r.n === liveN ? activateFragment(html) : freezeFragment(html);
   }).join('\n\n');
 
+  const formsHtml = frozenForms(rounds, liveN);
   const liveTemplate = normTemplate(live ? getAttr(live.attrs, 'data-iteration-template') || 'decision' : 'decision');
   const anyDesign = rounds.some(r => normTemplate(getAttr(r.attrs, 'data-iteration-template')) === 'design')
     || page.mode === 'design' || page.mode === 'mixed';
@@ -692,7 +707,7 @@ function assemble({ page, head, fragments, slug = 'concept', md = readTemplates(
       .replace(/^<html data-template="design">/m, () =>
         `<!DOCTYPE html>\n<html lang="${esc(page.locale || 'en')}" data-theme="dark" data-page-version="${esc(version)}" data-template="${liveTemplate}">\n<head>\n<meta charset="UTF-8">\n<meta name="viewport" content="width=device-width, initial-scale=1.0">\n<title>${esc(title)}</title>\n${headExtra}\n<style>\n${css}\n</style>\n</head>`)
       .replace(/<body style="overflow: hidden">/, () => `<body${liveTemplate === 'design' ? ' style="overflow: hidden"' : ''}>`)
-      .replace(/<main>[\s\S]*?<\/main>/, () => `${pageHeader(page)}<main>\n${sectionsHtml}\n</main>`)
+      .replace(/<main>[\s\S]*?<\/main>/, () => `${pageHeader(page)}${formsHtml}<main>\n${sectionsHtml}\n</main>`)
       .replace(/<\/body>\s*<\/html>\s*$/, () => `${stagesHtml}<script type="application/json" id="concept-decisions">\n{"submitted": false, "decisions": [], "comments": {"general": {"text": "", "attachments": []}, "items": []}}\n</script>\n<script>\n${js}\n</script>\n</body>\n</html>\n`);
   } else {
     const skel = htmlBlocks.find(b => b.code.startsWith('<!DOCTYPE html>'));
@@ -703,7 +718,7 @@ function assemble({ page, head, fragments, slug = 'concept', md = readTemplates(
       .replace(/<title>[^<]*<\/title>/, () => `<title>${esc(title)}</title>\n  ${headExtra}`)
       .replace(/<style>\/\* all CSS inline \*\/<\/style>/, () => `<style>\n${css}\n</style>`)
       .replace(/<h1>\{title\}<\/h1>\s*<p class="subtitle">[^<]*<\/p>/, () => `<h1>${esc(title)}</h1>\n        ${sub}`)
-      .replace(/<main>[\s\S]*?<\/main>/, () => `<main>\n${sectionsHtml}\n</main>`)
+      .replace(/<main>[\s\S]*?<\/main>/, () => `${formsHtml}<main>\n${sectionsHtml}\n</main>`)
       .replace(/<script>\/\* all JS inline \*\/<\/script>/, () => `${stagesHtml}<script>\n${js}\n</script>`);
   }
 

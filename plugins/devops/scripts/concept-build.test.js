@@ -755,3 +755,51 @@ describe("concept-build — the try-it target must answer (#1287)", () => {
     } finally { if (prev !== undefined) process.env.CONCEPT_BUILD_NO_PROBE = prev; }
   }, 15_000);
 });
+
+describe("concept-build — a later round reuses a decision id", () => {
+  // Same control name in every round, a frozen answer on "discard".
+  const round = (n, checked, baked = false) => `<section data-iteration="${n}" data-iteration-template="decision"${baked ? " data-baked" : ""}>
+  <section id="sso-${n}" class="variant-card" data-nav-label="SSO"><div class="variant-evaluation" data-decision="sso" data-label="SSO">
+    <label class="eval-option"><input type="radio" name="eval-sso" value="discard"${checked === "discard" ? " checked" : ""}></label>
+    <label class="eval-option"><input type="radio" name="eval-sso" value="include"${checked === "include" ? " checked" : ""}></label>
+    <textarea data-comment="sso-note"></textarea>
+  </div></section>
+</section>`;
+  const answer = (d, n) => d.querySelector(`#iter-${n} input[name="eval-sso"]:checked`)?.value;
+  function twoRounds() {
+    const p = project();
+    cb.init(p.dir, { title: "T", locale: "de", mode: "decision" });
+    write(p.dir, 1, round(1, "include"));
+    cb.bakeRound(p.dir, 1, { iteration: 1, allFields: { "eval-sso": "discard" } });
+    write(p.dir, 2, round(2, "include"));
+    const r = cb.build(p.dir, { home: p.home });
+    expect(r.problems).toEqual([]);
+    return { ...p, r };
+  }
+
+  test("the frozen round keeps showing the submitted choice, also after a click in the live round", () => {
+    const { r } = twoRounds();
+    const d = doc(r.html);
+    expect([answer(d, 1), answer(d, 2)]).toEqual(["discard", "include"]);
+    d.querySelector('#iter-2 input[value="discard"]').click();
+    expect([answer(d, 1), answer(d, 2)]).toEqual(["discard", "discard"]);
+    d.querySelector('#iter-2 input[value="include"]').click();
+    expect([answer(d, 1), answer(d, 2)]).toEqual(["discard", "include"]);
+    // The live round stays outside any form; the forms stand before the rounds.
+    expect(d.querySelector("#iter-2 input").form).toBeNull();
+    expect(d.querySelector("form#frozen-i1").hidden).toBe(true);
+    expect(r.html.indexOf('<form id="frozen-i1"')).toBeLessThan(r.html.indexOf('id="iter-1"'));
+  });
+
+  test("freezing twice changes nothing; a re-imported page builds with the same answers", () => {
+    const { dir, home, r } = twoRounds();
+    const once = cb.freezeFragment(round(1, "discard"));
+    expect(cb.freezeFragment(once)).toBe(once);
+    cb.importPage(r.out, dir, { force: true });
+    expect(read(dir, 1)).not.toContain("<form");
+    const again = cb.build(dir, { home, force: true });
+    expect(again.problems).toEqual([]);
+    expect(answer(doc(again.html), 1)).toBe("discard");
+    expect(again.html.match(/<form id="frozen-i1"/g)).toHaveLength(1);
+  });
+});
