@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook ss.orphan.nudge
- * @version 0.5.0
+ * @version 0.6.0
  * @event SessionStart
  * @plugin devops
  * @description One-line nudge when the current repo has unlanded work,
@@ -60,8 +60,26 @@ function buildNudge(o) {
   return base && info ? `${base}\n${info}` : base || info;
 }
 
+/**
+ * Branch and commit a checkout stands on, read from its files (no git process at session start).
+ * Null when detached, unreadable or kept another way: then nothing is said about it.
+ */
+function readHead(repo) {
+  try {
+    const dir = path.join(repo, '.git');
+    const ref = /^ref: (refs\/heads\/(.+))$/.exec(fs.readFileSync(path.join(dir, 'HEAD'), 'utf8').trim());
+    if (!ref) return null;
+    let sha = null;
+    try { sha = fs.readFileSync(path.join(dir, ref[1]), 'utf8').trim(); } catch {
+      const line = fs.readFileSync(path.join(dir, 'packed-refs'), 'utf8').split('\n').find((l) => l.trim().endsWith(` ${ref[1]}`));
+      sha = line ? line.split(' ')[0] : null;
+    }
+    return sha ? { branch: ref[2], sha } : null;
+  } catch { return null; }
+}
+
 /** Info line: main checkout parked on a landed branch, landed worktrees outside .claude/worktrees (#879, #875). */
-function infoLine({ cwd, lang = 'de', report, now = Date.now() }) {
+function infoLine({ cwd, lang = 'de', report, now = Date.now(), env = process.env, headOf = readHead }) {
   const t = Date.parse((report && report.generatedAt) || '');
   if (!report || !Array.isArray(report.repos) || !Number.isFinite(t) || now - t > MAX_AGE_MS) return null;
   const here = norm(cwd);
@@ -71,7 +89,10 @@ function infoLine({ cwd, lang = 'de', report, now = Date.now() }) {
   if (!entry) return null;
   const en = lang === 'en';
   const lines = [];
-  if (entry.mainOnLanded) {
+  // The report is up to a day old: shown only while the checkout stands where the scan saw it.
+  // Never in a cloud session, whose branch is assigned and whose rules forbid working on main.
+  const at = entry.mainOnLanded && env.CLAUDE_CODE_REMOTE !== 'true' ? headOf(entry.path) : null;
+  if (at && at.branch === entry.mainOnLanded && at.sha === entry.mainOnLandedHead) {
     lines.push(en ? `ℹ main checkout sits on merged branch ${entry.mainOnLanded} → "switch to main"` : `ℹ Haupt-Checkout steht auf gemergtem Branch ${entry.mainOnLanded} → „auf main wechseln“`);
   }
   const out = Number(entry.landedOutside) || 0;
@@ -323,4 +344,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { buildNudge, reportPath, telemetryLine, backlogLine };
+module.exports = { buildNudge, readHead, reportPath, telemetryLine, backlogLine };

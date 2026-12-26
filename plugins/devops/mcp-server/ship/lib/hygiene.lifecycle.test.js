@@ -291,11 +291,34 @@ describe("startOrphanScan", () => {
 
 describe("main checkout on a landed local-only branch (#879) and landed worktrees outside .claude/worktrees (#875)", () => {
   const stub = () => ({ bySha: new Set(), byName: new Map() });
-  const classify = (dir, scan) => classifyUnits(scan, { cwd: dir, fetchMerged: stub, projectsDir: null, now: NOW });
+  const noOpen = () => ({ names: new Set(), shas: new Set(), bases: new Set() });
+  const classify = (dir, scan, io = {}) => classifyUnits(scan, { cwd: dir, fetchMerged: stub, fetchOpen: noOpen, projectsDir: null, now: NOW, ...io });
+  /** feat/linux with one commit of its own, merged into origin/main with a merge commit. */
+  const landIt = (dir) => {
+    git(dir, "checkout", "-q", "-b", "feat/linux");
+    const own = commitAt(dir, "linux.txt", "x\n", daysAgo(5));
+    git(dir, "update-ref", "refs/remotes/origin/main", git(dir, "commit-tree", `${own}^{tree}`, "-p", "origin/main", "-p", own, "-m", "merge"));
+    return own;
+  };
+
+  test("a new branch without own commits, or one with an open PR, is not called merged", () => {
+    const { dir } = makeRepo();
+    git(dir, "checkout", "-q", "-b", "claude/new");
+    const names = (io) => classify(dir, scanRepo(dir, NOW), io).mainOnLanded.map((u) => u.branch);
+    expect(names()).toEqual([]);
+    // the name was used and merged before; the branch starts from the base again
+    expect(names({ fetchMerged: () => ({ bySha: new Set(), byName: new Map([["claude/new", [git(dir, "rev-parse", "HEAD~1")]]]) }) })).toEqual([]);
+    git(dir, "checkout", "-q", "main");
+    const own = landIt(dir);
+    expect(names()).toEqual(["feat/linux"]);
+    expect(names({ fetchOpen: () => ({ ...noOpen(), names: new Set(["feat/linux"]) }) })).toEqual([]);
+    expect(names({ fetchOpen: () => ({ ...noOpen(), shas: new Set([own]) }) })).toEqual([]);
+    expect(names({ fetchOpen: () => null })).toEqual([]);
+  });
 
   test("a landed, upstream-less branch checked out in the main checkout is reported, never removable", () => {
     const { dir } = makeRepo();
-    git(dir, "checkout", "-q", "-b", "feat/linux");
+    landIt(dir);
     const scan = scanRepo(dir, NOW);
     const unit = scan.units.find((u) => u.kind === "main-checkout");
     expect(unit).toMatchObject({ branch: "feat/linux" });

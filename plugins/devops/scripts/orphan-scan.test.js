@@ -166,9 +166,14 @@ describe("orphan-scan", () => {
     const root = mkRoot();
     const r = repoIn(root, "app");
     git(r, "worktree", "add", "-q", "-b", "sib", path.join(root, "app-sib"), "main");
-    git(r, "checkout", "-q", "-b", "feat/linux");
-    const { entry } = await scanOne(r, opts);
+    commitOn(r, "feat/linux", "linux.txt", "x\n");
+    git(r, "checkout", "-q", "main");
+    git(r, "merge", "-q", "--no-ff", "-m", "merge", "feat/linux");
+    git(r, "update-ref", "refs/remotes/origin/main", "main");
+    git(r, "checkout", "-q", "feat/linux");
+    const { entry } = await scanOne(r, { ...opts, fetchOpen: () => ({ names: new Set(), shas: new Set(), bases: new Set() }) });
     expect(entry.mainOnLanded).toBe("feat/linux");
+    expect(entry.mainOnLandedHead).toBe(git(r, "rev-parse", "HEAD"));
     expect(entry.landedOutside).toBe(1);
     expect(entry.landedLeftovers).toBe(0);
   });

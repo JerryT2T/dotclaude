@@ -1037,6 +1037,18 @@ function idleDaysOf(u, ctx) {
 }
 
 /**
+ * Is a landed main-checkout branch really done? Its commit is in the base also when the branch was
+ * just created there, and a branch with an open PR is still in use. Without the list of open PRs
+ * nobody can tell, so nothing is claimed.
+ */
+function carriedWork(u, ctx, merged, open) {
+  if (!open || open.names.has(u.branch) || open.shas.has(u.head)) return false;
+  if (merged && merged.bySha.has(u.head)) return true;
+  const mainline = gitOut(["rev-list", "--first-parent", ctx.baseRef], ctx.cwd);
+  return mainline !== null && !mainline.split("\n").includes(u.head);
+}
+
+/**
  * Classify every leftover once, read-only: removable (landed and safe to go),
  * keep (with the reason) and atRisk. At risk = (a) not landed (state
  * unlanded/partial), no open PR, no live session — and not deliberately
@@ -1083,7 +1095,7 @@ export function classifyUnits(scan, io) {
     // nothing else knows about this work.
     if (u.kind === "main-checkout") {
       const landing = landingState(u.head, u.branch, ctx);
-      if (landing.state === "landed") mainOnLanded.push(u);
+      if (landing.state === "landed") { if (carriedWork(u, ctx, merged, open)) mainOnLanded.push(u); }
       else if (mainCheckoutIdle(u, ctx, merged, open)) {
         atRisk.push({
           kind: u.kind, branch: u.branch, path: u.path, head: u.head,

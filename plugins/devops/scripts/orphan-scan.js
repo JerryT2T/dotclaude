@@ -21,7 +21,8 @@
  *   parked   = deliberately set-aside unlanded branches (park-register.js);
  *              older than 30 days they carry a nudge
  *   landedLeftovers = landed branches/worktrees hygiene may remove
- *   mainOnLanded = branch the main checkout is parked on although it landed (nudge only)
+ *   mainOnLanded = branch the main checkout is parked on although its work landed (nudge only);
+ *              mainOnLandedHead = its commit, for the nudge's check that this still holds
  *   remoteOnly = origin branches with unlanded work, no PR and no local copy (cloud sessions)
  *   landedOutside = clean landed worktrees outside .claude/worktrees (nudge only)
  *   truncated = units left unclassified because the repo ran past REPO_BUDGET_MS
@@ -192,6 +193,7 @@ async function scanOne(repo, opts = {}) {
       // worktree folders still holding junctions/symlinks (into plugin data): never "empty", never recursed into
       reparseFolders: reparseFolders(repo, { clock, deadline: Math.min(clock() + REPARSE_BUDGET_MS, overall), folderBudgetMs: opts.folderBudgetMs }),
       mainOnLanded: cls.mainOnLanded[0] ? cls.mainOnLanded[0].branch : null,
+      mainOnLandedHead: cls.mainOnLanded[0] ? cls.mainOnLanded[0].head : null,
       landedOutside: cls.landedOutside.length,
       // Claude Projects thread work: its own group, never counted as orphaned
       threadWork: (cls.threadWork || []).map((t) => ({ kind: t.kind, branch: t.branch, path: t.path, idleDays: Math.floor(t.ageDays || 0) })),

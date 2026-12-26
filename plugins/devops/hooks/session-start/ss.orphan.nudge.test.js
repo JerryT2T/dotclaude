@@ -1,5 +1,11 @@
 import { describe, test, expect } from "vitest";
-import { buildNudge } from "./ss.orphan.nudge.js";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { buildNudge, readHead } from "./ss.orphan.nudge.js";
+
+const nudge = buildNudge;
 
 const NOW = Date.parse("2026-10-19T12:00:00Z");
 const report = (repos, generatedAt = "2026-10-19T06:00:00Z") => ({ generatedAt, repos });
@@ -85,7 +91,9 @@ describe("ss.orphan.nudge", () => {
   });
 
   describe("main checkout on a landed branch / landed worktrees outside .claude/worktrees", () => {
-    const entry = (extra) => ({ path: "C:/r/app", atRisk: [], ...extra });
+    const SHA = "a".repeat(40);
+    const entry = (extra) => ({ path: "C:/r/app", atRisk: [], ...(extra.mainOnLanded && { mainOnLandedHead: SHA }), ...extra });
+    const buildNudge = (o) => nudge({ env: {}, headOf: () => ({ branch: o.on || "feat/linux", sha: SHA }), ...o });
     test("one info line naming the branch, in both languages", () => {
       expect(buildNudge({ cwd: "C:/r/app", report: report([entry({ mainOnLanded: "feat/linux" })]), now: NOW }))
         .toBe("ℹ Haupt-Checkout steht auf gemergtem Branch feat/linux → „auf main wechseln“");
@@ -95,7 +103,7 @@ describe("ss.orphan.nudge", () => {
     test("count of merged outside worktrees ends in the prompt; with the branch hint each gets its own line", () => {
       expect(buildNudge({ cwd: "C:/r/app", lang: "en", report: report([entry({ landedOutside: 3 })]), now: NOW }))
         .toBe('ℹ 3 merged worktrees outside .claude/worktrees → "branch cleanup"');
-      const both = buildNudge({ cwd: "C:/r/app", lang: "en", report: report([entry({ landedOutside: 1, mainOnLanded: "x" })]), now: NOW });
+      const both = buildNudge({ cwd: "C:/r/app", lang: "en", report: report([entry({ landedOutside: 1, mainOnLanded: "x" })]), now: NOW, on: "x" });
       expect(both).toBe('ℹ main checkout sits on merged branch x → "switch to main"\nℹ 1 merged worktree outside .claude/worktrees → "branch cleanup"');
     });
     test("appended on its own line below the risk line; silent without the fields or for another repo", () => {
@@ -103,6 +111,35 @@ describe("ss.orphan.nudge", () => {
       expect(withRisk.split("\n")).toHaveLength(2);
       expect(buildNudge({ cwd: "C:/r/app", report: report([entry({})]), now: NOW })).toBeNull();
       expect(buildNudge({ cwd: "C:/r/other", report: report([entry({ mainOnLanded: "x" })]), now: NOW })).toBeNull();
+    });
+    test("the cached line is checked against the checkout: other branch, new commits, unreadable or an old report say nothing", () => {
+      const rep = report([entry({ mainOnLanded: "feat/linux" })]);
+      const say = (o) => buildNudge({ cwd: "C:/r/app", report: rep, now: NOW, ...o });
+      expect(say({})).toMatch(/feat\/linux/);
+      expect(say({ headOf: () => ({ branch: "claude/new", sha: SHA }) })).toBeNull();
+      expect(say({ headOf: () => ({ branch: "feat/linux", sha: "b".repeat(40) }) })).toBeNull();
+      expect(say({ headOf: () => null })).toBeNull();
+      expect(say({ report: report([{ path: "C:/r/app", atRisk: [], mainOnLanded: "feat/linux" }]) })).toBeNull();
+    });
+    test("never in a cloud session: the rules there forbid working on main", () => {
+      const r = report([entry({ mainOnLanded: "feat/linux", landedOutside: 1 })]);
+      expect(buildNudge({ cwd: "C:/r/app", lang: "en", report: r, now: NOW, env: { CLAUDE_CODE_REMOTE: "true" } }))
+        .toBe('ℹ 1 merged worktree outside .claude/worktrees → "branch cleanup"');
+    });
+    test("the checkout is read from its files: loose ref, packed ref, detached", () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nudge-head-"));
+      const git = (...a) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+      try {
+        expect(readHead(dir)).toBeNull();
+        git("init", "-q", "-b", "feat/x");
+        git("commit", "-q", "--allow-empty", "-m", "a");
+        const at = { branch: "feat/x", sha: git("rev-parse", "HEAD") };
+        expect(readHead(dir)).toEqual(at);
+        git("pack-refs", "--all");
+        expect(readHead(dir)).toEqual(at);
+        git("checkout", "-q", "--detach");
+        expect(readHead(dir)).toBeNull();
+      } finally { fs.rmSync(dir, { recursive: true, force: true }); }
     });
   });
 });
