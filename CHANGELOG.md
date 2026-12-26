@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.461.0] — 2026-12-26
+
+### Added
+- Ship: beta and stable releases work from cloud threads. GitHub re-tags the shipped commit through the new `promote-tag.yml` workflow, because a cloud session may not push tags itself.
+- "Tag-Workflow einrichten" also sets up the beta/stable workflow in repos with release channels, and the first run sets a release tag that is still missing.
+
+### Changed
+- Cloud threads no longer ask you to set a release tag by hand when the repo sets it on its own. Ships on your computer are unchanged.
+
+### Fixed
+- The opt-out check before a beta or stable release now runs in cloud threads instead of always blocking there.
+- Ship: an edit made right after a commit could go unnoticed when a file kept its size, so an older green test result could be reused.
+
 ## [0.460.0] — 2026-12-26
 
 ### Added

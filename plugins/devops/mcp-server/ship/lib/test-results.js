@@ -26,7 +26,7 @@
 
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync, statSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
@@ -66,7 +66,13 @@ export function treeKey(cwd, { exclude = [] } = {}) {
     }
     const indexPath = resolve(cwd, git(cwd, ["rev-parse", "--git-path", "index"]).trim());
     tmp = join(tmpdir(), `devops-tree-key-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.idx`);
-    if (existsSync(indexPath)) copyFileSync(indexPath, tmp);
+    if (existsSync(indexPath)) {
+      copyFileSync(indexPath, tmp);
+      // The copy keeps the index's age: git re-reads a file only when the index is not newer
+      // than it, so a fresh copy would hide a same-size edit made in the second of the last commit.
+      const written = Math.floor(statSync(indexPath).mtimeMs / 1000);
+      utimesSync(tmp, written, written);
+    }
     const env = { GIT_INDEX_FILE: tmp };
     git(cwd, ["add", "-A"], env);
     // Paths left out of the key (#1398: the merge-decisions ledger changes no code the build saw).

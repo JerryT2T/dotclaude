@@ -75,6 +75,8 @@ describe("#1 promote is hard-blocked for a colleague", () => {
     "git tag stable/v1.4.0 && git push --tags",
     "git tag beta/v1.4.0; git push origin HEAD",
     "gh release create v1.4.0 --notes x",
+    "gh workflow run promote-tag.yml -f version=1.4.0 -f from=alpha -f to=beta",
+    "gh api -X POST repos/o/r/actions/workflows/promote-tag.yml/dispatches -f ref=main",
     "git push origin HEAD:refs/tags/beta/v1.4.0",
   ])("a colleague: %s is denied", (command) => {
     expect(run(RIGHTS, [user(LONG_RELAY)], bash(command)).status).toBe(2);

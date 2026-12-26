@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  scaffoldTagWorkflow, detectTagPrefix, findJsonVersionFile, isWorkflowScopeRefusal, workflowScopeHandoff, WORKFLOW_PATH,
+  scaffoldTagWorkflow, detectTagPrefix, findJsonVersionFile, isWorkflowScopeRefusal, workflowScopeHandoff, WORKFLOW_PATH, scaffoldPromoteWorkflow, PROMOTE_PATH,
 } from "./tag-workflow-scaffold.js";
 
 let dir;
@@ -131,6 +131,23 @@ describe("CLI", () => {
     const out = JSON.parse(execFileSync("node", [cli, "--cwd", dir], { encoding: "utf8", windowsHide: true }));
     expect(out).toMatchObject({ ok: true, prefix: "" });
     expect(existsSync(join(dir, WORKFLOW_PATH))).toBe(true);
+  });
+
+  test("ring tags: promote-tag.yml too, also when the tag workflow is there already", () => {
+    put("package.json", '{"version":"1.2.3"}');
+    put(".github/workflows/tag-on-version.yml", "mine");
+    git("init", "-q");
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x");
+    git("tag", "alpha/v1.2.3");
+    const out = JSON.parse(execFileSync("node", [cli, "--cwd", dir], { encoding: "utf8", windowsHide: true }));
+    expect(out.written).toEqual([PROMOTE_PATH]);
+    expect(readFileSync(join(dir, WORKFLOW_PATH), "utf8")).toBe("mine");
+    expect(scaffoldPromoteWorkflow({ cwd: dir })).toMatchObject({ ok: false, existing: PROMOTE_PATH });
+  });
+
+  test("no ring tags: no promote workflow", () => {
+    expect(scaffoldPromoteWorkflow({ cwd: dir, tags: ["v1.0.0"] })).toMatchObject({ ok: false });
+    expect(existsSync(join(dir, PROMOTE_PATH))).toBe(false);
   });
 
   test("--classify-push names the workflow scope", () => {
