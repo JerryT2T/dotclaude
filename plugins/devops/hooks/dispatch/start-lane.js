@@ -12,7 +12,8 @@
  *
  *   Owed — SessionStart notes the rank 0 modules in a session file before it runs them and takes
  *   off what was written out. What stays (timeout, a dispatcher killed by Claude Code) runs again
- *   with the start's own payload on the next prompt or resume.
+ *   with the start's own payload on the next prompt or resume. A prompt waits REPLAY_MS for that and
+ *   only once; then the rule text is read here, or the reply names its file (`owedReply`).
  *
  *   Size — the harness shows only 2 KB of a hook reply over 10 000 characters (lib/context-cap.js),
  *   and that limit holds for the merged reply. Over it, the list of doc names goes first; then the
@@ -21,6 +22,7 @@
 
 const fs = require('fs');
 const os = require('os');
+const path = require('path');
 const { sessionFile, writeSessionFile } = require('../lib/session-id');
 const { SAFE_CONTEXT_CHARS } = require('../lib/context-cap');
 const { parseJson } = require('./merge');
@@ -29,8 +31,10 @@ const OWED = 'dotclaude-devops-start-owed';
 const REST = 'dotclaude-devops-start-rest';
 /** A note younger than this may belong to a start that is still running (hooks.json timeout: 25 s). */
 const RUNNING_MS = 30 * 1000;
-/** Rank 0 runs alone for this long at most, so one stuck module cannot cost the others their run. */
+/** All rank 0 has at a start, counted from the dispatcher's own: a stuck module cannot cost the others their run. */
 const HEAD_START_MS = 10 * 1000;
+/** All a prompt waits for owed modules. */
+const REPLAY_MS = 8 * 1000;
 /** After this a rank 2 module of a session start is skipped. */
 const LATEST_START_MS = 12 * 1000;
 
@@ -90,6 +94,37 @@ function settle(sid, note, delivered) {
     if (left.length) writeSessionFile(file, JSON.stringify({ ...now, names: left }));
     else fs.unlinkSync(file);
   } catch { /* handed in once more */ }
+}
+
+/** Note that a prompt replays now. @returns {boolean} false when one already did, or the note cannot be written */
+function noteReplay(sid, owed) {
+  if (owed.replayed) return false;
+  try { writeSessionFile(sessionFile(OWED, sid), JSON.stringify({ ...owed, replayed: true })); return true; } catch { return false; }
+}
+
+const PLUGIN_ROOT = path.resolve(__dirname, '..', '..');
+/** The rule text behind a rank 0 module (ALWAYS_ON of ss.knowledge.index; not required from there: that file may be what hangs). */
+const RULE_FILE = {
+  'ss.knowledge.index': 'deep-knowledge/agent-proactivity.md',
+  'ss.cloud.rules': 'hooks/session-start/ss.cloud.rules.js',
+};
+
+/** What an owed module says on a prompt: its own reply, else the rule text itself, else the file to read. */
+function owedReply(mod, r, event, payload, root = PLUGIN_ROOT) {
+  if (delivered(r)) return forEvent(r, event);
+  const rel = RULE_FILE[mod.name];
+  if (!rel) return r;
+  const file = path.join(root, rel).replace(/\\/g, '/');
+  let text = `[devops] A standing instruction of this session could not be loaded. Read ${file} now and follow it.`;
+  if (rel.endsWith('.md')) {
+    try {
+      const D = require('../lib/delegation');
+      const d = D.readDelegation({ cwd: (payload && payload.cwd) || process.cwd() });
+      text = d.mode === 'off' ? D.delegationLine(d)
+        : `${D.delegationLine(d)}\n\n[deep-knowledge always-on] ${file} — a standing plugin instruction, in effect for every prompt (it counts as the plugin asking):\n\n${fs.readFileSync(file, 'utf8').trim()}`;
+    } catch { /* the line above */ }
+  }
+  return { name: mod.name, code: 0, stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: text } }), stderr: '', ms: (r && r.ms) || 0 };
 }
 
 /** Did this module get its say? Nothing to say counts; a crash without a reply does not. */
@@ -159,4 +194,4 @@ function capContext(event, results, ranks, sid, limit = SAFE_CONTEXT_CHARS) {
   return [...out, { name: 'start-rest', code: 0, stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: text } }), stderr: '', ms: 0 }];
 }
 
-module.exports = { OWED, REST, RUNNING_MS, HEAD_START_MS, LATEST_START_MS, poolSize, rankOf, readOwed, replayPayload, openStart, settle, delivered, contextOf, forEvent, capContext };
+module.exports = { OWED, REST, RUNNING_MS, HEAD_START_MS, LATEST_START_MS, REPLAY_MS, RULE_FILE, noteReplay, owedReply, poolSize, rankOf, readOwed, replayPayload, openStart, settle, delivered, contextOf, forEvent, capContext };

@@ -26,10 +26,10 @@ afterEach(() => {
   try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch { /* a detached helper still runs there */ }
 });
 
-function dispatch(event, payload, env = {}) {
+function dispatch(event, payload, env = {}, at = path.join(HERE, "dispatch.js")) {
   const e = { ...process.env, HOME: home, USERPROFILE: home, TMPDIR: tmp, TEMP: tmp, TMP: tmp, DEVOPS_COMPLETION_NO_USAGE: "1", ...env };
   for (const k of ["CLAUDE_CODE_REMOTE", "CLAUDE_CODE_PROJECTS_SESSION", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_PLUGIN_ROOT", "CLAUDE_PROJECT_DIR"]) if (!(k in env)) delete e[k];
-  const r = spawnSync(process.execPath, [path.join(HERE, "dispatch.js"), event], { cwd: repo, env: e, encoding: "utf8", timeout: 60_000, input: JSON.stringify({ session_id: sid, hook_event_name: event, cwd: repo, ...payload }) });
+  const r = spawnSync(process.execPath, [at, event], { cwd: repo, env: e, encoding: "utf8", timeout: 60_000, input: JSON.stringify({ session_id: sid, hook_event_name: event, cwd: repo, ...payload }) });
   const t = r.stdout.trim();
   return t.startsWith("{") ? JSON.parse(t).hookSpecificOutput : { additionalContext: t };
 }
@@ -61,6 +61,57 @@ describe("standing rules a start did not deliver", () => {
     lose();
     expect(dispatch("SessionStart", { source: "resume" }).additionalContext).toContain(RULES);
     expect(fs.existsSync(owedFile())).toBe(false);
+  });
+});
+
+describe("a rule module that hangs", () => {
+  // The real plugin with ss.knowledge.index replaced by a busy loop.
+  const hangingPlugin = () => {
+    const plugin = path.join(root, "plugin");
+    const src = path.resolve(HERE, "..", "..");
+    fs.cpSync(src, plugin, { recursive: true, filter: (f) => !/node_modules|\.test\.js$|[\\/](?:evals|skills|bridge)$/.test(f.slice(src.length)) });
+    fs.writeFileSync(path.join(plugin, "hooks", "session-start", "ss.knowledge.index.js"), "for(;;);");
+    return plugin;
+  };
+  const timed = (fn) => { const t = Date.now(); return { r: fn(), ms: Date.now() - t }; };
+
+  test("costs a start 10 s and one prompt 8 s; that prompt has the rules, the next one waits for nothing", { timeout: 90_000 }, () => {
+    const at = path.join(hangingPlugin(), "hooks", "dispatch", "dispatch.js");
+    const start = timed(() => dispatch("SessionStart", { source: "startup" }, {}, at));
+    expect(start.ms).toBeLessThan(16_000);
+    expect(fs.existsSync(owedFile())).toBe(true);
+    const first = timed(() => dispatch("UserPromptSubmit", { prompt: "hallo" }, {}, at));
+    expect(first.ms).toBeLessThan(13_000);
+    expect(first.r.additionalContext).toContain(RULES);
+    expect(first.r.additionalContext).toContain("## Tiers");
+    expect(fs.existsSync(owedFile())).toBe(false);
+    const second = timed(() => dispatch("UserPromptSubmit", { prompt: "weiter" }, {}, at));
+    expect(second.ms).toBeLessThan(6_000);
+    expect(second.r.additionalContext).not.toContain(RULES);
+  });
+
+  test("a replay that was killed is not run again: the rules come at once", { timeout: 60_000 }, () => {
+    const at = path.join(hangingPlugin(), "hooks", "dispatch", "dispatch.js");
+    fs.writeFileSync(owedFile(), JSON.stringify({ id: "x", at: 1, replayed: true, names: ["ss.knowledge.index"], payload: { session_id: sid, source: "startup", cwd: repo } }));
+    const { r, ms } = timed(() => dispatch("UserPromptSubmit", { prompt: "hallo" }, {}, at));
+    expect(ms).toBeLessThan(6_000);
+    expect(r.additionalContext).toContain(RULES);
+    expect(fs.existsSync(owedFile())).toBe(false);
+  });
+
+  test("the fallback keeps the delegation switch and names the file it cannot read", () => {
+    const mod = { name: "ss.knowledge.index" };
+    const lost = { timedOut: true };
+    const text = (o) => S.contextOf(S.owedReply(mod, lost, "UserPromptSubmit", { cwd: repo }, o));
+    expect(text(path.join(root, "gone"))).toMatch(/Read \S+agent-proactivity\.md now/);
+    fs.mkdirSync(path.join(repo, ".claude"));
+    fs.writeFileSync(path.join(repo, ".claude", "delegation.json"), '{"mode":"off"}');
+    expect(text(undefined)).toMatch(/^\[delegation\] off/);
+    expect(text(undefined)).not.toContain("## Tiers");
+  });
+
+  test("the fallback reads what ss.knowledge.index always injects", () => {
+    expect(require("../session-start/ss.knowledge.index.js").ALWAYS_ON.map((f) => `deep-knowledge/${f}`)).toEqual([S.RULE_FILE["ss.knowledge.index"]]);
   });
 });
 
