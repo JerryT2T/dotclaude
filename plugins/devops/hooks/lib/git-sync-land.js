@@ -31,7 +31,7 @@
  *       → { ok, older, ref } | { ok: false, moved | refused | reason }, each with
  *         lockLeft = what to tell the user when our index.lock could not be removed
  *     recoverKilled(ctx, { isBusy })
- *       → null | { running: true, why } | { ok, note, stop? } (stop = do not merge now)
+ *       → null | { running: true, why, report? } | { ok, note, stop? } (stop = do not merge now)
  *
  *   What a kill leaves at each point of land(), under the lock from 2 to 5
  *   (recoverKilled asks the repository which one it was, not a phase marker):
@@ -60,12 +60,16 @@ const { parseUnmerged, hasMarkerConflict, resolveText } = require('./git-sync-co
 
 /** One per process: a second sync that computes meanwhile must not touch the first one's. */
 const privateIndexName = pid => `devops-git-sync-${pid}.index`;
+/** The live index before the landing. There while the private one is gone = the live one was replaced. */
+const oldIndex = (ctx, pid) => path.join(ctx.gitDir, `devops-git-sync-${pid}.old`);
 /** Every private file of a sync, by pid: index, old index, second name of the lock, claim. */
 const PRIVATE_FILE = /^devops-git-sync-(?:claim-)?(\d+)[.-]/;
 /** Written before the lock is taken, removed after it: still there = running, or killed. */
 const JOURNAL = 'devops-git-sync.json';
 /** Where a process cannot be told from a later one with its pid: longer than a landing takes. */
 const LANDING_MAX_MS = 11 * 60_000;
+/** git empties its lock for a moment at most; from then on an empty one is worth a word. */
+const EMPTY_LOCK_MS = 60_000;
 /** An undo that keeps failing is given up (the state gets a ref) after this. */
 const RETRY_MAX_MS = 24 * 60 * 60_000;
 const LOCK_MARK = 'devops git-sync ';
@@ -352,6 +356,8 @@ function land(ctx, { head, ours, target, overlap, identical, source, isBusy }) {
   const journal = path.join(ctx.gitDir, JOURNAL);
   const notes = { ...identity(ctx), branch: ctx.branch, head, ours, target, overlap, identical, source };
   const journalSide = path.join(ctx.gitDir, `devops-git-sync-${process.pid}.json`);
+  const old = oldIndex(ctx, process.pid);
+  drop(old); // of an earlier process with this pid
   deferSignals();
   try { createNew(journal, journalSide, JSON.stringify(notes)); } catch (e) {
     return e.code === 'EEXIST' ? { ok: false, moved: 'another sync is at work in this worktree' }
@@ -361,11 +367,10 @@ function land(ctx, { head, ours, target, overlap, identical, source, isBusy }) {
   const lock = takeLock(live, notes);
   if (!lock) { remove(journal); return { ok: false, moved: 'another git command holds the index' }; }
   const index = privateIndex(ctx);
-  const old = path.join(ctx.gitDir, `devops-git-sync-${process.pid}.old`);
-  /** `keep`: the state is not clean, the next sync needs the journal. */
-  const done = (r, { keep = false } = {}) => {
+  /** `keep`: the state is not clean, the next sync needs the journal; `replaced`: and the live index is new. */
+  const done = (r, { keep = false, replaced = false } = {}) => {
+    if (!replaced) drop(old); // before the private index: see oldIndex
     index.clear();
-    drop(old);
     const left = lock.release();
     if (left) return { ...r, lockLeft: lockLeftNote(live, left) };
     if (!keep) remove(journal);
@@ -410,7 +415,7 @@ function land(ctx, { head, ours, target, overlap, identical, source, isBusy }) {
     // The old index first: with it and the old HEAD a kill from here on is a cut-off checkout.
     try { copyIndex(live, index.file); } catch { /* back() says so */ }
     if (renameOver(old, live)) return back(`HEAD could not be moved (${stuck})`);
-    return done({ ok: false, reason: `HEAD could not be moved (${stuck}); what came in is staged, the next sync completes it` }, { keep: true });
+    return done({ ok: false, reason: `HEAD could not be moved (${stuck}); what came in is staged, the next sync completes it` }, { keep: true, replaced: true });
   }
   return done({ ok: true, older: stagedTree ? stagedTree.files : [], ref });
 }
@@ -490,6 +495,12 @@ function inspectLock(live) {
   return { foreign: true };
 }
 
+/** Emptied (or NUL-filled) by a power cut, or left by a killed git: nobody has touched it for a while. */
+function isAbandoned(live) {
+  const lock = `${live}.lock`;
+  try { return Date.now() - fs.statSync(lock).mtimeMs > EMPTY_LOCK_MS && /^\0*$/.test(readText(lock)); } catch { return false; }
+}
+
 /**
  * One recovery at a time. The name belongs to the dead sync, so a claim can
  * never be about a later one; a claimer that was killed itself is followed by
@@ -545,7 +556,10 @@ function recoverKilled(ctx, { isBusy }) {
   }
   const another = { running: true, why: 'another sync is running in this worktree' };
   if ((j && isRunning(ctx, j)) || (lock && isRunning(ctx, lock.owner))) return another;
-  if (found.lock && !lock) return { running: true, why: `another git command holds the index (${live}.lock is not from a sync)` };
+  if (found.lock && !lock) {
+    const why = `another git command holds the index (${live}.lock is not from a sync)`;
+    return { running: true, why, ...(isAbandoned(live) ? { report: `an earlier sync was cut off, and an empty ${live}.lock stops every git command here. It may be that sync's, which cannot be proven: delete it if no git is running` } : {}) };
+  }
   if (j && isStillWriting(ctx, j)) return another;
   const release = claimRecovery(ctx, j || lock.owner);
   if (!release) return another;
@@ -558,6 +572,7 @@ function recoverKilled(ctx, { isBusy }) {
 
   deferSignals();
   const cut = 'an earlier sync was cut off';
+  const replaced = Boolean(j) && fs.existsSync(oldIndex(ctx, j.pid)) && !fs.existsSync(path.join(ctx.gitDir, privateIndexName(j.pid)));
   const index = privateIndex(ctx);
   const done = (r, { keep = false } = {}) => {
     index.clear();
@@ -584,12 +599,24 @@ function recoverKilled(ctx, { isBusy }) {
   const since = head === j.head ? new Set() : names(j.head, head);
   const retry = what => done({ ok: false, note: `${cut} and ${what}; the next sync tries again` }, { keep: true });
   const expired = Date.now() - j.at > RETRY_MAX_MS;
-  const readable = incoming && staged && since;
+  const unstaged = names('--cached', j.head);
+  const readable = incoming && staged && since && unstaged;
   if (!readable && !expired) return retry('the repository could not be read');
 
-  if (readable && ![...incoming].some(f => staged.has(f))) {
-    // The index has all of the merge, so the files had it before.
+  // The index has all of the merge, so the files had it before. Were the lock
+  // deleted by hand, somebody may have staged on top of it or unstaged parts;
+  // unstaged altogether, it counts as never replaced.
+  const differs = readable ? [...incoming].filter(f => staged.has(f)) : [];
+  if (readable && (!differs.length || (replaced && differs.length < incoming.size))) {
     if (unmoved) {
+      // Back at the old commit's version: nothing staged there, so nothing staged on the new one.
+      const plainFiles = differs.filter(f => !unstaged.has(f));
+      if (plainFiles.length) {
+        const wanted = treeEntries(index.run, j.target, plainFiles);
+        let ok = Boolean(wanted);
+        try { copyIndex(live, index.file); } catch { ok = false; }
+        if (!ok || !stageEntries(index.run, wanted.values()).ok || !renameOver(index.file, live)) return retry('the index could not be written');
+      }
       const stuck = moveHead(ctx, plain, j);
       return stuck ? retry(`HEAD could not be moved (${stuck}): what came in from ${j.source} is staged`)
         : done({ ok: true, note: `${cut} at its last step; its merge of ${j.source} is complete now` });
