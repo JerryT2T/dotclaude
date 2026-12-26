@@ -871,7 +871,7 @@ export const WIN32_NO_ENTRY_GRACE_MS = 10 * 60_000;
 function win32NoEntryExpired(cwd, state, deps) {
   const stamps = [Date.parse(state.started_at), Date.parse(deps.lastActivityAt)];
   try {
-    const own = hookRequire("lib", "concept-state.js").list(cwd).find((e) => e.state.html_path === state.html_path);
+    const own = hookRequire("lib", "concept-state.js").list(cwd).find((e) => !e.state.html_path || e.state.html_path === state.html_path);
     if (own) stamps.push(own.mtimeMs);
   } catch { /* no state file on disk (direct call) */ }
   const last = Math.max(...stamps.filter(Number.isFinite));
