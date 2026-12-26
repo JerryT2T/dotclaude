@@ -2,16 +2,19 @@
 'use strict';
 /**
  * @script claude-api-batch
- * @version 0.2.0
+ * @version 0.3.0
  * @plugin devops
  * @description Message Batches API client (-50 % on input and output) for
  *   large unattended one-shot jobs. Never blocks: runBatch() cancels at the
  *   deadline and hands every request it did not finish back to the caller,
  *   which runs them on the normal path. Any error means "all unfinished",
- *   never a throw. One exception: a batch that ended is billed, so when its
- *   results cannot be fetched its requests come back as `uncollected` with the
- *   `batchId` (cost unknown), never as `unfinished`; fetch them later with
- *   --collect. Alpha channel only (feature flag "batch").
+ *   never a throw. One exception: a created batch is billed, so once it has an
+ *   id its requests are never `unfinished` unless it ended without them. The id
+ *   and the pre-flight estimate are logged before the first poll; a batch that
+ *   did not end or whose results cannot be fetched comes back as `uncollected`
+ *   (cost unknown, estimate counted). The next run over the same input, or
+ *   --collect, fetches it instead of submitting again. Alpha channel only
+ *   (feature flag "batch").
  *   Docs: deep-knowledge/api-batch.md. Whether a job qualifies: batch-policy.js.
  *
  * Usage: claude-api-batch.js <requests.json> [--deadline-min 120]
@@ -21,6 +24,7 @@
  * Exit codes: 0 = ran (inspect `unfinished`), 126 = feature off or apiCredit off, 127 = no key.
  */
 
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -40,6 +44,7 @@ const CANCEL_FIRST_POLL_MS = 10 * 1000;
 const RESULTS_HOST = 'api.anthropic.com';
 // Waits between the attempts to fetch the results of an ended batch.
 const COLLECT_BACKOFF_MS = [2000, 5000, 15000, 45000];
+const RESULTS_KEPT_MS = 29 * 24 * 60 * 60 * 1000;
 
 /** results_url from the API, or null when it does not point at the API host (the key goes with the request). */
 function trustedResultsUrl(u) {
@@ -133,17 +138,19 @@ async function cancel(id, opts = {}) {
  * Submit, poll with backoff, collect. At the deadline (or after 5 failed
  * polls): cancel, wait up to `cancelDrainMs` (default 10 min) for `ended`,
  * salvage every request that has a result, return the rest as unfinished.
- * Ended but not collectable: `unfinished` is empty and the requests are in
- * `uncollected`. Never throws.
+ * Not ended, or ended but not collectable: `unfinished` is empty and the
+ * requests are in `uncollected`. An open logged batch with the same input is
+ * resumed (`resumed: true`) instead of submitted again. Never throws.
  * @param {{custom_id:string, params:object}[]} requests
  * @param {{deadlineMs?:number, key?:string, env?:object, home?:string, cwd?:string, model?:string, fetchImpl?:Function,
- *          sleep?:Function, now?:Function, firstPollMs?:number, cancelDrainMs?:number, featureOpts?:object}} opts
- * @returns {Promise<{done:object[], unfinished:string[], reason?:string, batchId?:string, uncollected?:string[], costUnknown?:true}>}
+ *          sleep?:Function, now?:Function, firstPollMs?:number, cancelDrainMs?:number, estUsd?:number, featureOpts?:object}} opts
+ * @returns {Promise<{done:object[], unfinished:string[], reason?:string, batchId?:string, uncollected?:string[], costUnknown?:true, resumed?:boolean}>}
  */
 async function runBatch(requests, opts = {}) {
   const ids = (requests || []).map((r) => r.custom_id);
   let batchId = null;
-  const allUnfinished = (reason) => ({ done: [], unfinished: ids, reason, ...(batchId ? { batchId } : {}) });
+  let estUsd = 0;
+  const allUnfinished = (reason) => ({ done: [], unfinished: ids, reason });
   try {
     if (!allowed(opts)) return allUnfinished('batch feature off');
     if (!ids.length) return { done: [], unfinished: [] };
@@ -154,46 +161,68 @@ async function runBatch(requests, opts = {}) {
     const call0 = { key, fetchImpl: opts.fetchImpl, featureOpts: opts.featureOpts };
     const deadline = now() + (opts.deadlineMs > 0 ? opts.deadlineMs : DEFAULT_DEADLINE_MS);
 
-    const sub = await submit(requests, call0);
-    if (!sub.ok) {
-      if (sub.status === 402 || safe_limit(sub.message)) safe.storeLimit({ home: opts.home, reason: sub.message });
-      return allUnfinished(`submit failed: ${sub.message}`);
+    let open = findOpenBatch(requests, { home: opts.home });
+    let first = null;
+    if (open) {
+      first = await poll(open.batchId, call0);
+      // Unknown to the API (other key or workspace): nothing to collect. It may
+      // have been billed, so its estimate stays counted.
+      if (!first.ok && first.status === 404) {
+        logEstimate(open.batchId, ids.length, open.estUsd, opts, { gone: true });
+        open = null;
+      }
     }
+    if (open) {
+      batchId = open.batchId;
+      estUsd = open.estUsd;
+    } else {
+      const sub = await submit(requests, call0);
+      if (!sub.ok) {
+        if (sub.status === 402 || safe_limit(sub.message)) safe.storeLimit({ home: opts.home, reason: sub.message });
+        return allUnfinished(`submit failed: ${sub.message}`);
+      }
+      batchId = sub.id;
+      estUsd = opts.estUsd > 0 ? opts.estUsd : estimateUsd(requests);
+      // On disk before anything else happens: a killed process loses nothing.
+      logEstimate(batchId, ids.length, estUsd, opts, { open: true, inputHash: inputHash(requests) });
+    }
+    const done = (r) => (open ? { ...r, resumed: true } : r);
+    const lost = (why) => done(uncollected(requests, batchId, estUsd, opts, why));
 
-    batchId = sub.id;
     let wait = opts.firstPollMs || FIRST_POLL_MS;
-    let resultsUrl = null;
-    let ended = false;
+    let ended = Boolean(open && first.ok && first.ended);
+    let resultsUrl = ended ? first.resultsUrl : null;
     let timedOut = false;
     let failures = 0;
-    for (;;) {
+    while (!ended) {
       const left = deadline - now();
       if (left <= 0) { timedOut = true; break; }
       await sleep(Math.min(wait, left));
-      const p = await poll(sub.id, call0);
+      const p = await poll(batchId, call0);
       if (p.ok) {
         failures = 0;
         if (p.ended) { ended = true; resultsUrl = p.resultsUrl; break; }
       } else if (++failures >= 5) {
-        await cancel(sub.id, call0);
-        const salvaged = await drainCanceled(sub.id, call0, { sleep, now, drainMs: opts.cancelDrainMs });
-        if (salvaged.lost) return uncollected(requests, sub.id, opts, `poll failed: ${p.message}; collect failed: ${salvaged.message}`);
-        return finish(requests, salvaged.done, opts, `poll failed: ${p.message}`, sub.id);
+        await cancel(batchId, call0);
+        const salvaged = await drainCanceled(batchId, call0, { sleep, now, drainMs: opts.cancelDrainMs });
+        if (salvaged.lost) return lost(`poll failed: ${p.message}; ${salvaged.message}`);
+        return done(finish(requests, salvaged.done, opts, `poll failed: ${p.message}`, batchId));
       }
       wait = Math.min(Math.round(wait * 1.5), MAX_POLL_MS);
     }
 
     if (timedOut) {
-      await cancel(sub.id, call0);
-      const salvaged = await drainCanceled(sub.id, call0, { sleep, now, drainMs: opts.cancelDrainMs });
-      if (salvaged.lost) return uncollected(requests, sub.id, opts, `deadline reached; collect failed: ${salvaged.message}`);
-      return finish(requests, salvaged.done, opts, 'deadline reached - batch canceled', sub.id);
+      await cancel(batchId, call0);
+      const salvaged = await drainCanceled(batchId, call0, { sleep, now, drainMs: opts.cancelDrainMs });
+      if (salvaged.lost) return lost(`deadline reached; ${salvaged.message}`);
+      return done(finish(requests, salvaged.done, opts, 'deadline reached - batch canceled', batchId));
     }
-    const res = await collectWithRetry(sub.id, resultsUrl, call0, sleep);
-    if (!res.ok) return uncollected(requests, sub.id, opts, `collect failed: ${res.message}`);
-    return finish(requests, res.done, opts, ended ? 'ended' : '', sub.id);
+    const res = await collectWithRetry(batchId, resultsUrl, call0, sleep);
+    if (!res.ok) return lost(`collect failed: ${res.message}`);
+    return done(finish(requests, res.done, opts, 'ended', batchId));
   } catch (e) {
-    return allUnfinished(`unexpected error: ${e && e.message}`);
+    const why = `unexpected error: ${e && e.message}`;
+    return batchId ? uncollected(requests, batchId, estUsd, opts, why) : allUnfinished(why);
   }
 }
 
@@ -204,11 +233,11 @@ function safe_limit(msg) {
 /**
  * After a cancel: poll (bounded, with backoff) until the batch reports `ended`,
  * then collect what finished. Every request with a result is salvaged — it was
- * billed and must never run again on the normal path. `done` is empty when the
- * batch does not end within `drainMs`; `lost` when it ended but its results
- * could not be fetched. Never throws.
+ * billed and must never run again on the normal path. `lost` when the batch
+ * does not end within `drainMs` or its results cannot be fetched. Never throws.
  */
 async function drainCanceled(id, call0, { sleep, now, drainMs } = {}) {
+  const lost = (message) => ({ done: [], lost: true, message });
   try {
     const until = now() + (drainMs > 0 ? drainMs : CANCEL_DRAIN_MS);
     let wait = CANCEL_FIRST_POLL_MS;
@@ -216,36 +245,72 @@ async function drainCanceled(id, call0, { sleep, now, drainMs } = {}) {
       const p = await poll(id, call0);
       if (p.ok && p.ended) {
         const res = await collectWithRetry(id, p.resultsUrl, call0, sleep);
-        return res.ok ? { done: res.done } : { done: [], lost: true, message: res.message };
+        return res.ok ? { done: res.done } : lost(`collect failed: ${res.message}`);
       }
       const left = until - now();
-      if (left <= 0) return { done: [] };
+      if (left <= 0) return lost('not ended after the cancel');
       await sleep(Math.min(wait, left));
       wait = Math.min(Math.round(wait * 1.5), MAX_POLL_MS);
     }
-  } catch {
-    return { done: [] };
+  } catch (e) {
+    return lost(`drain failed: ${e && e.message}`);
   }
 }
 
-/** A billed batch without its results: log the id with the cost unknown; nothing to re-run. */
-function uncollected(requests, batchId, opts, reason) {
+/** A billed batch without its results: log the id with the estimate; nothing to re-run. */
+function uncollected(requests, batchId, estUsd, opts, reason) {
   const ids = requests.map((r) => r.custom_id);
+  logEstimate(batchId, ids.length, estUsd, opts);
+  return { done: [], unfinished: [], uncollected: ids, batchId, costUnknown: true, reason };
+}
+
+/** One usage line for a batch whose price is not known yet; the priced line replaces it. */
+function logEstimate(batchId, count, estUsd, opts, extra = {}) {
   try {
     safe.logUsage({
       home: opts.home, tool: 'batch', tag: opts.tag || 'batch', cwd: opts.cwd, model: opts.model,
-      usage: {}, rc: 1, batch: true, extra: { done: 0, unfinished: 0, uncollected: ids.length, batchId, costUnknown: true },
+      usage: {}, usd: estUsd * 2, rc: 1, batch: true, // logUsage halves batch prices
+      extra: { done: 0, unfinished: 0, uncollected: count, batchId, costUnknown: true, estimate: true, ...extra },
     });
   } catch { /* logging never fails a batch */ }
-  return { done: [], unfinished: [], uncollected: ids, batchId, costUnknown: true, reason };
+}
+
+/** Pre-flight $ on the batch path: ~4 chars per input token, the full max_tokens as output. */
+function estimateUsd(requests) {
+  return requests.reduce((sum, r) => {
+    const p = r.params || {};
+    return sum + safe.costOf(p.model || safe.DEFAULT_MODEL, { input_tokens: Math.ceil(JSON.stringify(p).length / 4), output_tokens: p.max_tokens || 0 });
+  }, 0) / 2;
+}
+
+function inputHash(requests) {
+  return crypto.createHash('sha256').update(JSON.stringify(requests)).digest('hex');
+}
+
+function logRows(home) {
+  try {
+    return fs.readFileSync(path.join(home || os.homedir(), '.claude', safe.USAGE_FILE), 'utf8').split('\n')
+      .map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+  } catch { return []; }
+}
+
+/**
+ * The newest logged batch over exactly these requests whose results are still
+ * out: not priced, not gone, within the API's 29 days.
+ * @returns {{batchId:string, estUsd:number}|null}
+ */
+function findOpenBatch(requests, { home } = {}) {
+  const rows = logRows(home);
+  const hash = inputHash(requests);
+  const closed = new Set(rows.filter((r) => r.batchId && (!r.costUnknown || r.gone)).map((r) => r.batchId));
+  const hit = rows.filter((r) => r.open && r.inputHash === hash && !closed.has(r.batchId)
+    && Date.now() - Date.parse(r.ts) < RESULTS_KEPT_MS).pop();
+  return hit ? { batchId: hit.batchId, estUsd: hit.usd || 0 } : null;
 }
 
 /** True when the usage log already holds the price of this batch. */
 function alreadyPriced(batchId, home) {
-  try {
-    return fs.readFileSync(path.join(home || os.homedir(), '.claude', safe.USAGE_FILE), 'utf8').split('\n')
-      .some((l) => { try { const r = JSON.parse(l); return r.batchId === batchId && !r.costUnknown; } catch { return false; } });
-  } catch { return false; }
+  return logRows(home).some((r) => r.batchId === batchId && !r.costUnknown);
 }
 
 /**
@@ -305,7 +370,7 @@ function finish(requests, doneAll, opts, reason, batchId) {
   return { done, unfinished, reason, batchId };
 }
 
-module.exports = { submit, poll, collect, cancel, runBatch, collectBatch, trustedResultsUrl, BASE_URL, CANCEL_DRAIN_MS };
+module.exports = { submit, poll, collect, cancel, runBatch, collectBatch, findOpenBatch, trustedResultsUrl, BASE_URL, CANCEL_DRAIN_MS };
 
 if (require.main === module) {
   (async () => {
@@ -327,6 +392,6 @@ if (require.main === module) {
     try { requests = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { process.stderr.write('claude-api-batch: cannot read requests file\n'); process.exitCode = 1; return; }
     const r = await runBatch(requests, { deadlineMs: di > -1 ? Number(argv[di + 1]) * 60000 : undefined, cwd });
     process.stdout.write(JSON.stringify(r) + '\n');
-    if (r.uncollected) process.stderr.write(`claude-api-batch: ${r.batchId} ended but was not collected - do not resubmit, run: node "${__filename}" --collect ${r.batchId}\n`);
+    if (r.uncollected) process.stderr.write(`claude-api-batch: ${r.batchId} is not collected (${r.reason}) - a re-run with the same requests collects it, or run: node "${__filename}" --collect ${r.batchId}\n`);
   })();
 }
