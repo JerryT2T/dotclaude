@@ -877,7 +877,19 @@ const REPORT_SKELETON = `<section id="iter-1" data-iteration="1" data-iteration-
 </section>
 `;
 
+// The folder name becomes the page's file name, its URL and the name of its
+// draft store: ASCII keeps all three the same string on every system.
+const ASCII_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/;
+function asciiName(name) {
+  return String(name).normalize('NFC')
+    .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/Ä/g, 'Ae').replace(/Ö/g, 'Oe').replace(/Ü/g, 'Ue').replace(/ß/g, 'ss')
+    .normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[^A-Za-z0-9]+/, '').slice(0, 100).replace(/-+$/, '') || 'concept';
+}
+
 function init(dir, opts) {
+  const name = path.basename(path.resolve(dir));
+  if (!ASCII_NAME.test(name)) throw new Error(`the concept name "${name}" needs plain ASCII (letters, digits, . _ -, at most 120) — use "${path.join(path.dirname(dir), asciiName(name))}"`);
   if (fs.existsSync(path.join(dir, 'page.json')) && !opts.force) throw new Error(`${dir}/page.json exists — refusing to overwrite (pass --force)`);
   fs.mkdirSync(path.join(dir, 'rounds'), { recursive: true });
   const reportOnly = !!opts.report || opts.mode === 'report';

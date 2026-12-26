@@ -287,7 +287,7 @@ signal Claude monitors.
 | Segment | Format | Example |
 |---------|--------|---------|
 | `{timestamp}` | ISO date `YYYY-MM-DD` | `2026-04-12` |
-| `{slug}` | kebab-case topic summary, max 40 chars | `auth-middleware-redesign` |
+| `{slug}` | kebab-case topic summary, max 40 chars, ASCII only (`größe` → `groesse`; `init` refuses anything else) | `auth-middleware-redesign` |
 
 Full example: `docs/concepts/2026-04-12-auth-middleware-redesign.html`
 

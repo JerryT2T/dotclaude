@@ -1,6 +1,19 @@
 # Concept templates, part 30 of 55: Shared systems — state persistence (continued 2)
 
 ```javascript
+// The name the bridge stores this page's draft under. A plain ASCII file name
+// is used as it is; any other (umlaut, space, very long) becomes a readable
+// ASCII part plus a hash of the full name, so two such pages never share a
+// draft. Same result as `_draft_slug()` in scripts/concept-server.py.
+function _draftSlug(encoded) {
+  let name = encoded;
+  try { name = decodeURIComponent(encoded); } catch (e) { /* a stray % — keep it */ }
+  if (/^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/.test(name)) return name;
+  let h = 0x811c9dc5;   // FNV-1a over the percent-encoded name
+  for (const c of encodeURIComponent(name)) h = Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0;
+  const base = name.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[^A-Za-z0-9]+/, '').slice(0, 100) || 'draft';
+  return base + '-' + h.toString(16).padStart(8, '0');
+}
 // The storage key of a checkbox / radio / range / select: `input:i3:name:value`,
 // `range:i3:id`, `select:i3:id`. `ns` ('i3:') is added only to a control inside
 // a round; '' for any other element.

@@ -545,6 +545,17 @@ describe("drafts — two people typing at once", () => {
     expect(mergeDrafts(store.col("drafts"), "v1").values["input:i2:q3:yes"]).toMatchObject({ v: false, tab: b.api.load });
   });
 
+  test("the engine's storage key wins over the slug (a page name outside ASCII)", async () => {
+    const store = makeStore();
+    const a = viewer(store);
+    const b = viewer(store);
+    // The slug is the bridge's ASCII name; the blob stays under the page's own key.
+    await a.post("/draft", { slug: "uebersicht-1a2b3c4d", storage_key: "concept-state-x", page_version: "v1", iteration: "1", state: {} });
+    await b.draft({ "text:i1:q1": "Ben" });
+    await tick();
+    expect(a.local()["text:i1:q1"]).toBe("Ben");
+  });
+
   test("navigation and preference keys stay with the tab that wrote them", async () => {
     const store = makeStore();
     const a = viewer(store);

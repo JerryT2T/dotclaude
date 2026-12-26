@@ -364,7 +364,9 @@ function installConceptArtifact(win, opts) {
 
   // --- drafts --------------------------------------------------------------
   var slug = null;
+  var stateKey = '';   // the engine's own key: its slug is an ASCII form of the page name
   function storageKey() {
+    if (stateKey) return stateKey;
     if (slug != null) return 'concept-state-' + slug;
     try { return 'concept-state-' + win.location.pathname.split('/').pop().replace('.html', ''); } catch (e) { return ''; }
   }
@@ -399,6 +401,7 @@ function installConceptArtifact(win, opts) {
   }
   function postDraft(payload) {
     if (payload.slug != null) slug = String(payload.slug);
+    if (typeof payload.storage_key === 'string') stateKey = payload.storage_key;
     meta = { slug: payload.slug || '', page_version: payload.page_version || '', iteration: payload.iteration || '' };
     var st = payload.state || {};
     var cl = {};

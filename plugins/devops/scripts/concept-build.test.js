@@ -859,3 +859,23 @@ describe("concept-build — user text inside embedded JSON", () => {
     check(again.html);
   });
 });
+
+describe("concept-build — init wants an ASCII name", () => {
+  test("an umlaut or a space is refused with a usable name; nothing is written", () => {
+    const { dir } = project();
+    const at = (n) => path.join(path.dirname(dir), n);
+    expect(() => cb.init(at("2026-12-26-größe prüfen"), { title: "T" })).toThrow(at("2026-12-26-groesse-pruefen"));
+    expect(() => cb.init(at("概念"), { title: "T" })).toThrow(/"[^"]*concept"$/);
+    expect(fs.existsSync(at("2026-12-26-größe prüfen"))).toBe(false);
+    expect(cb.init(at("2026-12-26-groesse-pruefen"), { title: "T" }).title).toBe("T");
+  });
+
+  test("a concept that already has such a name keeps building", () => {
+    const { dir, home } = project();
+    cb.init(dir, { title: "T", locale: "de", mode: "decision" });
+    write(dir, 1, decisionRound(1));
+    const old = path.join(path.dirname(dir), "übersicht");
+    fs.renameSync(dir, old);
+    expect(cb.build(old, { home }).ok).toBe(true);
+  });
+});

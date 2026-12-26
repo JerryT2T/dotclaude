@@ -66,7 +66,7 @@ function _guardedSetItem(key, value) {
 // Debounced, because `input` fires per keystroke. Flushed via sendBeacon on
 // pagehide/hidden so a closed tab, a crash or a reload cannot outrun the last
 // write.
-const DRAFT_SLUG = STORAGE_KEY.replace(/^concept-state-/, '');
+const DRAFT_SLUG = _draftSlug(STORAGE_KEY.replace(/^concept-state-/, ''));   // § State Persistence (continued 2)
 const DRAFT_DEBOUNCE_MS = 1000;
 // Failed mirror POSTs (404 / unreachable) stretch the debounce 5 s → 10 → … →
 // 60 s (same curve as makeBackoff, § Claude Connection Heartbeat); the first
@@ -106,6 +106,7 @@ function _draftPayload(cleared) {
   const live = document.querySelector('section[data-iteration][data-active]');
   return JSON.stringify({
     slug: DRAFT_SLUG,
+    storage_key: STORAGE_KEY,   // the artifact copy reads the same blob; the slug may differ from it
     page_version: document.documentElement.dataset.pageVersion || '',
     iteration: live ? String(live.dataset.iteration || '') : '',
     state: _readStoredState(),
