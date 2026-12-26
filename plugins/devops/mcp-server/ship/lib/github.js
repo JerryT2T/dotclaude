@@ -517,6 +517,24 @@ function mergePRWith(prNumber, base, opts, flags) {
 
   const { state, lastError } = pollPRState(prNumber, opts, { sleep });
   const warnings = [];
+  if (mergeCmdError !== null && state === "MERGED" && flags.headSha) {
+    // Our call failed and the PR is merged: a timeout of ours, or a person who merged it by hand,
+    // maybe before the last commits of this ship were pushed. GitHub keeps the head it merged.
+    let mergedHead = null;
+    try {
+      mergedHead = viaGh(
+        () => gh(["pr", "view", String(prNumber), "--json", "headRefOid", "-q", ".headRefOid"], opts),
+        () => restPR(prNumber, opts)?.head?.sha,
+      ) || null;
+    } catch { /* unknown: said below */ }
+    if (mergedHead && mergedHead !== flags.headSha) {
+      const err = new Error(`PR #${prNumber} was merged by somebody else at ${mergedHead.slice(0, 8)}, without the later commits of this ship (${flags.headSha.slice(0, 8)}). ` +
+        `Those are not in ${base}: merge origin/${base} into the branch and ship again; it gets a new PR.`);
+      err.code = "merged-elsewhere";
+      throw err;
+    }
+    if (!mergedHead) warnings.push(`could not check which commit of PR #${prNumber} was merged — compare origin/${base} with ${flags.headSha.slice(0, 8)}`);
+  }
   if ((restMerged || pinnedDelete) && state === "MERGED" && !flags.skipDeleteBranch && flags.headBranch) {
     const del = deleteRemoteBranch(flags.headBranch, { ...opts, ...(flags.headSha && { expectSha: flags.headSha }) });
     if (del.ok) dropTracking(flags.headBranch, opts);

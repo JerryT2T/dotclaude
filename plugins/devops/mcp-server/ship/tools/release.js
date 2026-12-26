@@ -1246,12 +1246,13 @@ export async function handler(params) {
       }
     } else {
       result.error = msg;
+      if (e.code === "merged-elsewhere") result.reason = e.code;
     }
   } finally {
     try { lock?.release(); } catch { /* lock cleanup never fails the ship */ }
     // A PR that did not merge stays open (incl. a draft opened early by
     // preflight): the caller must say so instead of implying nothing was created.
-    if (!result.success && !result.merged && result.pr) {
+    if (!result.success && !result.merged && result.pr && result.reason !== "merged-elsewhere") {
       result.prLeftOpen = { number: result.pr.number, url: result.pr.url };
     }
   }
