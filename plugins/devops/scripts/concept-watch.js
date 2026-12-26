@@ -430,8 +430,17 @@ async function run(opts, deps = {}) {
   // Our concept's html_path, remembered from the last readable state file so
   // the identity check still works once the file is gone (STATE_GONE).
   let ourHtml = '';
-  const rememberHtml = () => {
+  // A second concept opened in the same directory replaces the state file: a
+  // file with another owner AND another port (#417, as in checkState) names
+  // that concept's page, and read as ours it made our own live bridge look
+  // foreign, so the watchers left and a submission reached nobody.
+  const ownState = () => {
     const st = io.readState(opts.state);
+    const other = st && opts.owner && typeof st.owner === 'string' && st.owner && st.owner !== opts.owner && st.port !== opts.port;
+    return other ? null : st;
+  };
+  const rememberHtml = () => {
+    const st = ownState();
     if (st && typeof st.html_path === 'string' && st.html_path) ourHtml = st.html_path;
   };
   const foreign = (body) => isForeignBridge(body && body.html_path, opts.state, ourHtml);
@@ -653,11 +662,9 @@ async function run(opts, deps = {}) {
           if (!closed) {
             reopened = false;
           } else if (!reopened && closedRuns >= CLOSED_CONFIRM) {
-            const st = io.readState(opts.state);
-            const html = st && typeof st.html_path === 'string' ? st.html_path : '';
-            if (html) {
+            if (ourHtml) {
               reopened = true;
-              io.reopen(`http://localhost:${opts.port}/${html.replace(/^\/+/, '')}`);
+              io.reopen(`http://localhost:${opts.port}/${ourHtml.replace(/^\/+/, '')}`);
             }
           }
         }
