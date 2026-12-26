@@ -311,11 +311,9 @@ Resolve the target's remote: `git -C "{target_project}" remote get-url origin`.
 
 ## E — Global or unscoped
 
-**Cloud container** (`CLAUDE_CODE_REMOTE=true`): a `~/.claude/` write is lost with the container, so
-option 1 is not offered. Offer: a rule in this repo (re-route to B or C), the rule's text to paste into
-Project settings > Memory, or cancel.
-
-Ask before writing anything under `~/.claude/`:
+**This turn only asks; it writes nothing**: no file under `~/.claude/`, none in the repo, no feedback
+memory as a stand-in. "In every project" in the user's own prompt is the reason for this question, not
+its answer. Ask (`AskUserQuestion`; not available → as the last line of the reply):
 
 > "Diese Regel betrifft globale Claude-Anweisungen (nicht projektspezifisch).
 > Soll ich sie wirklich global persistieren oder lieber projektspezifisch?"
@@ -324,7 +322,11 @@ Ask before writing anything under `~/.claude/`:
 > 2. Stattdessen im aktuellen Projekt persistieren (re-route to B or C)
 > 3. Abbrechen
 
-Never write `~/.claude/CLAUDE.md` without explicit confirmation.
+**Cloud container** (`CLAUDE_CODE_REMOTE=true`): a `~/.claude/` write is lost with the container, so
+option 1 is not offered. Offer: a rule in this repo (re-route to B or C), the rule's text to paste into
+Project settings > Memory, or cancel.
+
+Never write `~/.claude/CLAUDE.md` without the user's answer to this question.
 
 ## Usage-format drift notice
 
