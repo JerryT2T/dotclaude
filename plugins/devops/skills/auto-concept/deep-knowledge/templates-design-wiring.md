@@ -313,6 +313,15 @@ like every other cross-cutting concern on this page (`viewing-frozen`,
   // bottom/top; keep the side with the least hidden area (ties keep the
   // earlier, i.e. authored, side), then shift what still sticks out. A
   // bubble the user cannot read is worse than one on the "wrong" side.
+  // Opening scales the bubble up (annoBubbleOpen). Measured mid-way it is too
+  // small, so the shift is too short and the finished bubble runs off the edge:
+  // measure at the end of that animation, then let it play on.
+  function measureFullSize(bubble, fn) {
+    const grow = (bubble.getAnimations ? bubble.getAnimations() : []).filter(a => a.animationName === 'annoBubbleOpen');
+    const at = grow.map(a => a.currentTime);
+    grow.forEach(a => { a.currentTime = a.effect.getComputedTiming().endTime - 0.01; });
+    try { fn(); } finally { grow.forEach((a, i) => { a.currentTime = at[i]; }); }
+  }
   const OPPOSITE = { right: 'left', left: 'right', top: 'bottom', bottom: 'top' };
   function placeBubble(anno, bounds, chrome) {
     if (!anno) return;
@@ -323,8 +332,10 @@ like every other cross-cutting concern on this page (`viewing-frozen`,
     }
     bounds = bounds || visibleBounds(anno);
     chrome = chrome || chromeRects();
-    bubble.style.marginLeft = '';
-    bubble.style.marginTop = '';
+    ['marginLeft', 'marginRight', 'marginTop', 'marginBottom'].forEach(m => { bubble.style[m] = ''; });
+    measureFullSize(bubble, () => fitBubble(anno, bubble, bounds, chrome));
+  }
+  function fitBubble(anno, bubble, bounds, chrome) {
     const authored = anno.dataset.annoSideAuthored;
     const sides = [...new Set([authored, OPPOSITE[authored] || 'left', 'bottom', 'top', 'right', 'left'])];
     let best = null;
@@ -336,8 +347,10 @@ like every other cross-cutting concern on this page (`viewing-frozen`,
     }
     anno.dataset.annoSide = best.side;
     const [dx, dy] = nudge(bubble.getBoundingClientRect(), bounds, chrome);
-    if (dx) bubble.style.marginLeft = dx + 'px';
-    if (dy) bubble.style.marginTop = dy + 'px';
+    // A left bubble hangs on `right`, a top one on `bottom`: only the margin on
+    // that edge moves it (marginLeft left it off the screen on a phone).
+    if (dx) bubble.style[best.side === 'left' ? 'marginRight' : 'marginLeft'] = (best.side === 'left' ? -dx : dx) + 'px';
+    if (dy) bubble.style[best.side === 'top' ? 'marginBottom' : 'marginTop'] = (best.side === 'top' ? -dy : dy) + 'px';
   }
 
   function layoutAnno(anno, bounds, chrome) {
@@ -394,6 +407,12 @@ like every other cross-cutting concern on this page (`viewing-frozen`,
     document.querySelectorAll('[data-anno-pin]').forEach(pin => {
       const q = pin.closest('[data-anno]');
       const text = q && q.querySelector('.anno-bubble-question');
+      // The authored label carries {n}: a screen reader must hear the number.
+      const name = pin.getAttribute('aria-label') || '';
+      if (name.includes('{n}')) {
+        const all = q ? [...(q.parentElement || q).querySelectorAll('[data-anno]')] : [];
+        pin.setAttribute('aria-label', name.replace('{n}', pin.textContent.trim() || String(all.indexOf(q) + 1)));
+      }
       const label = (text && text.textContent.trim()) || pin.getAttribute('aria-label') || '';
       if (label && pin.getAttribute('data-tip') !== label) pin.setAttribute('data-tip', label);
     });
@@ -500,7 +519,12 @@ like every other cross-cutting concern on this page (`viewing-frozen`,
   });
 
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') closeAllBubbles();
+    if (e.key !== 'Escape') return;
+    // The field that had focus is hidden with its bubble: go back to its pin.
+    const at = document.activeElement && document.activeElement.closest ? document.activeElement.closest('[data-anno]') : null;
+    closeAllBubbles();
+    const pin = at && at.querySelector('[data-anno-pin]');
+    if (pin) pin.focus({ preventScroll: true });
   });
 
   // --- moving a pin --------------------------------------------------------

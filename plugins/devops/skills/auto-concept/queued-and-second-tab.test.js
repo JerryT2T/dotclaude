@@ -125,3 +125,21 @@ describe("an artifact copy: no bridge, but a store", () => {
     expect(line()).toMatch(/überdenkt\s*gespeichert/);
   }, TIMEOUT);
 });
+
+describe("an artifact copy without its store", () => {
+  for (const [name, reply] of [
+    ["the wrapper answers 507", () => Promise.resolve({ ok: false, status: 507, json: async () => ({ durable: false }) })],
+    ["the request never gets out", () => Promise.reject(new Error("blocked"))],
+  ]) test(name + ": says it cannot send, never to send again or to wait", async () => {
+    const w = await boot(reply);
+    w.__conceptNoStore = true;
+    w.checkClaudeConnection();
+    expect(w.document.getElementById("connection-status").textContent).toMatch(/nur in diesem Browser gespeichert/);
+    w.document.getElementById("submit-iterate-btn").click();
+    await wait(30);
+    const text = w.document.querySelector("#panel-ready .submit-warning").textContent;
+    expect(text).toMatch(/kann hier nichts absenden/);
+    expect(text).not.toMatch(/erneut absenden|Reconnect/);
+    expect(w.document.body.classList.contains("concept-submitted")).toBe(false);
+  }, TIMEOUT);
+});

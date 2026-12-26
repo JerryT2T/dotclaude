@@ -12,7 +12,7 @@
     filter_all: '{{map.filter_all}}', filter_unassigned: '{{map.filter_unassigned}}',
     filter_multiple: '{{map.filter_multiple}}', filter_changed: '{{map.filter_changed}}',
     reset: '{{map.reset}}', reset_confirm: '{{map.reset_confirm}}',
-    copy: '{{map.copy}}', copy_confirm: '{{map.copy_confirm}}',
+    copy: '{{map.copy}}', copy_confirm: '{{map.copy_confirm}}', confirm_again: '{{map.confirm_again}}',
     add_item: '{{map.add_item}}', add_item_prompt: '{{map.add_item_prompt}}',
     add_item_duplicate: '{{map.add_item_duplicate}}', added_group: '{{map.added_group}}',
     armed_item: '{{map.armed_item}}', armed_slot: '{{map.armed_slot}}',
@@ -921,6 +921,7 @@
     section.addEventListener('click', e => {
       const t = e.target;
       if (!(t instanceof Element)) return;
+      if (!t.closest('.map-copy, .map-reset')) dropToolQuestion(section, model);
       if (toolClick(section, model, t)) return;
       const schema = t.closest('.map-schema');
       if (!schema || !section.contains(schema)) return;
@@ -972,12 +973,39 @@
   }
 
   // --- tools: copy context, reset, ad-hoc items (§ Proposal, reset, ad-hoc) --
+  // A frame that may not open dialogs (artifact viewer) answers confirm() with
+  // "no" and prompt() with null at once, unasked: the button then did nothing.
+  // Ask in the tools' status line instead; the second click does it (not the
+  // second half of a double click, nobody has read the question by then).
+  const UNASKED_MS = 40, REREAD_MS = 400;
+  const toolStatus = section => section.querySelector('.map-tools-status');
+  function dropToolQuestion(section, model) {
+    if (!model.asked) return;
+    model.asked = null;
+    const status = toolStatus(section);
+    if (status) status.textContent = '';
+  }
+  function confirmTool(section, model, key, question) {
+    const now = Date.now();
+    if (model.asked && model.asked.key === key && now - model.asked.at >= REREAD_MS) {
+      dropToolQuestion(section, model);
+      return true;
+    }
+    dropToolQuestion(section, model);
+    if (window.confirm(question)) return true;
+    const status = toolStatus(section);
+    if (Date.now() - now < UNASKED_MS && status) {
+      model.asked = { key, at: Date.now() };
+      status.textContent = question + ' ' + MAP_LOCALE.confirm_again;
+    }
+    return false;
+  }
   // Clears every matrix of the target context, then replays the source pairs
   // through the cell write path in source order (so accepts:one swaps stay
   // deterministic); order inputs follow; one refresh at the end.
   function copyContext(section, model, from, to) {
     if (from === to || !model.contexts) return;
-    if (!window.confirm(fmt(MAP_LOCALE.copy_confirm, { from: contextLabel(model, from), to: contextLabel(model, to) }))) return;
+    if (!confirmTool(section, model, 'copy:' + from + ':' + to, fmt(MAP_LOCALE.copy_confirm, { from: contextLabel(model, from), to: contextLabel(model, to) }))) return;
     model.matrices.filter(mx => mx.ctx === to).forEach(mx => writeState(stateInput(section, model.id, 'cells', mx.key), '-'));
     model.matrices.filter(mx => mx.ctx === from).forEach(src => {
       const pairs = readCells(model, src, stateInput(section, model.id, 'cells', src.key));
@@ -991,7 +1019,7 @@
   }
   function resetMatrix(section, model, key) {
     const matrix = model.matrices.find(mx => mx.key === key);
-    if (!matrix || !window.confirm(MAP_LOCALE.reset_confirm)) return;
+    if (!matrix || !confirmTool(section, model, 'reset:' + key, MAP_LOCALE.reset_confirm)) return;
     const pairs = proposalPairs(model, matrix);
     writeState(stateInput(section, model.id, 'cells', matrix.key), encodeCells(pairs));
     matrix.targets.filter(t => t.ordered).forEach(t => {
@@ -1009,20 +1037,51 @@
   }
   function addItemPrompt(section, model) {
     if (!model.adhocItems || adhocLabels(model).length >= ADHOC_MAX) return;
-    const status = section.querySelector('.map-tools-status');
+    const field = section.querySelector('.map-add-input');
+    if (field) { if (adhocLabel(field.value)) commitAddField(section, model, field); else field.focus(); return; }
+    const asked = Date.now();
     const raw = window.prompt(MAP_LOCALE.add_item_prompt);
-    if (raw === null) return;
+    if (raw === null) {
+      if (Date.now() - asked < UNASKED_MS) openAddField(section, model);
+      return;
+    }
+    addItem(section, model, raw);
+  }
+  function openAddField(section, model) {
+    const add = section.querySelector('.map-add-item');
+    const field = el('input', 'map-add-input');
+    field.type = 'text';
+    field.setAttribute('data-voice-skip', '');   // a dictation button would outlive the field
+    field.maxLength = ADHOC_LABEL_MAX;
+    field.placeholder = MAP_LOCALE.add_item_prompt;
+    field.setAttribute('aria-label', MAP_LOCALE.add_item_prompt);
+    field.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); commitAddField(section, model, field); }
+      if (e.key === 'Escape') { e.stopPropagation(); field.remove(); add.focus(); }
+    });
+    add.before(field);
+    field.focus();
+  }
+  function commitAddField(section, model, field) {
+    if (!adhocLabel(field.value) || !addItem(section, model, field.value)) { field.focus(); return; }
+    field.remove();
+    const add = section.querySelector('.map-add-item');
+    if (add) add.focus();
+  }
+  function addItem(section, model, raw) {
+    const status = toolStatus(section);
     const label = adhocLabel(raw);
-    if (!label) return;
+    if (!label) return false;
     if (model.items.some(i => i.label.trim().toLowerCase() === label.toLowerCase())) {
       if (status) status.textContent = MAP_LOCALE.add_item_duplicate;
-      return;
+      return false;
     }
     if (status) status.textContent = '';
     addAdhocItem(section, model, label);
     writeState(stateInput(section, model.id, 'adhoc'), JSON.stringify(adhocLabels(model)));
     refreshAll(section, model);
     syncAddButton(section, model);
+    return true;
   }
   // Model + DOM for one ad-hoc item: a row in every matrix, a chip in every
   // palette, both inside the implicit "Added by you" group.

@@ -68,7 +68,7 @@ async function submitFinalize(shipRun) {
 
   if (!durable) {
     _guardedSetItem(STORAGE_KEY + '-pending', JSON.stringify(payload));
-    if (transportFailed) {
+    if (transportFailed && !window.__conceptNoStore) {
       // Offline / bridge down — retryPendingSubmission() delivers it on
       // reconnect, so leave the sent state up and just explain the delay.
       if (typeof showSubmitWarning === 'function') {
@@ -85,7 +85,7 @@ async function submitFinalize(shipRun) {
       _submittedReloadCounter = null;
       _submittedAction = null;
       if (typeof showSubmitWarning === 'function') {
-        showSubmitWarning('{{panel.submit_not_durable}}');
+        showSubmitWarning(window.__conceptNoStore ? '{{panel.submit_no_store}}' : '{{panel.submit_not_durable}}');
       }
     }
   }
@@ -161,7 +161,7 @@ async function submitRefine() {
   _submittedAt = 0;
   _submittedReloadCounter = null;
   _submittedAction = null;
-  if (typeof showSubmitWarning === 'function') showSubmitWarning('{{panel.submit_not_durable}}');
+  if (typeof showSubmitWarning === 'function') showSubmitWarning(window.__conceptNoStore ? '{{panel.submit_no_store}}' : '{{panel.submit_not_durable}}');
 }
 
 // A finalize takes minutes — issues, follow-ups built by agents, a release.

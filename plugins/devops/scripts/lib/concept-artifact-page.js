@@ -131,7 +131,13 @@ function installConceptArtifact(win, opts) {
   // Published from a Claude Project thread: no wake reaches a thread, not even a
   // comment wake that reports `sent` (2026-12-18), so the hint shows after every submit.
   var THREAD = Boolean(opts && opts.thread);
-  if (!claude || typeof claude.use !== 'function' || typeof win.fetch !== 'function') return null;
+  // Tells the engine that no answer can be stored here, so it never says
+  // "connecting" or "please send again" (`panel.submit_no_store`).
+  function noStore() {
+    win.__conceptNoStore = true;
+    try { if (typeof win.renderPanelStatus === 'function') win.renderPanelStatus(); } catch (e) { /* the next beat paints it */ }
+  }
+  if (!claude || typeof claude.use !== 'function' || typeof win.fetch !== 'function') { noStore(); return null; }
   var doc = win.document || null;
   var realFetch = win.fetch.bind(win);
   var SUBS = 'submissions';
@@ -155,7 +161,7 @@ function installConceptArtifact(win, opts) {
   function getDb() {
     if (!dbPromise) {
       dbPromise = Promise.resolve().then(function () { return claude.use('db'); })
-        .then(function (d) { db = d || null; if (db) startLive(); return db; }, function () { return null; });
+        .then(function (d) { db = d || null; if (db) startLive(); else noStore(); return db; }, function () { noStore(); return null; });
     }
     return dbPromise;
   }
