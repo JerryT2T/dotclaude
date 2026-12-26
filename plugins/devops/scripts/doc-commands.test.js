@@ -21,7 +21,7 @@ function docs(dir) {
   });
 }
 
-const DOCS = [...docs(path.join(ROOT, "deep-knowledge")), ...docs(path.join(ROOT, "skills"))].map(p => ({
+const DOCS = ["deep-knowledge", "skills", "agents"].flatMap(d => docs(path.join(ROOT, d))).map(p => ({
   rel: path.relative(ROOT, p).split(path.sep).join("/"),
   // Shell continuation lines belong to one command.
   body: fs.readFileSync(p, "utf8").replace(/\\\r?\n\s*/g, " "),
@@ -48,7 +48,7 @@ function knowsFlag(src, flag) {
   return new RegExp(`${flag}(?![\\w-])|["'\`]${name}["'\`]|\\.${camel}\\b`).test(src);
 }
 
-describe("commands named in skills and deep-knowledge", () => {
+describe("commands named in skills, agents and deep-knowledge", () => {
   test("every {PLUGIN_ROOT} file exists", () => {
     const missing = [];
     for (const { rel, body } of DOCS)
@@ -73,6 +73,21 @@ describe("commands named in skills and deep-knowledge", () => {
       }
     expect(checked).toBeGreaterThan(100);
     expect(unknown).toEqual([]);
+  });
+
+  test("a default stated for a ship limit is the one in the code", () => {
+    const num = (file, name) => Number(
+      new RegExp(`${name} = ([\\d_]+)`).exec(fs.readFileSync(path.join(ROOT, file), "utf8"))[1].replace(/_/g, ""));
+    const limits = [
+      [/`DOTCLAUDE_SHIP_DELEGATE_THRESHOLD`[^\d`]*default (\d+) k/g, num("hooks/lib/ship-delegate.js", "DEFAULT_THRESHOLD") / 1000],
+      [/`checksTimeoutSec[^`]*` \(default (\d+)/g, num("mcp-server/ship/lib/github.js", "DEFAULT_CHECKS_TIMEOUT_SEC")],
+      [/`ship_build`'s (\d+) s per-step/g, num("mcp-server/ship/tools/build.js", "DEFAULT_STEP_TIMEOUT_SEC")],
+    ];
+    for (const [re, real] of limits) {
+      const said = DOCS.flatMap(({ rel, body }) => [...body.matchAll(re)].map(m => [rel, Number(m[1])]));
+      expect(said.length, String(re)).toBeGreaterThan(0);
+      expect(said.filter(([, v]) => v !== real), `code: ${real}`).toEqual([]);
+    }
   });
 
   test("every devops-config key is documented", () => {

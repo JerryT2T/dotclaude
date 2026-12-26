@@ -61,7 +61,7 @@ Parse these from the skill arguments first; then continue with Pre-Step A.
 
 ## Pre-Step 0 — Large context: ship in a subagent (the hook decides, this skill obeys)
 
-Above `DOTCLAUDE_SHIP_DELEGATE_THRESHOLD` (default 250 k tokens, `0` turns it off) `prompt.ship.detect` emits a `[ship-delegate]` block instead of the inline mandate (why — about 25 calls, each re-reading the largest context of the session: `modes/delegated.md`). A do-ship Skill call in such a context gets the same block from `pre.ship.delegate` as the refusal of that call.
+Above `DOTCLAUDE_SHIP_DELEGATE_THRESHOLD` (default 600 k tokens, `0` turns it off) `prompt.ship.detect` emits a `[ship-delegate]` block instead of the inline mandate (why — every call re-reads the largest context of the session: `modes/delegated.md`). A do-ship Skill call in such a context gets the same block from `pre.ship.delegate` as the refusal of that call.
 
 - **If that block is in this turn's context and this run is not `--delegated`: do not run the pipeline here.** Run no `ship_*` call and no git push or merge. Follow the block: write the brief, spawn the general-purpose subagent with `--delegated`, and relay its decisions through `AskUserQuestion`. The subagent renders the card with this session's id; you set the title and show the card it hands back. `modes/delegated.md` → *Main session* covers failures.
 - **`--delegated`:** you are that subagent. Follow `modes/delegated.md` → *Subagent* for every step it names. Every other step is unchanged.

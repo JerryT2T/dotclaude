@@ -440,7 +440,7 @@ overwrite — regardless of merge strategy.
 ### Phase 2 — pre-merge re-check (the critical one)
 
 The entry gate alone is **not enough**: the pre-merge CI-checks gate blocks for
-up to `checksTimeoutSec` (default 600s), and a parallel ship can land on `base`
+up to `checksTimeoutSec` (default 1800s), and a parallel ship can land on `base`
 during that wait. Crucially, the merge runs `gh pr merge --admin` — needed for
 the bot to self-merge past required-review protection — which **bypasses
 GitHub's own "require branches to be up to date before merging" rule**. So the
