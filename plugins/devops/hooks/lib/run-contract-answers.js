@@ -269,8 +269,9 @@ const OTHER_PLACEHOLDERS = Object.freeze(['something else', 'other', 'etwas ande
 const PLACEHOLDER_RE = new RegExp(`^(${OTHER_PLACEHOLDERS.join('|')})$`, 'i');
 const NONE_RE = /^(keine?|none|nichts|no|no passes)(\s+(durchgänge|passes))?$/i;
 // #635: Q4's "Nichts davon" option — no extra (Rethink / Budget); Harden and
-// Polish still run, they are no Q4 option any more.
-const NO_EXTRAS_RE = /^(nichts davon|none of these)$/i;
+// Polish still run, they are no Q4 option any more. "Normal umsetzen" says the
+// same on the single-select Q4.
+const NO_EXTRAS_RE = /^(nichts davon|none of these|normal umsetzen)$/i;
 // #635: a question whose text names what an empty answer runs
 // ("Was kommt dazu? (Leer lassen = nichts)"). The Desktop app cannot submit a
 // multi-select with nothing ticked, so an empty Other there IS that default.

@@ -129,6 +129,12 @@ describe("passes without a Q4 answer (Harden always, Polish on UI changes)", () 
     expect(R.parseRouterAnswers(qs, { ...base, [q4e.question]: ["Budget verbrennen"] }, { doRunArgs: "rethink" }).rethink).toBe(false);
   });
 
+  test("single-select Q4: 'Normal umsetzen' is an answer, never `Durchgänge ?`", () => {
+    const q4 = { header: "Durchgänge?", question: "Was kommt dazu?", options: [{ label: "Normal umsetzen (Recommended)" }, { label: "Rethink vorher" }] };
+    const r = R.parseRouterAnswers([Q.was, Q.ablauf, Q.umfang, q4], { ...ans("Prompt umsetzen", "Interaktiv · Ship manuell", "Flexibel"), [q4.question]: "Normal umsetzen (Recommended)" }, { doRunArgs: "rethink" });
+    expect(r).toMatchObject({ passes: ["harden", "polish"], rethink: false, unresolved: false });
+  });
+
   // #635: "Nichts davon" is always Q4's last option; an empty Other on the
   // "Leer lassen = …" question is the empty answer.
   test("#635: 'Nichts davon' → no extras, passes stay; empty Other on a 'Leer lassen' Q4 → the empty answer", () => {
