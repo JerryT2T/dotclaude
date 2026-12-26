@@ -1,9 +1,9 @@
 /**
  * @module ship/lib/tag-triggers
  * @description Which workflows start on the push of a tag. GitHub starts none of them for a tag
- *   that was set with GITHUB_TOKEN, so promote-tag.yml has to start them by hand, and that needs
- *   a `workflow_dispatch` trigger. templates/promote-tag.yml carries a copy of `tagTrigger`
- *   (a workflow has no access to this file); promote-tag.template.test.js keeps both equal.
+ *   that was set with GITHUB_TOKEN, so promote-tag.yml and tag-on-version.yml have to start them
+ *   by hand, and that needs a `workflow_dispatch` trigger. Both templates carry a copy of
+ *   `tagTrigger` (a workflow has no access to this file); their template tests keep them equal.
  */
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -77,10 +77,10 @@ export function tagStartersAt(sha, tags, opts) {
   return startersOf(files, tags);
 }
 
-/** Why a workflow-made tag is not enough for `starters`, or null. */
-export function notStartable(starters) {
+/** Why a tag set by `workflow` is not enough for `starters`, or null. */
+export function notStartable(starters, workflow = "promote-tag.yml") {
   const files = [...new Set(starters.filter((s) => !s.manual).map((s) => s.file))];
   if (!files.length) return null;
   return `${files.join(", ")} starts on a pushed version tag, and GitHub does not start it for a tag that a workflow set: ` +
-    `the version would be out without that run (a release without its build). Add \`workflow_dispatch:\` to its \`on:\` block; promote-tag.yml then starts it on the tag`;
+    `the version would be out without that run (a release without its build). Add \`workflow_dispatch:\` to its \`on:\` block; ${workflow} then starts it on the tag`;
 }

@@ -89,6 +89,8 @@ export function scaffoldTagWorkflow(o = {}) {
   const tags = o.tags || listTags(cwd);
   if (!tags) return { ok: false, reason: "origin did not answer, so its tags and the tag prefix are unknown; try again" };
   const prefix = detectTagPrefix(tags);
+  const stuck = notStartable(tagStartersIn(cwd, [`${prefix}v1.2.3`]), "tag-on-version.yml");
+  if (stuck) return { ok: false, reason: `${stuck}, then set it up again` };
   const source = readFileSync(TEMPLATE, "utf8").replaceAll("\r\n", "\n");
   const withPrefix = source.replace(/^( {2}TAG_PREFIX: )""$/m, `$1"${prefix}"`);
   const out = withPrefix.replace(/^( {2}VERSION_FILE: )"[^"\n]*"$/m, `$1"${versionFile}"`);

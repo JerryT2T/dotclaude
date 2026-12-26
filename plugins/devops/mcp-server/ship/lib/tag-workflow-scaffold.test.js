@@ -82,6 +82,19 @@ describe("scaffoldTagWorkflow (#1232)", () => {
     expect(existsSync(join(dir, WORKFLOW_PATH))).toBe(false);
   });
 
+  test("a build that waits for the pushed tag and cannot be started by hand: refused, also without ring tags", () => {
+    put("package.json", '{"version":"1.2.3"}');
+    const build = "on:\n  push:\n    tags: ['v*']\n";
+    put(".github/workflows/release.yml", `${build}jobs: {}\n`);
+    expect(scaffoldTagWorkflow({ cwd: dir, tags: [] })).toMatchObject({ ok: false, reason: expect.stringMatching(/release\.yml .*workflow_dispatch.*tag-on-version\.yml then starts it/) });
+    expect(existsSync(join(dir, WORKFLOW_PATH))).toBe(false);
+    // the alpha tag starts nothing there
+    expect(scaffoldTagWorkflow({ cwd: dir, tags: ["alpha/v1.0.0"] })).toMatchObject({ ok: true });
+    rmSync(join(dir, WORKFLOW_PATH));
+    put(".github/workflows/release.yml", `${build}  workflow_dispatch:\njobs: {}\n`);
+    expect(scaffoldTagWorkflow({ cwd: dir, tags: [] })).toMatchObject({ ok: true, prefix: "" });
+  });
+
   test("without a JSON version file it refuses with the reason and writes nothing", () => {
     put("pyproject.toml", 'version = "1.0.0"');
     const res = scaffoldTagWorkflow({ cwd: dir, tags: [] });
