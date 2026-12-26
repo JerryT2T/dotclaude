@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook ss.cloud.rules
- * @version 0.1.0
+ * @version 0.2.0
  * @event SessionStart
  * @plugin devops
  * @description Cloud container only (manifest `only: "cloud"`): what the skills and docs, written
@@ -17,7 +17,7 @@ function rules({ thread, pluginRoot = path.resolve(__dirname, '..', '..') }) {
     '[cloud] This session runs in a claude.ai cloud container, not on the person\'s computer. Where a devops skill or doc says otherwise, this holds:',
   ];
   if (thread) {
-    lines.push('- **Questions** (every `AskUserQuestion` and every question written as text in a skill): one `mcp__hearthbot__request_decision` card per question, the skill\'s options in its order (at most four), its recommended one marked. No such tool: ONE numbered `post_message`. That fails too: `message_coordinator` with the questions verbatim. Ask once, then go on with whatever does not depend on the answer.');
+    lines.push('- **Questions** (every `AskUserQuestion` and every question written as text in a skill): one `mcp__hearthbot__request_decision` card per question, the skill\'s options in its order (at most four), its recommended one marked (`recommended`, never "(Recommended)" in the label: a label holds 40 bytes and the run contract reads it). The /auto-cleanup deletion gate reads a card only when its question starts with `Dry-Run` and names every branch and worktree; too long for a card: `post_message`. No such tool: ONE numbered `post_message`. That fails too: `message_coordinator` with the questions verbatim. Ask once, then go on with whatever does not depend on the answer.');
   }
   lines.push(
     '- **Later:** a cron, a background agent and a background command end with the container, after about 10 to 15 idle minutes. Longer waits need `mcp__claude-code-remote__send_later`; a refusal means nothing wakes this session, and then no reply says that it continues by itself.',
