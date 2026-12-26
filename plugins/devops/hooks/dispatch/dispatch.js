@@ -2,7 +2,7 @@
 'use strict';
 /**
  * @hook dispatch
- * @version 0.5.0
+ * @version 0.6.0
  * @event SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, PostToolUseFailure, Stop, SubagentStart, SubagentStop
  * @plugin devops
  * @description One process per hook event. `node dispatch.js <Event>` is the
@@ -107,6 +107,10 @@
  *      The regex must pass everything the module's own matcher acts on, and a
  *      module with side effects or state-driven work on any command gets none
  *      (dispatch/command-filters.test.js checks both against the real matchers).
+ *
+ *   9. Session start — the modules with the standing rules run first and alone, the rest
+ *      a few at a time; what did not arrive is handed in on the next prompt, and the merged
+ *      text stays under the harness limit (dispatch/start-lane.js).
  */
 
 const path = require('path');
@@ -114,6 +118,7 @@ const fs = require('fs');
 
 const { matches, queryFor } = require('./matcher');
 const { mergeResults, parseJson } = require('./merge');
+const startLane = require('./start-lane');
 
 const HOOKS_DIR = path.resolve(__dirname, '..');
 const PLUGIN_ROOT = path.resolve(HOOKS_DIR, '..');
@@ -202,6 +207,7 @@ function eventModules(manifest, event, pluginRoot = PLUGIN_ROOT) {
         onFailure: h.onFailure,
         commandFilter: h.commandFilter,
         only: h.only,
+        rank: startLane.rankOf(h),
       });
     }
   }
@@ -406,11 +412,13 @@ async function runEvent(o) {
     const tool = o.payload && typeof o.payload.tool_name === 'string' ? o.payload.tool_name : '';
     tele.record({ id, hook: mod.name, phase: 'end', event: o.event, ...(tool ? { tool } : {}), ms: r.ms || 0, outcome: r.stuck ? 'stuck' : (r.timedOut ? 'timeout' : 'skipped'), chars: 0, dispatched: true });
   };
-  const budgetFor = (mod) => Math.min(mod.timeoutS * 1000, left());
+  // The standing rules may use the whole event budget: they are worth more than any module after them.
+  const budgetFor = (mod) => (mod.rank === 0 ? left() : Math.min(mod.timeoutS * 1000, left()));
+  const rawOf = (mod) => mod.raw || o.raw;
 
   // process-isolated modules (or all, when dispatch is off): parallel, like separate hooks
   const procIdx = o.modules.map((m, i) => (o.processMode || m.isolate === 'process' ? i : -1)).filter((i) => i >= 0);
-  const procRuns = procIdx.map((i) => runProcess(o.modules[i], o.raw, budgetFor(o.modules[i])).then((r) => {
+  const procRuns = procIdx.map((i) => runProcess(o.modules[i], rawOf(o.modules[i]), budgetFor(o.modules[i])).then((r) => {
     // No dispatcher end record: the child writes its own start under its own
     // id, and a start without an end already counts as a killed run.
     results[i] = { name: o.modules[i].name, ...r };
@@ -429,20 +437,22 @@ async function runEvent(o) {
       const id = ahead ? ahead.id : newId(mod.name, i);
       const prep = ahead ? ahead.prep : null;
       next = null;
-      if (left() < MIN_START_MS) {
+      // A loaded machine: housekeeping waits for the next start instead of holding the first prompt back.
+      const late = o.event === 'SessionStart' && mod.rank === 2 && Date.now() - startedAt > startLane.LATEST_START_MS;
+      if (late || left() < MIN_START_MS) {
         if (prep) prep.worker.terminate().catch(() => {});
         results[i] = { name: mod.name, code: 0, stdout: '', stderr: '', skipped: true, ms: 0 };
         note(mod, results[i], id);
         continue;
       }
       try {
-        const p = prep || prepareWorker(mod, o.raw, id);
+        const p = prep || prepareWorker(mod, rawOf(mod), id);
         const j = lane[k + 1];
         if (j !== undefined) {
           const jid = newId(o.modules[j].name, j);
-          try { next = { i: j, id: jid, prep: prepareWorker(o.modules[j], o.raw, jid) }; } catch { next = null; }
+          try { next = { i: j, id: jid, prep: prepareWorker(o.modules[j], rawOf(o.modules[j]), jid) }; } catch { next = null; }
         }
-        results[i] = { name: mod.name, ...(await runPrepared(p, o.raw, budgetFor(mod))) };
+        results[i] = { name: mod.name, ...(await runPrepared(p, rawOf(mod), budgetFor(mod))) };
       } catch (e) {
         results[i] = { name: mod.name, code: 1, stdout: '', stderr: String(e && e.message), ms: 0 };
       }
@@ -450,9 +460,13 @@ async function runEvent(o) {
     }
     if (next) next.prep.worker.terminate().catch(() => {});
   };
-  await Promise.all(lanes.map(runLane));
+  await runLanes(lanes, o, runLane);
   await Promise.all(procRuns);
-  const merged = mergeResults(o.event, withNoticeHold(o, results.map((r, i) => failClosed(o.event, o.modules[i], r))));
+  let replies = withNoticeHold(o, results.map((r, i) => failClosed(o.event, o.modules[i], o.modules[i].owed ? startLane.forEvent(r, o.event) : r)));
+  if (o.event === 'SessionStart' || o.modules.some((m) => m.owed)) {
+    try { replies = startLane.capContext(o.event, replies, new Map(o.modules.map((m) => [m.name, m.rank])), o.payload && o.payload.session_id); } catch { /* as they are */ }
+  }
+  const merged = mergeResults(o.event, replies);
   // Alpha `token-log` (#1002): what each module handed the model, written to
   // a local file only. Gated, silent, never changes the merged result.
   try {
@@ -461,6 +475,49 @@ async function runEvent(o) {
     require('../lib/token-log').recordEvent(o.event, payload, results);
   } catch { /* the log is never worth a hook */ }
   return { ...merged, results };
+}
+
+/** Rank 0 lanes first and alone; a session start then runs the rest `poolSize()` at a time, every other event all at once. */
+async function runLanes(lanes, o, runLane) {
+  const rank = (lane) => Math.min(...lane.map((i) => (o.modules[i].rank === undefined ? 2 : o.modules[i].rank)));
+  const head = Promise.all(lanes.filter((l) => rank(l) === 0).map(runLane));
+  const rest = lanes.filter((l) => rank(l) !== 0);
+  if (rest.length < lanes.length) {
+    let timer;
+    await Promise.race([head, new Promise((resolve) => { timer = setTimeout(resolve, startLane.HEAD_START_MS); })]);
+    clearTimeout(timer);
+  }
+  if (o.event === 'SessionStart') {
+    const queue = rest.map((l, i) => ({ l, i })).sort((a, b) => rank(a.l) - rank(b.l) || a.i - b.i).map((x) => x.l);
+    const next = async () => { while (queue.length) await runLane(queue.shift()); };
+    await Promise.all(Array.from({ length: startLane.poolSize() }, next));
+  } else await Promise.all(rest.map(runLane));
+  await head;
+}
+
+/**
+ * SessionStart: note the standing rules as owed until they are written out.
+ * UserPromptSubmit: run what an earlier start still owes, before the event's own modules.
+ * @returns {{modules:Array, settle:(results:Array)=>void}}
+ */
+function withOwed(event, payload, modules, manifest) {
+  const plain = { modules, settle() {} };
+  const names = (results) => results.filter(startLane.delivered).map((r) => r.name);
+  try {
+    if (event === 'SessionStart') {
+      const start = startLane.openStart(payload, modules);
+      return {
+        modules: start.raw ? modules.map((m) => (m.rank === 0 ? { ...m, raw: start.raw } : m)) : modules,
+        settle: (results) => start.settle(names(results)),
+      };
+    }
+    const sid = event === 'UserPromptSubmit' && payload ? payload.session_id : '';
+    const owed = sid ? startLane.readOwed(sid) : null;
+    if (!owed) return plain;
+    const raw = JSON.stringify(startLane.replayPayload(owed, sid));
+    const again = laneModules(manifest, 'SessionStart').filter((m) => owed.names.includes(m.name)).map((m) => ({ ...m, raw, owed: true }));
+    return { modules: [...again, ...modules], settle: (results) => startLane.settle(sid, owed, names(results)) };
+  } catch { return plain; }
 }
 
 function readStdin() {
@@ -558,13 +615,14 @@ async function main() {
   if (!all.length) return { code: 0, stdout: '', stderr: '' };
   const modules = selectModules(manifest, event, payload, PLUGIN_ROOT, { fast });
   if (!modules.length) return { code: 0, stdout: '', stderr: '' };
-  const toRun = require('./idle').dropIdle(modules, payload);
+  const owed = withOwed(event, payload, require('./idle').dropIdle(modules, payload), manifest);
+  const toRun = owed.modules;
   if (!toRun.length) return { code: 0, stdout: '', stderr: '' };
   const lanes = loadLanes();
   const r = await runEvent({ event, raw, payload, modules: toRun, budgetS: eventBudgetS(all), startedAt, processMode: dispatchDisabled(), tele, lanes: lanes ? lanes[laneKey] : undefined });
   const p = payload && typeof payload === 'object' ? payload : {};
   releaseBlocked(event, payload, { ...r, guarded: guardedLane(all, fast) });
-  return { ...r, guarded: guardedLane(all, fast), sessionId: typeof p.session_id === 'string' ? p.session_id : '', tool: typeof p.tool_name === 'string' ? p.tool_name : '' };
+  return { ...r, settle: () => owed.settle(r.results), guarded: guardedLane(all, fast), sessionId: typeof p.session_id === 'string' ? p.session_id : '', tool: typeof p.tool_name === 'string' ? p.tool_name : '' };
 }
 
 const HARD_END_TEXT = '[devops] a hook module is stuck in a call that cannot be ended, so the dispatcher ends hard and this call is held back once. Send the same call again. ' +
@@ -640,8 +698,9 @@ if (require.main === module) {
     if (hard) recordHardEnd(String(process.argv[2] || ''), r);
     if (hard && r.guarded) process.stderr.write(HARD_END_TEXT);
     const stdout = hard ? hardExitStdout(process.argv[2], out.stdout) : out.stdout;
-    if (stdout) process.stdout.write(stdout, () => { if (hard) kill(); });
-    else if (hard) kill();
+    const settle = r.settle || (() => {});
+    if (stdout) process.stdout.write(stdout, () => { settle(); if (hard) kill(); });
+    else { settle(); if (hard) kill(); }
     // exitCode, not exit(): the process ends once both pipes drained; the
     // unref'd timer only fires if a stray handle keeps the loop alive
     process.exitCode = out.code;

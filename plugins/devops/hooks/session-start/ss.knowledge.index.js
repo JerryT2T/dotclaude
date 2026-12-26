@@ -223,7 +223,8 @@ function main() {
         // Run-once guard per session. Compaction keeps the session_id but drops
         // the earlier injection from context (redteam 2026-09-14 #3) — so a
         // `compact` start always re-injects; startup/clear go through run-once.
-        (source !== 'compact' && !runOnce('ss-knowledge-index', hook.session_id))
+        // Without an id the marker would be one for all sessions, and only the first got the rules.
+        (source !== 'compact' && hook.session_id && !runOnce('ss-knowledge-index', hook.session_id))
           ? null
           : buildContext(pluginRoot, hook.session_id, hook.cwd || process.cwd())
       );
