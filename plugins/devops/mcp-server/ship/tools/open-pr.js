@@ -11,6 +11,9 @@ import { z } from "zod";
 import { execFileSync } from "node:child_process";
 import { gitArgs, gitTry, currentBranch, detectDefaultBranch, NETWORK_TIMEOUT } from "../lib/git.js";
 import { createPR, findExistingPR, markPRReady } from "../lib/github.js";
+import { createRequire } from "node:module";
+
+const { ghCommand } = createRequire(import.meta.url)("../../../scripts/lib/gh.js");
 
 export const schema = z.object({
   cwd: z.string().describe("Working directory of the target repo (required — must be passed by the caller)"),
@@ -73,7 +76,7 @@ export async function handler(params, deps = {}) {
   for (const a of p.assignees) people.push("--add-assignee", a);
   for (const r of p.reviewers) people.push("--add-reviewer", r);
   if (people.length && pr.number) {
-    const edit = deps.ghEdit || ((args) => execFileSync("gh", args, { cwd: p.cwd, windowsHide: true, encoding: "utf8", timeout: 60_000, stdio: ["ignore", "pipe", "pipe"] }));
+    const edit = deps.ghEdit || ((args) => execFileSync(...ghCommand(args), { cwd: p.cwd, windowsHide: true, encoding: "utf8", timeout: 60_000, stdio: ["ignore", "pipe", "pipe"] }));
     try { edit(["pr", "edit", String(pr.number), ...people]); }
     catch (e) { warnings.push(`assignees/reviewers not set: ${short(e)}`); }
   }

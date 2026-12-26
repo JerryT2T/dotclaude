@@ -615,7 +615,10 @@ export async function handler(params) {
   const warnings =checks.filter(c => c.warning).map(c => c.warning);
   if (noRemote) warnings.push("No origin remote — push, PR creation, and merge will be skipped");
   // #1202: say up front how a cloud ship lands.
-  else if (process.env.CLAUDE_CODE_REMOTE === "true") warnings.push("Cloud session: PR and merge go through the GitHub REST API; the release tag is handed to the owner (the cloud proxy refuses tag writes)");
+  else if (process.env.CLAUDE_CODE_REMOTE === "true") warnings.push("Cloud session: PR and merge go through the GitHub REST API; the cloud proxy refuses tag pushes: " +
+    (existsSync(join(cwd, ".github", "workflows", "tag-on-version.yml"))
+      ? "tag-on-version.yml sets the release tag after the merge and ship_release waits for it"
+      : "the release tag is handed to the owner"));
 
   // Determine if rebase is needed (any merge-safety warnings present).
   //

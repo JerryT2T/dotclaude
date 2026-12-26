@@ -33,7 +33,9 @@ missing, disabled or at its usage limit, so the review never holds you up.
   own localhost / file:// app and public pages; **Claude-in-Chrome in Edge**
   (`mcp__claude-in-chrome__*`) only for logged-in external sites and uploads.
   Playwright is the last fallback. None of them
-  connected → report `browser: unavailable` as a finding, never a silent pass.
+  connected → `node "{PLUGIN_ROOT}/scripts/ui-check.js" <url|file>` (headless Chromium: picture,
+  console, failed requests), reported as "checked headless". It exits 2 → report
+  `browser: unavailable` as a finding, never a silent pass.
   Never plain Chrome, never computer-use for browser work
   (see `{PLUGIN_ROOT}/deep-knowledge/browser-tool-strategy.md`). A script-started
   browser is headless, real GPU via flags, never activated (§ Scripts that start their own browser).

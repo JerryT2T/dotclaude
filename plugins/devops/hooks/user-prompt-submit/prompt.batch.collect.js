@@ -819,6 +819,25 @@ function fireMerge({ cwd, text, marker, modeActive, sessionId, transcriptPath, r
   B.deactivate(cwd);
 }
 
+/**
+ * Answer a stored prompt. On the computer the prompt is blocked, the panel shows `message`.
+ * In a cloud thread a blocked prompt and its panel reach nobody: the turn runs instead and
+ * confirms in the thread, and the notes get a copy outside the container.
+ */
+function answerStored(hook, message, cwd) {
+  const { isCloud } = require('../lib/environment');
+  if (!isCloud() || !require('../lib/project-thread').isThread(hook)) blockPrompt(message);
+  let copy = '';
+  try { copy = B.shareNotes(cwd); } catch { /* the container's own file stays */ }
+  process.stdout.write([
+    '[do-batch] Collect mode: this prompt is a NOTE and already stored. Do NOT act on it: no plan, no research, no edits. No other devops hint of this prompt applies.',
+    'Confirm it in the thread: mcp__hearthbot__react with 📥 on the message, then mcp__hearthbot__no_reply_needed. Only when the text below answers a question of the person, post it with mcp__hearthbot__post_message instead:',
+    message,
+    copy ? `Copy that outlives this container: ${copy}` : 'The notes live only in this container: say so once in the thread.',
+  ].join('\n') + '\n');
+  process.exit(0);
+}
+
 let inputData = '';
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', d => { inputData += d; });
@@ -912,7 +931,7 @@ process.stdin.on('end', () => {
       const inv = B.parseBatchCommand(text);
       if (inv?.route === 'help') {
         // Static text — the long form of the summary. Nothing to store.
-        blockPrompt(B.renderHelp({ marker, ...bounds }));
+        answerStored(hook, B.renderHelp({ marker, ...bounds }), cwd);
       }
       const residue = B.stripHarnessBlocks(inv?.residue || '');
       // An image pasted with `/do-batch <text>` belongs to that note too (#490);
@@ -927,7 +946,7 @@ process.stdin.on('end', () => {
         process.stderr.write('[do-batch] Aufruf konnte nicht als Notiz gespeichert werden — Skill übernimmt.\n');
         process.exit(0);
       }
-      blockPrompt(buildRearmAck(count, marker, Boolean(noteText), bounds, copies.length));
+      answerStored(hook, buildRearmAck(count, marker, Boolean(noteText), bounds, copies.length), cwd);
     } catch (err) {
       // Could not store — let the skill handle it, as before this branch existed.
       process.stderr.write(`[do-batch] Aufruf konnte nicht abgefangen werden (${err.message}) — Skill übernimmt.\n`);
@@ -984,7 +1003,7 @@ process.stdin.on('end', () => {
       process.stderr.write('[do-batch] Notiz konnte nicht gespeichert werden — Prompt läuft normal weiter.\n');
       process.exit(0);
     }
-    blockPrompt(buildAck(count, marker, B.looksLikeQuestion(text), bounds, copies.length, text));
+    answerStored(hook, buildAck(count, marker, B.looksLikeQuestion(text), bounds, copies.length, text), cwd);
   } catch (err) {
     // Storing failed — blocking now would erase the prompt with nothing kept.
     // Let it through instead; a lost prompt is worse than a missed collection.

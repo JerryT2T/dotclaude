@@ -34,6 +34,7 @@ import { z } from "zod";
 import { createRequire } from "node:module";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { isCloudSession } from "../lib/tag-handoff.js";
 import { baseVersionOf, semverAbove } from "../lib/base-version.js";
 import { gitTry } from "../lib/git.js";
 import { readVersion, bumpVersion, verifyVersionFiles, updateVersionFiles } from "../lib/version.js";
@@ -716,7 +717,9 @@ async function runStages(params, deps, held) {
 
     // ── cleanup ──────────────────────────────────────────────────────────────
     stage = "cleanup";
-    const keep = params.keep !== undefined ? params.keep : pre.inWorktree;
+    // A cloud session may push to its assigned branch only: deleting it leaves the next task of
+    // the thread on the base branch without a place to work. It is kept and moved to the base.
+    const keep = isCloudSession() || (params.keep !== undefined ? params.keep : pre.inWorktree);
     if (!keep && pre.inWorktree) {
       out.cleanup = { done: false, reason: "exit-worktree-first" };
     } else if (pre.branch) {

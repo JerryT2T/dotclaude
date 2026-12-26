@@ -20,6 +20,9 @@ const { join } = require("node:path");
 const { homedir } = require("node:os");
 const { writeFileAtomic } = require("../lib/atomic-write.js");
 
+// A cloud container renders no status line, so its usage data could never arrive.
+if (require("../lib/environment.js").isCloud()) process.exit(0);
+
 const HOME = homedir();
 const SETTINGS_PATH = join(HOME, ".claude", "settings.json");
 const LAUNCHER_PATH = join(HOME, ".claude", "devops-statusline.cjs");

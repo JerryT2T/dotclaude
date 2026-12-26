@@ -46,6 +46,23 @@ Extension-overridable knobs: `LANE_CAP` (`--lane-cap=N`) and a fixed week
 reserve (`--reserve=N`, replaces the derived keep when it is higher), passed
 to `burn-plan.js plan` / `init`.
 
+## Cloud (`CLAUDE_CODE_REMOTE=true`)
+
+No usage figures, no PC and no cron that lasts exist there: `burn-plan.js` has
+nothing to steer by, and Steps 0.3 to 2 do not apply. The run is a list with a
+fixed end instead:
+
+1. Collect the tasks as in Step 2 (the prompt first, then the backlog).
+2. `node "{PLUGIN_ROOT}/scripts/task-queue.js" init --max <n> --hours <h> "<task>" …`.
+   The person named no size → 6 tasks, 4 hours, said in the start line.
+3. `next` → do the task it returns, commit, push the branch,
+   `done <id> --result "<one line>" --commit <sha>` (or `fail`), `next` again.
+   A `resumed: true` task was cut off: read its pushed commits first.
+4. `next` returns `stop` → the report, with the reason it gives. Landing
+   follows the rules of the run, as on the computer.
+
+No budget percentage in any line of the report: nothing measured it.
+
 ## Step 0.3 — Autostart (`BURN_AUTOSTART:`)
 
 The one-minute cron of Step 1 fired: nobody answered. No question, now or

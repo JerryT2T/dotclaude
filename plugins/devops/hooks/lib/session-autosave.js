@@ -75,7 +75,7 @@ function updateState(file, mutate) {
 
 function ghJson(args, cwd, timeout) {
   try {
-    return JSON.parse(require('child_process').execFileSync('gh', args, {
+    return JSON.parse(require('child_process').execFileSync(...require('../../scripts/lib/gh').ghCommand(args), {
       cwd, encoding: 'utf8', timeout, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
     }));
   } catch { return null; }

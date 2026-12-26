@@ -211,6 +211,8 @@ let osLocaleCache;
 function osLocale() {
   const override = process.env.DOTCLAUDE_OS_LOCALE;
   if (override !== undefined) return normalizeLanguage(override);
+  // A cloud container carries its image's locale, not the person's: their prompt decides.
+  if (require('./environment').isCloud()) return null;
   if (osLocaleCache !== undefined) return osLocaleCache;
   let found = null;
   for (const v of [process.env.LC_ALL, process.env.LC_MESSAGES, process.env.LANG]) {
@@ -221,6 +223,11 @@ function osLocale() {
   }
   osLocaleCache = found;
   return found;
+}
+
+/** The language of the repo's cloud profile (lib/cloud-profile.js), null on the person's computer. */
+function cloudLanguage({ cwd } = {}) {
+  try { return require('./cloud-profile').readProfile({ cwd }).language || null; } catch { return null; }
 }
 
 /**
@@ -261,7 +268,8 @@ function ensureLocale(sessionId, prompt, opts) {
       return { lang, isFresh: false };
     }
   }
-  const detected = detectFromPrompt(prompt);
+  // Cloud container: a prompt without a clear signal ("ok") takes the repo's cloud profile.
+  const detected = detectSignal(prompt) || cloudLanguage(opts) || detectFromPrompt(prompt);
   setLocale(sessionId, detected);
   return { lang: detected, isFresh: true };
 }

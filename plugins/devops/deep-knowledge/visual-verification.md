@@ -20,7 +20,8 @@ How to verify changes visually. Referenced by the completion flow hook.
 1. Dev server running in the built-in pane → `computer` screenshot
 2. Browser tab open → `computer` screenshot
 3. Neither available but startable → start server first, then screenshot
-4. Not visually testable → skip, explain what was verified instead
+4. No browser tool in this session (a claude.ai cloud container) → `node "{PLUGIN_ROOT}/scripts/ui-check.js" <url|file>`: picture, console, failed requests from headless Chromium. Look at the picture; report "checked headless" / "headless geprüft", never more
+5. Not visually testable → skip, explain what was verified instead
 
 ## Accessibility snapshot verification (no screenshot needed)
 
