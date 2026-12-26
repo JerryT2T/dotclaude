@@ -46,8 +46,8 @@ questions, then stop. Steps 1-8 do NOT apply.
 1. `git worktree list --porcelain` → collect every worktree whose branch starts
    with `claude/` (each is an active Claude session; same detection as
    `auto-cleanup`).
-2. Classify each. A worktree is **done** if its root holds `AUTONOMOUS-DONE.flag`,
-   or a legacy `AUTONOMOUS-REPORT.html` (older runs) with COMPLETED status and **no**
+2. Classify each. A worktree is **done** if its root holds `AUTONOMOUS-DONE.flag`
+   or `BACKLOG-DONE.flag`, or a legacy `AUTONOMOUS-REPORT.html` (older runs) with COMPLETED status and **no**
    `AUTONOMOUS-RESUME.json` — unless its root holds an open `BURN-STATE.json`
    (`node "{PLUGIN_ROOT}/scripts/burn-plan.js" status --state=<root>/BURN-STATE.json`
    → `open: true`). Skip done worktrees — never re-trigger finished work.

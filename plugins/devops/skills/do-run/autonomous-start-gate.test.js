@@ -79,6 +79,13 @@ describe("autonomous Step 4 — direct start unless a gate reason applies", () =
     expect(start).toMatch(/Arm the\s+watchdog\s+\(Step 4d\)/);
   });
 
+  // The backlog registered by the autonomous text (AUTONOMOUS-DONE.flag) and
+  // wrote BACKLOG-DONE.flag: the watchdog would have acted on a finished run.
+  test("backlog registers the flag it writes, and the resume scan knows it as done", () => {
+    expect(BACKLOG).toMatch(/`register "\$PWD\/BACKLOG-DONE\.flag"/);
+    expect(section(AUTO, "## Step 0.2", "## Step 0.5")).toMatch(/`AUTONOMOUS-DONE\.flag`\s+or `BACKLOG-DONE\.flag`/);
+  });
+
   test("the autostart handler (Step 0.1) starts at once — a cron that fired met no open dialog", () => {
     const autostart = section(AUTO, "## Step 0.1", "## Step 0.2");
     expect(autostart).toMatch(/3-minute timeout of the Step 4b start gate firing/);
