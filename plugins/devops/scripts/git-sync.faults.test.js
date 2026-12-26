@@ -98,6 +98,49 @@ describe("killed before every single step of a landing", { timeout: 600_000 }, (
   });
 });
 
+describe("killed between index and HEAD, the lock deleted by hand", { timeout: 180_000 }, () => {
+  /** Kill it there: the old index is kept, the private one has become the live one. */
+  async function cut(w) {
+    for (let at = 8; at < 40; at++) {
+      await rewind(w);
+      expect(await die(w, at)).toBe(true);
+      const left = litter(w.gitDir);
+      if (left.some(f => f.endsWith(".old")) && !left.some(f => f.endsWith(".index"))) break;
+      await runSync(w.wt, w.result);
+    }
+    expect(await git(w.wt, ["rev-parse", "HEAD"])).toBe(w.start);
+    expect(await git(w.wt, ["show", ":base.txt"])).toBe("BASE");
+    fs.unlinkSync(w.lock);
+  }
+
+  test("an edit staged in one incoming file, another one unstaged: HEAD follows, only the edit is staged", async () => {
+    const w = await world();
+    await cut(w);
+    write(w.wt, "new.txt", "mine\n");
+    await git(w.wt, ["add", "new.txt"]);
+    await git(w.wt, ["reset", "--quiet", "--", "base.txt"]);
+    expect(await runSync(w.wt, w.result)).toContain("✓ earlier-sync → feature: an earlier sync was cut off at its last step");
+    expect(await git(w.wt, ["status", "--porcelain"])).toBe("M  new.txt\nMM untouched.txt");
+    expect(read(w.wt, "base.txt")).toBe("BASE\n");
+    expect(read(w.wt, "lines.txt")).toBe(lines("ONE", "TWO"));
+    expect(await git(w.wt, ["show", ":new.txt"])).toBe("mine");
+    expect(await git(w.wt, ["rev-list", "--count", "HEAD..origin/main"])).toBe("0");
+    expect(litter(w.gitDir)).toEqual([]);
+  });
+
+  test("everything unstaged with `git reset`: the files go back, the sync merges again", async () => {
+    const w = await world();
+    await cut(w);
+    await git(w.wt, ["reset", "--quiet"]);
+    const report = await runSync(w.wt, w.result);
+    expect(report).toContain("✓ earlier-sync → feature");
+    expect(report).toContain("✓ origin/main → feature");
+    isMerged(w.wt);
+    expect(await git(w.wt, ["diff", "--cached", "--name-only"])).toBe("");
+    expect(litter(w.gitDir)).toEqual([]);
+  });
+});
+
 describe("files that cannot be deleted, renamed or written", { timeout: 180_000 }, () => {
   const LOCK = "[\\\\/]index\\.lock$";
 

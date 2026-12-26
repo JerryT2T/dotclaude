@@ -26,7 +26,7 @@ require('../lib/plugin-guard');
 
 const { execSync } = require('child_process');
 const fs = require('fs');
-const { claimSyncSlot, startBackgroundSync, remoteMoved, FLOOR_MS } = require('../lib/git-sync-bg');
+const { claimSyncSlot, startBackgroundSync, remoteMoved, hasLeftover, FLOOR_MS } = require('../lib/git-sync-bg');
 const { parseHookInput } = require('../lib/hook-input');
 
 // The session's directory from the payload, not the hook process's: Desktop
@@ -68,6 +68,12 @@ function maybeSync() {
   try {
     if (require('../lib/ship-sentinel').isActive(cwd)) return;
   } catch { /* sentinel unreadable — a sync is not worth failing turn end over */ }
+
+  // A sync that was cut off is cleaned up without asking the remote.
+  if (hasLeftover(cwd)) {
+    if (claimSyncSlot(cwd, { throttleMs: FLOOR_MS })) startBackgroundSync(cwd);
+    return;
+  }
 
   if (git('rev-parse --is-inside-work-tree') !== 'true') return;
   if (!git('remote')) return;

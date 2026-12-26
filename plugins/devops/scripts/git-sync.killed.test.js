@@ -172,6 +172,12 @@ describe("after a sync was killed", () => {
       expect(fs.readFileSync(w.lock, "utf8")).toBe(text);
       expect(fs.existsSync(w.journal)).toBe(true);
     }
+    // An empty one nobody touches any more is named, in the background, too.
+    fs.writeFileSync(w.lock, "");
+    expect(await runSync(w.wt, w.result)).toBe("");
+    fs.utimesSync(w.lock, new Date(), new Date(Date.now() - 120_000));
+    expect(await runSync(w.wt, w.result)).toMatch(/✗ index-lock → feature: an earlier sync was cut off, and an empty .*index\.lock stops every git command here/);
+    expect(fs.existsSync(w.lock)).toBe(true);
   });
 
   test("without a remote and on a detached HEAD: cleaned up all the same", async () => {

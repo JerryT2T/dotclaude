@@ -238,6 +238,7 @@ const LAND = {
 // Before every "nothing to merge" exit: what a killed sync left (its index.lock
 // above all) blocks this worktree with or without a remote or a branch.
 const recovered = recoverKilled(LAND, { isBusy: repoBusy });
+if (recovered && recovered.report) leftover = `✗ index-lock → ${branch || 'HEAD'}: ${recovered.report}`;
 if (recovered && recovered.running) quit(recovered.why);
 if (recovered) leftover = `${recovered.ok ? '✓' : '✗'} earlier-sync → ${branch || 'HEAD'}: ${recovered.note}`;
 if (recovered && recovered.stop) quit('an earlier sync is not cleaned up yet');
