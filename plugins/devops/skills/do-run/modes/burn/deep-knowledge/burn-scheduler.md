@@ -154,6 +154,8 @@ the agent starts). Order:
    a paused run. Drained → `wait` until the lanes are empty, then `finish`.
 2. **Horizon** passed → drain (`horizon`): the time the burn was given is
    over, the PC goes off.
+   A window pause that would end at or after it finishes the run the same way
+   (not for a week-reset horizon: queued work goes on after the reset).
 3. **Usage unreadable** (scraper down, cache served, stale) → `hold` twice
    (each call retries the refresh). From the third on: **blind mode** — one
    lane, at most half of what was spendable at the last reading, every

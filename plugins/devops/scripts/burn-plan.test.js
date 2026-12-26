@@ -469,6 +469,42 @@ describe("the question and the run take the same flags (#1429)", () => {
   });
 });
 
+describe("what the question and the start line show is what the gate does (#1429)", () => {
+  const u = usage({ weeklyUsed: 40, weeklyResetMin: 68 * 60 });
+  const running = (target, queue) => ({ status: "running", burn: { active: true }, events: [], queue, inFlight: [], done: [], lanes: 1, profile: "standard", plan: {}, target });
+  const full = () => usage({ weeklyUsed: 40, weeklyResetMin: 68 * 60, sessionUsed: 99, sessionResetMin: 30 });
+
+  test("no pause past the shown end: the run finishes instead", () => {
+    const target = { ...bp.deriveTarget({ usage: u, nowMs: NOW, pc: "off" }), horizonAt: new Date(NOW + 30 * 60000).toISOString() };
+    expect(bp.gate(running(target, [task("a", "L")]), full(), NOW, null)).toMatchObject({ decision: "finish", reason: "horizon" });
+    const later = { ...target, horizonAt: new Date(NOW + 6 * 3600000).toISOString() };
+    expect(bp.gate(running(later, [task("a", "L")]), full(), NOW, null)).toMatchObject({ decision: "pause" });
+    // a week reset inside the pause still resumes: the queued work goes on without the burn
+    const week = { ...target, horizonWhy: "week-reset" };
+    expect(bp.gate(running(week, [task("a", "L")]), full(), NOW, null)).toMatchObject({ decision: "pause" });
+  });
+
+  test("the start line names the run to the limit when it goes further", () => {
+    const t = bp.deriveTarget({ usage: usage({ weeklyUsed: 20, weeklyResetMin: 20 * 60 }), nowMs: NOW, pc: "off" });
+    expect(t.keepToLimitPct).toBeLessThan(t.keepPct);
+    const limit = String(Math.round((100 - t.keepToLimitPct) * 10) / 10);
+    expect(bp.startLine({ ok: true }, t, u)).toContain(`ohne andere Session und mit Neustart über das Betriebssystem bis ${limit} %`);
+    const exact = bp.deriveTarget({ usage: u, nowMs: NOW, weekTarget: 90 });
+    expect(bp.startLine({ ok: true }, exact, u)).not.toContain("Betriebssystem");
+  });
+
+  test("without an end time the week reset is named as the other end", () => {
+    expect(bp.startLine({ ok: true }, bp.deriveTarget({ usage: u, nowMs: NOW }), u)).toContain("läuft, bis das Wochenziel erreicht ist oder die Woche zurückgesetzt wird");
+  });
+
+  test("brief hands over how far a run to the limit goes", () => {
+    const b = bp.buildBrief({ usage: u, joined: null, thread: false, now: NOW, discuss: false });
+    for (const [pc, shown] of [["off", b.ifPcOff], ["on", b.ifPcOn]]) {
+      expect(shown.keepToLimitPct).toBe(bp.deriveTarget({ usage: u, nowMs: NOW, pc }).keepToLimitPct);
+    }
+  });
+});
+
 describe("laneTarget — as many lanes as the target needs in the time there is", () => {
   const cal = bp.calibrationFor(null, "Max 20x");
   const lanes = (u, extra = {}) => bp.laneTarget({ usage: u, keepPct: 5, horizonAt: null, nowMs: NOW, profile: "max", cal, ...extra });

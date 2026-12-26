@@ -218,4 +218,10 @@ describe("burn Step 1 names why option 1 ends at a clock time (#1429)", () => {
     const step2 = burn.slice(burn.indexOf("## Step 2 —"), burn.indexOf("## Step 3 —"));
     expect(step2).toContain("[--horizon=<reset|N>] [--reserve=N] [--week-target=N]");
   });
+
+  test("the question states no percentage or end the gate will not keep", () => {
+    expect(step1).toContain("`keepToLimitPct` is below its `keepPct`");
+    expect(step1).toContain("oder zurückgesetzt wird");
+    expect(step1).toContain("Both `burnablePct` are 0");
+  });
 });

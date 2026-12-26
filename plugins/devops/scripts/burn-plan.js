@@ -1287,6 +1287,10 @@ function gate(state, usage, nowMs, calibration, { claim = true, env = {} } = {})
     enterDrain(s, reason, nowMs);
     return s.inFlight.length ? out('wait', { reason: 'draining', drainReason: reason }) : out('finish', { reason });
   };
+  // A pause that would outlast the end the person was told is no pause: the run
+  // is over. A week reset is different — queued work goes on after it, without the burn.
+  const endsBeforeResume = (resumeAtMs) => burnActive && s.target && !!s.target.horizonAt
+    && s.target.horizonWhy !== 'week-reset' && resumeAtMs >= Date.parse(s.target.horizonAt);
   const busyFiles = new Set(s.inFlight.flatMap((t) => t.files || []));
   const exclusiveBusy = s.inFlight.some((t) => t.exclusive);
   const conflicts = (t) => exclusiveBusy || (t.exclusive && s.inFlight.length > 0) || (t.files || []).some((f) => busyFiles.has(f));
@@ -1420,6 +1424,7 @@ function gate(state, usage, nowMs, calibration, { claim = true, env = {} } = {})
     if (!pick) {
       const blindPause = () => {
         const resumeAtMs = winResetMs + RESUME_BUFFER_MIN * 60000;
+        if (endsBeforeResume(resumeAtMs)) return drainOut('horizon');
         const armed = !!(s.resume && s.resume.autoArmed);
         Object.assign(s, pauseState(s, { reason: 'window', resumeAtMs }, nowMs));
         return out('pause', {
@@ -1572,6 +1577,7 @@ function gate(state, usage, nowMs, calibration, { claim = true, env = {} } = {})
       return out('hold', { reason: 'foreign-priority', windowUsedPct: usage.sessionUsed, retryMin: FOREIGN_HOLD_MIN, retryCron: toCronExpression(nowMs + (FOREIGN_HOLD_MIN + 1) * 60000), ...common });
     }
     const resumeAtMs = nowMs + ((usage.sessionResetMin != null ? usage.sessionResetMin : 300) + RESUME_BUFFER_MIN) * 60000;
+    if (endsBeforeResume(resumeAtMs)) return drainOut('horizon');
     const armed = !!(s.resume && s.resume.autoArmed);
     Object.assign(s, pauseState(s, { reason: 'window', resumeAtMs }, nowMs));
     return out('pause', {
@@ -2854,10 +2860,13 @@ const HORIZON_WHY_TEXT = {
 function startLine(plan, target, usage) {
   const parts = [];
   parts.push(usage.hasWindow !== false ? 'füllt jedes 5h-Fenster bis zum Reset' : 'kein 5h-Fenster auf diesem Plan');
-  parts.push(`Woche: ${round1(usage.weeklyUsed)} % verbraucht, der Burn geht bis ${round1(100 - target.keepPct)} % (${KEEP_WHY_TEXT[target.keepWhy] || target.keepWhy})`);
+  // #1401: whether the run may go to the limit is only known at the gate, so both numbers are named.
+  const limit = target.keepToLimitPct < target.keepPct
+    ? `; ohne andere Session und mit Neustart über das Betriebssystem bis ${round1(100 - target.keepToLimitPct)} %` : '';
+  parts.push(`Woche: ${round1(usage.weeklyUsed)} % verbraucht, der Burn geht bis ${round1(100 - target.keepPct)} % (${KEEP_WHY_TEXT[target.keepWhy] || target.keepWhy}${limit})`);
   if (target.hardness !== 'all' && target.keepWhy !== 'target' && target.keepPct > WEEK_FLOOR_PCT) parts.push('„alles leer“ im Prompt hebt das auf');
   const why = HORIZON_WHY_TEXT[target.horizonWhy];
-  parts.push(target.horizonAt ? `Ende spätestens ${localStamp(Date.parse(target.horizonAt))}${why ? ` (${why})` : ''}` : 'läuft, bis das Wochenziel erreicht ist');
+  parts.push(target.horizonAt ? `Ende spätestens ${localStamp(Date.parse(target.horizonAt))}${why ? ` (${why})` : ''}` : 'läuft, bis das Wochenziel erreicht ist oder die Woche zurückgesetzt wird');
   parts.push(target.pc === 'off' ? 'danach fährt der PC herunter' : 'der PC bleibt an');
   return `Burn: ${parts.join(' · ')}.`;
 }
@@ -2874,7 +2883,7 @@ function buildBrief({ usage, joined, thread, now, discuss, hardness, horizon, re
   const preview = (choice) => {
     const weekEnd = usage && usage.ok && usage.weeklyResetMin != null ? now + usage.weeklyResetMin * 60000 : NaN;
     const t = applyReserve(deriveTarget({ usage, nowMs: now, pc: choice, hardness: hardness || (joined && joined.hardness && joined.hardness.choice) || 'expiring', horizon, weekTarget, burnSpentPct: ledgerSpent(readJson(LEDGER_FILE()), weekEnd) }), reservePct);
-    return { keepPct: t.keepPct, keepWhy: t.keepWhy, burnablePct: usage && usage.ok ? round1(Math.max(0, usage.weeklyRemaining - t.keepPct)) : null, horizonAt: t.horizonAt, horizonLocal: t.horizonAt ? localStamp(Date.parse(t.horizonAt)) : null, horizonWhy: t.horizonWhy, horizonHours: t.horizonAt ? round1((Date.parse(t.horizonAt) - now) / 3600000) : null };
+    return { keepPct: t.keepPct, keepToLimitPct: t.keepToLimitPct, keepWhy: t.keepWhy, burnablePct: usage && usage.ok ? round1(Math.max(0, usage.weeklyRemaining - t.keepPct)) : null, horizonAt: t.horizonAt, horizonLocal: t.horizonAt ? localStamp(Date.parse(t.horizonAt)) : null, horizonWhy: t.horizonWhy, horizonHours: t.horizonAt ? round1((Date.parse(t.horizonAt) - now) / 3600000) : null };
   };
   return {
     ok: true,

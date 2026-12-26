@@ -182,6 +182,9 @@ asked: not how hard, not which sources, not the plan.
      *what gets built* and that ten minutes with the user would settle
      better than a guess. A detail the burn can decide is not a fork.
 
+   Both `burnablePct` are 0 → the week is already at its keep: no question,
+   Step 2 (`init` answers `no-budget`).
+
    Nothing open → Step 2, at once.
 4. **Ask in text, never as a dialog.** An open `AskUserQuestion` keeps the
    turn open, and a cron fires only into an idle session: a dialog nobody
@@ -193,7 +196,7 @@ asked: not how hard, not which sources, not the plan.
    ```
    **PC danach?** Gilt heute für alle Burn-Sessions auf diesem PC.
    1 · 🔴 PC ausmachen (Standard) — der Burn füllt die 5h-Fenster dieser Nacht bis {ifPcOff.horizonLocal} und bringt die Woche auf {100 − ifPcOff.keepPct} %; dann fährt der PC herunter, sobald keine Session mehr arbeitet.
-   2 · 🟢 PC anlassen — der Burn läuft weiter, bis die Woche bei {100 − ifPcOn.keepPct} % steht.
+   2 · 🟢 PC anlassen — der Burn läuft weiter, bis die Woche bei {100 − ifPcOn.keepPct} % steht oder zurückgesetzt wird.
 
    **Start?** <die Weiche in einem Satz>          [only with a real fork]
    a · Sofort autonom (Standard) — ich entscheide das selbst und nenne die Entscheidung im Report.
@@ -201,6 +204,10 @@ asked: not how hard, not which sources, not the plan.
 
    Ohne Antwort starte ich um {autostart.fireAtLocal} mit dem Standard.
    ```
+
+   Where an option's `keepToLimitPct` is below its `keepPct`, append to it:
+   "(ohne andere arbeitende Session und mit Neustart über das Betriebssystem
+   bis {100 − …keepToLimitPct} %)".
 
    **A clock time never stands without its reason** — read
    `ifPcOff.horizonWhy`, never guess it from the time.
