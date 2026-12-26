@@ -3,7 +3,7 @@
 ## Journey row
 
 The bottom of every live panel is ONE row plus ONE status line (CSS in
-`templates-panel-state.md` § Journey row):
+`templates-panel-state-4.md`):
 
 ```
 [ 👉 Zur nächsten Runde | 🤖 ] — 🔒 — 🤖 — 🏁        👉 Du bist dran · gespeichert

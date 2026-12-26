@@ -186,7 +186,7 @@ selections, never a reason to discard comments.
 
 Additionally, the offline submit queue (`localStorage` key `{slug}-pending`)
 caches decisions submitted while Claude is disconnected and auto-delivers
-them when the connection is restored (see `templates-submit.md` § Offline Submit Queue).
+them when the connection is restored (see `templates-submit-js-3.md`, `retryPendingSubmission()`).
 
 ### Feedback Mechanism
 
@@ -230,7 +230,7 @@ signal Claude monitors.
 - **Disconnected**: the buttons stay ENABLED (a click is cached and delivered
   on reconnect); the line reads "👉 Du bist dran · alles gespeichert ·
   verbinde…" and the bottom toast shows the same bright blue pill with a
-  floating "verbinde…" (see `templates-utilities.md` § Status line / toast)
+  floating "verbinde…" (see `templates-heartbeat.md`, Status toast)
 - **Submitted**: "🤖 überdenkt · gespeichert" (iterate) / "🤖 setzt um ·
   gespeichert" (implement); the bar counts `#status-steps` (x/y) or the
   bridge's `_progress` (n/m, else indeterminate). With the panel closed the

@@ -243,4 +243,4 @@ Aktive Session inline detail data structure:
 ```
 
 The page renders `inlineDetail` inside a `<details><summary>[?] Details</summary>...</details>`
-element inside the corresponding card (see `page-structure.md` § Inline Detail Panel).
+element inside the corresponding card.
