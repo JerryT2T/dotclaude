@@ -266,6 +266,12 @@ describe("user text on the drawn card", () => {
     expect(doc.querySelector(".card-budget").getAttribute("style")).toContain("flex-wrap:wrap");
   });
 
+  test("an address cut by the point limit is text, not a dead link", () => {
+    const doc = draw({ points: ["Öffne http://localhost:5173/pfad/pf…", "Lies https://e.org/a/b…"] });
+    expect(doc.querySelectorAll(".card-point a, .card-point [role=button]")).toHaveLength(0);
+    expect(doc.querySelector(".card-points").textContent).toContain("http://localhost:5173/pfad/pf…");
+  });
+
   test("dim text keeps 4.5:1 in the tinted box on a light canvas", () => {
     const [, hex, pct] = CARD_CLIENT_SOURCE.match(/dim: "color-mix\(in srgb, #(\w{6}) (\d+)%, var\(--text-primary\)\)"/);
     const rgb = (h) => [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));

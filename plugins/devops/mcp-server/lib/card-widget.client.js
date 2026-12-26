@@ -112,6 +112,7 @@
   function linkify(s, tx) {
     return String(s == null ? "" : s).split(URL_SPLIT).map(function (part, i) {
       if (i % 2 === 0) return esc(part);
+      if (/…$/.test(part)) return esc(part); // cut by the point limit: not an address any more
       var url = part.replace(/[.,;:!?)\]]+$/, "");
       var tail = part.slice(url.length);
       var link = isLoopbackHttpUrl(url)
