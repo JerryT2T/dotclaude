@@ -44,6 +44,17 @@ describe("hook-telemetry-report", () => {
     expect(text).toMatch(/stop\.flow\.guard: what it decided[^\n]*\n {2}card-missing {5}3\n {2}pending-missing {2}2/);
   });
 
+  test("a fold file the rollup already counted is not counted again", () => {
+    const { dir, file } = setup();
+    const now = Date.now();
+    const fold = "t.jsonl.fold-1-abc";
+    fs.writeFileSync(path.join(dir, fold), JSON.stringify({ ts: now, id: "i", hook: "f", phase: "end", event: "Stop", ms: 10, outcome: "ok", chars: 0 }));
+    expect(buildReport(file).find((r) => r.hook === "f").runs).toBe(1);
+    const day = new Date(now).toISOString().slice(0, 10);
+    fs.writeFileSync(path.join(dir, "t-daily.json"), JSON.stringify({ v: 1, folded: [fold], days: { [day]: { "f|Stop|": { runs: 1, chars: 0, out: { ok: 1 }, ms: [1] } } } }));
+    expect(buildReport(file).find((r) => r.hook === "f").runs).toBe(1);
+  });
+
   test("CLI --json prints parseable rows", () => {
     const { file } = setup();
     const r = spawnSync(process.execPath, [SCRIPT, "--json", "--file", file], { encoding: "utf8" });

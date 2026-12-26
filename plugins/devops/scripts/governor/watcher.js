@@ -453,6 +453,9 @@ async function main(argv = process.argv.slice(2)) {
 }
 
 if (require.main === module) {
+  // It outlives the session that started it: on Windows a process holds its working directory, so staying in
+  // that session's worktree would keep the folder from being removed.
+  try { process.chdir(require('os').homedir()); } catch { /* stay */ }
   main().catch((e) => { try { const { paths } = require('./config'); require('./log').hookLogger(paths(), null, 'watcher').event('fatal', { error: e.message }, 'error'); } catch {} process.exit(1); });
 }
 

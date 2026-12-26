@@ -65,7 +65,8 @@ function listDir(dir) { try { return fs.readdirSync(dir).map((n) => path.join(di
 /**
  * Housekeeping on watcher start. Removes what is older than maxAgeMs (default 1 h): *.tmp files of
  * interrupted atomic writes, foreground records, session records whose Claude pid is gone; and
- * turn and waiter files untouched for 24 h; queue entries past queueExpiryMs (a younger deferred command may still be waiting for its
+ * turn and waiter files untouched for 24 h; per-session leftovers (explained, load-wait, resumed, reports,
+ * resume logs) untouched for 30 days; queue entries past queueExpiryMs (a younger deferred command may still be waiting for its
  * session); one-shot passes past passTtlMs (default 2 min). Never throws.
  * @returns {{tmp:number, foreground:number, sessions:number, queue:number, passes:number, total:number}}
  */
@@ -83,6 +84,9 @@ function sweep(p, now, { maxAgeMs = 3600000, queueExpiryMs = 24 * 3600000, passT
     for (const dir of [p.turns, p.waiters]) {
       if (dir) for (const f of listDir(dir)) if (now - (fs.statSync(f, { throwIfNoEntry: false }) || { mtimeMs: now }).mtimeMs > 24 * 3600000 && removeFile(f)) out.stale++;
     }
+    const month = (file) => { try { return now - fs.statSync(file).mtimeMs > 30 * 24 * 3600000; } catch { return false; } };
+    const perSession = ['explained', 'load-wait', 'resumed', 'reports'].flatMap((d) => listDir(path.join(p.home, d)));
+    for (const f of [...perSession, ...listDir(p.logs).filter((x) => /^resume-.*\.log$/.test(path.basename(x)))]) if (month(f) && removeFile(f)) out.stale++;
     for (const f of listDir(path.join(p.home, 'runs'))) if (old24(f) && removeFile(f)) out.stale++;
     if (p.passes) for (const { file, data } of readDir(p.passes)) if (now - (Number(data.at) || 0) >= passTtlMs && removeFile(file)) out.passes++;
   } catch { /* never throw */ }
@@ -242,11 +246,16 @@ function acquireLock(p, { pid, version, now, startMs = now, alive = isAlive, sta
   return { ok: false };
 }
 
-/** Rewrite the heartbeat; false when the lock is no longer ours (taken over). */
+/**
+ * Rewrite the heartbeat; false when the lock is no longer ours (taken over or gone). A lock that cannot be
+ * read or written right now (Windows: a scanner holds it) is still ours: the next beat tries again. Giving
+ * up there, or throwing out of the timer, ended the watcher.
+ */
 function heartbeat(p, pid, version, now) {
-  const holder = readJson(p.lock);
+  let holder;
+  try { holder = JSON.parse(fs.readFileSync(p.lock, 'utf8')); } catch (e) { return e.code !== 'ENOENT'; }
   if (!holder || holder.pid !== pid) return false;
-  writeJson(p.lock, { ...holder, version, heartbeat: now });
+  try { writeJson(p.lock, { ...holder, version, heartbeat: now }); } catch { /* next beat */ }
   return true;
 }
 
