@@ -21,7 +21,7 @@ detect -> offer -> read-only analysis -> plan -> approval -> hand-off
 
 | Key | Default | Meaning |
 |---|---|---|
-| `frustratedMode.suggest` | `true` | `false` silences the prompt detector: no stuck-session notice reaches Claude, nothing is offered. Set with `/devops-config` or in `.claude/devops-config.json` (project) / `~/.claude/devops-config.json` (global). |
+| `frustratedMode.suggest` | `true` | `false` silences the prompt detector: no stuck-session notice reaches Claude, nothing is offered. Set with `scripts/devops-config.js set` or in `.claude/devops-config.json` (project) / `~/.claude/devops-config.json` (global). |
 
 ## Detector log
 
@@ -102,7 +102,7 @@ loop hypothesis → arm the guard, build the brief → R1–R5 in parallel →
 synthesis → `plan record` → present (non-trivial: disarm, then
 `/auto-concept`; trivial: plan text above the `analysis` card) → next prompt:
 any interpretable yes → `plan approve` → disarm → hand-off per step
-(`do-run --from=frustrated`, `auto-fix --from=frustrated`, `auto-concept`,
+(`do-run --from=frustrated`, `auto-concept`,
 `do-learn`, `auto-guide`). A no → `plan clear` and disarm. Never ships, never
 asks to ship; no Ultracode field in the report.
 
