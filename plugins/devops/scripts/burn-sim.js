@@ -652,6 +652,10 @@ function formatResult(r) {
 
 if (require.main === module) {
   const names = process.argv[2] ? [process.argv[2]] : Object.keys(SCENARIOS);
+  if (!SCENARIOS[names[0]]) {
+    process.stderr.write(`unknown scenario: ${names[0]} (known: ${Object.keys(SCENARIOS).join(', ')})\n`);
+    process.exit(2);
+  }
   process.stdout.write(names.map((n) => formatResult(runScenario(n))).join('\n\n') + '\n');
 }
 
