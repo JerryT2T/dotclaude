@@ -48,6 +48,16 @@ describe("a file that cannot be read right now is not overwritten", () => {
     expect(after()).toBe(text);
   });
 
+  test("task-queue: the list other sessions work on", () => {
+    const file = path.join(dir, "queue", "r.json");
+    const Q = require("./task-queue.js");
+    expect(Q.run(["init", "a", "--max", "2", "--hours", "1"], { file, session: "s1" }).ok).toBe(true);
+    const text = fs.readFileSync(file, "utf8");
+    const after = lock(file, text);
+    expect(Q.run(["init", "b", "--max", "2", "--hours", "1"], { file, session: "s2" })).toMatchObject({ ok: false, error: expect.stringMatching(/EBUSY/) });
+    expect(after()).toBe(text);
+  });
+
   test("devops-setup: ~/.claude/settings.json", () => {
     const text = '{"permissions":{"allow":["Bash"]}}';
     const after = lock(path.join(dir, ".claude", "settings.json"), text);
