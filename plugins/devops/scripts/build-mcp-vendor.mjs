@@ -34,7 +34,7 @@ const work = mkdtempSync(join(tmpdir(), "mcp-vendor-"));
 try {
   cpSync(join(MCP, "package.json"), join(work, "package.json"));
   if (at > 0) cpSync(resolve(process.argv[at + 1]), join(work, "node_modules"), { recursive: true });
-  else execFileSync("npm", ["install", "--omit=dev", "--no-fund", "--no-audit"], { cwd: work, stdio: "inherit", shell: process.platform === "win32" });
+  else execFileSync("npm", ["install", "--omit=dev", "--no-fund", "--no-audit"], { cwd: work, stdio: "inherit", shell: process.platform === "win32", windowsHide: true });
 
   const input = {};
   for (const [name, from] of Object.entries(ENTRIES)) {
