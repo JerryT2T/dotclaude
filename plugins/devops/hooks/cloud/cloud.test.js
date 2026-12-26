@@ -77,7 +77,7 @@ describe("cloud: first start", () => {
 
   test("no setup offer, no machine wording, no worktree order", () => {
     expect(start.code).toBe(0);
-    expect(start.context).not.toContain("ss.setup.firstrun");
+    expect(start.context).not.toContain("First start of the devops plugin"); // on Windows the hook may still name a missing Git Bash
     expect(start.context).not.toContain("EnterWorktree");
     expect(start.context).not.toContain("other sessions may share");
   });
