@@ -18,6 +18,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { restoreRecords } = require('./concept-pointer');
 
 const MARKER = 'dotclaude-devops-concept-armed';
 const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
@@ -27,6 +28,7 @@ const ARM_RE = /^(?:CronCreate|ScheduleWakeup|mcp__[\w-]+__send_later)$/;
 
 /** Open artifact concepts of `root` (`.claude/concepts/<slug>/artifact.json`, open, valid url, < 30 days). */
 function openArtifactConcepts(root, now = Date.now()) {
+  restoreRecords(root || process.cwd());
   const base = path.join(root || process.cwd(), '.claude', 'concepts');
   let names = [];
   try { names = fs.readdirSync(base, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name); } catch { return []; }
