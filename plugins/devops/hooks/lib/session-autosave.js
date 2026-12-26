@@ -191,6 +191,8 @@ async function autosave(o) {
     const marker = `refs/autosave-pushed/${m[1]}`;
     let sha = snapshotCommit(top, paths, 'wip(session): autosave', prev ? ['HEAD', prev] : ['HEAD'], left());
     if (!sha) { stamp(false); return null; }
+    // only line endings or the inside of a submodule changed: nothing was saved
+    if (!unpushed && git(['rev-parse', `${sha}^{tree}`], top) === git(['rev-parse', 'HEAD^{tree}'], top)) { stamp(true); return null; }
     if (prev && git(['rev-parse', `${sha}^{tree}`], top) === git(['rev-parse', `${prev}^{tree}`], top)) {
       // nothing new since the last snapshot: no message, and no push unless that one never made it out
       if (mode !== 'push' || git(['rev-parse', '--verify', '-q', marker], top) === prev) { stamp(true); return null; }
