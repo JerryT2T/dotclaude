@@ -32,12 +32,12 @@ beforeEach(() => {
   g(root, "init", "-q", "--bare", "-b", "main", origin);
   mine = path.join(root, "mine");
   theirs = path.join(root, "theirs");
-  g(root, "clone", "-q", origin, mine);
+  g(root, "clone", "-q", "-c", "core.autocrlf=false", origin, mine);
   cfg(mine);
   commit(mine, "ui.css", lines(40), "base");
   commit(mine, "other.txt", "x\n", "other");
   g(mine, "push", "-q", "origin", "main");
-  g(root, "clone", "-q", origin, theirs);
+  g(root, "clone", "-q", "-c", "core.autocrlf=false", origin, theirs);
   cfg(theirs);
   g(theirs, "checkout", "-q", "-b", "alex/button");
   g(mine, "checkout", "-q", "-b", "me/button");
