@@ -589,3 +589,8 @@ describe("dictated orders and near misses", () => {
     expect(hard(p)).toEqual([]);
   });
 });
+
+test("umlauts typed as ae/oe/ue still route", () => {
+  expect(routeMessage("bitte haerten", REAL_SKILLS).map((e) => e.skill)).toEqual(["auto-harden"]);
+  expect(routeMessage("fuehre mich durch das setup", REAL_SKILLS).map((e) => e.skill)).toEqual(["auto-guide"]);
+});

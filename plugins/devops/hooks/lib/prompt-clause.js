@@ -11,6 +11,16 @@
 
 'use strict';
 
+/** Stems people type without umlauts. A list, because "neue", "queue", "does" are words. */
+const UMLAUT_STEMS = /ueber|spaet|naechst|naeh|muess|koenn|moecht|moeg|duerf|wuerd|waer|haett|fuer|fuehr|fueg|fuell|aender|pruef|kuemmer|oeffn|rueck|raeum|laeuf|haeng|haert|hoer|gruen|frueh|noetig|gehoer|schoen|stueck|bestaetig|erklaer|waehl|waehr|zaehl|ausloes|loes(?=e|t|ch|ung)|menue|gaengig|gefaellt|schliess|heiss|weiss|groess|ausser/gi;
+const UMLAUTS = { ae: 'ä', oe: 'ö', ue: 'ü', ss: 'ß', Ae: 'Ä', Oe: 'Ö', Ue: 'Ü' };
+
+/** "uebermorgen", "naechste", "schliess" as the matchers write them; also
+ *  composes decomposed umlauts (macOS). */
+function foldUmlauts(text) {
+  return String(text).normalize('NFC').replace(UMLAUT_STEMS, (w) => w.replace(/ae|oe|ue|ss/i, (d) => UMLAUTS[d] || UMLAUTS[d.toLowerCase()]));
+}
+
 /** A negation word (de + en). "bloß nicht" / "lieber nicht" carry "nicht". */
 const NEGATION_TOKEN = /^(?:nicht|kein|keine|keinen|keinem|keiner|keines|ohne|nie|niemals|nein|not|no|never|without|nope|dont|don[’']t|doesn[’']t|didn[’']t|shouldn[’']t|mustn[’']t|won[’']t|can[’']t)$/;
 /** How many words before a mention may carry its negation. */
@@ -26,13 +36,13 @@ const WHY_NOT = /^(\s*(?:(?:und|and|aber|but|ja|ok|okay)\s+)?)(?:warum|wieso|why
 const JUST_DO_IT = /^(?:\s+(?:it|das|es|now|jetzt))*\s*[?,.!]?\s*(?:(?:ja|dann|also|bitte|yes|please)[\s,]+)*(?:mach(?:\s+(?:das|es|mal))?|do\s+(?:it|that)|go(?:\s+ahead)?|los)(?:\s+(?:bitte|jetzt|einfach|please|now))*[\s.!]*$/;
 /** Negated right after: "ship es noch nicht", "starte die app nicht". A
  *  restriction ("nicht nur", "nicht auf stable") negates something else. */
-const NOT_AFTER = /^(?:\s+(?:it|this|that|das|es|den|die|dies|hier|bitte|jetzt|doch|lieber|besser|erstmal|erst|noch|mal|brauchst\s+du|brauchen\s+wir))*\s+(?:nicht|not)(?![\p{L}])(?!\s+(?:(?:vergessen|nur|only|just|erst\s+(?:morgen|später|nachher)|tomorrow|later|alpha|beta|stable)(?!\p{L})|(?:auf|nach|to|in|into|im|ins|via|per)\s(?!(?:\S+\s+)?(?:zustand|state|moment|augenblick|form|fall|case)(?!\p{L}))))/u;
+const NOT_AFTER = /^(?:\s+(?:it|this|that|das|es|den|die|dies|hier|bitte|jetzt|doch|lieber|besser|erstmal|erst|noch|mal|heute|today|diesmal|alles|brauchst\s+du|brauchen\s+wir))*\s+(?:nicht|not)(?![\p{L}])(?!\s+(?:(?:vergessen|nur|only|just|erst\s+(?:morgen|später|nachher)|tomorrow|later|alpha|beta|stable)(?!\p{L})|(?:auf|nach|to|in|into|im|ins|via|per)\s(?!(?:\S+\s+)?(?:zustand|state|moment|augenblick|form|fall|case)(?!\p{L}))))/u;
 /** "kein Problem dann shippen", "vergiss nicht zu shippen" negate nothing. */
 const NOT_FORGET = /^(\s*(?:(?:und|and|aber|bitte|auch|dann|please)\s+)*)nicht\s+vergessen\s+(?:zu\s+)?/;
 /** "nicht nochmal testen einfach shippen", "keine fragen mehr shippen": what is
  *  waived ends there, the order follows. Only these words, or "bitte nicht den
  *  anderen branch einfach shippen" would order one. */
-const WAIVED = /(?:^|\s)(?:(?:nicht|don[’']?t|do\s+not|not)(?:\s+(?:mehr|nochmal|noch|lange|lang|erst|wieder|again|even))*\s+(?:fragen|nachfragen|warten|testen|prüfen|reden|diskutieren|shippen|ask|wait|test)(?:\s+(?:mehr|again|me|mich|first))*|(?:keine?|no)\s+(?:(?:weiteren|more)\s+)?(?:rückfragen|fragen|questions)(?:\s+(?:mehr|anymore))?|ohne\s+(?:\S+\s+)?zu\s+(?:fragen|testen|warten))\s+(?=$|(?:einfach|just|direkt|gleich|sofort|erst)\s)/g;
+const WAIVED = /(?:^|\s)(?:(?:nicht|don[’']?t|do\s+not|not)(?:\s+(?:so|mehr|nochmal|noch|lange|lang|erst|wieder|again|even))*\s+(?:fragen|nachfragen|warten|testen|prüfen|reden|diskutieren|shippen|ask|wait|test)(?:\s+(?:mehr|again|me|mich|first))*|(?:keine?|no)\s+(?:(?:weiteren|more)\s+)?(?:rückfragen|fragen|questions)(?:\s+(?:mehr|anymore))?|ohne\s+(?:\S+\s+)?zu\s+(?:fragen|testen|warten))\s+(?=$|(?:einfach|just|direkt|gleich|sofort|erst)\s)/g;
 /** "nein einfach shippen": the no answers something else. */
 const NO_JUST = /^\s*(?:nein|nope|no)\s+(?=(?:einfach|just)\s)/;
 const NO_WORRY = /\b(?:kein(?:e)?|no)\s+(?:problem|ding|sorge|worries|thema)\b|\b(?:vergiss|don[’']?t|do\s+not)\s+(?:nicht|forget)(?:\s+(?:zu|to))?\b/g;
@@ -77,4 +87,4 @@ function isRefused(before, after) {
     || NOT_AFTER.test(after);
 }
 
-module.exports = { NEGATION_TOKEN, NEGATION_WINDOW, ASKING_CLAUSE, words, clauseAt, isAsking, dropWaived, isRefused };
+module.exports = { foldUmlauts, NEGATION_TOKEN, NEGATION_WINDOW, ASKING_CLAUSE, words, clauseAt, isAsking, dropWaived, isRefused };

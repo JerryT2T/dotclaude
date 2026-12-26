@@ -1,6 +1,6 @@
 /**
  * @module ship-intent
- * @version 0.6.0
+ * @version 0.7.0
  * @description The one ship-intent classifier for user prompts. Shared by
  *   `prompt.ship.detect` (which turns the intent into a Skill('devops:do-ship')
  *   instruction) and `prompt.flow.title-work` (which marks the sidebar with
@@ -30,7 +30,7 @@
 
 const { maskNonProse } = require('./issue-refs');
 const { ownWords } = require('./prompt-text');
-const { NEGATION_TOKEN, NEGATION_WINDOW, words, clauseAt, dropWaived, isRefused } = require('./prompt-clause');
+const { foldUmlauts, NEGATION_TOKEN, NEGATION_WINDOW, words, clauseAt, dropWaived, isRefused } = require('./prompt-clause');
 
 /** A slash invocation of the do-ship skill — `/do-ship`, `/devops:do-ship` or the
  *  pre-PR-2 `/ship`, with or without arguments. Matched on the raw prompt
@@ -100,6 +100,7 @@ const BY_US = /(?:^|\s)(?:du|wir|ich|you|we|i)\s/;
 const ON_MY_WORD = /\s(?:once|after|when|if|unless|until|wenn|sobald|falls|bis)\s+(?:i|ich)\s+(?:\S+\s+){0,2}(?:say|said|sag\p{L}*|ok|okay|approve\p{L}*|confirm\p{L}*|bestätig\p{L}*|freigeb\p{L}*)(?!\p{L})/u;
 /** "nichts shippen", "ab wann können wir shippen", "stopp den ship", "ship abbrechen". */
 const NOTHING_BEFORE = /(?:^|\s)(?:nichts|nix|nothing)\s+(?:mehr\s+)?$|(?:^|\s)(?:ab|bis|seit)\s+wann\s|(?:^|\s)(?:stopp?|cancel|abort|pause)\s+(?:the|den|das|diesen|this)\s+$|^\s*(?:stopp?|cancel|abort|pause|halt|abbrechen)\s+$/;
+const NEVER_MIND = /(?:^|\s)(?:vergiss|forget|skip|spar\s+dir|lass)\s+(?:(?:das|den|the)\s+)?$/;
 const CALLED_OFF = /^\s+(?:abbrechen|stoppen|stopp|canceln|cancel|pausieren|verschieben|verboten)(?!\p{L})/u;
 /** "bereit zu shippen", "ready to ship" order nothing; "i want you to ship it" does. */
 const TO_BEFORE = /(?:^|\s)(?:zu|to)\s+$/;
@@ -111,7 +112,7 @@ const DECIDED_AFTER = /^\s*$|^\s+(?:it|this|that|das|es|jetzt|now|heute|today|al
 const LABEL_BEFORE = /(?:^|\s)(?:button|knopf|label|called|named|heißt|steht|says|space)\s+$/;
 /** What may follow "ship"/"shippen" in an order. Anything else makes it a noun
  *  or an everyday verb ("ship preise falsch", "ship a smaller bundle"). */
-const SHIP_AFTER = /^\s*$|^\s+(?:[#\d]|v\d|\/|it|this|that|these|those|the|my|our|all|both|everything|only|just|now|please|and|then|to|today|right|when|once|if|without|with|again|also|anyway|straight|directly|before|but|for|das|dies|diese[nrsm]?|es|den|die|dem|der|mein\p{L}*|unser\p{L}*|deine?|alles|alle|beide[sn]?|nur|jetzt|bitte|mal|und|dann|danach|auf|nach|zu|heute|sofort|direkt|gleich|wenn|sobald|ohne|mit|auch|nochmal|erneut|wieder|einfach|so|trotzdem|aber|doch|endlich|kurz|schnell|punkt|danke|thanks|wir|kannst|nicht|not|warum|sonst|damit|weil|shippen|ship|alpha|beta|stable|stuff|changes|fixes|as|als|erst\p{L}*|schon\p{L}*|in|im|über|von|vom|inkl\p{L}*|including|samt|trotz|despite|from|what\p{L}*|was|your|each|every|first|per|via|pr|feature)(?!\p{L})/u;
+const SHIP_AFTER = /^\s*$|^\s+(?:[#\d]|v\d|\/|it|this|that|these|those|the|my|our|all|both|everything|only|just|now|please|and|then|to|today|right|when|once|if|without|with|again|also|anyway|straight|directly|before|but|for|das|dies|diese[nrsm]?|es|den|die|dem|der|mein\p{L}*|unser\p{L}*|deine?|alles|alle|beide[sn]?|nur|jetzt|bitte|mal|und|dann|danach|auf|nach|zu|heute|sofort|direkt|gleich|wenn|sobald|ohne|mit|auch|nochmal|erneut|wieder|einfach|so|trotzdem|aber|doch|komplett|los|halt|ruhig|endlich|kurz|schnell|punkt|danke|thanks|wir|kannst|nicht|not|warum|sonst|damit|weil|shippen|ship|alpha|beta|stable|stuff|changes|fixes|as|als|erst\p{L}*|schon\p{L}*|in|im|über|von|vom|inkl\p{L}*|including|samt|trotz|despite|from|what\p{L}*|was|your|each|every|first|per|via|pr|feature)(?!\p{L})/u;
 /** "ship kinetiq", "ship gerne": one free word after a ship that opens its clause. */
 const SHIP_ONE_WORD = /^\s+\p{L}+\s*$/u;
 /** What may follow "ab damit", "das kann rein", "merge it" in an order: "ab
@@ -135,8 +136,47 @@ function isOnlyTalk(before, after, rest, lead) {
   if (NOT_LATER.test(after)) return false;
   const near = before.split(/\s(?:dann|then|also)\s/).pop();
   return LATER_AFTER.test(after) || TAKEN_BACK.test(rest) || OR_NOT.test(after) || ON_MY_WORD.test(after) || ON_MY_WORD.test(` ${lead}`.slice(-60))
-    || ASKED_BY_VERB.test(near) || OCCASION.test(near) || NOTHING_BEFORE.test(near) || CALLED_OFF.test(after) || TOLD.test(near) || (BY_OTHERS.test(near) && !BY_US.test(near))
+    || ASKED_BY_VERB.test(near) || OCCASION.test(near) || NOTHING_BEFORE.test(near) || CALLED_OFF.test(after) || (NEVER_MIND.test(near) && !/\blass\s+(?:das\s+)?$/.test(near)) || TOLD.test(near) || (BY_OTHERS.test(near) && !BY_US.test(near))
     || (TO_BEFORE.test(before) && !TO_ORDER.test(before));
+}
+
+/** Every word an order is made of besides its verb. The lists above know how a
+ *  ship is talked about; this one knows how it is ordered. A clause with any
+ *  other word ("auf stable heben finde ich zu früh", "ship it when legal
+ *  approves") is no mandate, only a hint. */
+const ORDER_WORDS = new Set(`
+  it this that these those the a all both everything only just now please again also anyway straight directly right away quickly immediately asap today already first
+  us me you i we can could would let's lets go ahead want need like to have time is are looks look good great fine perfect lgtm cool sure alright ok okay yes yep yeah thanks thank done ready green pass passes passed passing through tests test ci build when once if as with without asking questions for from here my our your their finally
+  das dies diese diesen dieses dieser es den die dem der ein eine einen nen ne en mein meine meinen unser unsere unseren dein deine alles alle beide beides ganze ganzen nur jetzt bitte mal doch dann danach auch nochmal erneut wieder einfach so halt ruhig gerne gern endlich kurz schnell sofort direkt gleich heute noch erstmal schonmal schon eben trotzdem egal genau komplett durch los gehts geht's zusammen einmal
+  du ich wir uns kannst könntest würdest magst darfst sollst solltest kann können könnten sollten möchte will würde dass lass mach mache macht ja jo jap jep gut super passt passen klar danke dir nun hey claude hallo sieht aus gefällt mir läuft ist sind bin bist war wenn sobald grün fertig tests getestet ci wie besprochen gesagt immer geplant abgemacht gestern vorhin sonst ohne rückfrage rückfragen fragen warten zu mit meinetwegen aus bis auf nach in ins im für mich nein nee vergessen forget vergiss don't dont wants
+  und and then also sondern aber but weiter muss raus
+  branch fix fixes feature version stand aktuellen aktuelle neue neuen current latest änderungen änderung changes change stuff sache ding pr mr commit commits release worktree punkt teil rest changelog patch minor major main master github channel kanal prod production live run führe führ starte nutze use ausführen aus draus weitere weiteren tests bescheid
+  ship shippen shippe /ship /do-ship do-ship promote promoten /promote heben bringen releasen mergen committen alpha beta stable hintergrund background subagent inline von vom what we have der
+  hotfix wirklich dafür one into ungeprüft unverified waiting running test's result dependabot branches beiden two each per via als inkl inklusive samt including trotz despite even red roten rote warnung create make cut do erstelle erstell should müssen need test testen page dialog button detail menü wir
+  denke glaube think sagen i'd war wars that's hab habe there here einem rutsch deploy skipchecks neues new
+`.trim().split(/\s+/));
+/** "den login fix", "the new sidebar feature": a named piece of work. */
+const NAMED_WORK = /(?:^|\s)(?:den|die|das|the|my|meinen?|unseren?|diesen?|this)\s+(?:[\p{L}\d-]+\s+){1,2}?(?:fix|fixes|feature|branch|version|änderung(?:en)?|changes?|pr|stand)(?!\p{L})/gu;
+/** What follows the order limits it, unless it is one of SAFE_TAIL. */
+const LIMITS_IT = /^[\s,;:.!…–—-]*(?:aber|but|oder|or|nein|no|nope|doch|lieber|erst|frühestens|warte|wait|stopp?|halt|nicht|not|don[’']?t|außer|except|unless|falls|if|wenn|when|sobald|once|nachdem|after|bevor|before|until|till|bis|hm+|moment|vielleicht|maybe|perhaps|morgen|übermorgen|später|nächste\p{L}*|irgendwann|sometime|eventually|only|nur|sofern|solange|vorausgesetzt|provided|assuming)(?!\p{L})/u;
+const SAFE_TAIL = /^[\s,;:.!…–—-]*(?:(?:aber|but|and|und|bitte|please)\s+)*(?:(?:nicht|do\s+not|not|don[’']?t|no|kein\p{L}*)\s+(?:nur|only|just|auf|nach|to|das|den|die|the|wieder|nochmal|erst|mehr|lange|warten|wait|fragen|ask|need|vergessen|forget|morgen|später|tomorrow|later|alpha|beta|stable|promot\p{L}*)|morgen\s+(?:geht|machen|weiter)|trotzdem|anyway|nur\s+(?:das|den|die)|only\s+(?:the|this)|(?:wenn|when|once|sobald|if)\s+(?:(?:alles|die|the|all|ci|tests?|es|it|you|du|everything|build|is|are|you're)\s+)+(?:grün|green|durch|fertig|done|passe?s?|passed|ready|through)(?!\p{L}))/u;
+
+/** "die reihenfolge ist testen dann shippen" describes the steps. */
+const DESCRIBES = /(?:^|\s)(?:reihenfolge|ablauf|schritte|prozess|workflow|order|steps|process)\s+(?:ist|sind|wäre|is|are)\s/;
+
+/** "noch eine woche beta dann auf stable heben" waits first. */
+const WAITS_FIRST = /(?:^|\s)(?:tage?n?|wochen?|wochenende|monate?|stunden?|days?|weeks?|weekend|months?|hours?)\s.*(?:dann|then)\s/;
+
+/** Is every word of the order's own clause one an order is made of, and does
+ *  nothing after it limit it? */
+function isPlainOrder(before, after, rest) {
+  const own = dropWaived(before).replace(/(?:^|\s)(?:1|2|3)\s/g, ' ').split(/(?:^|\s)(?:und|and|dann|then|danach|also|aber|but|sondern)(?=\s)/).pop();
+  if (DESCRIBES.test(before) || WAITS_FIRST.test(before)) return false;
+  const cut = after.search(/\s(?:und|and|dann|then|danach|aber|but|[—–-]+)(?!\p{L})/u);
+  const tail = rest.slice(cut === -1 ? after.length : cut);
+  if (LIMITS_IT.test(tail) && !SAFE_TAIL.test(tail)) return false;
+  const clause = `${own} ${cut === -1 ? after : after.slice(0, cut)}`.replace(/\snicht\s+erst\s+(?:morgen|später|nachher)|\snot\s+(?:tomorrow|later)|\s(?:nicht|kein\p{L}*|not|no|ohne|without)\s+promot\p{L}*|\s(?:no|without)\s+(?=(?:need|asking|tests)\s)|\sohne\s+(?:\S+\s+)?zu\s+(?=testen|fragen|warten)/gu, ' ').replace(NAMED_WORK, ' ');
+  return words(clause).every((w) => ORDER_WORDS.has(w.replace(/’/g, "'")) || /^#?v?\d[\w.-]*$/.test(w));
 }
 
 /** "fertig" orders a ship only as the whole message ("fertig!", "ok, bin
@@ -155,9 +195,11 @@ const SOMEONE_ELSE = /\b(?:soll|sollen|sollte|sollten|muss|müssen|wird|werden|k
  * den Bug fixen, dann ship" → yes). A wrong yes merges unasked and a wrong no
  * costs a word, so a doubt resolves to no.
  * @param {string} lower lower-cased prompt, code, quotes and pasted lines masked
+ * @returns {''|'order'|'unclear'} `unclear`: it reads like an order but holds
+ *   words the parser does not know
  */
 function ordersShip(lower) {
-  if (DONE_ONLY.test(lower.trim())) return true;
+  if (DONE_ONLY.test(lower.trim())) return 'order';
   let last = null;
   for (const re of SHIP_KEYWORDS) {
     for (const m of lower.matchAll(new RegExp(re.source, 'g'))) {
@@ -186,10 +228,10 @@ function ordersShip(lower) {
           && (!/^ship/.test(word) || ((SHIP_AFTER.test(after) || (SHIP_ONE_WORD.test(after) && SLASH_LEAD.test(before))) && (!SUBJECT_BEFORE.test(before) || DECIDED_AFTER.test(after))));
       }
       if (!order && !refused) continue;
-      if (!last || m.index > last.at) last = { at: m.index, order };
+      if (!last || m.index > last.at) last = { at: m.index, order: order && (isPlainOrder(before, after, rest) ? 'order' : 'unclear') };
     }
   }
-  return !!last && last.order;
+  return (last && last.order) || '';
 }
 
 /** Ring channels, least to most stable. */
@@ -243,12 +285,13 @@ function isNegated(text, start, end) {
 
 /**
  * Highest channel among the matches of `regexes` in `text` (group 1), or
- * null. A negated mention vetoes its channel for the whole prompt — "ship,
+ * null, and whether another one is `unclear`. A negated mention vetoes its channel for the whole prompt — "ship,
  * aber nicht auf stable" must never reach stable through a second mention.
  */
 function highestChannel(text, ...regexes) {
   const named = new Set();
   const vetoed = new Set();
+  let unclear = false;
   for (const re of regexes) {
     re.lastIndex = 0;
     for (const m of text.matchAll(re)) {
@@ -259,7 +302,9 @@ function highestChannel(text, ...regexes) {
       const { before, after, asked } = clauseAt(text, m.index + m[0].search(/\S/), end);
       if (isNegated(text, m.index, end) || isNegated(text, at, end)) vetoed.add(m[1]);
       else if (asked || isOnlyTalk(before, after, text.slice(end), text.slice(0, m.index))) continue;
-      else named.add(m[1]);
+      else if (OPENS_REFUSED.test(dropWaived(before)) || /\s(?:nicht|not|don[’']?t|nie|never)\s*$/.test(after)) vetoed.add(m[1]);
+      else if (isPlainOrder(before, after, text.slice(end))) named.add(m[1]);
+      else unclear = true;
     }
   }
   let best = -1;
@@ -267,7 +312,7 @@ function highestChannel(text, ...regexes) {
     if (vetoed.has(ch)) continue;
     best = Math.max(best, CHANNELS.indexOf(ch));
   }
-  return best === -1 ? null : CHANNELS[best];
+  return { channel: best === -1 ? null : CHANNELS[best], unclear };
 }
 
 /** The channel named in slash arguments ("promote stable", "beta --keep");
@@ -302,13 +347,17 @@ function stripCode(text) {
  *                 when several are: "beta und dann stable" → stable), else
  *                 null (= alpha, the default).
  *
+ *   - `hint`    — only when `ship` is false: the prompt may order a ship, in
+ *                 words the parser does not know; the model decides.
+ *
  * @param {string} prompt the user's prompt as submitted
- * @returns {{ ship: boolean, promote: boolean, channel: string|null }}
+ * @returns {{ ship: boolean, promote: boolean, channel: string|null, hint?: true }}
  */
 function classify(prompt) {
   const none = { ship: false, promote: false, channel: null };
+  const hint = { ...none, hint: true };
   // Harness reminders and pasted blocks are not the user's order.
-  const raw = ownWords(String(prompt || ''));
+  const raw = foldUmlauts(ownWords(String(prompt || '')));
   const trimmed = raw.trim();
   if (!trimmed) return none;
   const lower = trimmed.toLowerCase();
@@ -335,18 +384,29 @@ function classify(prompt) {
   if (trimmed.length > KEYWORD_MAX_CHARS) return none;
 
   if (promoteSlash) {
+    // "bitte nicht /promote stable ausführen", "wieso hast du /promote stable gemacht".
+    const text = stripCode(raw).toLowerCase();
+    const at = text.search(PROMOTE_SLASH);
+    const end = text.indexOf('promote', at) + 'promote'.length;
+    const { before, after, asked } = clauseAt(text, at + (/^\//.test(text.slice(at)) ? 0 : 1), end);
+    if (asked || isRefused(before, after) || isNegated(text, at, end) || OPENS_REFUSED.test(dropWaived(before))
+      || /\s(?:nicht|not|don[’']?t|nie|never)(?:\s+(?:ausführen|machen|run))?\s*$/.test(after)
+      || isOnlyTalk(before, after, text.slice(end), text.slice(0, at))) return none;
+    const lead = before.split(/\s(?:und|and|dann|then)\s/).pop();
+    if (!SLASH_LEAD.test(lead) || !isPlainOrder(before, after, text.slice(end))) return hint;
     return { ship: true, promote: true, channel: channelFromArgs(promoteSlash[2]) };
   }
 
-  const keywordShip = ordersShip(maskNonProse(trimmed).toLowerCase());
-  const channel = keywordShip
+  const verdict = ordersShip(maskNonProse(trimmed).toLowerCase());
+  const keywordShip = verdict === 'order';
+  const { channel, unclear } = keywordShip
     ? highestChannel(lower, VERB_CHANNEL_RE, CHANNEL_VERB_RE, PREP_CHANNEL_RE)
     : highestChannel(lower, VERB_CHANNEL_RE, CHANNEL_VERB_RE);
   const aboveAlpha = channel === 'beta' || channel === 'stable';
   if (aboveAlpha) return { ship: true, promote: true, channel };
   if (BARE_PROMOTE_RE.test(lower)) return { ship: true, promote: true, channel: null };
   if (keywordShip) return { ship: true, promote: false, channel };
-  return none;
+  return verdict || unclear ? hint : none;
 }
 
 /** A semver ("0.170.2", "v0.171.0", "1.0.0-rc.1"); group 1 = bare version. */
@@ -435,7 +495,7 @@ const BARE_THEN_SHIP_RE = /^\s*(?:(?:ok|okay|ja|yes|gut|passt|super|alles\s+(?:k
  * @returns {boolean}
  */
 function isDeferredShip(prompt) {
-  const raw = ownWords(String(prompt || ''));
+  const raw = foldUmlauts(ownWords(String(prompt || '')));
   if (!isShipIntent(raw) || parseShipRequest(raw).promote) return false;
   if (BARE_THEN_SHIP_RE.test(raw)) return false;
   return DEFERRED_SHIP_RE.test(raw.trim());
