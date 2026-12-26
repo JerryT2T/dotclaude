@@ -157,7 +157,81 @@ describe("mergeOnto — files the ship rewrites itself", () => {
   });
 });
 
+describe("mergeOnto — local files git ignores", () => {
+  const read = (f) => fs.readFileSync(path.join(repo, f), "utf8");
+  const mainAdds = (files) => {
+    write({ ".git/info/exclude": ".env.local\nbuild/\n" });
+    g("checkout", "-q", "main"); write(files); g("add", "-A", "-f"); g("commit", "-qm", "feat: main adds"); publish();
+    g("checkout", "-q", "feat");
+  };
+
+  test("the base adds a file that lies here ignored: nothing merged, the file named and untouched", () => {
+    mainAdds({ ".env.local": "from main\n", "build/größe.txt": "from main\n" });
+    const own = commit("feat", { "b.js": "b();\n" }, "feat: b");
+    write({ ".env.local": "SECRET\n", "build/größe.txt": "mine\n" });
+    const r = mergeOnto("main", repo, { fetch: false });
+    expect(r).toMatchObject({ ok: false, reason: "ignored-overwrite" });
+    expect(r.files.sort()).toEqual([".env.local", "build/größe.txt"]);
+    expect(g("rev-parse", "HEAD")).toBe(own);
+    expect(read(".env.local")).toBe("SECRET\n");
+    expect(read("build/größe.txt")).toBe("mine\n");
+  });
+
+  test("identical content merges, and survives an aborted merge", () => {
+    mainAdds({ ".env.local": "same\n", "ui.css": ".b {\n  color: red;\n}\n" });
+    commit("feat", { "ui.css": ".b {\n  color: yellow;\n}\n" }, "feat: yellow");
+    write({ ".env.local": "same\n" });
+    expect(mergeOnto("main", repo, { fetch: false })).toMatchObject({ ok: false, reason: "code-conflict" });
+    expect(read(".env.local")).toBe("same\n");
+    commit("feat", { "ui.css": ".b {\n  color: red;\n}\n" }, "feat: red as well");
+    expect(mergeOnto("main", repo, { fetch: false })).toMatchObject({ ok: true, merged: true });
+    expect(read(".env.local")).toBe("same\n");
+  });
+});
+
+describe("mergeOnto — conflicted paths and hunks read exactly", () => {
+  test("a generated file with a non-ASCII, glob-like name is recognised and resolved", () => {
+    const f = "public/größe [a].json";
+    commit("main", { ".gitattributes": "public/*.json devops-generated\n", [f]: "0\n" }, "chore: generated");
+    g("checkout", "-q", "feat"); g("merge", "-q", "--no-edit", "main");
+    commit("main", { [f]: "1\n" }, "chore: theirs"); publish();
+    commit("feat", { [f]: "2\n" }, "feat: mine");
+    expect(mergeOnto("main", repo, { fetch: false })).toMatchObject({ ok: true, regenerated: [f] });
+    expect(fs.readFileSync(path.join(repo, f), "utf8")).toBe("1\n");
+  });
+
+  test("a code conflict in a non-ASCII file names it readably", () => {
+    commit("main", { "größe.js": "0\n" }, "feat: file");
+    g("checkout", "-q", "feat"); g("merge", "-q", "--no-edit", "main");
+    commit("main", { "größe.js": "1\n" }, "feat: theirs"); publish();
+    commit("feat", { "größe.js": "2\n" }, "feat: mine");
+    expect(mergeOnto("main", repo, { fetch: false })).toMatchObject({ ok: false, files: ["größe.js"] });
+  });
+
+  test("a version file one side deleted has no hunk: stop, never 'resolved' by keeping it", () => {
+    commit("main", { "README.md": "# x\n" }, "docs: readme");
+    g("checkout", "-q", "feat"); g("merge", "-q", "--no-edit", "main");
+    g("checkout", "-q", "main"); g("rm", "-q", "README.md"); g("commit", "-qm", "docs: drop readme"); publish();
+    const own = commit("feat", { "README.md": "# x\nmore\n" }, "docs: more");
+    expect(mergeOnto("main", repo, { fetch: false })).toMatchObject({ ok: false, reason: "non-version-hunk", files: ["README.md"] });
+    expect(g("rev-parse", "HEAD")).toBe(own);
+    expect(g("status", "--porcelain")).toBe("");
+  });
+});
+
 describe("swapConflictSides", () => {
+  const hunk = (ours, base, theirs) => ["<<<<<<< HEAD", ...ours, "||||||| base", ...base, "=======", ...theirs, ">>>>>>> origin/main"].join("\n");
+
+  test("a longer ======= rule is content", () => {
+    expect(swapConflictSides(hunk(["T", "=========="], ["B"], ["U", "=========="])))
+      .toBe("<<<<<<< HEAD\nU\n==========\n|||||||\nB\n=======\nT\n==========\n>>>>>>> origin/main");
+  });
+
+  test("an underline that makes the split unclear → null, no guess", () => {
+    expect(swapConflictSides(hunk(["T"], ["B"], ["U", "======="]))).toBeNull();
+    expect(swapConflictSides("<<<<<<< HEAD\nx\n=======\ny\n")).toBeNull();
+  });
+
   test("puts theirs first and ours last, keeping the diff3 base", () => {
     const merged = "x\n<<<<<<< HEAD\nours\n||||||| base\nold\n=======\ntheirs\n>>>>>>> origin/main\ny";
     expect(swapConflictSides(merged)).toBe("x\n<<<<<<< HEAD\ntheirs\n|||||||\nold\n=======\nours\n>>>>>>> origin/main\ny");
