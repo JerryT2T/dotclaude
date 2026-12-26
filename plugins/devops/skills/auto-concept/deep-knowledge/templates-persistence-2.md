@@ -28,8 +28,10 @@ function _choiceKey(el, ns) {
 // round. Removes them from `state` in place; true when anything went.
 // Also settles the choices stored WITHOUT a round (pages built before the
 // prefix): in round 1 they are its unsent draft and get the prefix, later they
-// are dropped. Only keys of controls inside a round count: the page chrome
-// outside the rounds is unprefixed by design.
+// are dropped, because nobody can tell whose answer they were; the questions
+// where that changes what is selected are kept for the notice (_showOldChoices).
+// Only keys of controls inside a round count: the page chrome outside the
+// rounds is unprefixed by design.
 function _pruneSpentDrafts(state) {
   const live = document.querySelector('section[data-iteration][data-active]');
   const cur = live ? Number(live.dataset.iteration) : NaN;
@@ -39,6 +41,21 @@ function _pruneSpentDrafts(state) {
     const m = /^(?:text|input|range|select):i(\d+):/.exec(k);
     if (m && Number(m[1]) < cur) { delete state[k]; pruned = true; }
   });
+  if (cur > 1) {
+    const has = k => Object.prototype.hasOwnProperty.call(state, k);
+    const labels = new Set();
+    live.querySelectorAll('input, select').forEach(el => {
+      const old = _choiceKey(el, '');
+      if (!old || !has(old) || has(_choiceKey(el, 'i' + cur + ':')) || el.closest('[data-device-clone]')) return;
+      const v = state[old];
+      // A select value this round does not offer belonged to an earlier one.
+      if (el.tagName === 'SELECT' && ![...el.options].some(o => o.value === String(v))) return;
+      const differs = el.type === 'radio' ? v === true && !el.checked
+        : el.type === 'checkbox' ? Boolean(v) !== el.checked : String(v) !== el.value;
+      if (differs) labels.add(_questionLabel(el));
+    });
+    if (labels.size) state._oldChoices = { round: cur, labels: [...labels] };
+  }
   document.querySelectorAll('section[data-iteration] input, section[data-iteration] select').forEach(el => {
     const old = _choiceKey(el, '');
     if (!old || !Object.prototype.hasOwnProperty.call(state, old)) return;
@@ -48,6 +65,37 @@ function _pruneSpentDrafts(state) {
     pruned = true;
   });
   return pruned;
+}
+function _questionLabel(el) {
+  const box = el.closest('[data-decision]') || el.closest('fieldset');
+  const head = box && (box.getAttribute('data-label') || (box.querySelector('h2, h3, h4, legend') || {}).textContent);
+  const own = head || (el.closest('label') || {}).textContent || el.name || el.id;
+  return String(own).replace(/\s+/g, ' ').trim().slice(0, 80);
+}
+// Which questions of the live round lost a choice made before the update. Stays
+// across reloads until it is dismissed or the next round opens: the preselection
+// on screen may not be what the person had picked.
+let _oldChoicesEl = null;
+function _showOldChoices(state) {
+  const o = state && state._oldChoices;
+  const live = document.querySelector('section[data-iteration][data-active]');
+  if (!o || !Array.isArray(o.labels) || !live || Number(live.dataset.iteration) !== o.round || _oldChoicesEl) return;
+  _oldChoicesEl = document.createElement('div');
+  _oldChoicesEl.className = 'recovered-notes-strip';
+  _oldChoicesEl.setAttribute('role', 'status');
+  const span = document.createElement('span');
+  span.textContent = '{{state.old_choices}} ' + o.labels.join(' · ');
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.textContent = '{{state.recovered_dismiss}}';
+  btn.addEventListener('click', () => {
+    _oldChoicesEl.hidden = true;
+    const now = _readStoredState();
+    delete now._oldChoices;
+    _guardedSetItem(STORAGE_KEY, JSON.stringify(now));
+  });
+  _oldChoicesEl.append(span, btn);
+  document.body.appendChild(_oldChoicesEl);
 }
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -128,7 +176,8 @@ document.addEventListener('input', saveState);
 - **Keys are namespaced per iteration** (`text:i3:d1-s1`,
   `input:i3:eval-a:include`, `range:i3:…`, `select:i3:…`;
   `_iterationPrefix()`, `_choiceKey()`). A choice stored without a namespace
-  (page built before this) moves to round 1 and is dropped from round 2 on;
+  (page built before this) moves to round 1 and is dropped from round 2 on (a strip names the questions
+  whose preselection now differs from it, `_showOldChoices()`);
   only controls outside the rounds keep plain keys. Screen ids, `{decisionId}-note` keys and annotation
   ids all repeat across rounds, and the shared feedback dock lives outside
   `section[data-iteration]` entirely, so an unnamespaced key means different
