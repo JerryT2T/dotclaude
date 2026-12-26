@@ -13,7 +13,7 @@
  *     parseUnmerged(text)  `git ls-files --unmerged -z` → [{ file, stages: { 1|2|3: mode } }]
  *     hasMarkerConflict(entry)  both sides still hold a regular file of the
  *       same mode — the only shape whose conflict lives in the file's text
- *     resolveText(content, source) → { content, resolved, ambiguous }
+ *     resolveText(content, source, own = 'HEAD') → { content, resolved, ambiguous }
  *     splitHunks(lines) → [string | { open, close, ours, base, theirs }], or
  *       null when a hunk cannot be told apart. For the ship's own resolvers
  *       (mcp-server/ship/lib): any label, base null without a ||||||| part.
@@ -107,16 +107,17 @@ function readHunk(lines, start, source, { open = 'HEAD', needBase = true } = {})
  * one ambiguous conflict: git says the file is unmerged, and nothing here
  * proves otherwise.
  * @param {string} content the file as the merge left it (diff3 markers)
- * @param {string} source the merged ref, as it was given to `git merge`
+ * @param {string} source the label of the merged side, as it was given to git
+ * @param {string} own the label of our side
  */
-function resolveText(content, source) {
+function resolveText(content, source, own = 'HEAD') {
   const lines = content.split('\n');
   const out = [];
   let resolved = 0;
   let ambiguous = 0;
   for (let i = 0; i < lines.length; i++) {
-    if (!isMarker(lines[i], '<<<<<<<', 'HEAD')) { out.push(lines[i]); continue; }
-    const { end, sections } = readHunk(lines, i, source);
+    if (!isMarker(lines[i], '<<<<<<<', own)) { out.push(lines[i]); continue; }
+    const { end, sections } = readHunk(lines, i, source, { open: own });
     const text = sections && settle(sections);
     if (!text) ambiguous++;
     else { resolved++; out.push(...text); }

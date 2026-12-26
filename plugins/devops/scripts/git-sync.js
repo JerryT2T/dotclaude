@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @script git-sync
- * @version 0.10.0
+ * @version 0.11.0
  * @plugin devops
  * @description Core git sync logic — fetch remote, merge parent chain into
  *   current branch. Supports branch hierarchy (feat/auth/login merges
@@ -10,11 +10,10 @@
  *   resolution (see deep-knowledge/merge-safety.md).
  *   Standalone: called by prompt.git.sync hook and session-start cron.
  *   `--explain` (do-batch merge): every no-merge exit names its reason.
- *   A merge that dies mid-checkout (its timeout, or its own error) never
- *   stays half-applied: what it wrote is put back (hooks/lib/git-sync-recover.js).
- *   Uncommitted work the merge would touch is parked in a local wip(sync)
- *   commit, and taken out of it again when the merge does not land
- *   (hooks/lib/git-sync-park.js).
+ *   The merge is computed beside the worktree and only its result lands, in one
+ *   step under git's index lock (hooks/lib/git-sync-land.js): commits, staged
+ *   files and saves made meanwhile stay what they are. Uncommitted versions of
+ *   files the merge writes become a local wip(sync) commit below it.
  *   A sync that never happened — a failed fetch, a failed behind-count probe,
  *   a diverged default branch — is "– skipped:", never "=".
  *   On the default branch itself it fast-forwards to its remote (#802), never
@@ -22,14 +21,11 @@
  */
 
 const { execFileSync } = require('child_process');
-const { existsSync, readFileSync, writeFileSync } = require('fs');
+const { existsSync, writeFileSync } = require('fs');
 const { join } = require('path');
-const {
-  writeTimeoutMs, gitRunner, firstErrorLine, refusedFiles, headState, releaseKilledIndexLock, restoreIncomingTree,
-} = require('../hooks/lib/git-sync-recover');
-const { recoverKilled, finished, setAside, putBack, park, unpark } = require('../hooks/lib/git-sync-park');
+const { writeTimeoutMs, gitRunner, firstErrorLine } = require('../hooks/lib/git-sync-recover');
+const { parkCommit, mergeCommits, land, recoverKilled } = require('../hooks/lib/git-sync-land');
 const { guardIgnored } = require('../hooks/lib/git-ignored-overlap');
-const { parseUnmerged, hasMarkerConflict, resolveText } = require('../hooks/lib/git-sync-conflicts');
 
 let cwd = process.cwd();
 
@@ -267,7 +263,11 @@ function shipInFlight() {
 }
 
 if (shipInFlight()) quit('a /do-ship run owns this worktree');
-const recovered = recoverKilled({ run: gitWrite, gitDir, noHooks: NO_HOOKS, branch, isBusy: repoBusy });
+const LAND = {
+  top: cwd, gitDir, branch, noHooks: NO_HOOKS, writeTimeout: seconds(WRITE_TIMEOUT_MS),
+  runner: env => gitRunner({ cwd, timeoutMs: WRITE_TIMEOUT_MS, env: { ...GIT_ENV, ...env } }),
+};
+const recovered = recoverKilled(LAND, { isBusy: repoBusy });
 if (recovered && recovered.running) quit('another sync is running in this worktree');
 if (recovered) leftover = `${recovered.ok ? '✓' : '✗'} earlier-sync → ${branch}: ${recovered.note}`;
 if (repoBusy()) quit('a merge/rebase/cherry-pick is in progress or the index has unmerged entries');
@@ -287,23 +287,6 @@ function getParentChain(branchName) {
     parents.push(parts.slice(0, i).join('/'));
   }
   return parents;
-}
-
-/**
- * Settle the conflicts of one file and stage it. False = it needs a reader;
- * what may be settled without one is decided in hooks/lib/git-sync-conflicts.js.
- * latin1 maps every byte to one character and back: a file in another encoding
- * keeps its bytes, where utf8 would write U+FFFD over them.
- */
-function resolveFile(file, source) {
-  try {
-    const { content, ambiguous } = resolveText(readFileSync(join(cwd, file), 'latin1'), source);
-    if (ambiguous) return false;
-    writeFileSync(join(cwd, file), content, 'latin1');
-  } catch {
-    return false;
-  }
-  return gitWrite(['--literal-pathspecs', 'add', '--', file]).ok;
 }
 
 /**
@@ -364,79 +347,15 @@ function listPaths(paths, max = 8) {
   return paths.length <= max ? paths.join(', ') : `${paths.slice(0, max).join(', ')} and ${paths.length - max} more`;
 }
 
-/**
- * A merge that failed without leaving a single conflicted file. That is a
- * FAILURE, not a conflict — reporting it as ⚠ used to hand the assistant the
- * full semantic-resolution procedure for an empty file list.
- *
- * Nor is it always "refused": a merge killed by the write timeout, or stopped
- * by its own error on a file it cannot write (a smudge filter, a Windows file
- * lock), dies mid-checkout with part of the incoming tree already on disk and
- * HEAD and index still on the old commit. That part is put back
- * (hooks/lib/git-sync-recover.js), so the worktree is never left half-merged,
- * and the reason says what actually happened.
- */
-function undoFailedMerge({ source, count, merge, lock, preHead }) {
-  const fail = reason => ({ source, commits: count, failed: true, reason });
-  const why = merge.timedOut ? '' : firstErrorLine(merge.err);
-  const cause = merge.timedOut
-    ? `merge timed out after ${seconds(WRITE_TIMEOUT_MS)}`
-    : `merge failed${why ? ` (${why})` : ''}`;
-  // Everything from here runs under the write ceiling, reads included: the
-  // machine that just outran the merge's budget would outrun 15 s here too,
-  // and a repair that gives up leaves the half-applied tree behind.
-  const topRes = gitWrite(['rev-parse', '--show-toplevel']);
-  const top = topRes.ok ? topRes.out.trim() : '';
-  const run = gitRunner({ cwd: top || cwd, timeoutMs: WRITE_TIMEOUT_MS, env: GIT_ENV });
-
-  const head = headState(run, preHead, source);
-  // Stopped after its ref update: the merge is in, only its epilogue was cut.
-  if (head === 'completed') return { source, commits: count };
-  if (head !== 'unchanged') {
-    return fail(`${cause}, and HEAD ${head === 'moved' ? 'moved meanwhile' : 'is unreadable'} — worktree left as is`);
-  }
-  if (lock === 'held') return fail(`${cause} — another process holds index.lock, worktree left as is`);
-
-  if (existsSync(join(gitDir, 'MERGE_HEAD'))) {
-    gitWrite(['merge', '--abort']);
-    // Same check as the other two abort sites: an abort that did not unwind
-    // leaves the worktree mid-merge, which the quiescence gate then reads as
-    // "busy" and silences every future sync in this worktree.
-    return fail(existsSync(join(gitDir, 'MERGE_HEAD'))
-      ? 'merge refused with no conflicted files, and the worktree is still mid-merge — run `git merge --abort`'
-      : `merge refused, no conflicted files${why ? ` — ${why}` : ''}`);
-  }
-
-  // Refused before the first write: nothing to put back, and the file git
-  // names holds somebody's newer content. Never offer a command that drops it.
-  const refused = merge.timedOut ? null : refusedFiles(merge.err);
-  if (refused && refused.length) return fail(`not merged, ${listPaths(refused)} changed meanwhile or is in the way; the file is untouched`);
-
-  if (!top) return fail(`${cause} — work tree root unreadable, check \`git status\``);
-  const rec = restoreIncomingTree({ run, top, preHead, source });
-  const undone = rec.restored.length + rec.removed.length;
-  const lockNote = lock === 'removed' ? ', stale index.lock removed' : '';
-  if (rec.error) return fail(`${cause} — could not check what it wrote (${rec.error}), check \`git status\``);
-  if (rec.manual.length) {
-    return fail(
-      `${cause} mid-checkout — put ${undone} file(s) back${lockNote}; needs manual repair: ${listPaths(rec.manual)} ` +
-      `(compare with \`git show ${source}:<path>\` and \`git show HEAD:<path>\`; neither matches, so it may hold your own newer edit)`
-    );
-  }
-  if (undone) return fail(`${cause} mid-checkout — worktree restored to ${preHead.slice(0, 7)} (${undone} file(s)${lockNote}); the next sync retries`);
-  if (merge.timedOut) return fail(`${cause} before it wrote anything${lockNote}; the next sync retries`);
-  return fail(`merge refused, no conflicted files${why ? ` — ${why}` : ''}`);
-}
-
 /** survival.writeIntent for the current branch; a failure must never stop the sync. */
-function writeIntentSnapshot() {
-  try { require('../hooks/lib/survival.js').writeIntent(cwd, branch); } catch { /* verdicts lean to "decision" without it — safe */ }
+function writeIntentSnapshot(rev) {
+  try { require('../hooks/lib/survival.js').writeIntent(cwd, branch, rev); } catch { /* verdicts lean to "decision" without it — safe */ }
 }
 
 // Try merging source into HEAD. Resolve trivial conflicts automatically,
 // warn only for genuinely ambiguous conflicts that need semantic resolution.
 // See deep-knowledge/merge-safety.md for the full resolution protocol.
-function tryMerge(source, { ffOnly = false } = {}) {
+function tryMerge(source, { ffOnly = false, attempt = 1 } = {}) {
   const probe = gitRead(['rev-list', '--count', `HEAD..${source}`]);
   // A failed probe is not "0 behind" — it is "unknown", and says so.
   if (!probe.ok) return { source, skipped: `behind-count probe failed (${readFailure(probe)})` };
@@ -463,67 +382,60 @@ function tryMerge(source, { ffOnly = false } = {}) {
   }
 
   if (ffOnly && overlap.length) return { source, skipped: `uncommitted changes overlap the incoming merge: ${listPaths(overlap)}` };
-  const result = mergeAroundWork(source, count, { ffOnly, overlap });
-  finished(gitDir); // whatever could not be put back is named in the result
-  ignored.restore();
-  return result;
-}
-
-/**
- * The merge with the uncommitted work out of its way: what overlaps is parked
- * in a commit, what is staged beside it is set aside (hooks/lib/git-sync-park.js).
- */
-function mergeAroundWork(source, count, { ffOnly, overlap }) {
-  const landed = r => !r.skipped && !r.failed && !r.conflict;
-  // A fast-forward leaves staged changes alone by itself.
-  if (ffOnly) return mergeSource(source, count, { ffOnly });
+  const failed = (reason, extra) => ({ source, commits: count, failed: true, reason, ...extra });
   const blocked = notNow();
   if (blocked) return { source, skipped: blocked };
 
-  // A refusal that left the index changed is news, not a quiet skip.
-  const refused = r => (r.staged ? { source, commits: count, failed: true, reason: r.reason } : { source, skipped: r.reason });
-  const opts = { run: gitWrite, top: cwd, gitDir, noHooks: NO_HOOKS, branch };
-  const aside = setAside(opts);
-  if (!aside.ok) return refused(aside);
-  const restage = (o = {}) => {
-    const { lost, older, ref } = putBack(aside, { ...o, isBusy: repoBusy });
-    return {
-      lost: lost.length ? `could not stage ${listPaths(lost)} again; the staged state is kept in ${ref}: \`git show ${ref}:<path>\`` : '',
-      older: older.length ? `an older staged version of ${listPaths(older)} is kept in ${ref}` : '',
-    };
+  // Everything up to land() happens in the object database (hooks/lib/git-sync-land.js):
+  // no way out before it leaves a trace in HEAD, index or worktree.
+  const head = git(['rev-parse', '--verify', '--quiet', 'HEAD']);
+  const theirs = git(['rev-parse', '--verify', '--quiet', `${source}^{commit}`]);
+  if (!head || !theirs) return { source, skipped: 'HEAD unreadable' };
+  const parked = parkCommit(LAND, { head, overlap, source });
+  if (!parked.ok) return { source, skipped: `uncommitted changes overlap the incoming merge: ${listPaths(overlap)} (${parked.reason})` };
+  const { ours } = parked;
+
+  let target = theirs;
+  let autoResolved = 0;
+  if (!gitWrite(['merge-base', '--is-ancestor', ours, theirs]).ok) {
+    if (ffOnly) return { source, skipped: 'a local commit was made meanwhile — not merging' };
+    const merged = mergeCommits(LAND, { ours, theirs, source });
+    if (merged.conflicts) {
+      return {
+        source, commits: count, conflict: true, files: merged.conflicts, partialResolve: merged.resolved,
+        workNote: overlap.length ? `your uncommitted changes to ${listPaths(overlap)} are untouched; git does not merge over them, so commit them first` : '',
+      };
+    }
+    if (!merged.ok) return failed(merged.reason);
+    target = merged.commit;
+    autoResolved = merged.autoResolved;
+  }
+
+  // git overwrites an ignored file without a word, so one that appeared while
+  // the merge was computed is looked for once more, right before the checkout.
+  const isBusy = () => {
+    const now = guardIgnored({ run: gitRead, top: cwd, source, dirty });
+    const same = now.identical && now.identical.join('\0') === ignored.identical.join('\0');
+    return notNow() || (same ? null : 'ignored files changed meanwhile');
   };
-
-  const parked = overlap.length ? park({ ...opts, source, overlap }) : { ok: true, empty: true };
-  if (!parked.ok) {
-    const { lost } = restage();
-    return refused({
-      staged: parked.staged || Boolean(lost),
-      reason: `uncommitted changes overlap the incoming merge: ${listPaths(overlap)} (${parked.reason})${lost ? ` — ${lost}` : ''}`,
-    });
+  const landed = land(LAND, { head, ours, target, overlap, identical: ignored.identical, source, isBusy });
+  if (landed.ok) {
+    // The survival check compares lost upstream hunks with what this branch
+    // itself had before the integration (survival.js).
+    if (!ffOnly) writeIntentSnapshot(ours);
+    return {
+      source, commits: count, autoResolved, parked: ours !== head,
+      stagedOlder: landed.older.length ? `an older staged version of ${listPaths(landed.older)} is kept in ${landed.ref}` : '',
+    };
   }
-
-  const result = mergeSource(source, count, { ffOnly });
-  if (landed(result)) {
-    const { lost, older } = restage({ parked: parked.blobs });
-    return { ...result, parked: !parked.empty, stagedLost: lost, stagedOlder: older };
-  }
-
-  // The merge did not land, so the commit made for it has no reason to stay.
-  const back = unpark(parked, { isBusy: repoBusy });
-  if (back.ok && !parked.empty) writeIntentSnapshot(); // it pointed at the commit just taken back
-  const { lost, older } = restage({ parked: back.ok ? null : parked.blobs });
-  const trouble = [
-    back.ok ? '' : `your uncommitted work stays parked in local commit ${parked.commit.slice(0, 7)} (${back.reason})`, lost, older,
-  ].filter(Boolean).join('; ');
-  if (trouble) {
-    // A skip is silent in background mode; work that is not where it was is not.
-    return result.skipped
-      ? { source, commits: count, failed: true, reason: result.skipped, workNote: trouble }
-      : { ...result, workNote: trouble };
-  }
-  if (parked.empty) return result;
-  const saved = back.saved.length ? ` (${listPaths(back.saved)} was saved meanwhile and is left as saved)` : '';
-  return { ...result, workNote: `your uncommitted work is back as it was${saved}` };
+  ignored.restore(); // undoing a checkout deletes them with the rest of what it added
+  // Somebody committed, staged or saved while the merge was computed: that
+  // work counts, so compute again on top of it.
+  if ((landed.moved || landed.refused) && attempt < 3) return tryMerge(source, { ffOnly, attempt: attempt + 1 }) || { source, skipped: 'merged by somebody else meanwhile' };
+  if (landed.moved) return { source, skipped: landed.moved };
+  return failed(landed.refused
+    ? `not merged, ${listPaths(landed.refused) || 'a local file'} changed meanwhile or is in the way; the file is untouched`
+    : landed.reason);
 }
 
 /** Why the index must not be written right now, or null. */
@@ -532,100 +444,6 @@ function notNow() {
   if (shipInFlight()) return 'a /do-ship run started meanwhile';
   if (outOfTime()) return 'the caller\'s time budget is nearly spent — the next sync retries';
   return null;
-}
-
-/** The merge itself, onto a tree without overlapping changes. */
-function mergeSource(source, count, { ffOnly }) {
-  // The gates at the top of this file ran before a fetch per parent, and a
-  // fetch takes seconds. A /do-ship or a rebase started in that window would be
-  // invisible to them, so ask again with the index about to be written.
-  const blocked = notNow();
-  if (blocked) return { source, skipped: blocked };
-
-  // What a merge that dies half-way is put back to, and when it started (an
-  // index.lock written after this moment is the merge's own).
-  const preHead = git(['rev-parse', 'HEAD']);
-  if (!preHead) return { source, skipped: 'HEAD unreadable' };
-  const startedAt = Date.now();
-
-  // Both git calls that write run with hooks disabled: this process is
-  // detached and has no console, so a repo hook that prompts cannot be
-  // answered, and one that rejects — a commitlint `commit-msg` refusing git's
-  // auto-generated "Merge remote-tracking branch …" subject is the obvious
-  // case in a repo with this plugin's own conventions — would turn every clean
-  // sync into a ✗ repeating for as long as main stays ahead. Hook policy
-  // belongs to the commits the user makes, not to a background fast-forward of
-  // their own default branch.
-  // Snapshot the own tip BEFORE the integration: the survival check compares
-  // the lost upstream hunks with what this branch itself changed (survival.js).
-  if (!ffOnly) writeIntentSnapshot();
-  // diff3 for this call whatever the user configured: resolveText needs the
-  // base section, and zdiff3 moves lines both sides share out of the hunk while
-  // the base keeps them, so "unchanged from base" would be read wrongly.
-  const merge = gitWrite([...NO_HOOKS, '-c', 'merge.conflictstyle=diff3', 'merge', ...(ffOnly ? ['--ff-only'] : []), source, '--no-edit', '--quiet']);
-  if (merge.ok) {
-    return { source, commits: count };
-  }
-  // A child killed by the timeout could not remove its index.lock (Windows),
-  // and every step below needs the index.
-  const lock = releaseKilledIndexLock({ gitDir, startedAt, timedOut: merge.timedOut });
-
-  // Merge conflicted — try resolving trivial conflicts
-  const files = parseUnmerged(gitRead(['ls-files', '--unmerged', '-z']).out);
-
-  if (files.length === 0) return undoFailedMerge({ source, count, merge, lock, preHead });
-
-  const ambiguousFiles = files.filter(f => !hasMarkerConflict(f) || !resolveFile(f.file, source)).map(f => f.file);
-
-  if (ambiguousFiles.length > 0) {
-    // Some conflicts couldn't be resolved — abort and warn
-    gitWrite(['merge', '--abort']);
-
-    // Verify the abort actually unwound the merge. Deliberately NOT
-    // `status --porcelain`: that reports untracked files and any unrelated
-    // work in progress, so a single scratch file next to a real conflict used
-    // to downgrade the ⚠ to ✗ — and ✗ is classified as an error, which means
-    // the conflict procedure never reached the assistant for the one case this
-    // whole feature exists to handle.
-    if (existsSync(join(gitDir, 'MERGE_HEAD'))) {
-      return { source, commits: count, failed: true, reason: 'merge --abort did not unwind the merge' };
-    }
-
-    return {
-      source,
-      commits: count,
-      conflict: true,
-      files: ambiguousFiles,
-      partialResolve: files.length - ambiguousFiles.length,
-    };
-  }
-
-  // All conflicts resolved — complete the merge. The commit is checked, not
-  // assumed: a consumer repo's pre-commit hook runs here too, in a detached,
-  // console-less process, and a hook that fails (or blocks on a prompt until
-  // the write timeout) leaves MERGE_HEAD in place. Reporting ✓ then would hand
-  // the user's next `git commit` a merge commit they never made.
-  const commitStartedAt = Date.now();
-  const commit = gitWrite([...NO_HOOKS, 'commit', '--no-edit']);
-  if (!commit.ok || existsSync(join(gitDir, 'MERGE_HEAD'))) {
-    // Unwind before giving up. Returning with MERGE_HEAD still in place would
-    // leave the worktree mid-merge, and the quiescence gate at the top of this
-    // file would then silence every future sync in it — the failure path
-    // wedging the whole feature shut, in the one place nobody looks. A commit
-    // killed by its timeout left its index.lock, which would block the abort.
-    releaseKilledIndexLock({ gitDir, startedAt: commitStartedAt, timedOut: commit.timedOut });
-    gitWrite(['merge', '--abort']);
-    const stuck = existsSync(join(gitDir, 'MERGE_HEAD'));
-    return {
-      source,
-      commits: count,
-      failed: true,
-      reason: stuck
-        ? 'conflicts resolved but the merge commit failed — the worktree is still mid-merge, run `git merge --abort`'
-        : 'conflicts resolved but the merge commit failed — the merge was rolled back',
-    };
-  }
-  return { source, commits: count, autoResolved: files.length };
 }
 
 /**
@@ -759,7 +577,6 @@ for (const parent of sources) {
     const resolvedNote = result.autoResolved ? `, ${result.autoResolved} conflict(s) auto-resolved` : '';
     const olderNote = result.stagedOlder ? ` (${result.stagedOlder})` : '';
     messages.push(`✓ ${parent} → ${branch}: ${result.commits} commit(s)${resolvedNote}${parkNote}${olderNote}`);
-    if (result.stagedLost) messages.push(`✗ ${parent} → ${branch}: merged, but ${result.stagedLost}`);
   }
 }
 
