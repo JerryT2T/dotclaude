@@ -36,7 +36,7 @@ test("finds a project whose first prompt is larger than the first read", () => {
   fs.mkdirSync(d, { recursive: true });
   const lines = [{ type: "queue-operation", content: "ü".repeat(100_000) }, { type: "user", message: { content: "x".repeat(300_000) }, cwd }];
   fs.writeFileSync(path.join(d, "s.jsonl"), lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
-  expect(recentProjects({ root }).map((p) => p.path)).toEqual([cwd]);
+  expect(recentProjects({ root }).map((p) => p.path)).toEqual([cwd.replace(/\\/g, "/")]);
 });
 
 test("skips Claude Desktop scratch workspaces", () => {
