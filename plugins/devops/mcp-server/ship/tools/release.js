@@ -216,6 +216,25 @@ function reenableRecordedWorkflows(cwd, result, { revoking = false } = {}) {
   }
 }
 
+/** `commit` is in the history of `ref`. An object a shallow clone does not have counts as contained: no proof, no refusal. */
+function containsCommit(commit, ref, opts) {
+  if (gitTry(["cat-file", "-e", `${commit}^{commit}`], opts) === null) {
+    return gitTry(["rev-parse", "--is-shallow-repository"], opts)?.trim() === "true";
+  }
+  return gitTry(["merge-base", "--is-ancestor", commit, ref], opts) !== null;
+}
+
+/**
+ * The tag's commit came in with this merge: the merge commit itself or, for a rebase merge, one
+ * of the commits it added. Without either sha to compare the tag's existence has to do.
+ */
+export function tagsThisMerge(commit, mergeSha, baseBefore, opts) {
+  if (!commit || !mergeSha || commit === mergeSha) return true;
+  if (!baseBefore) return false;
+  return gitTry(["merge-base", "--is-ancestor", commit, mergeSha], opts) !== null
+    && gitTry(["merge-base", "--is-ancestor", commit, baseBefore], opts) === null;
+}
+
 export async function handler(params) {
   const { base, body, releaseNotes, commitMessage, mergeStrategy, skipChecks, checksTimeoutSec } = params;
   // Clamp rather than reject: by the time we get here preflight, build and the
@@ -874,7 +893,24 @@ export async function handler(params) {
     // after the merge below instead, #442; the local branch stays with the
     // worktree: the Desktop app owns that lifecycle, ship_hygiene / auto-cleanup the rest)
     const worktree = isWorktree(opts);
-    const merge = mergePR(pr.number, base, opts, { skipDeleteBranch: worktree, strategy: mergeStrategy, headBranch: branch });
+    // A cloud container shares neither landing lock nor ship turn with other machines: a ship
+    // elsewhere can have taken this version since the bump. A tag on a commit this branch does
+    // not contain is such a ship; re-using the own last version (bump "none") is not.
+    if (isCloudSession() && !intermediate && tag) {
+      const listed = gitTry(["ls-remote", "--tags", "origin", `alpha/${tag}`, `alpha/${tag}^{}`], { ...opts, timeout: NETWORK_TIMEOUT });
+      const taken = listed ? parseLsRemoteTagOutput(listed, `alpha/${tag}`) : null;
+      if (taken && !containsCommit(taken, "HEAD", opts)) {
+        result.success = false;
+        result.reason = "version-taken";
+        result.error = `alpha/${tag} already names ${taken.slice(0, 8)}, a ship from another machine. PR #${pr.number} left OPEN, NOT merged. ` +
+          `Bump past ${tag} (ship_version_bump), commit, push and ship again.`;
+        return result;
+      }
+    }
+    const baseBeforeMerge = gitTry(["rev-parse", `origin/${base}`], opts)?.trim() || null;
+    const headSha = gitTry(["rev-parse", "HEAD"], opts)?.trim() || null;
+    // `headSha`: over REST GitHub refuses the merge when the branch got a commit nobody tested here.
+    const merge = mergePR(pr.number, base, opts, { skipDeleteBranch: worktree, strategy: mergeStrategy, headBranch: branch, headSha });
     // The merge is the irreversible step. From here on the result MUST carry
     // merged + mergeSha whatever else fails (#398, #372 contract): a caller
     // reading a bare success:false after this line would retry (double-ship)
@@ -1101,12 +1137,18 @@ export async function handler(params) {
         const cloudRefused = !!e.permanent && isCloudSession();
         const hasTagWorkflow = cloudRefused && existsSync(join(cwd, ".github", "workflows", "tag-on-version.yml"));
         let polled = false;
+        let foreign = null;
         if (hasTagWorkflow) {
           const attempts = params.tagPollAttempts ?? 6;
           const delayMs = params.tagPollDelayMs ?? 10_000;
-          for (let i = 0; i < attempts && !polled; i++) {
-            try { polled = getRemoteTagRest(channelTag, opts).exists; } catch { /* read blip — next poll */ }
-            if (!polled && i < attempts - 1 && delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
+          for (let i = 0; i < attempts && !polled && !foreign; i++) {
+            try {
+              const found = getRemoteTagRest(channelTag, opts, { commit: true });
+              // The name alone proves nothing: another ship may own it (bump "none", a race).
+              if (found.exists && tagsThisMerge(found.commit, merge.fullSha, baseBeforeMerge, opts)) polled = true;
+              else if (found.exists) foreign = found.commit;
+            } catch { /* read blip — next poll */ }
+            if (!polled && !foreign && i < attempts - 1 && delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
           }
         }
         if (polled) {
@@ -1114,6 +1156,10 @@ export async function handler(params) {
           result.tagCreatedBy = "ci";
           result.tagWarning = `${channelTag} was created by .github/workflows/tag-on-version.yml (the cloud session cannot push tags).`;
           delete result.tagError;
+        } else if (foreign) {
+          result.tagWarning =
+            `Tag ${channelTag} already exists on remote but points at ${foreign.slice(0, 8)}, not this merge (${String(result.mergeSha).slice(0, 8)}) — ` +
+            `it was NOT moved. This ship is untagged; bump the version or tag the merge commit by hand.`;
         } else {
           result.tagHandoff = tagHandoff({
             channelTag, channel: "alpha", version: tag.replace(/^v/, ""),

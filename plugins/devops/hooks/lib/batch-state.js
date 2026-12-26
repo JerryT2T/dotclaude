@@ -375,6 +375,25 @@ function readNotes(cwd) {
   return out;
 }
 
+/** The project folder every thread of a Claude Project shares; it outlives the container. */
+const SHARED_DIR = '/mnt/project-files';
+
+const sharedNotesPath = (cwd, shared = SHARED_DIR) =>
+  path.join(shared, 'devops', `batch-${path.basename(path.dirname(claudeDir(cwd)))}.md`);
+
+/**
+ * Copy the notes out of a cloud container, one file per repo.
+ * @returns {string} the copy's path, '' when there is no shared folder or no notes
+ */
+function shareNotes(cwd, shared = SHARED_DIR) {
+  const file = notesPath(cwd);
+  if (!fs.existsSync(file) || !fs.existsSync(shared)) return '';
+  const dest = sharedNotesPath(cwd, shared);
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  fs.copyFileSync(file, dest);
+  return dest;
+}
+
 function countNotes(cwd) { return readNotes(cwd).length; }
 
 function clearNotes(cwd) {
@@ -389,6 +408,7 @@ function archiveNotes(cwd, stampSource) {
     .toISOString().replace(/[:.]/g, '-');
   const dest = path.join(claudeDir(cwd), `batch-${stamp}.md`);
   fs.renameSync(file, dest);
+  if (process.env.CLAUDE_CODE_REMOTE === 'true') try { fs.unlinkSync(sharedNotesPath(cwd)); } catch { /* no copy outside this container */ }
   // Image copies of long-finished collections go now (#490) — never those of
   // the collection just archived, which the hand-off still points at.
   try { pruneAssets(cwd); } catch { /* housekeeping only */ }
@@ -1307,6 +1327,7 @@ function willBeCollected(hookInput) {
 }
 
 module.exports = {
+  shareNotes,
   DEFAULTS,
   HARNESS_RESERVED_PREFIXES,
   MACHINE_PATTERNS,

@@ -358,9 +358,14 @@ function parseValue(fullKey, raw) {
  * @returns {string}
  */
 function mainCheckoutRoot(cwd) {
-  const start = path.resolve(cwd || process.cwd());
-  const root = findRepoRoot(start);
-  if (!root) return start;
+  let start = path.resolve(cwd || process.cwd());
+  let root = findRepoRoot(start);
+  if (!root) {
+    // Cloud container: the session starts above its only clone (lib/environment.js).
+    root = require('./environment').cloudRepo({ cwd: start }).root;
+    if (!root) return start;
+    start = root;
+  }
   try {
     if (samePath(root, os.homedir()) && !samePath(start, root)) return start;
   } catch { /* no home dir — keep the repo root */ }

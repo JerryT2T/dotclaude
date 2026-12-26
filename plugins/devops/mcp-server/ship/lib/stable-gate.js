@@ -16,6 +16,8 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+const { ghCommand } = createRequire(import.meta.url)("../../../scripts/lib/gh.js");
+
 const HOUR = 3_600_000;
 export const QUIET_HOURS = 72;
 export const LATENCY_DAYS = 3;
@@ -159,7 +161,7 @@ export function formatGate(result) {
 // --- default readers (production) -------------------------------------------
 
 function ghRun(args, cwd) {
-  return execFileSync("gh", args, { windowsHide: true, cwd, encoding: "utf8", timeout: 30_000, stdio: ["pipe", "pipe", "pipe"] });
+  return execFileSync(...ghCommand(args), { windowsHide: true, cwd, encoding: "utf8", timeout: 30_000, stdio: ["pipe", "pipe", "pipe"] });
 }
 
 /** Production dependencies for `cwd` / candidate `sha`. */

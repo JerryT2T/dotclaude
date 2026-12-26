@@ -60,6 +60,14 @@ function spawnWatcher() {
   } catch { /* fail open */ }
 }
 
+/** In a Claude Project thread the same work can run in the cloud; a plain local session has no such choice. */
+function cloudOffer(hook) {
+  try { if (!require('../lib/project-thread').isMarked(hook.session_id)) return ''; } catch { return ''; }
+  const cli = path.resolve(__dirname, '..', '..', 'scripts', 'handoff.js').replace(/\\/g, '/');
+  return 'When the wait gets long and the rest needs nothing of this computer, offer the person ONCE to go on in the cloud. On a yes: '
+    + `node "${cli}" write --left "…" --why "…" --push, then hand its note to the coordinator.\n`;
+}
+
 function main(hook, deps = {}) {
   const shell = SHELLS[hook.tool_name];
   if (!shell) return null;
@@ -136,6 +144,7 @@ function main(hook, deps = {}) {
       + `Recorded as ${rec.id}. Arm the waker NOW, before this turn ends: run node "${cli}" wait ${rec.id} --timeout 60m with Bash run_in_background (bounded; exit 0 = admitted, 2 = still pressed after the timeout). `
       + 'Its task notification is what wakes this session when the resources are free: a session that ends its turn on a deferred step without it stays idle until the person writes again (a live idle session is never resumed). '
       + `On exit 0 re-run the SAME command yourself, unchanged, from this session and directory and within ${passMin} min, under normal permissions (the gate lets it through once).\n`
+      + cloudOffer(hook)
       + 'Do NOT start it another way; defer the steps that depend on its result, report them as open, and continue with other work while the waiter runs.'),
   };
 }

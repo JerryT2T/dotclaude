@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.460.0] — 2026-12-26
+
+### Added
+- Cloud threads: the plugin now works in claude.ai cloud containers. It finds the repo below the start folder, leaves out what only fits a shared computer, and keeps edits on `main` blocked there too.
+- Cloud profile: your computer can write channel, delegation, language and thread location into the repo (`.claude/devops-cloud.json`), so cloud threads behave like it. On request only.
+- "devops status" in a cloud thread shows version, channel, repo, wake-up route and GitHub access.
+- Handoff note between cloud and computer with branch, commit, rest and last test result. Pushing it to a public repo needs your consent.
+- Headless UI check with screenshot, console and network errors, always reported as "headless".
+- Long runs in the cloud work through a fixed task queue, because usage limits cannot be measured there.
+
+### Changed
+- Cloud threads start without `npm install`: the packages of the devops server are bundled.
+- When the load governor names a wait, a local Claude Projects thread can offer to move the rest to the cloud.
+
+### Fixed
+- Ship: a release tag counts only when it sits on the ship's own merge, the merge is tied to the checked commit, and a version taken in the meantime is noticed before the merge.
+- Cloud threads: issues and PRs are read over REST where GitHub refuses the usual `gh` commands. A refused query is reported as unknown, never as "nothing found".
+- Cloud threads: questions and collected notes reach you in the thread, and no skill promises a wake-up that cannot happen.
+
+### Internal
+- Hook tests run in a simulated cloud container, with a CI job of their own.
+
 ## [0.459.1] — 2026-12-24
 
 ### Fixed

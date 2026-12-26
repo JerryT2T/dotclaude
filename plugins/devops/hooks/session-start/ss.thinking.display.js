@@ -34,6 +34,8 @@ function ensureOptOut(settings) {
 }
 
 function main(settingsPath = join(homedir(), ".claude", "settings.json")) {
+  // Cloud container: ss.permissions.ensure writes this key too (one writer, no lost update).
+  if (require("../lib/environment.js").isCloud()) return false;
   // Like ss.permissions.ensure: never create a settings file just for this.
   if (!existsSync(settingsPath)) return false;
   let settings;

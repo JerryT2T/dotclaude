@@ -11,10 +11,28 @@ A project has one coordinator (the project chat) and threads that do the work. O
 | Place | Runs where | devops loaded? |
 |---|---|---|
 | Thread on this computer ("Work locally") | a Claude Code session here, started over Remote Control, in ONE folder the person picked (may be a non-repo parent folder; several threads may share it) | yes: hooks, MCP server, skills and settings of this machine (measured 2026-11-21) |
-| Cloud thread | a cloud container, own clone and branch | only when the plugin is enabled for the claude.ai account (claude.ai > Plugins; a project has no Plugins tab). Per the official doc a cloud thread loads the repo's `CLAUDE.md`, `.claude/CLAUDE.md`, root `.claude/rules/`, skills, agents and commands (with exceptions), but runs no repo hooks and loads no `.mcp.json` servers. Whether a plugin's hooks run is not documented and not tested |
+| Cloud thread | a cloud container, own clone and branch | only when the plugin is enabled for the claude.ai account (claude.ai > Plugins; a project has no Plugins tab). Per the official doc a cloud thread loads the repo's `CLAUDE.md`, `.claude/CLAUDE.md`, root `.claude/rules/`, skills, agents and commands (with exceptions), but runs no repo hooks and loads no `.mcp.json` servers. The hooks and the MCP server of the account's devops copy do run (measured 2026-12-26), § Cloud container |
 | Coordinator (project chat) | a cloud session | no. It gets the project instructions (Project settings > Memory, 16,000 characters) and nothing from this machine |
 
 What a cloud thread needs without the plugin comes from the repo: `.claude/rules/devops.md` (`scripts/cloud-rules.js`; a new repo gets it with project setup; in an established one `ship_preflight` reports it missing and it lands in its own commit) and the rules do-learn stores under `.claude/rules/` (`skills/do-learn/deep-knowledge/routing-details.md`).
+
+## Cloud container
+
+`hooks/lib/environment.js` `isCloud()` (`CLAUDE_CODE_REMOTE=true`) is the one switch. Everything below exists only there; on the computer nothing of it runs (`hooks/cloud/compare-local.js` compares every reply with another checkout, `hooks/cloud/cloud.test.js` tests both sides).
+
+| Topic | What holds | Code |
+|---|---|---|
+| Repository | the session starts in the folder above the clone: hooks and MCP tools go to the clone; several clones → the touched file decides, nothing is guessed | `environment.js`, `dispatch.js` |
+| Settings | the home folder is empty: channel, delegation, language, thread location come from `.claude/devops-cloud.json` in the repo, written on the computer with `scripts/cloud-profile.js write` | `hooks/lib/cloud-profile.js` |
+| Rules of the place | one `[cloud]` block at every session start (questions, waiting, pushing, GitHub, UI, computer) | `ss.cloud.rules` |
+| Wake-up | the container is replaced after about 10 to 15 idle minutes and takes every cron with it. `send_later` survives, but is refused in a thread linked to the computer: then nothing wakes it and no reply promises that. A far timer of a devops skill is refused, `wakeId=` makes a wake count once | `hooks/lib/cloud-wake.js` |
+| GitHub | GraphQL answers 403. Plugin code goes through `scripts/lib/gh.js`, skills through `scripts/gh-rest.js` (arguments and JSON of gh). An error is unknown, never "nothing found" | `scripts/gh-rest.js` |
+| Pull request | its state is read again at a prompt (at most every 5 minutes) and said when it changed | `prompt.cloud.state` |
+| MCP server | links the packages in `mcp-server/vendor/modules`, no `npm install`. After a change of `mcp-server/package.json` run `scripts/build-mcp-vendor.mjs` | `mcp-server/lib/ensure-deps.js` |
+| UI | `scripts/ui-check.js`: headless Chromium, reported as such | |
+| Long runs | `scripts/task-queue.js`: a list with a fixed end, kept in the project's shared folder | `modes/burn.md` § Cloud |
+| Hand-over | `scripts/handoff.js write` / `check`, both directions. The computer pushes only with `--push`, into a public repository only after `consent on` | |
+| Diagnosis | "devops status" → version, channel, repository, wake-up, GitHub in five lines | `scripts/cloud-status.js` |
 
 ## Local threads first
 

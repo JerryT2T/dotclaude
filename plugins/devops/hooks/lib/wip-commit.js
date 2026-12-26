@@ -183,4 +183,4 @@ async function wipCommit(wt, message, { detached } = {}) {
   }
 }
 
-module.exports = { wipCommit, snapshotCommit, savablePaths, inProgress, isProtected, defaultBranch, git, MAX_FILE_BYTES };
+module.exports = { SECRET, SECRET_CONTENT, wipCommit, snapshotCommit, savablePaths, inProgress, isProtected, defaultBranch, git, MAX_FILE_BYTES };

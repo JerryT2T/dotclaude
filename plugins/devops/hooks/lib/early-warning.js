@@ -35,6 +35,7 @@ const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { keyFor } = require('./git-sync-bg');
+const { ghCommand } = require('../../scripts/lib/gh');
 
 const FLOOR_MS = 30 * 60 * 1000;
 const PREFIX = 'dotclaude-devops-early-warning';
@@ -91,7 +92,7 @@ function regionsOverlap(a, b) {
 
 function candidates(run, ghJson, branch) {
   if (ghJson) {
-    const gh = run('gh', ['pr', 'list', '--state', 'open', '--limit', String(MAX_CANDIDATES), '--json', 'headRefName,number,author'], 20000);
+    const gh = run(...ghCommand(['pr', 'list', '--state', 'open', '--limit', String(MAX_CANDIDATES), '--json', 'headRefName,number,author']), 20000);
     if (gh.ok) {
       try {
         const list = JSON.parse(gh.out);

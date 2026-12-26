@@ -60,6 +60,8 @@ const until = (fn) => vi.waitFor(() => { if (!fn()) throw new Error("not yet"); 
 const armed = (p) => until(() => [...p.shadow().querySelectorAll(".auto")]
   .some((e) => e.textContent.startsWith("Geht von selbst") && e.style.display !== "none"));
 
+const unmetOnRecord = (p, id) => until(() => (JSON.parse(p.session().__wg || "{}").unmet || []).includes(id));
+
 describe("the panel moves on by itself", () => {
   test("a met signal advances without a click, and only quietly", async () => {
     const p = page({ url: "https://site.example/settings", plan: PLAN.slice(1) });
@@ -137,7 +139,8 @@ describe("Weiter is checked on the spot", () => {
 
   test("the person is ahead: a later proven step takes the earlier ones along", async () => {
     const p = page({ plan: PLAN });
-    await new Promise((r) => setTimeout(r, 1700));
+    // On record first: a fixed wait was too short on a slow CI runner.
+    await unmetOnRecord(p, "3");
     p.show("<h2>Key created</h2>"); // step 3 done, 1 and 2 no longer provable
     p.btn("Weiter").click();
     expect(p.id()).toBe("4");
@@ -221,7 +224,7 @@ describe("gates wait for Claude", () => {
 
   test("a hold step with a signal reports itself, but does not move", async () => {
     const p = page({ plan: [step("1", { hold: true, expect: { text: "Saved" } }), step("2", { hold: true })] });
-    await new Promise((r) => setTimeout(r, 1700));
+    await unmetOnRecord(p, "1");
     p.show("<p>Saved</p>");
     await until(() => (p.status() || "").includes("Claude prüft"));
     expect(p.id()).toBe("1");

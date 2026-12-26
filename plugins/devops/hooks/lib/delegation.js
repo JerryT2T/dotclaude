@@ -17,7 +17,8 @@
  *     1. env DOTCLAUDE_DELEGATION / EVAL_DOTCLAUDE_DELEGATION (eval runs)
  *     2. <project>/.claude/delegation.json   { "mode": "off" | "ask" | "auto" }
  *     3. ~/.claude/delegation.json           same shape, machine-wide
- *     4. auto
+ *     4. a cloud container's `.claude/devops-cloud.json` (lib/cloud-profile.js)
+ *     5. auto
  *   A record that exists but is unreadable or names an unknown mode resolves
  *   to `ask` and says so: the user reached for the switch, so silently
  *   staying on `auto` would be wrong, and silently going `off` would hide a
@@ -47,7 +48,7 @@ function readRecord(file) {
 
 /**
  * @param {{cwd?: string, home?: string, env?: object}} [opts]
- * @returns {{mode: string, source: 'env'|'project'|'global'|'default'|'invalid', scope: 'project'|'global'|null}}
+ * @returns {{mode: string, source: 'env'|'project'|'global'|'cloud-profile'|'default'|'invalid', scope: 'project'|'global'|null}}
  *   `scope` names the record consulted (also for an invalid one); null for env/default.
  */
 function readDelegation({ cwd = process.cwd(), home = os.homedir(), env = process.env } = {}) {
@@ -62,6 +63,10 @@ function readDelegation({ cwd = process.cwd(), home = os.homedir(), env = proces
   if (g.mode) return { mode: g.mode, source: 'global', scope: 'global' };
   if (g.invalid) return { mode: 'ask', source: 'invalid', scope: 'global' };
 
+  // Cloud container: the home folder is empty, the repo's cloud profile carries the machine-wide switch.
+  const cloud = env.CLAUDE_CODE_REMOTE === 'true' && require('./cloud-profile').readProfile({ cwd, env }).delegation;
+  if (cloud) return { mode: cloud, source: 'cloud-profile', scope: null };
+
   return { mode: 'auto', source: 'default', scope: null };
 }
 
@@ -71,6 +76,7 @@ const FILE = { project: '.claude/delegation.json', global: '~/.claude/delegation
 function origin(d) {
   if (d.source === 'env') return 'env';
   if (d.source === 'default') return 'default';
+  if (d.source === 'cloud-profile') return '.claude/devops-cloud.json';
   return d.source === 'invalid' ? `${FILE[d.scope]} invalid → ask` : FILE[d.scope];
 }
 

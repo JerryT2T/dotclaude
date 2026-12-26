@@ -19,6 +19,7 @@
 
 const { execFileSync } = require('child_process');
 const { contentInBase } = require('./content-landed');
+const { ghCommand } = require('./gh');
 
 const GIT_TIMEOUT = 8000;
 const GH_TIMEOUT = 8000;
@@ -47,8 +48,8 @@ function baseRef(cwd) {
 /** PRs (any state) whose head is `branch`; null when gh is missing, offline or unauthenticated. */
 function ghPrs(cwd, branch) {
   try {
-    const out = execFileSync('gh', ['pr', 'list', '--head', branch, '--state', 'all', '--limit', '20',
-      '--json', 'number,state,headRefOid'], { windowsHide: true, cwd, encoding: 'utf8', timeout: GH_TIMEOUT,
+    const out = execFileSync(...ghCommand(['pr', 'list', '--head', branch, '--state', 'all', '--limit', '20',
+      '--json', 'number,state,headRefOid']), { windowsHide: true, cwd, encoding: 'utf8', timeout: GH_TIMEOUT,
       stdio: ['ignore', 'pipe', 'ignore'] });
     const list = JSON.parse(out);
     return Array.isArray(list) ? list : null;

@@ -141,9 +141,17 @@ function decide({ mode, said, held = false }) {
   return LINE;
 }
 
+/** In a cloud container the platform's own rule applies: pushed work gets its pull request at once. */
+const PR_LINE_CLOUD =
+  '[thread-pr] Cloud container: after a push open the pull request at once, as your session instructions say, ' +
+  'with the ship tool `ship_open_pr` or `gh api repos/<owner>/<repo>/pulls`. `gh pr create` / `gh pr merge` fail here ' +
+  '(GitHub allows only REST) and are blocked by devops. Merging, the version number and tags belong to the ship step (do-ship), ' +
+  'only when the person asked to ship.';
+
 /** @returns {string|null} the PR line once per thread session, or null. */
-function prNotice({ mode, said }) {
-  return mode !== 'on' || said ? null : PR_LINE;
+function prNotice({ mode, said, cloud = false }) {
+  if (mode !== 'on' || said) return null;
+  return cloud ? PR_LINE_CLOUD : PR_LINE;
 }
 
 const scriptCmd = (pluginRoot, projectId) =>
@@ -235,7 +243,7 @@ if (require.main === module) {
       }
       try {
         const prSaid = readSessionFile(PR_FLAG, hook.session_id, { exact: true }) !== null;
-        const pr = prNotice({ mode, said: prSaid });
+        const pr = prNotice({ mode, said: prSaid, cloud: require('../lib/environment').isCloud() });
         if (pr) {
           try { writeSessionFile(sessionFile(PR_FLAG, hook.session_id), '1'); } catch { /* advisory */ }
           parts.push(pr);
@@ -269,4 +277,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { decide, prNotice, PR_LINE, PR_FLAG, hint, blockCheck, nameProject, LINE, FLAG, HINT_TEXT, BLOCK_TEXT, SENT_TEXT, setupSentText };
+module.exports = { decide, prNotice, PR_LINE, PR_LINE_CLOUD, PR_FLAG, hint, blockCheck, nameProject, LINE, FLAG, HINT_TEXT, BLOCK_TEXT, SENT_TEXT, setupSentText };

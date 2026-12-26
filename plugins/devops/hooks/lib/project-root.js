@@ -61,11 +61,17 @@ function findRepoRoot(cwd) {
 function projectRoot(cwd) {
   const start = path.resolve(cwd || process.cwd());
   const root = findRepoRoot(start);
-  if (!root) return start;
+  // Cloud container: the session starts above its only clone (lib/environment.js).
+  if (!root) return cloudRoot(start) || start;
   try {
     if (samePath(root, os.homedir()) && !samePath(start, root)) return start;
   } catch { /* no home dir — keep the repo root */ }
   return root;
+}
+
+/** The clone a cloud session works on when `cwd` lies above it; null everywhere else. */
+function cloudRoot(cwd) {
+  try { return require('./environment').cloudRepo({ cwd }).root; } catch { return null; }
 }
 
 /** `<projectRoot(cwd)>/.claude` */
@@ -86,7 +92,7 @@ function projectClaudeDir(cwd) {
  */
 function stateClaudeDir(cwd) {
   const start = path.resolve(cwd || process.cwd());
-  if (findRepoRoot(start)) return projectClaudeDir(start);
+  if (findRepoRoot(start) || cloudRoot(start)) return projectClaudeDir(start);
   const key = process.platform === 'win32' ? start.toLowerCase() : start;
   const tag = require('crypto').createHash('sha1').update(key).digest('hex').slice(0, 10);
   const name = (path.basename(start) || 'root').replace(/[^A-Za-z0-9._-]/g, '_');

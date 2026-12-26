@@ -53,8 +53,11 @@ function parseEntries(list) {
 function read(opts = {}) {
   let v = {};
   try { v = cfg().load(opts.cwd, { home: opts.home }).values.threadLocation || {}; } catch { /* defaults */ }
+  let stored = v.default;
+  // Cloud container: no global settings file, the repo's cloud profile stands in.
+  try { stored = require('./cloud-profile').readProfile({ cwd: opts.cwd }).threadLocation || stored; } catch { /* the default */ }
   return {
-    global: VALUES.includes(v.default) ? v.default : DEFAULT,
+    global: VALUES.includes(stored) ? stored : DEFAULT,
     projects: parseEntries(v.projects),
   };
 }

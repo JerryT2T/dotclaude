@@ -59,7 +59,7 @@
 // A lib that fails to load (half-written during a plugin update, version skew)
 // makes this hook a silent no-op instead of a hook error on every Bash call
 // (AUD-028).
-let gitOut, gitRun, hasNoCommits, isFirstCommitOnly, insideSafe, sentinelActive, isLinkedWorktree, gitCommonDir, samePath, isFastForwardOfMain, branchFix, foreignFix, threadWorktreeFor, ownWorktreeDecided, BYPASS, gitCommandRe, matchesGitCommand, gitSegments, unattributedGitWrite, WORD_END, remoteDeleteTargets;
+let gitOut, gitRun, hasNoCommits, isFirstCommitOnly, insideSafe, sentinelActive, isLinkedWorktree, gitCommonDir, samePath, isFastForwardOfMain, branchFix, foreignFix, threadWorktreeFor, ownWorktreeDecided, BYPASS, isCloud, gitCommandRe, matchesGitCommand, gitSegments, unattributedGitWrite, WORD_END, remoteDeleteTargets;
 try {
   require('../lib/plugin-guard');
   ({ gitCommandRe, matchesGitCommand, gitSegments, unattributedGitWrite, isFastForwardOfMain, WORD_END, remoteDeleteTargets } = require('../lib/ship-guard-match'));
@@ -69,6 +69,7 @@ try {
   ({ isActive: sentinelActive } = require('../lib/ship-sentinel'));
   ({ isLinkedWorktree, gitCommonDir, samePath } = require('../lib/project-root'));
   ({ branchFix, foreignFix, threadWorktreeFor, ownWorktreeDecided, BYPASS } = require('../lib/branch-fix'));
+  ({ isCloud } = require('../lib/environment'));
 } catch (err) {
   // Silent to the user and the model (exit 0), but not traceless: the line
   // lands in the hook log, so a persistent load error can be found (AUD-068).
@@ -262,9 +263,10 @@ function checkDir(hook, tool, cmd, cwd, otherWrite) {
     : `Never commit directly on ${branch}. Work on a feature branch and land it via /do-ship.`;
   const top = gitOut(cwd, ['rev-parse', '--show-toplevel']);
   const threadWorktree = threadWorktreeFor(hook, top || cwd);
-  const fix = foreign && !threadWorktree && !hook.agent_id ? foreignFix({ branch, remote, repo: top || cwd }) : branchFix({
+  const fix = foreign && !threadWorktree && !hook.agent_id && !isCloud() ? foreignFix({ branch, remote, repo: top || cwd }) : branchFix({
     branch,
     remote,
+    repo: top || cwd,
     // Unknown top level → treat as the shared main checkout: the safe remedy.
     mainCheckout: !(top && isLinkedWorktree(top)),
     subagent: Boolean(hook.agent_id),

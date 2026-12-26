@@ -1,0 +1,77 @@
+#!/usr/bin/env node
+'use strict';
+/**
+ * @script cloud-profile
+ * @version 0.1.0
+ * @plugin devops
+ * @description Writes this computer's channel, delegation, language and thread location into
+ *   the repo (`.claude/devops-cloud.json`, hooks/lib/cloud-profile.js), so cloud threads of
+ *   that repo behave like the computer. On request only, never by a hook.
+ *
+ *     show  [repo]   the committed profile and what this computer would write
+ *     check [repo]   exit 1 when the file is missing or differs from this computer
+ *     write [repo] [key=value …]   write it; `key=` leaves a key out
+ */
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const P = require('../hooks/lib/cloud-profile');
+const { projectRoot, findRepoRoot } = require('../hooks/lib/project-root');
+
+/** The values in effect on this computer; keys the user never set stay out (language) or carry their default. */
+function localValues({ home = os.homedir(), root } = {}) {
+  const features = require('../hooks/lib/features');
+  const out = { channel: features.currentChannel({ home }) };
+  // Machine-wide switch only: a project's own delegation.json is committed and reaches the cloud itself.
+  out.delegation = require('../hooks/lib/delegation').readDelegation({ cwd: home, home, env: {} }).mode;
+  const lang = require('../hooks/lib/locale').configuredLocale({ home });
+  if (lang) out.language = lang;
+  out.threadLocation = require('../hooks/lib/thread-location').read({ home, cwd: root }).global;
+  return P.clean(out);
+}
+
+/** `key=value` arguments onto `values`; throws on an unknown key or value. */
+function applyArgs(values, args) {
+  const out = { ...values };
+  for (const arg of args) {
+    const [key, value = ''] = arg.split('=');
+    if (!P.KEYS[key]) throw new Error(`unknown key "${key}", valid: ${Object.keys(P.KEYS).join(', ')}`);
+    if (value === '') { delete out[key]; continue; }
+    if (!P.KEYS[key].includes(value)) throw new Error(`invalid value "${value}" for ${key}, valid: ${P.KEYS[key].join(', ')}`);
+    out[key] = value;
+  }
+  return out;
+}
+
+function main(argv, { home = os.homedir(), log = console.log } = {}) {
+  const [cmd = 'show', ...rest] = argv;
+  const repo = rest.find((a) => !a.includes('=')) || process.cwd();
+  if (!findRepoRoot(repo)) { log(`not a git repository: ${path.resolve(repo)}`); return 2; }
+  const root = projectRoot(repo);
+  const file = path.join(root, P.REL_PATH);
+  const local = localValues({ home, root });
+  if (cmd === 'show') {
+    log(`committed: ${JSON.stringify(P.readFile(root))}\nthis computer: ${JSON.stringify(local)}`);
+    return 0;
+  }
+  if (cmd === 'check') {
+    const same = fs.existsSync(file) && P.render(P.readFile(root)) === P.render(local);
+    log(same ? 'cloud profile is current' : `cloud profile is missing or differs: ${P.REL_PATH}`);
+    return same ? 0 : 1;
+  }
+  if (cmd === 'write') {
+    let text;
+    try { text = P.render(applyArgs(local, rest.filter((a) => a.includes('=')))); } catch (e) { log(e.message); return 2; }
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+    log(`wrote ${file}\n${text}`);
+    return 0;
+  }
+  log('usage: cloud-profile.js show|check|write [repo] [key=value …]');
+  return 2;
+}
+
+if (require.main === module) process.exitCode = main(process.argv.slice(2));
+
+module.exports = { main, localValues, applyArgs };

@@ -26,6 +26,7 @@ import { createRequire } from "node:module";
 // The hook side reads this copy (prompt.issue.detect scores the first prompt
 // itself and asks Claude only on a real hit — hooks/lib/issue-match.js).
 const { writeCache } = createRequire(import.meta.url)("../../hooks/lib/issue-match.js");
+const { ghCommand } = createRequire(import.meta.url)("../../scripts/lib/gh.js");
 
 // ---------------------------------------------------------------------------
 // Issue cache
@@ -68,8 +69,7 @@ function fetchIssues(cwd) {
   if (c.inFlight) return c.inFlight;
   c.inFlight = new Promise((resolve) => {
     execFile(
-      "gh",
-      ["issue", "list", "--state", "open", "--json", "number,title,labels", "--limit", String(ISSUE_LIST_LIMIT)],
+      ...ghCommand(["issue", "list", "--state", "open", "--json", "number,title,labels", "--limit", String(ISSUE_LIST_LIMIT)]),
       { windowsHide: true, encoding: "utf8", timeout: FETCH_TIMEOUT_MS, maxBuffer: 8 * 1024 * 1024, cwd },
       (err, stdout) => {
         if (err) {
