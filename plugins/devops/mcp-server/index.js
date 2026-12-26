@@ -225,7 +225,11 @@ const USAGE_BASELINE_PATH = join(homedir(), '.claude', 'usage-baseline.json');
 // The native statusLine writer (scripts/statusline-usage.js) keeps
 // usage-live.json minute-fresh from the host's rate_limits JSON. If the file is
 // at most this old, serve it directly and skip the Edge scrape entirely.
-const WARM_MAX_AGE_MS = 60_000;
+// In a claude.ai cloud container a reading is one small model call
+// (scripts/cloud-usage.js, which refresh-usage-headless.js hands over to):
+// it is served for as long as that script itself would reuse it.
+const IN_CLOUD = process.env.CLAUDE_CODE_REMOTE === 'true';
+const WARM_MAX_AGE_MS = IN_CLOUD ? 5 * 60_000 : 60_000;
 
 // ---------------------------------------------------------------------------
 // Usage-meter renderer (canonical source — authoritative implementation)
@@ -2830,7 +2834,8 @@ function refreshUsage({ swr = false } = {}) {
   return {
     success: false,
     data: null,
-    reason: scrapeErr ? describeScrapeFailure(scrapeErr) : 'no usage data available',
+    reason: IN_CLOUD && fresh?._failureReason ? fresh._failureReason
+      : scrapeErr ? describeScrapeFailure(scrapeErr) : 'no usage data available',
   };
 }
 
@@ -3605,7 +3610,8 @@ server.registerTool(
       "usage meter, and `budget` \u2014 the delegation policy's class " +
       "(free / ask-before-parallel / sonnet-only) computed from the same " +
       "thresholds as the hooks' [budget] line, so a skill reads one class " +
-      "instead of re-deriving it. The user's main Edge is untouched.",
+      "instead of re-deriving it. The user's main Edge is untouched." +
+      (IN_CLOUD ? " This session runs in a claude.ai cloud container: the reading comes from one minimal `claude` CLI call instead (reused for 5 minutes)." : ""),
     inputSchema: z.object({}),
   },
   async () => {

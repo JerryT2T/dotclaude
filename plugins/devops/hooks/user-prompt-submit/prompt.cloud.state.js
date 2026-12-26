@@ -8,7 +8,10 @@
  *   1. A thread wakes up hours later while GitHub went on: the state of the branch's pull
  *      request is read again at a prompt (at most every 5 minutes) and said when it changed.
  *   2. An open task list (scripts/task-queue.js) of an earlier container is named once.
- *   3. "devops status" → scripts/cloud-status.js.
+ *   3. The [budget] line once a usage reading is there, and again when the class or the
+ *      ten-percent step of the week changed. Only the stored reading: a prompt never waits for a
+ *      model call (lib/budget.js maybeRefreshUsage starts it detached).
+ *   4. "devops status" → scripts/cloud-status.js.
  */
 
 const path = require('path');
@@ -26,6 +29,20 @@ function prState(cwd, branch) {
     }));
     return pr || { state: 'none' };
   } catch { return null; } // unknown: nothing is said and nothing recorded
+}
+
+function usageLine(sessionId, S) {
+  try {
+    const B = require('../lib/budget');
+    const b = B.readBudget({ sessionId });
+    if (!b.fromCli || b.weeklyPct == null || b.announce) return null; // `announce`: prompt.knowledge.dispatch says it
+    const FLAG = 'dotclaude-devops-cloud-usage';
+    const key = `${b.cls}:${Math.floor(b.weeklyPct / 10)}`;
+    const last = S.readSessionFile(FLAG, sessionId, { exact: true });
+    if (last && last.content === key) return null;
+    S.writeSessionFile(S.sessionFile(FLAG, sessionId), key);
+    return B.budgetLine(b);
+  } catch { return null; }
 }
 
 function main(hook, { now = Date.now(), read = prState } = {}) {
@@ -65,6 +82,8 @@ function main(hook, { now = Date.now(), read = prState } = {}) {
       out.push(`[cloud-queue] A task list of this repo is open: ${left} left, until ${new Date(q.deadline).toISOString()}. It belongs to the thread that started it: go on with ${script('task-queue.js')} next only when the person asks for it or this thread started it.`);
     }
   }
+  const usage = usageLine(hook.session_id, S);
+  if (usage) out.push(usage);
   return out.length ? { context: out.join('\n') } : null;
 }
 

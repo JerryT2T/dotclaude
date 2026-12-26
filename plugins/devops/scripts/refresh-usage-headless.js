@@ -24,6 +24,7 @@
  *   3 = parse error
  *   4 = scrape failed
  *   5 = scraper instance could not be launched
+ *   6 = cloud container only: the CLI gave no reading (cloud-usage.js)
  *
  * Flags:
  *   --quiet           suppress debug logs (--summary still prints)
@@ -105,6 +106,12 @@ function findEdgeExecutable() {
   } catch {}
   // Last resort — hope it's on PATH
   return 'msedge.exe';
+}
+
+// A claude.ai cloud container has no Edge: the CLI delivers the reading there, and every
+// caller of this script gets it without a case of its own.
+if (require.main === module && require('../hooks/lib/environment').isCloud()) {
+  process.exit(require('./cloud-usage').main(process.argv.slice(2), { cacheIsOk: true }));
 }
 
 // Platform guard — Edge CDP scraper is Windows-only. Only EXIT when run as the
