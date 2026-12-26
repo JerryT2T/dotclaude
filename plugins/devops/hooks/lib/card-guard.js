@@ -472,6 +472,35 @@ function armedWaitsThisTurn(transcriptContent) {
   return out;
 }
 
+/**
+ * A wake-up armed in ANY turn of this slice that has yet to fire: a `send_later`
+ * by the `fire_at` its result names, a ScheduleWakeup by its delay.
+ * @param {string} transcriptContent
+ * @param {number} [now]
+ * @returns {boolean}
+ */
+function wakeStillDue(transcriptContent, now = Date.now()) {
+  if (!/__send_later"|"ScheduleWakeup"/.test(transcriptContent || '')) return false;
+  const sent = new Set();
+  for (const raw of transcriptContent.split('\n')) {
+    let entry;
+    try { entry = JSON.parse(raw); } catch { continue; }
+    const content = entry && entry.message && entry.message.content;
+    if (!Array.isArray(content)) continue;
+    for (const b of content) {
+      if (!b) continue;
+      if (b.type === 'tool_use' && /__send_later$/.test(String(b.name || ''))) sent.add(b.id);
+      else if (b.type === 'tool_use' && b.name === 'ScheduleWakeup') {
+        if (Date.parse(entry.timestamp) + Number((b.input || {}).delaySeconds) * 1000 > now) return true;
+      } else if (b.type === 'tool_result' && sent.has(b.tool_use_id) && b.is_error !== true) {
+        const m = /\\*"fire_at\\*"\s*:\s*\\*"([^"\\]+)/.exec(JSON.stringify(b.content));
+        if (m && Date.parse(m[1]) > now) return true;
+      }
+    }
+  }
+  return false;
+}
+
 // ---------------------------------------------------------------------------
 // Card content gates (design § 5.1 - § 5.4)
 // ---------------------------------------------------------------------------
@@ -1473,6 +1502,7 @@ module.exports = {
   editsThisTurn,
   sendToProjectOnlyTurn,
   armedWaitsThisTurn,
+  wakeStillDue,
   foreignWidgetTitle,
   isCardWidgetCall,
   widgetRelayText,
