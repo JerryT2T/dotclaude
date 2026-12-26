@@ -346,7 +346,8 @@ manifest, no question. Per item, immediately before acting: rebuild the
 protected set (SAFETY), re-run the proof, then delete by full refname
 (`git branch -d` first; `-D` only for a squash/patch-equal branch the gate has
 proven). Remote branches with `git push origin --delete refs/heads/<name>`
-only when the proof holds for the remote tip; a gone-remote local branch needs
+only when the proof holds for the remote tip (cloud:
+`gh api -X DELETE repos/{o}/{r}/git/refs/heads/<name>`); a gone-remote local branch needs
 the same landed proof. Prunable worktree entries: `git worktree remove
 <path>` per entry, then one `git worktree prune`. Never a native directory
 delete here. Record every removal (name, kind, proof) — the completion card
