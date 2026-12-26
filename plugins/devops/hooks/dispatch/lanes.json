@@ -78,9 +78,7 @@
         "ss.run.task"
       ],
       [
-        "ss.concept.resume"
-      ],
-      [
+        "ss.concept.resume",
         "ss.title.sweep"
       ],
       [
@@ -164,16 +162,12 @@
         "pre.thread.card"
       ],
       [
-        "pre.strict.agent-gate"
-      ],
-      [
-        "pre.agent.model"
+        "pre.strict.agent-gate",
+        "pre.agent.model",
+        "pre.agent.announce"
       ],
       [
         "pre.agent.apicredit"
-      ],
-      [
-        "pre.agent.announce"
       ],
       [
         "pre.ship.delegate"
@@ -250,16 +244,14 @@
         "post.concept.gate"
       ],
       [
-        "post.concept.title"
+        "post.concept.title",
+        "post.agent.savings"
       ],
       [
         "post.claude.budget"
       ],
       [
         "post.agent.nudge"
-      ],
-      [
-        "post.agent.savings"
       ],
       [
         "post.design.remind"
@@ -375,22 +367,17 @@
         "stop.concept.armed"
       ],
       [
-        "stop.strict.release"
+        "stop.strict.release",
+        "stop.session.autosave"
       ],
       [
         "stop.governor.turn"
       ],
       [
         "stop.mcp.reap"
-      ],
-      [
-        "stop.session.autosave"
       ]
     ],
     "UserPromptSubmit": [
-      [
-        "prompt.flow.open-url"
-      ],
       [
         "prompt.batch.collect"
       ],
@@ -413,8 +400,10 @@
         "prompt.flow.title-work"
       ],
       [
+        "prompt.flow.open-url",
         "prompt.knowledge.dispatch",
         "prompt.skill.enforce",
+        "prompt.strict.enforce",
         "prompt.cloud.state"
       ],
       [
@@ -432,9 +421,6 @@
       ],
       [
         "prompt.frustrated.detect"
-      ],
-      [
-        "prompt.strict.enforce"
       ],
       [
         "prompt.ship.detect"
@@ -465,10 +451,29 @@
       "hooks/lib/knowledge-anchor.js"
     ],
     "ss.concept.resume": [
+      "hooks/lib/concept-state.js",
       "scripts/lib/concept-watcher.js"
+    ],
+    "ss.title.sweep": [
+      "hooks/lib/concept-state.js"
     ],
     "pre.merge.guard": [
       "hooks/lib/knowledge-anchor.js"
+    ],
+    "pre.strict.agent-gate": [
+      "hooks/lib/concept-state.js"
+    ],
+    "pre.agent.model": [
+      "hooks/lib/concept-state.js"
+    ],
+    "pre.agent.announce": [
+      "hooks/lib/concept-state.js"
+    ],
+    "post.concept.title": [
+      "hooks/lib/concept-state.js"
+    ],
+    "post.agent.savings": [
+      "hooks/lib/concept-state.js"
     ],
     "post.secrets.inventory": [
       "scripts/secret-inventory.js",
@@ -477,6 +482,15 @@
     "stop.git.sync": [
       "hooks/lib/git-sync-bg.js",
       "hooks/lib/knowledge-anchor.js"
+    ],
+    "stop.strict.release": [
+      "hooks/lib/concept-state.js"
+    ],
+    "stop.session.autosave": [
+      "hooks/lib/concept-state.js"
+    ],
+    "prompt.flow.open-url": [
+      "hooks/lib/concept-state.js"
     ],
     "prompt.knowledge.dispatch": [
       "scripts/bedtime-shutdown.js",
@@ -491,9 +505,13 @@
       "hooks/lib/merge-queue.js"
     ],
     "prompt.skill.enforce": [
+      "hooks/lib/concept-state.js",
       "scripts/bedtime-shutdown.js",
       "scripts/burn-plan.js",
       "scripts/lib/concept-watcher.js"
+    ],
+    "prompt.strict.enforce": [
+      "hooks/lib/concept-state.js"
     ],
     "prompt.cloud.state": [
       "scripts/bedtime-shutdown.js",
