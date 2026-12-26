@@ -77,6 +77,7 @@ describe('a variable whose value is not certain stays outside', () => {
     ['a failed mktemp', 'D=$(mktemp -d); rm -rf $D/home'],
     ['mktemp without -d', 'D=$(mktemp -u); rm -rf $D'],
     ['a special variable', 'RANDOM=/tmp/x; rm -rf $RANDOM/a'],
+    ['a variable read fills by itself', 'REPLY=/tmp/x; read < f; rm -rf $REPLY/a'],
     ['a value with a glob', 'S=/tmp/.*; rm -rf $S/a'],
     ['a value with braces', 'S=/tmp/{a,b}; rm -rf $S/a'],
     ['only in a comment', '# S=/tmp/x\nrm -rf $S/a'],

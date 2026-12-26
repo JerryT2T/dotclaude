@@ -15,7 +15,7 @@ const STANDALONE = /^([A-Za-z_]\w*)=(.*)$/;
 const PLAIN_PATH = /^\/[\w./@+-]*$/;
 const FRESH_DIR = /^\$\(\s*mktemp\s+-d\s*\)$/;
 /** Bash gives these their value itself. */
-const SPECIAL = /^(?:RANDOM|SRANDOM|SECONDS|LINENO|E?UID|PPID|GROUPS|PWD|OLDPWD|SHELLOPTS|HISTCMD|DIRSTACK|FUNCNAME|EPOCH\w*|BASH\w*|COMP_\w*)$/;
+const SPECIAL = /^(?:_|RANDOM|SRANDOM|SECONDS|LINENO|E?UID|PPID|GROUPS|PWD|OLDPWD|SHELLOPTS|HISTCMD|DIRSTACK|FUNCNAME|REPLY|MAPFILE|COPROC|OPTARG|OPTIND|EPOCH\w*|BASH\w*|COMP_\w*)$/;
 /** Words after which a statement may not run, or runs in a scope of its own. */
 const BLOCK = /^(?:if|then|elif|else|while|until|do|for|select|case|function|coproc|\{|!)$/;
 /** Commands that can set any variable unseen. */
