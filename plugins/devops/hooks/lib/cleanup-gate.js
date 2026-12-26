@@ -813,7 +813,8 @@ function namesWorktree(scope, target, dir, mainRoot = null) {
   const s = normPath(scope);
   const raw = normPath(fromMsys(target));
   if (namesPath(s, raw)) return true;
-  const abs = normPath(resolvePath(dir || '.', target));
+  // A drive path is absolute on every platform; on Linux path.resolve() would put it below `dir`.
+  const abs = normPath(/^[a-z]:[\\/]/i.test(target) ? path.win32.resolve(target) : resolvePath(dir || '.', target));
   if (namesPath(s, abs)) return true;
   const root = normPath(mainRoot);
   if (root && abs.startsWith(`${root}/`) && namesRelative(s, abs.slice(root.length + 1), root.split('/').pop())) return true;

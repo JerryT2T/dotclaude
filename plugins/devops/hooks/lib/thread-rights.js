@@ -63,7 +63,10 @@ function tokens(segment) {
   return out;
 }
 
-const norm = (p) => path.resolve(p).replace(/\\/g, '/').toLowerCase();
+// A drive path is read by Windows rules on every platform: on Linux path.resolve() would hang
+// `C:\x` below the current folder, and in a session under /tmp that made it a "temp" target.
+const DRIVE = /^[a-z]:[\\/]/i;
+const norm = (p) => (DRIVE.test(p) ? path.win32 : path).resolve(p).replace(/\\/g, '/').toLowerCase();
 
 /** The scratch and temp roots a recursive delete may touch, lower-cased with forward slashes. */
 function safeRoots() {
@@ -78,7 +81,7 @@ function safeRoots() {
 function insideSafe(target, cwd) {
   if (!target || /[$%`]|^~/.test(target) || /(^|[\\/])\.\.([\\/]|$)/.test(target)) return false;
   if (/^\/(?:var\/)?tmp\/[^/]/.test(target)) return true; // a POSIX shell on Windows: /tmp is the temp folder
-  const abs = norm(path.isAbsolute(target) || /^[a-z]:[\\/]/i.test(target) ? target : path.join(cwd || process.cwd(), target));
+  const abs = norm(path.isAbsolute(target) || DRIVE.test(target) ? target : path.join(cwd || process.cwd(), target));
   return safeRoots().some((r) => abs.length > r.length && abs.startsWith(r + '/'));
 }
 

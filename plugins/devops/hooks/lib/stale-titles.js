@@ -179,7 +179,7 @@ function conceptRoots(sessionId, jsonl, tmpDir = os.tmpdir()) {
   if (cwd) roots.push(cwd);
   try {
     const state = fs.readFileSync(path.join(tmpDir, `dotclaude-devops-concept-state-${sessionId}`), 'utf8').trim();
-    if (state) roots.push(path.dirname(path.dirname(state)));
+    if (state) roots.push(path.win32.dirname(path.win32.dirname(state))); // reads both separators
   } catch { /* no pointer */ }
   return roots;
 }
