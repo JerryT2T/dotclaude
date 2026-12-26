@@ -51,7 +51,8 @@ Two numbers, derived once at `init` and stored as `state.target`:
   the caps stay), a few minutes after the reset, then records it. A second
   session reuses the owner. At fire time `scripts/burn-resume.js` relaunches
   `claude -p "BURN_RESUME: …"` in the project of every burn session that
-  stopped beating (no-op when none), drops the record and removes the job. The week
+  stopped beating (no-op when none), drops the record and removes the job; a
+  failed relaunch is tried again every 10 minutes, three times. The week
   then keeps only the pace need (`target.keepToLimitPct`, no fixed 5 %); a
   week that resets at the horizon always keeps just the 1 % floor (#1400).
 - **The week's keep** (`keepPct`): what the burn leaves untouched.
@@ -170,7 +171,7 @@ the agent starts). Order:
    mode. Caution lives here and only here: going to the limit needs a number.
    A `hold` or a `wait` for a round with nothing in flight carries a
    one-shot `retryCron` — nothing else would call the gate again.
-4. **Week reset** since the start → drain (`week-reset`): the budget being
+4. **Week reset** since the start, burn on → drain (`week-reset`): the budget being
    burned is gone — checked with or without a usage reading.
 5. **Week at its keep** → drain (`week-target`).
 6. **Lanes** — re-sized to reach the target at every call, from the window

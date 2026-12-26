@@ -459,7 +459,8 @@ function resumeArmed({ now = clockMs(), file = activityFile(), registered } = {}
   try {
     const a = read(file);
     const t = a && a.resumeTrigger;
-    if (!t || !triggerLive(t, now) || !resumeNameOk(t.name)) return false;
+    // A relaunch retry fires minutes from now, not after the next limit.
+    if (!t || t.retry || !triggerLive(t, now) || !resumeNameOk(t.name)) return false;
     const isReg = registered || ((n) => require('./lib/scheduler.js').isRegistered(n));
     return isReg(t.name) === true;
   } catch {
@@ -488,7 +489,7 @@ const resumeJobName = () => `${RESUME_JOB_PREFIX}-${String(os.hostname()).toLowe
  * unsupported platform records nothing, so the gate keeps its 97/99 caps.
  * @param {{session:string, at:string, command?:string[], io?:object}} o  io: {platform, run} for the scheduler
  */
-function armResumeOs({ session, at, now = clockMs(), file = activityFile(), command, io = {}, name = resumeJobName() } = {}) {
+function armResumeOs({ session, at, now = clockMs(), file = activityFile(), command, io = {}, name = resumeJobName(), retry = 0 } = {}) {
   if (!session || !Number.isFinite(ms(at))) throw new Error('arm-resume-os needs --session and --at');
   const sched = require('./lib/scheduler.js');
   const registered = (n) => sched.isRegistered(n, io);
@@ -504,7 +505,7 @@ function armResumeOs({ session, at, now = clockMs(), file = activityFile(), comm
     const cmd = command || sched.launcherCommand({ name, script: 'scripts/burn-resume.js', home: os.homedir(), pluginRoot: path.join(__dirname, '..') });
     const reg = sched.registerJob({ name, schedule: { kind: 'once', at: fireAt }, command: cmd }, io);
     if (!reg.ok) return { ok: false, armed: false, error: reg.reason || reg.detail || 'job not registered' };
-    a.resumeTrigger = { owner: session, name, fireAt: iso(fireAt), armedAt: iso(now) };
+    a.resumeTrigger = { owner: session, name, fireAt: iso(fireAt), armedAt: iso(now), ...(retry ? { retry } : {}) };
     a.updatedAt = iso(now);
     try {
       write(a);
