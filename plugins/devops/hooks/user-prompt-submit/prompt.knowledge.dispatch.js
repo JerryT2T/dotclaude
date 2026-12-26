@@ -176,7 +176,7 @@ const TOPIC_MAP = [
   {
     file: 'plugin-behavior.md',
     specificity: 1,
-    patterns: [/\bplugin.*behav/i, /\bplugin.*regel/i, /\bplugin.*rule/i],
+    patterns: [/\bplugin.*behav/i, /\bplugin.*regel(?!.{0,20}\begal\b)/i, /\bplugin.*rule/i],
   },
   {
     file: 'skill-extension-guide.md',

@@ -460,6 +460,8 @@ describe("prompt.knowledge.dispatch — relevance (#997)", () => {
       .not.toContain("claude-directory-structure.md");
     expect(run("bzgl issues zum devops plugin token audit, bitte kritisch betrachten, tests opus plain vs mit den regelungen"))
       .not.toContain("plugin-behavior.md");
+    expect(run("die plugin regeln sind mir gerade egal, mach es einfach")).not.toContain("plugin-behavior.md");
+    expect(run("welche plugin regeln gelten hier eigentlich gerade")).toContain("plugin-behavior.md");
   });
 
   test("a word that only starts like a topic, and pasted output, match nothing", () => {
