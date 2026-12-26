@@ -59,6 +59,16 @@ describe("handoff write", () => {
     expect(H.write(repo, SAY, CLOUD).needs.join()).toMatch(/default branch/);
   });
 
+  test.each(["prod.env", "client_secret_1.json", "service_account.json"])("%s is never pushed", (name) => {
+    commit(name, "x");
+    expect(H.secretsIn(repo, "origin/main...HEAD")).toEqual([name]);
+  });
+
+  test(".env.example may leave", () => {
+    commit(".env.example", "K=");
+    expect(H.secretsIn(repo, "origin/main...HEAD")).toEqual([]);
+  });
+
   test("a secret that a later commit removed is still in the history and stops the push", () => {
     commit("k.txt", "-----BEGIN RSA PRIVATE KEY-----"); commit("k.txt", "gone");
     expect(H.write(repo, SAY, CLOUD).ok).toBe(false);
