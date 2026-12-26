@@ -1,0 +1,130 @@
+import { describe, test, expect, beforeEach, afterEach } from "vitest";
+import { createRequire } from "node:module";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const require = createRequire(import.meta.url);
+const S = require("./start-lane.js");
+const D = require("./dispatch.js");
+const { sessionFile } = require("../lib/session-id.js");
+const HERE = import.meta.dirname;
+
+let root, home, repo, tmp, sid;
+beforeEach(() => {
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "start-lane-")));
+  [home, repo, tmp] = ["home", "repo", "tmp"].map((d) => path.join(root, d));
+  fs.mkdirSync(path.join(home, ".claude"), { recursive: true });
+  fs.writeFileSync(path.join(home, ".claude", "settings.json"), '{"enabledPlugins":{"devops@dotclaude":true}}');
+  fs.mkdirSync(repo);
+  fs.mkdirSync(tmp);
+  sid = `sl-${path.basename(root)}`;
+});
+afterEach(() => {
+  for (const f of [sessionFile(S.OWED, sid), `${sessionFile(S.REST, sid)}-SessionStart.md`]) fs.rmSync(f, { force: true });
+  try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch { /* a detached helper still runs there */ }
+});
+
+function dispatch(event, payload, env = {}) {
+  const e = { ...process.env, HOME: home, USERPROFILE: home, TMPDIR: tmp, TEMP: tmp, TMP: tmp, DEVOPS_COMPLETION_NO_USAGE: "1", ...env };
+  for (const k of ["CLAUDE_CODE_REMOTE", "CLAUDE_CODE_PROJECTS_SESSION", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_PLUGIN_ROOT", "CLAUDE_PROJECT_DIR"]) if (!(k in env)) delete e[k];
+  const r = spawnSync(process.execPath, [path.join(HERE, "dispatch.js"), event], { cwd: repo, env: e, encoding: "utf8", timeout: 60_000, input: JSON.stringify({ session_id: sid, hook_event_name: event, cwd: repo, ...payload }) });
+  const t = r.stdout.trim();
+  return t.startsWith("{") ? JSON.parse(t).hookSpecificOutput : { additionalContext: t };
+}
+const owedFile = () => path.join(tmp, `${S.OWED}-${sid}`);
+const RULES = "[deep-knowledge always-on]";
+
+describe("standing rules a start did not deliver", () => {
+  // What a killed start leaves behind: the note, and the once-per-session token already spent.
+  const lose = (source = "startup") => {
+    fs.writeFileSync(owedFile(), JSON.stringify({ id: "x", at: Date.now() - 60_000, names: ["ss.knowledge.index"], payload: { session_id: sid, source, cwd: repo } }));
+    fs.writeFileSync(path.join(tmp, `dotclaude-ss-knowledge-index-${sid}`), "1");
+  };
+
+  test("a start that arrives leaves nothing owed", { timeout: 60_000 }, () => {
+    expect(dispatch("SessionStart", { source: "startup" }).additionalContext).toContain(RULES);
+    expect(fs.existsSync(owedFile())).toBe(false);
+    expect(dispatch("UserPromptSubmit", { prompt: "hallo" }).additionalContext).not.toContain(RULES);
+  });
+
+  test("the next prompt hands them in, once", { timeout: 60_000 }, () => {
+    lose();
+    const r = dispatch("UserPromptSubmit", { prompt: "hallo" });
+    expect(r.additionalContext).toContain(RULES);
+    expect(r.hookEventName).toBe("UserPromptSubmit");
+    expect(dispatch("UserPromptSubmit", { prompt: "weiter" }).additionalContext).not.toContain(RULES);
+  });
+
+  test("a resume hands them in", { timeout: 60_000 }, () => {
+    lose();
+    expect(dispatch("SessionStart", { source: "resume" }).additionalContext).toContain(RULES);
+    expect(fs.existsSync(owedFile())).toBe(false);
+  });
+});
+
+describe("runEvent at a session start", () => {
+  const mod = (name, body, rank) => {
+    const file = path.join(root, `${name}.js`);
+    fs.writeFileSync(file, body);
+    return { name, file, timeoutS: 5, isolate: "worker", dispatch: true, rank };
+  };
+  const log = () => path.join(root, "log");
+  const stamp = (n, ms) => `const fs=require('fs');fs.appendFileSync(${JSON.stringify(log())},'+${n}\\n');setTimeout(()=>fs.appendFileSync(${JSON.stringify(log())},'-${n}\\n'),${ms});`;
+  const run = (modules) => D.runEvent({ event: "SessionStart", raw: "{}", payload: {}, modules, budgetS: 20, tele: null, lanes: modules.map((m) => [m.name]) });
+
+  test("the rules run alone first, the rest a few at a time", { timeout: 60_000 }, async () => {
+    const rest = Array.from({ length: 12 }, (_, i) => mod(`m${i}`, stamp(`m${i}`, 60), i === 11 ? 1 : 2));
+    await run([...rest, mod("rules", stamp("rules", 100), 0)]);
+    const lines = fs.readFileSync(log(), "utf8").trim().split("\n");
+    expect(lines.slice(0, 2)).toEqual(["+rules", "-rules"]);
+    let now = 0;
+    let most = 0;
+    for (const l of lines) { now += l[0] === "+" ? 1 : -1; most = Math.max(most, now); }
+    expect(lines).toHaveLength(26);
+    expect(most).toBeLessThanOrEqual(S.poolSize());
+  });
+
+  test("the rules outlive their own short timeout on a slow machine", { timeout: 60_000 }, async () => {
+    const m = { ...mod("rules", "setTimeout(()=>console.log('RULES'),1200)", 0), timeoutS: 0.5 };
+    expect((await run([m])).stdout).toContain("RULES");
+  });
+});
+
+describe("the merged text stays under the harness limit", () => {
+  const res = (name, text) => ({ name, code: 0, stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: text } }), stderr: "", ms: 1 });
+  const all = (rs) => rs.map(S.contextOf).filter(Boolean).join("\n\n");
+  const ranks = new Map([["ss.knowledge.index", 0], ["ss.concept.resume", 1], ["ss.git.check", 2]]);
+  const index = res("ss.knowledge.index", `RULES ${"r".repeat(4000)}\n\n[deep-knowledge] Reference docs: /p/INDEX.md has them.\n${"name · ".repeat(300)}`);
+
+  test("what fits is not touched", () => {
+    const rs = [index, res("ss.git.check", "g")];
+    expect(S.capContext("SessionStart", rs, ranks, sid)).toBe(rs);
+  });
+
+  test("the doc names go first", () => {
+    const text = all(S.capContext("SessionStart", [index, res("ss.git.check", "g".repeat(4000))], ranks, sid));
+    expect(text).toContain("/p/INDEX.md has them.");
+    expect(text).not.toContain("name ·");
+    expect(text).toContain("g".repeat(4000));
+  });
+
+  test("then the parts without room go to a file the text names, waiting work before the rest", () => {
+    const plain = { name: "ss.concept.resume", code: 0, stdout: `SUBMITTED ${"c".repeat(3500)}\n`, stderr: "", ms: 1 };
+    const text = all(S.capContext("SessionStart", [index, res("ss.git.check", `On main.\n${"g".repeat(4000)}`), plain], ranks, sid));
+    expect(text.length).toBeLessThanOrEqual(9500);
+    expect(text).toContain("RULES");
+    expect(text).toContain("c".repeat(3500));
+    expect(text).toContain("- ss.git.check: On main.");
+    const file = /Read (\S+\.md) before/.exec(text)[1];
+    expect(fs.readFileSync(file, "utf8")).toContain("g".repeat(4000));
+  });
+
+  test("a cloud thread's start keeps rules and cloud block whole", { timeout: 60_000 }, () => {
+    const c = dispatch("SessionStart", { source: "startup" }, { CLAUDE_CODE_REMOTE: "true", CLAUDE_CODE_PROJECTS_SESSION: "1", CLAUDE_CODE_ENTRYPOINT: "remote_projects" }).additionalContext;
+    expect(c.length).toBeLessThanOrEqual(9500);
+    expect(c).toContain(RULES);
+    expect(c).toContain("**The rest needs the computer:**");
+  });
+});
