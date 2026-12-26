@@ -190,7 +190,8 @@ body.viewing-frozen .journey, body.viewing-final .journey { display: none; }
 /* Status line under the row: "👉 Du bist dran · gespeichert". */
 .panel-status { --jr-you: var(--accent-color, #388bfd); --jr-ai: var(--success-color, #3fb950); }
 .panel-status .status-line { display: flex; align-items: center; gap: 0.4rem; font-size: 0.75rem; min-width: 0; white-space: nowrap; }
-.panel-status .status-line .conn-label { overflow: hidden; text-overflow: ellipsis; }
+/* Wraps, never "…": the long texts end in what the person has to do ("schreib „weiter“ im Chat"). */
+.panel-status .status-line .conn-label { white-space: normal; }
 .status-turn { font-weight: 650; }
 .status-turn:empty { display: none; }
 .status-turn:not(:empty)::after { content: " ·"; font-weight: 400; color: var(--text-secondary, #8b949e); }
@@ -286,6 +287,7 @@ body.viewing-frozen .journey, body.viewing-final .journey { display: none; }
 .jr-toast-you span { opacity: .85; }
 .jr-float { font-size: 11.5px; font-weight: 600; letter-spacing: .02em; color: var(--jr-gold); animation: jr-float 2.4s ease-in-out infinite; }
 .jr-float[hidden] { display: none; }
+.jr-float[data-gone] { padding: 4px 10px; border-radius: 8px; background: var(--panel-bg, #161b22); text-align: center; animation: none; }
 .jr-float i { font-style: normal; animation: jr-dot 1.2s infinite; }
 .jr-float i:nth-child(2) { animation-delay: .2s; }
 .jr-float i:nth-child(3) { animation-delay: .4s; }

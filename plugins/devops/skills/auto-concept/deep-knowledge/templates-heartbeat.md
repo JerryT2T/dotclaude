@@ -501,6 +501,8 @@ function refreshStatusToast() {
   const fl = toast.querySelector('.jr-float');
   const round = _liveRound();
   const running = _toastMode === 'status' && (phase === 'rethinking' || phase === 'staging' || phase === 'finalizing' || phase === 'implementing');
+  const gone = running && typeof _ownerGone !== 'undefined' && _ownerGone === true
+    && !(typeof _submitQueued !== 'undefined' && _submitQueued === true);
   toast.dataset.mode = running ? phase : (_toastMode === 'new-round' ? 'new-round' : 'you');
   // The close-out is no round: its cap says "Close-out", never "Round n".
   if (cap) cap.textContent = _toastMode === 'new-round' ? '{{panel.toast_new_round}}'
@@ -512,14 +514,21 @@ function refreshStatusToast() {
       if (lab) lab.textContent = phase === 'implementing' ? '{{panel.journey_implement}}'
         : (phase === 'finalizing' ? '{{panel.journey_finish}}'
           : (phase === 'staging' ? '{{panel.turn_staging}}' : '{{panel.journey_rethinking}}'));
-      if (typeof paintRunBar === 'function') paintRunBar(run, phase, away);
+      if (typeof paintRunBar === 'function') paintRunBar(run, phase, away || gone);
     }
   }
   if (you) {
     you.hidden = running;
     you.innerHTML = '👉 <b>{{panel.turn_you}}</b>' + (away ? ' <span>· {{panel.toast_all_saved}}</span>' : '');
   }
-  if (fl) fl.hidden = !(away && _toastMode === 'status');
+  if (fl) {
+    // Nobody will pick the round up: with the panel closed this is the only
+    // place that says so — never a "Rethinking" that runs on for hours.
+    const text = gone ? '{{panel.status_owner_gone}}' : '{{panel.toast_reconnecting}}<i>.</i><i>.</i><i>.</i>';
+    if (fl.innerHTML !== text) fl.innerHTML = text;
+    if (gone) fl.dataset.gone = ''; else delete fl.dataset.gone;
+    fl.hidden = !((away || gone) && _toastMode === 'status');
+  }
   toast.hidden = false;
   // Success toasts (green "done", plain "👉 Du bist dran") hide themselves
   // after ~2.5 s visible; only progress and "verbinde…" persist. Not gated on

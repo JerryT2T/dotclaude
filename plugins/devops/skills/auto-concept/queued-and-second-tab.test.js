@@ -70,3 +70,22 @@ describe("the same page open in a second tab", () => {
     expect(after[`input:i1:${off.name}:${off.value}`]).toBe(true);
   }, TIMEOUT);
 });
+
+describe("a sent round nobody will pick up", () => {
+  test("the closed panel's toast says to write in the chat, and the long text is never cut", async () => {
+    const w = await boot((url, init) => Promise.resolve({
+      ok: true, status: 200, text: async () => "", json: async () => (/heartbeat/.test(url)
+        ? { server_ts: Date.now(), claude_ts: Date.now(), owner_gone: true }
+        : init && init.method === "POST" ? { ok: true, durable: true } : { counter: 0 }),
+    }));
+    const d = w.document;
+    d.getElementById("submit-iterate-btn").click();
+    await wait(30);
+    w.eval("_ownerGone = true");
+    w.renderPanelStatus();
+    const note = d.querySelector("#submitted-toast .jr-float");
+    expect(note.hidden).toBe(false);
+    expect(note.textContent).toMatch(/schreib „weiter“ im Chat/);
+    expect(w.getComputedStyle(d.querySelector("#connection-status .conn-label")).whiteSpace).toBe("normal");
+  }, TIMEOUT);
+});
