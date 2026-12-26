@@ -107,7 +107,7 @@ Parse the JSON output:
 
 **Budget tuning**: 8h covers realistic autonomous-task durations (analysis +
 implement + tests + build + verify + report) with headroom that includes the
-worst-case Step 8a wait (30 min) plus the API-error backoff schedule (~12 min)
+Step 8a wait (up to 2 h) plus the API-error backoff schedule (~12 min)
 without crowding the firing window. Override only if the user declared an
 explicitly long task during intake ("12h migration", "run overnight benchmark")
 — bump to `12` or `24` (script enforces ≤ 24h).
@@ -290,7 +290,9 @@ cancelled before this wait so it cannot cut the job, and Step 5.0 re-arming is
 not needed. The watchdog's forced shutdown (`autonomous-watchdog.js`) runs the
 same check once and skips the power-off when busy; it also runs
 `sessions-active.js check --all` and, while another session still works, hands
-the power-off to `bedtime-shutdown.js start` instead of forcing it.
+the power-off to `bedtime-shutdown.js start` instead of forcing it. The same
+hand-over happens when somebody used the keyboard or mouse in the last 5 min
+(`bedtime-shutdown.js person`): the person came back.
 
 ### 8b — Execute Shutdown (COMPLETED / INTERRUPTED, shutdown mode)
 

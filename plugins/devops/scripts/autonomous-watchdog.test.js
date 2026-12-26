@@ -130,6 +130,16 @@ describe("buildRecoveryScript — mode-specific recovery", () => {
     expect(handover).toBeLessThan(s.indexOf("shutdown.exe"));
   });
 
+  test("shutdown mode never powers off under the hands of somebody who came back", () => {
+    const s = buildRecoveryScript({ ...base, action: "shutdown", sessionId: "s-1" });
+    const asked = s.indexOf("bedtime-shutdown.js' person");
+    const branch = s.indexOf("elseif ($hereExit -eq 3)");
+    expect(asked).toBeGreaterThan(-1);
+    expect(branch).toBeGreaterThan(asked);
+    expect(s.indexOf("bedtime-shutdown.js' start --exclude 's-1'", branch)).toBeGreaterThan(branch);
+    expect(s.indexOf("bedtime-shutdown.js' start --exclude 's-1'", branch)).toBeLessThan(s.indexOf("shutdown.exe"));
+  });
+
   test("the watched run itself never holds the forced power-off back", () => {
     const s = buildRecoveryScript({ ...base, action: "shutdown", sessionId: "5ff58f19-4714-42d6-978d-ac429127f093" });
     expect(s).toContain("sessions-active.js' check --self '5ff58f19-4714-42d6-978d-ac429127f093'");
