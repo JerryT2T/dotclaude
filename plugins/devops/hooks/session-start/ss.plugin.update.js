@@ -67,7 +67,8 @@
 
 require('../lib/plugin-guard');
 
-const { execSync, execFileSync } = require('child_process');
+const { execSync } = require('child_process');
+const { notifyDetached } = require('../../scripts/lib/desktop-notify'); // now: the update may replace this folder
 const fs = require('fs');
 const path = require('path');
 const { t } = require('../lib/locale');
@@ -139,45 +140,6 @@ function treeIntact(dir) {
     return false;
   }
 }
-
-/**
- * Fire an OS-level notification (tray / toast / notification center).
- * Non-blocking on Windows (spawns detached), sync elsewhere.
- * Fails silently — never blocks or crashes the hook.
- */
-function notifyDesktop(title, body) {
-  try {
-    if (process.platform === 'win32') {
-      const { spawn } = require('child_process');
-      const script = [
-        'Add-Type -AssemblyName System.Windows.Forms',
-        '$n = New-Object System.Windows.Forms.NotifyIcon',
-        '$n.Icon = [System.Drawing.SystemIcons]::Information',
-        '$n.BalloonTipIcon = [System.Windows.Forms.ToolTipIcon]::Info',
-        `$n.BalloonTipTitle = '${title.replace(/'/g, "''")}'`,
-        `$n.BalloonTipText = '${body.replace(/'/g, "''")}'`,
-        '$n.Visible = $true',
-        '$n.ShowBalloonTip(10000)',
-        'Start-Sleep -Seconds 10',
-        '$n.Dispose()',
-      ].join('; ');
-      const child = spawn('powershell', ['-NoProfile', '-Command', script], {
-        detached: true, stdio: 'ignore', windowsHide: true,
-      });
-      child.unref();
-    } else if (process.platform === 'darwin') {
-      // argv arrays, no shell: version/plugin names reach `body` from a marketplace.
-      execFileSync('osascript', ['-e', 'on run argv', '-e', 'display notification (item 1 of argv) with title (item 2 of argv)', '-e', 'end run', body, title], { windowsHide: true,
-        timeout: 5000, stdio: 'ignore',
-      });
-    } else {
-      execFileSync('notify-send', [title, body], { windowsHide: true, timeout: 5000, stdio: 'ignore' });
-    }
-  } catch {
-    // Notification failed — non-fatal
-  }
-}
-
 
 /**
  * Drop a lingering MCP-stale sentinel from a previous session. Must run on
@@ -586,7 +548,7 @@ if (upgrades.length > 0) {
   lines.push(t('dk_reread', lang, DICT));
   lines.push(t('show_asis', lang, DICT));
   lines.push('');
-  notifyDesktop('Claude Plugin Updated', `${names} — restart Claude to activate.`);
+  notifyDetached({ title: 'Claude Plugin Updated', body: `${names} — restart Claude to activate.` });
 }
 
 process.stdout.write(lines.join('\n'));

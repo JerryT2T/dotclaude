@@ -48,6 +48,7 @@ const { execSync, execFileSync, spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const { psQuote } = require('./lib/ps-quote');
 const { planId, planLabel, sessionDelivered } = require('../hooks/lib/plan');
 const { usageShape, weeklyAllLimit, recordDrift, clearDrift } = require('../hooks/lib/usage-drift');
 
@@ -1027,7 +1028,7 @@ function bringLoginWindowToFront({ run = execFileSync, platform = process.platfo
     // while the user still saw nothing on screen.
     "Add-Type -AssemblyName System.Windows.Forms",
     "$wa=[System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea",
-    `$dir='${profileDir.replace(/'/g, "''")}'`,
+    `$dir=${psQuote(profileDir)}`,
     "$ids = Get-CimInstance Win32_Process -Filter \"Name='msedge.exe'\" | Where-Object { $_.CommandLine -like \"*$dir*\" -and $_.CommandLine -notlike '*--type=*' } | ForEach-Object { $_.ProcessId }",
     "$hit=$false",
     "foreach ($id in $ids) { $p = Get-Process -Id $id; if ($p.MainWindowHandle -ne 0) { $h=$p.MainWindowHandle; [D.W]::ShowWindow($h,9) | Out-Null; [D.W]::MoveWindow($h,$wa.X,$wa.Y,[Math]::Min(1280,$wa.Width),[Math]::Min(900,$wa.Height),$true) | Out-Null; [D.W]::ShowWindow($h,3) | Out-Null; [D.W]::keybd_event(0x12,0,0,[UIntPtr]::Zero); [D.W]::keybd_event(0x12,0,2,[UIntPtr]::Zero); [D.W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; $hit=$true } }",

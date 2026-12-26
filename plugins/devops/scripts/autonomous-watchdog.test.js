@@ -153,7 +153,7 @@ describe("buildRecoveryScript — mode-specific recovery", () => {
 
   test("notify mode writes a visible stalled marker and never powers off", () => {
     const s = buildRecoveryScript({ ...base, action: "notify" });
-    expect(s).toContain("Set-Content -Path 'C:\\proj\\AUTONOMOUS-STALLED.txt'");
+    expect(s).toContain("Set-Content -LiteralPath 'C:\\proj\\AUTONOMOUS-STALLED.txt'");
     expect(s).not.toContain("shutdown.exe");
   });
 
@@ -177,13 +177,13 @@ describe("buildRecoveryScript — mode-specific recovery", () => {
   test("resume mode notifies AND arms a guarded one-shot claude relaunch", () => {
     const s = buildRecoveryScript(resumeOpts);
     // Still surfaces the visible stalled marker (a hang is never invisible).
-    expect(s).toContain("Set-Content -Path 'C:\\proj\\AUTONOMOUS-STALLED.txt'");
+    expect(s).toContain("Set-Content -LiteralPath 'C:\\proj\\AUTONOMOUS-STALLED.txt'");
     // Never powers the machine off.
     expect(s).not.toContain("shutdown.exe");
     // Relaunch is gated by a one-per-run recovery flag — no fork-bomb on
     // repeated fires of the same task.
     expect(s).toContain("$recoveryFlag = 'C:\\proj\\AUTONOMOUS-RECOVERY.flag'");
-    expect(s).toContain("if (Test-Path $recoveryFlag)");
+    expect(s).toContain("if (Test-Path -LiteralPath $recoveryFlag)");
     // Relaunches claude with the resume prompt in the project working dir.
     expect(s).toContain("Get-Command claude");
     expect(s).toContain("Start-Process -FilePath $claude.Source");

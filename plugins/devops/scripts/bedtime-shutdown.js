@@ -43,6 +43,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
+const { psQuote } = require('./lib/ps-quote');
 
 const POLL_MS = 30_000;
 const QUIET_MS = 4 * 60_000;
@@ -230,11 +231,10 @@ function quoteWinArg(arg) {
  * `$.process.run`, a scheduled task that just ran). `detached: true` alone does not leave a job.
  */
 function cimLaunchScript(commandLine, cwd) {
-  const q = s => String(s).replace(/'/g, "''");
   return [
     "$ErrorActionPreference = 'Stop'",
     '$si = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 }',
-    `$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '${q(commandLine)}'; CurrentDirectory = '${q(cwd)}'; ProcessStartupInformation = $si }`,
+    `$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = ${psQuote(commandLine)}; CurrentDirectory = ${psQuote(cwd)}; ProcessStartupInformation = $si }`,
     'if ($r.ReturnValue -ne 0) { exit 3 }',
     '[Console]::Out.Write($r.ProcessId)',
   ].join('\n');
