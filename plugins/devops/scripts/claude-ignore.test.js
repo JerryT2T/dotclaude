@@ -109,6 +109,38 @@ describe("claude-ignore env-example — key names only, never values", () => {
     expect(r.skipped.some((s) => s.file.endsWith("environment.local.ts"))).toBe(true);
   });
 
+  const BODY = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7VJTUt9Us8cKj";
+  const PEM = `-----BEGIN PRIVATE KEY-----\n${BODY}=\nAbCdEf==\n-----END PRIVATE KEY-----`;
+
+  test.each([
+    ["double", '"'], ["single", "'"], ["backtick", "`"],
+  ])("a %s-quoted multi-line value never leaks a line into .env.example", (_n, q) => {
+    const d = repo();
+    fs.writeFileSync(path.join(d, ".env"), `export PRIVATE_KEY=${q}${PEM}${q} # trailing\r\nAFTER=1\n`);
+    writeEnvExamples(d);
+    const ex = fs.readFileSync(path.join(d, ".env.example"), "utf8");
+    expect(ex).not.toContain(BODY);
+    expect(ex).not.toContain("AbCdEf");
+    expect(dotenvKeys(ex)).toEqual(["PRIVATE_KEY", "AFTER"]);
+  });
+
+  test("quote tracking: escaped quotes, comments, unclosed quote fails safe", () => {
+    expect(dotenvKeys('A="x \\"\nLEAK=\n" # c\nB=2\n')).toEqual(["A", "B"]);
+    expect(dotenvKeys("# C=\"open\nD=it's fine\nE=1\nF=\"a\" # \"note\nG=1")).toEqual(["D", "E", "F", "G"]);
+    expect(dotenvKeys('A=1\nB="never closed\nLEAK=\nC=3')).toEqual(["A", "B"]);
+    expect(dotenvKeys('A="x""\nLEAK=\n"\nB=1')).toEqual(["A", "B"]);
+  });
+
+  test("only valid env names; an invalid name still opens its quote", () => {
+    expect(dotenvKeys('my-key="\nLEAK=\n"\na.b=1\n1X=2\nOK_1=3\nyaml: "\nLEAK2=\n"')).toEqual(["OK_1"]);
+  });
+
+  test("an unquoted or commented-out PEM block is skipped to its END line", () => {
+    expect(dotenvKeys(`K=${PEM}\nB=1`)).toEqual(["K", "B"]);
+    expect(dotenvKeys(`# K="${PEM}"\nB=1`)).toEqual(["B"]);
+    expect(dotenvKeys(`K=-----BEGIN KEY-----\n${BODY}=`)).toEqual(["K"]);
+  });
+
   test("helpers", () => {
     expect(dotenvKeys("A=1\n  B = 2\nnot a line\nexport C=3\n")).toEqual(["A", "B", "C"]);
     expect(blankJson({ a: [1, 2], b: null })).toEqual({ a: [0], b: null });

@@ -39,6 +39,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { parseDotenv } = require('./lib/dotenv');
 
 const JSON_FILE = 'key-portals.json';
 const MD_FILE = 'key-portals.md';
@@ -255,12 +256,7 @@ function parseJsonNames(text) {
 function envNames(file) {
   let text;
   try { text = fs.readFileSync(file, 'utf8'); } catch { return []; }
-  const names = [];
-  for (const line of text.split(/\r?\n/)) {
-    const m = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_.-]*)\s*=\s*(.*)$/.exec(line);
-    if (m && m[2].trim() !== '' && m[2].trim() !== '""' && m[2].trim() !== "''") names.push(m[1]);
-  }
-  return names;
+  return parseDotenv(text).entries.filter((e) => !['', '""', "''"].includes(e.raw.trim())).map((e) => e.name);
 }
 
 function listDir(dir) {
