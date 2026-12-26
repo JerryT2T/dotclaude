@@ -170,3 +170,12 @@ describe('post.secrets.inventory', () => {
     expect(JSON.stringify(readJson())).not.toContain('OPENAI_API_KEY');
   });
 });
+
+test("envNames: lines inside a quoted multi-line value are not names; empty values are skipped", () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "si-env-"));
+  try {
+    const f = path.join(d, ".env");
+    fs.writeFileSync(f, 'export KEY="-----BEGIN KEY-----\nMIIBODY=\n=\n-----END KEY-----"\nEMPTY=\nQ=""\nbad-name=1\nB=2\n');
+    expect(require("./secret-inventory.js").envNames(f)).toEqual(["KEY", "B"]);
+  } finally { fs.rmSync(d, { recursive: true, force: true }); }
+});
