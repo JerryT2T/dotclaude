@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @script run-filtered
- * @version 0.1.0
+ * @version 0.2.0
  * @plugin devops
  * @description Runs the command after `--` through the platform shell and
  *   prints only what the model needs: short output unchanged, long output as
@@ -120,22 +120,28 @@ function run(argv) {
   // Windows needs the shell for the .cmd shims (npm, npx, vitest). Elsewhere
   // the arguments go to the program as they are: a second shell would expand
   // `$` and globs the calling shell had already settled.
-  const child = process.platform === 'win32'
-    ? spawn(parts.map(quoteArg).join(' '), { ...opts, shell: true })
-    : spawn(parts[0], parts.slice(1), opts);
-
   // The log grows with the run, and the first line past the short-output limit
   // names it at once: a run that is killed (tool timeout, interrupt) can print
   // nothing more, and the model still knows where the output is.
   let logOk = true;
+  let logFd = null;
   let chars = 0;
   let newlines = 0;
   let announced = false;
   try { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(file, ''); pruneLogs(dir); } catch { logOk = false; }
-  const take = (b) => {
-    chunks.push(b);
-    if (!logOk) return;
-    try { fs.appendFileSync(file, b); } catch { logOk = false; return; }
+  // POSIX: the program writes into the log itself. Node's 'pipe' is a socket there; a Node program
+  // that ends with process.exit() drops whatever the socket did not take at once, so of 20000 lines
+  // 173 arrived (2026-12-26). A write to a file is synchronous. Windows pipes are synchronous too.
+  if (logOk && process.platform !== 'win32') {
+    try { logFd = fs.openSync(file, 'a'); opts.stdio = ['inherit', logFd, logFd]; } catch { logFd = null; }
+  }
+  const child = process.platform === 'win32'
+    ? spawn(parts.map(quoteArg).join(' '), { ...opts, shell: true })
+    : spawn(parts[0], parts.slice(1), opts);
+  const direct = logFd !== null;
+  if (direct) fs.closeSync(logFd); // the child holds its own copy
+
+  const count = (b) => {
     chars += b.length;
     for (const c of b) if (c === 10) newlines++;
     if (!announced && (newlines > MAX_LINES || chars > MAX_CHARS)) {
@@ -143,11 +149,31 @@ function run(argv) {
       process.stdout.write(`[devops] long output, written as it comes to ${shownPath}\n`);
     }
   };
-  child.stdout.on('data', take);
-  child.stderr.on('data', take);
+  const take = (b) => {
+    chunks.push(b);
+    if (!logOk) return;
+    try { fs.appendFileSync(file, b); } catch { logOk = false; return; }
+    count(b);
+  };
+  /** The part of the log the program wrote since the last look; only until the log is named. */
+  const look = () => {
+    if (announced) return;
+    try {
+      const fd = fs.openSync(file, 'r');
+      try {
+        const b = Buffer.alloc(64 * 1024);
+        const n = fs.readSync(fd, b, 0, b.length, chars);
+        if (n) count(b.subarray(0, n));
+      } finally { fs.closeSync(fd); }
+    } catch { /* the next look */ }
+  };
+  let timer = null;
+  if (direct) timer = setInterval(look, 200);
+  else for (const s of [child.stdout, child.stderr]) s.on('data', take);
 
   const report = (exit) => {
-    const text = Buffer.concat(chunks).toString('utf8');
+    if (direct) { clearInterval(timer); look(); }
+    const text = (direct ? fs.readFileSync(file) : Buffer.concat(chunks)).toString('utf8');
     const shown = logOk ? filterOutput(text, exit, shownPath) : text;
     recordMetric({ ts: new Date().toISOString(), runner: parts[0], exit, totalChars: text.length, printedChars: shown.length });
     return shown;
