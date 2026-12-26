@@ -209,8 +209,10 @@ Before touching the index, the sync refuses to run at all when:
   and commit them.
 - **A `/do-ship` is in flight** — checked at spawn time by the hooks and again
   immediately before the merge, so a ship started mid-fetch is still caught.
-- **The incoming change touches a path with uncommitted work** — untracked files
-  and renames included. The sync stays silent and merges at a later window.
+- **On the default branch, the incoming change touches a path with uncommitted
+  work** — untracked files and renames included. The sync stays silent and
+  merges at a later window. On any other branch the work is parked instead
+  (§ Sync in the session).
 
 Its own git calls run with `core.hooksPath` pointed at a non-existent directory:
 the process is detached and console-less, so a repo hook that prompts cannot be
@@ -370,7 +372,13 @@ branch current while the user works:
   merge only when the remote tip differs from the last synced tip, with a
   short floor (about 2 minutes) against bursts — no fixed 30-minute throttle.
 - **Overlap with uncommitted work:** a local `wip(sync): …` commit (never
-  pushed) is created and the merge runs, instead of skipping.
+  pushed) is created and the merge runs, instead of skipping. It holds the
+  tracked changes and the untracked files the merge would write itself; other
+  untracked files (`.env.local`, scratch) stay out of it. When the merge
+  conflicts or fails, HEAD, index (staged vs. unstaged) and files go back to
+  what they were and the report says so. When that is not safe (HEAD, index or
+  worktree changed meanwhile), the commit stays and the report names it
+  (`hooks/lib/git-sync-park.js`).
 - After each sync merge the survival check runs; open decisions go to
   `.claude/merge-queue.json` (runtime, ignored) and are shown by
   `prompt.git.sync` as turn context. The ship gate recomputes from git and

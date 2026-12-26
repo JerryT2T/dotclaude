@@ -12,6 +12,9 @@
  *   `--explain` (do-batch merge): every no-merge exit names its reason.
  *   A merge that dies mid-checkout (its timeout, or its own error) never
  *   stays half-applied: what it wrote is put back (hooks/lib/git-sync-recover.js).
+ *   Uncommitted work the merge would touch is parked in a local wip(sync)
+ *   commit, and taken out of it again when the merge does not land
+ *   (hooks/lib/git-sync-park.js).
  *   A sync that never happened — a failed fetch, a failed behind-count probe,
  *   a diverged default branch — is "– skipped:", never "=".
  *   On the default branch itself it fast-forwards to its remote (#802), never
@@ -24,6 +27,7 @@ const { join } = require('path');
 const {
   writeTimeoutMs, gitRunner, firstErrorLine, headState, releaseKilledIndexLock, restoreIncomingTree,
 } = require('../hooks/lib/git-sync-recover');
+const { park, unpark } = require('../hooks/lib/git-sync-park');
 const { parseUnmerged, hasMarkerConflict, resolveText } = require('../hooks/lib/git-sync-conflicts');
 
 let cwd = process.cwd();
@@ -295,7 +299,9 @@ function resolveFile(file, source) {
 }
 
 /**
- * Uncommitted paths that the incoming merge would also touch.
+ * Uncommitted paths that the incoming merge would also touch, as
+ * { overlap, untracked } — `untracked` is the part git does not know yet — or
+ * { unreadable: reason }.
  *
  * A background merge must never fight the user's work in progress. git refuses
  * such a merge anyway ("Your local changes to the following files would be
@@ -326,10 +332,10 @@ function dirtyOverlap(source) {
   // 15s timeout above (a slow or network-mounted repo), NOT a contended
   // index.lock: `git diff` skips its opportunistic index refresh when the lock
   // is held and still exits 0.
-  if (probes.some(p => !p.ok)) return ['<unreadable worktree state>'];
+  if (probes.some(p => !p.ok)) return { unreadable: 'worktree state unreadable' };
 
   const dirty = new Set(probes.flatMap(p => paths(p.out)));
-  if (!dirty.size) return [];
+  if (!dirty.size) return { overlap: [], untracked: [] };
 
   // --no-renames so a rename lists BOTH paths: with rename detection on, git
   // prints only the destination, and a dirty copy of the *old* path would slip
@@ -337,8 +343,10 @@ function dirtyOverlap(source) {
   // Also fails when the two sides share no merge base (an orphan branch) — a
   // merge there would be a surprise, so treating it as "not now" is right.
   const incoming = gitRead(['diff', '--name-only', '-z', '--no-renames', `HEAD...${source}`]);
-  if (!incoming.ok) return ['<unreadable incoming diff>'];
-  return paths(incoming.out).filter(f => dirty.has(f));
+  if (!incoming.ok) return { unreadable: 'incoming diff unreadable' };
+  const overlap = paths(incoming.out).filter(f => dirty.has(f));
+  const unknown = new Set(paths(probes[2].out));
+  return { overlap, untracked: overlap.filter(f => unknown.has(f)) };
 }
 
 function seconds(ms) {
@@ -409,19 +417,6 @@ function undoFailedMerge({ source, count, merge, lock, preHead }) {
   return fail(`merge refused, no conflicted files${why ? ` — ${why}` : ''}`);
 }
 
-/**
- * Park uncommitted work in a LOCAL commit so a merge can run over it. Never
- * pushed (nothing here pushes), hooks disabled like the sync's other writes.
- * Returns { ok, reason? }.
- */
-function parkWork(source) {
-  const add = gitWrite(['add', '-A']);
-  if (!add.ok) return { ok: false, reason: `could not stage the work in progress: ${firstErrorLine(add.err) || 'git error'}` };
-  const commit = gitWrite([...NO_HOOKS, 'commit', '--no-verify', '--no-gpg-sign', '-m', `wip(sync): park work before merging ${source}`, '--quiet']);
-  if (!commit.ok) return { ok: false, reason: `could not park the work in progress: ${firstErrorLine(commit.err) || 'git error'}` };
-  return { ok: true };
-}
-
 /** survival.writeIntent for the current branch; a failure must never stop the sync. */
 function writeIntentSnapshot() {
   try { require('../hooks/lib/survival.js').writeIntent(cwd, branch); } catch { /* verdicts lean to "decision" without it — safe */ }
@@ -442,22 +437,52 @@ function tryMerge(source, { ffOnly = false } = {}) {
   // sessions (the dirty tree never gets clean while the user works), so the
   // work is PARKED in a local WIP commit and the merge runs. On the default
   // branch (fast-forward only) a WIP commit would make main diverge: skip there.
-  let parked = null;
-  const overlap = dirtyOverlap(source);
-  if (overlap.length > 0) {
-    const unreadable = overlap.some(p => p.startsWith('<'));
-    if (ffOnly || unreadable) return { source, skipped: `uncommitted changes overlap the incoming merge: ${overlap.join(', ')}` };
-    if (repoBusy()) return { source, skipped: 'another git operation started meanwhile' };
-    parked = parkWork(source);
-    if (!parked.ok) return { source, skipped: `uncommitted changes overlap the incoming merge: ${overlap.join(', ')} (${parked.reason})` };
+  const { overlap, untracked, unreadable } = dirtyOverlap(source);
+  if (unreadable) return { source, skipped: `cannot tell whether uncommitted changes overlap the incoming merge: ${unreadable}` };
+  if (!overlap.length) return mergeSource(source, count, { ffOnly });
+  const why = `uncommitted changes overlap the incoming merge: ${listPaths(overlap)}`;
+  if (ffOnly) return { source, skipped: why };
+  const blocked = notNow();
+  if (blocked) return { source, skipped: blocked };
+  const parked = park({ run: gitWrite, top: cwd, gitDir, noHooks: NO_HOOKS, source, overlap, untracked });
+  if (!parked.ok) {
+    // `staged`: the index is not as it was. That is news, not a quiet skip.
+    return parked.staged
+      ? { source, commits: count, failed: true, reason: `${why} (${parked.reason})` }
+      : { source, skipped: `${why} (${parked.reason})` };
   }
 
+  const result = mergeSource(source, count, { ffOnly });
+  if (!result.skipped && !result.failed && !result.conflict) return { ...result, parked: true };
+
+  // The merge did not land, so the commit made for it has no reason to stay.
+  const back = unpark(parked, { isBusy: repoBusy });
+  if (back.ok) {
+    writeIntentSnapshot(); // it pointed at the commit just taken back
+    return { ...result, workNote: 'your uncommitted work is back as it was' };
+  }
+  const workNote = `your uncommitted work stays parked in local commit ${parked.commit.slice(0, 7)} (${back.reason})`;
+  // A skip is silent in background mode; a commit left on the branch is not.
+  return result.skipped
+    ? { source, commits: count, failed: true, reason: result.skipped, workNote }
+    : { ...result, workNote };
+}
+
+/** Why the index must not be written right now, or null. */
+function notNow() {
+  if (repoBusy()) return 'another git operation started meanwhile';
+  if (shipInFlight()) return 'a /do-ship run started meanwhile';
+  if (outOfTime()) return 'the caller\'s time budget is nearly spent — the next sync retries';
+  return null;
+}
+
+/** The merge itself, onto a tree without overlapping changes. */
+function mergeSource(source, count, { ffOnly }) {
   // The gates at the top of this file ran before a fetch per parent, and a
   // fetch takes seconds. A /do-ship or a rebase started in that window would be
   // invisible to them, so ask again with the index about to be written.
-  if (repoBusy()) return { source, skipped: 'another git operation started meanwhile' };
-  if (shipInFlight()) return { source, skipped: 'a /do-ship run started meanwhile' };
-  if (outOfTime()) return { source, skipped: 'the caller\'s time budget is nearly spent — the next sync retries' };
+  const blocked = notNow();
+  if (blocked) return { source, skipped: blocked };
 
   // What a merge that dies half-way is put back to, and when it started (an
   // index.lock written after this moment is the merge's own).
@@ -481,7 +506,7 @@ function tryMerge(source, { ffOnly = false } = {}) {
   // the base keeps them, so "unchanged from base" would be read wrongly.
   const merge = gitWrite([...NO_HOOKS, '-c', 'merge.conflictstyle=diff3', 'merge', ...(ffOnly ? ['--ff-only'] : []), source, '--no-edit', '--quiet']);
   if (merge.ok) {
-    return { source, commits: count, ...(parked ? { parked: true } : {}) };
+    return { source, commits: count };
   }
   // A child killed by the timeout could not remove its index.lock (Windows),
   // and every step below needs the index.
@@ -542,7 +567,7 @@ function tryMerge(source, { ffOnly = false } = {}) {
         : 'conflicts resolved but the merge commit failed — the merge was rolled back',
     };
   }
-  return { source, commits: count, autoResolved: files.length, ...(parked ? { parked: true } : {}) };
+  return { source, commits: count, autoResolved: files.length };
 }
 
 /**
@@ -660,7 +685,7 @@ for (const parent of sources) {
   }
 
   if (result.failed) {
-    messages.push(`✗ ${parent} → ${branch}: ${result.reason || 'merge failed (unknown error)'}`);
+    messages.push(`✗ ${parent} → ${branch}: ${result.reason || 'merge failed (unknown error)'}${result.workNote ? ` — ${result.workNote}` : ''}`);
   } else if (result.conflict) {
     const partialNote = result.partialResolve
       ? ` (${result.partialResolve} conflict(s) auto-resolved)`
@@ -668,15 +693,13 @@ for (const parent of sources) {
     messages.push(
       `⚠ ${parent} → ${branch}: ${result.files.length} file(s) with ambiguous conflicts — ` +
       `merge aborted${partialNote}. Resolution required:\n` +
-      `  ${result.files.join(', ')}`
-    );
-  } else if (result.autoResolved) {
-    messages.push(
-      `✓ ${parent} → ${branch}: ${result.commits} commit(s), ` +
-      `${result.autoResolved} conflict(s) auto-resolved`
+      `  ${result.files.join(', ')}` +
+      (result.workNote ? `\n  Note: ${result.workNote}` : '')
     );
   } else {
-    messages.push(`✓ ${parent} → ${branch}: ${result.commits} commit(s)${result.parked ? ' (uncommitted work parked in a local wip(sync) commit)' : ''}`);
+    const parkNote = result.parked ? ' (uncommitted work parked in a local wip(sync) commit)' : '';
+    const resolvedNote = result.autoResolved ? `, ${result.autoResolved} conflict(s) auto-resolved` : '';
+    messages.push(`✓ ${parent} → ${branch}: ${result.commits} commit(s)${resolvedNote}${parkNote}`);
   }
 }
 
