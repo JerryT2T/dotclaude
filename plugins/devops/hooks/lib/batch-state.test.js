@@ -211,6 +211,13 @@ describe("custom markers typed via the 'Sonstiges' option", () => {
     expect(stripMarker("go, ohne B3", "go")).toBe("ohne B3");
   });
 
+  test("`go` glued into another word is not the marker", () => {
+    for (const t of ["Go-Live Checkliste fehlt", "go/no-go Liste ergänzen", "go.mod ist kaputt", "Go's Fehlerbehandlung ansehen"]) {
+      expect(startsWithMarker(t, "go")).toBe(false);
+    }
+    for (const t of ["go - mach X", "go. Und zwar", "go…", "go -- ohne B3"]) expect(startsWithMarker(t, "go")).toBe(true);
+  });
+
   test("loadConfig migrates every stored marker to go and persists it", () => {
     const p = configPath();
     for (const stored of [">>", ">go", "los", "Let's go", "jetzt", "sofort", "Sofort", "!", "x".repeat(40)]) {

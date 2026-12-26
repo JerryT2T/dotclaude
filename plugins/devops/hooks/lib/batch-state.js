@@ -929,7 +929,7 @@ function validateMarker(raw) {
  *
  * The default marker `go` fires whenever "go" is the FIRST WORD of the prompt,
  * in any language and whatever follows: `go`, `go!`, `go, ohne B3`, `go mach X`,
- * `Go ahead`. Not "google ..." or "gopher" (word boundary).
+ * `Go ahead`. Not "google ...", "gopher", "Go-Live" or "go.mod" (word boundary).
  */
 const MARKER_TAIL = /[:;,.!?]+$/;
 
@@ -940,7 +940,8 @@ function markerMatch(text, marker) {
   const stem = v.marker.replace(MARKER_TAIL, '').trimEnd() || v.marker;
   const escaped = stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+');
   const wordEnd = /[\p{L}\p{N}_]$/u.test(stem);
-  const boundary = wordEnd ? '(?![\\p{L}\\p{N}_])' : '';
+  // "Go-Live", "go/no-go", "go.mod" are other words, not the marker.
+  const boundary = wordEnd ? '(?![\\p{L}\\p{N}_]|[-/.\'’][\\p{L}\\p{N}])' : '';
   const tail = wordEnd || stem !== v.marker ? '(?:\\s*[:;,.!?]+)?' : '';
   const m = new RegExp(`^\\s*${escaped}${boundary}${tail}`, 'iu').exec(text);
   return m;
