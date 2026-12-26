@@ -153,6 +153,10 @@ earlier, so a tip that moved since then fails the proof:
   `Dry-Run`, every name in full, unlanded branches as backticked names under
   an `Unmerged` line — and act only after the person's own next thread message
   starts with "Ja" (`prompt.cleanup.gate` records it; a relay never counts).
+  A list short enough for a decision card may go on one `request_decision`
+  instead: the question starts `Dry-Run` and holds the whole list, unlanded
+  names in backticks on the line after `Unmerged:`, options `Ja, ausführen` / `Abbrechen`; only a tap
+  on that very card counts.
 - **No answer is a no.** An error (`Answer questions?` under `claude -p`), a
   denied or unavailable tool, `Abbrechen`, `Behalten`, an Other or free-text
   reply: nothing of the ambiguous class is deleted. Do not retry another way —

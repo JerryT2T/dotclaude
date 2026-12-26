@@ -301,7 +301,9 @@ function recordAnswers(state, questions, answers, nowMs = Date.now()) {
 // branch / worktree; an optional "Unmerged" section lists the unlanded branch
 // names in backticks), and the person's NEXT own thread message answers it.
 // Only a wake whose trigger message is from="human" trust="principal" counts;
-// a relay, a peer or another Claude never does. A yes ("Ja" / "Yes" first)
+// a relay, a peer or another Claude never does. On a decision card the question
+// itself starts with "Dry-Run" and names everything; only a tap on that card
+// (its message id, `project-thread.js` decisionPick) answers it. A yes ("Ja" / "Yes" first)
 // approves exactly that post; any other answer drops the pending post.
 
 const THREAD_DRY_LINE_RE = /^[\s#>*_-]*dry[\s-]?run\b/im;
@@ -331,6 +333,36 @@ function recordThreadPost(state, text, nowMs = Date.now()) {
   return state;
 }
 
+/**
+ * A Dry-Run question on a decision card (`request_decision`): pending under the card's own
+ * message id, so only a tap on exactly this card can answer it (mutates and returns state).
+ */
+function recordDecisionCard(state, input, response, nowMs = Date.now()) {
+  const question = input && typeof input.question === 'string' ? input.question : '';
+  if (!state || !/^[\s#>*_-]*dry[\s-]?run\b/i.test(question) || !Array.isArray(input.options)) return state;
+  const m = /\\*"message_id\\*"\s*:\s*\\*"(cmsg_[\w-]+)/.exec(typeof response === 'string' ? response : JSON.stringify(response || ''));
+  if (!m) return state;
+  const options = input.options.map(o => (typeof o === 'string' ? { label: o } : { label: o && o.label, consequence: o && o.consequence }));
+  state.cardPending = { at: nowMs, id: m[1], question, options, unmerged: unmergedNamesOf(question) };
+  state.armedAt = nowMs; // answered hours later, like a posted list
+  return state;
+}
+
+/** Fold a tap on the pending Dry-Run card into the state: its Ja/Yes option approves the question, anything else revokes. */
+function confirmDecisionCard(state, pick, nowMs) {
+  const card = state.cardPending;
+  delete state.cardPending;
+  const o = card.options[pick.index];
+  // Index and label must name the same option.
+  if (!o || !clean(o.label) || clean(o.label) !== clean(pick.label) || !YES_LABEL_RE.test(clean(o.label))) {
+    state.dryRun = [];
+    return state;
+  }
+  state.dryRun.push({ at: nowMs, scope: [card.question, o.label, o.consequence].filter(p => typeof p === 'string').join('\n') });
+  for (const name of card.unmerged || []) state.unmerged.push({ at: nowMs, scope: name, exact: true });
+  return state;
+}
+
 /** The person's own thread message of a wake prompt, or null (relay, peer, no wake). */
 function principalMessage(prompt) {
   const s = String(prompt || '');
@@ -339,9 +371,12 @@ function principalMessage(prompt) {
   return m ? m[1].trim() : null;
 }
 
-/** Fold the person's answer to the pending thread post into the state (mutates and returns it). */
+/** Fold the person's answer to the pending Dry-Run card or thread post into the state (mutates and returns it). */
 function confirmThreadPrompt(state, prompt, nowMs = Date.now()) {
-  if (!state || !state.threadPending) return state;
+  if (!state) return state;
+  const pick = state.cardPending ? require('./project-thread').decisionPick(prompt) : null;
+  if (pick && pick.cardId === state.cardPending.id) return confirmDecisionCard(state, pick, nowMs);
+  if (!state.threadPending) return state;
   const msg = principalMessage(prompt);
   if (msg === null) return state;
   const pending = state.threadPending;
@@ -947,7 +982,7 @@ module.exports = {
   statePath, readState, writeState, arm, isCleanupSkill,
   recordPageTips, confirmFromPage, livePageConfirms,
   isYesAnswer, questionScope, recordAnswers,
-  recordThreadPost, confirmThreadPrompt, principalMessage, unmergedNamesOf,
+  recordThreadPost, recordDecisionCard, confirmThreadPrompt, principalMessage, unmergedNamesOf,
   segments, fromMsys, parseDeletes, defaultBase, hasLanded,
   provenLanded, isAutonomous, namesBranch, namesWorktree, decide,
 };
