@@ -1,6 +1,6 @@
 /**
  * @module run-contract-thread
- * @version 0.1.0
+ * @version 0.2.0
  * @description The thread half of the do-run router answers (Claude Projects,
  *   line C1). In a thread the router asks with a numbered `post_message` reply
  *   instead of an AskUserQuestion card, and the person's next message is the
@@ -16,7 +16,8 @@
  *   The reply: "1a 2b", "1: a, 2: b", one answer per line, a letter (option),
  *   several letters ("c, d") or free text per number. Only the person's own
  *   message counts (origin `person`, lib/project-thread.js) — a coordinator
- *   note never answers the router.
+ *   note never answers the router. The same questions on decision cards:
+ *   run-contract-cards.js.
  */
 
 const THREAD = require('./project-thread');
@@ -118,7 +119,7 @@ function routerFromThreadTranscript(transcriptPath, sinceIso, RC) {
       if (words === null) continue;
       const view = THREAD.classifyPrompt(words);
       if (!THREAD.speaksForPerson(view.prompt_origin)) continue;
-      calls.push({ questions: pending, answers: parseReply(view.prompt, pending) });
+      calls.push({ questions: pending, answers: parseReply(view.prompt, pending), at: Number.isFinite(t) ? t : 0 });
       pending = null;
     }
   }
@@ -128,7 +129,7 @@ function routerFromThreadTranscript(transcriptPath, sinceIso, RC) {
   while (start > 0 && RC.isPartialRouterCall(calls[start].questions)) start--;
   const chain = calls.slice(start);
   const newest = chain[chain.length - 1];
-  return { questions: newest.questions, answers: newest.answers, followUps: [], earlier: chain.slice(0, -1) };
+  return { questions: newest.questions, answers: newest.answers, at: newest.at, followUps: [], earlier: chain.slice(0, -1) };
 }
 
 module.exports = { routerFromThreadTranscript, parseQuestions, parseReply, postedText };

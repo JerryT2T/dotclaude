@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook pre.run.contract
- * @version 0.6.0
+ * @version 0.7.0
  * @event PreToolUse
  * @plugin devops
  * @matcher Edit|Write|NotebookEdit|Bash|PowerShell|Skill|mcp__plugin_devops_dotclaude__ship_release|mcp__plugin_devops_dotclaude__ship_run|mcp__plugin_devops_dotclaude__render_completion_card|mcp__.*__merge_pull_request
@@ -118,9 +118,10 @@ function armFromPending(hook, root, RC, C, sessionId, budget) {
   if (RC.readContract(root, { sessionId })) { RC.clearPendingArm(root); return null; }
   const info = { stoppedOnBudget: false };
   let found = C.routerFromTranscript(hook.transcript_path, marker.at, RC, budget, info);
-  // A Claude Projects thread asks the router as a numbered reply (C1): the person's next message is the answer.
+  // A Claude Projects thread asks the router on decision cards, or as a numbered reply (C1).
+  let cards = null;
   if (!found && !info.stoppedOnBudget && require('../lib/project-thread').isThread(hook, { deep: true })) {
-    try { found = require('../lib/run-contract-thread').routerFromThreadTranscript(hook.transcript_path, marker.at, RC); } catch { found = null; }
+    ({ found, cards } = threadAnswers(hook, marker, RC, C, budget, info));
   }
   // R2 (red-team round 2 Q5): the budget cut the transcript walk short — arming
   // now would either use an incomplete router chain (found but partial) or
@@ -150,13 +151,66 @@ function armFromPending(hook, root, RC, C, sessionId, budget) {
   // subagents) Harden and Polish have no scope — owing them there could only
   // end in a skip the session may not run. They are owed per repo instead.
   if (fields && !require('../lib/project-root').findRepoRoot(root)) fields = { ...fields, passes: [] };
-  const h = RC.arm(root, { ...fields, source, sessionId: sessionId || marker.sessionId || null });
+  // A card nobody answered readably leaves its field assumed: the run is gated
+  // on the defaults, but said as an assumption, and a later pick replaces it.
+  if (cards && (cards.pending.length || cards.unread.length)) source = 'fallback';
+  const h = RC.arm(root, { ...fields, source, sessionId: sessionId || marker.sessionId || null, ...(cards ? { cards } : {}) });
   // A failed write must not delete the marker (AUD-001): keep it so the next
   // gated call retries this same fallback arm.
   if (!h) return null;
   RC.clearPendingArm(root);
   if (found) for (const patch of found.followUps) RC.applyFollowUp(root, patch, { sessionId });
-  return { source };
+  return { source, cards };
+}
+
+/**
+ * The router answers of a Claude Projects thread: the numbered reply and the
+ * decision-card picks, merged in the order the person gave them.
+ * → {found: routerFromTranscript's shape | null, cards: the header's `cards`}
+ */
+function threadAnswers(hook, marker, RC, C, budget, info) {
+  const K = require('../lib/run-contract-cards');
+  let post = null;
+  try { post = require('../lib/run-contract-thread').routerFromThreadTranscript(hook.transcript_path, marker.at, RC); } catch { /* no numbered reply */ }
+  const r = K.routerFromCards(hook.transcript_path, { since: marker.at, C, budget, info });
+  const calls = [...(post ? [...post.earlier, post] : []), ...r.calls].sort((a, b) => (a.at || 0) - (b.at || 0));
+  // A card left open whose question the numbered reply answered is no open question.
+  const replied = new Set();
+  if (post) for (const c of [...post.earlier, post]) for (const k of Object.keys(RC.answeredFields(RC.parseRouterAnswers(c.questions, c.answers)))) replied.add(k);
+  const cards = { since: marker.at, until: r.upTo, args: marker.args || '', pending: r.pending.filter(h => !replied.has(K.FIELD_OF[h])), unread: r.unread };
+  if (!calls.length) return { found: null, cards };
+  return { found: { ...calls[calls.length - 1], followUps: followUpsOf(r.calls, RC), earlier: calls.slice(0, -1) }, cards };
+}
+
+/** The follow-up patches (Ergebnis) among card picks. */
+function followUpsOf(calls, RC) {
+  return calls.map(c => RC.parseFollowUp(c.questions, c.answers)).filter(Boolean);
+}
+
+/**
+ * A decision card answered after the contract was armed: the pick replaces
+ * what the contract assumed (or an earlier pick). → the note for the model,
+ * '' when nothing new was answered.
+ */
+function syncCards(hook, { croot, contract }, RC, C, sessionId, budget) {
+  const known = contract.cards;
+  if (!known || !known.since || hook.agent_id) return '';
+  const K = require('../lib/run-contract-cards');
+  const info = { stoppedOnBudget: false };
+  const r = K.routerFromCards(hook.transcript_path, { since: known.since, until: known.until, C, budget, info });
+  if (info.stoppedOnBudget || (!r.calls.length && !r.unread.length)) return '';
+  const patch = {};
+  for (const call of r.calls) Object.assign(patch, RC.answeredFields(RC.parseRouterAnswers(call.questions, call.answers, { doRunArgs: known.args }) || {}));
+  if (patch.passes && !require('../lib/project-root').findRepoRoot(croot)) patch.passes = [];
+  const pending = (known.pending || []).filter(h => !r.picked.includes(h));
+  if (contract.source === 'fallback' && r.calls.length && !pending.length && !r.unread.length) patch.source = 'router';
+  if (!RC.update(croot, { ...patch, cards: { ...known, until: r.upTo, pending, unread: r.unread } }, { sessionId })) return '';
+  for (const f of followUpsOf(r.calls, RC)) RC.applyFollowUp(croot, f, { sessionId });
+  const now = RC.readContract(croot, { sessionId });
+  return [
+    r.calls.length && now ? `[run-contract] New card answer recorded. The contract is now: ${RC.chosenLine(now)}.` : '',
+    K.cardNote({ unread: r.unread }, RC.rearmHint()),
+  ].filter(Boolean).join('\n');
 }
 
 /**
@@ -177,8 +231,11 @@ function armFromPending(hook, root, RC, C, sessionId, budget) {
  * notice is still delivered exactly once, whichever path returns.
  */
 function replies(RC, root, sessionId) {
-  const notice = () => RC.expiryNotice(root, { sessionId });
+  const said = [];
+  const notice = () => [...said, RC.expiryNotice(root, { sessionId })].filter(Boolean).join('\n\n') || null;
   return {
+    /** A text both replies carry besides the one-shot notice. */
+    say(text) { said.push(text); },
     ok() {
       const n = notice();
       return n ? { context: n } : null;
@@ -277,7 +334,9 @@ function gateRefusal(call, { croot, contract }, RC, countFor, armed, sessionId) 
     RC.record(croot, { k: 'block', gate, open: open.map(o => o.ob) }, { sessionId });
     let msg = RC.formatBlock(contract, open, gate);
     if (armed && armed.source === 'fallback') {
-      msg += `\nNote: this contract was armed from the click-through defaults (the do-run answers were not found). Wrong? ${RC.rearmHint()}`;
+      msg += `\nNote: this contract was armed from the click-through defaults (${armed.cards && armed.cards.pending.concat(armed.cards.unread).length ? 'not every do-run decision card has a readable answer' : 'the do-run answers were not found'}). Wrong? ${RC.rearmHint()}`;
+      const cards = require('../lib/run-contract-cards').cardNote(armed.cards || {}, RC.rearmHint());
+      if (cards) msg += `\n${cards}`;
     }
     return msg;
   }
@@ -314,7 +373,7 @@ function main(hook) {
 
   const RC = require('../lib/run-contract');
   const sessionId = hook.session_id || null;
-  const { ok, blocked } = replies(RC, root, sessionId);
+  const { ok, blocked, say } = replies(RC, root, sessionId);
 
   // 3. R12: ONE overall deadline for the whole invocation — before this it
   // bounded only the git chain below; the transcript walk (routerFromTrans
@@ -337,6 +396,12 @@ function main(hook) {
 
   const found = sessionContract(roots, RC, sessionId);
   if (!found) return ok();
+  if (!armed && found.contract.cards) {
+    let note = '';
+    try { note = syncCards(hook, found, RC, C, sessionId, budget); } catch { /* the contract stays as it was */ }
+    if (note) say(note);
+    found.contract = RC.readContract(found.croot, { sessionId }) || found.contract;
+  }
   promotePushHead(call, found.contract, root, C, budget, SMALL_GIT_BUDGET_MS);
   if (!call.gates.length) return ok();
 
