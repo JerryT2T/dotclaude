@@ -89,3 +89,39 @@ describe("a sent round nobody will pick up", () => {
     expect(w.getComputedStyle(d.querySelector("#connection-status .conn-label")).whiteSpace).toBe("normal");
   }, TIMEOUT);
 });
+
+describe("the unchanged-submit question in a frame without dialogs", () => {
+  test("asks on the page and the second click sends", async () => {
+    const posts = [];
+    const w = await boot((url, init) => {
+      if (init && init.method === "POST" && url === "/decisions") posts.push(JSON.parse(init.body));
+      return Promise.resolve({ ok: true, status: 200, text: async () => "", json: async () => ({ ok: true, durable: true }) });
+    });
+    w.confirm = () => false;                                   // what a sandboxed frame answers, at once
+    const btn = w.document.getElementById("submit-iterate-btn");
+    btn.click();
+    await wait(20);
+    expect(posts).toHaveLength(0);
+    expect(w.document.querySelector("#panel-ready .submit-warning").textContent).toMatch(/Nochmal/);
+    expect(w.document.body.classList.contains("panel-open")).toBe(true);
+    w.eval("_userInteracted = true");                          // a real second click counts as one
+    btn.click();
+    await wait(20);
+    expect(posts).toHaveLength(1);
+    expect(w.document.querySelector(".submit-warning")).toBeNull();
+  }, TIMEOUT);
+});
+
+describe("an artifact copy: no bridge, but a store", () => {
+  test("says saved instead of connecting for ever, and never that the connection is lost", async () => {
+    const w = await boot(() => Promise.reject(new Error("no bridge on this host")));
+    w.__conceptStored = true;
+    w.eval("_draftPhase = 'saved'; _unreachableSince = Date.now() - 3600000");
+    w.checkClaudeConnection();
+    const line = () => w.document.getElementById("connection-status").textContent.replace(/\s+/g, " ");
+    expect(line()).toMatch(/Du bist dran\s*gespeichert/);
+    w.eval("_submittedAt = Date.now(); _submittedAction = 'iterate'");
+    w.checkClaudeConnection();
+    expect(line()).toMatch(/überdenkt\s*gespeichert/);
+  }, TIMEOUT);
+});
