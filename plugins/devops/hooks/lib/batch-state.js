@@ -660,12 +660,12 @@ function pruneAssets(cwd, { maxAgeDays = ASSET_MAX_AGE_DAYS, now = Date.now() } 
       try {
         for (const f of fs.readdirSync(claudeDir(cwd))) {
           if (f === 'batch.md' || /^batch-.+\.md$/.test(f)) {
-            try { referenced += fs.readFileSync(path.join(claudeDir(cwd), f), 'utf8'); } catch { /* unreadable */ }
+            referenced += fs.readFileSync(path.join(claudeDir(cwd), f), 'utf8');
           }
         }
-      } catch { /* no .claude dir */ }
+      } catch { referenced = false; /* one of them cannot be read: it may name any image, so none goes */ }
     }
-    return referenced.includes(name);
+    return referenced === false || referenced.includes(name);
   };
   for (const name of names) {
     if (name === 'captured.json' || !IMAGE_EXT.test(name)) continue;
