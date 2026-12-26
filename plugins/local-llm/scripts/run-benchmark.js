@@ -27,6 +27,7 @@ const path = require('node:path');
 const LIB = path.resolve(__dirname, '..', 'hooks', 'lib');
 const http = require(path.join(LIB, 'anythingllm-http.js'));
 const tierCache = require(path.join(LIB, 'anythingllm-tier-cache.js'));
+const governor = require(path.join(LIB, 'governor-gate.js'));
 const { sanitizeOutput } = require(path.join(LIB, 'sanitize-output.js'));
 const { resolveConfig, hasApiKey } = require(path.join(LIB, 'anythingllm-config.js'));
 
@@ -196,8 +197,15 @@ async function main() {
 
   const results = [];
   for (const t of TESTS) {
+    // Loads the model into VRAM like local_generate does, so the same gate holds; the next session retries.
+    const gate = governor.check();
+    if (gate.defer) {
+      process.stderr.write(`[benchmark] deferred by the load governor (${gate.reason})\n`);
+      tierCache.clearRunning();
+      process.exit(0);
+    }
     process.stderr.write(`[benchmark] ${t.name}…\n`);
-    const r = await runOneTest(t);
+    const r = await governor.during(() => runOneTest(t));
     results.push(r);
   }
 
