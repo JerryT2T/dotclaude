@@ -181,6 +181,14 @@ function parkCommit(ctx, { head, overlap, source }) {
     const { run } = index;
     const no = res => ({ ok: false, reason: `could not commit them first: ${why(res)}` });
     let res = run(['read-tree', head]);
+    // With core.fileMode=false (Windows) the disk has no executable bit: a
+    // staged chmod is only in the index, and update-index keeps what it finds there.
+    const staged = res.ok ? ctx.runner({})(['ls-files', '--stage', '-z']) : res;
+    if (staged.ok) {
+      const wanted = new Set(overlap);
+      const entries = nul(staged.out).map(rec => /^(\d{6}) ([0-9a-f]+) 0\t([\s\S]+)$/.exec(rec)).filter(m => m && wanted.has(m[3]));
+      res = stageEntries(run, entries.map(m => ({ mode: m[1], id: m[2], file: m[3] })));
+    } else res = staged;
     if (res.ok) res = stageFromDisk(run, overlap);
     if (res.ok) res = run(['write-tree']);
     if (!res.ok) return no(res);

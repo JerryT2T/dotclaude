@@ -12,7 +12,7 @@
  *   .env.local or a local build result is nowhere else, so ask first.
  *
  *   Interface (CommonJS):
- *     guardIgnored({ run, top, source, dirty })  for whoever merges
+ *     guardIgnored({ run, top, source, dirty, head? })  for whoever merges
  *       → { restore(), identical } — go ahead, and call restore() when the merge is over,
  *         landed or undone | { blocked: string[] } — do not merge | { error }
  *     ignoredOverlap({ run, top, head, source, dirty, lstat? })
@@ -134,8 +134,8 @@ function keepIgnored(top, files) {
   };
 }
 
-function guardIgnored({ run, top, source, dirty }) {
-  const { error, blocked, identical } = ignoredOverlap({ run, top, head: 'HEAD', source, dirty });
+function guardIgnored({ run, top, source, dirty, head = 'HEAD' }) {
+  const { error, blocked, identical } = ignoredOverlap({ run, top, head, source, dirty });
   if (error) return { error };
   if (blocked.length) return { blocked };
   const restore = keepIgnored(top, identical);

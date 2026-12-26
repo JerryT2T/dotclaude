@@ -380,13 +380,12 @@ function tryMerge(source, { ffOnly = false, attempt = 1 } = {}) {
   // Ignored files are in none of those lists, and git overwrites them silently.
   const ignored = guardIgnored({ run: gitRead, top: cwd, source, dirty });
   if (ignored.error) return { source, skipped: `cannot tell whether the merge would overwrite ignored files: ${ignored.error}` };
-  if (ignored.blocked) {
-    return {
-      source, commits: count, failed: true,
-      reason: `not merged: it would overwrite local file(s) that are ignored by git and exist nowhere else: ${listPaths(ignored.blocked)}. ` +
-        `Move or rename them (compare with \`git show ${source}:<path>\`), then merge again`,
-    };
-  }
+  const overwrites = (files, rev) => ({
+    source, commits: count, failed: true,
+    reason: `not merged: it would overwrite local file(s) that are ignored by git and exist nowhere else: ${listPaths(files)}. ` +
+      `Move or rename them (compare with \`git show ${rev}:<path>\`), then merge again`,
+  });
+  if (ignored.blocked) return overwrites(ignored.blocked, source);
 
   if (ffOnly && overlap.length) return { source, skipped: `uncommitted changes overlap the incoming merge: ${listPaths(overlap)}` };
   const failed = (reason, extra) => ({ source, commits: count, failed: true, reason, ...extra });
@@ -398,6 +397,8 @@ function tryMerge(source, { ffOnly = false, attempt = 1 } = {}) {
   const head = git(['rev-parse', '--verify', '--quiet', 'HEAD']);
   const theirs = git(['rev-parse', '--verify', '--quiet', `${source}^{commit}`]);
   if (!head || !theirs) return { source, skipped: 'HEAD unreadable' };
+  // Somebody merged it since the count above: a merge commit would add nothing.
+  if (gitRead(['merge-base', '--is-ancestor', theirs, head]).ok) return null;
   const parked = parkCommit(LAND, { head, overlap, source });
   if (!parked.ok) return { source, skipped: `uncommitted changes overlap the incoming merge: ${listPaths(overlap)} (${parked.reason})` };
   const { ours } = parked;
@@ -418,14 +419,20 @@ function tryMerge(source, { ffOnly = false, attempt = 1 } = {}) {
     autoResolved = merged.autoResolved;
   }
 
+  // Asked again for what is really written: a merge can put an incoming file
+  // elsewhere (a folder this branch renamed).
+  const guard = () => guardIgnored({ run: gitRead, top: cwd, head: ours, source: target, dirty });
+  const written = guard();
+  if (written.error) return { source, skipped: `cannot tell whether the merge would overwrite ignored files: ${written.error}` };
+  if (written.blocked) return overwrites(written.blocked, target.slice(0, 12));
   // git overwrites an ignored file without a word, so one that appeared while
   // the merge was computed is looked for once more, right before the checkout.
   const isBusy = () => {
-    const now = guardIgnored({ run: gitRead, top: cwd, source, dirty });
-    const same = now.identical && now.identical.join('\0') === ignored.identical.join('\0');
+    const now = guard();
+    const same = now.identical && now.identical.join('\0') === written.identical.join('\0');
     return notNow() || (same ? null : 'ignored files changed meanwhile');
   };
-  const landed = land(LAND, { head, ours, target, overlap, identical: ignored.identical, source, isBusy });
+  const landed = land(LAND, { head, ours, target, overlap, identical: written.identical, source, isBusy });
   if (landed.lockLeft) lockLeft = landed.lockLeft;
   if (landed.ok) {
     // The survival check compares lost upstream hunks with what this branch
@@ -436,7 +443,11 @@ function tryMerge(source, { ffOnly = false, attempt = 1 } = {}) {
       stagedOlder: landed.older.length ? `an older staged version of ${listPaths(landed.older)} is kept in ${landed.ref}` : '',
     };
   }
-  ignored.restore(); // undoing a checkout deletes them with the rest of what it added
+  written.restore(); // undoing a checkout deletes them with the rest of what it added
+  // Not a change of this moment: the overlap check above goes by the incoming
+  // names, and the merge writes this file under the name this branch gave it.
+  const edited = (landed.refused || []).filter(f => dirty.has(f) && !overlap.includes(f));
+  if (edited.length) return failed(`not merged: the merge writes ${listPaths(edited)} (renamed or moved on this branch), which has uncommitted changes; commit them, then the next sync merges. Nothing was changed`);
   // Somebody committed, staged or saved while the merge was computed: that
   // work counts, so compute again on top of it.
   if ((landed.moved || landed.refused) && attempt < 3) return tryMerge(source, { ffOnly, attempt: attempt + 1 }) || { source, skipped: 'merged by somebody else meanwhile' };
