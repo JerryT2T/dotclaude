@@ -61,7 +61,7 @@ function clearShipState(cwd) {
  */
 export function porcelainLines(cwd, flags = []) {
   try {
-    const out = execFileSync("git", ["--no-optional-locks", "status", "--porcelain", ...flags], {
+    const out = execFileSync("git", ["--no-optional-locks", "-c", "core.quotePath=false", "status", "--porcelain", ...flags], {
       windowsHide: true, cwd, encoding: "utf8", timeout: 10_000, stdio: ["ignore", "pipe", "ignore"],
     });
     return out.split("\n").filter((l) => l.trim() !== "");
