@@ -1,16 +1,38 @@
 # Concept templates, part 30 of 55: Shared systems — state persistence (continued 2)
 
 ```javascript
-// `text:iN:` keys with N below the live round = drafts of a submitted
+// The storage key of a checkbox / radio / range / select: `input:i3:name:value`,
+// `range:i3:id`, `select:i3:id`. `ns` ('i3:') is added only to a control inside
+// a round; '' for any other element.
+function _choiceKey(el, ns) {
+  const pre = el.closest('section[data-iteration]') ? ns : '';
+  if (el.type === 'checkbox' || el.type === 'radio') return (el.name || el.id) ? 'input:' + pre + (el.name || el.id) + ':' + el.value : '';
+  const id = el.id || el.name;
+  const kind = el.tagName === 'SELECT' ? 'select:' : el.type === 'range' ? 'range:' : '';
+  return id && kind ? kind + pre + id : '';
+}
+// `<type>:iN:` keys with N below the live round = drafts of a submitted
 // round. Removes them from `state` in place; true when anything went.
+// Also settles the choices stored WITHOUT a round (pages built before the
+// prefix): in round 1 they are its unsent draft and get the prefix, later they
+// are dropped. Only keys of controls inside a round count: the page chrome
+// outside the rounds is unprefixed by design.
 function _pruneSpentDrafts(state) {
   const live = document.querySelector('section[data-iteration][data-active]');
   const cur = live ? Number(live.dataset.iteration) : NaN;
   if (!state || !isFinite(cur)) return false;
   let pruned = false;
   Object.keys(state).forEach(k => {
-    const m = /^text:i(\d+):/.exec(k);
+    const m = /^(?:text|input|range|select):i(\d+):/.exec(k);
     if (m && Number(m[1]) < cur) { delete state[k]; pruned = true; }
+  });
+  document.querySelectorAll('section[data-iteration] input, section[data-iteration] select').forEach(el => {
+    const old = _choiceKey(el, '');
+    if (!old || !Object.prototype.hasOwnProperty.call(state, old)) return;
+    const own = _choiceKey(el, 'i' + cur + ':');
+    if (cur <= 1 && !Object.prototype.hasOwnProperty.call(state, own)) state[own] = state[old];
+    delete state[old];
+    pruned = true;
   });
   return pruned;
 }
@@ -90,8 +112,11 @@ document.addEventListener('input', saveState);
   stuck on a usage limit for longer than `PROCESSED_SAFETY_MS`). Stale state
   is pruned key by key — `_carryOverTypedWork()` keeps every `text:` entry and
   drops the rest — never by dropping the blob.
-- **Text keys are namespaced per iteration** (`text:i3:d1-s1`,
-  `_iterationPrefix()`). Screen ids, `{decisionId}-note` keys and annotation
+- **Keys are namespaced per iteration** (`text:i3:d1-s1`,
+  `input:i3:eval-a:include`, `range:i3:…`, `select:i3:…`;
+  `_iterationPrefix()`, `_choiceKey()`). A choice stored without a namespace
+  (page built before this) moves to round 1 and is dropped from round 2 on;
+  only controls outside the rounds keep plain keys. Screen ids, `{decisionId}-note` keys and annotation
   ids all repeat across rounds, and the shared feedback dock lives outside
   `section[data-iteration]` entirely, so an unnamespaced key means different
   things in different rounds. `restoreState()` applies only the live round's

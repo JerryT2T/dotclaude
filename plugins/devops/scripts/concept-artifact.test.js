@@ -520,6 +520,31 @@ describe("drafts — two people typing at once", () => {
     expect(a.local()["input:q3:no"]).toBe(false);
   });
 
+  test("a choice of an earlier round never reaches the live round's control", async () => {
+    const store = makeStore();
+    const section = {};
+    const el = { match: 'input[name="q3"]', key: "input:i2:q3:yes", value: "", dataset: { touched: "true" }, closest: () => section };
+    const a = viewer(store, { elements: [el] });
+    a.document.querySelectorAll = () => [1, 2].map((n) => ({ getAttribute: () => String(n) }));
+    const st = { "input:i1:q3:yes": true, "text:i1:q3-note": "alt", "input:q3:yes": true, "input:i2:q3:yes": true };
+    const stamps = Object.fromEntries(Object.keys(st).map((k) => [k, 9e12]));
+    await store.db.collection("drafts").doc("old").set({ tab: "old", page_version: "v1", state: st, stamps });
+    await tick();
+    expect(a.local()).toEqual({ "input:i2:q3:yes": true });
+  });
+
+  test("an untouched choice of a new round is no opinion: it never beats somebody's answer", async () => {
+    const store = makeStore();
+    const el = { match: 'input[name="q3"]', key: "input:i2:q3:yes", dataset: {}, defaultChecked: true };
+    const b = viewer(store);
+    await b.draft({ "input:i2:q3:yes": false });
+    await tick(2);
+    const a = viewer(store, { elements: [el], db: { ...store.db, collection: (c) => ({ ...store.db.collection(c), onSnapshot: () => () => {} }) } });
+    await a.draft({ "input:i2:q3:yes": true, "text:i2:q3-note": "x" });   // A has not seen B's answer yet
+    await tick();
+    expect(mergeDrafts(store.col("drafts"), "v1").values["input:i2:q3:yes"]).toMatchObject({ v: false, tab: b.api.load });
+  });
+
   test("navigation and preference keys stay with the tab that wrote them", async () => {
     const store = makeStore();
     const a = viewer(store);

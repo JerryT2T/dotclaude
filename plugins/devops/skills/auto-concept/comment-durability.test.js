@@ -279,6 +279,79 @@ describe("comment durability — the live round's text", () => {
   });
 });
 
+// Reported 2026-12: only `text:` keys carried the round, so the choices of the
+// submitted round came back preselected in the next one and were sent as ITS
+// answer. Ids repeat across rounds on purpose; the keys must not.
+describe("choices belong to their round", () => {
+  const CONTROLS = (pick) => `
+    <input type="radio" name="eval-a" value="discard"${pick === "discard" ? " checked" : ""}>
+    <input type="radio" name="eval-a" value="include"${pick === "include" ? " checked" : ""}>
+    <input type="checkbox" name="agree" value="on">
+    <input type="range" name="days" min="0" max="10" value="5">
+    <select name="prio"><option value="low">low</option><option value="high">high</option></select>`;
+  function page(live, storage) {
+    const rounds = [1, 2].filter((n) => n <= live).map((n) => `<form id="f${n}"><section data-iteration="${n}" ${n === live ? "data-active" : "hidden"}>${CONTROLS("include")}</section></form>`).join("");
+    const dom = new JSDOM(`<!doctype html><html data-page-version="${PAGE_VERSION}"><body>${rounds}
+      <div id="chrome"><input type="radio" name="dispose-mode" value="discard" checked><input type="radio" name="dispose-mode" value="keep"></div>
+      <script>${PRELUDE}\n${PERSISTENCE_JS}</script></body></html>`, {
+      url: "http://127.0.0.1:8765/docs/concepts/2026-09-05-demo.html", runScripts: "dangerously",
+      beforeParse(w) {
+        w.CSS = { escape: (x) => x };
+        w.fetch = () => Promise.reject(new Error("offline"));
+        if (storage) w.localStorage.setItem(KEY, JSON.stringify({ _pageVersion: PAGE_VERSION, _savedAt: Date.now(), ...storage }));
+      },
+    });
+    dom.window.document.dispatchEvent(new dom.window.Event("DOMContentLoaded", { bubbles: true }));
+    return dom.window;
+  }
+  const values = (w, n) => {
+    const s = w.document.querySelector(`[data-iteration="${n}"]`);
+    return [s.querySelector('[name="eval-a"]:checked').value, s.querySelector('[name="agree"]').checked, s.querySelector('[name="days"]').value, s.querySelector("select").value];
+  };
+  const answer = (w, n) => {
+    const s = w.document.querySelector(`[data-iteration="${n}"]`);
+    s.querySelector('[value="discard"]').checked = true;
+    s.querySelector('[name="agree"]').checked = true;
+    s.querySelector('[name="days"]').value = "8";
+    s.querySelector("select").value = "high";
+    w.saveState();
+  };
+  const AUTHORED = ["include", false, "5", "low"];
+  const ANSWERED = ["discard", true, "8", "high"];
+  const LEGACY = { "input:eval-a:discard": true, "input:eval-a:include": false, "input:agree:on": true, "range:days": "8", "select:prio": "high" };
+
+  test("a reload keeps them; the next round opens as authored and their drafts are gone", () => {
+    const w1 = page(1);
+    answer(w1, 1);
+    w1.document.querySelector('#chrome [value="keep"]').checked = true;
+    w1.saveState();
+    const stored = readBlob(w1);
+    expect(values(page(1, stored), 1)).toEqual(ANSWERED);
+
+    const w2 = page(2, stored);
+    expect(values(w2, 2)).toEqual(AUTHORED);
+    expect(values(w2, 1)).toEqual(AUTHORED);   // the frozen round shows its HTML, never a draft
+    expect(Object.keys(readBlob(w2)).filter((k) => /^(input|range|select):i1:/.test(k))).toEqual([]);
+    // Page chrome outside the rounds is not a round's answer: it stays.
+    expect(w2.document.querySelector('[name="dispose-mode"]:checked').value).toBe("keep");
+  });
+
+  test("a round-1 draft stored without a round number survives the update of an open page", () => {
+    const w = page(1, LEGACY);
+    expect(values(w, 1)).toEqual(ANSWERED);
+    w.saveState();
+    expect(Object.keys(readBlob(w)).filter((k) => k in LEGACY)).toEqual([]);
+    // A newer answer under the round's key wins over a stale plain one.
+    expect(values(page(1, { ...LEGACY, "select:i1:prio": "low" }), 1)[3]).toBe("low");
+  });
+
+  test("from round 2 on a choice without a round number is ignored and dropped", () => {
+    const w = page(2, LEGACY);
+    expect(values(w, 2)).toEqual(AUTHORED);
+    expect(Object.keys(readBlob(w)).filter((k) => k in LEGACY)).toEqual([]);
+  });
+});
+
 describe("comment durability — the bridge mirror", () => {
   test("posts the blob to /draft after typing", async () => {
     const { window, posts } = buildDom();

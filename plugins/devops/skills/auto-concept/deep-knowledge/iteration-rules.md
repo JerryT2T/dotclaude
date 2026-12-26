@@ -88,8 +88,10 @@ selections, read-only comments).
   common way people re-read what they already said, and it used to come home
   to an empty feedback dock. Three properties make it safe, and all three are
   gate entries (49–53, `validation-gate.md`):
-  1. typed keys are namespaced per round (`text:i3:d1-s1`), so the shared
-     dock cannot show — or persist — one round's notes under another's;
+  1. keys are namespaced per round (typed text `text:i3:d1-s1`, choices
+     `input:i3:…`, `range:i3:…`, `select:i3:…`), so a round never opens with
+     the answers of the one before it and the shared dock cannot show — or
+     persist — one round's notes under another's;
   2. a frozen round is never persisted (`persistable()` excludes it, and the
      dock while `body.viewing-frozen`), so browsing history cannot overwrite
      the live round;
