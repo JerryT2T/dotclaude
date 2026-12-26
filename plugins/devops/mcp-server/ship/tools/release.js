@@ -423,7 +423,7 @@ export async function handler(params) {
         // the repo's .gitignore lacks the managed block. v0.281.1 committed it.
         const { isRuntimeState } = createRequire(import.meta.url)("../../../hooks/lib/runtime-ignores.js");
         const stagedUntracked = [];
-        const skippedRuntime = [];
+        const skippedRuntime = [...(state.runtime || [])];
         for (const file of state.untracked) {
           if (isRuntimeState(file)) { skippedRuntime.push(file); continue; }
           // `:/${file}` resolves against repo root regardless of cwd.

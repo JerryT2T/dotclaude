@@ -465,7 +465,7 @@ export async function handler(params) {
   //     ignore policy (.gitignore, info/exclude, anything under .claude/),
   //     committed or still in the working tree. Otherwise: no check, no output.
   //     A deviation is a warning with the migrate command, never a block.
-  const touched = [...branchFilesForInfra, ...(state.modified || []), ...(state.untracked || [])];
+  const touched = [...branchFilesForInfra, ...(state.modified || []), ...(state.untracked || []), ...(state.runtime || [])];
   if (touchesIgnorePolicy(touched)) {
     const commonDir = gitTry(["rev-parse", "--path-format=absolute", "--git-common-dir"], opts) || null;
     const ignoreCheck = claudeIgnoreCheck({ cwd, files: touched, commonDir });
@@ -485,10 +485,12 @@ export async function handler(params) {
     });
   }
 
-  // 10. Git config check (warning — auto-fixed by the do-ship skill)
+  // 10. Git config check. For merges by hand only: the ship's own merge passes diff3
+  //     itself (lib/merge-integrate.js), so an unset value never asks for a rebase —
+  //     the loop could not change it and ended every ship as "base kept moving".
   const conflictStyle = getConfig("merge.conflictstyle", opts);
   if (conflictStyle !== "diff3" && conflictStyle !== "zdiff3") {
-    checks.push({ name: "config-conflictstyle", ok: false, current: conflictStyle, recommended: "diff3", warning: "Will be set automatically before rebase" });
+    checks.push({ name: "config-conflictstyle", ok: false, current: conflictStyle, recommended: "diff3", warning: "merge.conflictstyle is not diff3 — the ship sets it for its own merges; set it before resolving a conflict by hand" });
   } else {
     checks.push({ name: "config-conflictstyle", ok: true, current: conflictStyle });
   }
@@ -622,14 +624,9 @@ export async function handler(params) {
 
   // Determine if rebase is needed (any merge-safety warnings present).
   //
-  // Never without a remote: there is no `origin/<base>` to rebase onto. The
-  // `config-conflictstyle` check is a purely LOCAL git setting and was not
-  // gated behind `noRemote`, and since `merge.conflictstyle` is unset by
-  // default every no-remote repo reported `needsRebase: true`. That drove the
-  // do-ship skill straight into `git fetch origin <base>` / `git rebase
-  // origin/<base>` — the mechanism that turned "no remote" into a fatal.
+  // Never without a remote: there is no `origin/<base>` to rebase onto.
   const needsRebase = !noRemote && checks.some(c =>
-    !c.ok && (c.name === "base-ahead" || c.name === "file-overlap" || c.name === "config-conflictstyle")
+    !c.ok && (c.name === "base-ahead" || c.name === "file-overlap")
   );
 
   // #752: a CI-quota block recorded by any session on this machine. Informational —

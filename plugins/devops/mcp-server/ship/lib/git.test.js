@@ -166,6 +166,15 @@ describe("dirtyState", () => {
     expect(state.error).toMatch(/ETIMEDOUT/);
   });
 
+  test("untracked runtime state of the plugin is listed apart and is no dirt; a tracked change to it is", () => {
+    execSync.mockReturnValue("?? .claude/.ship-in-progress\0?? .claude/skills/new.md\0");
+    expect(dirtyState()).toMatchObject({ dirty: true, untracked: [".claude/skills/new.md"], runtime: [".claude/.ship-in-progress"] });
+    execSync.mockReturnValue("?? .claude/.ship-checkpoint.json\0");
+    expect(dirtyState()).toMatchObject({ dirty: false, runtime: [".claude/.ship-checkpoint.json"] });
+    execSync.mockReturnValue(" M .claude/.ship-checkpoint.json\0");
+    expect(dirtyState().dirty).toBe(true);
+  });
+
   test("modified and untracked files (-z format)", () => {
     // -z: NUL-terminated, first entry unstaged modification, second untracked.
     execSync.mockReturnValue(" M src/index.js\0?? new-file.txt\0");
