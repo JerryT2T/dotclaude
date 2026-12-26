@@ -26,6 +26,12 @@ const sharedDir = (env) => env.DEVOPS_PROJECT_FILES || SHARED;
 const sessionKey = (env) => env.CLAUDE_CODE_REMOTE_SESSION_ID || env.CLAUDE_CODE_SESSION_ID || '';
 const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
 
+/** One spelling per folder: absolute, forward slashes, case-folded on Windows. */
+function rootKey(root) {
+  const abs = path.resolve(root || process.cwd()).replace(/\\/g, '/').replace(/\/+$/, '');
+  return process.platform === 'win32' ? abs.toLowerCase() : abs;
+}
+
 /** The checked-out work branch; '' on the default branch or when unknown. */
 function workBranch(root) {
   try {
@@ -82,7 +88,7 @@ function restoreRecords(dir, env = process.env) {
   const restored = [];
   try {
     const root = cloudRepo({ cwd: dir, env }).root || path.resolve(dir);
-    const owner = path.resolve(root).replace(/\\/g, '/').replace(/\/+$/, '');
+    const owner = rootKey(root);
     let branch;
     for (const file of copies(root, env)) {
       const copy = readJson(file);
@@ -101,4 +107,4 @@ function restoreRecords(dir, env = process.env) {
   return restored;
 }
 
-module.exports = { savePointer, restoreRecords };
+module.exports = { rootKey, savePointer, restoreRecords };
