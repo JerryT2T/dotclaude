@@ -115,6 +115,7 @@ describe("what an open view says about a stored round", () => {
     const v = viewer(makeStore(), { db: null });
     await tick();
     expect(v.win.__conceptStored).toBeUndefined();
+    expect(v.win.__conceptNoStore).toBe(true);
   });
 });
 

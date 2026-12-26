@@ -351,7 +351,9 @@ function renderPanelStatus() {
   if (!host || !line) return;
   // Artifact copy: the store answers, a bridge never will — no endless "verbindet…".
   const stored = window.__conceptStored === true;
-  const conn = stored ? 'connected' : (line.dataset.state || 'connecting');
+  // Artifact copy without its store: nothing will ever connect or save there.
+  const noStore = window.__conceptNoStore === true;
+  const conn = stored || noStore ? 'connected' : (line.dataset.state || 'connecting');
   const draft = (typeof _draftPhase === 'string') ? _draftPhase : 'saved';
   const submitted = (typeof _submittedAt === 'number' && _submittedAt > 0)
     || document.body.classList.contains('concept-submitted');
@@ -391,7 +393,9 @@ function renderPanelStatus() {
     turnKey = implementing ? 'implementing' : (finalizing ? 'finalizing' : (staging ? 'staging' : 'rethinking'));
   } else {
     glyph = '👉'; turn = '{{panel.turn_you}}'; turnKey = 'you';
-    if (conn === 'disconnected') {
+    if (noStore) {
+      status = 'local-only'; text = '{{panel.status_local_only_connected}}';
+    } else if (conn === 'disconnected') {
       status = 'local-only'; text = '{{panel.status_local_only}}';
     } else if (draft === 'local') {
       // Same state, no "· verbinde…": the heartbeat reports no disconnect, so
@@ -423,7 +427,7 @@ function renderPanelStatus() {
   // The heartbeat wording lives in the tooltip — the line itself says what
   // the user wants to know (is my work safe / delivered), not what the
   // bridge is doing.
-  if (stored) delete line.dataset.tip;
+  if (stored || noStore) delete line.dataset.tip;
   else line.dataset.tip = conn === 'connected'    ? '{{panel.connected_title}}'
              : conn === 'disconnected' ? '{{panel.disconnected_title}}'
              :                           '{{panel.connecting_title}}';
@@ -638,7 +642,7 @@ function checkClaudeConnection() {
   if (state === 'disconnected' || !_everPolled) _unreachableSince = _unreachableSince || now;
   else _unreachableSince = 0;
   // An artifact copy has no bridge to reach; its store is what counts.
-  _connectionLost = !window.__conceptStored && _unreachableSince > 0 && (now - _unreachableSince) >= CONNECTION_LOST_MS;
+  _connectionLost = !window.__conceptStored && !window.__conceptNoStore && _unreachableSince > 0 && (now - _unreachableSince) >= CONNECTION_LOST_MS;
 
   const pill = document.getElementById('connection-status');
   const btns = ['submit-iterate-btn', 'submit-implement-btn']

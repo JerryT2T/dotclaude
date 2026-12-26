@@ -476,7 +476,7 @@ async function submitReview() {
     return;
   }
   _guardedSetItem(STORAGE_KEY + '-pending', JSON.stringify(payload));
-  if (transportFailed) {
+  if (transportFailed && !window.__conceptNoStore) {
     if (typeof showSubmitWarning === 'function') showSubmitWarning('{{panel.submit_queued_offline}}');
     return;
   }
@@ -487,7 +487,7 @@ async function submitReview() {
   _submittedAt = 0;
   _submittedReloadCounter = null;
   _submittedAction = null;
-  if (typeof showSubmitWarning === 'function') showSubmitWarning('{{panel.submit_not_durable}}');
+  if (typeof showSubmitWarning === 'function') showSubmitWarning(window.__conceptNoStore ? '{{panel.submit_no_store}}' : '{{panel.submit_not_durable}}');
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wireReviewButton);
 else wireReviewButton();

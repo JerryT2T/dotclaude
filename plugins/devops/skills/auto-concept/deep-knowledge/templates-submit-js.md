@@ -158,7 +158,7 @@ async function submitWithAction(action, extra) {
   } else if (!durable) {
     // Keep a local copy first, whatever went wrong.
     _guardedSetItem(STORAGE_KEY + '-pending', JSON.stringify(data));
-    if (transportFailed) {
+    if (transportFailed && !window.__conceptNoStore) {
       // Offline / bridge down. This case self-heals — retryPendingSubmission()
       // fires on reconnect — so the submitted panel stays up and we only
       // explain the delay.
@@ -172,7 +172,7 @@ async function submitWithAction(action, extra) {
       // over it: hand control back and say why (a later delivery veils the
       // round again, _pendingDelivered()).
       restorePanelToReady();
-      showSubmitWarning('{{panel.submit_not_durable}}', true);
+      showSubmitWarning(window.__conceptNoStore ? '{{panel.submit_no_store}}' : '{{panel.submit_not_durable}}', true);
     }
   }
 
@@ -328,6 +328,9 @@ if (document.readyState === 'loading') {
 //                                        nicht sichern (Speicherproblem).
 //                                        Nichts ist verloren — deine Eingaben
 //                                        liegen lokal. Bitte erneut absenden."
+//   {{panel.submit_no_store}}         — an artifact copy without its store
+//                                        (__conceptNoStore): sending again
+//                                        cannot work, so it names the way out
 //   {{panel.attachments_not_synced}}  — "Ein Bild liegt noch nur lokal vor und
 //                                        wird automatisch nachgereicht."
 //   {{panel.submit_collect_failed}}   — "Entscheidungen konnten nicht
