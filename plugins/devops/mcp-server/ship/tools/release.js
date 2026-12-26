@@ -550,6 +550,17 @@ export async function handler(params) {
     }
     result.rebased = true;
 
+    // The base holds exactly this content already: somebody merged the PR by hand in the meantime.
+    // `git diff --quiet` answers "" only for equal trees; a difference or a failed read is null.
+    if (gitTry(["diff", "--quiet", `origin/${base}`, "HEAD"], opts) === "") {
+      result.success = false;
+      result.reason = "already-landed";
+      result.error =
+        `origin/${base} already has everything of ${branch}: its PR was merged outside this ship. No second PR was opened, nothing was merged or tagged here. ` +
+        `Check the ring tag of that merge, then clean up the branch.`;
+      return result;
+    }
+
     // Push. The force-with-lease only ever targets the feature `branch` —
     // NEVER `base` — so it structurally cannot clobber base commits. Use an
     // EXPLICIT lease pinned to the last-known remote sha (not the bare

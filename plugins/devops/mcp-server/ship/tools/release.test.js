@@ -538,7 +538,7 @@ describe("ship_release — #207 parallel-change data-loss guards", () => {
 
   test("brand-new branch (no remote-tracking ref) falls back to a bare lease", async () => {
     gitLib.git.mockImplementation((cmd) =>
-      cmd.includes("ls-remote --tags") ? "abc\trefs/tags/v1.0.0" : "",
+      cmd.includes("ls-remote --tags") ? "abc\trefs/tags/v1.0.0" : cmd.startsWith("diff") ? null : "",
     );
     // rev-parse --verify --quiet exits non-zero when the ref is absent → gitArgs
     // throws → treated as "no remote-tracking ref yet" → bare lease.
@@ -1869,7 +1869,7 @@ describe("channel state (M2)", () => {
       if (args[0] === "ls-remote" && args.length === 3) {
         return ["a\trefs/tags/alpha/v1.0.0", "b\trefs/tags/alpha/v0.9.0", "c\trefs/tags/beta/v0.8.0", "d\trefs/tags/stable/v0.7.0"].join("\n");
       }
-      return "";
+      return args[0] === "diff" ? null : "";
     });
     const res = await handler(params());
     gitLib.gitTry.mockReset();
