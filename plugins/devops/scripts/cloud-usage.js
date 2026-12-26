@@ -147,9 +147,11 @@ function refresh({ home = os.homedir(), env = process.env, maxAgeMs = REUSE_MS, 
   const stored = (askedAt) => {
     const d = read(file);
     const now = Date.now();
-    // A forced call takes what another call measured since it was asked for.
-    if (usable(d, force ? now - askedAt : maxAgeMs, now)) return { ok: true, reused: true, data: d };
-    if (d && d._cached && ageMs(d._failedAt, now) <= (force ? now - askedAt : FAILURE_REUSE_MS)) return { ok: false, reused: true, data: d, reason: d._failureReason };
+    // A forced call takes what another call measured since it was asked for. Strictly since: a
+    // reading stamped in the same millisecond was already there when the caller asked.
+    const since = now - askedAt - 1;
+    if (usable(d, force ? since : maxAgeMs, now)) return { ok: true, reused: true, data: d };
+    if (d && d._cached && ageMs(d._failedAt, now) <= (force ? since : FAILURE_REUSE_MS)) return { ok: false, reused: true, data: d, reason: d._failureReason };
     return null;
   };
   if (env[GUARD] === '1') return { ok: false, data: read(file), reason: 'called from its own CLI call' };
