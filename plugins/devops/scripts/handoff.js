@@ -38,10 +38,12 @@ function ghJson(args, cwd) {
 
 /** Files and lines that must not leave, in the commits the remote does not have yet. */
 function secretsIn(cwd, range) {
-  const files = (git(['diff', '--name-only', '--diff-filter=AMR', range], cwd) || '').split('\n').filter(Boolean);
-  const hits = files.filter(isSecretPath);
-  const added = git(['log', '-p', '--no-color', '--format=', range.replace('...', '..')], cwd);
-  if (added === null) return ['(outgoing commits not readable)'];
+  const commits = range.replace('...', '..');
+  // Every commit, not the end result: a removed file is still in the history. -z: git quotes a path with an umlaut.
+  const names = git(['log', '--name-only', '-z', '--diff-filter=AMR', '--format=', commits], cwd);
+  const added = git(['log', '-p', '--no-color', '--format=', commits], cwd);
+  if (added === null || names === null) return ['(outgoing commits not readable)'];
+  const hits = [...new Set(names.split('\0').map((n) => n.trim()).filter(Boolean))].filter(isSecretPath);
   if (added.split('\n').some((l) => l.startsWith('+') && SECRET_CONTENT.test(l))) hits.push('(a line that looks like a key)');
   return hits;
 }
