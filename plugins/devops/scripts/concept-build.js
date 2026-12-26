@@ -145,6 +145,28 @@ function setAttr(attrs, name, value) {
 }
 const classes = attrs => (getAttr(attrs, 'class') || '').split(/\s+/).filter(Boolean);
 
+/**
+ * JSON for a <script> body. Every `<` is escaped: `<!--<script` puts the HTML
+ * parser into a state that swallows the rest of the page, and `<section>` in a
+ * note would count as markup for the section scans below. JSON.parse gives the
+ * text back unchanged.
+ */
+const jsonForScript = value => JSON.stringify(value)
+  .replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+
+/**
+ * Same escaping for JSON scripts that are already in the source (written by an
+ * older build, or by hand). Valid JSON holds `<` only inside strings, so the
+ * value stays the same; a body that does not parse is left for the gate.
+ */
+function escapeJsonScripts(html) {
+  return html.replace(/(<script\b[^>]*\btype=["']application\/json["'][^>]*>)([\s\S]*?)(<\/script\s*>)/gi, (whole, open, body, close) => {
+    if (!body.includes('<')) return whole;
+    try { JSON.parse(body); } catch { return whole; }
+    return open + body.replace(/</g, '\\u003c') + close;
+  });
+}
+
 /** The first <section …> outside comments, with its attribute string. */
 function rootSection(fragment) {
   const masked = maskComments(fragment);
@@ -355,7 +377,7 @@ function bakeMappings(fragment, mappings, notes) {
       adhoc: entry.adhocItems || [],
       slotNotes: entry.slotNotes || {},
     };
-    const json = JSON.stringify(spec).replace(/<\/script/gi, '<\\/script');
+    const json = jsonForScript(spec);
     out = out.slice(0, s.index) + s[1] + json + s[3] + out.slice(s.index + s[0].length);
   }
   return out;
@@ -378,7 +400,7 @@ function bakeFrozenFeedback(fragment, payload) {
   if (payload && Array.isArray(payload.userPins) && payload.userPins.length) blob.userPins = payload.userPins;
   // Live-Treue switch state the round was sent with (templates-panel-fidelity.md).
   if (payload && (payload.fidelity === 'live' || payload.fidelity === 'off')) blob.fidelity = payload.fidelity;
-  const tag = `<script type="application/json" data-frozen-feedback>${JSON.stringify(blob).replace(/<\/script/gi, '<\\/script')}</script>`;
+  const tag = `<script type="application/json" data-frozen-feedback>${jsonForScript(blob)}</script>`;
   const cleaned = fragment.replace(/\s*<script\b[^>]*data-frozen-feedback[^>]*>[\s\S]*?<\/script>/gi, '');
   const root = rootSection(cleaned);
   if (!root) return cleaned;
@@ -467,8 +489,9 @@ function ensureEngineInputs(fragment, fields) {
   return out;
 }
 
-function bake(fragment, payload, opts = {}) {
+function bake(source, payload, opts = {}) {
   const notes = [];
+  const fragment = escapeJsonScripts(source);
   if (opts.unanswered) {
     // A round the user never submitted (steered from chat, superseded by a
     // correction): frozen as authored and explicitly marked, never a guessed payload.
@@ -614,7 +637,8 @@ function assemble({ page, head, fragments, slug = 'concept', md = readTemplates(
   const js = blocks.filter(b => /^(javascript|js)$/.test(b.info)).map(b => b.code).join('\n\n');
   const locale = localeMap(md, page.locale || 'en');
 
-  const rounds = fragments.map(({ n, html }) => {
+  const rounds = fragments.map(({ n, html: source }) => {
+    const html = escapeJsonScripts(source);
     const root = rootSection(html);
     return { n, html, attrs: root ? root.attrs : '', root };
   });
@@ -749,7 +773,7 @@ function stagesScript(page, live, rounds = []) {
   const built = new Set(rounds.filter(r => hasAttr(r.attrs, 'data-final-report') && getAttr(r.attrs, 'data-stage')).map(r => getAttr(r.attrs, 'data-stage')));
   const stateOf = s => (built.has(String(s.id)) ? 'built' : STAGE_STATES.includes(s.state) ? s.state : 'open');
   const data = { stages: stages.map(s => ({ id: String(s.id), name: String(s.name || ''), state: stateOf(s) })), current, icon: page.icon || '🧭', title: page.title || 'Concept' };
-  const json = JSON.stringify(data).replace(/</g, '\\u003c');
+  const json = jsonForScript(data);
   return `<script type="application/json" id="concept-stages">\n${json}\n</script>\n`;
 }
 
@@ -813,7 +837,7 @@ function build(dir, opts = {}) {
   // it is scoped to its design and inlined here (concept-live-css.js).
   const liveProblems = [], liveWarnings = [];
   const fragments = roundFiles(dir).map(r => {
-    const live = inlineLiveCss(fs.readFileSync(r.file, 'utf8'), { sourceDir: path.resolve(dir), pageDir: path.dirname(path.resolve(out)), round: r.n });
+    const live = inlineLiveCss(escapeJsonScripts(fs.readFileSync(r.file, 'utf8')), { sourceDir: path.resolve(dir), pageDir: path.dirname(path.resolve(out)), round: r.n });
     liveProblems.push(...live.problems);
     liveWarnings.push(...live.warnings);
     return { n: r.n, html: live.html };
@@ -905,7 +929,7 @@ function bakeRound(dir, n, payload, opts = {}) {
  * page's own CSS ahead of the engine plus its CSP meta become head.html.
  */
 function importPage(htmlPath, dir, opts = {}) {
-  const html = fs.readFileSync(htmlPath, 'utf8');
+  const html = escapeJsonScripts(fs.readFileSync(htmlPath, 'utf8'));
   const forceHint = ' (to take the page as the truth because it moved ahead outside the build, re-run with --force: its rounds replace the folder\'s)';
   if (fs.existsSync(path.join(dir, 'page.json')) && !opts.force) throw new Error(`${dir}/page.json exists — this concept already has a source folder${forceHint}`);
   if (/<meta name="generator" content="concept-build">/.test(html) && !opts.force) throw new Error(`this page is already built by concept-build.js — edit its source folder instead${forceHint}`);
