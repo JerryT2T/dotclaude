@@ -7,11 +7,15 @@ const Q = require('./queue');
 const S = require('./state');
 const { registerPause } = require('./cli');
 const { paths, DEFAULTS, merge } = require('./config');
+const adapters = require('./adapters');
 
 // #1428: one headless run per session, handed over to a session somebody opens meanwhile.
 let dir;
 let p;
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gov-runs-')); p = paths(dir); });
+// Hooks and `pause` are a no-op without an OS adapter (Windows only); the records tested here are the same everywhere.
+beforeEach(() => { vi.spyOn(adapters, 'hasAdapter').mockReturnValue(true); });
+afterEach(() => { vi.restoreAllMocks(); });
 afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
 
 const H = 3600000;
@@ -229,6 +233,15 @@ describe('cli pause', () => {
       expect(registerPause(base({ ...over, out: (s) => out.push(s) }))).toBe(1);
     }
     expect(out.every((s) => /NOT registered/.test(s))).toBe(true);
+    expect(Q.list(p.queue)).toEqual([]);
+  });
+
+  it('promises nothing on a platform without an adapter', () => {
+    adapters.hasAdapter.mockReturnValue(false);
+    const out = [];
+    known();
+    expect(registerPause(base({ out: (s) => out.push(s) }))).toBe(1);
+    expect(out[0]).toContain('no governor on this platform');
     expect(Q.list(p.queue)).toEqual([]);
   });
 
