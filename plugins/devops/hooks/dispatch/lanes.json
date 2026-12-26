@@ -18,6 +18,9 @@
         "ss.knowledge.index"
       ],
       [
+        "ss.cloud.rules"
+      ],
+      [
         "ss.mcp.deps"
       ],
       [
@@ -91,6 +94,9 @@
       ]
     ],
     "PreToolUse": [
+      [
+        "pre.cloud.wake"
+      ],
       [
         "pre.tokens.guard"
       ],
@@ -232,6 +238,9 @@
     ],
     "PostToolUse": [
       [
+        "post.cloud.wake"
+      ],
+      [
         "post.flow.completion"
       ],
       [
@@ -319,6 +328,9 @@
       ]
     ],
     "PostToolUseFailure": [
+      [
+        "post.cloud.wake"
+      ],
       [
         "post.governor.clear"
       ],
@@ -439,6 +451,9 @@
       ],
       [
         "prompt.hook.hardend"
+      ],
+      [
+        "prompt.cloud.wake"
       ]
     ]
   },

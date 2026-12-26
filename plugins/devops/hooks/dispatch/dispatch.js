@@ -197,6 +197,7 @@ function eventModules(manifest, event, pluginRoot = PLUGIN_ROOT) {
         fast,
         onFailure: h.onFailure,
         commandFilter: h.commandFilter,
+        only: h.only,
       });
     }
   }
@@ -213,6 +214,11 @@ function laneModules(manifest, event, pluginRoot = PLUGIN_ROOT, { fast = false }
   return eventModules(manifest, event, pluginRoot).filter((m) => (fast ? m.fast : m.dispatch));
 }
 
+/** A module marked `"only": "cloud"` starts in a cloud container alone: no worker, no cost on the person's computer. */
+function runsHere(mod, env = process.env) {
+  return mod.only !== 'cloud' || env.CLAUDE_CODE_REMOTE === 'true';
+}
+
 /** False only when the module's commandFilter proves the command is not its business. */
 function passesCommandFilter(mod, payload) {
   if (!mod.commandFilter) return true;
@@ -223,7 +229,7 @@ function passesCommandFilter(mod, payload) {
 
 function selectModules(manifest, event, payload, pluginRoot = PLUGIN_ROOT, opts = {}) {
   const query = queryFor(event, payload);
-  return laneModules(manifest, event, pluginRoot, opts).filter((m) => matches(query, m.matcher) && passesCommandFilter(m, payload));
+  return laneModules(manifest, event, pluginRoot, opts).filter((m) => runsHere(m) && matches(query, m.matcher) && passesCommandFilter(m, payload));
 }
 
 /** True when fail-closed guards are switched back to fail-open (a broken guard, debugging). */

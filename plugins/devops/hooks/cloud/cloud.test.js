@@ -125,6 +125,55 @@ describe("cloud profile in the repo", () => {
   });
 });
 
+describe("cloud: later", () => {
+  const w = world();
+  const cron = (prompt) => w.run("PreToolUse", { tool_name: "CronCreate", tool_input: { cron: "0 0 1 1 *", recurring: false, prompt } });
+
+  test("the container's rules are said at the start", () => {
+    const r = w.run("SessionStart", { source: "startup" }, { env: { CLAUDE_CODE_PROJECTS_SESSION: "1" } });
+    expect(r.context).toContain("[cloud] This session runs in a claude.ai cloud container");
+    expect(r.context).toContain("mcp__hearthbot__request_decision");
+  });
+
+  test("a far devops timer is refused, after a refused send_later without a way", () => {
+    expect(cron("AUTONOMOUS_RESUME: x").stderr).toContain("send_later");
+    const post = w.run("PostToolUse", { tool_name: "mcp__claude-code-remote__send_later", tool_input: {}, tool_response: { error: "persistent_session_binding_mismatch" } });
+    expect(post.context).toContain("Do not retry");
+    const r = cron("AUTONOMOUS_RESUME: x");
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain("Nothing can wake this session later");
+  });
+
+  test("the same wake-up delivered twice starts one run", () => {
+    const p = '<wake reason="scheduled"><project id="chan_sim" type="project"><relay from="scheduler"><note>AUTONOMOUS_RESUME: go on wakeId=abc1234567</note></relay></project></wake>';
+    expect(w.prompt(p).context).not.toContain("DUPLICATE");
+    expect(w.prompt(p).context).toContain("DUPLICATE");
+  });
+});
+
+describe("cloud: collect mode in a thread", () => {
+  const w = world();
+  test("a note is stored and confirmed in the thread, not blocked out of sight", () => {
+    const B = require("../lib/batch-state.js");
+    B.activate(w.repo, {});
+    const r = w.prompt(wake("der Knopf ist zu klein"));
+    expect(r.stdout).not.toContain('"decision":"block"');
+    expect(r.context).toContain("this prompt is a NOTE and already stored");
+    expect(B.readNotes(w.repo).map((n) => n.text)).toEqual(["der Knopf ist zu klein"]);
+  });
+});
+
+describe("on the person's computer nothing of this exists", () => {
+  const w = world({ remote: false });
+  test("no cloud block, no timer rule, a note is blocked as before", () => {
+    const start = w.run("SessionStart", { source: "startup" }, { cwd: w.repo, env: { CLAUDE_CODE_PROJECTS_SESSION: "1" } });
+    expect(start.context).not.toContain("[cloud]");
+    expect(w.run("PreToolUse", { tool_name: "CronCreate", tool_input: { cron: "0 0 1 1 *", recurring: false, prompt: "AUTONOMOUS_RESUME: x" } }, { cwd: w.repo }).code).toBe(0);
+    require("../lib/batch-state.js").activate(w.repo, {});
+    expect(w.prompt(wake("der Knopf ist zu klein"), { cwd: w.repo }).stdout).toContain('"decision":"block"');
+  });
+});
+
 describe("the profile has no effect on the person's computer", () => {
   const w = world({ remote: false, files: { ".claude/devops-cloud.json": '{"channel":"alpha","delegation":"off"}' } });
   test("channel and delegation stay the computer's", () => {

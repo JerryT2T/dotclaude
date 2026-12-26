@@ -116,6 +116,12 @@ Rules inside the dispatcher:
   `"commandFilter": "<regex>"` in the manifest: no match on
   `tool_input.command` means no worker. Use it only when the hook does nothing
   at all without a match, no bookkeeping or markers either.
+- **Cloud only.** `"only": "cloud"` starts the module in a claude.ai cloud
+  container alone (`CLAUDE_CODE_REMOTE=true`, lib/environment.js). On the
+  person's computer it costs nothing. Every behaviour that exists for the
+  cloud goes into such a module or behind `isCloud()`; the local reply stays
+  as it was (`hooks/cloud/compare-local.js` proves it, `hooks/cloud/` tests
+  both sides).
 - **Lanes.** Worker threads share one pid. A lib that names a temp file by
   the pid alone (`` `${file}.${process.pid}.tmp` ``) forces every hook that
   reaches it into one sequential lane (`dispatch/lanes.js`). Add a random

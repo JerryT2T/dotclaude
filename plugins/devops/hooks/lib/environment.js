@@ -28,6 +28,11 @@ function isCloud(env = process.env) {
   return env.CLAUDE_CODE_REMOTE === 'true';
 }
 
+/** @returns {boolean} the session belongs to a Claude Project (a thread or its chat), known before the first prompt */
+function isProjectSession(env = process.env) {
+  return env.CLAUDE_CODE_PROJECTS_SESSION === '1' || env.CLAUDE_CODE_ENTRYPOINT === 'remote_projects';
+}
+
 /** The most entries of a folder that are looked at for clones. */
 const MAX_ENTRIES = 500;
 
@@ -89,4 +94,4 @@ function anchorPayload(payload, env = process.env) {
   return { ...payload, cwd: root, cwd_session: payload.cwd };
 }
 
-module.exports = { isCloud, reposBelow, cloudRepo, anchorPayload };
+module.exports = { isCloud, isProjectSession, reposBelow, cloudRepo, anchorPayload };
