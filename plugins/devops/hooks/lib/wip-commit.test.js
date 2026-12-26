@@ -107,7 +107,8 @@ describe('nothing is reported as saved that is not', () => {
     const { wt } = setup('s1');
     git(wt, 'config', 'core.autocrlf', 'true');
     put(wt, 'a.txt', 'a\r\n');
-    expect(git(wt, 'status', '--porcelain')).toBe('M a.txt');
+    // Git for Windows compares the content here and calls it clean already.
+    if (process.platform !== 'win32') expect(git(wt, 'status', '--porcelain')).toBe('M a.txt');
     expect(await autosave({ cwd: wt, stateFile: path.join(base, 'state.json') })).toBeNull();
     expect((await wipCommit(wt, 'wip')).committed).toBe(false);
   });

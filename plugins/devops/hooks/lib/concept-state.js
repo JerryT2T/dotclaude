@@ -125,7 +125,7 @@ function resolve(statePath, { port, owner } = {}) {
 /** Atomic; a direct write is the fallback for Windows' EPERM on a rename over an open file. */
 function put(p, state) {
   const data = `${JSON.stringify(state, null, 2)}\n`;
-  const tmp = `${p}.tmp-${process.pid}`;
+  const tmp = `${p}.tmp-${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
   try {
     fs.writeFileSync(tmp, data);
     fs.renameSync(tmp, p);

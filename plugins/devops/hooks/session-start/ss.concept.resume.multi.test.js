@@ -46,7 +46,7 @@ describe("ss.concept.resume with several concepts", () => {
     const w = ["w1", "w2"].map((n) => path.join(base, "repo", ".claude", "worktrees", n));
     add(w[0], "a", 1); add(w[1], "b", 2);
     const out = run(base);
-    for (const r of w) expect(out).toMatch(new RegExp(`concept-server\\.py" \\d "${r}" --html`));
+    for (const r of w) expect(out).toMatch(new RegExp(`concept-server\\.py" \\d "${r.replace(/\\/g, "\\\\")}" --html`));
   });
 
   test("dead, closed, stale and page-less states go; an unprocessed submission and a live one stay", () => {
