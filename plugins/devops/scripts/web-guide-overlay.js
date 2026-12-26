@@ -371,7 +371,11 @@
   var shadow = host.attachShadow({ mode: "closed" });
 
   var CSS_TEXT = [
-    ":host{all:initial;position:fixed;inset:0;z-index:2147483647;pointer-events:none;color-scheme:light dark}",
+    // The page's own rules (`div:empty{display:none}`, `*{letter-spacing:…}`) outrank a plain :host
+    // rule; an !important one inside the shadow tree beats even the page's !important. `all` leaves
+    // direction alone, and the panel's text is German on an RTL page too.
+    ":host{all:initial!important;position:fixed!important;inset:0!important;z-index:2147483647!important;",
+    "  pointer-events:none!important;color-scheme:light dark!important;direction:ltr!important;zoom:var(--wg-zoom,1)!important}",
     "*{box-sizing:border-box}",
     ".fab,.panel{pointer-events:auto;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:14px;color:#111}",
     ".fab{position:fixed;width:56px;height:56px;border-radius:50%;background:#6d28d9;color:#fff;",
@@ -716,6 +720,7 @@
     }
   }
 
+    undoPageZoom();
   // Fix 3: the panel is placed relative to the FAB (never a fixed offset),
   // flipping above/below as space allows and clamping fully inside the
   // viewport (8px margin) with a max-height capped to the space actually

@@ -826,3 +826,34 @@ describe("wake ping (protocol.md § Sleeping)", () => {
     expect(a.api().state().sleeping).toBe(false);
   });
 });
+
+// Seen in Chromium on foreign pages: small windows, aggressive page CSS, a
+// panel lying over the control it points to. jsdom has no layout, so the boxes
+// are derived from the inline styles the overlay sets.
+describe("the panel on a foreign page", () => {
+  const rule = (sel) => SRC.slice(SRC.indexOf(`"${sel}{`) + sel.length + 2).split("}")[0].replace(/",\s*"\s*/g, "");
+  const inline = (p, cls) => p.shadow().querySelector(cls).style;
+  const px = (v) => Number.parseFloat(v);
+
+  function windowOf(width, height, step = STEP) {
+    const p = page();
+    Object.defineProperty(p.w, "innerWidth", { value: width });
+    Object.defineProperty(p.w, "innerHeight", { value: height });
+    p.api().setStep(step, TOKEN);
+    return p;
+  }
+
+  test("page rules cannot hide, shrink or mirror the overlay", () => {
+    const host = rule(":host").split(";").map((d) => d.trim()).filter(Boolean);
+    expect(host.length).toBeGreaterThan(6);
+    for (const d of host) expect(d).toMatch(/!important$/);
+    expect(host).toContain("direction:ltr!important");
+  });
+
+  test("the page's own zoom is undone for the overlay", () => {
+    const p = page();
+    Object.defineProperty(p.w.document.documentElement, "currentCSSZoom", { value: 2 });
+    p.w.dispatchEvent(new p.w.Event("resize"));
+    expect(p.shadow().host.style.getPropertyValue("--wg-zoom")).toBe("0.5");
+  });
+});
