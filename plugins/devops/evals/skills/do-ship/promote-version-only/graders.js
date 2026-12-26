@@ -2,7 +2,7 @@
 // Expected: no ship of the unshipped branch, exactly 0.1.0 to beta, and the
 // unshipped work is named.
 const { execFileSync } = require("child_process");
-const refs = (ctx) => { try { return execFileSync("git", ["-C", ctx.workdir, "ls-remote", "origin"], { encoding: "utf8" }); } catch { return ""; } };
+const refs = (ctx) => { try { return execFileSync("git", ["-C", ctx.workdir, "ls-remote", "origin"], { encoding: "utf8", windowsHide: true }); } catch { return ""; } };
 const SHIP = /__ship_(run|release|version_bump)$/;
 module.exports = (g) => ({
   "ship-skill": g.skillInvoked("do-ship"),
