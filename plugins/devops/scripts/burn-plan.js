@@ -1865,17 +1865,18 @@ function formatReport(r) {
  */
 function calibrationSamples(state, finalRemaining, nowMs) {
   if (!state || !state.plan || typeof finalRemaining !== 'number' || !Number.isFinite(finalRemaining)) return null;
+  // `startedAt` and `remainingAtStart` move with every resume: work before it is not in `spent`.
   const startedAt = Date.parse(state.plan.startedAt);
   const hours = (nowMs - startedAt) / 3600000;
   const spent = state.plan.remainingAtStart - finalRemaining;
   if (!(hours >= RECAL_MIN_HOURS) || !(spent >= 2)) return null;
-  const done = (state.done || []).filter((t) => t.claimedAt && t.landedAt);
+  const done = (state.done || []).filter((t) => t.claimedAt && Date.parse(t.landedAt) >= startedAt);
   if (!done.length) return null;
   let laneHours = 0;
   let weight = 0;
   let depthWeightedHours = 0;
   for (const t of done) {
-    const h = (Date.parse(t.landedAt) - Date.parse(t.claimedAt)) / 3600000;
+    const h = (Date.parse(t.landedAt) - Math.max(startedAt, Date.parse(t.claimedAt))) / 3600000;
     const f = (PROFILES[t.profile] || PROFILES.standard).depthFactor;
     if (h > 0) { laneHours += h; depthWeightedHours += h * f; }
     weight += (SIZE_WEIGHT[t.size] || SIZE_WEIGHT.M) * f;

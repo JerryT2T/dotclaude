@@ -1988,3 +1988,22 @@ describe("third review — a run that was ended stays ended, a run that can go o
 test("normalizeUsage: weekly null is no reading, never an unused week", () => {
   expect(bp.normalizeUsage({ ...raw(), weekly: null }, NOW, 10)).toEqual({ ok: false, reason: "no-data" });
 });
+
+describe("2026-12-26 audit — wrong stops, no stops and wrong estimates on the PC", () => {
+  const u0 = usage({ weeklyUsed: 40, weeklyResetMin: 30 * 60, sessionUsed: 20, sessionResetMin: 120 });
+  const q = [task("p0", "M", "P0"), task("i1")];
+  const p = bp.derivePlan({ usage: u0, queue: q, plan: "Max 20x" });
+  const blind = { ok: false, reason: "no-data" };
+
+  test("a sample after a resume counts only the work since that resume", () => {
+    let s = stateFor(p, [task("old", "L"), task("new", "L")], u0);
+    s = bp.landTask(bp.claimTask(s, "old", NOW), "old", {}, NOW + 60 * 60000);
+    const at = NOW + 5 * 3600000;
+    s = bp.applyResume(bp.pauseState(s, { reason: "window" }, NOW + 61 * 60000), { trigger: "auto", choice: "continue", usage: usage({ weeklyUsed: 50 }), nowMs: at }).state;
+    s = bp.landTask(bp.claimTask(s, "new", at), "new", {}, at + 60 * 60000);
+    const depth = bp.PROFILES[s.done[1].profile].depthFactor;
+    const sample = bp.calibrationSamples(s, 46, at + 60 * 60000);
+    expect(sample.unitCostPct).toBeCloseTo(4 / (5 * depth), 5);
+    expect(sample.laneHourlyPct).toBeCloseTo(4 / depth, 5);
+  });
+});
