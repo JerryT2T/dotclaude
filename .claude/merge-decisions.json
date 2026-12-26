@@ -1802,6 +1802,16 @@
         "hunks": [
           "95f982a43b0f"
         ]
+      },
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: b03b6bc: denies every way to start the promote workflow, header comment reworded",
+        "decided": true,
+        "at": "2026-12-26T23:03:12.531Z",
+        "hunks": [
+          "88ae54de7b34"
+        ]
       }
     ],
     "plugins/devops/hooks/lib/title-budget.js›clampTitle›clamp call": [
@@ -2035,6 +2045,16 @@
         "hunks": [
           "950268a2cf96"
         ]
+      },
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: 2691a91 fix(batch): recognise every command form, claim no unstored note",
+        "decided": true,
+        "at": "2026-12-26T23:03:12.531Z",
+        "hunks": [
+          "e8c9853c44c4"
+        ]
       }
     ],
     "plugins/devops/hooks/user-prompt-submit/prompt.cloud.state.js›file›content": [
@@ -2239,6 +2259,16 @@
         "at": "2026-12-26T23:01:24.360Z",
         "hunks": [
           "644529bb207d"
+        ]
+      },
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: e6b4b16 fix(ship): tell a shallow clone from a foreign commit",
+        "decided": true,
+        "at": "2026-12-26T23:03:12.531Z",
+        "hunks": [
+          "5b99a168290f"
         ]
       }
     ],
