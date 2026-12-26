@@ -149,6 +149,13 @@ cleanup" / "branches aufräumen" — the auto-cleanup skill).
 (tokens, fonts, CSP) is no setting: it lives in a `head.html` (per concept, or
 per project at `.claude/skills/auto-concept/head.html`).
 
+### `cloud` — sessions without the local plugin
+
+| Key | Default | Meaning |
+|---|---|---|
+| `rulesFile` | `true` | Keep the managed `.claude/rules/devops.md` (branch, commit, ship and result rules for sessions without the plugin) in a repo (`scripts/cloud-rules.js`). |
+| `autoUpdate` | `true` | Global only. When the claude.ai copy of devops lags behind the installed plugin, the session starts the cloud update itself, once per version; `false` = it only tells you. |
+
 ### `browser` — where pages for the user open (global only)
 
 | Key | Default | Meaning |

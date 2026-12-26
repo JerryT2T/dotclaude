@@ -224,7 +224,7 @@ launching them here, before step 4 writes it, is safe.
 
 ```bash
 node "{plugin-root}/scripts/concept-drift.js" --capture \
-     --state "{session-cwd}/.claude/concept-active.json" --owner {owner}
+     --state "{session-cwd}/.claude/concept-active.json"
 ```
 
 It records the default branch's current remote tip into the state file, which is

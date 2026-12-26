@@ -115,15 +115,19 @@ describe('readiness report', () => {
     expect(r.out).toContain('tier: HIGH');
   });
 
-  it('still reports ready when powershell.exe cannot be started', async () => {
+  it.skipIf(process.platform === 'win32')('leaves the window of an app it did not launch alone', async () => {
     const a = await app(ready({ workspace: [{ chatModel: 'm1' }] }));
     userConfig({ anythingllm: { apiKey: 'k', baseUrl: a.url } });
     cache();
+    // Windows as far as the hook can tell; the stand-in powershell.exe leaves a trace when started.
+    const trace = path.join(home, 'started');
     const win = path.join(home, 'win.js');
     put(win, "Object.defineProperty(process, 'platform', { value: 'win32' });");
+    fs.writeFileSync(path.join(home, 'powershell.exe'), `#!/bin/sh\n: > "${trace}"\n`, { mode: 0o755 });
     const r = await run({ NODE_OPTIONS: `--require ${JSON.stringify(win)}` });
-    expect(r.err).toBe('');
     expect(r.out).toContain('phase: ready');
+    await new Promise((ok) => { setTimeout(ok, 300); });
+    expect(fs.existsSync(trace)).toBe(false);
   });
 });
 

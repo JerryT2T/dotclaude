@@ -6,7 +6,7 @@ description: >-
   analysts find the causes, and the synthesis becomes a recorded plan that
   runs only after the user approves it. Never implements, never ships.
 layer: 0
-invokes: [auto-concept, do-run, auto-fix, do-learn, auto-guide]
+invokes: [auto-concept, do-run, do-learn, auto-guide]
 disable-model-invocation: true
 user-invocable: false
 triggers:
@@ -152,7 +152,7 @@ standing opt-in are never an approval.
 
   | Step type | Hand-off |
   |---|---|
-  | implement | `Skill("devops:do-run", "--from=frustrated --plan=<id>@<short> --step=<n> <goal>")` (do-run asks its own ship question per step); a narrowly diagnosed defect: `Skill("devops:auto-fix", "--from=frustrated --plan=<id>@<short> --step=<n> <goal>")` |
+  | implement | `Skill("devops:do-run", "--from=frustrated --plan=<id>@<short> --step=<n> <goal>")` — a narrowly diagnosed defect too; it never asks about shipping |
   | concept | `Skill("devops:auto-concept", …)` |
   | learn | `Skill("devops:do-learn", …)` |
   | webguide | `Skill("devops:auto-guide", …)` |

@@ -1,7 +1,7 @@
 ---
 name: local-llm-setup
 description: >-
-  Interactive setup for the local-llm plugin — ask the user for their AnythingLLM API key, save it user-globally, and verify the connection. Use when the SessionStart hook reports `phase: needs_api_key`, `auth_failed`, or when the user explicitly asks to configure or reconfigure the local LLM. Triggers on "local llm setup", "anythingllm key", "local-llm configure".
+  Interactive setup for the local-llm plugin — have the user store their AnythingLLM API key user-globally and verify the connection. Use when the SessionStart hook reports `phase: needs_api_key`, `auth_failed`, or when the user explicitly asks to configure or reconfigure the local LLM. Triggers on "local llm setup", "anythingllm key", "local-llm configure".
 ---
 
 # local-llm-setup
@@ -11,7 +11,7 @@ Guided flow to connect this plugin to a running AnythingLLM Desktop instance.
 ## What this skill does
 
 1. Confirms the user has installed AnythingLLM Desktop and generated an API key.
-2. Asks the user to paste the API key.
+2. Has the user enter the API key in their own terminal, so it never enters the chat.
 3. Saves the key to `~/.claude/local-llm/config.json` (user-global, outside any git repo).
 4. Verifies the key against `GET /api/v1/auth`.
 5. Auto-creates the `claude-code` workspace if missing.
@@ -34,25 +34,27 @@ Before asking for the key, tell the user what they need:
 >      If Ollama is not installed, AnythingLLM can download it during the provider setup.
 >      Any other model configured in AnythingLLM will also work — the plugin uses whatever the workspace is set to.
 
-## Step 2 — Ask for the key
+## Step 2 — The user saves the key in their own terminal
 
-Ask the user **in chat** (not via `AskUserQuestion` — the key is free-form text, not a multiple choice):
+Give the user this command with the path filled in, for PowerShell or any terminal (not the chat's `!` prefix, which has no hidden input):
 
-> Paste your AnythingLLM API key here (or type `cancel` to abort).
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/save-api-key.js"
+```
 
-Wait for the user's next message. If the response is `cancel`, stop and report that no changes were made.
+It asks for the key without showing it, saves and verifies it, and prints one JSON line that does not contain the key. Ask the user to paste that line or say what it says, then go to Step 4.
 
-Otherwise, treat the user's message as the API key. **Do not echo the key back in chat.**
+## Step 3 — Fallback: through the chat
 
-## Step 3 — Save and verify
-
-Run the save-and-verify script, passing the key on stdin through a quoted heredoc (no shell expansion, key stays off the command line and the process list):
+Only when the user cannot or does not want to use a terminal. Say first that the key then stays in this session's transcript, and ask for it **in chat** (not via `AskUserQuestion` — the key is free-form text). `cancel` stops with nothing changed. **Do not echo the key back.** Pass it on stdin through a quoted heredoc (no shell expansion; it is still part of the command the shell is started with):
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/scripts/save-api-key.js" - <<'KEY'
 <paste-the-key-here>
 KEY
 ```
+
+## Results
 
 The script writes to `~/.claude/local-llm/config.json` and probes AnythingLLM. It prints a single-line JSON result to stdout with these shapes:
 

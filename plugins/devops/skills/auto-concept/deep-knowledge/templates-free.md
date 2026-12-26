@@ -124,7 +124,7 @@ does not have because the dock provides it there.
 **Rules:**
 - **The inline note is mandatory** in a free-round block:
   `textarea[data-comment="map-{m}-note"][data-attachable]` inside the
-  section (gate rule M5, validation-gate.md § Mappings). `collectMappings()` reads it into the
+  section (gate rule M5, validation-gate-phase2.md § Mappings). `collectMappings()` reads it into the
   entry's `note`; it also arrives in `comments.items[]` like every other
   `[data-comment]` of the live round, and attachments ride the existing
   `data-attachable` path. Per-slot notes (`slotNotes: true`) are generated

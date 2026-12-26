@@ -17,7 +17,7 @@ template; validate every iteration's section against its own
 > occur, because every build re-syncs. What stays Claude's to check, on the
 > round fragment before building: Phase 0 (forbidden), Phase 2 for the round's
 > own template, § Frozen/Active Mismatch (the build derives `data-template`
-> from the live round) and § Mappings. Grep the built page only for an entry
+> from the live round) and Mappings. Grep the built page only for an entry
 > the build output names.
 >
 > **Deterministic backstop:** the `post.concept.gate` PostToolUse hook

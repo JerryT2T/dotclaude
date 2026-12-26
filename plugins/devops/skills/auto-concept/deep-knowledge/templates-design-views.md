@@ -104,7 +104,7 @@ its own entry in the switcher and the panel TOC.
   `"design": "{designId}"` to every `decisions[]` and `mappings[]` entry
   from such a view (§ Decision schema); the key is absent otherwise. A
   `data-view-for` that names no `data-design` of the same iteration is a
-  gate warning (rule M10, validation-gate.md § Mappings) and falls back to the views group —
+  gate warning (rule M10, validation-gate-phase2.md § Mappings) and falls back to the views group —
   nothing breaks, the grouping is just lost. Absent → variant-independent,
   exactly as before.
 - **Screen indicator.** While a view is active, `#screen-indicator` shows the
@@ -193,7 +193,7 @@ design spec `docs/superpowers/specs/2026-09-13-concept-information-mapping-desig
   like for every view) IS the mapping note — `collectMappings()` reads it
   into the entry's `note` whenever the mapping section sits inside a
   `section[data-view]`. Two note fields for one question is the rejected
-  alternative (gate rule M5, validation-gate.md § Mappings, flags an inline
+  alternative (gate rule M5, validation-gate-phase2.md § Mappings, flags an inline
   `map-{m}-note` in a view).
   Per-slot notes (`slotNotes: true`) are generated inline in both homes.
 - `data-view-for="{designId}"` is optional (rules in § Views (optional));
@@ -274,7 +274,7 @@ round" — or `data-design-set="topics"` when they show different topics
 The gate warns (never fails) when a ≥2-design round lacks motto, traits or
 icon, when the traits are not exactly three, when the round has no
 `data-design-set`, or when `data-design-overlay` names an unknown anchor
-(`concept-gate.js` `findDesignAuthoringWarnings`; validation-gate.md
+(`concept-gate.js` `findDesignAuthoringWarnings`; validation-gate-phase2.md
 § Variant overview).
 
 **What the engine builds:**

@@ -309,7 +309,7 @@ HTML. The rules:
 - **A frozen mapping without `submitted`** — or with a `submitted` whose
   `cells` lacks any matrix key of the spec — shows the `map.frozen_missing`
   banner (`div.map-error[role=alert]`) over the proposal and fails the
-  deterministic gate (validation-gate.md § Mappings, M9). Silently
+  deterministic gate (validation-gate-phase2.md § Mappings, M9). Silently
   presenting the proposal as the user's decision is the one outcome this
   construct must never produce.
 - **State inputs never leak between rounds.** The `.map-state` inputs

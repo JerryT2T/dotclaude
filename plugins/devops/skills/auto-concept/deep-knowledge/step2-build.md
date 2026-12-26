@@ -142,7 +142,7 @@ would refuse over it.
   authors, e.g. `templates-decision.md` for variant cards,
   `templates-design.md` § Rules / Annotation Layer and `templates-design-views.md` § Views for a design round,
   `templates-mapping.md` § Information Mapping for a spec,
-  `templates-rounds.md` § Final-report section HTML for the report. Find the
+  `templates-final-report.md` § Final-report section HTML for the report. Find the
   heading with Grep and read that range (`offset` / `limit`), never a whole
   part. The CSS/JS engine sections belong to the build.
 - **Live source (Live-Treue rounds only):** every path the brief's
