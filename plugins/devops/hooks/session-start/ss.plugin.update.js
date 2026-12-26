@@ -81,6 +81,7 @@ const {
   cacheBroken,
   deferRebuild,
   getVersion,
+  isInstalled,
   missingMcpFiles,
   rebuildCache,
   targetIsLive,
@@ -377,6 +378,7 @@ for (const marketplace of fs.readdirSync(marketplacesDir)) {
     const after = getVersion(dir);
     if (!after) continue;
     if (fs.existsSync(path.join(dir, 'templates', 'output-style-quiet.md'))) styleSources.push(dir);
+    if (!isInstalled(`${name}@${marketplace}`, { registryFile, settingsFile: path.join(home, '.claude', 'settings.json') })) continue;
 
     const versionChanged = headChanged && after !== beforeVersions[name];
 
