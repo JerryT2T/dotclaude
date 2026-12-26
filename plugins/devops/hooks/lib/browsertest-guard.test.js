@@ -592,6 +592,44 @@ describe("normalizeToolResponse", () => {
   });
 });
 
+// Consumer projects: [command, green output, red output]. An unrecognised
+// runner kept the Stop gate blocking although the tests were green.
+describe("test runners of other ecosystems", () => {
+  const RUNS = [
+    ["ng test --watch=false", "Chrome Headless: Executed 5 of 5 SUCCESS (0.1 secs / 0.02 secs)", "Chrome Headless: Executed 5 of 5 (1 FAILED) (0.1 secs)"],
+    ["python3 -m unittest", "Ran 5 tests in 0.001s\n\nOK", "Ran 5 tests in 0.001s\n\nFAILED (failures=1)"],
+    ["python3.12 -W error -m unittest discover", "Ran 5 tests in 0.001s\n\nOK", "Ran 5 tests in 0.001s\n\nFAILED (errors=1)"],
+    ["python manage.py test", "Ran 5 tests in 0.001s\n\nOK", "FAILED (failures=2)"],
+    ["cd build && ctest", "100% tests passed, 0 tests failed out of 5", "80% tests passed, 1 tests failed out of 5"],
+    ["swift test", "Executed 5 tests, with 0 failures (0 unexpected) in 0.1 seconds", "Executed 5 tests, with 1 failure (0 unexpected) in 0.1 seconds"],
+    ["flutter test", "00:02 +5: All tests passed!", "00:02 +4 -1: Some tests failed."],
+    ["bun test", " 5 pass\n 0 fail\nRan 5 tests across 1 files. [12.00ms]", " 4 pass\n 1 fail\nRan 5 tests across 1 files."],
+    ["mix test", "5 tests, 0 failures", "5 doctests, 3 tests, 1 failure"],
+    ["bin/rails test", "5 runs, 5 assertions, 0 failures, 0 errors, 0 skips", "5 runs, 5 assertions, 0 failures, 1 errors, 0 skips"],
+    ["tox", "  congratulations :) (2.00 seconds)", "  evaluation failed :( (2.00 seconds)"],
+    ["npx cypress run", "All specs passed!", "✖  1 of 3 failed (33%)"],
+    ["./gradlew clean :app:testDebugUnitTest", "BUILD SUCCESSFUL in 1s", "BUILD FAILED in 1s"],
+    ["mvn -B clean verify", "[INFO] BUILD SUCCESS", "[INFO] BUILD FAILURE"],
+    ["make -C lib test", "=== 5 passed in 0.1s ===", "=== 1 failed, 4 passed in 0.1s ==="],
+    ["composer test", "OK (5 tests, 5 assertions)", "FAILURES!\nTests: 5, Assertions: 5, Failures: 1."],
+    ["npm -w packages/api test", "Tests:       5 passed, 5 total", "Tests:       1 failed, 4 passed, 5 total"],
+    ["pnpm --filter web run test:unit", "Tests  5 passed (5)", "Tests  1 failed | 4 passed (5)"],
+    ["yarn workspace web test", "Tests  5 passed (5)", "Tests  1 failed | 4 passed (5)"],
+    ["npx nx run web:test", "Tests  5 passed (5)", "Tests  1 failed | 4 passed (5)"],
+  ];
+  test.each(RUNS)("%s", (cmd, green, red) => {
+    expect(isTestRunnerTool("Bash", cmd)).toBe(true);
+    expect(testRunOutcome({ stdout: green, stderr: "" })).toBe("pass");
+    expect(testRunOutcome({ stdout: red, stderr: "" })).toBe("fail");
+    expect(testRunOutcome({ exit_code: 1, stdout: red })).toBe("fail");
+  });
+
+  test.each(["npm install test", "npm --silent install e2e", "npm run build", "make", "make testdata", 'git commit -m "just test it"',
+    "cat tox.ini", "./gradlew testClasses", "mvn package && ls test", "rails server", "composer require test/x"])("%s is no test run", (cmd) => {
+    expect(isTestRunnerTool("Bash", cmd)).toBe(false);
+  });
+});
+
 // ---------------------------------------------------------------------------
 // testRunOutcome — green-not-just-ran (Kern ②)
 // ---------------------------------------------------------------------------
