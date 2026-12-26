@@ -211,6 +211,8 @@ let osLocaleCache;
 function osLocale() {
   const override = process.env.DOTCLAUDE_OS_LOCALE;
   if (override !== undefined) return normalizeLanguage(override);
+  // A cloud container carries its image's locale, not the person's: their prompt decides.
+  if (require('./environment').isCloud()) return null;
   if (osLocaleCache !== undefined) return osLocaleCache;
   let found = null;
   for (const v of [process.env.LC_ALL, process.env.LC_MESSAGES, process.env.LANG]) {

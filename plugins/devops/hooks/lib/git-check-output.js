@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @module git-check-output
- * @version 0.4.0
+ * @version 0.5.0
  * @description Pure output composition for the ss.git.check SessionStart hook.
  *   Takes the already-collected findings and renders the hook's stdout lines.
  *   No git, no fs — so the decision logic is unit-testable.
@@ -39,7 +39,7 @@
  *   pending changes — those changes are still reported and stay untouched.
  */
 
-const { enterLine } = require('./branch-fix');
+const { enterLine, cloudFix } = require('./branch-fix');
 
 /** Render one findings line per issue type. */
 function issueLine(issue) {
@@ -133,6 +133,18 @@ function directiveLines(workspace, pending = false) {
   return out;
 }
 
+/** The rule in a cloud container: switch this clone's branch, no worktree (lib/environment.js). */
+function cloudLines(workspace, cwd) {
+  const from = workspace.type === 'detached-no-worktree' ? '<default branch>' : workspace.branch;
+  const [, fix] = cloudFix({ branch: from, repo: cwd });
+  return [
+    'Rule (devops plugin): this container belongs to this session alone, so work on a branch right here, before the FIRST edit or commit:',
+    `  - ${fix}`,
+    '  - Read-only work (questions, reviews, analysis) needs no branch. No worktree is needed, and any devops text that asks for one does not apply here.',
+    '',
+  ];
+}
+
 /**
  * The interactive half — only when the checkout holds pending work. The
  * "FIRST action of this turn" mandate is kept verbatim.
@@ -183,7 +195,7 @@ function askLines(workspace, noRemote = false) {
  * @param {boolean} [input.ownWorktree] — the project's handling is decided: no question
  * @returns {string[]} lines; empty array means "stay silent"
  */
-function compose({ dirty = [], workspace = null, staleNote = null, cwd, ownWorktree = false } = {}) {
+function compose({ dirty = [], workspace = null, staleNote = null, cwd, ownWorktree = false, cloud = false } = {}) {
   const repos = (Array.isArray(dirty) ? dirty : []).filter(r => r && typeof r === 'object');
   const issuesOf = (r) => (Array.isArray(r.issues) ? r.issues : []);
   const hasFindings = repos.some(r => issuesOf(r).some(i => issueLine(i)));
@@ -202,7 +214,8 @@ function compose({ dirty = [], workspace = null, staleNote = null, cwd, ownWorkt
     : false;
 
   // A project whose handling is decided never gets the question again.
-  const ask = hasChanges && !ownWorktree;
+  // Nor does a cloud container: the checkout is this session's own.
+  const ask = hasChanges && !ownWorktree && !cloud;
 
   if (hasFindings || workspace) {
     out.push(header(workspace, ask));
@@ -211,7 +224,7 @@ function compose({ dirty = [], workspace = null, staleNote = null, cwd, ownWorkt
 
   if (workspace) {
     out.push('**Workspace setup**');
-    out.push(...workspaceLines(workspace));
+    out.push(...workspaceLines(workspace).map(l => (cloud ? l.replace(' (not in a worktree)', '') : l)));
     out.push('');
   }
 
@@ -228,7 +241,7 @@ function compose({ dirty = [], workspace = null, staleNote = null, cwd, ownWorkt
   }
 
   if (workspace) {
-    out.push(...(ask ? askLines(workspace, noRemote) : directiveLines(workspace, hasChanges)));
+    out.push(...(cloud ? cloudLines(workspace, cwd) : ask ? askLines(workspace, noRemote) : directiveLines(workspace, hasChanges)));
   }
 
   if (staleNote) {
@@ -239,4 +252,4 @@ function compose({ dirty = [], workspace = null, staleNote = null, cwd, ownWorkt
   return out;
 }
 
-module.exports = { compose, issueLine, header, workspaceLines, askLines, directiveLines };
+module.exports = { compose, cloudLines, issueLine, header, workspaceLines, askLines, directiveLines };

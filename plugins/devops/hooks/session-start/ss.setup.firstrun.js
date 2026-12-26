@@ -18,6 +18,7 @@ require('../lib/plugin-guard');
 
 const os = require('os');
 const setup = require('../lib/devops-setup');
+const { isCloud } = require('../lib/environment');
 
 const SKILL = 'devops:auto-setup';
 
@@ -34,7 +35,8 @@ function build({ source, home = os.homedir(), env = process.env, prereqs } = {})
       'After it ran: the app must be restarted fully and a NEW session started — PATH is only read at start.',
     );
   }
-  if ((source === undefined || source === 'startup') && !setup.wasOffered(home)) {
+  // A cloud container is new every time and keeps no setup: nothing to offer there.
+  if (!isCloud(env) && (source === undefined || source === 'startup') && !setup.wasOffered(home)) {
     try { setup.recordOffer(home); } catch { /* the offer may repeat once — harmless */ }
     lines.push(
       '[ss.setup.firstrun] First start of the devops plugin on this machine.',
