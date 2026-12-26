@@ -147,3 +147,13 @@ describe("input of the wrong type", () => {
   });
 });
 
+describe("title-work in a cloud container", () => {
+  test("a plain prompt gets no Desktop title instruction", { timeout: 60_000 }, () => {
+    const r = dispatch("UserPromptSubmit", { session_id: "cl", prompt: "fix the bug in the parser" }, { env: { CLAUDE_CODE_REMOTE: "true" } });
+    expect(r.stdout).not.toMatch(/ccd_session_mgmt|sessionTitle/);
+  });
+  test("on the computer it still gets one", { timeout: 60_000 }, () => {
+    const r = dispatch("UserPromptSubmit", { session_id: "pc", prompt: "fix the bug in the parser" });
+    expect(r.stdout).toMatch(/ccd_session_mgmt/);
+  });
+});
