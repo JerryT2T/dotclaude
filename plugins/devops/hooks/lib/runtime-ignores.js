@@ -215,6 +215,24 @@ function blockRanges(lines, startPrefix, endPrefix) {
   return out;
 }
 
+/**
+ * The block to have in `lines`: ours, or the one already there when a newer
+ * plugin wrote it — it covers every entry of ours and further `.claude/` ones
+ * (none of them VERSIONED). Without this, two plugin versions on one repo drop
+ * and restore the newer entries at every session start.
+ * @returns {string}
+ */
+function targetBlock(lines) {
+  for (const [a, b] of blockRanges(lines, BLOCK_START, BLOCK_END)) {
+    const block = lines.slice(a, b + 1);
+    const have = new Set(block.map(normalizePattern).filter((n) => n !== null));
+    const extra = [...have].filter((n) => !COVERED.has(n));
+    if (extra.length && have.size - extra.length === COVERED.size
+      && extra.every((n) => n.startsWith('.claude/') && !VERSIONED.some((v) => ignoresVersioned(n, normalizePattern(v))))) return block.join('\n');
+  }
+  return renderBlock();
+}
+
 /** Lines with the given ranges removed, plus the index of the first removed line (-1 when none). */
 function cut(lines, ranges) {
   const drop = new Set();
@@ -320,7 +338,7 @@ function applyBlock(text) {
   if (!ranges.length) return join(insertAt(lines, -1, renderBlock()));
   const { kept } = cut(lines, ranges.slice(1));
   const [a, b] = ranges[0];
-  return join([...kept.slice(0, a), ...renderBlock().split('\n'), ...kept.slice(b + 1)]);
+  return join([...kept.slice(0, a), ...targetBlock(lines).split('\n'), ...kept.slice(b + 1)]);
 }
 
 /**
@@ -461,7 +479,7 @@ function migrateGitignore(text) {
   for (const l of dropped.kept) {
     if (l !== PLACEHOLDER) out.push(l);
     else if (!placed) {
-      out.push('', ...renderBlock().split('\n'), '');
+      out.push('', ...targetBlock(lines).split('\n'), '');
       placed = true;
     }
   }
@@ -511,7 +529,7 @@ function check({ gitignore, exclude, tracked = [] }) {
   if (ranges.length > 1) issues.push({ code: 'duplicate-block', detail: `.gitignore has ${ranges.length} managed blocks` });
   if (ranges.length) {
     const [a, b] = ranges[0];
-    if (lines.slice(a, b + 1).join('\n') !== renderBlock()) issues.push({ code: 'stale-block', detail: 'the managed block differs from the current policy' });
+    if (lines.slice(a, b + 1).join('\n') !== targetBlock(lines)) issues.push({ code: 'stale-block', detail: 'the managed block differs from the current policy' });
   }
   const legacy = blockRanges(lines, LEGACY_START, LEGACY_END);
   if (legacy.length) {
