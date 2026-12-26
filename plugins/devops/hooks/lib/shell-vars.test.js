@@ -1,10 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
 const require = createRequire(import.meta.url);
 const { destructiveReason } = require('./thread-rights.js');
 
 const HOME = '/home/u/repo';
-const TMP = '/tmp/work';
+// the session's folder is a native path: /tmp/work is no temp folder to Node on Windows
+const TMP = process.platform === 'win32' ? path.join(os.tmpdir(), 'work') : '/tmp/work';
 
 describe('a delete below a temp folder named once in the same command passes', () => {
   it.each([
