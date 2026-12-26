@@ -130,6 +130,7 @@ must see their own language. The locale hint is authoritative.
 | `panel.submit_collect_failed`  | Could not collect your decisions — nothing was sent. Reload the page and try again | Entscheidungen konnten nicht eingesammelt werden — nichts wurde gesendet. Seite neu laden und erneut versuchen |
 | `panel.submit_queued_offline` | Bridge unreachable — it is sent automatically on reconnect. Your input is saved locally. | Bridge nicht erreichbar — wird bei Reconnect automatisch nachgeholt. Deine Eingaben sind lokal gesichert. |
 | `panel.submit_closeout_running` | The close-out of this page is still being worked on — nothing else was sent. | Der Abschluss dieser Seite wird gerade abgearbeitet — es wurde nichts weiter gesendet. |
+| `panel.submit_no_store` | This page cannot send anything here: its storage is missing. Your input stays in this browser only. Reload the page; if that does not help, write your answers in the chat. | Diese Seite kann hier nichts absenden: Ihr Speicher fehlt. Deine Eingaben liegen nur in diesem Browser. Lade die Seite neu; hilft das nicht, schreib deine Antworten in den Chat. |
 | `panel.submit_not_durable`    | The bridge could not save the submission (storage problem). Nothing is lost — your input is stored locally. Please submit again. | Die Bridge konnte die Übermittlung nicht sichern (Speicherproblem). Nichts ist verloren — deine Eingaben liegen lokal. Bitte erneut absenden. |
 | `panel.processed_no_round` | Finished without a new round — your answers are still here. Submit again if they were not addressed. | Ohne neue Runde abgeschlossen — deine Eingaben sind erhalten. Bitte erneut absenden, falls sie nicht beantwortet wurden. |
 | `panel.attachments_not_synced` | An image is still only stored locally and will be sent automatically. | Ein Bild liegt noch nur lokal vor und wird automatisch nachgereicht. |
@@ -452,6 +453,7 @@ must see their own language. The locale hint is authoritative.
 | `map.reset_confirm` | Reset this matrix to the proposal? | Diese Matrix auf den Vorschlag zurücksetzen? |
 | `map.copy`                     | Copy {from} → {to}             | {from} → {to} kopieren |
 | `map.copy_confirm`             | Overwrite {to} with {from}?    | {to} mit {from} überschreiben? |
+| `map.confirm_again`            | Click again to do it.          | Zum Ausführen nochmal klicken. |
 | `map.add_item`                 | item                           | Eintrag |
 | `map.add_item_prompt`          | Label of the new item          | Bezeichnung des neuen Eintrags |
 | `map.add_item_duplicate`       | An item with this label already exists | Ein Eintrag mit dieser Bezeichnung existiert bereits |
