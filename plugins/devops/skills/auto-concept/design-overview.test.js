@@ -842,6 +842,17 @@ describe("B4 visuals — card preview, variant numbers, active chip, demo and th
     const rows = [...document.querySelectorAll("#screen-nav .screen-nav-design-heading .screen-nav-n")].map((n) => n.textContent);
     expect(rows.slice(0, 2)).toEqual(["1 ·", "2 ·"]);
   }, BOOT_TIMEOUT);
+  test("mock CSS scoped under its design also styles the preview", async () => {
+    const css = '<style>[data-design="d2"] .pv-probe { color: rgb(1, 2, 3); }</style>';
+    const { document, window } = await boot(page(2)
+      .replace(/<section data-design="d2"/, (m) => css + m)
+      .replace(/(<section data-design="d2"[\s\S]*?<section[^>]*data-screen[^>]*>)/, '$1<p class="pv-probe">x</p>'));
+    const probe = document.querySelector("[data-design-overview] .pv-probe");
+    expect(probe).not.toBeNull();
+    expect(window.getComputedStyle(probe).color).toBe("rgb(1, 2, 3)");
+    expect(document.querySelectorAll('section[data-design="d2"]').length).toBe(1);
+  }, BOOT_TIMEOUT);
+
   test("data-ov-demo marks the preview and its screen; absent → none", async () => {
     const html = page(3).replace('<section data-design="d2"', '<section data-design="d2" data-ov-demo="h1"');
     const { document } = await boot(html);

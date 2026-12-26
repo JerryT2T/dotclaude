@@ -330,6 +330,7 @@ function _setCacheHints(visible) {
 // The one renderer for the pinned .panel-status line. Inputs, in priority:
 //   frozen tab (body.viewing-frozen)        → 🕘 {tab label} · nur lesen
 //   submission in flight (_submittedAt)     → 🤖 überdenkt | setzt um · gespeichert
+//     … still in the local queue          → ⏳ alles gespeichert · verbinde…
 //     … and the bridge's owner is gone      → 🤖 … · übermittelt, aber niemand antwortet — schreib „weiter“ im Chat
 //   disconnected                            → 👉 Du bist dran · alles gespeichert · verbinde…
 //   draft mirror failing, not disconnected  → 👉 Du bist dran · nur in diesem Browser gespeichert
@@ -348,7 +349,9 @@ function renderPanelStatus() {
   const host = document.getElementById('panel-status');
   const line = document.getElementById('connection-status');
   if (!host || !line) return;
-  const conn = line.dataset.state || 'connecting';
+  // Artifact copy: the store answers, a bridge never will — no endless "verbindet…".
+  const stored = window.__conceptStored === true;
+  const conn = stored ? 'connected' : (line.dataset.state || 'connecting');
   const draft = (typeof _draftPhase === 'string') ? _draftPhase : 'saved';
   const submitted = (typeof _submittedAt === 'number' && _submittedAt > 0)
     || document.body.classList.contains('concept-submitted');
@@ -378,7 +381,11 @@ function renderPanelStatus() {
     // ends: the user has to wake Claude from the chat.
     const ownerGone = typeof _ownerGone !== 'undefined' && _ownerGone === true;
     const lost = typeof _connectionLost !== 'undefined' && _connectionLost === true;
-    text = ownerGone ? '{{panel.status_owner_gone}}'
+    // Still in the local queue: nobody has it, so nobody is working on it.
+    const queued = typeof _submitQueued !== 'undefined' && _submitQueued === true;
+    if (queued) { glyph = '⏳'; turn = ''; }
+    text = queued && !lost ? '{{panel.status_local_only}}'
+      : ownerGone && !queued ? '{{panel.status_owner_gone}}'
       : lost ? '{{panel.status_connection_lost}}'
       : conn === 'disconnected' ? '{{panel.status_reconnecting}}' : '{{panel.status_working}}';
     turnKey = implementing ? 'implementing' : (finalizing ? 'finalizing' : (staging ? 'staging' : 'rethinking'));
@@ -416,7 +423,8 @@ function renderPanelStatus() {
   // The heartbeat wording lives in the tooltip — the line itself says what
   // the user wants to know (is my work safe / delivered), not what the
   // bridge is doing.
-  line.dataset.tip = conn === 'connected'    ? '{{panel.connected_title}}'
+  if (stored) delete line.dataset.tip;
+  else line.dataset.tip = conn === 'connected'    ? '{{panel.connected_title}}'
              : conn === 'disconnected' ? '{{panel.disconnected_title}}'
              :                           '{{panel.connecting_title}}';
   const detail = document.getElementById('status-detail');
@@ -489,13 +497,15 @@ function refreshStatusToast() {
   if (!_toastMode) { toast.hidden = true; return; }
   const phase = (typeof journeyPhase === 'function') ? journeyPhase() : 'you';
   const conn = (document.getElementById('connection-status') || { dataset: {} }).dataset.state;
-  const away = conn === 'disconnected';
+  const away = conn === 'disconnected' || (typeof _submitQueued !== 'undefined' && _submitQueued === true);
   const cap = toast.querySelector('.jr-toast-cap');
   const run = toast.querySelector('.jr-toast-run');
   const you = toast.querySelector('.jr-toast-you');
   const fl = toast.querySelector('.jr-float');
   const round = _liveRound();
   const running = _toastMode === 'status' && (phase === 'rethinking' || phase === 'staging' || phase === 'finalizing' || phase === 'implementing');
+  const gone = running && typeof _ownerGone !== 'undefined' && _ownerGone === true
+    && !(typeof _submitQueued !== 'undefined' && _submitQueued === true);
   toast.dataset.mode = running ? phase : (_toastMode === 'new-round' ? 'new-round' : 'you');
   // The close-out is no round: its cap says "Close-out", never "Round n".
   if (cap) cap.textContent = _toastMode === 'new-round' ? '{{panel.toast_new_round}}'
@@ -507,14 +517,21 @@ function refreshStatusToast() {
       if (lab) lab.textContent = phase === 'implementing' ? '{{panel.journey_implement}}'
         : (phase === 'finalizing' ? '{{panel.journey_finish}}'
           : (phase === 'staging' ? '{{panel.turn_staging}}' : '{{panel.journey_rethinking}}'));
-      if (typeof paintRunBar === 'function') paintRunBar(run, phase, away);
+      if (typeof paintRunBar === 'function') paintRunBar(run, phase, away || gone);
     }
   }
   if (you) {
     you.hidden = running;
     you.innerHTML = '👉 <b>{{panel.turn_you}}</b>' + (away ? ' <span>· {{panel.toast_all_saved}}</span>' : '');
   }
-  if (fl) fl.hidden = !(away && _toastMode === 'status');
+  if (fl) {
+    // Nobody will pick the round up: with the panel closed this is the only
+    // place that says so — never a "Rethinking" that runs on for hours.
+    const text = gone ? '{{panel.status_owner_gone}}' : '{{panel.toast_reconnecting}}<i>.</i><i>.</i><i>.</i>';
+    if (fl.innerHTML !== text) fl.innerHTML = text;
+    if (gone) fl.dataset.gone = ''; else delete fl.dataset.gone;
+    fl.hidden = !((away || gone) && _toastMode === 'status');
+  }
   toast.hidden = false;
   // Success toasts (green "done", plain "👉 Du bist dran") hide themselves
   // after ~2.5 s visible; only progress and "verbinde…" persist. Not gated on
@@ -620,7 +637,8 @@ function checkClaudeConnection() {
   // first answer and would read "connecting" forever.
   if (state === 'disconnected' || !_everPolled) _unreachableSince = _unreachableSince || now;
   else _unreachableSince = 0;
-  _connectionLost = _unreachableSince > 0 && (now - _unreachableSince) >= CONNECTION_LOST_MS;
+  // An artifact copy has no bridge to reach; its store is what counts.
+  _connectionLost = !window.__conceptStored && _unreachableSince > 0 && (now - _unreachableSince) >= CONNECTION_LOST_MS;
 
   const pill = document.getElementById('connection-status');
   const btns = ['submit-iterate-btn', 'submit-implement-btn']

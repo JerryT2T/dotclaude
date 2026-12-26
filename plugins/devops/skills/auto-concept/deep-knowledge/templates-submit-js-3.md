@@ -522,6 +522,8 @@ async function _deliverPending(pendingKey, pending) {
     // can never land it and would replace nothing anyway. Drop it and say so.
     if (res.status === 409) {
       localStorage.removeItem(pendingKey);
+      // The round was shown as sent while it sat in the queue: it never was.
+      if (typeof _submitQueued !== 'undefined' && _submitQueued) restorePanelToReady();
       if (typeof showSubmitWarning === 'function') showSubmitWarning('{{panel.submit_closeout_running}}');
       return;
     }
@@ -539,6 +541,8 @@ async function _deliverPending(pendingKey, pending) {
 // does nothing while the round is already shown as sent).
 function _pendingDelivered(pendingKey) {
   localStorage.removeItem(pendingKey);
+  _submitQueued = false;
+  if (typeof renderPanelStatus === 'function') renderPanelStatus();
   if (typeof clearSubmitWarning === 'function') clearSubmitWarning();
   if (typeof unsyncedAttachmentCount === 'function' && unsyncedAttachmentCount() > 0
       && typeof showSubmitWarning === 'function') showSubmitWarning('{{panel.attachments_not_synced}}');

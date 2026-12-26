@@ -11,7 +11,9 @@ function buildSectionNav() {
   if (!activeIteration) return;
   // Top-level only — nested section[id][data-nav-label] (a variant's own
   // sub-sections) are collected separately, under the selected-variant node.
-  const topLevel = [...activeIteration.querySelectorAll(':scope > section[id][data-nav-label]')];
+  // The analysis engine moves them one level down into its chat column, so a
+  // rebuild after a tab switch found none and left the panel empty.
+  const topLevel = [...activeIteration.querySelectorAll(':scope > section[id][data-nav-label], :scope > .an-chat > section[id][data-nav-label]')];
   // A decision is a section with an eval-{id} radio group OR a
   // data-decision-mode (analysis template). One nested INSIDE a plain
   // top-level section (a context wrapper, an analysis topic) would otherwise
@@ -415,6 +417,14 @@ function revealNavItem(item) {
 // the line on its own).
 function updateScrollSpy() {
   if (!scrollSpyEntries.length) return;
+  // A Full analysis shows one stage at a time and hides the ones to come:
+  // their boxes measure 0, so geometry always picked the LAST question.
+  const chat = scrollSpyEntries[0].section.closest('.an-chat');
+  if (chat && chat.querySelector('.an-off')) {
+    const shown = scrollSpyEntries.filter(e => !e.section.closest('.an-off'));
+    if (shown.length) setActiveNavItem(shown[shown.length - 1].item);
+    return;
+  }
   const line = window.innerHeight * 0.28;
   let active = null;
   for (const entry of scrollSpyEntries) {

@@ -343,7 +343,7 @@ body.panel-open #content-dimmer { background: transparent; -webkit-backdrop-filt
 .frozen-bar-text {
   max-width: 100%; min-width: 0;
   font-size: 11px; font-weight: 600; color: var(--warning-color, #d29922);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  text-align: center;
 }
 .frozen-bar-text strong { color: inherit; }
 .frozen-bar button {

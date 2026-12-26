@@ -76,7 +76,8 @@ function journeyCounter(phase) {
   if (!list) return null;
   const vis = [...list.querySelectorAll('li[data-step]')].filter(li => !li.hidden);
   if (!vis.length) return null;
-  const done = vis.filter(li => li.dataset.state === 'done').length;
+  // Still in the local queue (_submitQueued): not even "Übermittelt" is done.
+  const done = (typeof _submitQueued !== 'undefined' && _submitQueued === true) ? 0 : vis.filter(li => li.dataset.state === 'done').length;
   // Rethinking / next stage end with the page reloading onto the new round,
   // which no step of the list marks: count it as one more step, so a picked-up
   // submission reads 2/3 "In Arbeit" while Claude builds the round, never a
@@ -274,7 +275,7 @@ function renderJourney() {
   const wa = row.querySelector('.jr-wire-a');
   if (wa) { if (phase === 'implementing') wa.dataset.ok = ''; else delete wa.dataset.ok; }
   const conn = (document.getElementById('connection-status') || {}).dataset;
-  const paused = !!(conn && conn.state === 'disconnected');
+  const paused = (typeof _submitQueued !== 'undefined' && _submitQueued === true) || !!(conn && conn.state === 'disconnected');
   if (roundRun) {
     const lab = row.querySelector('.jr-round-run .jr-run-label');
     if (lab) lab.textContent = phase === 'finalizing' ? '{{panel.journey_finish}}'
@@ -399,6 +400,7 @@ function restorePanelToReady() {
   _submittedReloadCounter = null;
   _submitInFlight = false;
   _submittedAction = null;
+  if (typeof _submitQueued !== 'undefined') _submitQueued = false;
   if (typeof _journeyUnlocked !== 'undefined') {
     _journeyUnlocked = false; _journeyProgress = null; _journeyDone = false;
   }

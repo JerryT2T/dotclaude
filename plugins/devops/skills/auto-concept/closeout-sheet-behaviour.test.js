@@ -903,3 +903,23 @@ describe("the close-out in the report: Fund pills and the docked sheet", () => {
     expect(p.sheet().parentElement.id).toBe("panel-final-report");
   });
 });
+
+describe("the session dies during the close-out", () => {
+  test("the button stops claiming work goes on, and takes it back once somebody answers", () => {
+    const { window, document } = page({ funde: [] });
+    window.eval("var _ownerGone = false;");
+    window.setCloseoutButtonState("running", "yes");
+    const label = () => document.querySelector("#closeout-ship [data-closeout-btn-label]").textContent;
+    const stalled = document.querySelector('#closeout-sheet .hint[data-finalize-state="stalled"]');
+    window.updateCloseoutButton();
+    expect(label()).toBe("final.closeout_running");
+    window.eval("_ownerGone = true;");
+    window.updateCloseoutButton();
+    expect(label()).toBe("final.closeout_stalled_short");
+    expect(stalled.hidden).toBe(false);
+    window.eval("_ownerGone = false;");
+    window.updateCloseoutButton();
+    expect(label()).toBe("final.closeout_running");
+    expect(stalled.hidden).toBe(true);
+  });
+});

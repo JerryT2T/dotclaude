@@ -29,7 +29,7 @@ neutral / light blue.
 html[data-theme="light"] [data-analysis] {
   --an-bg: #ffffff; --an-s1: #f6f8fa; --an-s2: #eef1f5; --an-s3: #e1e6ec;
   --an-bd: rgba(31,35,40,.1); --an-bd2: rgba(31,35,40,.22);
-  --an-tx: #1f2328; --an-tx2: #3d444d; --an-mu: #59636e; --an-mu2: #818b98;
+  --an-tx: #1f2328; --an-tx2: #3d444d; --an-mu: #59636e; --an-mu2: #656d76;
   --an-ac: #0969da; --an-ac-soft: rgba(9,105,218,.1);
   --an-ok: #1a7f37; --an-ok2: #1a7f37; --an-warn: #9a6700; --an-gold: #9a6700;
   --an-li: #0969da; --an-li-soft: rgba(9,105,218,.08);
@@ -92,6 +92,8 @@ section[data-view].an-lite { max-width: none; margin: 0; border: 0; border-radiu
 .an-bub { min-width: 0; padding: 14px 18px; border-radius: 4px 18px 18px 18px; background: var(--an-s1); cursor: default; }
 .an-edge { border-left: 3px solid var(--c); }
 .an-meta { margin-bottom: 6px; font-size: 11.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--c); }
+/* the topic colours are pastel: on a white ground as text they need the darker mix (>= 4.5:1) */
+html[data-theme="light"] :is(.an-meta, .an-tqi > b) { color: color-mix(in srgb, var(--c) 42%, #1f2328); }
 .an-dip { opacity: 0; }
 .an-pane { min-width: 0; }
 /* history: a question already answered stays in the chat above (finding + question), its answer block and foot give
