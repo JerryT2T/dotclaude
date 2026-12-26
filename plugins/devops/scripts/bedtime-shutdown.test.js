@@ -169,6 +169,14 @@ describe("run", () => {
   });
 });
 
+describe("person", () => {
+  test("input within the away time means somebody is there; an unreadable idle time does not", () => {
+    expect(bed.person(20)).toMatchObject({ here: true });
+    expect(bed.person(bed.AWAY_MS / 1000)).toMatchObject({ here: false });
+    expect(bed.person(null)).toMatchObject({ here: false });
+  });
+});
+
 describe("extendCap", () => {
   const cur = { phase: "waiting", capAt: NOW + 60 * MIN };
 

@@ -79,9 +79,9 @@ always measured against this catalog, never against guesses.
 
 1. `git log --since="48 hours ago" --no-merges` on the default branch and the
    current branch — subjects + bodies.
-2. `gh pr list --state merged --search "merged:>=<ISO date>"` and open PRs
+2. `gh pr list --state merged --limit 200 --search "merged:>=<ISO date>"` and open PRs
    updated in the window — titles + descriptions.
-3. `gh issue list --state all --search "updated:>=<ISO date>"` — issues
+3. `gh issue list --state all --limit 200 --search "updated:>=<ISO date>"` — issues
    opened, refined or closed in the window.
 4. `CHANGELOG.md` entries dated in the window.
 5. **Desktop sessions (when `mcp__ccd_session_mgmt__*` is available):**

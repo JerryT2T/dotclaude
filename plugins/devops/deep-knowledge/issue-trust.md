@@ -50,7 +50,7 @@ Two gotchas in that endpoint: it returns **pull requests as well as issues**
 
 1. Resolve the trusted set **once**, before any issue list is presented.
 2. Fetch issues with the author included:
-   `gh issue list --state open --json number,title,labels,body,author,milestone`.
+   `gh issue list --state open --limit 1000 --json number,title,labels,body,author,milestone`.
 3. Keep an issue only if `author.login` is in the trusted set.
 4. Apply the filter to **every** source that feeds the queue — milestone issues,
    loose issues, and sub-issues created from a decomposition. A milestone taken

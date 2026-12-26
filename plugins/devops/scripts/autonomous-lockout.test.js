@@ -180,3 +180,56 @@ describe("autonomous-lockout — do-ship marker (`check --ship`, `ship-marker`)"
     expect(fs.existsSync(MARKER(d))).toBe(false);
   });
 });
+
+describe("autonomous-lockout — the run that owns it", () => {
+  const git = (cwd, ...a) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd, encoding: "utf8" });
+  const as = (session, home = os.homedir()) => (cwd, ...args) => JSON.parse(spawnSync(process.execPath, [SCRIPT, ...args], {
+    cwd, encoding: "utf8", env: { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_SESSION_ID: session, CLAUDE_CODE_SESSION_ID: session },
+  }).stdout.trim());
+  const checkout = () => {
+    const base = mkdtemp();
+    const main = path.join(base, "main");
+    const wt = path.join(base, "wt");
+    fs.mkdirSync(path.join(main, "sub dir"), { recursive: true });
+    git(main, "init", "-q");
+    git(main, "commit", "-q", "--allow-empty", "-m", "i");
+    git(main, "worktree", "add", "-q", wt, "-b", "batch/x");
+    return { main, wt, sub: path.join(main, "sub dir") };
+  };
+
+  test("a call from a subfolder means the repo's lockout, in both directions", () => {
+    const { main, sub } = checkout();
+    cli(main, "arm", "do-run");
+    expect(cli(sub, "check")).toMatchObject({ active: true, owner: "do-run" });
+    expect(cli(sub, "clear")).toEqual({ ok: true, cleared: true });
+    cli(sub, "arm", "do-run");
+    expect(cli(main, "check")).toMatchObject({ active: true });
+  });
+
+  test("armed in the main checkout, still locked in the run's worktree, and cleared from there", () => {
+    const { main, wt } = checkout();
+    const run = as("s-run");
+    run(main, "arm", "backlog-runner");
+    expect(as("s-other")(wt, "check")).toEqual({ ok: true, active: false });
+    expect(run(wt, "check")).toMatchObject({ active: true, owner: "backlog-runner" });
+    run(wt, "arm", "backlog-runner");
+    expect(run(wt, "clear")).toEqual({ ok: true, cleared: true });
+    expect(fs.existsSync(lockoutPathFor(main))).toBe(false);
+    expect(fs.existsSync(lockoutPathFor(wt))).toBe(false);
+  });
+
+  test("the lockout of a session whose process is gone does not mute the next one", () => {
+    const { main } = checkout();
+    const home = mkdtemp();
+    const records = path.join(home, ".claude", "sessions");
+    const live = (id) => fs.writeFileSync(path.join(records, `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: id, startedAt: Date.now() }));
+    as("s-run", home)(main, "arm", "backlog-runner");
+    const next = as("s-next", home);
+    expect(next(main, "check")).toMatchObject({ active: true }); // no records kept here: unknown, stays locked
+    fs.mkdirSync(records, { recursive: true });
+    live("s-run");
+    expect(next(main, "check")).toMatchObject({ active: true });
+    live("s-next");
+    expect(next(main, "check")).toMatchObject({ active: false, stale: true, removed: true });
+  });
+});

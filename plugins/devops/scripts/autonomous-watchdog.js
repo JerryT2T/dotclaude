@@ -321,6 +321,8 @@ function buildRecoveryScript({
     // keep writing (a retry loop, a stuck subagent), which would hold the forced
     // power-off back for good. Its session id, known when the task is registered,
     // is left out of the check and of the watcher that takes over.
+    // Person guard: whoever came back and stopped the fail-safe timer by hand still
+    // has this task armed; the forced /t 0 would switch the PC off under their hands.
     const sid = /^[\w-]{1,80}$/.test(String(sessionId || '')) ? String(sessionId) : '';
     const checkArgs = sid ? `check --self '${sid}'` : 'check --all';
     const startArgs = sid ? `start --exclude '${sid}'` : 'start';
@@ -332,10 +334,15 @@ function buildRecoveryScript({
   try { $busyOut = (& '${nodePs}' '${busyPs}' check) -join ' '; $busyExit = $LASTEXITCODE } catch { $busyExit = 1 }
   $sessOut = ''
   try { $sessOut = (& '${nodePs}' '${sessionsPs}' ${checkArgs}) -join ' '; $sessExit = $LASTEXITCODE } catch { $sessExit = 1 }
+  $hereOut = ''
+  try { $hereOut = (& '${nodePs}' '${bedtimePs}' person) -join ' '; $hereExit = $LASTEXITCODE } catch { $hereExit = 1 }
   if ($busyExit -eq 3) {
     Add-Content -Path $logPath -Value "[$ts] PC bleibt an: busy job still running — shutdown skipped ($busyOut)"
   } elseif ($sessExit -eq 3) {
     Add-Content -Path $logPath -Value "[$ts] another session still works — power-off handed to the bedtime watcher ($sessOut)"
+    try { & '${nodePs}' '${bedtimePs}' ${startArgs} | Out-Null } catch { Add-Content -Path $logPath -Value "[$ts] bedtime watcher could not be started: $_" }
+  } elseif ($hereExit -eq 3) {
+    Add-Content -Path $logPath -Value "[$ts] somebody is at the PC — power-off handed to the bedtime watcher ($hereOut)"
     try { & '${nodePs}' '${bedtimePs}' ${startArgs} | Out-Null } catch { Add-Content -Path $logPath -Value "[$ts] bedtime watcher could not be started: $_" }
   } else {
     & "$env:SystemRoot\\System32\\shutdown.exe" /s /t 0 /c "Claude autonomous watchdog: session unresponsive after ${hours}h, forcing shutdown"

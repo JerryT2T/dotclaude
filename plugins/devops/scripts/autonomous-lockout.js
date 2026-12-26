@@ -10,9 +10,17 @@
  * modal that no one is present to answer. The whole point: a night run must
  * never wedge on an interactive prompt buried inside a composed sub-skill.
  *
- * The sentinel is a single well-known file in the project root, so ANY caller
+ * The sentinel is a single well-known file in the work-tree root, so ANY caller
  * and ANY sub-skill agree on it without threading state through prompts:
- *   <project>/AUTONOMOUS-LOCKOUT.flag   → { owner, since, session }
+ *   <project>/AUTONOMOUS-LOCKOUT.flag   → { owner, since, session, home? }
+ * A call from a subfolder finds it. A run that armed in the main checkout and
+ * then works in a worktree of the same repo is still locked there, and its
+ * `clear` removes both; another session's lockout never crosses worktrees.
+ *
+ * Orphans: a lockout whose session has no live process on this machine any more
+ * (crash, closed app) is stale at once, whatever its age. Judged only when both
+ * sides are known: the session armed it itself (`home` is set), and Claude
+ * Code keeps live session records here (~/.claude/sessions).
  *
  * Staleness (TTL): a run that crashes or compacts between `arm` and `clear`
  * would otherwise leave the sentinel behind forever — the trigger router stays
@@ -53,7 +61,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 const { execFileSync } = require('child_process');
+const { projectRoot, gitCommonDir, samePath } = require('../hooks/lib/project-root');
 const shipMarker = require('../hooks/lib/ship-lockout-marker');
 
 const LOCKOUT_FILE = 'AUTONOMOUS-LOCKOUT.flag';
@@ -74,6 +84,51 @@ function lockoutPathFor(dir) {
   return path.join(dir, LOCKOUT_FILE);
 }
 
+function currentSession(env = process.env) {
+  return env.CLAUDE_SESSION_ID || env.CLAUDE_CODE_SESSION_ID || null;
+}
+
+/** Every work-tree root of the repo `root` belongs to, `root` itself left out. Pure fs. */
+function siblingRoots(root) {
+  try {
+    const common = gitCommonDir(root);
+    if (!common) return [];
+    const roots = path.basename(common) === '.git' ? [path.dirname(common)] : [];
+    const admin = path.join(common, 'worktrees');
+    for (const n of fs.existsSync(admin) ? fs.readdirSync(admin) : []) {
+      try { roots.push(path.dirname(fs.readFileSync(path.join(admin, n, 'gitdir'), 'utf8').trim())); } catch { /* being removed */ }
+    }
+    return roots.filter((r) => !samePath(r, root));
+  } catch {
+    return [];
+  }
+}
+
+/** The sentinel files that hold for `dir`: here, at the work-tree root, and this session's own in a sibling work tree. */
+function lockoutFilesFor(dir, session = currentSession()) {
+  const root = projectRoot(dir);
+  const files = [...new Set([dir, root].map((d) => lockoutPathFor(path.resolve(d))))].filter((f) => fs.existsSync(f));
+  if (!session) return files;
+  for (const r of siblingRoots(root)) {
+    const f = lockoutPathFor(r);
+    try { if (JSON.parse(fs.readFileSync(f, 'utf8')).session === session) files.push(f); } catch { /* none, or not readable as ours */ }
+  }
+  return files;
+}
+
+/** Is the session that armed this lockout provably gone? Unknown reads as no. */
+function sessionGone(data) {
+  if (typeof data.session !== 'string' || !data.session || data.home !== os.homedir()) return false;
+  if (data.session === currentSession()) return false;
+  try {
+    const { readRecords } = require('./sessions-active.js');
+    const live = readRecords(path.join(os.homedir(), '.claude', 'sessions'), { bootMs: Date.now() - os.uptime() * 1000 });
+    return live.length > 0 && !live.some((x) => x.sessionId === data.session || x.hostSessionId === data.session);
+  } catch {
+    return false;
+  }
+}
+
 function out(obj) {
   process.stdout.write(JSON.stringify(obj) + '\n');
 }
@@ -88,7 +143,11 @@ function out(obj) {
  *   a modal — and ages by the file's mtime.
  */
 function inspectLockout(dir, now = Date.now()) {
-  const p = lockoutPathFor(dir);
+  const found = lockoutFilesFor(dir).map((f) => inspectFile(f, now)).filter(Boolean);
+  return found.find((x) => !x.stale) || found[0] || null;
+}
+
+function inspectFile(p, now) {
   let text;
   let mtimeMs = null;
   try {
@@ -106,18 +165,18 @@ function inspectLockout(dir, now = Date.now()) {
   let t = since ? Date.parse(since) : NaN;
   if (!Number.isFinite(t)) t = mtimeMs;
   const ageMs = Number.isFinite(t) ? Math.max(0, now - t) : null;
-  const stale = ageMs !== null && ageMs > ttlFor(owner);
+  const stale = (ageMs !== null && ageMs > ttlFor(owner)) || sessionGone(data);
   return { owner, since, session, ageMs, stale };
 }
 
-/** Delete the sentinel; true when a file was removed. Never throws. */
-function removeLockout(dir) {
-  try {
-    fs.unlinkSync(lockoutPathFor(dir));
-    return true;
-  } catch {
-    return false;
+/** Delete the sentinels that hold for `dir`, with `staleAt` only those stale then; true when a file was removed. Never throws. */
+function removeLockout(dir, staleAt) {
+  let removed = false;
+  for (const f of lockoutFilesFor(dir)) {
+    if (staleAt !== undefined && !(inspectFile(f, staleAt) || {}).stale) continue;
+    try { fs.unlinkSync(f); removed = true; } catch { /* already gone */ }
   }
+  return removed;
 }
 
 /**
@@ -132,7 +191,7 @@ function readLockout(dir, now = Date.now()) {
   const info = inspectLockout(dir, now);
   if (!info) return null;
   if (info.stale) {
-    removeLockout(dir);
+    removeLockout(dir, now);
     return null;
   }
   return { owner: info.owner, since: info.since, session: info.session };
@@ -171,15 +230,15 @@ function parseArmArgs(args, env = process.env) {
     if (m) session = m[1];
     else if (!owner && a) owner = String(a);
   }
-  if (!session) session = env.CLAUDE_SESSION_ID || env.CLAUDE_CODE_SESSION_ID || null;
+  if (!session) session = currentSession(env);
   return { owner: owner || 'autonomous', session };
 }
 
 function runArm(args) {
-  const dir = process.cwd();
+  const dir = projectRoot(process.cwd());
   const { owner, session } = parseArmArgs(args);
   const since = new Date().toISOString();
-  fs.writeFileSync(lockoutPathFor(dir), JSON.stringify({ owner, since, session }, null, 2));
+  fs.writeFileSync(lockoutPathFor(dir), JSON.stringify({ owner, since, session, ...(session && session === currentSession() ? { home: os.homedir() } : {}) }, null, 2));
   registerExclude(dir);
   out({ ok: true, active: true, path: lockoutPathFor(dir), owner, since, session });
 }
@@ -203,7 +262,7 @@ function runCheck(args = []) {
     return;
   }
   if (info.stale) {
-    const removed = removeLockout(dir);
+    const removed = removeLockout(dir, Date.now());
     out(withMarker({ ok: true, active: false, stale: true, removed, owner: info.owner, since: info.since, session: info.session }, null));
     return;
   }
@@ -215,29 +274,7 @@ function runShipMarker() {
 }
 
 function runClear() {
-  const p = lockoutPathFor(process.cwd());
-  let cleared = false;
-  try {
-    if (fs.existsSync(p)) {
-      fs.unlinkSync(p);
-      cleared = true;
-    }
-  } catch {
-    /* ignore */
-  }
-  out({ ok: true, cleared });
-}
-
-if (require.main === module) {
-  const [, , subcmd, ...args] = process.argv;
-  if (subcmd === 'arm') runArm(args);
-  else if (subcmd === 'check') runCheck(args);
-  else if (subcmd === 'ship-marker') runShipMarker();
-  else if (subcmd === 'clear') runClear();
-  else {
-    out({ ok: false, error: `Unknown subcommand: ${subcmd || '(empty)'}. Use: arm | check [--ship] | ship-marker | clear` });
-    process.exit(1);
-  }
+  out({ ok: true, cleared: removeLockout(process.cwd()) });
 }
 
 module.exports = {
@@ -251,3 +288,15 @@ module.exports = {
   SHIP_TTL_MS,
   RUN_TTL_MS,
 };
+
+if (require.main === module) {
+  const [, , subcmd, ...args] = process.argv;
+  if (subcmd === 'arm') runArm(args);
+  else if (subcmd === 'check') runCheck(args);
+  else if (subcmd === 'ship-marker') runShipMarker();
+  else if (subcmd === 'clear') runClear();
+  else {
+    out({ ok: false, error: `Unknown subcommand: ${subcmd || '(empty)'}. Use: arm | check [--ship] | ship-marker | clear` });
+    process.exit(1);
+  }
+}
