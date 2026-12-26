@@ -112,9 +112,12 @@ describes. In `refine` mode an existing body without the `**User value:**`
 line gets one written in R2 — an issue that cannot honestly carry that line
 is reported as failing the gate, not silently refined.
 
-Multiple issues in one request: gate each one in isolation. If several only
-pass together, propose the merged issue(s) to the user instead of creating
-the originals.
+Multiple issues in one request: gate each one in isolation **before the first
+`gh issue create`**, also when the user named the number or the split. The
+tell: a `**User value:**` line that needs another issue ("noticed once #2 is
+in") fails. If several only pass together, create none of them: propose the
+merged issue (title, sub-task checklist) and end the turn; where nobody can
+answer, create the merged one.
 
 ## Step 2 — Create the issue
 
