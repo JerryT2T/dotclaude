@@ -38,6 +38,8 @@ function run(cwd, { channel, record } = {}) {
     env: { ...process.env, CLAUDE_PID: "999999", HOME: home, USERPROFILE: home, CLAUDE_PLUGIN_ROOT: path.resolve(import.meta.dirname, "..", "..") },
   }).stdout;
 }
+/** The reply plus the steps it keeps in a file. */
+const whole = (out) => out + [...new Set([...out.matchAll(/steps are in (\S+\.md)/g)].map((m) => m[1]))].map((f) => fs.readFileSync(f, "utf8")).join("");
 const open = (root) => CS.list(root).map((e) => e.state.slug).sort();
 
 describe("ss.concept.resume with several concepts", () => {
@@ -78,7 +80,7 @@ describe("ss.concept.resume with several concepts", () => {
     const out = run(root, { channel: "alpha" });
     expect(JSON.parse(fs.readFileSync(path.join(root, ".claude", "concept-resume-offer.json"), "utf8")).slug).toBe("b");
     expect(out.match(/devops band above the input asks the person/g)).toHaveLength(1);
-    expect(out).toMatch(/"a" .*already asks about another open concept/);
+    expect(whole(out)).toMatch(/"a" .*already asks about another open concept/);
   });
 
   test("a file only an old plugin copy writes is still resumed, next to the new ones", () => {
@@ -111,5 +113,23 @@ describe("ss.concept.resume with several concepts", () => {
     expect(run(root, { record: { pid: process.pid, startedAt: Date.now() - H } })).toMatch(/belongs to another running Claude session/);
     expect(run(root, { record: { pid: process.pid, startedAt: Date.now() - 60_000 } })).toMatch(/RECOVERY/);
     expect(run(root)).toMatch(/RECOVERY/);
+  });
+
+  test("five open concepts: the submitted one first and whole, the rest one line each, all steps readable", () => {
+    const root = tmp();
+    for (let i = 1; i <= 5; i++) add(root, `c${i}`, i);
+    store(root, "c2", { decisions: JSON.stringify({ submitted: true }) });
+    const out = run(root);
+    expect(out.length).toBeLessThan(5500);
+    expect(out.slice(0, 160)).toMatch(/SUBMITTED ROUND WAITING.*c2 \(port 2\)/);
+    expect(out).toMatch(/RECOVERY .*unprocessed submission[\s\S]*concept-server\.py" 2 /);
+    const file = /Its steps are in (\S+\.md)/.exec(out)[1];
+    const rest = fs.readFileSync(file, "utf8");
+    for (const i of [1, 3, 4]) {
+      expect(out).toMatch(new RegExp(`Also open: c${i} \\(port ${i}\\)`));
+      expect(rest).toMatch(new RegExp(`concept-server\\.py" ${i} `));
+    }
+    expect(out).toMatch(/slug c5\), but the bridge does not answer/);
+    fs.rmSync(file, { force: true });
   });
 });
