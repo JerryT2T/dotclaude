@@ -348,6 +348,15 @@ describe("task-queue: its own task is still running", () => {
   });
 });
 
+describe("task-queue: a list file nobody can work with", () => {
+  test.each(["{}", "[]", '{"tasks":5}', '{"tasks":[null]}', "{"])("%s reads as no list, and init starts over", (text) => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+    for (const cmd of ["status", "next"]) expect(q([cmd])).toMatchObject({ ok: false, error: expect.stringMatching(/start with `init`/) });
+    expect(q(["init", "--max", "1", "--hours", "1", "a"])).toMatchObject({ ok: true, of: 1 });
+  });
+});
+
 describe("task-queue lock", () => {
   const quick = { lock: { staleMs: 100, waitMs: 1000 } };
 

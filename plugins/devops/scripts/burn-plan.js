@@ -2555,7 +2555,8 @@ function withoutState(result) {
 
 function requireState(file) {
   const s = readStateFile(file);
-  if (!s) throw new Error(`no burn state at ${file}`);
+  if (!s) throw new Error(fs.existsSync(file) ? `the burn state at ${file} is damaged: ask before starting a new run (\`init\` keeps this file as ${PREV_STATE_FILE})` : `no burn state at ${file}`);
+  if (!Array.isArray(s.queue) || !Array.isArray(s.inFlight)) throw new Error(`${file} holds no task lists: it is damaged or from another version`);
   return s;
 }
 
@@ -2627,7 +2628,8 @@ function cli(argv) {
           print({ ok: false, reason: 'open-run-exists', state: file, ...tally(existing) });
           return 1;
         }
-        if (existing && fs.existsSync(file)) fs.copyFileSync(file, path.join(path.dirname(file), PREV_STATE_FILE));
+        // Also a file nobody can read: it is the only trace of the run before.
+        if (fs.existsSync(file)) fs.copyFileSync(file, path.join(path.dirname(file), PREV_STATE_FILE));
         const s = newState({
           slug: opts.slug, integrationBranch: opts['integration-branch'], plan, queue, usage, nowMs: now,
           sessionId: sessionOf(opts), resumeAuto, autoArmed, target, refill: knobs.refill,
