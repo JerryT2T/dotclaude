@@ -57,6 +57,12 @@ const SETUP_OFFER = {
   reply: "Tag-Workflow einrichten", template: "templates/tag-on-version.yml", target: ".github/workflows/tag-on-version.yml",
 };
 
+/** The same reply for beta and stable. Its merge starts nothing: promote-tag.yml runs only when a promotion starts it. */
+const PROMOTE_SETUP_OFFER = {
+  text: "Promote-Workflow einrichten — einmalig: PR mergen, dann die Promotion wiederholen (der Merge allein setzt keinen Tag)",
+  reply: "Tag-Workflow einrichten", template: "templates/promote-tag.yml", target: ".github/workflows/promote-tag.yml",
+};
+
 /**
  * The hand-off of a cloud promotion that CI could not finish: the commands for
  * the tags still missing, in the order ship_promote creates them.
@@ -73,7 +79,7 @@ export function promoteHandoff({ steps, sha, workflowMissing, why, error }) {
       ? "Cloud sessions cannot push tags, and this repository has no .github/workflows/promote-tag.yml on its default branch that could do it."
       : ".github/workflows/promote-tag.yml did not create the tags in time — check its run on the Actions tab, then promote again."),
     ...(error && { error: String(error).slice(0, 200) }),
-    ...(workflowMissing && { setupOffer: SETUP_OFFER }),
+    ...(workflowMissing && { setupOffer: PROMOTE_SETUP_OFFER }),
     commands: [
       "git fetch origin --tags",
       ...steps.flatMap(({ tag, payload }) => [

@@ -808,7 +808,10 @@ describe("ship_promote — cloud session promotes through promote-tag.yml", () =
     gitLib.gitStrict.mockImplementation((c, ...a) => { if (c.startsWith("cat-file")) throw new Error("missing"); return strict(c, ...a); });
     const r = await handler(cloud({ to: "stable" }));
     expect(r).toMatchObject({ success: false, pushed: [], missing: ["beta/v0.113.0", "stable/v0.113.0", "v0.113.0"] });
-    expect(r.promoteHandoff.setupOffer.reply).toBe("Tag-Workflow einrichten");
+    expect(r.promoteHandoff.setupOffer).toMatchObject({
+      reply: "Tag-Workflow einrichten", target: ".github/workflows/promote-tag.yml", text: expect.stringMatching(/dann die Promotion wiederholen/),
+    });
+    expect(r.promoteHandoff.setupOffer.text).not.toMatch(/setzt dann den fehlenden Tag/);
     expect(r.promoteHandoff.commands).toContain(`git tag -a beta/v0.113.0 ${SHA} -m '{"from":"alpha","to":"beta","version":"0.113.0"}'`);
     expect(r.promoteHandoff.commands).toContain("git push origin refs/tags/v0.113.0");
     expect(ghLib.dispatchWorkflow).not.toHaveBeenCalled();
