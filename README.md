@@ -1,6 +1,6 @@
 # dotclaude
 
-**Version: 0.459.1**
+**Version: 0.460.0**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 
@@ -410,6 +410,17 @@ goes on its own, every ambiguous branch lands on one concept page. On: "WIP-Wäc
 an" · off: "WIP-Wächter aus". Runbook: [`wip-watch.md`](plugins/devops/deep-knowledge/wip-watch.md).
 
 </details>
+
+### Cloud threads (claude.ai)
+
+In a cloud container the plugin finds the clone below the start folder, skips
+everything meant for a shared computer (worktrees, setup offer, desktop steps)
+and says so when nothing there can wake a session later. On your own computer
+none of this runs.
+
+- Let the cloud use your channel, delegation and language: ask Claude to write the cloud profile (`scripts/cloud-profile.js write`) and commit the resulting `.claude/devops-cloud.json`. Without it the cloud runs as `stable`.
+- "devops status" in a cloud thread names version, channel, repo, wake-up route and GitHub access.
+- Changing sides: Claude leaves a handoff note with branch, commit, rest and last test result, so the other side continues without searching.
 
 ## Customize
 
