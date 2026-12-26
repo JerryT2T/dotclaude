@@ -99,9 +99,13 @@ process.stdin.on('end', () => {
     lines.push(
       '',
       'If ToolSearch returns NO matches, the ship server genuinely failed to register.',
+      ...(require('../lib/environment').isCloud() ? [
+        'This cloud session cannot restart its MCP servers: ship from a new session or thread, and tell the person so.',
+      ] : [
       'Recovery: restart Claude Code (MCP servers spawn only at session init; ss.plugin.update',
       'self-heals the cache on the next start). If it persists, ask Claude "devops update" (runs the hidden auto-update skill).',
       'Last resort: set DOTCLAUDE_ALLOW_MANUAL_SHIP=1 to allow a one-off manual ship this session.',
+      ]),
     );
   }
 

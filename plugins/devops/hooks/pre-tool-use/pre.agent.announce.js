@@ -25,6 +25,8 @@
  *   Silent inside a subagent (its context is not the user's chat) and for a
  *   spawn pre.strict.agent-gate or pre.agent.model is about to refuse — the
  *   retry announces.
+ *   In a cloud thread there is no card: plain text reaches nobody there, so the
+ *   first launch of a message asks for one line on the progress checklist.
  *   Never blocks: every failure path exits 0 silently.
  */
 
@@ -322,6 +324,9 @@ function announceText(card, progressUpdates) {
   );
 }
 
+const THREAD_AGENTS_LINE = '[agents] Cloud thread: no agent card and no reply about this launch. Name the running agents in one line ' +
+  'on the progress checklist (mcp__hearthbot__update_progress_checklist).';
+
 function main() {
   let inputData = '';
   process.stdin.setEncoding('utf8');
@@ -346,6 +351,13 @@ function main() {
       // Concept infrastructure like the bridge's waker, no work to announce: only the audit marker.
       const infra = require('../lib/pending-tasks').isConceptWatcher(input.subagent_type);
       if (infra && !marker) process.exit(0);
+      // A cloud thread shows no plain text: no card, one line per launch message.
+      if (!infra && require('../lib/environment').isCloudThread(hook)) {
+        const first = batchInputs(input, hook.transcript_path, hook.tool_use_id).length === 1;
+        const context = [first ? THREAD_AGENTS_LINE : null, marker].filter(Boolean).join('\n');
+        if (context) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: context } }));
+        process.exit(0);
+      }
       const card = infra ? null : buildCard(input, cwd, hook.transcript_path, hook.tool_use_id, sessionLang(hook.session_id), hook.model);
       process.stdout.write(JSON.stringify({
         hookSpecificOutput: {

@@ -142,6 +142,7 @@ function main(hook, deps = {}) {
   const seen = readJson(marker);
   if (seen && seen.version === version) return null;
 
+  if (require('../lib/environment').isCloud()) return null; // no sidebar, no session tools
   const current = (deps.readTitle || readCurrentTitle)(hook && hook.transcript_path);
   // Unknown title or anything but the waiting prefix: nothing to take back.
   if (current === null || !current.startsWith(CONCEPT_PREFIX)) return null;

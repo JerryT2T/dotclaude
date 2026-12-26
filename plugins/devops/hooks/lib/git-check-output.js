@@ -80,6 +80,9 @@ function issueLine(issue) {
  */
 const RESOLVED_CLAUSE = 'Restate only findings that still hold at that point: one this turn resolved (e.g. a /do-ship landed the changes) is dropped silently — no restatement, no "outdated" note.';
 
+/** In a cloud thread the "final message" the findings belong in is a thread post. */
+const THREAD_CLAUSE = ' Project thread: plain text reaches nobody, so the findings go into your mcp__hearthbot__post_message reply.';
+
 function header(workspace, ask = true) {
   if (workspace && !ask) {
     return `Workspace rule at session start (devops plugin). The Rule block below is an instruction for you, not a message for the user: act on it, do not show it. Findings listed below, if any, are for the user: show them, and you MUST restate them verbatim in your final message, before any completion card — also in a scheduled, cron or headless run. ${RESOLVED_CLAUSE}`;
@@ -218,7 +221,7 @@ function compose({ dirty = [], workspace = null, staleNote = null, cwd, ownWorkt
   const ask = hasChanges && !ownWorktree && !cloud;
 
   if (hasFindings || workspace) {
-    out.push(header(workspace, ask));
+    out.push(header(workspace, ask) + (cloud && require('./environment').isProjectSession() ? THREAD_CLAUSE : ''));
     out.push('');
   }
 

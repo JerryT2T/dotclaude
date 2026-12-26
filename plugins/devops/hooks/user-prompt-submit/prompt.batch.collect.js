@@ -311,6 +311,7 @@ function sessionLocale(sessionId) {
  * @returns {string[]}
  */
 function retireTitleLines(title, ctx = {}) {
+  if (require('../lib/environment').isCloud()) return []; // no sidebar, no session tools
   if (typeof title === 'string') {
     const next = fireTitle(title, ctx);
     if (next === null) return [];
