@@ -84,6 +84,31 @@ describe("handoff write", () => {
     expect(remote()).toBe("");
   });
 
+  test("a secret that only a merge commit brings in stops the push, a clean merge does not", () => {
+    const merge = (change) => {
+      git(repo, "checkout", "-q", "main"); commit(`m${Math.random()}.txt`, "m"); git(repo, "push", "-q", "origin", "main");
+      git(repo, "checkout", "-q", "feat/x");
+      git(repo, "merge", "-q", "--no-ff", "--no-commit", "main");
+      change(); git(repo, "add", "-A"); git(repo, "commit", "-qm", "merge");
+    };
+    merge(() => {});
+    expect(H.secretsIn(repo, "origin/main...HEAD")).toEqual([]);
+    merge(() => fs.writeFileSync(path.join(repo, "note.txt"), `k=${"ghp" + "_"}${"a1".repeat(18)}`));
+    expect(H.secretsIn(repo, "origin/main...HEAD")).toEqual(["(a line that looks like a key)"]);
+    merge(() => fs.writeFileSync(path.join(repo, "schlüssel.env"), "K=v"));
+    expect(H.secretsIn(repo, "origin/main...HEAD")).toContain("schlüssel.env");
+    expect(H.write(repo, SAY, CLOUD).needs.join()).toMatch(/possible secret/);
+    expect(remote()).toBe("");
+  });
+
+  test.each([false, true])("a file only renamed to a secret name is seen (in a merge: %s)", (inMerge) => {
+    git(repo, "checkout", "-q", "main"); commit("plain.txt", "one\ntwo\n"); git(repo, "push", "-q", "origin", "main");
+    git(repo, "checkout", "-q", "feat/x");
+    git(repo, "merge", "-q", "--no-ff", ...(inMerge ? ["--no-commit"] : ["-m", "m"]), "main");
+    git(repo, "mv", "plain.txt", "prod.env"); git(repo, "commit", "-qm", "rename");
+    expect(H.secretsIn(repo, "origin/main...HEAD")).toEqual(["prod.env"]);
+  });
+
   test("a remote that went its own way is never overwritten", () => {
     H.write(repo, SAY, CLOUD);
     const other = path.join(dir, "other");
