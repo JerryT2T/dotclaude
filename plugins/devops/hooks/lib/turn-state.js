@@ -25,6 +25,7 @@
  *     notificationCardSig  stop.flow.guard § 5.5 — last notification card
  *     titleRulesSent       prompt.flow.title-work — standing title rules in context
  *     issueStatusSent      post.flow.completion — issue-status rules in context
+ *     workspaceRuleSent    ss.git.check — workspace rule text in context
  *     answerReemit         stop.flow.guard #757 — answer re-emit asked
  *
  *   Never throws on read (missing / corrupt file → `{}`); `set` / `del`

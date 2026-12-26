@@ -54,4 +54,21 @@ describe("standing rules are not repeated while they are in context", () => {
     start("compact");
     expect(turn()).toContain("Did this session work on it?");
   }, 60_000);
+
+  test("workspace rule: not on a resume that still has it, but after a compaction, and then without the git question", () => {
+    const git = (source) => hook("session-start/ss.git.check.js", { hook_event_name: "SessionStart", source });
+    // Records a start of the detached git worker, and keeps it from running.
+    const started = path.join(w.base, "worker-started");
+    const spy = path.join(w.base, "spy.cjs");
+    fs.writeFileSync(spy, `require("child_process").spawn = () => { require("fs").writeFileSync(${JSON.stringify(started)}, "1"); return { on() {}, unref() {} }; };`);
+    w.env.NODE_OPTIONS = `--require "${spy.replace(/\\/g, "/")}"`;
+    git("startup");
+    expect(fs.existsSync(started)).toBe(true);
+    fs.rmSync(started);
+    expect(git("compact")).toContain("Rule (devops plugin)");
+    expect(fs.existsSync(started)).toBe(false);
+    expect(git("resume")).toBe("");
+    w.git(w.repo, "checkout", "-q", "-b", "feat/y");
+    expect(git("resume")).toContain("`feat/y`");
+  }, 60_000);
 });

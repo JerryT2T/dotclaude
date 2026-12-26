@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook ss.git.check
- * @version 0.11.1
+ * @version 0.12.0
  * @event SessionStart
  * @plugin devops
  * @description Check for stale changes AND workspace setup issues at session
@@ -42,6 +42,11 @@
  *       main/detached checkout the workspace block is repeated with it, so the
  *       "pending work there -> ask" branch still applies.
  *     - 'inline': both, as before (tests).
+ *
+ *   After a compaction the rule alone comes again: the session is mid-work, so
+ *   the unpushed commits the worker finds are its own and its question was
+ *   answered at the start. A resume keeps the context, so an unchanged rule is
+ *   not repeated there.
  *
  *   Bypass for workspace check (stale check still runs):
  *     - DEVOPS_ALLOW_MAIN=1 silences only the main-branch case (its
@@ -245,6 +250,8 @@ if (PHASE !== 'sync') try {
 // Only as the hook entry point: imported by a test, a sync stdin read blocks forever.
 const sessionInput = require.main === module ? require('../lib/hook-input').sessionCwd() : { cwd: process.cwd(), hook: null };
 const cwd = sessionInput.cwd;
+const hookSession = sessionInput.hook && sessionInput.hook.session_id;
+const source = (sessionInput.hook && sessionInput.hook.source) || '';
 const repos = [{ label: 'current repo', dir: cwd }];
 
 // Optional additional repos from reference.md
@@ -301,12 +308,19 @@ if (dirty.length > 0 || workspace || staleNote) {
   let ownWorktree = false;
   try { ownWorktree = require('../lib/devops-config').load(cwd).values.workspace.ownWorktree === true; } catch { /* undecided */ }
   const out = compose({ dirty, workspace, staleNote, cwd, ownWorktree, cloud });
-  if (out.length > 0) process.stdout.write(out.join('\n'));
+  const text = out.join('\n');
+  let known = false;
+  if (PHASE === 'sync' && hookSession) {
+    const turnState = require('../lib/turn-state');
+    known = source === 'resume' && turnState.get(hookSession, 'workspaceRuleSent') === text;
+    if (!known) try { turnState.set(hookSession, 'workspaceRuleSent', text); } catch { /* the rule comes once more */ }
+  }
+  if (text && !known) process.stdout.write(text);
 }
 
 // Hook path: everything that needs git runs detached, its finding arrives with
 // the next user prompt. Every repo of reference.md is covered there.
-if (PHASE === 'sync' && require.main === module) {
+if (PHASE === 'sync' && source !== 'compact' && require.main === module) {
   try {
     require('../lib/deferred-results').deferOrRun({
       name: 'git-check', script: __filename,
