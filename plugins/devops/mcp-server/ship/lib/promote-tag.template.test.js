@@ -38,7 +38,8 @@ describe("templates/promote-tag.yml", () => {
 });
 
 // The real script against a real bare remote, with a stand-in for `gh`.
-describe.skipIf(process.platform === "win32")("promote-tag.yml script", () => {
+// Each run is some twenty git processes: more than the default 5 s on a loaded machine.
+describe.skipIf(process.platform === "win32")("promote-tag.yml script", { timeout: 60_000 }, () => {
   let dir, work, sha;
   const git = (...a) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd: work, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
   const tag = (name, at = sha) => { git("tag", "-a", name, at, "-m", "x"); git("push", "-q", "origin", `refs/tags/${name}`); };
