@@ -13,7 +13,7 @@ import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { git, gitStrict, detectDefaultBranch, NETWORK_TIMEOUT } from "../lib/git.js";
-import { createRelease, dispatchWorkflow, releaseExists } from "../lib/github.js";
+import { compareCommits, createRelease, dispatchWorkflow, releaseExists } from "../lib/github.js";
 import { isCloudSession, promoteHandoff } from "../lib/tag-handoff.js";
 import { parseChannelTag, compareVersions } from "../lib/channels.js";
 import { parseLsRemoteTagOutput } from "../lib/remote-tags.js";
@@ -307,6 +307,42 @@ async function ensureTag(tag, sha, payload, opts, retry) {
   return { ok: false, error: `${why} after ${bound}${suffix}` };
 }
 
+/**
+ * Is `sha` in origin/<def>? "yes" | "no" | "unknown". A "no" needs the whole history: a
+ * shallow clone lacks the commits between, so it is completed first; when that fails, or the
+ * fetch did, GitHub's own comparison decides.
+ */
+function mergedInto(sha, def, opts) {
+  const net = { ...opts, timeout: NETWORK_TIMEOUT };
+  const refspec = `"+refs/heads/${def}:refs/remotes/origin/${def}"`;
+  const ask = () => {
+    try {
+      gitStrict(`merge-base --is-ancestor ${sha} "origin/${def}"`, opts);
+      return "yes";
+    } catch (e) {
+      // 1 is git's "no"; a commit the complete history does not have is not in it either.
+      return e.status === 1 || /not a valid commit name|bad object/i.test(String(e.stderr || "")) ? "no" : "unknown";
+    }
+  };
+  const run = (cmd) => { try { gitStrict(cmd, net); return true; } catch { return false; } };
+
+  let fetched = run(`fetch origin ${refspec}`);
+  if (ask() === "yes") return "yes";
+  const shallow = () => git("rev-parse --is-shallow-repository", opts);
+  if (fetched && shallow() === "true") fetched = run(`fetch --unshallow origin ${refspec}`);
+  const local = ask();
+  if (local === "yes" || (local === "no" && fetched && shallow() === "false")) return local;
+  try {
+    const status = compareCommits(sha, def, opts);
+    if (status === "behind" || status === "diverged") return "no";
+    // The tag is created here, so the commit has to be here.
+    if (git(`cat-file -e ${sha}`, opts) === null) git(`fetch origin ${sha}`, net);
+    return "yes";
+  } catch {
+    return "unknown";
+  }
+}
+
 const PROMOTE_WORKFLOW = "promote-tag.yml";
 
 /**
@@ -420,16 +456,15 @@ export async function handler(params) {
     }
 
     // 3. Ancestry guard: only commits reachable from origin/main are promotable.
-    let base = "main";
-    try {
-      // The repo's real default branch (a master-default repo ships as a final
-      // tagged ship too, see ship_release) — never a hard-coded "main".
-      const def = detectDefaultBranch(opts) || "main";
-      base = def;
-      gitStrict(`fetch origin "${def}"`, { ...opts, timeout: NETWORK_TIMEOUT });
-      gitStrict(`merge-base --is-ancestor ${sha} "origin/${def}"`, opts);
-    } catch {
-      return { ...result, success: false, error: `ancestry: ${sha.slice(0, 12)} is not an ancestor of origin/${detectDefaultBranch(opts) || "main"} — refusing to promote an unmerged/foreign commit` };
+    // The repo's real default branch (a master-default repo ships as a final
+    // tagged ship too, see ship_release) — never a hard-coded "main".
+    const base = detectDefaultBranch(opts) || "main";
+    const merged = mergedInto(sha, base, opts);
+    if (merged === "no") {
+      return { ...result, success: false, error: `ancestry: ${sha.slice(0, 12)} is not an ancestor of origin/${base} — refusing to promote an unmerged/foreign commit` };
+    }
+    if (merged !== "yes") {
+      return { ...result, success: false, error: `ancestry: cannot tell whether ${sha.slice(0, 12)} is an ancestor of origin/${base} — the local history is incomplete or unreadable and GitHub did not answer. Nothing was promoted; run \`git fetch --unshallow origin\` (or restore the connection) and retry` };
     }
 
     // 4./5. Create tags — target first, then (stable only) the bare alias.

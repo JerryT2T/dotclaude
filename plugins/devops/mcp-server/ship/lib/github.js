@@ -866,3 +866,13 @@ export function releaseExists(tag, opts) {
     return false;
   }
 }
+
+/**
+ * How `head` relates to `base` on GitHub: "identical" | "ahead" | "behind" | "diverged".
+ * Throws when GitHub does not say.
+ */
+export function compareCommits(base, head, opts) {
+  const status = ghApi("GET", `repos/{owner}/{repo}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}?per_page=1`, undefined, opts)?.status;
+  if (!["identical", "ahead", "behind", "diverged"].includes(status)) throw new Error("GitHub gave no comparison");
+  return status;
+}

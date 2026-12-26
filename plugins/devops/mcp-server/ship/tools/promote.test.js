@@ -210,12 +210,14 @@ describe("ship_promote — guards", () => {
   test("ancestry guard failure refuses", async () => {
     mockRemote({ "alpha/v0.113.0": SHA });
     gitLib.gitStrict.mockImplementation((cmd) => {
-      if (cmd.startsWith("merge-base --is-ancestor")) throw new Error("not an ancestor");
+      if (cmd.startsWith("merge-base --is-ancestor")) throw Object.assign(new Error("not an ancestor"), { status: 1 });
       return "";
     });
+    const reads = gitLib.git.getMockImplementation();
+    gitLib.git.mockImplementation((cmd, o) => (cmd === "rev-parse --is-shallow-repository" ? "false" : reads(cmd, o)));
     const r = await handler(params());
     expect(r.success).toBe(false);
-    expect(r.error).toMatch(/ancestor/);
+    expect(r.error).toMatch(/is not an ancestor/);
   });
 
   test("ancestry guard checks the repo's default branch, not a hard-coded main (master repos)", async () => {
@@ -224,7 +226,7 @@ describe("ship_promote — guards", () => {
     const r = await handler(params());
     expect(r.success).toBe(true);
     const cmds = gitLib.gitStrict.mock.calls.map((c) => c[0]);
-    expect(cmds).toContain('fetch origin "master"');
+    expect(cmds).toContain('fetch origin "+refs/heads/master:refs/remotes/origin/master"');
     expect(cmds.some((c) => c.startsWith("merge-base --is-ancestor") && c.endsWith('"origin/master"'))).toBe(true);
     expect(cmds.join(" ")).not.toMatch(/origin\/main/);
     gitLib.detectDefaultBranch.mockReturnValue("main");
