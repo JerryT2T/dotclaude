@@ -24,7 +24,8 @@ See `{PLUGIN_ROOT}/deep-knowledge/skill-extension-guide.md -> Delivery targets` 
 ## Step 4b — Watcher spawn
 
 After `ship_release` returns `success: true` **and** `merged` is the default branch (`main` / `master`), spawn the post-merge
-watcher in the background. It waits for the GitHub Actions run triggered by the merge
+watcher in the background. It waits for all GitHub Actions runs on the merge commit
+(success only if none failed or was cancelled; skipped and neutral count as passed)
 and (if configured) probes the production URL — all without blocking the ship flow.
 
 ```bash

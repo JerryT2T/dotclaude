@@ -334,3 +334,18 @@ describe("listWatcherFiles — reports print in a fixed order", () => {
     }
   });
 });
+
+describe("reconcile — several workflows on the merge commit", () => {
+  const lookup = (...runs) => ({ runs, authoritative: true });
+
+  test("one failed run fails the ship, wherever it is listed", () => {
+    const next = reconcile(watching(), lookup(run(), run({ databaseId: 2, workflowName: "Deploy", conclusion: "failure" })), T0 + 60 * MIN);
+    expect(next).toMatchObject({ overall: "failed", resolution: "ci-failed", ci: { workflowName: "Deploy", runId: 2 } });
+  });
+
+  test("skipped is no failure; an unfinished run stays open", () => {
+    expect(reconcile(watching(), lookup(run(), run({ databaseId: 2, conclusion: "skipped" })), T0 + 60 * MIN).overall).toBe("success");
+    const open = reconcile(watching(), lookup(run(), run({ databaseId: 2, status: "in_progress", conclusion: "" })), T0 + 60 * MIN);
+    expect(open).toMatchObject({ overall: "inconclusive", resolution: "ci-unfinished" });
+  });
+});
