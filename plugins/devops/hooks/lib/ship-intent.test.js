@@ -270,3 +270,35 @@ describe("a short prompt that talks about a ship is no order", () => {
     expect(isDeferredShip("noch nicht shippen, erst den bug fixen, dann ship")).toBe(true);
   });
 });
+
+describe("an order in dictated words is a ship", () => {
+  test.each([
+    "warum nicht gleich shippen? mach das", "why not ship it now? do it", "ship das nicht erst morgen, sondern jetzt",
+    "ship it today not tomorrow", "don't ask again just ship it", "when the tests are green ship it", "wie gestern shippen",
+    "keine fragen mehr einfach shippen", "nicht nochmal testen einfach shippen", "nein einfach shippen",
+    "bitte nicht vergessen zu shippen", "ohne zu fragen shippen", "bitte einen pr erstellen", "mach bitte einen pr", "mach /do-ship",
+    "ship und mach morgen weiter", "können wir das jetzt shippen", "I want you to ship it", "ship punkt 1, punkt 2 nicht",
+    "ship kinetiq", "das kann rein, danke", "merge it into main please", "ab damit nach main", "wir shippen das jetzt",
+    "hör auf zu fragen und ship das", "wenn du fertig bist, shippen", "das kannst du raushauen",
+  ])("%j", (p) => expect(parseShipRequest(p)).toMatchObject({ ship: true, promote: false }));
+});
+
+// Each of these merged unasked: dictation drops the "?" and the comma.
+describe("asked, put off, taken back or told: no ship", () => {
+  test.each([
+    "sollen wir das shippen", "should we ship this now", "kann ich das shippen", "is it safe to ship it", "bist du bereit zu shippen",
+    "ship das, aber erst morgen", "shippen wir das nicht erst morgen", "ship it next week", "shippen, lieber doch nicht", "ship das nein warte",
+    "ship das erst wenn ich ja sage", "ship it once i say so", "wenn ich ok sage dann ship", "ship das nicht jetzt sondern heute abend",
+    "bevor wir das shippen, teste die app", "falls wir shippen sag bescheid", "tell me when you ship it", "prüf ob wir shippen können",
+    "ohne jetzt zu shippen", "fix it without having to ship", "ich wollte gerade shippen", "der andere thread soll das shippen",
+    "nichts shippen", "ship abbrechen", "stopp den ship", "ship oder nicht", "warum nicht shippen? mach das nicht",
+    "bitte nicht den anderen branch einfach shippen", "shippen bitte nicht in dem zustand",
+    "das kann rein technisch nicht funktionieren", "ab damit in den müll", "merge it into one component", "den alten code raushauen",
+    "bilder als webp ausliefern", "wir shippen zu viel javascript", "ship a smaller bundle", "hat der do-ship das gemacht",
+    "in /do-ship fehlt ein check", "add ship images",
+  ])("%j", (p) => expect(parseShipRequest(p).ship).toBe(false));
+
+  test.each(["sollen wir auf stable heben", "wann auf stable heben", "bevor wir auf stable heben teste nochmal",
+    "auf stable heben, aber erst morgen", "der agent soll auf stable heben", "erst wenn ich ok sage auf stable heben",
+    "ready to promote to stable"])("no promotion: %j", (p) => expect(parseShipRequest(p).promote).toBe(false));
+});
