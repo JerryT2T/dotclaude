@@ -16,7 +16,9 @@
  *
  *   Also a promote to beta / stable: a push of a channel tag (`beta/vX.Y.Z`,
  *   `stable/vX.Y.Z`, bare `vX.Y.Z` = stable alias, as in mcp-server/ship/lib/channels.js),
- *   a tag created and pushed in one command, a start of promote-tag.yml, `gh release create`. An alpha ship
+ *   a tag created and pushed in one command, `gh release create`, and a workflow start
+ *   (`gh workflow run`, `gh api` / curl / Invoke-RestMethod to `…/dispatches`, the GitHub
+ *   MCP tool) that names promote-tag.yml, a numeric or unreadable id, or `to=beta|stable`. An alpha ship
  *   (plain branch push, PR, merge, alpha tag) passes. The MCP tool ship_promote is
  *   denied by pre.thread.rights itself (`isPromoteTool`).
  *
@@ -150,9 +152,52 @@ function gitReason(t) {
   return null;
 }
 
-function ghReason(t) {
+/** The start of workflow `id` with `inputs` (any text): a promote, or not readable enough to rule one out? */
+function workflowReason(id, inputs) {
+  if (/promote[-_ ]tag/i.test(id)) return PROMOTE_REASON;
+  if (/(?:^|[^\w-])to["'\]]*\s*[=:]\s*["']?(?:beta|stable)\b/i.test(inputs)) return PROMOTE_REASON;
+  if (/^\d+$/.test(id)) return 'a workflow start by number (it may be the promote: name the workflow file)';
+  return /[$`]/.test(id) ? 'a workflow start whose name cannot be read (it may be the promote)' : null;
+}
+
+/** An HTTP call to `…/actions/workflows/<id>/dispatches`, by gh api, curl, wget or PowerShell. */
+function dispatchReason(args) {
+  for (const a of args) {
+    const m = /workflows\/([^/?\s]+)\/dispatches/i.exec(a);
+    if (m) return workflowReason(decodeId(m[1]), args.join('\n'));
+  }
+  return null;
+}
+
+function decodeId(id) {
+  try { return decodeURIComponent(id); } catch { return id; }
+}
+
+const HTTP_CLIENTS = new Set(['curl', 'wget', 'invoke-restmethod', 'irm', 'invoke-webrequest', 'iwr']);
+
+/** gh's words without the repository flags, which may stand anywhere: the group is [1], the verb [2]. */
+function ghWords(t) {
+  const out = [];
+  for (let i = 0; i < t.length; i++) {
+    if (/^(?:-R|--repo|--hostname)$/.test(t[i])) i++;
+    else if (!/^(?:-R.|--repo=|--hostname=)/.test(t[i])) out.push(t[i]);
+  }
+  return out;
+}
+
+function workflowRunReason(args) {
+  let id = '';
+  for (let i = 0; i < args.length && !id; i++) {
+    if (/^(?:-f|-F|--field|--raw-field|-r|--ref)$/.test(args[i])) i++;
+    else if (!args[i].startsWith('-')) id = args[i];
+  }
+  return workflowReason(id, args.join('\n'));
+}
+
+function ghReason(words) {
+  const t = ghWords(words);
   // promote-tag.yml sets the channel tags in CI: starting it is the promote
-  if (t[1] === 'workflow' && t[2] === 'run' && t.slice(3).some((a) => /promote-tag|^Promote tag$/i.test(a))) return PROMOTE_REASON;
+  if (t[1] === 'workflow' && t[2] === 'run') return workflowRunReason(t.slice(3));
   if (t[1] === 'repo' && t[2] === 'delete') return 'a repository delete';
   if (t[1] === 'release' && t[2] === 'delete') return 'a release delete';
   if (t[1] === 'release' && t[2] === 'create') return 'a release (gh release create)';
@@ -162,7 +207,8 @@ function ghReason(t) {
       if (/^(?:-[a-zA-Z]*X|--method)$/i.test(rest[i]) && /^DELETE$/i.test(rest[i + 1] || '')) return 'a GitHub API delete';
       if (/^(?:-[a-zA-Z]*X=?|--method=?)DELETE$/i.test(rest[i])) return 'a GitHub API delete';
     }
-    if (rest.some((a) => /workflows\/promote-tag(?:\.ya?ml)?\/dispatches/i.test(a))) return PROMOTE_REASON;
+    const dispatch = dispatchReason(rest);
+    if (dispatch) return dispatch;
     if (rest.some((a) => /refs\/tags\/(?:beta|stable)\/v\d/.test(a))) return PROMOTE_REASON;
   }
   return null;
@@ -190,6 +236,8 @@ function destructiveReason(command, cwd, { shell } = {}) {
       if (t[1] === 'tag' && t.slice(2).some((a) => CHANNEL_TAG.test(a) && /(?:beta|stable)\//.test(a))) createsChannelTag = true;
     } else if (head === 'gh') {
       reason = ghReason(t);
+    } else if (HTTP_CLIENTS.has(head)) {
+      reason = dispatchReason(t);
     } else if (head === 'rm') {
       reason = rmReason(t, cwd);
     } else if (head === 'remove-item' || head === 'ri') {
@@ -211,4 +259,19 @@ function isPromoteTool(toolName) {
   return typeof toolName === 'string' && /(?:^|__)ship_promote$/.test(toolName);
 }
 
-module.exports = { destructiveReason, isPromoteTool, insideSafe };
+/** GitHub MCP tools that start a workflow (`actions_run_trigger` now, `run_workflow` in older servers). */
+const RUN_WORKFLOW_TOOL = /^mcp__.*__(?:run_workflow|actions_run_trigger)$/;
+
+/**
+ * The reason a GitHub MCP call starts (or may start) the promote workflow, or null.
+ * @param {string} toolName
+ * @param {object} input
+ */
+function workflowToolReason(toolName, input) {
+  if (typeof toolName !== 'string' || !RUN_WORKFLOW_TOOL.test(toolName)) return null;
+  const { method, workflow_id: id, inputs } = input || {};
+  if (method && method !== 'run_workflow') return null; // re-run, cancel, delete logs
+  return workflowReason(String(id === undefined ? '$' : id), typeof inputs === 'string' ? inputs : JSON.stringify(inputs || {}));
+}
+
+module.exports = { destructiveReason, isPromoteTool, workflowToolReason, insideSafe };

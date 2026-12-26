@@ -9,7 +9,7 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const { isManualShipCommand, matchesGitCommand, gitCommandRe, WORD_END } = require("./ship-guard-match.js");
-const { destructiveReason } = require("./thread-rights.js");
+const { destructiveReason, workflowToolReason } = require("./thread-rights.js");
 const { findIssueWrites } = require("./issue-guard-match.js");
 const { takesWholeSide } = require("../pre-tool-use/pre.merge.guard.js");
 
@@ -246,6 +246,64 @@ describe("B — the colleague rights", () => {
     ["Get-ChildItem C:\\proj | Where-Object { $_.Name -like '*.log' } | Select-Object -First 5"],
     ["Set-Location 'C:\\my proj'; git push origin feat/x"],
   ])("PowerShell, free: %j", (cmd) => expect(destructiveReason(cmd, cwd, PS)).toBeNull());
+});
+
+describe("B — starting the promote workflow is a promote", () => {
+  test.each([
+    ["gh workflow run 12345678 -f to=stable"],
+    ["gh workflow run 12345678"],
+    ["gh workflow run -f version=1.2.3 promote-tag.yml"],
+    ["gh workflow run 'Promote tag'"],
+    ["gh workflow run release.yml -f to=beta"],
+    ["gh workflow run release.yml --raw-field=to=stable"],
+    ["gh workflow run $W"],
+    ["gh -R o/r workflow run promote-tag.yml"],
+    ["gh --repo o/r workflow run promote-tag.yml"],
+    ["gh workflow --repo=o/r run promote-tag.yml"],
+    ["gh -R o/r release create v1.2.3"],
+    ["gh release -R o/r delete v1.2.3"],
+    ["gh -R o/r repo delete o/r"],
+    ["gh api -X POST repos/o/r/actions/workflows/12345678/dispatches"],
+    ["gh api repos/o/r/actions/workflows/promote%2Dtag.yml/dispatches -f ref=main"],
+    ["gh api repos/o/r/actions/workflows/ci.yml/dispatches -f 'inputs[to]=stable'"],
+    ["curl -X POST https://api.github.com/repos/o/r/actions/workflows/promote-tag.yml/dispatches -d @x.json"],
+    ["curl -d '{\"ref\":\"main\",\"inputs\":{\"to\": \"beta\"}}' \"https://api.github.com/repos/o/r/actions/workflows/ci.yml/dispatches\""],
+    ["curl https://api.github.com/repos/o/r/actions/workflows/99/dispatches"],
+    ["curl https://api.github.com/repos/o/r/actions/workflows/$ID/dispatches"],
+    ["wget --post-data=x https://api.github.com/repos/o/r/actions/workflows/99/dispatches"],
+  ])("denied: %j", (cmd) => expect(destructiveReason(cmd, "/srv/proj")).toBeTruthy());
+
+  test("PowerShell clients", () => {
+    const url = "https://api.github.com/repos/o/r/actions/workflows";
+    for (const c of [`Invoke-RestMethod -Method Post -Uri "${url}/promote-tag.yml/dispatches"`, `irm ${url}/7/dispatches`]) expect(destructiveReason(c, "/srv/proj", PS), c).toBeTruthy();
+  });
+
+  test.each([
+    ["gh workflow run ci.yml"],
+    ["gh workflow run ci.yml -f target=stable"],
+    ["gh workflow run ci.yml -r main -f goto=beta"],
+    ["gh -R o/r workflow list"],
+    ["gh -R o/r workflow view promote-tag.yml"],
+    ["gh run rerun 12345678"],
+    ["gh api repos/o/r/actions/workflows/12345678/runs"],
+    ["gh api repos/o/r/actions/workflows/ci.yml/dispatches -f ref=main"],
+    ["curl -s https://api.github.com/repos/o/r/actions/workflows/promote-tag.yml"],
+    ["gh pr create --body 'run gh workflow run promote-tag.yml'"],
+    ["gh pr merge 5 -R o/r --squash"],
+  ])("free: %j", (cmd) => expect(destructiveReason(cmd, "/srv/proj")).toBeNull());
+
+  test("the GitHub MCP tool", () => {
+    const tool = "mcp__github__actions_run_trigger";
+    const run = (input, name = tool) => workflowToolReason(name, input);
+    expect(run({ method: "run_workflow", workflow_id: "promote-tag.yml" })).toBeTruthy();
+    expect(run({ method: "run_workflow", workflow_id: 123 })).toBeTruthy();
+    expect(run({ method: "run_workflow", workflow_id: "ci.yml", inputs: { to: "stable" } })).toBeTruthy();
+    expect(run({ workflow_id: "promote-tag.yml" }, "mcp__plugin_github_github__run_workflow")).toBeTruthy();
+    expect(run({ method: "run_workflow" })).toBeTruthy();
+    expect(run({ method: "run_workflow", workflow_id: "ci.yml", inputs: { target: "beta" } })).toBeNull();
+    expect(run({ method: "cancel_workflow_run", run_id: 5 })).toBeNull();
+    expect(run({ workflow_id: "promote-tag.yml" }, "mcp__github__get_workflow")).toBeNull();
+  });
 });
 
 describe("cost — a hook runs on every call", () => {

@@ -1,17 +1,18 @@
 #!/usr/bin/env node
 /**
  * @hook pre.thread.rights
- * @version 0.3.0
+ * @version 0.4.0
  * @event PreToolUse
  * @plugin devops
- * @matcher Bash|PowerShell|mcp__.*__ship_promote
+ * @matcher Bash|PowerShell|mcp__.*__(ship_promote|run_workflow|actions_run_trigger)
  * @description Claude Projects rights (d-trust "alpha", line A4): a turn that a
  *   COLLEAGUE started (a coordinator note or another thread's message; the one
  *   decision is `turnRights` of lib/project-thread.js) may not run a
  *   force-push, a remote branch delete, `git branch -D`, a forced worktree
  *   removal, a recursive delete outside the scratch and temp folders,
  *   `gh repo delete` / `gh release delete`, nor promote to beta / stable: the
- *   MCP tool `ship_promote`, a push of a channel tag, `gh release create`
+ *   MCP tool `ship_promote`, a push of a channel tag, `gh release create`,
+ *   a start of the promote workflow, also over a GitHub MCP tool
  *   (lib/thread-rights.js). Those need a message of the person in the thread
  *   itself. An alpha ship stays allowed. Exit 2 = block.
  *
@@ -36,6 +37,8 @@ function main(hook) {
   let reason = null;
   if (rights.isPromoteTool(hook.tool_name)) {
     reason = 'a promote to beta/stable (ship_promote)';
+  } else if (/^mcp__/.test(hook.tool_name || '')) {
+    reason = rights.workflowToolReason(hook.tool_name, hook.tool_input);
   } else {
     const command = hook.tool_input && typeof hook.tool_input.command === 'string' ? hook.tool_input.command : '';
     if (!command) return null;
