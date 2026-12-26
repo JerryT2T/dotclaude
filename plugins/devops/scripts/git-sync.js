@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @script git-sync
- * @version 0.9.0
+ * @version 0.10.0
  * @plugin devops
  * @description Core git sync logic — fetch remote, merge parent chain into
  *   current branch. Supports branch hierarchy (feat/auth/login merges
@@ -25,7 +25,7 @@ const {
   writeTimeoutMs, gitRunner, firstErrorLine, headState, releaseKilledIndexLock, restoreIncomingTree,
 } = require('../hooks/lib/git-sync-recover');
 
-const cwd = process.cwd();
+let cwd = process.cwd();
 
 // --explain: a caller that WAITS for the result (the do-batch merge) needs to
 // tell "main is already in" from "the sync stepped aside". Without it, every
@@ -99,6 +99,13 @@ function git(args) {
     return null;
   }
 }
+
+// Everything below runs from the top of the work tree. The spawner hands over
+// whatever directory the session sits in, and from a subdirectory git answers
+// in two dialects: `diff` prints paths from the root, `ls-files` only what is
+// below the current directory, relative to it. The overlap check then missed
+// files, and a conflicted path was looked up in the wrong directory.
+cwd = git(['rev-parse', '--show-toplevel']) || cwd;
 
 // Writes get their own, much longer ceiling (5 min unless
 // DEVOPS_GIT_SYNC_WRITE_TIMEOUT_MS says otherwise). On 2026-09-26 the 15 s read
@@ -206,6 +213,10 @@ if (!gitDir) quit('git dir unreadable');
 const NO_HOOKS = ['-c', `core.hooksPath=${join(gitDir, 'devops-git-sync-no-hooks')}`];
 
 const IN_PROGRESS = ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'BISECT_LOG', 'rebase-merge', 'rebase-apply'];
+
+/** A NUL-separated path list from a `-z` call. Never without -z: git then
+ *  quotes a non-ASCII name ("gr\\303\\266\\303\\237e.txt", core.quotepath). */
+const paths = out => out.split('\0').filter(Boolean);
 
 /**
  * True while some other operation owns the index.
@@ -397,7 +408,7 @@ function resolveFile(filePath) {
   }
 
   writeFileSync(fullPath, result, 'utf8');
-  gitWrite(['add', '--', filePath]);
+  gitWrite(['--literal-pathspecs', 'add', '--', filePath]);
   return { resolved: true, content: result };
 }
 
@@ -423,29 +434,29 @@ function dirtyOverlap(source) {
   // the one shape that reaches the "merge refused" branch and would then repeat
   // its ✗ every thirty minutes until the user happens to delete the file.
   const probes = [
-    git(['diff', '--name-only']),
-    git(['diff', '--name-only', '--cached']),
-    git(['ls-files', '--others', '--exclude-standard']),
+    gitRead(['diff', '--name-only', '-z']),
+    gitRead(['diff', '--name-only', '-z', '--cached']),
+    gitRead(['ls-files', '--others', '--exclude-standard', '-z']),
   ];
-  // A probe that THREW (null) is not the same as one that found nothing (''),
+  // A probe that FAILED is not the same as one that found nothing (''),
   // and "unknown" must read as "busy, not now" rather than "clean" — a guard
   // that fails open is not a guard. In practice the case this catches is the
   // 15s timeout above (a slow or network-mounted repo), NOT a contended
   // index.lock: `git diff` skips its opportunistic index refresh when the lock
   // is held and still exits 0.
-  if (probes.some(p => p === null)) return ['<unreadable worktree state>'];
+  if (probes.some(p => !p.ok)) return ['<unreadable worktree state>'];
 
-  const dirty = new Set(probes.flatMap(p => p.split('\n')).filter(Boolean));
+  const dirty = new Set(probes.flatMap(p => paths(p.out)));
   if (!dirty.size) return [];
 
   // --no-renames so a rename lists BOTH paths: with rename detection on, git
   // prints only the destination, and a dirty copy of the *old* path would slip
   // past the guard straight into a refused merge.
-  // Also null when the two sides share no merge base (an orphan branch) — a
+  // Also fails when the two sides share no merge base (an orphan branch) — a
   // merge there would be a surprise, so treating it as "not now" is right.
-  const incoming = git(['diff', '--name-only', '--no-renames', `HEAD...${source}`]);
-  if (incoming === null) return ['<unreadable incoming diff>'];
-  return incoming.split('\n').filter(Boolean).filter(f => dirty.has(f));
+  const incoming = gitRead(['diff', '--name-only', '-z', '--no-renames', `HEAD...${source}`]);
+  if (!incoming.ok) return ['<unreadable incoming diff>'];
+  return paths(incoming.out).filter(f => dirty.has(f));
 }
 
 function seconds(ms) {
@@ -592,8 +603,7 @@ function tryMerge(source, { ffOnly = false } = {}) {
   const lock = releaseKilledIndexLock({ gitDir, startedAt, timedOut: merge.timedOut });
 
   // Merge conflicted — try resolving trivial conflicts
-  const conflictOutput = git(['diff', '--name-only', '--diff-filter=U']);
-  const files = conflictOutput ? conflictOutput.split('\n').filter(Boolean) : [];
+  const files = paths(gitRead(['diff', '--name-only', '-z', '--diff-filter=U']).out);
 
   if (files.length === 0) return undoFailedMerge({ source, count, merge, lock, preHead });
 
