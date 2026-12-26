@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook prompt.flow.title-work
- * @version 0.14.0
+ * @version 0.15.0
  * @event UserPromptSubmit
  * @plugin devops
  * @description Marks a session as "being worked on" in the sidebar: on the
@@ -109,6 +109,10 @@
  *   `/do-run burn` prompt itself (no BURN-STATE.json yet) and while this
  *   session's run is open (`burnFor`); a later user prompt after the burn puts
  *   a stale 🔥 back to ⏳.
+ *
+ *   0.15.0: silent in a cloud container. The session tools the instruction
+ *   names are the Desktop app's; a thread with the project-threads feature
+ *   keeps its `rename_thread` line.
  */
 
 require('../lib/plugin-guard');
@@ -194,6 +198,8 @@ function planFor(hook, prompt, cwd) {
       burn,
     });
   }
+  // A cloud container has no Desktop app: no session tools, no sidebar.
+  if (require('../lib/environment').isCloud()) return { context: '', sessionTitle: null };
   const current = currentTitle(hook);
   return titlePlan({
     prompt,
