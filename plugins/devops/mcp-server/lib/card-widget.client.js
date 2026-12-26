@@ -285,7 +285,7 @@
 
   function titleHtml(title, at) {
     if (!title) return "";
-    var h3 = '<h3 class="card-title" style="margin:0 0 4px;font-size:16px;font-weight:500;min-width:0">' + inlineMarks(esc(title)) + "</h3>";
+    var h3 = '<h3 class="card-title" style="margin:0 0 4px;font-size:16px;font-weight:500;min-width:0">' + esc(title) + "</h3>";
     if (!at) return h3;
     return '<div class="card-title-row" style="display:flex;justify-content:space-between;align-items:baseline;gap:12px">' + h3 + '<span class="card-time" style="flex:none;font-size:12px;color:var(--text-secondary);font-variant-numeric:tabular-nums">' + esc(at) + "</span></div>";
   }
