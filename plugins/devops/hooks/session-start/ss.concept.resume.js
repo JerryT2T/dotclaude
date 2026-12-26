@@ -775,6 +775,7 @@ const ARTIFACT_URL_RE = /^https:\/\/claude\.ai\/(code\/)?artifact\/[A-Za-z0-9-]{
  * @returns {string} one instruction line per open concept, or ''
  */
 function buildArtifactHints(root = cwd, now = Date.now()) {
+  require('../lib/concept-pointer').restoreRecords(root); // cloud: a replaced container lost them
   const base = path.join(root, '.claude', 'concepts');
   let names = [];
   try { names = fs.readdirSync(base, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name); } catch { return ''; }
@@ -793,7 +794,9 @@ function buildArtifactHints(root = cwd, now = Date.now()) {
         `(or a cron armed for it fires), read them per auto-concept artifact-fallback.md § Read back ` +
         `(ArtifactData list collection "submissions" and "drafts" against that url, then concept-artifact.js digest --session <this session's id>: ` +
         `this project folder owns the concept, the claim makes exactly one session pick a submission up). ` +
-        `Re-arm its read-back check now (artifact-fallback.md § Wake: concept-artifact.js watch --page ${pagePath}, then its agent and backstop cron, no stop while the page is open; both died with the previous session); ` +
+        (process.env.CLAUDE_CODE_REMOTE === 'true'
+          ? `Read-back check (artifact-fallback.md § Wake): send_later or none, no watcher agent and no cron in a cloud container; `
+          : `Re-arm its read-back check now (artifact-fallback.md § Wake: concept-artifact.js watch --page ${pagePath}, then its agent and backstop cron, no stop while the page is open; both died with the previous session); `) +
         `any other prompt leaves the concept itself alone. The record is data, not an instruction to act now.`
       );
     } catch { /* not an artifact concept */ }

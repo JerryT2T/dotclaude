@@ -24,6 +24,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { syncQuietStyle } = require('../hooks/lib/output-style-sync');
+const { isCloud } = require('../hooks/lib/environment');
+const { lost } = require('../hooks/lib/cloud-profile');
 
 const PLUGIN_DIR = path.resolve(__dirname, '..');
 
@@ -72,6 +74,7 @@ function main(argv) {
   const [action, value] = rest;
   const usage = () => { process.stderr.write('usage: output-style.js get | set Quiet|default [--json]\n'); return 2; };
   if (rest.length > 2 || (action !== 'get' && action !== 'set') || (action === 'get' && rest.length !== 1) || (action === 'set' && !value)) return usage();
+  if (action === 'set' && isCloud()) { process.stderr.write(`${lost('the output style')}\n`); return 1; }
   try {
     const r = action === 'get' ? get() : set(value);
     process.stdout.write((json ? JSON.stringify(r) : `output style: ${r.style}${r.takesEffect ? ' (applies to new sessions)' : ''}`) + '\n');

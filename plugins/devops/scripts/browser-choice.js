@@ -23,6 +23,8 @@
 
 const { spawn } = require('child_process');
 const lib = require('../hooks/lib/browser-choice');
+const { isCloud } = require('../hooks/lib/environment');
+const { lost } = require('../hooks/lib/cloud-profile');
 
 function listData(o = {}) {
   const b = lib.resolveBrowser(o);
@@ -86,6 +88,7 @@ function main() {
       else process.stdout.write(`browser: ${d.effective.label} (${d.effective.id}; stored: ${d.stored})\noptions: ${d.options.map((o) => o.id).join(', ')}\n`);
     } else if (cmd === 'set') {
       if (!arg) fail('usage: set <auto|in-app|browser id>');
+      if (isCloud()) fail(lost('the browser choice'));
       const d = setChoice(arg);
       process.stdout.write(flags.has('--json') ? JSON.stringify(d) + '\n' : `browser.default = ${d.stored} → ${d.effective.label}\n`);
     } else if (cmd === 'open') {

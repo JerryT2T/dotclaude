@@ -78,6 +78,21 @@ function main(argv, { home = os.homedir(), log = console.log, env = process.env,
   return 2;
 }
 
+/**
+ * Cloud container: `key=value` (`key=` removes) into the clone's committed profile, for the
+ * settings scripts. @returns {string} what to tell the person @throws {Error} no clone, bad value
+ */
+function save(pair, { cwd = process.cwd(), env = process.env } = {}) {
+  const root = cloudRepo({ cwd, env }).root || findRepoRoot(cwd);
+  if (!root) throw new Error('cloud session: run this inside the repository that should keep the setting');
+  const out = [];
+  if (main(['write', root, pair], { log: (s) => out.push(s), env }) !== 0) throw new Error(out.join('\n'));
+  const file = path.join(root, P.REL_PATH);
+  return pair.endsWith('=')
+    ? `${pair.slice(0, -1)} removed from ${file} — commit it`
+    : `${pair} written to ${file} — commit it (the container's ~/.claude is lost)`;
+}
+
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { main, localValues, applyArgs };
+module.exports = { main, localValues, applyArgs, save };

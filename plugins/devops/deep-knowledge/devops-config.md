@@ -22,6 +22,10 @@ Resolution per key: project > global > default. "Hier", "in diesem Projekt" →
 When the words do not say which, ask with `AskUserQuestion` ("Nur dieses
 Projekt" / "Alle Projekte") — never pick silently.
 
+In a cloud container (`CLAUDE_CODE_REMOTE=true`) both files are lost with it: only
+`threadLocation.default --global` is stored (the repo's `.claude/devops-cloud.json`, commit it), every
+other write is refused. Say so; the person sets it on the computer.
+
 ## Commands
 
 ```bash

@@ -540,6 +540,10 @@ function main(argv = process.argv.slice(2), io = {}) {
     }
     return 0;
   }
+  if ((cmd === 'enable' || cmd === 'disable') && require('../hooks/lib/environment').isCloud()) {
+    process.stderr.write(`${require('../hooks/lib/cloud-profile').lost('the weekly WIP check')}\n`);
+    return 1;
+  }
   if (cmd === 'enable') {
     const r = enable(io, { roots: flag(argv, '--roots'), day: flag(argv, '--day') });
     say(r.detail);

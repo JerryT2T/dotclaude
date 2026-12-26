@@ -30,21 +30,13 @@ function cloneRoot(cwd, env) {
   return root;
 }
 
-/** `key=value` into the repo's cloud profile. */
-function writeProfile(pair, { cwd, env }) {
-  const root = cloneRoot(cwd, env);
-  const out = [];
-  if (require('./cloud-profile').main(['write', root, pair], { log: (s) => out.push(s), env }) !== 0) throw new Error(out.join('\n'));
-  return `${pair} written to ${path.join(root, '.claude', 'devops-cloud.json')} — commit it (the container's ~/.claude is lost)`;
-}
-
 function run(argv, { env = process.env, cwd = process.cwd() } = {}) {
   const [cmd, arg] = argv;
   const cloud = isCloud(env);
   switch (cmd) {
     case 'check': return JSON.stringify(setup.checkPrereqs());
     case 'language': {
-      if (cloud) return writeProfile(`language=${arg}`, { cwd, env });
+      if (cloud) return require('./cloud-profile').save(`language=${arg}`, { cwd, env });
       const r = setup.setLanguage(arg); return `language = ${r.value} (${r.file})`;
     }
     case 'quiet': {
@@ -58,7 +50,7 @@ function run(argv, { env = process.env, cwd = process.cwd() } = {}) {
       if (!scope) throw new Error('delegation needs --global or --project');
       if (cloud && scope === 'global') {
         if (!setup.DELEGATION_MODES.includes(arg)) throw new Error(`mode must be one of: ${setup.DELEGATION_MODES.join(', ')}`);
-        return writeProfile(`delegation=${arg}`, { cwd, env });
+        return require('./cloud-profile').save(`delegation=${arg}`, { cwd, env });
       }
       const r = setup.setDelegation(arg, { scope, cwd: cloud ? cloneRoot(cwd, env) : cwd });
       return `delegation = ${r.mode} (${r.file})`;
