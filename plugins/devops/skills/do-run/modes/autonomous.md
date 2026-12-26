@@ -23,8 +23,8 @@ If the incoming user message starts with `AUTONOMOUS_AUTOSTART:`, this is the
    content, verbatim — `task=` is only its label.
 3. Output once: **"3-Minuten-Timeout — starte jetzt autonom."**
 4. Skip Steps 1-4 entirely. Permissions were already primed in the parent session.
-5. If `autoResume=yes`, arm the resume cron now (Step 4e) — Step 4c never ran on
-   this path.
+5. If `autoResume=yes`, arm the resume cron now (Step 4e). Arm the watchdog
+   (Step 4d) — Step 4c never ran on this path.
 6. Jump directly to Step 5 with the parsed context. The Post-Confirmation Lockout
    is active from this moment.
 
@@ -396,7 +396,7 @@ Ohne Antwort starte ich um <HH:MM> automatisch.
 The next prompt is the user's reply or the cron.
 
 - **"Jetzt starten"** ("1", "jetzt", "start", "go") → `CronDelete($TIMEOUT_JOB_ID)`. If `$AUTO_RESUME=yes`, arm the
-  resume cron now (Step 4e). Then proceed to Step 5.
+  resume cron now (Step 4e). Arm the watchdog (Step 4d), then proceed to Step 5.
 - **"Später starten"** ("2", or any other reply: a question, a remark) → `CronDelete($TIMEOUT_JOB_ID)`, then re-arm fresh: `CronCreate`
   one-shot at `now + 3min` with the same `AUTONOMOUS_AUTOSTART:` prompt, save
   new `$TIMEOUT_JOB_ID`. Answer in text, name the new start time in the last

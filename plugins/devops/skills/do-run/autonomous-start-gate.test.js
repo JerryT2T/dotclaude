@@ -70,6 +70,15 @@ describe("autonomous Step 4 — direct start unless a gate reason applies", () =
     expect(resolve).not.toMatch(/Re-arm guard/);
   });
 
+  // 4d is "always armed", yet the two starts behind the gate named only the
+  // resume cron and then went to Step 5: no net under the run nobody watches.
+  test("every start arms the watchdog, also the timeout and \"Jetzt starten\"", () => {
+    const autostart = section(AUTO, "## Step 0.1", "**With `gate=bedtime`**");
+    expect(autostart).toMatch(/Arm the\s+watchdog\s+\(Step 4d\)/);
+    const start = section(resolve, '- **"Jetzt starten"**', '- **"Später starten"**');
+    expect(start).toMatch(/Arm the\s+watchdog\s+\(Step 4d\)/);
+  });
+
   test("the autostart handler (Step 0.1) starts at once — a cron that fired met no open dialog", () => {
     const autostart = section(AUTO, "## Step 0.1", "## Step 0.2");
     expect(autostart).toMatch(/3-minute timeout of the Step 4b start gate firing/);
