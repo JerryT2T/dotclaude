@@ -75,6 +75,30 @@ describe("commands named in skills, agents and deep-knowledge", () => {
     expect(unknown).toEqual([]);
   });
 
+  test("every subcommand passed to a plugin script is known to it", () => {
+    const unknown = [];
+    let checked = 0;
+    for (const { rel, body } of DOCS)
+      for (const [, ref, word] of body.matchAll(/node\s+"?\{plugin[-_]root\}\/([\w./-]+\.js)["']?[ \t]+([a-z][\w-]*)(?![\w./:])/gi)) {
+        const file = path.join(ROOT, ref);
+        if (!fs.existsSync(file)) continue;
+        checked++;
+        // A string, or the key of a command table (`status({ cwd }) {`).
+        if (!new RegExp(`["'\`]${word}["'\`]|^\\s*(?:async )?${word}\\(`, "m").test(sourceOf(file))) unknown.push(`${rel}: ${ref} ${word}`);
+      }
+    expect(checked).toBeGreaterThan(80);
+    expect(unknown).toEqual([]);
+  });
+
+  test("every plugin MCP tool named is registered", () => {
+    const servers = ["mcp-server/index.js", "mcp-server/ship/server.js", "mcp-server/issues/server.js"]
+      .map(f => fs.readFileSync(path.join(ROOT, f), "utf8")).join("\n");
+    const named = DOCS.flatMap(({ rel, body }) =>
+      [...body.matchAll(/mcp__plugin_devops_dotclaude__([a-z_]+)/g)].map(m => [rel, m[1]]));
+    expect(named.length).toBeGreaterThan(20);
+    expect(named.filter(([, t]) => !servers.includes(`"${t}"`)).map(n => n.join(": "))).toEqual([]);
+  });
+
   test("a numbered § of another doc is one of its numbered headings", () => {
     const missing = [];
     let checked = 0;
