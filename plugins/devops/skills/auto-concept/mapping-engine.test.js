@@ -372,6 +372,7 @@ describe("mapping engine — tabs, tools, frozen", () => {
     add.click();
     const field = sec.querySelector(".map-add-input");
     expect(p.document.activeElement).toBe(field);
+    expect(field.hasAttribute("data-voice-skip")).toBe(true);
     field.value = "Next inspection";
     field.dispatchEvent(new p.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
     expect(JSON.parse(p.document.getElementById("map-veh-adhoc").value)).toEqual(["Next inspection"]);

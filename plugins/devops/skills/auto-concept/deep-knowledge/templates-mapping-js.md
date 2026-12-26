@@ -1051,6 +1051,7 @@
     const add = section.querySelector('.map-add-item');
     const field = el('input', 'map-add-input');
     field.type = 'text';
+    field.setAttribute('data-voice-skip', '');   // a dictation button would outlive the field
     field.maxLength = ADHOC_LABEL_MAX;
     field.placeholder = MAP_LOCALE.add_item_prompt;
     field.setAttribute('aria-label', MAP_LOCALE.add_item_prompt);
