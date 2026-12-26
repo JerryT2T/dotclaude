@@ -109,11 +109,12 @@ Then verify:
 2. Related functionality still works
 3. Run tests if available
 
-## Step 8 — Report (text, before the card)
+## Step 8 — Report (the card's `answer`)
 
-Write the report as text in your reply, before the Step 9 card call. It is
-the answer to the user's request (#642), not a recap of the card: never drop
-it because the card's `changes` names the same fix. Always report:
+Write the report before the card call and pass it as the card's `answer`; when
+no card can be rendered, it is your reply. It answers the user's request
+(#642): never drop it because the card's `changes` names the same fix or
+because nothing was changed. Always report:
 - **Root cause**: the exact file:line where the failure originates
 - **What was wrong**: the broken assumption or logic error
 - **What was fixed**: the change made (or proposed)
@@ -121,7 +122,7 @@ it because the card's `changes` names the same fix. Always report:
 
 ## Step 9 — Completion Card
 
-Only once the Step 8 report is written, call `mcp__plugin_devops_dotclaude__render_completion_card` with the
+Call `mcp__plugin_devops_dotclaude__render_completion_card` with the
 variant that matches the outcome — variant is NOT fixed for this skill:
 
 | Outcome | Variant |
@@ -131,8 +132,9 @@ variant that matches the outcome — variant is NOT fixed for this skill:
 | Diagnosed only, no fix made (proposal/architectural) | `analysis` |
 | Could not reproduce / infeasible / aborted | `aborted` (include `cta.reason`) |
 
-Pass: `variant`, `summary`, `lang`, `session_id`, `changes` (file:line of root cause
-→ what was fixed), and `state` when files changed.
+Pass: `variant`, `summary`, `lang`, `session_id`, **`answer` (the Step 8 report,
+always)**, `changes` (file:line of root cause → what was fixed), and `state`
+when files changed.
 
 Output the returned markdown VERBATIM as the LAST thing in the response —
 nothing after the closing `---`.

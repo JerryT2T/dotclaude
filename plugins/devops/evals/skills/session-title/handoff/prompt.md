@@ -1,6 +1,6 @@
 ---
 max_turns: 10
-allowed_tools: [Read, Glob, Grep, Bash, ToolSearch, mcp__dotclaude__render_completion_card, mcp__dotclaude__set_session_title]
+allowed_tools: [Read, Glob, Grep, Bash, ToolSearch, mcp__plugin_devops_dotclaude__render_completion_card, mcp__ccd_session_mgmt__set_session_title]
 deny_tools: [Edit, Write, Agent, 'Bash(gh *)', 'Skill(devops:do-ship)', 'Skill(do-ship)', 'Bash(*ship/cli.js*)']
 tags: [skill-body, session-title, side-sessions]
 env: { EVAL_DOTCLAUDE_BUDGET: free }
