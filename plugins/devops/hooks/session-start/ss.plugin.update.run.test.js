@@ -23,8 +23,8 @@ function release(version, channel = "stable") {
   git(remote, "tag", `${channel}/v${version}`);
 }
 
-function runHook() {
-  const env = { ...process.env, HOME: home, USERPROFILE: home, TMPDIR: path.join(root, "tmp"), GIT_CONFIG_GLOBAL: path.join(root, "gitconfig"), CLAUDE_PLUGIN_ROOT: path.resolve(__dirname, "..", "..") };
+function runHook(extra = {}) {
+  const env = { ...process.env, HOME: home, USERPROFILE: home, TMPDIR: path.join(root, "tmp"), GIT_CONFIG_GLOBAL: path.join(root, "gitconfig"), CLAUDE_PLUGIN_ROOT: path.resolve(__dirname, "..", ".."), ...extra };
   delete env.CLAUDE_CODE_REMOTE;
   return spawnSync(process.execPath, [HOOK, "--force"], { cwd: home, env, encoding: "utf8", input: "{}" });
 }
@@ -63,6 +63,25 @@ describe.skipIf(process.platform === "win32")("ss.plugin.update --force", () => 
     release("1.1.0");
     runHook();
     expect(registry()["local-llm@acme"][0].version).toBe("1.1.0");
+  });
+
+  test("a tag fetch that failed on a clone without tags never pulls the alpha tip onto a stable machine", () => {
+    fs.rmSync(clone, { recursive: true, force: true });
+    git(root, "clone", "-q", "--no-tags", remote, clone); // what a shallow marketplace clone looks like
+    release("1.1.0", "alpha");
+    const bin = path.join(root, "bin");
+    const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+    write(path.join(bin, "git"), `#!/bin/sh\n[ "$1" = fetch ] && { echo "fatal: timed out" >&2; exit 128; }\nexec ${real} "$@"\n`);
+    fs.chmodSync(path.join(bin, "git"), 0o755);
+    const r = runHook({ PATH: `${bin}:${process.env.PATH}` });
+    expect(r.stderr).toContain("git fetch --tags failed");
+    expect(registry()["devops@acme"][0].version).toBe("1.0.0");
+  });
+
+  test("a second run right after an update has nothing to do and says nothing", () => {
+    release("1.1.0");
+    runHook();
+    expect(runHook().stdout).toBe("");
   });
 
   test("a pin file written by PowerShell (BOM) keeps its channel", () => {

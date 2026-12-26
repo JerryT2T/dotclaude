@@ -326,16 +326,18 @@ for (const marketplace of fs.readdirSync(marketplacesDir)) {
   const hasStableTag = tagList.some((tag) => tag.startsWith('stable/'));
   let newHead = localHead;
 
-  if (!hasStableTag) {
+  if (!hasStableTag && fetchError) {
+    // A shallow clone starts without tags: after a failed fetch nobody knows whether
+    // the repo has channels, and a pull would put a stable machine on the alpha tip.
+  } else if (!hasStableTag) {
     // Legacy path (pre-channel repo state): branch-tip tracking.
     const pullResult = run('git pull --ff-only origin main 2>&1 || git pull --ff-only origin master 2>&1', mDir);
     newHead = run('git rev-parse HEAD', mDir);
 
-    // If pull failed because of a dirty tree, reset and retry. Never when the fetch
-    // already failed (offline, expired token, timeout): run() returns '' on ANY error,
-    // so that would wipe local changes for a network problem. Only a clean fetch plus
-    // a tree that really is dirty justifies the destructive repair.
-    if (localHead === newHead && !pullResult && !fetchError && run('git status --porcelain', mDir)) {
+    // If pull failed because of a dirty tree, reset and retry. run() returns '' on ANY
+    // error; only a clean fetch (this branch) plus a tree that really is dirty
+    // justifies the destructive repair, never a network problem.
+    if (localHead === newHead && !pullResult && run('git status --porcelain', mDir)) {
       run('git checkout -- .', mDir);
       run('git clean -fd', mDir);
       run('git pull --ff-only origin main 2>&1 || git pull --ff-only origin master 2>&1', mDir);
