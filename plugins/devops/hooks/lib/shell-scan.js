@@ -450,9 +450,10 @@ function unquote(raw, shell = 'bash') {
 /**
  * The simple commands of a unit, in order.
  * @param {object} unit
- * @returns {{a: number, b: number, before: string, words: {v: string, m: string}[], subs: object[], heredocs: object[]}[]}
+ * @returns {{a: number, b: number, before: string, words: {v: string, m: string}[], herestrings: string[], subs: object[], heredocs: object[]}[]}
  *   `a`/`b` absolute offsets in `unit.src`; `before` the separators since the
  *   command before; `words` value and mask of each word, redirections dropped;
+ *   `herestrings` the text after `<<<`;
  *   `subs` the substitutions that run before it; `heredocs` its here-docs.
  *   The last entry may have no words (separators or substitutions at the end).
  */
@@ -463,7 +464,8 @@ function commandsOf(unit) {
   let s = 0;
   let h = 0;
   const take = (from, to, last) => {
-    const words = wordsOf(unit, mask, from, to);
+    const herestrings = [];
+    const words = wordsOf(unit, mask, from, to, herestrings);
     if (!words.length && !last) return false;
     const a = unit.start + from;
     const b = unit.start + to;
@@ -471,7 +473,7 @@ function commandsOf(unit) {
     const heredocs = [];
     while (s < unit.subs.length && (last || unit.subs[s].start <= b)) subs.push(unit.subs[s++]);
     while (h < unit.heredocs.length && (last || unit.heredocs[h].op < b)) heredocs.push(unit.heredocs[h++]);
-    if (words.length || subs.length || before) out.push({ a, b, before, words, subs, heredocs });
+    if (words.length || subs.length || before) out.push({ a, b, before, words, herestrings, subs, heredocs });
     before = '';
     return true;
   };
@@ -484,23 +486,31 @@ function commandsOf(unit) {
 
 const REDIRECT = /^(.*?)([<>]+[|_]?)(.*)$/;
 
-function wordsOf(unit, mask, from, to) {
+function wordsOf(unit, mask, from, to, herestrings) {
   const out = [];
   const re = /\S+/g;
   const part = mask.slice(from, to);
   let drop = false;
+  let here = false; // the dropped word is the text of a `<<<`
   for (let m; (m = re.exec(part));) {
-    if (drop) { drop = false; continue; }
+    const start = unit.start + from + m.index;
+    if (drop) {
+      if (here) herestrings.push(unquote(unit.src.slice(start, start + m[0].length), unit.shell));
+      drop = here = false;
+      continue;
+    }
     let len = m[0].length;
     if (/[<>]/.test(m[0])) {
       const r = REDIRECT.exec(m[0]);
       drop = !r[3] && !r[2].endsWith('_'); // `> file`: the next word is the target
       len = r[1].length;
-      const at = unit.start + from + m.index;
-      if (/^(?:\d+|\*|)$/.test(r[1]) || (r[1] === '_' && unit.src[at] === '&')) continue;
+      if (r[2].startsWith('<<<')) {
+        const text = unit.src.slice(start + len + 3, start + m[0].length);
+        if (text) herestrings.push(unquote(text, unit.shell)); else here = true;
+      }
+      if (/^(?:\d+|\*|)$/.test(r[1]) || (r[1] === '_' && unit.src[start] === '&')) continue;
     }
-    const at = unit.start + from + m.index;
-    out.push({ v: unquote(unit.src.slice(at, at + len), unit.shell), m: m[0].slice(0, len) });
+    out.push({ v: unquote(unit.src.slice(start, start + len), unit.shell), m: m[0].slice(0, len) });
   }
   return out;
 }

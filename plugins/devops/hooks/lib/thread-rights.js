@@ -47,8 +47,16 @@ function safeRoots() {
   return [...roots];
 }
 
+/**
+ * What the shell expands before `rm` sees it can lead out of the folder it is
+ * written in: braces (`/tmp/{a,../x}`) and a glob that matches `..` (`/tmp/.*`).
+ * `.[!.]*` and `.??*` cannot.
+ */
+const LEADS_OUT = /[{}]|(^|[\\/])\.(?:\*|\?(?!\?)|\[(?![!^]\.))/;
+
 /** True when `target` lies inside a scratch / temp folder (the session scratchpad lives under the temp root). */
 function insideSafe(target, cwd) {
+  if (LEADS_OUT.test(target || '')) return false;
   if (!target || /[$%`]|^~/.test(target) || /(^|[\\/])\.\.([\\/]|$)/.test(target)) return false;
   if (/^\/(?:var\/)?tmp\/[^/]/.test(target)) return true; // a POSIX shell on Windows: /tmp is the temp folder
   const abs = norm(path.isAbsolute(target) || DRIVE.test(target) ? target : path.join(cwd || process.cwd(), target));

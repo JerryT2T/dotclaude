@@ -78,9 +78,13 @@ function isApiWrite(args) {
   return API_FIELD_RE.test(args);
 }
 
-/** One word of a command for the patterns: its value when that is a plain word (no option), else its mask. */
-function patternWord({ v, m }) {
-  return v !== m && /^[\w./:@^~+][\w./:@^~+=-]*$/.test(v) ? v : m;
+/** An option whose value is free text: a quoted `--hard` behind it is no option. */
+const TEXT_OPTION = /^(?:-[a-zA-Z]*[mFe]|--(?:message|file|exclude|grep|author|trailer|format))$/;
+
+/** One word of a command for the patterns: its value when that is a plain word, else its mask. */
+function patternWord({ v, m }, i, words) {
+  if (v === m || !/^[\w./:@^~+-][\w./:@^~+=-]*$/.test(v)) return m;
+  return v.startsWith('-') && i > 0 && TEXT_OPTION.test(words[i - 1].v) ? m : v;
 }
 
 /**
