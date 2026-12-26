@@ -209,8 +209,10 @@ Before touching the index, the sync refuses to run at all when:
   and commit them.
 - **A `/do-ship` is in flight** — checked at spawn time by the hooks and again
   immediately before the merge, so a ship started mid-fetch is still caught.
-- **The incoming change touches a path with uncommitted work** — untracked files
-  and renames included. The sync stays silent and merges at a later window.
+- **On the default branch, the incoming change touches a path with uncommitted
+  work** — untracked files and renames included. The sync stays silent and
+  merges at a later window. On any other branch the work is parked instead
+  (§ Sync in the session).
 
 Its own git calls run with `core.hooksPath` pointed at a non-existent directory:
 the process is detached and console-less, so a repo hook that prompts cannot be
@@ -223,11 +225,19 @@ Conflicts are then resolved in two tiers:
 1. **Trivial conflicts** — resolved automatically without user intervention:
    - One side unchanged from base → take the other side
    - Both sides made identical changes → take either
-   - Only whitespace differences on one side → take the substantive change
+   - Only trailing whitespace or line endings differ on one side → take the
+     substantive change. Indentation and blanks inside a line are meaning
+     (a dedented Python line is a different program) and are never settled here
+
+   A hunk counts only when git's own markers for this merge split it
+   unmistakably; a `=======` heading underline that makes the split unclear,
+   or a file without a marker block, is ambiguous.
 
 2. **Ambiguous conflicts** — merge is aborted, warning printed:
    - Both sides changed the same code in different ways
    - No trivial resolution determinable from the diff alone
+   - Conflicts without a marker block: modify/delete, binary files, symlinks,
+     submodules, differing file modes
    - Claude resolves semantically (Steps 2–6 above) on the next user turn:
      the sync runs detached from `ss.git.sync` / `stop.git.sync` and leaves a
      result file that `prompt.git.sync` injects as turn context. Conflicts
@@ -362,7 +372,13 @@ branch current while the user works:
   merge only when the remote tip differs from the last synced tip, with a
   short floor (about 2 minutes) against bursts — no fixed 30-minute throttle.
 - **Overlap with uncommitted work:** a local `wip(sync): …` commit (never
-  pushed) is created and the merge runs, instead of skipping.
+  pushed) is created and the merge runs, instead of skipping. It holds the
+  tracked changes and the untracked files the merge would write itself; other
+  untracked files (`.env.local`, scratch) stay out of it. When the merge
+  conflicts or fails, HEAD, index (staged vs. unstaged) and files go back to
+  what they were and the report says so. When that is not safe (HEAD, index or
+  worktree changed meanwhile), the commit stays and the report names it
+  (`hooks/lib/git-sync-park.js`).
 - After each sync merge the survival check runs; open decisions go to
   `.claude/merge-queue.json` (runtime, ignored) and are shown by
   `prompt.git.sync` as turn context. The ship gate recomputes from git and

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @script git-sync
- * @version 0.9.0
+ * @version 0.10.0
  * @plugin devops
  * @description Core git sync logic — fetch remote, merge parent chain into
  *   current branch. Supports branch hierarchy (feat/auth/login merges
@@ -12,6 +12,9 @@
  *   `--explain` (do-batch merge): every no-merge exit names its reason.
  *   A merge that dies mid-checkout (its timeout, or its own error) never
  *   stays half-applied: what it wrote is put back (hooks/lib/git-sync-recover.js).
+ *   Uncommitted work the merge would touch is parked in a local wip(sync)
+ *   commit, and taken out of it again when the merge does not land
+ *   (hooks/lib/git-sync-park.js).
  *   A sync that never happened — a failed fetch, a failed behind-count probe,
  *   a diverged default branch — is "– skipped:", never "=".
  *   On the default branch itself it fast-forwards to its remote (#802), never
@@ -24,8 +27,10 @@ const { join } = require('path');
 const {
   writeTimeoutMs, gitRunner, firstErrorLine, headState, releaseKilledIndexLock, restoreIncomingTree,
 } = require('../hooks/lib/git-sync-recover');
+const { park, unpark } = require('../hooks/lib/git-sync-park');
+const { parseUnmerged, hasMarkerConflict, resolveText } = require('../hooks/lib/git-sync-conflicts');
 
-const cwd = process.cwd();
+let cwd = process.cwd();
 
 // --explain: a caller that WAITS for the result (the do-batch merge) needs to
 // tell "main is already in" from "the sync stepped aside". Without it, every
@@ -99,6 +104,13 @@ function git(args) {
     return null;
   }
 }
+
+// Everything below runs from the top of the work tree. The spawner hands over
+// whatever directory the session sits in, and from a subdirectory git answers
+// in two dialects: `diff` prints paths from the root, `ls-files` only what is
+// below the current directory, relative to it. The overlap check then missed
+// files, and a conflicted path was looked up in the wrong directory.
+cwd = git(['rev-parse', '--show-toplevel']) || cwd;
 
 // Writes get their own, much longer ceiling (5 min unless
 // DEVOPS_GIT_SYNC_WRITE_TIMEOUT_MS says otherwise). On 2026-09-26 the 15 s read
@@ -207,6 +219,10 @@ const NO_HOOKS = ['-c', `core.hooksPath=${join(gitDir, 'devops-git-sync-no-hooks
 
 const IN_PROGRESS = ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'BISECT_LOG', 'rebase-merge', 'rebase-apply'];
 
+/** A NUL-separated path list from a `-z` call. Never without -z: git then
+ *  quotes a non-ASCII name ("gr\\303\\266\\303\\237e.txt", core.quotepath). */
+const paths = out => out.split('\0').filter(Boolean);
+
 /**
  * True while some other operation owns the index.
  *
@@ -266,143 +282,26 @@ function getParentChain(branchName) {
 }
 
 /**
- * Parse conflict markers from file content (diff3 format).
- * Returns array of { ours, base, theirs, startLine } or null if no markers found.
+ * Settle the conflicts of one file and stage it. False = it needs a reader;
+ * what may be settled without one is decided in hooks/lib/git-sync-conflicts.js.
+ * latin1 maps every byte to one character and back: a file in another encoding
+ * keeps its bytes, where utf8 would write U+FFFD over them.
  */
-function parseConflicts(content) {
-  const lines = content.split('\n');
-  const conflicts = [];
-  let i = 0;
-
-  while (i < lines.length) {
-    if (lines[i].startsWith('<<<<<<<')) {
-      const startLine = i + 1;
-      const ours = [];
-      const base = [];
-      const theirs = [];
-      let section = 'ours';
-      i++;
-
-      while (i < lines.length) {
-        if (lines[i].startsWith('|||||||')) {
-          section = 'base';
-          i++;
-          continue;
-        }
-        if (lines[i].startsWith('=======')) {
-          section = 'theirs';
-          i++;
-          continue;
-        }
-        if (lines[i].startsWith('>>>>>>>')) {
-          conflicts.push({
-            ours: ours.join('\n'),
-            base: base.join('\n'),
-            theirs: theirs.join('\n'),
-            startLine,
-          });
-          i++;
-          break;
-        }
-        if (section === 'ours') ours.push(lines[i]);
-        else if (section === 'base') base.push(lines[i]);
-        else theirs.push(lines[i]);
-        i++;
-      }
-    } else {
-      i++;
-    }
-  }
-
-  return conflicts.length > 0 ? conflicts : null;
-}
-
-/**
- * Determine if a conflict is trivially resolvable without semantic analysis.
- * Returns the resolved content string, or null if the conflict needs Claude.
- */
-function tryTrivialResolve(conflict) {
-  const { ours, base, theirs } = conflict;
-
-  // One side unchanged from base → take the other side's change
-  if (ours === base) return theirs;
-  if (theirs === base) return ours;
-
-  // Both sides made identical changes → take either
-  if (ours === theirs) return ours;
-
-  // Whitespace-only difference on one side
-  if (ours.replace(/\s+/g, '') === base.replace(/\s+/g, '')) return theirs;
-  if (theirs.replace(/\s+/g, '') === base.replace(/\s+/g, '')) return ours;
-
-  // Not trivially resolvable
-  return null;
-}
-
-/**
- * Attempt to resolve all conflicts in a file.
- * Returns { resolved: true, content } or { resolved: false, ambiguousCount, file }.
- */
-function resolveFile(filePath) {
-  const fullPath = join(cwd, filePath);
-  let content;
+function resolveFile(file, source) {
   try {
-    content = readFileSync(fullPath, 'utf8');
+    const { content, ambiguous } = resolveText(readFileSync(join(cwd, file), 'latin1'), source);
+    if (ambiguous) return false;
+    writeFileSync(join(cwd, file), content, 'latin1');
   } catch {
-    return { resolved: false, ambiguousCount: 1, file: filePath };
+    return false;
   }
-
-  const conflicts = parseConflicts(content);
-  if (!conflicts) return { resolved: true, content };
-
-  let ambiguousCount = 0;
-  let result = content;
-
-  // Process conflicts in reverse order to preserve line positions
-  for (let i = conflicts.length - 1; i >= 0; i--) {
-    const conflict = conflicts[i];
-    const resolution = tryTrivialResolve(conflict);
-
-    if (resolution !== null) {
-      // Build the full conflict block regex for this specific conflict
-      const lines = result.split('\n');
-      let blockStart = -1;
-      let blockEnd = -1;
-      let currentConflictIdx = 0;
-
-      for (let j = 0; j < lines.length; j++) {
-        if (lines[j].startsWith('<<<<<<<')) {
-          if (currentConflictIdx === i) {
-            blockStart = j;
-          }
-          currentConflictIdx++;
-        }
-        if (blockStart >= 0 && lines[j].startsWith('>>>>>>>')) {
-          blockEnd = j;
-          break;
-        }
-      }
-
-      if (blockStart >= 0 && blockEnd >= 0) {
-        lines.splice(blockStart, blockEnd - blockStart + 1, ...resolution.split('\n'));
-        result = lines.join('\n');
-      }
-    } else {
-      ambiguousCount++;
-    }
-  }
-
-  if (ambiguousCount > 0) {
-    return { resolved: false, ambiguousCount, file: filePath };
-  }
-
-  writeFileSync(fullPath, result, 'utf8');
-  gitWrite(['add', '--', filePath]);
-  return { resolved: true, content: result };
+  return gitWrite(['--literal-pathspecs', 'add', '--', file]).ok;
 }
 
 /**
- * Uncommitted paths that the incoming merge would also touch.
+ * Uncommitted paths that the incoming merge would also touch, as
+ * { overlap, untracked } — `untracked` is the part git does not know yet — or
+ * { unreadable: reason }.
  *
  * A background merge must never fight the user's work in progress. git refuses
  * such a merge anyway ("Your local changes to the following files would be
@@ -423,29 +322,31 @@ function dirtyOverlap(source) {
   // the one shape that reaches the "merge refused" branch and would then repeat
   // its ✗ every thirty minutes until the user happens to delete the file.
   const probes = [
-    git(['diff', '--name-only']),
-    git(['diff', '--name-only', '--cached']),
-    git(['ls-files', '--others', '--exclude-standard']),
+    gitRead(['diff', '--name-only', '-z']),
+    gitRead(['diff', '--name-only', '-z', '--cached']),
+    gitRead(['ls-files', '--others', '--exclude-standard', '-z']),
   ];
-  // A probe that THREW (null) is not the same as one that found nothing (''),
+  // A probe that FAILED is not the same as one that found nothing (''),
   // and "unknown" must read as "busy, not now" rather than "clean" — a guard
   // that fails open is not a guard. In practice the case this catches is the
   // 15s timeout above (a slow or network-mounted repo), NOT a contended
   // index.lock: `git diff` skips its opportunistic index refresh when the lock
   // is held and still exits 0.
-  if (probes.some(p => p === null)) return ['<unreadable worktree state>'];
+  if (probes.some(p => !p.ok)) return { unreadable: 'worktree state unreadable' };
 
-  const dirty = new Set(probes.flatMap(p => p.split('\n')).filter(Boolean));
-  if (!dirty.size) return [];
+  const dirty = new Set(probes.flatMap(p => paths(p.out)));
+  if (!dirty.size) return { overlap: [], untracked: [] };
 
   // --no-renames so a rename lists BOTH paths: with rename detection on, git
   // prints only the destination, and a dirty copy of the *old* path would slip
   // past the guard straight into a refused merge.
-  // Also null when the two sides share no merge base (an orphan branch) — a
+  // Also fails when the two sides share no merge base (an orphan branch) — a
   // merge there would be a surprise, so treating it as "not now" is right.
-  const incoming = git(['diff', '--name-only', '--no-renames', `HEAD...${source}`]);
-  if (incoming === null) return ['<unreadable incoming diff>'];
-  return incoming.split('\n').filter(Boolean).filter(f => dirty.has(f));
+  const incoming = gitRead(['diff', '--name-only', '-z', '--no-renames', `HEAD...${source}`]);
+  if (!incoming.ok) return { unreadable: 'incoming diff unreadable' };
+  const overlap = paths(incoming.out).filter(f => dirty.has(f));
+  const unknown = new Set(paths(probes[2].out));
+  return { overlap, untracked: overlap.filter(f => unknown.has(f)) };
 }
 
 function seconds(ms) {
@@ -516,19 +417,6 @@ function undoFailedMerge({ source, count, merge, lock, preHead }) {
   return fail(`merge refused, no conflicted files${why ? ` — ${why}` : ''}`);
 }
 
-/**
- * Park uncommitted work in a LOCAL commit so a merge can run over it. Never
- * pushed (nothing here pushes), hooks disabled like the sync's other writes.
- * Returns { ok, reason? }.
- */
-function parkWork(source) {
-  const add = gitWrite(['add', '-A']);
-  if (!add.ok) return { ok: false, reason: `could not stage the work in progress: ${firstErrorLine(add.err) || 'git error'}` };
-  const commit = gitWrite([...NO_HOOKS, 'commit', '--no-verify', '--no-gpg-sign', '-m', `wip(sync): park work before merging ${source}`, '--quiet']);
-  if (!commit.ok) return { ok: false, reason: `could not park the work in progress: ${firstErrorLine(commit.err) || 'git error'}` };
-  return { ok: true };
-}
-
 /** survival.writeIntent for the current branch; a failure must never stop the sync. */
 function writeIntentSnapshot() {
   try { require('../hooks/lib/survival.js').writeIntent(cwd, branch); } catch { /* verdicts lean to "decision" without it — safe */ }
@@ -549,22 +437,52 @@ function tryMerge(source, { ffOnly = false } = {}) {
   // sessions (the dirty tree never gets clean while the user works), so the
   // work is PARKED in a local WIP commit and the merge runs. On the default
   // branch (fast-forward only) a WIP commit would make main diverge: skip there.
-  let parked = null;
-  const overlap = dirtyOverlap(source);
-  if (overlap.length > 0) {
-    const unreadable = overlap.some(p => p.startsWith('<'));
-    if (ffOnly || unreadable) return { source, skipped: `uncommitted changes overlap the incoming merge: ${overlap.join(', ')}` };
-    if (repoBusy()) return { source, skipped: 'another git operation started meanwhile' };
-    parked = parkWork(source);
-    if (!parked.ok) return { source, skipped: `uncommitted changes overlap the incoming merge: ${overlap.join(', ')} (${parked.reason})` };
+  const { overlap, untracked, unreadable } = dirtyOverlap(source);
+  if (unreadable) return { source, skipped: `cannot tell whether uncommitted changes overlap the incoming merge: ${unreadable}` };
+  if (!overlap.length) return mergeSource(source, count, { ffOnly });
+  const why = `uncommitted changes overlap the incoming merge: ${listPaths(overlap)}`;
+  if (ffOnly) return { source, skipped: why };
+  const blocked = notNow();
+  if (blocked) return { source, skipped: blocked };
+  const parked = park({ run: gitWrite, top: cwd, gitDir, noHooks: NO_HOOKS, source, overlap, untracked });
+  if (!parked.ok) {
+    // `staged`: the index is not as it was. That is news, not a quiet skip.
+    return parked.staged
+      ? { source, commits: count, failed: true, reason: `${why} (${parked.reason})` }
+      : { source, skipped: `${why} (${parked.reason})` };
   }
 
+  const result = mergeSource(source, count, { ffOnly });
+  if (!result.skipped && !result.failed && !result.conflict) return { ...result, parked: true };
+
+  // The merge did not land, so the commit made for it has no reason to stay.
+  const back = unpark(parked, { isBusy: repoBusy });
+  if (back.ok) {
+    writeIntentSnapshot(); // it pointed at the commit just taken back
+    return { ...result, workNote: 'your uncommitted work is back as it was' };
+  }
+  const workNote = `your uncommitted work stays parked in local commit ${parked.commit.slice(0, 7)} (${back.reason})`;
+  // A skip is silent in background mode; a commit left on the branch is not.
+  return result.skipped
+    ? { source, commits: count, failed: true, reason: result.skipped, workNote }
+    : { ...result, workNote };
+}
+
+/** Why the index must not be written right now, or null. */
+function notNow() {
+  if (repoBusy()) return 'another git operation started meanwhile';
+  if (shipInFlight()) return 'a /do-ship run started meanwhile';
+  if (outOfTime()) return 'the caller\'s time budget is nearly spent — the next sync retries';
+  return null;
+}
+
+/** The merge itself, onto a tree without overlapping changes. */
+function mergeSource(source, count, { ffOnly }) {
   // The gates at the top of this file ran before a fetch per parent, and a
   // fetch takes seconds. A /do-ship or a rebase started in that window would be
   // invisible to them, so ask again with the index about to be written.
-  if (repoBusy()) return { source, skipped: 'another git operation started meanwhile' };
-  if (shipInFlight()) return { source, skipped: 'a /do-ship run started meanwhile' };
-  if (outOfTime()) return { source, skipped: 'the caller\'s time budget is nearly spent — the next sync retries' };
+  const blocked = notNow();
+  if (blocked) return { source, skipped: blocked };
 
   // What a merge that dies half-way is put back to, and when it started (an
   // index.lock written after this moment is the merge's own).
@@ -583,32 +501,25 @@ function tryMerge(source, { ffOnly = false } = {}) {
   // Snapshot the own tip BEFORE the integration: the survival check compares
   // the lost upstream hunks with what this branch itself changed (survival.js).
   if (!ffOnly) writeIntentSnapshot();
-  const merge = gitWrite([...NO_HOOKS, 'merge', ...(ffOnly ? ['--ff-only'] : []), source, '--no-edit', '--quiet']);
+  // diff3 for this call whatever the user configured: resolveText needs the
+  // base section, and zdiff3 moves lines both sides share out of the hunk while
+  // the base keeps them, so "unchanged from base" would be read wrongly.
+  const merge = gitWrite([...NO_HOOKS, '-c', 'merge.conflictstyle=diff3', 'merge', ...(ffOnly ? ['--ff-only'] : []), source, '--no-edit', '--quiet']);
   if (merge.ok) {
-    return { source, commits: count, ...(parked ? { parked: true } : {}) };
+    return { source, commits: count };
   }
   // A child killed by the timeout could not remove its index.lock (Windows),
   // and every step below needs the index.
   const lock = releaseKilledIndexLock({ gitDir, startedAt, timedOut: merge.timedOut });
 
   // Merge conflicted — try resolving trivial conflicts
-  const conflictOutput = git(['diff', '--name-only', '--diff-filter=U']);
-  const files = conflictOutput ? conflictOutput.split('\n').filter(Boolean) : [];
+  const files = parseUnmerged(gitRead(['ls-files', '--unmerged', '-z']).out);
 
   if (files.length === 0) return undoFailedMerge({ source, count, merge, lock, preHead });
 
-  let totalAmbiguous = 0;
-  const ambiguousFiles = [];
+  const ambiguousFiles = files.filter(f => !hasMarkerConflict(f) || !resolveFile(f.file, source)).map(f => f.file);
 
-  for (const file of files) {
-    const result = resolveFile(file);
-    if (!result.resolved) {
-      totalAmbiguous += result.ambiguousCount;
-      ambiguousFiles.push(file);
-    }
-  }
-
-  if (totalAmbiguous > 0) {
+  if (ambiguousFiles.length > 0) {
     // Some conflicts couldn't be resolved — abort and warn
     gitWrite(['merge', '--abort']);
 
@@ -656,7 +567,7 @@ function tryMerge(source, { ffOnly = false } = {}) {
         : 'conflicts resolved but the merge commit failed — the merge was rolled back',
     };
   }
-  return { source, commits: count, autoResolved: files.length, ...(parked ? { parked: true } : {}) };
+  return { source, commits: count, autoResolved: files.length };
 }
 
 /**
@@ -774,7 +685,7 @@ for (const parent of sources) {
   }
 
   if (result.failed) {
-    messages.push(`✗ ${parent} → ${branch}: ${result.reason || 'merge failed (unknown error)'}`);
+    messages.push(`✗ ${parent} → ${branch}: ${result.reason || 'merge failed (unknown error)'}${result.workNote ? ` — ${result.workNote}` : ''}`);
   } else if (result.conflict) {
     const partialNote = result.partialResolve
       ? ` (${result.partialResolve} conflict(s) auto-resolved)`
@@ -782,15 +693,13 @@ for (const parent of sources) {
     messages.push(
       `⚠ ${parent} → ${branch}: ${result.files.length} file(s) with ambiguous conflicts — ` +
       `merge aborted${partialNote}. Resolution required:\n` +
-      `  ${result.files.join(', ')}`
-    );
-  } else if (result.autoResolved) {
-    messages.push(
-      `✓ ${parent} → ${branch}: ${result.commits} commit(s), ` +
-      `${result.autoResolved} conflict(s) auto-resolved`
+      `  ${result.files.join(', ')}` +
+      (result.workNote ? `\n  Note: ${result.workNote}` : '')
     );
   } else {
-    messages.push(`✓ ${parent} → ${branch}: ${result.commits} commit(s)${result.parked ? ' (uncommitted work parked in a local wip(sync) commit)' : ''}`);
+    const parkNote = result.parked ? ' (uncommitted work parked in a local wip(sync) commit)' : '';
+    const resolvedNote = result.autoResolved ? `, ${result.autoResolved} conflict(s) auto-resolved` : '';
+    messages.push(`✓ ${parent} → ${branch}: ${result.commits} commit(s)${resolvedNote}${parkNote}`);
   }
 }
 
