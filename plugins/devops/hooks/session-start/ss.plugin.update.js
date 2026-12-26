@@ -131,6 +131,15 @@ function run(cmd, cwd) {
   }
 }
 
+/** Do the clone's files match its HEAD? A failing git proves nothing: false. */
+function treeIntact(dir) {
+  try {
+    return execSync('git status --porcelain', { windowsHide: true, cwd: dir, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], timeout: 15000 }).trim() === '';
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Fire an OS-level notification (tray / toast / notification center).
  * Non-blocking on Windows (spawns detached), sync elsewhere.
@@ -364,7 +373,12 @@ for (const marketplace of fs.readdirSync(marketplacesDir)) {
         report: (msg) => process.stderr.write(`[ss.plugin.update] ${marketplace}: ${msg}\n`),
       });
       newHead = pin.head || run('git rev-parse HEAD', mDir) || localHead;
-      if (!pin.ok) pinFailed = true;
+      if (!pin.ok) {
+        pinFailed = true;
+        // A checkout cut off halfway leaves files of two versions: never build that
+        // into the cache. The next session repairs the clone and pins again.
+        if (!treeIntact(mDir)) continue;
+      }
     } else if (FORCE && resolved) {
       // An explicit run that has nothing to move: name the tag it stayed on,
       // so "nothing happened" is distinguishable from "never ran".

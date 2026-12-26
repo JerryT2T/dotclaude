@@ -29,6 +29,15 @@ function runHook(extra = {}) {
   return spawnSync(process.execPath, [HOOK, "--force"], { cwd: home, env, encoding: "utf8", input: "{}" });
 }
 
+/** env whose `git` runs the shell line `body(<real git>)` first. */
+function gitWrapper(body) {
+  const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  const file = path.join(root, "bin", "git");
+  write(file, `#!/bin/sh\n${body(real)}\nexec ${real} "$@"\n`);
+  fs.chmodSync(file, 0o755);
+  return { PATH: `${path.dirname(file)}:${process.env.PATH}` };
+}
+
 beforeEach(() => {
   root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "plugin-update-")));
   home = path.join(root, "home");
@@ -69,13 +78,20 @@ describe.skipIf(process.platform === "win32")("ss.plugin.update --force", () => 
     fs.rmSync(clone, { recursive: true, force: true });
     git(root, "clone", "-q", "--no-tags", remote, clone); // what a shallow marketplace clone looks like
     release("1.1.0", "alpha");
-    const bin = path.join(root, "bin");
-    const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
-    write(path.join(bin, "git"), `#!/bin/sh\n[ "$1" = fetch ] && { echo "fatal: timed out" >&2; exit 128; }\nexec ${real} "$@"\n`);
-    fs.chmodSync(path.join(bin, "git"), 0o755);
-    const r = runHook({ PATH: `${bin}:${process.env.PATH}` });
+    const r = runHook(gitWrapper(() => `[ "$1" = fetch ] && { echo "fatal: timed out" >&2; exit 128; }`));
     expect(r.stderr).toContain("git fetch --tags failed");
     expect(registry()["devops@acme"][0].version).toBe("1.0.0");
+  });
+
+  test("a checkout cut off halfway is not built into the cache; the next run finishes it", () => {
+    release("1.1.0");
+    const manifest = "plugins/devops/.claude-plugin/plugin.json";
+    const r = runHook(gitWrapper((real) => `[ "$1" = checkout ] && { ${real} show stable/v1.1.0:${manifest} > ${manifest}; exit 128; }`));
+    expect(r.stderr).toContain("pin to stable/v1.1.0 failed");
+    expect(registry()["devops@acme"][0].version).toBe("1.0.0");
+    runHook();
+    expect(registry()["devops@acme"][0].version).toBe("1.1.0");
+    expect(fs.readFileSync(path.join(registry()["devops@acme"][0].installPath, "skills", "demo", "SKILL.md"), "utf8")).toBe("# 1.1.0\n");
   });
 
   test("a second run right after an update has nothing to do and says nothing", () => {
