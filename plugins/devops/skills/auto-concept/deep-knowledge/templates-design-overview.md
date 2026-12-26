@@ -654,6 +654,9 @@ returns — the single-design page is untouched.
   const ovPreviews = new WeakMap();
   function cloneScreen(first, prefix) {
     const wrap = el('div', 'design-ov-scale');
+    // Mock CSS may be scoped under its design (`[data-design="d1"] .fog`): the copy lives outside it.
+    const own = first && first.closest('section[data-design]');
+    if (own) wrap.dataset.design = own.dataset.design;
     wrap.dataset.deviceClone = 'overview';
     wrap.setAttribute('inert', '');
     wrap.setAttribute('aria-hidden', 'true');
