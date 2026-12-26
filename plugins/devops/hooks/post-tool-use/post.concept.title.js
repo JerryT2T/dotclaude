@@ -69,9 +69,7 @@ function activeStore(cwd) {
 /** The durable store of one state, or null. */
 function storeOf(cwd, active) {
   if (!active || typeof active.html_path !== 'string' || !active.html_path) return null;
-  const base = path.basename(active.html_path).replace(/\.html$/i, '');
-  if (!base) return null;
-  return path.join(cwd, '.claude', 'concepts', base);
+  return conceptState.storeName(active.html_path) ? conceptState.storeDir(cwd, active.html_path) : null;
 }
 
 /**

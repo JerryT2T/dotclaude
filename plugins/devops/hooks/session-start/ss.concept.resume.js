@@ -177,13 +177,11 @@ function isClosed(state, store) {
 }
 
 /**
- * Directory of the durable store for a concept (#284). Must mirror the
- * server's own derivation in `concept-server.py` __main__ — the HTML basename
- * without its extension, under `.claude/concepts/` in the project root.
+ * Directory of the durable store for a concept (#284): the rule the server
+ * uses too (`storeName` in hooks/lib/concept-state.js).
  */
 function storeDirFor(htmlPath, root = cwd) {
-  const base = path.basename(String(htmlPath || '')).replace(/\.html$/i, '');
-  return path.join(root, '.claude', 'concepts', base);
+  return conceptState.storeDir(root, htmlPath);
 }
 
 /**
@@ -762,6 +760,21 @@ function buildOfferHint(state, offer, statePath = STATE_PATH, { band = true } = 
 const ORPHAN_STORE_MS = 7 * 24 * 60 * 60 * 1000;
 const KEPT_SPEC_MS = 30 * 24 * 60 * 60 * 1000;
 
+/** Store names of the pages in folders below docs/concepts/: a store name alone does not lead back to its page. */
+function nestedStores(root) {
+  const out = new Set();
+  const walk = (rel, depth) => {
+    let ents = [];
+    try { ents = fs.readdirSync(path.join(root, rel), { withFileTypes: true }); } catch { return; }
+    for (const e of ents) {
+      if (e.isDirectory() && depth < 4) walk(`${rel}/${e.name}`, depth + 1);
+      else if (depth && /\.html$/i.test(e.name)) out.add(conceptState.storeName(`${rel}/${e.name}`));
+    }
+  };
+  walk('docs/concepts', 0);
+  return out;
+}
+
 /**
  * The orphan sweep of auto-concept Step 6a (`step6-closeout.md` § Orphan
  * sweep), run at every session start so a kept spec's 30 days end by
@@ -777,12 +790,14 @@ function sweepConceptStores(root = cwd, now = Date.now(), activeHtml = null) {
   const removed = [];
   let names = [];
   try { names = fs.readdirSync(base, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name); } catch { return removed; }
-  const active = new Set([].concat(activeHtml || []).map((h) => path.basename(String(h), '.html')));
+  const active = new Set([].concat(activeHtml || []).map(conceptState.storeName));
+  let pages = null;
   for (const slug of names) {
     try {
       const dir = path.join(base, slug);
       if (active.has(slug)) continue;
       if (fs.existsSync(path.join(root, 'docs', 'concepts', `${slug}.html`))) continue;
+      if ((pages = pages || nestedStores(root)).has(slug)) continue;
       if (fs.existsSync(path.join(dir, 'UNPROCESSED'))) continue;
       let mtime;
       try { mtime = fs.statSync(path.join(dir, 'state.json')).mtimeMs; } catch { mtime = fs.statSync(dir).mtimeMs; }

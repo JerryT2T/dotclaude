@@ -388,7 +388,7 @@ function configPaths(cwd, opts = {}) {
 
 function readJson(file) {
   try {
-    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const data = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\ufeff/, ''));
     return data && typeof data === 'object' && !Array.isArray(data) ? data : null;
   } catch {
     return null;
@@ -435,6 +435,15 @@ function writeJson(file, data) {
   fs.renameSync(tmp, file);
 }
 
+/** The file before a change to it: {} when there is none. A broken one throws, or every other setting in it would be gone. */
+function readForWrite(file) {
+  const data = readJson(file);
+  if (!data && fs.existsSync(file) && fs.readFileSync(file, 'utf8').trim()) {
+    throw new Error(`${file} is not valid JSON, so nothing was changed: correct it first (a hand edit?)`);
+  }
+  return data || {};
+}
+
 /**
  * Store `raw` for `fullKey` in one layer.
  * @param {string} fullKey `section.key`
@@ -451,7 +460,7 @@ function setValue(fullKey, raw, scope, cwd, opts = {}) {
   const { section, key, spec } = specOf(fullKey);
   if (spec.globalOnly && scope !== 'global') throw new Error(`${fullKey} is machine-wide — use --global`);
   const file = configPaths(cwd, opts)[scope];
-  const data = readJson(file) || {};
+  const data = readForWrite(file);
   if (!data[section] || typeof data[section] !== 'object') data[section] = {};
   data[section][key] = value;
   writeJson(file, data);
@@ -467,7 +476,7 @@ function unsetValue(fullKey, scope, cwd, opts = {}) {
   const hit = specOf(fullKey);
   if (!hit) throw new Error(`unknown setting "${fullKey}" — valid: ${listKeys().join(', ')}`);
   const file = configPaths(cwd, opts)[scope];
-  const data = readJson(file);
+  const data = readForWrite(file);
   const sec = data && data[hit.section];
   if (!sec || !Object.prototype.hasOwnProperty.call(sec, hit.key)) return { file, key: fullKey, removed: false };
   delete sec[hit.key];

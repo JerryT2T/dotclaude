@@ -213,7 +213,7 @@ async function scanOne(repo, opts = {}) {
 function conceptPageOf(repo, branch, defaultBranch) {
   if (!branch || !defaultBranch) return null;
   const base = gitOut(['rev-parse', '--verify', '-q', `refs/remotes/origin/${defaultBranch}`], repo) ? `origin/${defaultBranch}` : defaultBranch;
-  const out = gitOut(['diff', '--name-only', '--diff-filter=A', `${base}...${branch}`, '--', 'docs/concepts/'], repo);
+  const out = gitOut(['-c', 'core.quotepath=off', 'diff', '--name-only', '--diff-filter=A', `${base}...${branch}`, '--', 'docs/concepts/'], repo);
   const file = (out || '').split('\n').map((l) => l.trim()).find((l) => /\.html$/i.test(l));
   if (!file) return null;
   const m = /(\d{4})-(\d{2})-(\d{2})/.exec(path.basename(file));

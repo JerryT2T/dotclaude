@@ -483,10 +483,10 @@ describe("orphan-scan", () => {
     const root = mkRoot();
     const r = repoIn(root, "app");
     fs.mkdirSync(path.join(r, "docs", "concepts"), { recursive: true });
-    commitOn(r, "docs/posthog", "docs/concepts/2026-11-15-posthog-audit.html", "<section data-final-report></section>");
+    commitOn(r, "docs/posthog", "docs/concepts/2026-11-15-posthog-prüfung.html", "<section data-final-report></section>");
     commitOn(r, "feat/plain", "p.txt", "p\n");
     const { entry } = await scanOne(r, opts);
-    expect(entry.atRisk.find((a) => a.branch === "docs/posthog")).toMatchObject({ kind: "concept", conceptDate: "2026-11-15", conceptFile: "docs/concepts/2026-11-15-posthog-audit.html" });
+    expect(entry.atRisk.find((a) => a.branch === "docs/posthog")).toMatchObject({ kind: "concept", conceptDate: "2026-11-15", conceptFile: "docs/concepts/2026-11-15-posthog-prüfung.html" });
     expect(entry.atRisk.find((a) => a.branch === "feat/plain").kind).toBe("branch");
   });
 

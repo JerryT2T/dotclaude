@@ -1,4 +1,5 @@
 import { describe, test, expect, beforeEach, afterEach } from "vitest";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -260,4 +261,26 @@ describe("capture — baseline bookkeeping", () => {
   test("writeBaseline refuses to invent a state file that is not there", () => {
     expect(writeBaseline(path.join(root, "missing.json"), { baseline_sha: "x" })).toBe(false);
   });
+});
+
+test("a changed file with an umlaut in its path counts as drift", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "drift-ü-"));
+  const bare = path.join(dir, "o.git");
+  const work = path.join(dir, "w");
+  const git = (...a) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd: fs.existsSync(work) ? work : dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  try {
+    git("init", "-q", "--bare", "-b", "main", bare);
+    git("clone", "-q", bare, work);
+    git("checkout", "-qB", "main");
+    const commit = (text) => { fs.mkdirSync(path.join(work, "src"), { recursive: true }); fs.writeFileSync(path.join(work, "src", "übersicht.js"), text); git("add", "-A"); git("commit", "-qm", text); git("push", "-q", "origin", "main"); return git("rev-parse", "HEAD"); };
+    const baseline = commit("a");
+    commit("b");
+    const state = path.join(work, ".claude", "concept-active.json");
+    fs.mkdirSync(path.dirname(state));
+    fs.writeFileSync(state, JSON.stringify({ ...LIVE, baseline_ref: "main", baseline_sha: baseline }));
+    const r = check({ state, paths: ["src/übersicht.js"], timeout: 20, maxCommits: 10, maxPaths: 10 });
+    expect(r).toMatchObject({ verdict: "candidates", overlap: [{ path: "src/übersicht.js" }] });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

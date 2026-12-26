@@ -145,7 +145,8 @@ async function runOneTest(test) {
       { role: 'user', content: test.prompt },
     ],
     temperature: 0.2,
-    maxTokens: 1024,
+    // The limit local_generate works with: a reasoning model needs most of it before its first line of code.
+    maxTokens: CONFIG.generation?.maxTokens ?? 4096,
   });
   const latencyMs = Date.now() - startedAt;
   if (!res.ok) {

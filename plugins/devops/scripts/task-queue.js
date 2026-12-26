@@ -78,7 +78,13 @@ function fileFor(cwd, { shared = SHARED, home = os.homedir() } = {}) {
   return path.join(dir, `${path.basename(root)}.json`);
 }
 
-const read = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
+/** The list, or null: none there, or none that can be worked on (cut off, by hand). */
+const read = (file) => {
+  try {
+    const q = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return q && Array.isArray(q.tasks) && q.tasks.every((t) => t && t.id !== undefined) ? q : null;
+  } catch { return null; }
+};
 function save(file, q) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${os.hostname()}.${process.pid}.tmp`; // containers share the folder, pids repeat

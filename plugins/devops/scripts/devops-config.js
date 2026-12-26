@@ -44,7 +44,7 @@ function invalidEntries(cwd, opts = {}) {
   const out = [];
   for (const [scope, file] of Object.entries(files)) {
     let data;
-    try { data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { continue; }
+    try { data = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\ufeff/, '')); } catch { continue; }
     if (!data || typeof data !== 'object') continue;
     for (const fullKey of cfg.listKeys()) {
       const { section, key, spec } = cfg.specOf(fullKey);
@@ -70,6 +70,11 @@ function invalidEntries(cwd, opts = {}) {
  * typed, one it cannot read as ignored.
  */
 function warnInvalid(args, onlyKey) {
+  for (const [scope, file] of Object.entries(cfg.configPaths(args.cwd))) {
+    try { JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\ufeff/, '')); } catch (e) {
+      if (e instanceof SyntaxError) process.stderr.write(`[devops-config] ignored the whole ${scope} file (${file}): not valid JSON\n`);
+    }
+  }
   for (const e of invalidEntries(args.cwd)) {
     if (onlyKey && e.key !== onlyKey) continue;
     const type = cfg.specOf(e.key).spec.type;
@@ -111,7 +116,7 @@ function rawScopes(files) {
   for (const scope of ['project', 'global']) {
     let data = null;
     try {
-      data = JSON.parse(fs.readFileSync(files[scope], 'utf8'));
+      data = JSON.parse(fs.readFileSync(files[scope], 'utf8').replace(/^\ufeff/, ''));
     } catch {
       continue;
     }

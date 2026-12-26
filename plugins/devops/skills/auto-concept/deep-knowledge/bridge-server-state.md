@@ -103,6 +103,7 @@ Continues [bridge-server.md](bridge-server.md) (timestamp convention, steps 1 to
 4b. **The durable store — nothing to launch, but know it exists (#284).**
    The server creates `.claude/concepts/<html-basename>/` on startup, derived
    from `--html`, and **refuses to start (exit 1) if it cannot write there**.
+   A page in a folder below `docs/concepts/` gets `<folder>-<name>-<hash>/`; `GET /recovery` names it as `store_dir`.
 
    Override the location with `--store <path>` only if you have a reason to.
 

@@ -69,6 +69,15 @@ describe("handoff write", () => {
     expect(H.secretsIn(repo, "origin/main...HEAD")).toEqual([]);
   });
 
+  test("a secret file is seen in a folder with an umlaut, and after a later commit removed it", () => {
+    fs.mkdirSync(path.join(repo, "schlüssel"));
+    commit("schlüssel/.env", "K=v");
+    expect(H.secretsIn(repo, "origin/main...HEAD")).toEqual(["schlüssel/.env"]);
+    fs.rmSync(path.join(repo, "schlüssel"), { recursive: true }); commit("d.txt", "d");
+    expect(H.write(repo, SAY, CLOUD).needs.join()).toMatch(/possible secret.*\.env/);
+    expect(remote()).toBe("");
+  });
+
   test("a secret that a later commit removed is still in the history and stops the push", () => {
     commit("k.txt", "-----BEGIN RSA PRIVATE KEY-----"); commit("k.txt", "gone");
     expect(H.write(repo, SAY, CLOUD).ok).toBe(false);

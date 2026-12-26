@@ -174,6 +174,7 @@ guard to each:
 for d in .claude/concepts/*/; do
   slug="$(basename "$d")"
   [ -e "docs/concepts/$slug.html" ] && continue          # live concept
+  [[ "$slug" =~ -[0-9a-f]{8}$ ]] && continue               # page in a subfolder: the session start sweeps it
   [ -e "$d/UNPROCESSED" ] && continue                    # unseen work — keep
   days=7; [ -d "$d/spec" ] && days=30                    # kept spec (#936)
   [ -n "$(find "$d/state.json" -mtime +$days 2>/dev/null)" ] && rm -rf -- "$d"
