@@ -174,6 +174,18 @@ function remoteMoved(cwd, branch, opts = {}) {
 }
 
 /**
+ * Was a sync cut off while landing in this worktree? Its journal is still
+ * there, and maybe its index.lock, which stops every git command: that must
+ * not wait until the remote moves. A file check, no git call.
+ */
+function hasLeftover(cwd) {
+  try {
+    const tree = require('./git-fs').workTree(cwd);
+    return Boolean(tree) && fs.existsSync(path.join(tree.gitDir, require('./git-sync-land').JOURNAL));
+  } catch { return false; }
+}
+
+/**
  * Classify raw git-sync output into something worth surfacing, or null.
  *
  * git-sync.js is already silent when nothing happened, so ANY output means a
@@ -308,6 +320,7 @@ module.exports = {
   remoteSignature,
   readSyncedSignature,
   remoteMoved,
+  hasLeftover,
   CONFLICT_PROCEDURE,
   keyFor,
   throttleFile,
