@@ -145,7 +145,8 @@ function rulesNoModel() {
 }
 
 function tierBlock(cache, currentModel) {
-  if (!currentModel) return rulesNoModel();
+  if (currentModel === undefined) currentModel = cache?.model; // lookup failed: the last result still stands
+  else if (!currentModel) return rulesNoModel();
   if (!tierCache.isValid(cache, currentModel)) return rulesPending();
   if (cache.tier === 'high') return rulesHigh();
   if (cache.tier === 'medium') return rulesMedium();
@@ -153,7 +154,7 @@ function tierBlock(cache, currentModel) {
 }
 
 function readyInstructions(activeModel, cache) {
-  const warning = activeModel ? '' : recommendationBlock();
+  const warning = activeModel === null ? recommendationBlock() : '';
   const modelLine = activeModel
     ? `Model: ${activeModel} (as configured in AnythingLLM).\n`
     : '';
@@ -167,9 +168,10 @@ function readyInstructions(activeModel, cache) {
   );
 }
 
+/** @returns {Promise<string|null|undefined>} null: none configured; undefined: could not be read */
 async function readWorkspaceModel() {
   const res = await http.getWorkspace(BASE_URL, API_KEY, WORKSPACE_SLUG);
-  return res.ok ? (res.workspace?.chatModel || null) : null;
+  return res.ok && res.workspace ? (res.workspace.chatModel || null) : undefined;
 }
 
 function spawnBenchmark(model) {
@@ -189,6 +191,12 @@ function spawnBenchmark(model) {
 }
 
 (async () => {
+  // A cloud container has no desktop app and no way to the one on the user's PC.
+  if (process.env.CLAUDE_CODE_REMOTE === 'true' && http.isThisMachine(BASE_URL)) {
+    emit('not_installed', disabledHint('Cloud container: there is no local AnythingLLM here and nothing to set up.'));
+    return;
+  }
+
   if (!hasApiKey(CONFIG)) {
     emit('needs_api_key', disabledHint(
       `No AnythingLLM API key configured. Run the skill "local-llm-setup" to enter one. ` +

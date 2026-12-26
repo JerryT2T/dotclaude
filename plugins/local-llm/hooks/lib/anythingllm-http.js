@@ -231,6 +231,7 @@ async function chatCompletion(baseUrl, apiKey, { workspaceSlug, messages, temper
 
 module.exports = {
   checkHealth,
+  isThisMachine,
   offlineReason,
   verifyAuth,
   getWorkspaces,

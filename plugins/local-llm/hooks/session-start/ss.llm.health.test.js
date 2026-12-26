@@ -100,3 +100,50 @@ describe('a missing workspace', () => {
     expect(a.seen.filter((s) => s.key.startsWith('POST')).map((s) => JSON.parse(s.body))).toEqual([{ name: 'my-ws' }]);
   });
 });
+
+describe('readiness report', () => {
+  const ready = (ws) => ({ ...UP, 'GET /api/v1/workspaces': { workspaces: [{ slug: 'claude-code' }] }, 'GET /api/v1/workspace/claude-code': ws });
+  const cache = (o) => put(path.join(home, '.claude', 'cache', 'local-llm-benchmark.json'), { schemaVersion: 1, model: 'm1', ranAt: new Date().toISOString(), tier: 'high', score: 1, ...o });
+
+  it('does not claim "no model" when the model could not be read', async () => {
+    const a = await app(ready('hang'));
+    userConfig({ anythingllm: { apiKey: 'k', baseUrl: a.url } });
+    cache();
+    const r = await run();
+    expect(r.out).toContain('phase: ready');
+    expect(r.out).not.toContain('No chat model configured');
+    expect(r.out).toContain('tier: HIGH');
+  });
+
+  it('still reports ready when powershell.exe cannot be started', async () => {
+    const a = await app(ready({ workspace: [{ chatModel: 'm1' }] }));
+    userConfig({ anythingllm: { apiKey: 'k', baseUrl: a.url } });
+    cache();
+    const win = path.join(home, 'win.js');
+    put(win, "Object.defineProperty(process, 'platform', { value: 'win32' });");
+    const r = await run({ NODE_OPTIONS: `--require ${JSON.stringify(win)}` });
+    expect(r.err).toBe('');
+    expect(r.out).toContain('phase: ready');
+  });
+});
+
+describe('a cloud container', () => {
+  it('does not send the session to a setup that cannot work there', async () => {
+    const r = await run({ CLAUDE_CODE_REMOTE: 'true' });
+    expect(r.out).toContain('phase: not_installed');
+    expect(r.out).not.toMatch(/local-llm-setup|Download/);
+  });
+});
+
+describe('plugin-guard', () => {
+  const settings = (file, on) => put(path.join(file), { enabledPlugins: { 'local-llm@dotclaude': on } });
+  it('runs when only settings.local.json enables the plugin', async () => {
+    put(path.join(home, '.claude', 'settings.json'), {});
+    settings(path.join(proj, '.claude', 'settings.local.json'), true);
+    expect((await run()).out).toContain('phase: needs_api_key');
+  });
+  it('stays silent when the project switches it off', async () => {
+    settings(path.join(proj, '.claude', 'settings.json'), false);
+    expect((await run()).out).toBe('');
+  });
+});
