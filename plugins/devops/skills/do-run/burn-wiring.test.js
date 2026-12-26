@@ -206,6 +206,16 @@ describe("burn Step 1 names why option 1 ends at a clock time (#1429)", () => {
   test("the reason follows horizonWhy, not a guess", () => {
     expect(after).toContain('`ifPcOff.horizonWhy: "night"`');
     expect(after).toContain('`ifPcOff.horizonWhy: "week-reset"`');
-    expect(after).toContain("`usage.unknown`");
+    expect(after).toContain('`ifPcOff.horizonWhy: "usage-unknown"`');
+    expect(after).toContain('`ifPcOff.horizonWhy: "asked"`');
+  });
+
+  test("a weekly target and the other flags reach both the question and the run", () => {
+    const row = step1.split("\n").find((l) => l.includes("\"Woche auf 90 %\"")) || "";
+    expect(row).toContain("\"bis 90 %\"");
+    expect(row).toContain("`--week-target=90`");
+    expect(step1).toContain("burn-plan.js brief [--horizon=<reset|N>] [--reserve=N] [--week-target=N]");
+    const step2 = burn.slice(burn.indexOf("## Step 2 —"), burn.indexOf("## Step 3 —"));
+    expect(step2).toContain("[--horizon=<reset|N>] [--reserve=N] [--week-target=N]");
   });
 });

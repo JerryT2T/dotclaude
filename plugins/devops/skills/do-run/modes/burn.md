@@ -44,7 +44,7 @@ The do-run `[skill-overrides]` block covers this mode, including the pre-PR-2 `r
 
 Extension-overridable knobs: `LANE_CAP` (`--lane-cap=N`) and a fixed week
 reserve (`--reserve=N`, replaces the derived keep when it is higher), passed
-to `burn-plan.js plan` / `init`.
+to `burn-plan.js brief` / `plan` / `init`.
 
 ## Cloud (`CLAUDE_CODE_REMOTE=true`)
 
@@ -154,13 +154,16 @@ asked: not how hard, not which sources, not the plan.
    | the PC named in so many words: "PC danach aus", "fahr den PC runter", "shutdown" · "PC anlassen", "PC bleibt an" | `burn-activity.js pc --set=<off\|on> --source=answer --quote="<their words, verbatim>"` — the user's explicit word: it replaces an earlier answer of this evening, and "anlassen" stops a waiting shutdown watcher. A wish about the budget ("mach die 100 % voll", "alles leer") says nothing about the PC: it is no PC answer at all. An "on" whose quote does not name the PC comes back `downgraded` to a preset and stops nothing |
    | a phrase that only implies it: a bedtime phrase ("ich gehe ins Bett", "gute Nacht") · "ich bin gleich wieder da" | `burn-activity.js pc --set=<off\|on> --source=preset` — never replaces an explicit word, never stops a watcher |
    | "alles leer", "komplett aufbrauchen", "bis 100 %", "Woche leer machen", "nichts übrig lassen" | `burn-activity.js hardness --set=all --source=preset` — the week goes down to its last percent |
-   | "bis zum Reset", "für N Stunden" | `--horizon=reset` / `--horizon=<N>` for `init` in Step 2 |
+   | "bis zum Reset", "für N Stunden" | `--horizon=reset` / `--horizon=<N>` for `brief` and `init` |
+   | a weekly target: "Woche auf 90 %", "bis 90 %" (N = share of the week used) | `--week-target=90` for `brief` and `init` — exact, higher or lower than the derived keep and any `--reserve` |
 
    Without a hardness phrase the burn takes what would **expire**: the week
    keeps what the user needs at their own pace until its reset — decided,
    not asked. The start line (Step 2) names the number and the phrase that
    lifts it.
-2. `burn-plan.js brief` → `askPc`, `pc`, `pcPending`, `peers`, `ifPcOff`,
+2. `burn-plan.js brief [--horizon=<reset|N>] [--reserve=N] [--week-target=N]`
+   (the same flags `init` gets, so the question shows what the run does;
+   `--discuss` calls too) → `askPc`, `pc`, `pcPending`, `peers`, `ifPcOff`,
    `ifPcOn`, `autostart`, `thread`.
    - `thread: true` (a Claude Project thread) → no question at all, and no
      flag for it: the run takes the PC decision of this evening when a burn
@@ -209,8 +212,10 @@ asked: not how hard, not which sources, not the plan.
    1 · 🔴 PC ausmachen (Standard) — der Burn arbeitet bis {ifPcOff.horizonLocal}: feste {ifPcOff.horizonHours} Stunden ab Start, weil der Plan kein 5h-Fenster hat, und nur bei „PC ausmachen“. Er bringt die Woche bis dahin Richtung {100 − ifPcOff.keepPct} %; dann fährt der PC herunter, sobald keine Session mehr arbeitet.
    ```
 
-   - `usage.unknown` (also reported as `night`): the reason is "weil die
-     Nutzung gerade nicht lesbar ist", not the missing window.
+   - `ifPcOff.horizonWhy: "usage-unknown"`: the reason is "weil die Nutzung
+     gerade nicht lesbar ist", not a missing window.
+   - `ifPcOff.horizonWhy: "asked"`: both options end at
+     `{…horizonLocal}`, "weil du {N} Stunden gesagt hast".
    - `ifPcOff.horizonWhy: "week-reset"` (with or without a window): option 1
      reads "… bis {ifPcOff.horizonLocal}, weil dann die Woche zurückgesetzt
      wird".
@@ -278,7 +283,7 @@ asked: not how hard, not which sources, not the plan.
 
    ```bash
    burn-plan.js init --queue=@<queue.json> --slug=<slug> --integration-branch=burn/<slug> \
-     [--horizon=<reset|N>] [--resume-auto=off]
+     [--horizon=<reset|N>] [--reserve=N] [--week-target=N] [--resume-auto=off]
    ```
 
    (`burn-plan.js plan --queue=@<queue.json>` prints the same plan without
