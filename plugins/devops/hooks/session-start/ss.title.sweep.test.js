@@ -197,7 +197,7 @@ describe("findStaleTitles", () => {
     test("the concept checkout from the watcher pointer counts too (#1090)", () => {
       session("C--r-app", "cp", "👉 ➜ 🧭 Elsewhere", 30);
       withCwd("cp", "P:\\Projects\\launcher");
-      fs.writeFileSync(path.join(tmp, "dotclaude-devops-concept-state-cp"), WT + "\\.claude\\concept-active.json");
+      fs.writeFileSync(path.join(tmp, "dotclaude-devops-concept-state-cp"), path.join(WT, ".claude", "concept-active.json")); // the OS writes its own separator
       bridgeEntry(8804);
       expect(findB()).toEqual([]);
     });
