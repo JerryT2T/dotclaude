@@ -186,8 +186,8 @@ const VITEST_RUN = /^(?:npx )?vitest run(?: |$)/;
 export function canonicalFullCmd(cwd, cmd) {
   const norm = normalizeCmd(String(cmd || "").replace(/^(?:[A-Za-z_]\w*=\S*\s+)+/, ""));
   if (norm === "npm run test") return norm;
-  const { isFullSuiteSegment } = createRequire(import.meta.url)("../../../hooks/lib/full-suite-cmd.js");
-  if (!VITEST_RUN.test(norm) || !isFullSuiteSegment(norm)) return norm;
+  const { isFullSuiteSegment, isWholeSuiteRun } = createRequire(import.meta.url)("../../../hooks/lib/full-suite-cmd.js");
+  if (!VITEST_RUN.test(norm) || !isWholeSuiteRun(norm)) return norm;
   try {
     const script = String(JSON.parse(readFileSync(join(cwd, "package.json"), "utf8"))?.scripts?.test || "").trim();
     if (VITEST_RUN.test(script) && isFullSuiteSegment(script)) return "npm run test";

@@ -86,8 +86,42 @@ function andChain(cmd) {
   return s.split('&&').map((x) => x.trim()).filter(Boolean);
 }
 
-/** Flags that make a run part of the suite, or another suite: its pass says nothing about the full one. */
-const NARROWS = /(?:^|\s)(?:-t|--testNamePattern|--shard|--dir|-r|--root|--project|--exclude|-c|--config|-h|--help)(?=[\s=]|$)/;
+/**
+ * Flags that change how a run reports or schedules, never which tests run.
+ * Anything not listed here (a name filter in any spelling, --shard, --config,
+ * --clearCache, a flag of a later version) is not known to cover the suite.
+ * 'v' = takes a value. Names are compared in kebab-case, as vitest reads both.
+ */
+const HARMLESS = new Map([
+  ...['reporter', 'output-file', 'max-workers', 'min-workers', 'pool', 'test-timeout', 'hook-timeout', 'bail'].map((f) => [f, 'v']),
+  ...['run', 'silent', 'color', 'no-color', 'file-parallelism', 'no-file-parallelism', 'coverage', 'no-coverage', 'hide-skipped-tests', 'log-heap-usage'].map((f) => [f, '']),
+]);
+const HARMLESS_ENV = /^(?:CI|NO_COLOR|FORCE_COLOR|TERM|TMPDIR|TEMP|TMP|NODE_OPTIONS)=/;
+/** Redirects keep the exit code; a pipe does not (andChain refuses it). */
+const REDIRECT = /\s(?:\d?>&\d|(?:\d|&)?>>?\s*[^\s&>|]+)(?=\s|$)/g;
+
+/** Is this ONE segment (quotes blanked) a run known to cover the whole suite? */
+function isWholeSuiteRun(segment) {
+  const seg = String(segment).replace(REDIRECT, '').trim();
+  if (!isFullSuiteSegment(seg)) return false;
+  const toks = seg.split(/\s+/);
+  while (/^[A-Za-z_]\w*=/.test(toks[0]) || toks[0] === 'cross-env') {
+    if (toks[0] !== 'cross-env' && !HARMLESS_ENV.test(toks[0])) return false;
+    toks.shift();
+  }
+  const args = toks.slice(toks.findIndex((t) => /^(?:test|t|run)$/.test(t)) + 1);
+  if (toks[0] === 'npm' && args[0] === 'test') args.shift();
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--') continue;
+    const m = /^--([A-Za-z][\w-]*)(=.*)?$/.exec(args[i]);
+    const kind = m ? HARMLESS.get(m[1].replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)) : undefined;
+    if (kind === undefined) return false;
+    if (kind === 'v' && !m[2]) i++;
+    if (kind === '' && m[2] && m[1] !== 'silent') return false;
+  }
+  return true;
+}
+
 /** Any way to change the directory; only the forms CD_TO reads are understood. */
 const CD = /^(?:cd|chdir|pushd|popd|sl|set-location|push-location|pop-location)(?:\s|$)/i;
 const CD_TO = /^\S+\s+(?:"([^"]+)"|'([^']+)'|([^\s"'-][^\s"']*))$/;
@@ -95,7 +129,7 @@ const CD_TO = /^\S+\s+(?:"([^"]+)"|'([^']+)'|([^\s"'-][^\s"']*))$/;
 /**
  * The full-suite segment when `cmd` is `[cd x &&] … && <full suite>` and ends
  * with it, so "tool succeeded" means "suite green on the tree as it is now".
- * Null too for a narrowed run and for a directory change this cannot read: the
+ * Null too for a run not known to be whole and for a directory change this cannot read: the
  * pass would be recorded for the wrong tree.
  * @param {string} cmd
  * @returns {{segment: string, cdTo: (string|null)}|null}
@@ -105,7 +139,7 @@ function trailingFullSuite(command) {
   const segs = andChain(cmd);
   if (!segs || segs.length === 0) return null;
   const last = segs[segs.length - 1];
-  if (!isFullSuiteSegment(last) || NARROWS.test(last)) return null;
+  if (!isWholeSuiteRun(last)) return null;
   // Blanking keeps the length, so the split points hold for the text as typed.
   const raw = [];
   let at = 0;
@@ -121,7 +155,7 @@ function trailingFullSuite(command) {
     const to = m[1] || m[2] || m[3];
     cdTo = cdTo === null || /^(?:[\\/~]|[A-Za-z]:)/.test(to) ? to : `${cdTo}/${to}`;
   }
-  return { segment: raw[raw.length - 1], cdTo };
+  return { segment: raw[raw.length - 1].replace(REDIRECT, '').trim(), cdTo };
 }
 
-module.exports = { isFullSuiteSegment, containsFullSuite, trailingFullSuite, blankQuoted, unwrapFiltered };
+module.exports = { isFullSuiteSegment, isWholeSuiteRun, containsFullSuite, trailingFullSuite, blankQuoted, unwrapFiltered };

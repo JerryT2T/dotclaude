@@ -177,6 +177,7 @@ describe("findFullGreen", () => {
     const d = repo("vitest run");
     expect(canonicalFullCmd(d, "npm test")).toBe("npm run test");
     expect(canonicalFullCmd(d, "CI=1 npx vitest run --reporter=dot")).toBe("npm run test");
+    expect(canonicalFullCmd(d, "npx vitest run --shard=1/8")).toBe("npx vitest run --shard=1/8");
     expect(canonicalFullCmd(d, "npx vitest run a.test.js")).toBe("npx vitest run a.test.js");
     expect(canonicalFullCmd(repo("jest"), "npx vitest run")).toBe("npx vitest run");
   });

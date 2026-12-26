@@ -60,4 +60,20 @@ describe("trailingFullSuite: what a pass may be recorded for", () => {
     // the guards still see a sharded run as the heavy run it is
     expect(containsFullSuite("npx vitest run --shard=1/8")).toBe(true);
   });
+
+  test("only flags known to be harmless leave a run whole", () => {
+    for (const cmd of ["npx vitest run --test-name-pattern=foo", "npx vitest run --clearCache", "npx vitest run --run=false", "npx vitest run --some-new-flag",
+      "npm test -- -t foo", "npm test -- --shard=1/2", "npm test --prefix ../x", "npm test --if-present", "npm test -w pkg", "FILTER=a npm test",
+      "npx jest", "npx jest --shard=1/2", "node --test --test-name-pattern=a", "pytest -k foo"])
+      expect(trailingFullSuite(cmd), cmd).toBeNull();
+    for (const cmd of ["npm test", "npm t --silent", "npm run test -- --reporter=dot", "CI=1 npx vitest run --reporter dot --no-color", "vitest run --pool=forks --max-workers=2 --silent=passed-only"])
+      expect(trailingFullSuite(cmd), cmd).toEqual({ segment: cmd, cdTo: null });
+  });
+
+  test("a redirect keeps the exit code, a pipe or a background run does not", () => {
+    for (const cmd of ["npm test 2>&1", "npm test > /tmp/a.log 2>&1", "npm test &> a.log", "npm test 2>/dev/null"])
+      expect(trailingFullSuite(cmd), cmd).toEqual({ segment: "npm test", cdTo: null });
+    for (const cmd of ["npm test 2>&1 | tail -5", "set -o pipefail && npm test | tail", "npm test 2>&1 &", "npm test || true", "npm test; echo $?"])
+      expect(trailingFullSuite(cmd), cmd).toBeNull();
+  });
 });

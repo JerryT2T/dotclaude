@@ -110,6 +110,7 @@ const {
   sendToProjectOnlyTurn,
   armedWaitsThisTurn,
   wakeStillDue,
+  waitsOutside,
   foreignWidgetTitle,
   PENDING_TAIL_BYTES,
 } = require('../lib/card-guard');
@@ -267,7 +268,7 @@ process.stdin.on('end', () => {
         // The payload lists what the scan cannot see, a Monitor among it.
         const monitors = (Array.isArray(hook.background_tasks) ? hook.background_tasks : [])
           .some(t => t && t.type === 'monitor' && t.status === 'running' && !isConceptInfra(t));
-        const live = monitors || wakeStillDue(tr)
+        const live = monitors || wakeStillDue(tr) || waitsOutside(tr)
           || withPayloadTasks(scanOpenTasksInFile(hook.transcript_path, PENDING_TAIL_BYTES), hook.background_tasks).length > 0
           || scanLinkedSessionsInFile(hook.transcript_path, PENDING_TAIL_BYTES).length > 0
           || (armedWaitsThisTurn(tr) || []).length > 0;

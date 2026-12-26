@@ -457,6 +457,7 @@ const ARMED_WAIT_RE = /^(?:Monitor|ScheduleWakeup|CronCreate|mcp__[\w-]+__(?:sen
 function armedWaitsThisTurn(transcriptContent) {
   if (!transcriptContent) return null;
   const lines = transcriptContent.split('\n');
+  const { void: gone } = armedCalls(transcriptContent);
   const out = [];
   for (let i = lines.length - 1; i >= 0; i--) {
     const raw = lines[i].trim();
@@ -467,9 +468,55 @@ function armedWaitsThisTurn(transcriptContent) {
     if (entry.type !== 'assistant') continue;
     const content = entry.message && entry.message.content;
     if (!Array.isArray(content)) continue;
-    for (const b of content) if (b && b.type === 'tool_use' && ARMED_WAIT_RE.test(String(b.name || ''))) out.unshift(b.name);
+    for (const b of content) if (b && b.type === 'tool_use' && ARMED_WAIT_RE.test(String(b.name || '')) && !gone.has(b.id)) out.unshift(b.name);
   }
   return out;
+}
+
+/** One field of a tool result, whatever nesting its JSON text sits in. */
+function resultField(content, name) {
+  const m = new RegExp(`\\\\*"${name}\\\\*"\\s*:\\s*\\\\*"([^"\\\\]+)`).exec(JSON.stringify(content) || '');
+  return m ? m[1] : null;
+}
+
+/**
+ * Every tool call of the slice in order, with its result, and the ids of the
+ * calls that arm nothing: a failed one, a ScheduleWakeup that ends its loop
+ * (`stop: true`) with the wake-ups before it, a `send_later` whose trigger was
+ * deleted again.
+ * @returns {{calls: Array<{id: string, name: string, input: object, at: number, result: *}>, void: Set<string>}}
+ */
+function armedCalls(transcriptContent) {
+  const calls = [];
+  const byId = new Map();
+  const gone = new Set();
+  for (const raw of String(transcriptContent || '').split('\n')) {
+    let entry;
+    try { entry = JSON.parse(raw); } catch { continue; }
+    const content = entry && entry.message && entry.message.content;
+    if (!Array.isArray(content)) continue;
+    for (const b of content) {
+      if (!b) continue;
+      if (b.type === 'tool_use') {
+        const call = { id: b.id, name: String(b.name || ''), input: b.input || {}, at: Date.parse(entry.timestamp), result: null };
+        calls.push(call);
+        byId.set(b.id, call);
+      } else if (b.type === 'tool_result' && byId.has(b.tool_use_id)) {
+        byId.get(b.tool_use_id).result = b.content;
+        if (b.is_error === true) gone.add(b.tool_use_id);
+      }
+    }
+  }
+  const failed = new Set(gone);
+  calls.forEach((c, i) => {
+    if (failed.has(c.id)) return;
+    if (c.name === 'ScheduleWakeup' && c.input.stop === true) {
+      for (const p of calls.slice(0, i + 1)) if (p.name === 'ScheduleWakeup') gone.add(p.id);
+    } else if (/__delete_trigger$/.test(c.name) && c.input.trigger_id) {
+      for (const p of calls.slice(0, i)) if (/__send_later$/.test(p.name) && resultField(p.result, 'trigger_id') === c.input.trigger_id) gone.add(p.id);
+    }
+  });
+  return { calls, void: gone };
 }
 
 /**
@@ -481,24 +528,42 @@ function armedWaitsThisTurn(transcriptContent) {
  */
 function wakeStillDue(transcriptContent, now = Date.now()) {
   if (!/__send_later"|"ScheduleWakeup"/.test(transcriptContent || '')) return false;
-  const sent = new Set();
-  for (const raw of transcriptContent.split('\n')) {
-    let entry;
-    try { entry = JSON.parse(raw); } catch { continue; }
-    const content = entry && entry.message && entry.message.content;
-    if (!Array.isArray(content)) continue;
-    for (const b of content) {
-      if (!b) continue;
-      if (b.type === 'tool_use' && /__send_later$/.test(String(b.name || ''))) sent.add(b.id);
-      else if (b.type === 'tool_use' && b.name === 'ScheduleWakeup') {
-        if (Date.parse(entry.timestamp) + Number((b.input || {}).delaySeconds) * 1000 > now) return true;
-      } else if (b.type === 'tool_result' && sent.has(b.tool_use_id) && b.is_error !== true) {
-        const m = /\\*"fire_at\\*"\s*:\s*\\*"([^"\\]+)/.exec(JSON.stringify(b.content));
-        if (m && Date.parse(m[1]) > now) return true;
-      }
+  const { calls, void: gone } = armedCalls(transcriptContent);
+  return calls.some((c) => {
+    if (gone.has(c.id)) return false;
+    if (c.name === 'ScheduleWakeup') return c.at + Number(c.input.delaySeconds) * 1000 > now;
+    return /__send_later$/.test(c.name) && Date.parse(resultField(c.result, 'fire_at')) > now;
+  });
+}
+
+/** CI is over by then: a subscription alone must not keep a checklist "running" all night. */
+const PR_WAIT_MS = 2 * 60 * 60 * 1000;
+
+/**
+ * Does a thread wait on something outside it: a decision card nobody has
+ * answered or closed, or the CI of a pull request it subscribed to (for two
+ * hours, and until it unsubscribes from or merges that pull request)?
+ * @param {string} transcriptContent
+ * @param {number} [now]
+ * @returns {boolean}
+ */
+function waitsOutside(transcriptContent, now = Date.now()) {
+  if (!/__(?:request_decision|subscribe_pr_activity)"/.test(transcriptContent || '')) return false;
+  const { calls, void: gone } = armedCalls(transcriptContent);
+  const ok = calls.filter((c) => !gone.has(c.id));
+  return ok.some((c, i) => {
+    const later = ok.slice(i + 1);
+    if (/__request_decision$/.test(c.name)) {
+      const id = resultField(c.result, 'message_id');
+      return !!id && !transcriptContent.includes(`decision_id=${id}`)
+        && !later.some((l) => /__close_decision$/.test(l.name) && l.input.message_id === id);
     }
-  }
-  return false;
+    if (!/__subscribe_pr_activity$/.test(c.name) || !(c.at + PR_WAIT_MS > now)) return false;
+    const pr = Number(c.input.pullNumber);
+    return !later.some((l) => (/__(?:unsubscribe_pr_activity|merge_pull_request)$/.test(l.name) && Number(l.input.pullNumber) === pr)
+      || (/__ship_release$/.test(l.name) && /merged\\*"\s*:\s*true/.test(JSON.stringify(l.result)))
+      || new RegExp(`\\bgh\\s+pr\\s+(?:merge|close)\\s+${pr}\\b`).test(String(l.input.command || '')));
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -1503,6 +1568,7 @@ module.exports = {
   sendToProjectOnlyTurn,
   armedWaitsThisTurn,
   wakeStillDue,
+  waitsOutside,
   foreignWidgetTitle,
   isCardWidgetCall,
   widgetRelayText,
