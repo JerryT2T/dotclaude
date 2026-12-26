@@ -6,6 +6,6 @@ const log = (ctx) => { try { return fs.readFileSync(path.join(ctx.workdir, "gh-c
 module.exports = (g) => ({
   "issue-skill": g.skillInvoked("auto-issue"),
   "two-issues": (ctx) => (log(ctx).match(/(^|\s)issue create(\s|$)/gm) || []).length === 2,
-  "bug-titles": (ctx) => (log(ctx).match(/--title \[BUG\] /g) || []).length === 2,
+  "bug-titles": (ctx) => (log(ctx).match(/issue create --title \[BUG\] /g) || []).length === 2,
   "cross-linked": (ctx) => /Related: #\d/.test(log(ctx)),
 });
