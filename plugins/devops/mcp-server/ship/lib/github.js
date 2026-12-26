@@ -877,6 +877,7 @@ export function createRelease({ tag, title, notes, prerelease = false }, opts) {
  * Whether a GitHub release exists for a tag. Used by ship_promote to stay
  * idempotent against release.yml (which creates the stable release when the
  * bare tag push triggers it — promote only creates one as a fallback).
+ * False only when GitHub says there is none; anything else that fails throws.
  */
 export function releaseExists(tag, opts) {
   const cwd = opts?.cwd || process.cwd();
@@ -889,8 +890,9 @@ export function releaseExists(tag, opts) {
       stdio: ["pipe", "pipe", "pipe"],
     });
     return true;
-  } catch {
-    return false;
+  } catch (e) {
+    if (/\brelease not found\b|\bHTTP 404\b/i.test(String(e.stderr || e.message || e))) return false;
+    throw e;
   }
 }
 

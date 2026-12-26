@@ -558,20 +558,24 @@ export async function handler(params) {
     //    as fallback. Skip-if-exists keeps both producers idempotent.
     if (to === "stable") {
       const bareTag = `v${version}`;
-      let exists = false;
+      let exists = false; // null: GitHub did not say
+      let unread = null;
       for (let i = 0; i < releasePollAttempts; i++) {
-        if (releaseExists(bareTag, opts)) { exists = true; break; }
+        try { exists = releaseExists(bareTag, opts); } catch (e) { exists = null; unread = e; }
+        if (exists) break;
         if (i < releasePollAttempts - 1 && releasePollDelayMs > 0) {
           await new Promise((r) => setTimeout(r, releasePollDelayMs));
         }
       }
-      if (!exists) {
+      if (exists === false) {
         try {
           createRelease({ tag: bareTag, title: bareTag, notes: releaseNotes || `Release ${bareTag}`, prerelease: false }, opts);
           exists = true;
         } catch (e) {
           result.releaseError = e.message?.slice(0, 200);
         }
+      } else if (exists === null) {
+        result.releaseError = `GitHub did not say whether the release ${bareTag} exists, so none was created — run ship_promote again: ${String(unread.stderr || unread.message).trim().slice(0, 200)}`;
       }
       result.release = exists;
     }

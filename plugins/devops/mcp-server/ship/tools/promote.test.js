@@ -368,6 +368,14 @@ describe("ship_promote — tagging", () => {
     expect(creates).toEqual(["v0.113.0"]); // stable/ exists remotely → only bare created
   });
 
+  test("stable: GitHub does not say whether the release exists → none is created, and the result says so", async () => {
+    mockRemote({ "beta/v0.113.0": SHA });
+    ghLib.releaseExists.mockImplementation(() => { throw new Error("HTTP 502"); });
+    const r = await handler(params({ from: "beta", to: "stable" }));
+    expect(ghLib.createRelease).not.toHaveBeenCalled();
+    expect(r).toMatchObject({ success: true, release: null, releaseError: expect.stringMatching(/did not say.*502/) });
+  });
+
   test("stable: release absent after poll → createRelease fallback", async () => {
     mockRemote({ "beta/v0.113.0": SHA });
     ghLib.releaseExists.mockReturnValue(false);

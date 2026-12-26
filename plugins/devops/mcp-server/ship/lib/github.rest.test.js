@@ -6,7 +6,7 @@ vi.mock("node:child_process", () => ({
 }));
 
 import { execFileSync } from "node:child_process";
-import { createPR, mergePR, findExistingPR, watchPRChecks, markPRReady, getRemoteTagRest, useRestTransport, resetGhTransport } from "./github.js";
+import { compareCommits, releaseExists, createPR, mergePR, findExistingPR, watchPRChecks, markPRReady, getRemoteTagRest, useRestTransport, resetGhTransport } from "./github.js";
 import { isPermanentPushError, tagHandoff } from "./tag-handoff.js";
 
 const PROXY_REFUSAL = Object.assign(new Error("gh failed"), { stderr: "GraphQL: request rejected by the GitHub proxy" });
@@ -271,6 +271,26 @@ describe("the tag the proxy refuses goes to the owner hand-off", () => {
     expect(h.runWhere).toMatch(/local clone/);
     expect(h.commands).toContain("git push origin alpha/v1.2.3");
     expect(tagHandoff({ channelTag: "alpha/v1.2.3", channel: "alpha", version: "1.2.3", base: "main", permanent: true, cloud: false }).runWhere).toBeUndefined();
+  });
+});
+
+describe("releaseExists and compareCommits", () => {
+  const fail = (stderr) => Object.assign(new Error("gh failed"), { stderr });
+  test.each(["", "true"])("only GitHub's own answer means there is no release (cloud: '%s')", (cloud) => {
+    vi.stubEnv("CLAUDE_CODE_REMOTE", cloud);
+    route({ "gh": fail(cloud ? "gh: Not Found (HTTP 404)" : "release not found") });
+    expect(releaseExists("v1.0.0")).toBe(false);
+    route({ "gh": fail("error connecting to api.github.com") });
+    expect(() => releaseExists("v1.0.0")).toThrow();
+    route({ "gh": { id: 1 } });
+    expect(releaseExists("v1.0.0")).toBe(true);
+  });
+
+  test("a comparison without a status throws", () => {
+    route({ "gh api": { status: "ahead" } });
+    expect(compareCommits("abc", "main")).toBe("ahead");
+    route({ "gh api": {} });
+    expect(() => compareCommits("abc", "main")).toThrow();
   });
 });
 
