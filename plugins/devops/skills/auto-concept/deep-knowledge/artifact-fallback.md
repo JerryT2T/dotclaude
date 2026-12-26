@@ -169,7 +169,11 @@ in this order of preference:
 - **The person says so** ("fertig", "lies die Entscheidungen", any message
   that continues the concept) → § Read back. The post with the link says once:
   "tell me here when you have decided".
-- **A watcher while the session lives.** No Claude Project thread can be woken
+- **Cloud container** (`CLAUDE_CODE_REMOTE=true`): the watcher agent and the cron below die with
+  the container — start neither (skip `watch`, also the one `digest` prints). Call `send_later`
+  (30 minutes, prompt opening `Read-back check`, re-armed after a check without a submission); refused →
+  the hand-off post says "tell me here when you have decided" and promises no read-back.
+- **A watcher while the session lives** (not in the cloud). No Claude Project thread can be woken
   by the page, neither a local nor a cloud one (`watch` answers `not_armed` /
   `no_address` in a project cloud thread, 2026-12-14, #1285), so after posting
   the link the session starts its own wake:

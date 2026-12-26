@@ -24,7 +24,10 @@ the sections below.
    > Seite liegt unter `docs/concepts/<file>.html` auf `<branch>`. In einer
    > Desktop-Session auf diesem Branch „öffne das Concept `<file>`" sagen,
    > dann startet die Bridge und die Live-Runde läuft.
-4. **No bridge, no crons, no Edge start** in this session; the sidebar keeps
+4. **In a Claude Projects thread** without the Artifact tool: no Desktop session line. Ask the page's
+   questions as `mcp__hearthbot__request_decision` cards, one per decision, its recommended option marked
+   (no such tool: one numbered `post_message`), and name the pushed page file.
+5. **No bridge, no crons, no Edge start** in this session; the sidebar keeps
    its normal outcome prefix (no compass — nothing waits on a page here).
    The completion card reports the page under `changes` and the hand-off as
    its one `open` item; it carries no `concept` field.

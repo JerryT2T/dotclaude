@@ -55,6 +55,8 @@ const path = require('path');
 const page = require('./lib/concept-artifact-page');
 const { patchCsp } = require('./lib/concept-csp');
 const W = require('./lib/concept-watcher');
+const { isCloud } = require('../hooks/lib/environment');
+const { CLOUD_WAKE } = require('../hooks/lib/concept-armed');
 
 const START = '<!-- concept-artifact:wrapper:start -->';
 const END = '<!-- concept-artifact:wrapper:end -->';
@@ -550,6 +552,7 @@ function watch(opts, now = Date.now()) {
   if (!rec || !URL_RE.test(String(rec.url || ''))) return { ok: false, reason: 'no record with an artifact url: run record first' };
   if (rec.open !== true) return { ok: false, reason: 'this concept is closed' };
   if (foreignOwner(rec, opts.root)) return { ok: false, foreign: true, reason: 'this concept belongs to another project folder' };
+  if (isCloud()) return { ok: false, cloud: true, reason: CLOUD_WAKE };
   const page = rec.page || opts.page;
   const root = path.resolve(opts.root || process.cwd());
   if (!W.isShellSafe(page, root, __filename)) {
