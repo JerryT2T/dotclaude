@@ -924,7 +924,7 @@ export function cardWidgetTemplate(model, repoUrl, env = process.env) {
   const d = cardWidgetData(model, repoUrl);
   // `<` never appears raw inside the JSON, so no `</script>` can close it early.
   const json = JSON.stringify(d).replace(/</g, `${BACKSLASH}u003c`);
-  const h3 = d.ti ? `<h3 class="card-title" style="margin:0 0 4px;font-size:16px;font-weight:500">${escapeHtml(d.ti)}</h3>` : "";
+  const h3 = d.ti ? `<h3 class="card-title" style="margin:0 0 4px;font-size:16px;font-weight:500;overflow-wrap:anywhere">${escapeHtml(d.ti)}</h3>` : "";
   return [
     summaryHtml(d.l),
     `${answerBlock(model)}<div id="dc-card">${h3}</div>`,

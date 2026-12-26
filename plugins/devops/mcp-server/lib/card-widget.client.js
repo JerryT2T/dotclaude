@@ -27,7 +27,7 @@
  *   points · ts thread status line (Claude Projects thread card) · bt buttons [{l, i icon, p prompt, tp, pr primary}] · tx texts
  *   {sent, failed, sk skipped, open {pre, tip, sent}}
  *
- * @version 1.3.0
+ * @version 1.3.1
  */
 /* global window, document */
 (function (root) {
@@ -92,6 +92,20 @@
     return html.replace(/\*\*(⚠[^*<>]*)\*\*/g, function (m, t) {
       return '<b class="card-warn" style="font-weight:600;color:' + COLOR.red + '">' + t + "</b>";
     });
+  }
+
+  /** `code` and **bold** in already escaped card text, outside tags only: an attribute never gains markup.
+   *  Bold needs a free-standing pair, so a glob ("src/**" + "/x") stays as written. */
+  function inlineMarks(html) {
+    var code = '<code style="font-family:var(--font-mono, ui-monospace, monospace);font-size:.9em;color:var(--text-primary);padding:1px 4px;border-radius:4px;background:color-mix(in srgb, var(--text-primary) 9%, transparent)">$1</code>';
+    return html.split(/(<[^>]*>)/).map(function (part) {
+      if (part.charAt(0) === "<") return part;
+      return part
+        .replace(/`[^`]*`|(^|[^\w/*])\*\*(?=\S)([^*]*[^\s*])\*\*(?![\w/*])/g, function (m, pre, t) {
+          return t === undefined ? m : pre + '<b style="font-weight:600">' + t + "</b>";
+        })
+        .replace(/`([^`<]+)`/g, code);
+    }).join("");
   }
 
   /** Escape a text line and make every http(s) URL clickable. */
@@ -177,7 +191,7 @@
       ? '<svg class="card-clock" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="' + COLOR.clock + '" stroke-width="1.2" stroke-linecap="round" aria-hidden="true" style="position:absolute;left:4px;top:1px;--d:' + roll + "px;--r:" + Math.round(roll / 31.4 * 360) + 'deg"><circle cx="5" cy="5" r="4"></circle><path d="M5 2.7V5l1.6 1"></path></svg>'
       : "";
     return [
-      '<span class="card-budget" tabindex="0" role="img" aria-label="' + esc(b.tp || b.lb) + '" data-tip="' + esc(b.tp || "") + '" data-tip-tier="label" style="display:inline-flex;align-items:center;gap:8px">',
+      '<span class="card-budget" tabindex="0" role="img" aria-label="' + esc(b.tp || b.lb) + '" data-tip="' + esc(b.tp || "") + '" data-tip-tier="label" style="display:inline-flex;flex-wrap:wrap;max-width:100%;align-items:center;gap:2px 8px">',
       '<span style="font-size:13px;color:var(--text-primary);min-width:48px">' + esc(b.lb) + "</span>",
       '<span style="position:relative;display:inline-block;width:' + BAR_W + "px;height:12px;background:" + COLOR.track + ';border-radius:5px">',
       '<span class="card-time-fill" style="position:absolute;left:0;top:0;bottom:0;width:' + elapsed + "%;background:" + COLOR.fillLilac + ";border-radius:" + (ahead ? "5px 0 0 5px" : "5px") + '"></span>',
@@ -237,7 +251,7 @@
 
   function glyphLineHtml(cls, inner, size, margin) {
     size = size || 14; margin = margin || "4px 0";
-    return '<div class="' + cls + '" style="display:flex;gap:4px;margin:' + margin + ";padding-left:6px;font-size:" + size + 'px;line-height:1.5;color:var(--text-secondary)"><span style="color:' + COLOR.lilac + ';font-weight:500;flex:none;width:8px">›</span><span>' + inner + "</span></div>";
+    return '<div class="' + cls + '" style="display:flex;gap:4px;margin:' + margin + ";padding-left:6px;font-size:" + size + 'px;line-height:1.5;color:var(--text-secondary)"><span style="color:' + COLOR.lilac + ';font-weight:500;flex:none;width:8px">›</span><span style="min-width:0">' + inlineMarks(inner) + "</span></div>";
   }
 
   function resultLinesHtml(lines, tx) {
@@ -271,7 +285,7 @@
 
   function titleHtml(title, at) {
     if (!title) return "";
-    var h3 = '<h3 class="card-title" style="margin:0 0 4px;font-size:16px;font-weight:500">' + esc(title) + "</h3>";
+    var h3 = '<h3 class="card-title" style="margin:0 0 4px;font-size:16px;font-weight:500;min-width:0">' + inlineMarks(esc(title)) + "</h3>";
     if (!at) return h3;
     return '<div class="card-title-row" style="display:flex;justify-content:space-between;align-items:baseline;gap:12px">' + h3 + '<span class="card-time" style="flex:none;font-size:12px;color:var(--text-secondary);font-variant-numeric:tabular-nums">' + esc(at) + "</span></div>";
   }
@@ -293,7 +307,7 @@
 
   function buttonsRowHtml(bt) {
     if (!Array.isArray(bt) || !bt.length) return "";
-    var base = "display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border:0.5px solid var(--border-strong);border-radius:var(--radius);font-size:13px;line-height:1.2;cursor:pointer;user-select:none;background:transparent;color:var(--text-primary);height:30px;box-sizing:border-box";
+    var base = "display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border:0.5px solid var(--border-strong);border-radius:var(--radius);font-size:13px;line-height:1.2;cursor:pointer;user-select:none;background:transparent;color:var(--text-primary);min-height:30px;box-sizing:border-box";
     return '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:4px 0 0">' +
       bt.map(function (a, i) {
         var accent = a.pr ? ";border-color:var(--border-accent);color:var(--text-accent)" : "";
@@ -308,7 +322,7 @@
   function blockBHtml(d) {
     return [
       '<div class="card-box" style="background:var(--bg-accent-muted, rgba(55,138,221,0.10));border-radius:10px;padding:10px 12px;margin-top:10px">',
-      d.h ? '<h3 class="card-heading" style="margin:0 0 4px;font-size:16px;font-weight:500">' + sessionLinks(esc(d.h), d.sl) + "</h3>" : "",
+      d.h ? '<h3 class="card-heading" style="margin:0 0 4px;font-size:16px;font-weight:500">' + inlineMarks(sessionLinks(esc(d.h), d.sl)) + "</h3>" : "",
       d.cx ? String(d.cx).split("\n").map(function (l) { return glyphLineHtml("card-context", sessionLinks(linkify(l.replace(/^›\s*/, ""), d.tx), d.sl), 13, "0 0 4px"); }).join("") : "",
       Array.isArray(d.pt) && d.pt.length
         ? '<div class="card-points" style="margin:2px 0 8px">' + d.pt.map(function (p) { return glyphLineHtml("card-point", warnMarks(linkify(p, d.tx))); }).join("") + "</div>"
@@ -323,7 +337,7 @@
   function render(d) {
     return [
       STYLE,
-      '<div class="card-surface" style="position:relative;background:rgba(55,138,221,0.06);border-radius:12px;padding:12px 16px 12px">',
+      '<div class="card-surface" style="position:relative;background:rgba(55,138,221,0.06);border-radius:12px;padding:12px 16px 12px;overflow-wrap:anywhere">',
       blockAHtml(d),
       blockBHtml(d),
       "</div>",
