@@ -1167,6 +1167,15 @@ describe("design-round differentiation (validation-gate.md V7 / V8 / P34)", () =
     expect(findIdenticalFirstScreens(round([design("d1", [empty]), design("d2", [empty])]))).toEqual([]);
   });
 
+  test("element questions in a round without a desktop view are warned about", () => {
+    const anno = '<div class="anno-layer" data-anno-layer><div data-anno="a1"></div></div>';
+    const kinds = (views, extra) => findDesignAuthoringWarnings(round([design("d1", [screen("Home", body(extra))])])
+      .replace("data-design-set", `data-viewports="${views}" data-design-set`)).map((x) => x.kind);
+    expect(kinds("phone", anno)).toContain("anno-no-desktop-view");
+    expect(kinds("desktop phone", anno)).not.toContain("anno-no-desktop-view");
+    expect(kinds("phone", "")).not.toContain("anno-no-desktop-view");
+  });
+
   test("a live design round that opens empty blocks; one the engine can show does not", () => {
     const live = (ds) => round(ds).replace('data-iteration="1"', 'data-iteration="1" data-active');
     const kinds = (h) => findBlankDesignRounds(h).map((x) => x.kind);

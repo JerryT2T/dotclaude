@@ -1288,6 +1288,15 @@ function findDesignAuthoringWarnings(html) {
       cur.designs.push({ id: m[3], tag: m[0], at: m.index });
     }
   }
+  // Element questions are drawn in the desktop view only (templates-design.md
+  // § Responsive device views): without one nobody can see or answer them.
+  groups.forEach((g, i) => {
+    const views = g.designs.map(d => attrOf(d.tag, 'data-viewports')).find(Boolean) || attrOf(g.tag, 'data-viewports') || '';
+    if (!views.trim() || /\bdesktop\b/.test(views)) return;
+    if (!/\sdata-anno-layer(?=[\s=>])/i.test(body.slice(g.at, i + 1 < groups.length ? groups[i + 1].at : body.length))) return;
+    warnings.push({ kind: 'anno-no-desktop-view', at: g.at,
+      why: `iteration ${g.n}: data-viewports="${views}" has no desktop view, but the round carries [data-anno-layer] questions — they show in the desktop view only, so the user never sees them. Add "desktop" or ask in the notes instead (templates-design.md § Responsive device views)` });
+  });
   for (const g of groups) {
     if (g.designs.length < 2) continue;
     const set = attrOf(g.tag, 'data-design-set');
