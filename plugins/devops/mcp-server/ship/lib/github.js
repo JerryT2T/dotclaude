@@ -443,7 +443,7 @@ function mergePRWith(prNumber, base, opts, flags) {
   try {
     viaGh(() => gh(args, opts), () => {
       // REST merge (#1202): PUT …/merge, then the branch delete gh's --delete-branch did.
-      const r = ghApi("PUT", `repos/{owner}/{repo}/pulls/${prNumber}/merge`, { merge_method: strategy }, opts);
+      const r = ghApi("PUT", `repos/{owner}/{repo}/pulls/${prNumber}/merge`, { merge_method: strategy, ...(flags.headSha ? { sha: flags.headSha } : {}) }, opts);
       if (r && r.merged === false) throw new Error(r.message || "merge refused");
       restMerged = true;
     });
@@ -793,11 +793,16 @@ export function watchPRChecks(prNumber, opts, {
  * failure is rethrown so a caller never mistakes an outage for "not there".
  * @returns {{ exists: boolean, sha?: string }}
  */
-export function getRemoteTagRest(tag, opts = {}) {
+export function getRemoteTagRest(tag, opts = {}, { commit = false } = {}) {
   const path = tag.split("/").map(encodeURIComponent).join("/");
   try {
     const ref = ghApi("GET", `repos/{owner}/{repo}/git/ref/tags/${path}`, undefined, opts);
-    return ref && ref.ref === `refs/tags/${tag}` ? { exists: true, sha: ref.object?.sha } : { exists: false };
+    if (!ref || ref.ref !== `refs/tags/${tag}`) return { exists: false };
+    const found = { exists: true, sha: ref.object?.sha };
+    if (!commit) return found;
+    // An annotated tag names its own object; the commit is one step further.
+    const target = ref.object?.type === "tag" ? ghApi("GET", `repos/{owner}/{repo}/git/tags/${found.sha}`, undefined, opts)?.object?.sha : found.sha;
+    return { ...found, commit: target || null };
   } catch (e) {
     // Only a real 404 ("Not Found (HTTP 404)") means absent; other "not found"
     // texts (an unknown host, a missing binary) are outages and rethrow.

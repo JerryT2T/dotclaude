@@ -65,6 +65,12 @@ export function porcelainLines(cwd) {
   } catch { return null; }
 }
 
+/** Merging `head` into `base` changes nothing: all of it is in `base` already. */
+function addsNothing(head, base, opts) {
+  const merged = gitTry(["merge-tree", "--write-tree", base, head], opts);
+  return !!merged && merged.trim().split("\n")[0] === gitTry(["rev-parse", `${base}^{tree}`], opts)?.trim();
+}
+
 /**
  * Keep-mode after a merged ship (#942): the squash landed on `origin/<base>`,
  * the remote branch is gone, but the kept local branch still carries the
@@ -102,6 +108,15 @@ export function syncKeptBranch(cwd, branch, base) {
   if (!headSha || !baseSha) return { synced: false, reason: "unresolved-ref" };
   if (headSha === baseSha) return { synced: false, reason: "already-on-base" };
   if (gitTry(["rev-parse", `${headSha}^{tree}`], opts) !== gitTry(["rev-parse", `${baseSha}^{tree}`], opts)) {
+    // A cloud thread goes on working on this very branch. Another ship that landed next to this
+    // one makes the trees differ; when merging the branch would add nothing, all of it landed.
+    if (process.env.CLAUDE_CODE_REMOTE === "true" && addsNothing(headSha, baseSha, opts)) {
+      try { gitArgs(["reset", "--keep", baseSha], opts); } catch (e) {
+        return { synced: false, reason: `reset failed: ${String(e && e.message).split("\n")[0]}` };
+      }
+      gitTry(["branch", "--unset-upstream", branch], opts);
+      return { synced: true, from: headSha, to: baseSha };
+    }
     return { synced: false, reason: "tree-differs" };
   }
   try {
