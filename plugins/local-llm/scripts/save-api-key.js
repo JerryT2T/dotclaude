@@ -8,7 +8,8 @@
  *   local-llm-setup skill.
  *
  * Usage:
- *   node save-api-key.js - [base-url]   # key on stdin (never on the command line)
+ *   node save-api-key.js                # in the user's own terminal: asks for the key, input hidden
+ *   node save-api-key.js - [base-url]   # key on stdin
  *
  * Writes to: ~/.claude/local-llm/config.json
  *
@@ -28,13 +29,42 @@ function readStdin() {
   try { return require('node:fs').readFileSync(0, 'utf8'); } catch { return ''; }
 }
 
-(async () => {
-  // The key comes from stdin so it never reaches a shell command line or the process list.
-  const apiKey = (process.argv[2] === '-' ? readStdin() : '').trim();
+/** One line typed or pasted at a terminal, never echoed. Resolves null on Ctrl+C / Ctrl+D. */
+function askHidden(input = process.stdin, output = process.stderr) {
+  return new Promise((resolve) => {
+    let line = '';
+    output.write('AnythingLLM API key (input stays hidden, Enter to save): ');
+    input.setRawMode(true);
+    input.setEncoding('utf8');
+    const done = (value) => {
+      input.off('data', onData);
+      input.setRawMode(false);
+      input.pause();
+      output.write('\n');
+      resolve(value);
+    };
+    // Terminals may wrap a paste in ESC[200~ … ESC[201~.
+    const onData = (chunk) => {
+      for (const ch of chunk.replace(/\x1b\[20[01]~/g, '')) {
+        if (ch === '\r' || ch === '\n') { done(line); return; }
+        if (ch === '\u0003' || ch === '\u0004') { done(null); return; }
+        if (ch === '\u007f' || ch === '\b') line = line.slice(0, -1);
+        else line += ch;
+      }
+    };
+    input.on('data', onData);
+    input.resume();
+  });
+}
+
+async function main() {
+  const arg = process.argv[2];
+  const typed = arg === '-' ? readStdin() : arg === undefined && process.stdin.isTTY ? await askHidden() : '';
+  const apiKey = (typed || '').trim();
   const baseUrlArg = (process.argv[3] || '').trim();
 
   if (!apiKey) {
-    process.stdout.write(JSON.stringify({ ok: false, error: 'No API key provided on stdin (usage: save-api-key.js - [base-url]).' }));
+    process.stdout.write(JSON.stringify({ ok: false, error: 'No API key given. Run save-api-key.js in a terminal and enter it, or pass it on stdin: save-api-key.js - [base-url].' }));
     process.exit(1);
   }
 
@@ -115,7 +145,13 @@ function readStdin() {
       : `Workspace creation failed or pending. It will retry on next SessionStart.`,
     configPath: USER_CONFIG_PATH,
   }));
-})().catch((err) => {
-  process.stdout.write(JSON.stringify({ ok: false, error: err.message }));
-  process.exit(1);
-});
+}
+
+if (require.main === module) {
+  main().catch((err) => {
+    process.stdout.write(JSON.stringify({ ok: false, error: err.message }));
+    process.exit(1);
+  });
+}
+
+module.exports = { askHidden };
