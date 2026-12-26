@@ -257,6 +257,23 @@ describe("waitUntilQuiet", () => {
   });
 });
 
+describe("CLI", () => {
+  test("check counts a burn that waits for its window, as the library call does", () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "sessions-cli-"));
+    const now = Date.now();
+    fs.mkdirSync(path.join(home, ".claude", "sessions"), { recursive: true });
+    fs.writeFileSync(path.join(home, ".claude", "sessions", `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: "burn1", status: "idle", startedAt: now, statusUpdatedAt: now - 60 * MIN }));
+    const activity = path.join(home, "activity.json");
+    fs.writeFileSync(activity, JSON.stringify({ id: "a", startedAt: iso(now - 60 * MIN), sessions: { burn1: { id: "burn1", project: "C:/Users/Jörg/repo", status: "paused", heartbeatAt: iso(now - 10 * MIN), resumeAt: iso(now + 60 * MIN) } } }));
+    const r = require("child_process").spawnSync(process.execPath, [require.resolve("./sessions-active.js"), "check", "--all"], {
+      encoding: "utf8", env: { ...process.env, HOME: home, USERPROFILE: home, DEVOPS_BURN_ACTIVITY: activity },
+    });
+    fs.rmSync(home, { recursive: true, force: true });
+    expect(JSON.parse(r.stdout).active).toMatchObject([{ id: "burn1", why: "burn-pause" }]);
+    expect(r.status).toBe(3);
+  });
+});
+
 describe("selfIdsFrom", () => {
   test("env and --self are the caller; --all counts everybody", () => {
     expect(sa.selfIdsFrom(["check", "--self", "x"], { CLAUDE_CODE_SESSION_ID: "e" })).toEqual(["e", "x"]);

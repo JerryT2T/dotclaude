@@ -426,9 +426,10 @@ async function main(argv) {
   }
 }
 
-if (require.main === module) main(process.argv.slice(2)).then(c => process.exit(c));
-
 module.exports = {
   check, waitUntilQuiet, verdictFor, parseTail, cronFireAt, readRecords, indexTranscripts, transcriptOf, shortName, projectOf, cwdOfTail, selfIdsFrom,
   EXIT_ACTIVE, STALL_MS, TASK_QUIET_MS, ASK_GRACE_MS, SOON_MS, FRESH_MS, WAITER_RE,
 };
+
+// After the exports: check() reads burn-activity.js, which requires this module back.
+if (require.main === module) main(process.argv.slice(2)).then(c => process.exit(c));
