@@ -21,6 +21,17 @@ describe("issue-match audit regressions", () => {
     expect(IM.matchIssues(issues, "debug", { threshold: 0.5 })).toHaveLength(1);
   });
 
+  test("words without a topic match nothing", () => {
+    const issues = [
+      { number: 1, title: "[FEATURE] Weiterleitung nach dem Login", labels: [] },
+      { number: 3, title: "[FEATURE] Export der Daten mit dem Kalender und den Kontakten für die App", labels: [] },
+    ];
+    const ask = (q) => IM.matchIssues(issues, q, { threshold: IM.MATCH_ASK_MIN }).map((i) => i.number);
+    expect(ask("weiter")).toEqual([]);
+    expect(ask("mach die Doku und den Server für die Kunden")).toEqual([]);
+    expect(ask("schau dir das mit dem Login an")).toEqual([1]);
+  });
+
   test("future timestamps are rejected", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "im-"));
     IM.writeCache("https://github.com/a/b", [{ number: 1, title: "x", labels: [] }], { dir, now: 10_000_000 });

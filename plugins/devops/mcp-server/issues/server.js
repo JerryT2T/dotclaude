@@ -20,7 +20,7 @@
  */
 
 import { execFile } from "node:child_process";
-import { tokenize, scoreIssue, resolveCwd, normalizeCwd, lruGet, matchIssuesShape, ISSUE_LIST_LIMIT } from "./matching.js";
+import { matchIn, resolveCwd, normalizeCwd, lruGet, matchIssuesShape, ISSUE_LIST_LIMIT } from "./matching.js";
 import { createRequire } from "node:module";
 
 // The hook side reads this copy (prompt.issue.detect scores the first prompt
@@ -43,14 +43,14 @@ const WARMUP_DELAY_MS = 2_000;
 
 // One cache per project directory: the server process runs in the plugin
 // folder, so every gh/git call must be pointed at the user's project via cwd.
-/** @type {Map<string, {issues: object[], lastRefresh: number, inFlight: Promise<void>|null, truncated: boolean}>} */
+/** @type {Map<string, {issues: object[], lastRefresh: number, inFlight: Promise<void>|null, truncated: boolean, error: string}>} */
 const caches = new Map();
 const NO_CWD = "\0";
 
 // Keys are normalizeCwd() output (or NO_CWD); the Map is capped LRU so the
 // refresh interval never fans out over an unbounded set of directories.
 function cacheFor(cwd) {
-  return lruGet(caches, cwd || NO_CWD, () => ({ issues: [], lastRefresh: 0, inFlight: null, truncated: false }));
+  return lruGet(caches, cwd || NO_CWD, () => ({ issues: [], lastRefresh: 0, inFlight: null, truncated: false, error: "" }));
 }
 
 /**
@@ -74,6 +74,7 @@ function fetchIssues(cwd) {
       (err, stdout) => {
         if (err) {
           process.stderr.write(`[issues-mcp] Failed to fetch issues: ${err.message}\n`);
+          c.error = (String(err.stderr || "").trim() || err.message).split("\n")[0].slice(0, 200);
           // Keep stale cache if available. lastRefresh stays put so the next
           // call retries instead of trusting an empty cache for the refresh window.
           resolve();
@@ -88,9 +89,11 @@ function fetchIssues(cwd) {
           }));
           c.truncated = c.issues.length >= ISSUE_LIST_LIMIT;
           c.lastRefresh = Date.now();
+          c.error = "";
           process.stderr.write(`[issues-mcp] Cached ${c.issues.length} open issues\n`);
           persistCache(c.issues, cwd);
         } catch (e) {
+          c.error = "unparsable issue list";
           process.stderr.write(`[issues-mcp] Unparsable issue list: ${e.message}\n`);
         }
         resolve();
@@ -123,14 +126,7 @@ async function ensureCache(cwd) {
 async function matchIssues(query, maxResults = 3, threshold = 0.25, cwd) {
   await ensureCache(cwd);
 
-  const queryTokens = tokenize(query);
-  if (queryTokens.length === 0) return [];
-
-  return cacheFor(cwd).issues
-    .map((issue) => ({ ...issue, confidence: scoreIssue(issue, queryTokens) }))
-    .filter((i) => i.confidence >= threshold)
-    .sort((a, b) => b.confidence - a.confidence)
-    .slice(0, maxResults);
+  return matchIn(cacheFor(cwd).issues, query, { maxResults, threshold });
 }
 
 // ---------------------------------------------------------------------------
@@ -162,6 +158,8 @@ export function registerIssueTools(server, z) {
           cached_issues: c.issues.length,
           // true: the open-issue list hit the fetch limit, older issues are unmatched
           truncated: c.truncated,
+          // GitHub did not answer: no matches means unknown here, not "none".
+          ...(c.error ? { fetch_error: c.error } : {}),
           cache_age_s: c.lastRefresh ? Math.round((Date.now() - c.lastRefresh) / 1000) : null,
         };
         return {
