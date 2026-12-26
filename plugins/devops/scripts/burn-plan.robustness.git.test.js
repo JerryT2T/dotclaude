@@ -437,6 +437,14 @@ describe("a damaged state file", () => {
     fs.writeFileSync(file, '{"version":2}');
     expect(run(["gate"]).stdout).toMatch(/no task lists/);
   });
+
+  test("of the first version is named as such, and can be closed", () => {
+    git(repo, "checkout", "-q", "-b", "feat/x");
+    writeUsage();
+    fs.writeFileSync(path.join(repo, "BURN-STATE.json"), JSON.stringify({ version: 1, slug: "s", integrationBranch: "feat/x", queue: [{ id: "T1" }], inFlight: [] }));
+    for (const args of [["gate"], ["resumed", "--trigger=manual", "--choice=continue"]]) expect(run(args).stdout).toMatch(/another version \(1\).*state finish/);
+    expect(run(["state", "finish"]).code).toBe(0);
+  });
 });
 
 describe("AUD-C049/C050 — strict CLI knobs", () => {
