@@ -669,6 +669,22 @@ function syncGitignore(ctx) {
   } catch { /* no .gitignore — the code-level denylist still holds */ }
 }
 
+/** Setup needs the allowlist in place; a hand-made .gitignore is kept beside it. @returns {string|null} its new name */
+function replaceGitignore(ctx) {
+  const file = inClaude(ctx, '.gitignore');
+  let cur = '';
+  try { cur = fs.readFileSync(file, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  let kept = null;
+  if (cur.trim() && !cur.startsWith(GITIGNORE_HEADER)) {
+    for (let n = 0; !kept; n++) {
+      const name = `.gitignore.before-backup${n ? `-${n}` : ''}`;
+      try { fs.copyFileSync(file, inClaude(ctx, name), fs.constants.COPYFILE_EXCL); kept = name; } catch (e) { if (e.code !== 'EEXIST') throw e; }
+    }
+  }
+  fs.writeFileSync(file, renderGitignore());
+  return kept;
+}
+
 function runOnce(ctx, s) {
   if (!fs.existsSync(inClaude(ctx, '.git'))) return fail(ctx, 'setup', 'no git repo in ~/.claude — run setup');
   syncGitignore(ctx);
@@ -947,7 +963,8 @@ function setup(opts = {}) {
   const localProblem = ensureLocalRepo(ctx, resolved.target === 'github' ? resolved.settings.repo : null);
   if (localProblem) return stop(localProblem);
 
-  fs.writeFileSync(inClaude(ctx, '.gitignore'), renderGitignore());
+  let kept;
+  try { kept = replaceGitignore(ctx); } catch (e) { return stop(`could not replace ~/.claude/.gitignore: ${e.message}`); }
 
   const job = scheduler.registerJob({
     name: JOB_NAME,
@@ -968,6 +985,7 @@ function setup(opts = {}) {
   const first = runBackup(opts);
   const lines = [
     `home-backup: ${resolved.where}, daily job ${JOB_NAME} at ${JOB_TIME} (${job.method})`,
+    ...(kept ? [`your own ~/.claude/.gitignore was replaced by the backup's allowlist, the old one is kept as ~/.claude/${kept}`] : []),
     `first run: ${first.status}`,
     ...first.lines,
   ];
