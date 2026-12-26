@@ -4,8 +4,8 @@
  * concept-open.js - the mechanical part of opening a concept page, in two phases.
  *
  *   prepare --cwd <session cwd> --html <rel html> [--slug <s>]
- *     Picks a registry-safe port, claims it, writes <cwd>/.claude/concept-active.json
- *     (fresh owner token), captures the drift baseline and prints
+ *     Picks a registry-safe port, claims it, writes the concept's own state file
+ *     <cwd>/.claude/concept-active.<page>.json (fresh owner token; hooks/lib/concept-state.js), captures the drift baseline and prints
  *     {port, owner, state, url, launch:{server,pulser,waker}} as JSON.
  *     The three launch commands MUST be started by the model as Bash-tool
  *     background tasks (run_in_background: true); a child spawned here would
@@ -30,6 +30,13 @@
  *     then /shutdown. Exits 1 and prints {ok:false,error} when /status does not
  *     echo phase "closed" - run it BEFORE any file move or state-file removal.
  *
+ *   release --state <abs state file> [--owner <token>]
+ *     Forgets a closed concept: its state file and its waker beat. Another
+ *     session's concept (owner token, #417) and the other open concepts stay.
+ *
+ *   pause --state <abs state file> [--owner <token>]
+ *     Sets paused_at (#555, pause-resume.md). Same owner rule.
+ *
  *   open-url --url <https url> [--minimized]
  *     Opens one https URL (a published artifact) in Edge - no bridge. For a
  *     thread on this computer; a cloud session (CLAUDE_CODE_REMOTE=true) has no
@@ -43,6 +50,7 @@ const http = require('http');
 const crypto = require('crypto');
 const { spawnSync, spawn } = require('child_process');
 const choice = require('../hooks/lib/browser-choice');
+const conceptState = require('../hooks/lib/concept-state');
 
 const DIR = __dirname;
 const fwd = (p) => String(p).replace(/\\/g, '/');
@@ -97,12 +105,8 @@ function prepare(opts, deps = {}) {
   if (claim.status !== 0) throw new Error(`port ${port} is owned by another live session - re-run prepare`);
 
   const owner = crypto.randomBytes(4).toString('hex');
-  const state = fwd(path.join(cwd, '.claude', 'concept-active.json'));
   const slug = opts.slug || path.basename(html, '.html').replace(/^\d{4}-\d{2}-\d{2}-/, '');
-  fs.mkdirSync(path.dirname(state), { recursive: true });
-  fs.writeFileSync(state, JSON.stringify({
-    port, html_path: html, slug, owner, started_at: new Date().toISOString(),
-  }, null, 2) + '\n');
+  const state = fwd(conceptState.open(cwd, { port, html_path: html, slug, owner, started_at: new Date().toISOString() }));
 
   // Never blocks: no remote / no repo just means no baseline (gate skips).
   const cap = run('concept-drift.js', ['--capture', '--state', state]);
@@ -180,14 +184,26 @@ function openBrowser(url, { command = null, settleMs = OPEN_SETTLE_MS, browser =
   });
 }
 
+const strArg = (v) => (typeof v === 'string' && v ? v : undefined);
+
+/** `release` / `pause`: one concept's state, never another session's. */
+function settle(cmd, opts) {
+  const state = strArg(opts.state);
+  if (!state) return { ok: false, error: `${cmd} needs --state <abs path>` };
+  if (!conceptState.isStateFile(state)) return { ok: false, error: `not a concept state file: ${state}` };
+  const who = { owner: strArg(opts.owner), port: Number(strArg(opts.port)) || undefined };
+  const res = cmd === 'pause' ? conceptState.pause(state, who) : conceptState.remove(state, who);
+  // Already gone is what a release wants; a pause without a state would be lost silently.
+  return { ok: cmd === 'pause' ? res.paused : res.removed || res.reason === 'gone', ...res };
+}
+
 async function verify(opts, deps = {}) {
   const open = deps.openBrowser || openBrowser;
   const waitMs = deps.waitMs === undefined ? 20000 : deps.waitMs;
   if (!opts.state || opts.state === true) return { ok: false, error: 'verify needs --state <abs path>' };
-  let st;
-  try { st = JSON.parse(fs.readFileSync(opts.state, 'utf8')); } catch (e) {
-    return { ok: false, error: `cannot read state file ${opts.state}: ${e.message}` };
-  }
+  const statePath = conceptState.resolve(opts.state, { owner: strArg(opts.owner) });
+  const st = conceptState.read(statePath);
+  if (!st) return { ok: false, error: `cannot read state file ${opts.state}` };
   if (!st.port || !st.html_path) return { ok: false, error: `state file lacks port/html_path: ${opts.state}` };
   const base = `http://localhost:${st.port}`;
   const url = `${base}/${st.html_path}`;
@@ -241,7 +257,7 @@ async function verify(opts, deps = {}) {
   const minimized = wantsMinimized(opts, deps.env || process.env);
   const err = await open(url, { browser, minimized });
   if (err) return { ok: false, error: err, url };
-  try { fs.writeFileSync(opts.state, JSON.stringify({ ...st, opened_for_run: run }, null, 2)); } catch { /* the page is open; only a later verify would repeat it */ }
+  try { conceptState.write(statePath, { ...(conceptState.read(statePath) || st), opened_for_run: run }); } catch { /* the page is open; only a later verify would repeat it */ }
   return { ok: true, url };
 }
 
@@ -263,9 +279,9 @@ async function close(opts, deps = {}) {
   const sleep = deps.sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
   let port = opts.port && opts.port !== true ? Number(opts.port) : 0;
   if (!port && opts.state && opts.state !== true) {
-    try { port = Number(JSON.parse(fs.readFileSync(opts.state, 'utf8')).port) || 0; } catch (e) {
-      return { ok: false, error: `cannot read state file ${opts.state}: ${e.message}` };
-    }
+    const st = conceptState.read(conceptState.resolve(opts.state, { owner: strArg(opts.owner) }));
+    if (!st) return { ok: false, error: `cannot read state file ${opts.state}` };
+    port = Number(st.port) || 0;
   }
   if (!port) return { ok: false, error: 'close needs --state <abs state file> or --port <n>' };
   let finished = { state: 'closed' };
@@ -321,7 +337,7 @@ async function openUrl(opts, deps = {}) {
   return err ? { ok: false, error: err, url } : { ok: true, opened: true, url, ...(minimized ? { minimized } : {}) };
 }
 
-module.exports = { prepare, verify, close, buildLaunch, parseArgs, openBrowser, openUrl, wantsMinimized };
+module.exports = { prepare, verify, close, settle, buildLaunch, parseArgs, openBrowser, openUrl, wantsMinimized };
 
 if (require.main === module) {
   (async () => {
@@ -342,8 +358,12 @@ if (require.main === module) {
         const res = await close(opts);
         process.stdout.write(JSON.stringify(res) + '\n');
         process.exit(res.ok ? 0 : 1);
+      } else if (cmd === 'release' || cmd === 'pause') {
+        const res = settle(cmd, opts);
+        process.stdout.write(JSON.stringify(res) + '\n');
+        process.exit(res.ok ? 0 : 1);
       } else {
-        process.stderr.write('usage: concept-open.js prepare --cwd <dir> --html <rel> | verify --state <abs path> [--minimized] | open-url --url <https url> [--minimized] | close --state <abs path>|--port <n> [--finished <json>]\n');
+        process.stderr.write('usage: concept-open.js prepare --cwd <dir> --html <rel> | release|pause --state <abs path> [--owner <token>] | verify --state <abs path> [--minimized] | open-url --url <https url> [--minimized] | close --state <abs path>|--port <n> [--finished <json>]\n');
         process.exit(2);
       }
     } catch (e) {

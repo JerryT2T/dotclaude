@@ -159,7 +159,7 @@ Subagents inherit all output contracts:
   pickup waker) are infrastructure, never `pending`; the guard ignores them.
   Real content agents still go into `pending` and are folded into that line.
   Pass `cwd` too — the card then prints the page's `http://localhost:{port}/…`
-  link above the CTA, read from `.claude/concept-active.json`.
+  link above the CTA, read from the concept's state file.
 - **A card rendered while `/do-batch` is collecting says so by itself**:
   with `cwd` passed, the card reads `.claude/batch-mode.json` and swaps its CTA
   for "👉 ➜ 📚 sammelt — {n} Einträge", with the next prompt's fate as context

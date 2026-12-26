@@ -25,7 +25,7 @@ fails, so nothing needs to reserve space for it up front.
 .draft-offline-strip,
 .recovered-notes-strip {
   position: fixed; left: 50%; bottom: calc(var(--an-comp-top, 0px) + 12px); transform: translateX(-50%);
-  z-index: 9000; max-width: min(560px, calc(100vw - 2rem));
+  z-index: 9000; box-sizing: border-box; width: max-content; max-width: min(560px, calc(100vw - 2rem));
   display: flex; align-items: center; gap: .75rem;
   background: var(--panel-bg, #1c2128); color: var(--text-color, #e6edf3);
   border: 1px solid var(--border-color, #30363d);

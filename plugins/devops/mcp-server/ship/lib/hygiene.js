@@ -131,7 +131,7 @@ const TOOLING_ROOT_ENTRY = new RegExp("^(?:AUTONOMOUS-(?:LOG\\.md|REPORT\\.html|
 const CLAUDE_RUNTIME = [
   /^\.claude\/\.ship-(?:watcher\/|in-progress$|lockout$|queue$)/,
   /^\.claude\/batch-(?:activity|mode\.json|watchdog\.lock|handoff\.json)$/,
-  /^\.claude\/(?:strict-mode|concept-active|session-opened-files|token-config|auto-guide-active|devops-config)\.json$/,
+  /^\.claude\/(?:strict-mode|concept-active(?:\.[\w-]+)?|session-opened-files|token-config|auto-guide-active|devops-config)\.json$/,
   /^\.claude\/run-contract\./,
   /^\.claude\/(?:project-map\.md|scheduled_tasks\.lock|settings\.local\.json)$/,
   /^\.claude\/(?:\.cache|devops-livebrief|devops-concept|handoffs|skill-usage)\//,

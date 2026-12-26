@@ -350,6 +350,24 @@ describe("choices belong to their round", () => {
     expect(values(w, 2)).toEqual(AUTHORED);
     expect(Object.keys(readBlob(w)).filter((k) => k in LEGACY)).toEqual([]);
   });
+
+  const strip = (w) => w.document.querySelector(".recovered-notes-strip:not([hidden])");
+  test("a dropped choice that differs from the preselection is named until dismissed", () => {
+    const w = page(2, LEGACY);
+    expect(strip(w).textContent).toMatch(/eval-a.*agree.*days.*prio/);
+    const again = page(2, readBlob(w));
+    expect(strip(again), "a reload keeps the notice").toBeTruthy();
+    strip(again).querySelector("button").click();
+    expect(strip(page(2, readBlob(again)))).toBeNull();
+  });
+
+  test("no notice when the old choice equals the preselection, the round has its own, or never offered it", () => {
+    const same = { "input:eval-a:discard": false, "input:eval-a:include": true, "input:agree:on": false, "range:days": "5", "select:prio": "low" };
+    expect(strip(page(2, same))).toBeNull();
+    expect(strip(page(2, { "select:prio": "high", "select:i2:prio": "low" }))).toBeNull();
+    expect(strip(page(2, { "select:prio": "gone" }))).toBeNull();
+    expect(strip(page(1, LEGACY)), "round 1 carries them over").toBeNull();
+  });
 });
 
 describe("comment durability — the bridge mirror", () => {

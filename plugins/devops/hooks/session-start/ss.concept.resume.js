@@ -6,8 +6,8 @@
  * @plugin devops
  * @description Recover an open concept session after a Claude restart, and age out
  *   orphan concept stores (7 days, a kept spec 30 days — sweepConceptStores).
- *   Reads `.claude/concept-active.json` (written by /auto-concept Step 3),
- *   probes the bridge server to confirm it is still running, and instructs
+ *   Reads the state file of every open concept (hooks/lib/concept-state.js; written
+ *   by /auto-concept Step 3), each on its own: probes its bridge, and instructs
  *   Claude to re-arm everything that watches it — the two detached background
  *   tasks (keepalive pulser, pickup waker; no backstop cron since it woke the
  *   model every 15 min for nothing) — plus pick up
@@ -20,25 +20,24 @@
  *   server is a background Bash task too, and it used to stay dead until
  *   someone noticed the red indicator.
  *
- *   Trust model: `.claude/concept-active.json` is treated as a per-project
+ *   Trust model: a concept state file is treated as a per-project
  *   state file, NOT as authenticated control input. We accept that anyone
  *   with write access to the project tree can author it, but we do NOT let
  *   `html_path` steer Claude at arbitrary paths — it must be a clean
  *   relative path under `docs/concepts/` and end in `.html`. The file is
  *   also gitignored so a malicious branch cannot smuggle one in via PR.
  *
- *   Multi-session caveat: this hook does not coordinate ownership across
- *   parallel Claude sessions on the same project. If two sessions are open,
- *   both will arm a polling cron and both may process the same submission;
- *   the bridge's optimistic /reset (409 on version mismatch) prevents data
- *   loss but cannot prevent duplicate Step 5 work. This is a known limit —
- *   the realistic case (one user, one active session per worktree) is
- *   the only one we optimize for.
+ *   Parallel sessions: a concept whose waker belongs to another LIVING Claude
+ *   process (the beat file's `owner_pid`) is that session's and is left alone.
+ *   A watcher of an older plugin copy records no process; then both sessions
+ *   may process the same submission, and the bridge's optimistic /reset (409
+ *   on version mismatch) prevents data loss but not duplicate Step 5 work.
  */
 
 const fs = require('fs');
 const path = require('path');
 const http = require('http');
+const conceptState = require('../lib/concept-state');
 
 // The session's directory, not the hook process's: Desktop starts hooks of a
 // worktree session in the repo root (see hook-input sessionCwd).
@@ -51,11 +50,13 @@ const sessionCwd = sessionInput.cwd;
  * A session started in a parent folder (no repo) or a repo root has no state
  * file of its own when the concept runs in a linked worktree below it
  * (`<base>/.claude/worktrees/<wt>/` or `<base>/<repo>/.claude/worktrees/<wt>/`),
- * so look there: the most recently written state file wins. Bounded scan.
+ * so look there: every worktree with a state file counts, the most recently
+ * written first. Bounded scan.
+ * @returns {string[]} never empty: `base` itself when nothing is open
  */
-function findConceptRoot(base) {
-  const has = d => { try { return fs.statSync(path.join(d, '.claude', 'concept-active.json')).mtimeMs; } catch { return 0; } };
-  if (has(base)) return base;
+function findConceptRoots(base) {
+  const has = d => Math.max(0, ...conceptState.list(d).map(e => e.mtimeMs));
+  if (conceptState.any(base)) return [base];
   const subdirs = d => { try { return fs.readdirSync(d, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => path.join(d, e.name)); } catch { return []; } };
   const candidates = [];
   const wtsOf = repo => subdirs(path.join(repo, '.claude', 'worktrees'));
@@ -64,16 +65,19 @@ function findConceptRoot(base) {
     if (path.basename(repo).startsWith('.')) continue;
     candidates.push(...wtsOf(repo));
   }
-  let best = null; let bestM = 0;
-  for (const c of candidates) { const m = has(c); if (m > bestM) { best = c; bestM = m; } }
-  return best || base;
+  const found = candidates.map(c => [c, has(c)]).filter(([, m]) => m > 0).sort((a, b) => b[1] - a[1]).map(([c]) => c);
+  return found.length ? found : [base];
 }
-const cwd = findConceptRoot(sessionCwd);
-const STATE_PATH = path.join(cwd, '.claude', 'concept-active.json');
+const findConceptRoot = (base) => findConceptRoots(base)[0];
+const roots = findConceptRoots(sessionCwd);
+const cwd = roots[0];
+const STATE_PATH = conceptState.legacyPath(cwd);
 
 // Age-out: if a state file is older than 24h and the server is gone,
 // we just delete the orphan. Real concept sessions almost never run that long.
 const STALE_AFTER_MS = 24 * 60 * 60 * 1000;
+// A waker writes its beat on every poll (20 s); older, it may be a leftover.
+const BEAT_FRESH_MS = 90 * 1000;
 
 /**
  * Validate the html_path field. Constraints:
@@ -126,27 +130,36 @@ function isPaused(state) {
 }
 
 /**
- * The state file, or null. A file that PARSES but fails the schema is
+ * The open concepts of `root`. A file that PARSES but fails the schema is
  * deleted on the way out: nothing can ever resume it, and left alone it
  * outlives every session — the completion card read one such corpse (an
  * absolute `html_path` from before #284) as "a concept owns the session
  * title" for a month. A file that does not parse is left alone: it may be
  * mid-write by a bridge starting up right now.
  */
-function readState() {
-  let obj;
-  try {
-    obj = JSON.parse(fs.readFileSync(STATE_PATH, 'utf8'));
-  } catch {
-    return null;
-  }
-  if (isValidState(obj)) return obj;
-  deleteState();
-  return null;
+function readStates(root) {
+  return conceptState.list(root).filter((e) => isValidState(e.state) || (conceptState.remove(e.path), false))
+    .map((e) => ({ ...e, root }));
 }
 
-function deleteState() {
-  try { fs.unlinkSync(STATE_PATH); } catch { /* already gone */ }
+/** Is this concept another living Claude process's? Its waker's beat names the process. */
+function servedElsewhere(entry, now = Date.now()) {
+  const me = parseInt(process.env.CLAUDE_PID, 10);
+  if (!me) return false; // cannot tell our own watchers from another session's
+  const b = conceptState.readBeat(entry.root, entry.state.port);
+  if (!b || !(b.owner_pid > 0) || b.owner_pid === me || !(now - b.ts < BEAT_FRESH_MS)) return false;
+  try { process.kill(b.owner_pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
+}
+
+/**
+ * The close-out finished (`finalize:done` in the journal, after this open) but
+ * the state file stayed: the session ended before it removed it, or an older
+ * plugin copy removed only the shared one. Nothing is left to resume.
+ */
+function isClosed(state, store) {
+  const last = store.progress[store.progress.length - 1];
+  if (store.unprocessed || !last || last.action !== 'finalize:done') return false;
+  return !(Date.parse(last.ts) < Date.parse(state.started_at));
 }
 
 /**
@@ -469,7 +482,7 @@ function buildCronBody(port, statePath = STATE_PATH, owner = '') {
  * on their first iteration.
  *
  * @param {number} port
- * @param {string} statePath absolute path to .claude/concept-active.json
+ * @param {string} statePath absolute path to the concept's state file
  */
 function buildBackgroundTasks(port, statePath, owner = '') {
   const script = path.join(__dirname, '..', '..', 'scripts', 'concept-watch.js');
@@ -502,7 +515,7 @@ function buildResumeInstructions(state, pendingState, statePath = STATE_PATH, st
   lines.push(
     `FIRST check it still answers: curl -s http://localhost:${state.port}/heartbeat. Connection refused → the bridge ` +
     `ended after this check: relaunch it on the SAME port before anything below: ` +
-    `\`python "${server}" ${state.port} "${cwd}" --html "${state.html_path}"${inAppFlag()}\` ` +
+    `\`python "${server}" ${state.port} "${conceptState.rootOf(statePath)}" --html "${state.html_path}"${inAppFlag()}\` ` +
     `(Bash tool, run_in_background: true — no trailing &, no nohup).`
   );
   if (state.cron_id) {
@@ -568,14 +581,14 @@ function inAppFlag() {
   } catch { return ''; }
 }
 
-function buildDeadBridgeRecovery(state, store) {
+function buildDeadBridgeRecovery(state, store, statePath = STATE_PATH) {
   const server = path.join(__dirname, '..', '..', 'scripts', 'concept-server.py');
-  const bg = buildBackgroundTasks(state.port, STATE_PATH, state.owner || '');
+  const bg = buildBackgroundTasks(state.port, statePath, state.owner || '');
   return [
     buildVerificationMandate(store),
     `The bridge process itself is gone. Relaunch it on the SAME port so the open tab and the ` +
     `state file stay valid — it restores the pending submission from the store automatically: ` +
-    `\`python "${server}" ${state.port} "${cwd}" --html "${state.html_path}"${inAppFlag()}\` ` +
+    `\`python "${server}" ${state.port} "${conceptState.rootOf(statePath)}" --html "${state.html_path}"${inAppFlag()}\` ` +
     `(Bash tool, run_in_background: true — no trailing &, no nohup).`,
     `Then confirm the recovery with \`curl -s http://localhost:${state.port}/recovery\`, ` +
     `re-arm the keepalive pulser (${bg.pulser}) and the pickup waker (${bg.waker}), ` +
@@ -584,7 +597,7 @@ function buildDeadBridgeRecovery(state, store) {
     // once the bridge runs again, the state file must stop claiming it is paused.
     ...(isPaused(state)
       ? [`The concept was paused (paused_at ${state.paused_at}); the relaunch ends the pause — delete \`paused_at\` ` +
-         `from ${STATE_PATH} (read-modify-write) once the bridge answers.`]
+         `from ${statePath} (read-modify-write) once the bridge answers.`]
       : []),
   ].join(' ');
 }
@@ -608,7 +621,7 @@ function buildDeadBridgeRelaunch(state, statePath = STATE_PATH) {
     `the server and both watchers with it. Nothing is pending on disk, but the open page may hold a round the user ` +
     `submitted after the bridge ended; it re-sends that by itself once the bridge answers. Relaunch the bridge now, on the SAME ` +
     `port so the open tab and the state file stay valid: ` +
-    `\`python "${server}" ${state.port} "${cwd}" --html "${state.html_path}"${inAppFlag()}\` ` +
+    `\`python "${server}" ${state.port} "${conceptState.rootOf(statePath)}" --html "${state.html_path}"${inAppFlag()}\` ` +
     `(Bash tool, run_in_background: true — no trailing &, no nohup). If it exits because the port is already ` +
     `bound, another session brought the bridge back — skip the relaunch and only re-arm the watchers.`,
     `Then verify the heartbeat round-trips (POST /heartbeat, then GET /heartbeat must return a non-zero ` +
@@ -696,21 +709,26 @@ function deleteResumeOffer(file = OFFER_PATH) {
   try { fs.unlinkSync(file); } catch { /* none */ }
 }
 
-/** What the model reads when the band asks instead of it relaunching (#1239). */
-function buildOfferHint(state, offer, statePath = STATE_PATH) {
+/**
+ * What the model reads when the band asks instead of it relaunching (#1239).
+ * The band shows one concept; a further one (`band: false`) is asked in chat.
+ */
+function buildOfferHint(state, offer, statePath = STATE_PATH, { band = true } = {}) {
   const slug = offer.slug;
   const server = path.join(__dirname, '..', '..', 'scripts', 'concept-server.py');
   const bg = buildBackgroundTasks(state.port, statePath, state.owner || '');
   const relaunch =
-    `relaunch the bridge on the SAME port: \`python "${server}" ${state.port} "${cwd}" --html "${state.html_path}"${inAppFlag()}\` ` +
+    `relaunch the bridge on the SAME port: \`python "${server}" ${state.port} "${conceptState.rootOf(statePath)}" --html "${state.html_path}"${inAppFlag()}\` ` +
     `(Bash tool, run_in_background: true; a bound port means another session brought it back), verify the heartbeat ` +
     `round-trips, re-arm the keepalive pulser (${bg.pulser}) and the pickup waker (${bg.waker}) as background tasks, and ` +
     `rewrite ${statePath} in place: \`started_at\` = now, \`server_pid\` = the new PID, drop \`cron_id\`.`;
   return [
     `Unfinished /auto-concept "${offer.title}" (slug ${slug}, round ${offer.round || '?'}, ` +
     `${offer.paused ? `paused at ${state.paused_at}` : 'bridge gone with the previous session'}, nothing pending). ` +
-    `The devops band above the input asks the person: Fortsetzen / Später / Abschließen. ` +
-    `Do NOT relaunch the bridge or re-arm watchers now, and do not mention it in a reply — except in a Claude ` +
+    (band
+      ? `The devops band above the input asks the person: Fortsetzen / Später / Abschließen. `
+      : `The band above the input already asks about another open concept, so your first reply offers this one in one line: Fortsetzen / Später / Abschließen. `) +
+    `Do NOT relaunch the bridge or re-arm watchers now${band ? ', and do not mention it in a reply' : ''} — except in a Claude ` +
     `Projects thread (the person reads only the thread, never the band): there ` +
     (offer.paused
       ? 'your first reply offers the same three choices in one line.'
@@ -737,6 +755,7 @@ const KEPT_SPEC_MS = 30 * 24 * 60 * 60 * 1000;
  * its concept page is gone, it holds no UNPROCESSED submission, it is not the
  * active concept's store, and its `state.json` (else the folder) is older
  * than the window. File operations only; never throws.
+ * @param {string|string[]|null} activeHtml the open concepts' pages
  * @returns {string[]} the slugs removed
  */
 function sweepConceptStores(root = cwd, now = Date.now(), activeHtml = null) {
@@ -744,11 +763,11 @@ function sweepConceptStores(root = cwd, now = Date.now(), activeHtml = null) {
   const removed = [];
   let names = [];
   try { names = fs.readdirSync(base, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name); } catch { return removed; }
-  const active = activeHtml ? path.basename(String(activeHtml), '.html') : null;
+  const active = new Set([].concat(activeHtml || []).map((h) => path.basename(String(h), '.html')));
   for (const slug of names) {
     try {
       const dir = path.join(base, slug);
-      if (slug === active) continue;
+      if (active.has(slug)) continue;
       if (fs.existsSync(path.join(root, 'docs', 'concepts', `${slug}.html`))) continue;
       if (fs.existsSync(path.join(dir, 'UNPROCESSED'))) continue;
       let mtime;
@@ -838,6 +857,9 @@ async function buildTryItCheck(html, { probe } = {}) {
 module.exports = {
   buildTryItCheck,
   findConceptRoot,
+  findConceptRoots,
+  isClosed,
+  servedElsewhere,
   pageFacts,
   buildResumeOffer,
   buildOfferHint,
@@ -867,8 +889,8 @@ if (require.main === module) {
   require('../lib/plugin-guard');
 
   (async () => {
-    const state = readState();
-    sweepConceptStores(cwd, Date.now(), state && state.html_path);
+    const entries = roots.flatMap(readStates);
+    for (const root of roots) sweepConceptStores(root, Date.now(), entries.filter((e) => e.root === root).map((e) => e.state.html_path));
     const artifactHints = buildArtifactHints(cwd);
     if (artifactHints) process.stdout.write(artifactHints + '\n');
     // The read-back check died with the previous process: stop.concept.armed asks for it again.
@@ -881,120 +903,123 @@ if (require.main === module) {
     } catch { /* advisory */ }
     // Each start decides the offer afresh (#1239): a leftover never outlives its concept.
     deleteResumeOffer();
-    if (!state) process.exit(0);
-
-    // Consistency check: the concept HTML on disk is the source of truth for
-    // "is this session still real?" If the file is gone, the concept was
-    // discarded / moved / never persisted and any running bridge is an orphan.
-    // We do this BEFORE the heartbeat probe so a still-running ghost server
-    // gets shut down explicitly — relying on the watchdog alone would leave
-    // the server alive for up to 30 s after this hook returns, surfacing
-    // misleading "concept active" state in the meantime.
-    // Read the durable store FIRST. Every branch below needs to know whether
-    // the user has unprocessed work sitting on disk, and none of them may
-    // throw that away just because a process or a file went missing.
-    const store = readStore(storeDirFor(state.html_path));
-
-    const htmlAbs = path.join(cwd, state.html_path);
-    if (!fs.existsSync(htmlAbs)) {
-      await postShutdown(state.port);
-      deleteState();
-      // The concept HTML is gone, so there is no page left to iterate on —
-      // but an unprocessed submission must not disappear with it. Surface it
-      // and leave the store alone; deleting it is the user's call, made
-      // through the disposition flow, not a side effect of a missing file.
-      if (store.unprocessed) {
-        process.stdout.write(
-          buildVerificationMandate(store) +
-          ` NOTE: the concept HTML (${state.html_path}) no longer exists, so there is no page to ` +
-          `iterate on. Report the recovered submission to the user and ask how they want to use it ` +
-          `BEFORE removing anything under ${store.storeDir}.\n`
-        );
-      }
-      process.exit(0);
+    // The probes run side by side (the hook shares a 5 s budget), the texts keep the order.
+    const facts = await Promise.all(entries.map((e) => inspect(e).catch(() => null)));
+    const texts = entries.map((e, i) => (facts[i] ? report(e, facts[i]) : '')).filter(Boolean);
+    if (texts.length > 1) {
+      process.stdout.write(`${texts.length} /auto-concept pages need attention here. Each has its own port, state file, bridge and watchers: ` +
+        `follow every paragraph below for its own concept, one does not replace another.\n`);
     }
-
-    // Paused on purpose (#555): a hint, no relaunch — on startup and compact
-    // alike. After the HTML check (a vanished page still ends the concept) and
-    // never over an unprocessed submission: that still takes the recovery
-    // path below, a pause must not hide it.
-    if (isPaused(state) && !store.unprocessed) {
-      // #1239: where the mod can ask, the band offers the resume.
-      if (modsAllowed()) {
-        const offer = buildResumeOffer(state, store, safeRead(htmlAbs));
-        if (writeResumeOffer(offer)) {
-          process.stdout.write(buildOfferHint(state, offer) + '\n');
-          process.exit(0);
-        }
-      }
-      process.stdout.write(buildPausedHint(state) + '\n');
-      process.exit(0);
-    }
-
-    // #1287: a dead try-it target is said before any resume path, offer included.
-    const tryItLine = await buildTryItCheck(safeRead(htmlAbs)).catch(() => '');
-    if (tryItLine) process.stdout.write(tryItLine + '\n');
-
-    const heartbeat = await probe(state.port, '/heartbeat');
-    if (!heartbeat) {
-      // The bridge process is dead. This branch used to exit silently, which
-      // is exactly how a usage-limit watchdog reap turned into an invisible
-      // loss. Now the store answers the question the dead server cannot.
-      if (store.unprocessed) {
-        process.stdout.write(buildDeadBridgeRecovery(state, store) + '\n');
-        process.exit(0);
-      }
-      // Nothing pending. A stale state file — no activity for >24 h, measured
-      // against the durable store, never the open alone (#426) — is an
-      // abandoned concept: prune it, and SAY so, naming the store dir so the
-      // session can rebuild the state file if the prune was wrong. The old
-      // silent exit is how a live multi-day concept vanished on day two: the
-      // next tick then saw "state file gone" and shut down the bridge the
-      // user had just relaunched by hand. Otherwise the bridge died with the
-      // previous session (#348): relaunch it on the same port instead of
-      // leaving the page disconnected until someone notices the red
-      // indicator. A server the user is already restarting in another
-      // terminal makes the relaunch fail on the bound port, which the mandate
-      // treats as "already back".
-      if (isStale(state, store)) {
-        deleteState();
-        process.stdout.write(
-          `PRUNED stale concept state ${STATE_PATH} (port ${state.port}, started ${state.started_at}` +
-          `, last activity ${store.lastActivityAt || 'none recorded'}, no draft, nothing pending): ` +
-          `no activity for more than 24 h. The durable store stays at ${store.storeDir}. ` +
-          `If the concept is still wanted, recreate the state file from that store and relaunch the bridge ` +
-          `(bridge-server-state.md step 4 — same port ${state.port}, same --html ${state.html_path}).\n`
-        );
-        process.exit(0);
-      }
-      // #1239: where the mod can ask, nothing relaunches before the person picks.
-      if (modsAllowed() && !inThread(sessionInput.hook)) {
-        const offer = buildResumeOffer(state, store, safeRead(htmlAbs));
-        if (writeResumeOffer(offer)) {
-          process.stdout.write(buildOfferHint(state, offer) + '\n');
-          process.exit(0);
-        }
-      }
-      process.stdout.write(buildDeadBridgeRelaunch(state, STATE_PATH) + '\n');
-      process.exit(0);
-    }
-
-    // Server is alive. Check whether a submission is sitting unprocessed.
-    // We must distinguish three states explicitly:
-    //   - probe ok, pending: false → safe to leave to the waker
-    //   - probe ok, pending: true  → process immediately
-    //   - probe failed              → AMBIGUOUS, do NOT pretend it's false.
-    //     Hiding "I don't know" as "no submission pending" is the worst
-    //     failure mode for a waiting user. Tell Claude to fetch /decisions
-    //     once now so the answer is resolved authoritatively.
-    const pending = await probe(state.port, '/pending');
-    let pendingState; // 'pending' | 'idle' | 'unknown'
-    if (pending && typeof pending.pending === 'boolean') {
-      pendingState = pending.pending ? 'pending' : 'idle';
-    } else {
-      pendingState = 'unknown';
-    }
-
-    process.stdout.write(buildResumeInstructions(state, pendingState, STATE_PATH, store) + '\n');
+    for (const t of texts) process.stdout.write(t + '\n');
+    process.exit(0);
   })();
+}
+
+/** What is true of one concept right now. Shuts the bridge of a vanished page down. */
+async function inspect({ state, root }) {
+  // Consistency check: the concept HTML on disk is the source of truth for
+  // "is this session still real?" If the file is gone, the concept was
+  // discarded / moved / never persisted and any running bridge is an orphan.
+  // We do this BEFORE the heartbeat probe so a still-running ghost server
+  // gets shut down explicitly — relying on the watchdog alone would leave
+  // the server alive for up to 30 s after this hook returns, surfacing
+  // misleading "concept active" state in the meantime.
+  // Read the durable store FIRST. Every branch needs to know whether
+  // the user has unprocessed work sitting on disk, and none of them may
+  // throw that away just because a process or a file went missing.
+  const store = readStore(storeDirFor(state.html_path, root));
+  const htmlAbs = path.join(root, state.html_path);
+  if (!fs.existsSync(htmlAbs)) {
+    await postShutdown(state.port);
+    return { store, gone: true };
+  }
+  if (servedElsewhere({ state, root })) return { store, elsewhere: true };
+  const html = safeRead(htmlAbs);
+  if (isPaused(state) && !store.unprocessed) return { store, html };
+  const [heartbeat, tryIt] = await Promise.all([
+    probe(state.port, '/heartbeat'),
+    // #1287: a dead try-it target is said before any resume path, offer included.
+    buildTryItCheck(html).catch(() => ''),
+  ]);
+  return { store, html, heartbeat, tryIt, pending: heartbeat ? await probe(state.port, '/pending') : null };
+}
+
+/** The one instruction for this concept; prunes a state nobody can resume. */
+function report({ state, path: statePath }, { store, html, gone, elsewhere, heartbeat, tryIt, pending }) {
+  const drop = () => conceptState.remove(statePath);
+  if (gone) {
+    drop();
+    // The concept HTML is gone, so there is no page left to iterate on —
+    // but an unprocessed submission must not disappear with it. Surface it
+    // and leave the store alone; deleting it is the user's call, made
+    // through the disposition flow, not a side effect of a missing file.
+    return store.unprocessed
+      ? buildVerificationMandate(store) +
+        ` NOTE: the concept HTML (${state.html_path}) no longer exists, so there is no page to ` +
+        `iterate on. Report the recovered submission to the user and ask how they want to use it ` +
+        `BEFORE removing anything under ${store.storeDir}.`
+      : '';
+  }
+  if (elsewhere) {
+    return `Open /auto-concept page ${state.slug || state.html_path} (port ${state.port}) belongs to another running Claude session, ` +
+      `which has its watchers. Leave it alone: no relaunch, no watchers, no shutdown.`;
+  }
+  // Where the mod can ask, the band offers the resume (#1239); it has room for one concept.
+  const offered = () => {
+    const offer = buildResumeOffer(state, store, html);
+    const band = !fs.existsSync(OFFER_PATH);
+    return !band || writeResumeOffer(offer) ? buildOfferHint(state, offer, statePath, { band }) : '';
+  };
+  // Paused on purpose (#555): a hint, no relaunch — on startup and compact
+  // alike. After the HTML check (a vanished page still ends the concept) and
+  // never over an unprocessed submission: that still takes the recovery
+  // path below, a pause must not hide it.
+  if (isPaused(state) && !store.unprocessed) return (modsAllowed() && offered()) || buildPausedHint(state);
+
+  const withTryIt = (text) => (tryIt ? `${tryIt}\n${text}` : text);
+  if (!heartbeat) {
+    // The bridge process is dead. This branch used to exit silently, which
+    // is exactly how a usage-limit watchdog reap turned into an invisible
+    // loss. Now the store answers the question the dead server cannot.
+    if (store.unprocessed) return withTryIt(buildDeadBridgeRecovery(state, store, statePath));
+    if (isClosed(state, store)) { drop(); return ''; }
+    // Nothing pending. A stale state file — no activity for >24 h, measured
+    // against the durable store, never the open alone (#426) — is an
+    // abandoned concept: prune it, and SAY so, naming the store dir so the
+    // session can rebuild the state file if the prune was wrong. The old
+    // silent exit is how a live multi-day concept vanished on day two: the
+    // next tick then saw "state file gone" and shut down the bridge the
+    // user had just relaunched by hand. Otherwise the bridge died with the
+    // previous session (#348): relaunch it on the same port instead of
+    // leaving the page disconnected until someone notices the red
+    // indicator. A server the user is already restarting in another
+    // terminal makes the relaunch fail on the bound port, which the mandate
+    // treats as "already back".
+    if (isStale(state, store)) {
+      drop();
+      return withTryIt(
+        `PRUNED stale concept state ${statePath} (port ${state.port}, started ${state.started_at}` +
+        `, last activity ${store.lastActivityAt || 'none recorded'}, no draft, nothing pending): ` +
+        `no activity for more than 24 h. The durable store stays at ${store.storeDir}. ` +
+        `If the concept is still wanted, recreate the state file from that store and relaunch the bridge ` +
+        `(bridge-server-state.md step 4 — same port ${state.port}, same --html ${state.html_path}).`);
+    }
+    // #1239: where the mod can ask, nothing relaunches before the person picks.
+    if (modsAllowed() && !inThread(sessionInput.hook)) {
+      const hint = offered();
+      if (hint) return withTryIt(hint);
+    }
+    return withTryIt(buildDeadBridgeRelaunch(state, statePath));
+  }
+
+  // Server is alive. Check whether a submission is sitting unprocessed.
+  // We must distinguish three states explicitly:
+  //   - probe ok, pending: false → safe to leave to the waker
+  //   - probe ok, pending: true  → process immediately
+  //   - probe failed              → AMBIGUOUS, do NOT pretend it's false.
+  //     Hiding "I don't know" as "no submission pending" is the worst
+  //     failure mode for a waiting user. Tell Claude to fetch /decisions
+  //     once now so the answer is resolved authoritatively.
+  const pendingState = pending && typeof pending.pending === 'boolean' ? (pending.pending ? 'pending' : 'idle') : 'unknown';
+  return withTryIt(buildResumeInstructions(state, pendingState, statePath, store));
 }

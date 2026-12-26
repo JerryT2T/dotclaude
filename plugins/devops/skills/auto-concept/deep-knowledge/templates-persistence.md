@@ -533,6 +533,7 @@ function restoreState() {
     // Choices stored before they carried a round number are moved to round 1,
     // or dropped from round 2 on (nobody can tell whose answer they are).
     if (_pruneSpentDrafts(state)) _guardedSetItem(STORAGE_KEY, JSON.stringify(state));
+    if (typeof _showOldChoices === 'function') _showOldChoices(state);
     // Restore targets the LIVE round only. Frozen rounds carry their submitted
     // values in the HTML, and their form-element names/ids repeat across
     // rounds — a page-wide `querySelector` returns the OLDEST match (document

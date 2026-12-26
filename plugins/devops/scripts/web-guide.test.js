@@ -17,6 +17,7 @@ const MODULES = path.join(process.cwd(), "node_modules");
 fs.mkdirSync(MODULES, { recursive: true });
 const ROOT = path.dirname(fs.realpathSync(MODULES));
 const TMP_ROOT = path.join(ROOT, "node_modules", ".web-guide-test-tmp");
+fs.mkdirSync(TMP_ROOT, { recursive: true });
 const tmpDirs = [];
 function makeTmpDir() {
   const dir = fs.mkdtempSync(path.join(TMP_ROOT, "web-guide-test-"));

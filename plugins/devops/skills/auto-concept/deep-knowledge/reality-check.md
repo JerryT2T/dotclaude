@@ -77,7 +77,7 @@ curl -s -X POST -H "Content-Type: application/json" \
 # 2. Facts, not judgment. --paths carries the files/directories the concept
 #    actually names; the script returns everything either way.
 node "{plugin-root}/scripts/concept-drift.js" \
-     --state "{project-root}/.claude/concept-active.json" \
+     --state "{state}" \
      --paths "plugins/devops/hooks,plugins/devops/skills/auto-concept/SKILL.md"
 ```
 
@@ -204,7 +204,7 @@ question is decided and built, never handed back as a checkbox.
 
 ## Baseline
 
-Stored in `.claude/concept-active.json` — deliberately **not** in the HTML,
+Stored in the concept's state file (`{state}`, bridge-server-state.md step 4) — deliberately **not** in the HTML,
 which the engine-drift re-sync rewrites:
 
 ```json
@@ -221,7 +221,7 @@ Captured at concept open (Step 3), and advanced by:
 
 ```bash
 node "{plugin-root}/scripts/concept-drift.js" --capture \
-     --state "{project-root}/.claude/concept-active.json" --sha <advanceTo>
+     --state "{state}" --sha <advanceTo>
 ```
 
 **Advance it on every submission of a reality-check round — iterate as well as
