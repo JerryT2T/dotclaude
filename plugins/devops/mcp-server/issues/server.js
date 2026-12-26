@@ -61,7 +61,7 @@ function cacheFor(cwd) {
  * Never rejects — a failed fetch keeps the previous (stale) cache.
  * Concurrent calls for one project share one in-flight `gh` process.
  *
- * @param {string|undefined} cwd project directory (undefined = server cwd)
+ * @param {string} cwd project directory
  * @returns {Promise<void>}
  */
 function fetchIssues(cwd) {
@@ -114,6 +114,9 @@ function persistCache(issues, cwd) {
 }
 
 async function ensureCache(cwd) {
+  // No known project: `gh` would run in the server's own folder and list the
+  // issues of whatever repository that is.
+  if (!cwd) return;
   if (Date.now() - cacheFor(cwd).lastRefresh > REFRESH_INTERVAL_MS) {
     await fetchIssues(cwd);
   }
@@ -149,7 +152,8 @@ export function registerIssueTools(server, z) {
     async ({ query, max_results, threshold, cwd }) => {
       try {
         const raw = resolveCwd(cwd);
-        const dir = raw === undefined ? undefined : normalizeCwd(raw);
+        if (raw === undefined) throw new Error("project unknown: pass `cwd`, the absolute path of the user's project (CLAUDE_PROJECT_DIR is not set)");
+        const dir = normalizeCwd(raw);
         if (dir === null) throw new Error(`cwd is not an existing directory: ${raw}`);
         const matches = await matchIssues(query, max_results, threshold, dir);
         const c = cacheFor(dir);

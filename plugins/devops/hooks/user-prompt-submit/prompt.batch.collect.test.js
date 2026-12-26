@@ -1,6 +1,7 @@
 import { describe, test, expect, beforeEach, afterEach } from "vitest";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -751,6 +752,32 @@ describe("help — the long form, free of charge while collecting", () => {
     expect(r.panel).not.toContain("läuft schon");
     expect(readNotes(cwd)).toEqual([]);
     expect(isModeActive(cwd)).toBe(true);
+  });
+
+  test("in a cloud thread neither help nor a bare call claims a stored note; a note still does", () => {
+    activate(cwd, { marker: ">start" });
+    const home = fakeHome({});
+    const cloud = { ...home, CLAUDE_CODE_REMOTE: "true" };
+    const wake = (text) => ({
+      session_id: "batch-cloud-help",
+      prompt: `<wake reason="message"><project id="chan_x" type="project"><message>${text}</message></project></wake>`,
+    });
+    // The dispatcher marks the thread and unwraps the prompt before the hooks run.
+    const require_ = createRequire(import.meta.url);
+    require_("../lib/project-thread.js").markThread("batch-cloud-help");
+    const run = (text) => runHook({ ...wake(text), prompt: text, prompt_raw: wake(text).prompt }, cloud);
+    for (const text of [expanded("help"), "/do-batch"]) {
+      const r = run(text);
+      expect(r.blocked).toBe(false);
+      expect(r.stdout).not.toMatch(/already stored/);
+      expect(r.stdout).toMatch(/nothing was stored/);
+      expect(readNotes(cwd)).toEqual([]);
+    }
+    expect(run(expanded("help")).stdout).toContain("A) Was DU machst");
+    const note = run("/do-batch der Rand ist zu dick");
+    expect(note.stdout).toMatch(/already stored/);
+    expect(readNotes(cwd)).toHaveLength(1);
+    fs.rmSync(home.HOME, { recursive: true, force: true });
   });
 
   test("`/do-batch help` while off reaches the skill", () => {

@@ -1202,15 +1202,15 @@ function detectActivation(text) {
   if (isMachinePrompt(s)) return none;
 
   let residue;
-  let viaCommand = false;
-  const cmd = /<command-name>\s*\/?([\w.-]+)\s*<\/command-name>/i.exec(s);
-  if (cmd) {
-    // An expanded slash command is unambiguous: either it IS /do-batch, or
-    // it is some other command and none of this applies.
-    if (!/(?:do|claude)-batch/i.test(cmd[1])) return none;
-    viaCommand = true;
-    const args = /<command-args>([\s\S]*?)<\/command-args>/i.exec(s);
-    residue = args ? args[1] : '';
+  // The command itself, in every form the runtimes hand over (expanded, raw,
+  // `/devops:do-batch`): the same reading `classify` uses.
+  const inv = parseBatchCommand(s);
+  // Any other expanded slash command: none of this applies.
+  if (!inv && /<command-name>/i.test(s)) return none;
+  const viaCommand = Boolean(inv);
+  if (inv) {
+    // Text beside an exit (`off`, `go`, `status`, `help`) is no first note.
+    residue = ['bare', 'on', 'content'].includes(inv.route) ? inv.residue : '';
   } else {
     const hit = ACTIVATION_PATTERNS.map(rx => rx.exec(s)).find(Boolean);
     if (!hit) return none;
@@ -1232,7 +1232,8 @@ function detectActivation(text) {
   // carrying notes. Short + interrogative is the reliable shape of that; a long
   // one still trips the guard, which is harmless — the guard says to ignore it
   // when the prompt is not actually activating.
-  const asking = looksLikeQuestion(s) && payload.length < 40;
+  // Text handed to the command is a note, also when it asks something.
+  const asking = !viaCommand && looksLikeQuestion(s) && payload.length < 40;
   return {
     activating: true,
     viaCommand,

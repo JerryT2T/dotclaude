@@ -152,7 +152,8 @@ process.stdin.on('end', () => {
       process.stdout.write(
         `No explicit issue reference found in user message. ` +
         `This is the first prompt of this session — call the match_issues ` +
-        `MCP tool with the user's message as query to find potentially ` +
+        `MCP tool with the user's message as query and cwd ` +
+        `"${hook.cwd || process.cwd()}" to find potentially ` +
         `related open issues. If a match with high confidence is found, ` +
         `ask the user: "Arbeitest du an Issue #N (Title)?" ` +
         `If confirmed, set to "In Progress" on the project board. ` +
