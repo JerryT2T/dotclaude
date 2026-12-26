@@ -213,6 +213,11 @@ Before touching the index, the sync refuses to run at all when:
   work** — untracked files and renames included. The sync stays silent and
   merges at a later window. On any other branch the work is parked instead
   (§ Sync in the session).
+- **It would overwrite a local file git ignores** (`.env.local`, a build
+  result) — git does that without a word: also for a folder of ignored files
+  where the merge brings a file, and the other way round. Reported as `✗` with
+  the file names, never silent; a file with exactly the incoming content does
+  not block (`hooks/lib/git-ignored-overlap.js`).
 
 Its own git calls run with `core.hooksPath` pointed at a non-existent directory:
 the process is detached and console-less, so a repo hook that prompts cannot be

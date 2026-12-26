@@ -27,7 +27,8 @@ const { join } = require('path');
 const {
   writeTimeoutMs, gitRunner, firstErrorLine, headState, releaseKilledIndexLock, restoreIncomingTree,
 } = require('../hooks/lib/git-sync-recover');
-const { setAside, putBack, park, unpark } = require('../hooks/lib/git-sync-park');
+const { setAside, putBack, park, unpark, keepIgnored } = require('../hooks/lib/git-sync-park');
+const { ignoredOverlap } = require('../hooks/lib/git-ignored-overlap');
 const { parseUnmerged, hasMarkerConflict, resolveText } = require('../hooks/lib/git-sync-conflicts');
 
 let cwd = process.cwd();
@@ -300,7 +301,7 @@ function resolveFile(file, source) {
 
 /**
  * Uncommitted paths that the incoming merge would also touch, as
- * { overlap }, or
+ * { overlap, dirty } — `dirty` is every uncommitted path — or
  * { unreadable: reason }.
  *
  * A background merge must never fight the user's work in progress. git refuses
@@ -335,7 +336,7 @@ function dirtyOverlap(source) {
   if (probes.some(p => !p.ok)) return { unreadable: 'worktree state unreadable' };
 
   const dirty = new Set(probes.flatMap(p => paths(p.out)));
-  if (!dirty.size) return { overlap: [] };
+  if (!dirty.size) return { overlap: [], dirty };
 
   // --no-renames so a rename lists BOTH paths: with rename detection on, git
   // prints only the destination, and a dirty copy of the *old* path would slip
@@ -344,7 +345,7 @@ function dirtyOverlap(source) {
   // merge there would be a surprise, so treating it as "not now" is right.
   const incoming = gitRead(['diff', '--name-only', '-z', '--no-renames', `HEAD...${source}`]);
   if (!incoming.ok) return { unreadable: 'incoming diff unreadable' };
-  return { overlap: paths(incoming.out).filter(f => dirty.has(f)) };
+  return { overlap: paths(incoming.out).filter(f => dirty.has(f)), dirty };
 }
 
 function seconds(ms) {
@@ -435,11 +436,29 @@ function tryMerge(source, { ffOnly = false } = {}) {
   // sessions (the dirty tree never gets clean while the user works), so the
   // work is PARKED in a local WIP commit and the merge runs. On the default
   // branch (fast-forward only) a WIP commit would make main diverge: skip there.
-  const { overlap, unreadable } = dirtyOverlap(source);
+  const { overlap, dirty, unreadable } = dirtyOverlap(source);
   if (unreadable) return { source, skipped: `cannot tell whether uncommitted changes overlap the incoming merge: ${unreadable}` };
 
+  // Ignored files are in none of those lists, and git overwrites them silently.
+  const ignored = ignoredOverlap({
+    run: gitRead, top: cwd, head: 'HEAD', source, dirty,
+    ignoreCase: git(['config', '--type=bool', '--get', 'core.ignorecase']) === 'true',
+  });
+  if (ignored.error) return { source, skipped: `cannot tell whether the merge would overwrite ignored files: ${ignored.error}` };
+  const settleIgnored = ignored.blocked.length ? null : keepIgnored(cwd, ignored.identical);
+  if (!settleIgnored) {
+    return {
+      source, commits: count, failed: true,
+      reason: `not merged: it would overwrite local file(s) that are ignored by git and exist nowhere else: ` +
+        `${listPaths(ignored.blocked.length ? ignored.blocked : ignored.identical)}. ` +
+        'Move or rename them (compare with `git show ' + source + ':<path>`), then merge again',
+    };
+  }
+
   if (ffOnly && overlap.length) return { source, skipped: `uncommitted changes overlap the incoming merge: ${listPaths(overlap)}` };
-  return mergeAroundWork(source, count, { ffOnly, overlap });
+  const result = mergeAroundWork(source, count, { ffOnly, overlap });
+  settleIgnored();
+  return result;
 }
 
 /**

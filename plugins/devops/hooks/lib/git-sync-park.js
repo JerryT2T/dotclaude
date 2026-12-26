@@ -276,4 +276,27 @@ function unpark({ empty, run, noHooks, before, commit, index, files, blobs }, { 
   return { ok: true };
 }
 
-module.exports = { setAside, putBack, park, unpark };
+/**
+ * Ignored files with exactly the incoming content, around a merge: undoing a
+ * merge deletes them with the rest of what it added. Returns the restore step,
+ * or null when a copy could not be taken (then the merge must not run).
+ */
+function keepIgnored(top, files) {
+  const copies = snapshotFiles(top, files);
+  if (copies.length !== files.length) return null;
+  return () => {
+    for (const { abs, bytes, mode } of copies) {
+      try {
+        if (!fs.existsSync(abs)) {
+          fs.mkdirSync(path.dirname(abs), { recursive: true });
+          fs.writeFileSync(abs, bytes, { flag: 'wx' });
+        }
+        // A private file stays private, but the executable bit is content.
+        const now = fs.statSync(abs).mode & 0o777;
+        if (now !== mode && !((now ^ mode) & 0o100)) fs.chmodSync(abs, mode);
+      } catch { /* the content is in the merged ref */ }
+    }
+  };
+}
+
+module.exports = { setAside, putBack, park, unpark, keepIgnored };
