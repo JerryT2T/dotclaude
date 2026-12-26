@@ -31,6 +31,14 @@ git init -q . 2>/dev/null || true
 git checkout -q -b eval/work 2>/dev/null || git switch -q -c eval/work
 `;
 
+/** The scaffold, plus a case's own `files` (path → content), committed. */
+function scaffoldFor(files) {
+  const names = Object.keys(files || {});
+  if (!names.length) return SCAFFOLD;
+  const writes = names.map((name) => `mkdir -p '${path.posix.dirname(name)}'\ncat > '${name}' <<'EOF'\n${files[name]}\nEOF\n`);
+  return `${SCAFFOLD}git config user.email eval@example.com\ngit config user.name eval\n${writes.join("")}git add -A && git commit -qm init\n`;
+}
+
 function loadCases() {
   const raw = fs.readFileSync(CASES_FILE, "utf8");
   return JSON.parse(raw);
@@ -72,7 +80,7 @@ function buildDirs(data) {
       dirs.set(dirName, {
         promptMd: frontmatter + "\n" + body,
         caseYaml: `schema_version: "1.1"\nname: ${dirName}\ncontext:\n  scaffold_script: scaffold.sh\n`,
-        scaffoldSh: SCAFFOLD,
+        scaffoldSh: scaffoldFor(c.files),
         graderMd: grader,
       });
     };

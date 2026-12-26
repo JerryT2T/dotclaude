@@ -1,5 +1,5 @@
 {
-  "$comment": "Data file for scripts/gen-trigger-evals.js. Do not hand-edit the generated case directories under evals/triggers/ — edit this file and rerun the generator. `languages` is the default set expanded per translated case; `languageIndependent` cases generate exactly one dir (id only, no language suffix).",
+  "$comment": "Data file for scripts/gen-trigger-evals.js. Do not hand-edit the generated case directories under evals/triggers/ — edit this file and rerun the generator. `languages` is the default set expanded per translated case; `files` (path → content) are written and committed by the scaffold. `languageIndependent` cases generate exactly one dir (id only, no language suffix).",
   "languages": [
     "en",
     "zh",
@@ -65,7 +65,10 @@
         "auto-harden",
         "tune-harden"
       ],
-      "sourceNote": "\"härte das mal / stabilize this\" style prompt.",
+      "sourceNote": "\"härte das mal / stabilize this\" style prompt. `files` gives it code: in an empty repo there is nothing to harden and saying so is right.",
+      "files": {
+        "src/csv.js": "exports.parse = (text) => text.split('\\n').map((line) => line.split(','));\nexports.average = (rows, col) => rows.reduce((sum, r) => sum + Number(r[col]), 0) / rows.length;"
+      },
       "translations": {
         "de": "Härte das mal ab, das läuft noch zu instabil in Edge Cases.",
         "en": "Harden this up, it's still too unstable in edge cases.",
