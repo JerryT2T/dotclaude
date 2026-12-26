@@ -736,6 +736,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  listSentinels,
   quoteWinArg,
   shimSafePrompt,
   buildRegisterPsCommand,
