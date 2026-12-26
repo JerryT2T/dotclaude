@@ -18,8 +18,8 @@ What `scripts/ship-harden.js` implements for `--invoked-by=ship` (`SKILL.md`
 
    | id | Finding | Mechanical fix |
    |---|---|---|
-   | H1 | focused test left in: `.only(`, `fit(`, `fdescribe(` in a test file — it silently disables the rest of the suite | drop `.only` / the `f` |
-   | H2 | `debugger;` statement in source | delete the line |
+   | H1 | focused test left in: a bare `.only(`, `fit(`, `fdescribe(` call in a JS/TS test file (not after `.`, `$`, a word character or `function`) — it silently disables the rest of the suite | drop `.only` / the `f`, only when the call has a title string and the file has no own helper of that name; else report |
+   | H2 | `debugger;` statement in JS/TS source | delete the line, unless it is the body of an `if`/`else`/arrow, a semicolon-less neighbour could join, or it may be markup text |
    | H3 | secret-shaped literal (`(api[_-]?key\|secret\|token\|password)\s*[:=]\s*['"][^'"\s]{16,}`, a PEM header) | none — report FIRST |
    | H4 | empty catch without a comment (`catch {}`, `catch (e) {}`, `except: pass`) | none — the intent is unknown |
    | H5 | new skipped test (`.skip(`, `xit(`, `xdescribe(`, `@pytest.mark.skip`) | none |
@@ -27,6 +27,8 @@ What `scripts/ship-harden.js` implements for `--invoked-by=ship` (`SKILL.md`
    | H7 | new `TODO`/`FIXME`/`XXX`/`HACK` | none |
 
    A `mechanical` fix invents nothing: it only deletes what the finding names.
+   Strings, comments, regexes and multi-line templates are never touched, nor is
+   a file that is not valid UTF-8; line endings stay as they were.
 4. **Apply** the mechanical fixes — unless `$STRICT=1`, then apply none and
    report every finding (the ship's scope is what the user asked for; a
    drive-by line change is not).

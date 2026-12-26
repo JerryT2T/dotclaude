@@ -126,3 +126,75 @@ describe("ship-harden — fixture strings are no code (first real run, 2026-09-2
     expect(fs.readFileSync(path.join(work, "h.test.js"), "utf8")).toContain("describe.only('x'");
   });
 });
+
+describe("ship-harden — auto-fix never rewrites code that is no focused test", () => {
+  const read = (f) => fs.readFileSync(path.join(work, f), "utf8");
+  const ship = () => run({ base: "main", cwd: work, files: [] });
+  /** Commit the file, ship it, expect the bytes untouched and nothing reported as fixed. */
+  function untouched(file, body) {
+    commit({ [file]: body });
+    const r = ship();
+    expect(r.fixed).toEqual([]);
+    expect(read(file)).toBe(body);
+    return r;
+  }
+
+  test.each([
+    ["a method call", "clf.fit(X, y);\n"],
+    ["an xterm addon", "  fitAddon.fit();\n"],
+    ["optional chaining", "addon?.fit('x', 1);\n"],
+    ["a $-prefixed name", "$fit('x', () => {});\n"],
+    ["a function declaration", "function fit(el) { return el; }\n"],
+    ["a method definition", "class Fake {\n  fit(data) { return data; }\n}\n"],
+    ["a data call", "  fit(samples, labels);\n"],
+    ["an empty call", "  fit();\n"],
+    ["a one-string helper", "  fit('contain');\n"],
+    ["a locally defined helper", "const fit = (a, b) => a;\nfit('name', 2);\n"],
+    ["an imported helper", "import { fit } from './layout';\nfit('name', 2);\n"],
+    ["a member named test.only", "model.test.only('x', 1);\n"],
+    ["a non-string .only", "context.only(userId);\n"],
+    ["a multi-line template fixture", "const src = `\nfit('x', () => {});\ndescribe.only('y', () => {});\ndebugger;\n`;\n"],
+    ["a block comment", "/*\nfit('x', () => {});\ndebugger;\n*/\n"],
+  ])("%s stays as it is", (_name, body) => {
+    untouched("n.test.js", body);
+  });
+
+  test("python and non-code files in a test folder are never rewritten", () => {
+    untouched("test_model.py", "fit('x', 1)\nit.only('x', 2)\ndebugger\n");
+    fs.mkdirSync(path.join(work, "__tests__"));
+    untouched("__tests__/notes.md", "fit('x', () => {});\nit.only('a', b);\n");
+  });
+
+  test.each([
+    ["after if", "if (x)\n  debugger;\nrun();\n"],
+    ["after else", "if (x) a(); else\n  debugger;\nrun();\n"],
+    ["semicolon-less before a paren line", "a = b\ndebugger\n(function () {})()\n"],
+    ["a JSX text line", "const a = (\n  <p>\n    debugger\n  </p>\n);\n"],
+  ])("debugger %s is reported, not deleted", (_name, body) => {
+    const r = untouched("n.jsx", body);
+    for (const f of r.findings) expect(f.id).toBe("H2");
+  });
+
+  test("a string on the same line is left alone while the real call is fixed", () => {
+    commit({ "s.test.js": "const a = \"it.only('s')\"; it.only('real', () => {}); // fit('c', x)\n" });
+    ship();
+    expect(read("s.test.js")).toBe("const a = \"it.only('s')\"; it('real', () => {}); // fit('c', x)\n");
+  });
+
+  test("real focused calls are still fixed, mixed line endings and other lines survive", () => {
+    commit({ "r.test.ts": "const x = 1;\r\nfdescribe(\"d\", () => {\n  fit(`n`, async () => {});\r\n  test.describe.only('p', () => {});\n  fit(\n    'multi', () => {});\n});\n" });
+    const r = ship();
+    expect(r.fixed.map((f) => f.line)).toEqual([5, 4, 3, 2]);
+    expect(read("r.test.ts")).toBe("const x = 1;\r\ndescribe(\"d\", () => {\n  it(`n`, async () => {});\r\n  test.describe('p', () => {});\n  it(\n    'multi', () => {});\n});\n");
+  });
+
+  test("a file that is not valid UTF-8 is not rewritten", () => {
+    const body = Buffer.concat([Buffer.from("// caf"), Buffer.from([0xe9]), Buffer.from("\ndebugger;\n")]);
+    fs.writeFileSync(path.join(work, "l.js"), body);
+    git(work, "add", "-A"); git(work, "commit", "-q", "-m", "latin1");
+    const r = ship();
+    expect(r.fixed).toEqual([]);
+    expect(fs.readFileSync(path.join(work, "l.js")).equals(body)).toBe(true);
+    expect(r.findings).toEqual([expect.objectContaining({ id: "H2" })]);
+  });
+});
