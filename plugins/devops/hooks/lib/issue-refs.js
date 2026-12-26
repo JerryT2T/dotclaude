@@ -221,6 +221,8 @@ const NOT_ISSUE_NOUNS = [
   'milestone', 'meilenstein', 'sprint',
   'punkt', 'point', 'option', 'variante', 'variant', 'schritt', 'step', 'versuch', 'attempt',
   'try', 'retry', 'runde', 'round', 'frage', 'question', 'phase', 'stufe', 'level', 'welle', 'wave',
+  'zeile', 'line', 'seite', 'page', 'folie', 'slide', 'bild', 'image', 'screenshot', 'platz', 'place',
+  'antwort', 'answer', 'kommentar', 'comment',
 ];
 const NOT_ISSUE_FILLERS = [
   'the', 'now', 'then', 'first', 'please', 'also',
@@ -231,6 +233,12 @@ const NOT_ISSUE_BEFORE_RE = new RegExp(
 /** "#490 mergen" — the German verb-final form of the same. */
 const NOT_ISSUE_AFTER_RE = new RegExp(
   `^(?:\\s+(?:${alt(NOT_ISSUE_FILLERS)}))?\\s+(?:mergen|rebasen|approven)${NOT_WORD_AFTER}`, 'iu');
+/** "nicht an #12 arbeiten", "don't fix #12", "schließ #15 nicht": the user
+ *  takes the work away. Never a "nicht" farther off ("geht nicht, siehe #12"). */
+const REFUSED_BEFORE_RE = new RegExp(
+  `${NOT_WORD_BEFORE}(?:nicht|nie|not|never|don[’']?t)\\s+(?:(?:${alt([...LEAD_VERBS, 'work', 'touch', 'mehr'])}|${alt(LEAD_FILLERS)})\\s+){0,3}$`, 'iu');
+const REFUSED_AFTER_RE = new RegExp(
+  `^(?:\\s+(?:bitte|jetzt|noch|erstmal|mehr|yet))*\\s+(?:nicht|not)(?:\\s+(?:${alt(TRAIL_VERBS)}))?\\s*(?:$|[.,;!\\n])`, 'iu');
 /** Only markup may precede a number that opens the prompt. */
 const SUBJECT_BEFORE_RE = /^[\s#*_-]*$/;
 
@@ -241,15 +249,19 @@ const MAX_ASK = 2;
 /** A range longer than this is no work list — only its ends are named. */
 const MAX_RANGE = 30;
 
+/** The prompt with code fences and whole lines of pasted output masked. */
+function maskPasted(text) {
+  return String(text).replace(FENCE_RE, MASK)
+    .split('\n').map(line => (LOG_LINE_RES.some(rx => rx.test(line)) ? MASK : line)).join('\n');
+}
+
 /**
  * The prompt with every non-prose span replaced by a mask.
  * @param {string} text
  * @returns {string}
  */
 function maskNonProse(text) {
-  let s = String(text).replace(FENCE_RE, MASK);
-  s = s.split('\n').map(line => (LOG_LINE_RES.some(rx => rx.test(line)) ? MASK : line)).join('\n');
-  s = stripCodeAndQuotes(s);
+  let s = stripCodeAndQuotes(maskPasted(text));
   for (let i = 0; i < 3; i++) {
     const before = s;
     for (const rx of BRACKET_RES) s = s.replace(rx, MASK);
@@ -308,6 +320,7 @@ function issueRefs(message) {
       for (const n of run.items) if (!track.includes(n)) track.push(n);
       continue;
     }
+    if (REFUSED_BEFORE_RE.test(before) || REFUSED_AFTER_RE.test(after)) continue;
     const opensPrompt = run.items.length === 1 && SUBJECT_BEFORE_RE.test(prose.slice(0, run.start));
     const requested = opensPrompt || LEAD_RE.test(before) || TRAIL_RE.test(after);
     const into = requested ? track : mentioned;
@@ -318,4 +331,4 @@ function issueRefs(message) {
   return { track, ask };
 }
 
-module.exports = { issueRefs, maskNonProse, hashRefs, isColourRef };
+module.exports = { issueRefs, maskPasted, maskNonProse, hashRefs, isColourRef };
