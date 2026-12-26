@@ -507,7 +507,7 @@ If something unexpected happens during autonomous execution:
 - **Missing permission** → trigger Late Permission Protocol (see `{PLUGIN_ROOT}/deep-knowledge/autonomous-execution.md`)
 - **Ambiguous decision** → choose the safer/simpler option, log the choice in the report
 - **Blocked action** → log it, continue with remaining work
-- **Shutdown was requested** → always execute shutdown, even if work is incomplete (after saving progress)
+- **Shutdown was requested** → always execute shutdown, even if work is incomplete (after saving progress); never on BLOCKED (Step 6)
 
 This lockout is absolute. There is no exception. The only user interaction points
 after the start are the next session (via Resume Detection in Step 0.5)
