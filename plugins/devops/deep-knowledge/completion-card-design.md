@@ -409,7 +409,7 @@ Moved to [completion-card-widget.md](completion-card-widget.md): the Desktop car
    question, the full answer (markdown) goes into `render_completion_card`'s
    `answer` field. The renderer draws it ABOVE the card body: inside the
    Desktop widget as escaped HTML outside `#dc-card` (`lib/answer-markdown.js`:
-   raw HTML shows as text, links need http(s), GFM pipe tables render as
+   raw HTML shows as text, links need http(s) and may be bare addresses, GFM pipe tables render as
    tables — #995), and as markdown in front of
    the terminal card. Safety net: a turn that ends WITHOUT any card, whose
    user prompt reads as a question and whose last assistant output carries

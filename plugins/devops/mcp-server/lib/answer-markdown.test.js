@@ -113,3 +113,32 @@ describe("answerHtml", () => {
     });
   });
 });
+
+describe("answerHtml — what a real answer contains", () => {
+  test("a bare URL is a link, without its sentence punctuation, and never doubled", () => {
+    const h = answerHtml("Siehe https://e.org/a?x=1&y=2. Und [PR](https://e.org/p) (https://e.org/q)");
+    expect(h).toContain('<a href="https://e.org/a?x=1&amp;y=2" target="_blank" rel="noopener noreferrer">https://e.org/a?x=1&amp;y=2</a>.');
+    expect(h.match(/<a /g)).toHaveLength(3);
+    expect(h).toContain('>https://e.org/q</a>)');
+    expect(answerHtml("[https://e.org/a](https://e.org/a)").match(/<a /g)).toHaveLength(1);
+  });
+
+  test("a quoted URL does not swallow the escaped quote or bracket", () => {
+    expect(answerHtml('"https://e.org/a" <https://e.org/b>')).toContain('href="https://e.org/a"');
+    expect(answerHtml("<https://e.org/b>")).toContain('href="https://e.org/b"');
+  });
+
+  test("long words wrap; a table keeps its own scrolling width", () => {
+    const h = answerHtml("a|b\n---|---\n1|2");
+    expect(h).toMatch(/class="dc-answer" style="[^"]*overflow-wrap:anywhere/);
+    expect(h).toMatch(/<table style="[^"]*overflow-wrap:normal/);
+  });
+
+  test("deep headings, rules and quotes are drawn, not shown as marks", () => {
+    const h = answerHtml("#### Klein\n\n> Zitat **eins**\n> zwei\n\n---\n\nEnde");
+    expect(h).toMatch(/<h6[^>]*>Klein<\/h6>/);
+    expect(h).toMatch(/<blockquote[^>]*>Zitat <strong[^>]*>eins<\/strong><br>zwei<\/blockquote>/);
+    expect(h).toContain("<hr");
+    expect(h).not.toMatch(/####|&gt;|---/);
+  });
+});
