@@ -149,6 +149,18 @@ async function updateWorkspace(baseUrl, apiKey, slug, settings) {
   return { ok: true, workspace: res.data?.workspace || null };
 }
 
+/** A readable line from an error body: AnythingLLM sends {error}, a proxy HTML, a 5xx nothing. */
+function errorText(res) {
+  const d = res.data;
+  const raw = res.error || (d && typeof d === 'object' ? d.error?.message || d.error || d.message || d : d);
+  const text = typeof raw === 'string' ? raw : raw ? JSON.stringify(raw) : '';
+  return text.trim().slice(0, 300) || (res.status ? `HTTP ${res.status} without an error message` : undefined);
+}
+
+// AnythingLLM answers 200 with one of these when no model ran (workspace in query mode, failed
+// vector search, empty completion); `content` is then its own refusal sentence or null.
+const NO_ANSWER_REASONS = new Set(['abort', 'no_content']);
+
 async function chatCompletion(baseUrl, apiKey, { workspaceSlug, messages, temperature = 0.2, maxTokens = 4096 }) {
   const res = await requestJson({
     baseUrl,
@@ -165,9 +177,18 @@ async function chatCompletion(baseUrl, apiKey, { workspaceSlug, messages, temper
     },
   });
   if (!res.ok) {
-    return { ok: false, errorType: res.errorType || 'http_error', status: res.status, error: res.error || res.data };
+    return { ok: false, errorType: res.errorType || 'http_error', status: res.status, error: errorText(res) };
   }
   const choice = res.data?.choices?.[0];
+  if (!choice || NO_ANSWER_REASONS.has(choice.finish_reason)) {
+    const said = choice?.message?.content ? `: "${String(choice.message.content).slice(0, 200)}"` : '';
+    return {
+      ok: false,
+      errorType: 'no_answer',
+      status: res.status,
+      error: `AnythingLLM returned no model answer (${choice ? choice.finish_reason : 'no choices'})${said}. Check the workspace: chat mode "query" refuses everything without documents.`,
+    };
+  }
   return {
     ok: true,
     content: choice?.message?.content || '',

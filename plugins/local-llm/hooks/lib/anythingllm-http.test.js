@@ -31,3 +31,34 @@ describe('requestJson failure modes', () => {
     expect(JSON.stringify(r)).not.toContain('1234');
   });
 });
+
+describe('chatCompletion answers that are no model output', () => {
+  const answering = (status, body) => listen(http.createServer((req, res) => {
+    res.writeHead(status, { 'Content-Type': 'application/json' });
+    res.end(typeof body === 'string' ? body : JSON.stringify(body));
+  }));
+  const ask = (url) => H.chatCompletion(url, 'k', { workspaceSlug: 'w', messages: [] });
+
+  it.each(['abort', 'no_content'])('never passes the workspace refusal off as code (%s)', async (reason) => {
+    const content = 'There is no relevant information in this workspace to answer your query.';
+    const url = await answering(200, { choices: [{ message: { content }, finish_reason: reason }] });
+    const r = await ask(url);
+    expect(r).toMatchObject({ ok: false, errorType: 'no_answer' });
+    expect(r.error).toContain(content);
+  });
+
+  it('names the error of a JSON error body as text', async () => {
+    const url = await answering(400, { type: 'abort', error: 'No user prompt found.' });
+    expect((await ask(url)).error).toBe('No user prompt found.');
+  });
+
+  it('says something for an empty 500', async () => {
+    const url = await answering(500, '');
+    expect(await ask(url)).toMatchObject({ ok: false, status: 500, error: 'HTTP 500 without an error message' });
+  });
+
+  it('returns a real answer unchanged', async () => {
+    const url = await answering(200, { choices: [{ message: { content: 'x' }, finish_reason: 'stop' }], usage: { total_tokens: 3 } });
+    expect(await ask(url)).toEqual({ ok: true, content: 'x', finishReason: 'stop', tokensUsed: 3 });
+  });
+});
