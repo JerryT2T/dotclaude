@@ -375,9 +375,16 @@ function deriveTarget({ usage, nowMs, pc = 'on', hardness = 'expiring', horizon,
   };
 }
 
-/** A fixed --reserve raises the keep to at least that much; a week target of the person wins over it. */
+/**
+ * A fixed --reserve raises the keep to at least that much — also the keep of a
+ * run to the limit (`keepToLimitPct`): the start line named it. A week target
+ * of the person wins over it.
+ */
 function applyReserve(target, reservePct) {
-  if (reservePct !== undefined && target.keepWhy !== 'target' && target.keepPct < reservePct) {
+  if (reservePct === undefined || target.keepWhy === 'target') return target;
+  target.reserveAskedPct = reservePct;
+  target.keepToLimitPct = Math.max(target.keepToLimitPct, reservePct);
+  if (target.keepPct < reservePct) {
     target.keepPct = reservePct;
     target.keepWhy = 'reserve';
   }
@@ -426,7 +433,8 @@ function rederiveTarget(state, { pc, usage, nowMs }) {
   const prior = t.stale ? 0 : (t.priorBurnPct || 0);
   // Last week's goal says nothing about a new week.
   const next = deriveTarget({ usage, nowMs, pc: pc || t.pc, hardness: t.hardness, horizon: t.horizonAsked, weekTarget: t.stale ? undefined : t.weekTargetPct, burnSpentPct: prior + own });
-  if (t.keepWhy === 'reserve') applyReserve(next, t.keepPct);
+  // A state from before `reserveAskedPct` knows its reserve only where it raised the keep.
+  applyReserve(next, t.reserveAskedPct !== undefined ? t.reserveAskedPct : (t.keepWhy === 'reserve' ? t.keepPct : undefined));
   next.priorBurnPct = prior;
   if (t.pcFixed) next.pcFixed = true;
   return next;

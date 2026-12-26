@@ -429,6 +429,26 @@ describe("the question and the run take the same flags (#1429)", () => {
     expect(() => cli(["brief", "--week-target=120"])).toThrow();
   });
 
+  test("a run to the limit keeps a fixed --reserve, whether or not it raised the derived keep", () => {
+    for (const reserve of [45, 10]) {
+      const { target } = cli(["plan", "--queue=[]", `--reserve=${reserve}`]);
+      expect(target.keepToLimitPct).toBeGreaterThanOrEqual(reserve);
+      expect(target.reserveAskedPct).toBe(reserve);
+    }
+    const target = cli(["plan", "--queue=[]", "--reserve=45"]).target;
+    const state = { status: "running", burn: { active: true }, events: [], queue: [], inFlight: [], done: [], lanes: 1, profile: "standard", plan: {}, target };
+    const at55 = usage({ weeklyUsed: 55, weeklyResetMin: 68 * 60 });
+    expect(bp.gate(state, at55, NOW, null, { env: { osResume: true } })).toMatchObject({ decision: "finish", reason: "week-target" });
+  });
+
+  test("a reserve below the derived keep survives a retarget", () => {
+    const { target } = cli(["plan", "--queue=[]", "--reserve=10"]);
+    const state = { status: "running", burn: { active: true }, plan: {}, events: [], target };
+    const moved = bp.retarget(state, { pc: "off", usage: u, nowMs: NOW }).target;
+    expect(moved.keepToLimitPct).toBeGreaterThanOrEqual(10);
+    expect(moved.reserveAskedPct).toBe(10);
+  });
+
   test("the week target survives a retarget, not a new week", () => {
     const state = { status: "running", burn: { active: true }, plan: {}, events: [], target: bp.deriveTarget({ usage: u, nowMs: NOW, weekTarget: 95 }) };
     expect(bp.retarget(state, { pc: "off", usage: u, nowMs: NOW }).target).toMatchObject({ keepPct: 5, weekTargetPct: 95 });
