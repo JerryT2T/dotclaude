@@ -1248,6 +1248,9 @@ function renderPipelineLine(input, lang, buildId) {
     if (version) local += ' · ' + displayVersion(version);
     return tail(local);
   }
+  // Promote only: the tags moved, nothing went through this track in this turn —
+  // drawn as open steps it read as a release that is not merged.
+  if (input.variant === 'released' && !delivery.ship && !commitDone && !state.pr) return rootShipped ? 'Build ' + buildId : '';
   // A merge implies its push — unless the caller says there was none.
   const pushDone = !!(state.pushed || (state.merged && state.pushed !== false));
   const prDone = !!state.pr;
@@ -1376,7 +1379,9 @@ function buildChannelLadder(input) {
   const channels = { ...(promote.channels || {}) };
   // The version this card reports sits on the channel it landed on, even when
   // the caller only filled `ship.version`.
-  const reported = stripV((delivery.ship && delivery.ship.version) || (input.cta && input.cta.version));
+  // An untagged ship (#1356) landed on no channel: its version never fills one.
+  const reported = shipUntagged(delivery) ? ''
+    : stripV((delivery.ship && delivery.ship.version) || (input.cta && input.cta.version));
   const current = promote.current || 'alpha';
   if (reported && !channels[current]) channels[current] = reported;
   // A channel above the landed one never trails it: stable ⊆ beta ⊆ alpha.

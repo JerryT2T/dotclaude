@@ -177,6 +177,8 @@ alpha **v0.179.0** › beta v0.176.0 (−3) › stable v0.170.0 (−9 · 12 d)
 ```
 
 - `○` open, `✓` done, both grey. After `merge` an em-gap, then the base branch.
+- A **promote-only** card (`released`, no ship and no git step named) draws no
+  open track, only `Build …`: an all-pending line read as "not merged".
 - Ring projects add the **channel ladder** under the pipeline line: each
   channel with the version it serves. The highest version leads (lilac,
   weight 500); lagging channels follow quieter with their distance in yellow
