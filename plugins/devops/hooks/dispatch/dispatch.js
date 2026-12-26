@@ -197,6 +197,7 @@ function eventModules(manifest, event, pluginRoot = PLUGIN_ROOT) {
         fast,
         onFailure: h.onFailure,
         commandFilter: h.commandFilter,
+        only: h.only,
       });
     }
   }
@@ -213,6 +214,11 @@ function laneModules(manifest, event, pluginRoot = PLUGIN_ROOT, { fast = false }
   return eventModules(manifest, event, pluginRoot).filter((m) => (fast ? m.fast : m.dispatch));
 }
 
+/** A module marked `"only": "cloud"` starts in a cloud container alone: no worker, no cost on the person's computer. */
+function runsHere(mod, env = process.env) {
+  return mod.only !== 'cloud' || env.CLAUDE_CODE_REMOTE === 'true';
+}
+
 /** False only when the module's commandFilter proves the command is not its business. */
 function passesCommandFilter(mod, payload) {
   if (!mod.commandFilter) return true;
@@ -223,7 +229,7 @@ function passesCommandFilter(mod, payload) {
 
 function selectModules(manifest, event, payload, pluginRoot = PLUGIN_ROOT, opts = {}) {
   const query = queryFor(event, payload);
-  return laneModules(manifest, event, pluginRoot, opts).filter((m) => matches(query, m.matcher) && passesCommandFilter(m, payload));
+  return laneModules(manifest, event, pluginRoot, opts).filter((m) => runsHere(m) && matches(query, m.matcher) && passesCommandFilter(m, payload));
 }
 
 /** True when fail-closed guards are switched back to fail-open (a broken guard, debugging). */
@@ -480,6 +486,23 @@ function normalizeInput(event, raw, payload) {
   } catch { return { raw, payload }; }
 }
 
+/**
+ * Cloud container only (lib/environment.js): a session that starts above its clone hands
+ * every hook the clone as `cwd`, and the process works there too, so the hooks need no
+ * case of their own. On the person's computer the input is returned as it came.
+ * @returns {{ raw: string, payload: object|null }}
+ */
+function anchorInput(raw, payload) {
+  try {
+    const E = require('../lib/environment');
+    if (!E.isCloud()) return { raw, payload };
+    const next = E.anchorPayload(payload);
+    if (next === payload) return { raw, payload };
+    process.chdir(next.cwd);
+    return { raw: JSON.stringify(next), payload: next };
+  } catch { return { raw, payload }; }
+}
+
 async function main() {
   const startedAt = Date.now() - Math.round(process.uptime() * 1000);
   const event = String(process.argv[2] || '');
@@ -498,6 +521,7 @@ async function main() {
   let manifest;
   try { manifest = loadManifest(); } catch { return unchecked(event, fast, 'the hook manifest could not be read'); }
   ({ raw, payload } = normalizeInput(event, raw, payload));
+  ({ raw, payload } = anchorInput(raw, payload));
   const all = laneModules(manifest, event, PLUGIN_ROOT, { fast });
   if (!all.length) return { code: 0, stdout: '', stderr: '' };
   const modules = selectModules(manifest, event, payload, PLUGIN_ROOT, { fast });
@@ -598,6 +622,6 @@ if (require.main === module) {
 }
 
 module.exports = {
-  normalizeInput, moduleFile, loadManifest, loadLanes, laneGroups, eventModules, laneModules, eventBudgetS, selectModules, runEvent, dispatchDisabled, hardExitStdout, guardFailOpen, guardFailure, failClosed, guardedLane, finalReply, unchecked, recordHardEnd,
+  normalizeInput, anchorInput, moduleFile, loadManifest, loadLanes, laneGroups, eventModules, laneModules, eventBudgetS, selectModules, runEvent, dispatchDisabled, hardExitStdout, guardFailOpen, guardFailure, failClosed, guardedLane, finalReply, unchecked, recordHardEnd,
   HARD_END_TEXT, DEFAULT_TIMEOUT_S, FAST_DEFAULT_TIMEOUT_S, HEADROOM_S, MIN_START_MS, TERMINATE_GRACE_MS, MANIFEST,
 };

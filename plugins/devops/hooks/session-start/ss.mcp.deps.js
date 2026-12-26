@@ -24,7 +24,7 @@ import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 
-import { acquireInstallLock, hasAllDeps, linkHealthy, linkTargets, relinkTargets } from "../../mcp-server/lib/ensure-deps.js";
+import { acquireInstallLock, hasAllDeps, linkHealthy, linkTargets, linkVendored, relinkTargets } from "../../mcp-server/lib/ensure-deps.js";
 
 const require = createRequire(import.meta.url);
 const { runOnce, releaseOnce } = require("../lib/run-once.js");
@@ -38,6 +38,9 @@ if (!PLUGIN_DATA) {
   // Not running as a plugin — skip silently (e.g. local dev)
   process.exit(0);
 }
+
+// A cloud container serves the bundled packages: no install, no registry.
+if (linkVendored(join(PLUGIN_ROOT, "mcp-server"))) process.exit(0);
 
 const SOURCE_PKG = join(PLUGIN_ROOT, "mcp-server", "package.json");
 const CACHED_PKG = join(PLUGIN_DATA, "package.json");

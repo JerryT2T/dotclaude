@@ -68,6 +68,21 @@ export function relinkTargets(dataModules, targets = linkTargets()) {
   }
 }
 
+/**
+ * Cloud container only: serve the packages that ship with the plugin (vendor/modules, built by
+ * scripts/build-mcp-vendor.mjs). Every container starts with an empty plugin data folder, so the
+ * tools were missing until an `npm install` was through, or for good with the registry blocked.
+ * On the person's computer nothing is linked here: the install in the plugin data folder stays.
+ * @returns {boolean} the packages resolve now
+ */
+export function linkVendored(mcpRoot = MCP_ROOT, env = process.env) {
+  if (env.CLAUDE_CODE_REMOTE !== "true") return false;
+  const vendored = join(mcpRoot, "vendor", "modules");
+  if (!hasAllDeps(vendored)) return false;
+  relinkTargets(vendored, linkTargets(mcpRoot));
+  return linkHealthy(linkTargets(mcpRoot)[0]);
+}
+
 const LOCK_STALE_MS = 90_000;
 
 /**
@@ -122,6 +137,7 @@ export async function ensureDeps(opts = {}) {
   const mcpRoot = opts.mcpRoot ?? MCP_ROOT;
   // Happy path: one existsSync.
   if (existsSync(join(mcpRoot, "node_modules", "@modelcontextprotocol", "sdk", "package.json"))) return;
+  if (linkVendored(mcpRoot, opts.env)) return;
 
   const pluginData = opts.pluginData ?? process.env.CLAUDE_PLUGIN_DATA;
   const timeoutMs = opts.timeoutMs ?? (Number(process.env.DEVOPS_MCP_DEPS_WAIT_MS) || 25_000);

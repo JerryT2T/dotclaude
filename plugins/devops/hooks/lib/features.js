@@ -16,7 +16,8 @@
  *     `deep-knowledge/*.md` / `scripts/*.js` / `skills/*` path that appears
  *     anywhere in the raw text counts as gated;
  *   - invalid `minChannel` → treated as `alpha` (the strictest);
- *   - channel pin missing/unreadable → `stable` (lib/channels.readChannelPin).
+ *   - channel pin missing/unreadable → `stable` (lib/channels.readChannelPin);
+ *     in a cloud container the repo's cloud profile stands in for the pin file.
  *
  *   Developer rules (registering, gating, the context budget):
  *   docs/dev/feature-flags.md in the source repo (not shipped).
@@ -84,10 +85,12 @@ function currentChannel(opts = {}) {
   try {
     if (opts.channel !== undefined) return RANK[opts.channel] !== undefined ? opts.channel : 'stable';
     const pluginsDir = opts.pluginsDir || path.join(homeDir(opts), '.claude', 'plugins');
-    const key = `channel|${pluginsDir}|${marketplaceName({ ...opts, pluginsDir })}`;
+    const cloud = process.env.CLAUDE_CODE_REMOTE === 'true' && !fs.existsSync(path.join(pluginsDir, '.channels.json'));
+    const key = `channel|${pluginsDir}|${marketplaceName({ ...opts, pluginsDir })}${cloud ? `|${process.cwd()}` : ''}`;
     if (cache.has(key)) return cache.get(key);
     const { readChannelPin } = require('./channels');
-    const pin = readChannelPin(pluginsDir, marketplaceName({ ...opts, pluginsDir }));
+    // A cloud container has no pin file: the repo's cloud profile names the channel (lib/cloud-profile.js).
+    const pin = cloud ? require('./cloud-profile').readProfile().channel : readChannelPin(pluginsDir, marketplaceName({ ...opts, pluginsDir }));
     const channel = RANK[pin] !== undefined ? pin : 'stable';
     cache.set(key, channel);
     return channel;

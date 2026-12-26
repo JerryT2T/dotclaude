@@ -964,12 +964,13 @@ describe("ship_release — #251 channel-tag verification", () => {
 // about merge and tag SEPARATELY whatever fails after it.
 describe("ship_release — #398 post-merge truth contract", () => {
   // Existence read empty → create path (tag + push + verify).
-  function createPathLsRemote() {
+  // `reads`: how often the tag is read as absent — a cloud ship also looks right before the merge.
+  function createPathLsRemote(reads = 1) {
     let lsCalls = 0;
     gitLib.git.mockImplementation((cmd) => {
       if (cmd.includes("ls-remote --tags")) {
         lsCalls += 1;
-        return lsCalls === 1 ? "" : "abc\trefs/tags/alpha/v1.0.0";
+        return lsCalls <= reads ? "" : "abc\trefs/tags/alpha/v1.0.0";
       }
       return "remoteSha";
     });
@@ -1161,7 +1162,7 @@ describe("ship_release — #398 post-merge truth contract", () => {
     afterEach(() => { delete process.env.CLAUDE_CODE_REMOTE; nodeFs.existsSync.mockImplementation((...a) => fsOrig.existsSync(...a)); });
 
     test("workflow present, poll finds the tag: verified, no hand-off", async () => {
-      createPathLsRemote(); refuse(); withWorkflow(true);
+      createPathLsRemote(2); refuse(); withWorkflow(true);
       ghLib.getRemoteTagRest.mockReturnValueOnce({ exists: false }).mockReturnValue({ exists: true, sha: "abc" });
       const res = await handler(params({ tagPollAttempts: 3, tagPollDelayMs: 0 }));
       expect(res.success).toBe(true);
@@ -1169,12 +1170,24 @@ describe("ship_release — #398 post-merge truth contract", () => {
       expect(res.tagCreatedBy).toBe("ci");
       expect(res.tagHandoff).toBeUndefined();
       expect(res.tagError).toBeUndefined();
-      expect(ghLib.getRemoteTagRest).toHaveBeenCalledWith("alpha/v1.0.0", expect.anything());
+      expect(ghLib.getRemoteTagRest).toHaveBeenCalledWith("alpha/v1.0.0", expect.anything(), { commit: true });
       expect(ghLib.getRemoteTagRest).toHaveBeenCalledTimes(2);
     });
 
+    test("the tag the poll finds belongs to another merge: not verified, not handed out as commands", async () => {
+      createPathLsRemote(2); refuse(); withWorkflow(true);
+      ghLib.mergePR.mockReturnValueOnce({ sha: "a".repeat(7), verified: true, fullSha: "a".repeat(40) });
+      gitLib.git.mockImplementation((cmd) => (cmd.includes("ls-remote --tags") ? "" : cmd.includes("--is-ancestor") ? null : "remoteSha"));
+      ghLib.getRemoteTagRest.mockReturnValue({ exists: true, sha: "t", commit: "b".repeat(40) });
+      const res = await handler(params({ tagPollAttempts: 3, tagPollDelayMs: 0 }));
+      expect(res.merged).toBe("main");
+      expect(res.tagVerified).toBe(false);
+      expect(res.tagWarning).toMatch(/points at bbbbbbbb, not this merge \(aaaaaaaa\)/);
+      expect(res.tagHandoff).toBeUndefined();
+    });
+
     test("workflow present, tag never appears: polls the budget, then the hand-off", async () => {
-      createPathLsRemote(); refuse(); withWorkflow(true);
+      createPathLsRemote(2); refuse(); withWorkflow(true);
       ghLib.getRemoteTagRest.mockReturnValue({ exists: false });
       const res = await handler(params({ tagPollAttempts: 3, tagPollDelayMs: 0 }));
       expect(ghLib.getRemoteTagRest).toHaveBeenCalledTimes(3);
@@ -1184,7 +1197,7 @@ describe("ship_release — #398 post-merge truth contract", () => {
     });
 
     test("workflow missing: hand-off plus the Tag-Workflow einrichten reply, no polling", async () => {
-      createPathLsRemote(); refuse(); withWorkflow(false);
+      createPathLsRemote(2); refuse(); withWorkflow(false);
       const res = await handler(params({ tagPollDelayMs: 0 }));
       expect(ghLib.getRemoteTagRest).not.toHaveBeenCalled();
       expect(res.tagVerified).toBe(false);

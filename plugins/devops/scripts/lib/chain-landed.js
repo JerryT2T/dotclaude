@@ -18,6 +18,7 @@ const { execFileSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { ghCommand } = require('./gh');
 
 const GIT_TIMEOUT = 15_000;
 const MAX_FILES = 200;
@@ -130,8 +131,8 @@ function supersededByHead(sha, ctx) {
  */
 function fetchMergedHeadShas(cwd, baseBranch, { limit = 300, timeout = 10_000 } = {}) {
   try {
-    const out = execFileSync('gh', ['pr', 'list', '--state', 'merged', '--base', baseBranch, '--limit', String(limit),
-      '--json', 'headRefOid'], { windowsHide: true, cwd, encoding: 'utf8', timeout, stdio: ['ignore', 'pipe', 'pipe'] });
+    const out = execFileSync(...ghCommand(['pr', 'list', '--state', 'merged', '--base', baseBranch, '--limit', String(limit),
+      '--json', 'headRefOid']), { windowsHide: true, cwd, encoding: 'utf8', timeout, stdio: ['ignore', 'pipe', 'pipe'] });
     const list = JSON.parse(out);
     if (!Array.isArray(list)) return null;
     return new Set(list.map(p => p && p.headRefOid).filter(Boolean));

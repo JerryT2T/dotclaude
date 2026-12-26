@@ -276,10 +276,23 @@ for (const repo of PHASE === 'sync' ? [] : repos) {
 }
 
 let workspace = checkWorkspace(cwd);
+const cloud = require('../lib/environment').isCloud();
+// A cloud container's clone on a working branch is where the work belongs: nothing to say.
+if (cloud && workspace && workspace.type === 'no-worktree') workspace = null;
 // The worker only reports the network-dependent finding; the workspace block is
 // repeated with it solely so a main checkout holding unpushed work gets the ask.
 if (PHASE === 'bg' && dirty.length === 0) workspace = null;
 const staleNote = PHASE === 'sync' ? null : readmeStaleness(cwd);
+
+// Several clones and a start folder above them: say so instead of guessing one.
+if (cloud && PHASE !== 'bg') {
+  const { candidates } = require('../lib/environment').cloudRepo({ cwd });
+  if (candidates.length > 1) {
+    process.stdout.write(`[devops] This session starts above ${candidates.length} repositories (${candidates.join(', ')}). ` +
+      'Work with absolute paths, or `cd` into the one the task is about: project settings, skill overrides and ship ' +
+      'detection apply only inside a repository. Edits on `main` are blocked in each of them.\n');
+  }
+}
 
 // Output. Composition lives in hooks/lib/git-check-output.js so it is
 // unit-testable and so the "findings are never coupled to the ask" invariant
@@ -287,7 +300,7 @@ const staleNote = PHASE === 'sync' ? null : readmeStaleness(cwd);
 if (dirty.length > 0 || workspace || staleNote) {
   let ownWorktree = false;
   try { ownWorktree = require('../lib/devops-config').load(cwd).values.workspace.ownWorktree === true; } catch { /* undecided */ }
-  const out = compose({ dirty, workspace, staleNote, cwd, ownWorktree });
+  const out = compose({ dirty, workspace, staleNote, cwd, ownWorktree, cloud });
   if (out.length > 0) process.stdout.write(out.join('\n'));
 }
 
