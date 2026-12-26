@@ -201,6 +201,8 @@ describe("#9 command gaps (colleague turn)", () => {
     "gh api -X DELETE repos/o/r/git/refs/heads/main",
     "gh api --method DELETE repos/o/r/git/refs/heads/main",
     "gh api --method=DELETE repos/o/r/releases/1",
+    "gh api repos/o/r/git/refs/heads/x -X=DELETE",
+    "gh api -iXDELETE repos/{owner}/{repo}/git/refs/heads/x",
   ];
   test.each(blocked)("blocked: %s", (command) => {
     expect(rights.destructiveReason(command, process.cwd()), command).toBeTruthy();

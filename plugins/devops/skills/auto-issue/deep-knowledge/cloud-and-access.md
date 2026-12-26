@@ -13,6 +13,12 @@ Either fails (`GitHub access to this repository is not enabled for this session`
 
 ## 2. Blocked write: one script, same turn
 
+**In a Claude Projects thread** no script (the person may only have a phone): post the issue titles and
+bodies now, and ask on a `mcp__hearthbot__request_decision` card to grant the Claude GitHub App access to
+`{o}/{r}` (path above). File them after the yes.
+
+Outside a thread:
+
 The turn that hits the block (or the preflight failure) delivers, once, with no repeated explanation:
 
 - one ready-to-run script for the user's OS (Windows: `.ps1`; Linux/macOS: bash; unknown: ask nothing, use the OS of the user's machine named in the session, else `.ps1` on win32) holding every issue to file;

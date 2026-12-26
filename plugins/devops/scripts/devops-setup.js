@@ -10,6 +10,9 @@
  *     node devops-setup.js quiet
  *     node devops-setup.js delegation <auto|ask|off> --global|--project
  *   The API-credit keys go through devops-config.js, not here.
+ *   In a cloud container ~/.claude is lost with the container: language and
+ *   `--global` delegation go into the repo's .claude/devops-cloud.json (commit it),
+ *   `--project` into the clone, `quiet` is refused.
  *   Exit 0 on success, 1 on a usage or write error (message on stderr).
  */
 
@@ -17,13 +20,35 @@
 
 const path = require('path');
 const setup = require('../hooks/lib/devops-setup');
+const { isCloud, cloudRepo } = require('../hooks/lib/environment');
+const { findRepoRoot } = require('../hooks/lib/project-root');
 
-function run(argv) {
+/** The clone a cloud write goes into; throws when none or several are possible. */
+function cloneRoot(cwd, env) {
+  const root = cloudRepo({ cwd, env }).root || findRepoRoot(cwd);
+  if (!root) throw new Error('cloud session: run this inside the repository that should keep the setting');
+  return root;
+}
+
+/** `key=value` into the repo's cloud profile. */
+function writeProfile(pair, { cwd, env }) {
+  const root = cloneRoot(cwd, env);
+  const out = [];
+  if (require('./cloud-profile').main(['write', root, pair], { log: (s) => out.push(s), env }) !== 0) throw new Error(out.join('\n'));
+  return `${pair} written to ${path.join(root, '.claude', 'devops-cloud.json')} — commit it (the container's ~/.claude is lost)`;
+}
+
+function run(argv, { env = process.env, cwd = process.cwd() } = {}) {
   const [cmd, arg] = argv;
+  const cloud = isCloud(env);
   switch (cmd) {
     case 'check': return JSON.stringify(setup.checkPrereqs());
-    case 'language': { const r = setup.setLanguage(arg); return `language = ${r.value} (${r.file})`; }
+    case 'language': {
+      if (cloud) return writeProfile(`language=${arg}`, { cwd, env });
+      const r = setup.setLanguage(arg); return `language = ${r.value} (${r.file})`;
+    }
     case 'quiet': {
+      if (cloud) throw new Error('quiet is skipped in the cloud: the output style lives in ~/.claude, which is lost with the container');
       const r = setup.installQuiet(path.resolve(__dirname, '..'));
       const how = r.copied ? 'installed' : r.keptCustom ? 'kept your customized copy' : 'already installed';
       return `outputStyle = Quiet (${how}) — start a new session`;
@@ -31,7 +56,11 @@ function run(argv) {
     case 'delegation': {
       const scope = argv.includes('--project') ? 'project' : argv.includes('--global') ? 'global' : null;
       if (!scope) throw new Error('delegation needs --global or --project');
-      const r = setup.setDelegation(arg, { scope });
+      if (cloud && scope === 'global') {
+        if (!setup.DELEGATION_MODES.includes(arg)) throw new Error(`mode must be one of: ${setup.DELEGATION_MODES.join(', ')}`);
+        return writeProfile(`delegation=${arg}`, { cwd, env });
+      }
+      const r = setup.setDelegation(arg, { scope, cwd: cloud ? cloneRoot(cwd, env) : cwd });
       return `delegation = ${r.mode} (${r.file})`;
     }
     default:

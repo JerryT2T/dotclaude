@@ -44,8 +44,13 @@ function openArtifactConcepts(root, now = Date.now()) {
   return out;
 }
 
-function blockReason(concepts) {
+/** A cloud container takes agents and crons with it when it goes idle. */
+const CLOUD_WAKE = 'cloud container: a watcher agent or cron dies with it, start neither. Call send_later (30 minutes, prompt opening ' +
+  '"Read-back check"); refused or no such tool: tell the person once to say here when they have decided, and promise no read-back.';
+
+function blockReason(concepts, { cloud = false } = {}) {
   const list = concepts.map((c) => `${c.slug} (${c.url})`).join(', ');
+  if (cloud) return `[stop.concept.armed] An artifact concept page is open: ${list}, with no read-back check armed. In a ${CLOUD_WAKE} Then read the store once. This fires once per session start.`;
   return [
     `[stop.concept.armed] An artifact concept page is open: ${list}. Nothing wakes this session when the person submits`,
     'there (a Claude Project thread is never woken, the page\'s comment wake reaches cloud sessions only), and this',
@@ -57,4 +62,4 @@ function blockReason(concepts) {
   ].join('\n');
 }
 
-module.exports = { MARKER, ARM_RE, openArtifactConcepts, blockReason };
+module.exports = { MARKER, ARM_RE, CLOUD_WAKE, openArtifactConcepts, blockReason };

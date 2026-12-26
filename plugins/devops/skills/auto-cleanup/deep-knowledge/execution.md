@@ -82,7 +82,7 @@ present, every `/do-ship` gate stays interactive.
    - `tempWorktree: true` → `git worktree remove <path>` (no `--force`), then
      `git branch -d <branch>` (lowercase `-d`: refuses if not merged — a
      second safety net), then `git push origin --delete <branch>` when
-     the remote ref still exists.
+     the remote ref still exists (cloud: the `gh api` form of 10c step b).
    - `quelle: session` → leave the worktree in place; it now classifies as a
      clean, squash-merged Aktive Session. The owning session keeps working or
      gets removed in a later run — never yank a directory from under a session.
@@ -120,6 +120,8 @@ URL; nothing is deleted for it in 10c.
 Execute in order after the relayed Dry-Run-Confirm and after the ship queue (10b):
    a. Delete the decided local branches: `git branch -D <branch>`
    b. `git push origin --delete <branch>` for each decided branch that has a remote
+      (cloud, where the git proxy refuses it: `gh api -X DELETE repos/{o}/{r}/git/refs/heads/<branch>`,
+      `{o}/{r}` of `origin`)
    c. Remove selected clean worktrees — in the background (Bash
       `run_in_background: true`), one removal after the other, never under a
       foreground timeout. A worktree with `node_modules` takes minutes per

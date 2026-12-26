@@ -23,7 +23,7 @@ What a cloud thread needs without the plugin comes from the repo: `.claude/rules
 | Topic | What holds | Code |
 |---|---|---|
 | Repository | the session starts in the folder above the clone: hooks and MCP tools go to the clone; several clones → the touched file decides, nothing is guessed | `environment.js`, `dispatch.js` |
-| Settings | the home folder is empty: channel, delegation, language, thread location come from `.claude/devops-cloud.json` in the repo, written on the computer with `scripts/cloud-profile.js write` | `hooks/lib/cloud-profile.js` |
+| Settings | the home folder is empty: channel, delegation, language, thread location come from `.claude/devops-cloud.json` in the repo, written on the computer with `scripts/cloud-profile.js write`; in a container `devops-setup.js` adds language and delegation | `hooks/lib/cloud-profile.js` |
 | Rules of the place | one `[cloud]` block at every session start (questions, waiting, pushing, GitHub, UI, computer) | `ss.cloud.rules` |
 | Wake-up | the container is replaced after about 10 to 15 idle minutes and takes every cron with it. `send_later` survives, but is refused in a thread linked to the computer: then nothing wakes it and no reply promises that. A far timer of a devops skill is refused, `wakeId=` makes a wake count once | `hooks/lib/cloud-wake.js` |
 | GitHub | GraphQL answers 403. Plugin code goes through `scripts/lib/gh.js`, skills through `scripts/gh-rest.js` (arguments and JSON of gh). An error is unknown, never "nothing found" | `scripts/gh-rest.js` |
