@@ -16,6 +16,12 @@
  *   --staged`, `git apply --check`, `git merge|rebase|cherry-pick|revert|am
  *   --abort`, in exactly these shapes.
  *
+ *   Blocks from EVERY branch a push whose destination is main, master or the
+ *   default branch of the remote (`origin main`, `HEAD:main`, `:main`,
+ *   `--delete main`, `--all`, `--mirror`, a bare push that is configured to go
+ *   there). A dry run, a tag or another branch stays free; a destination only the shell
+ *   knows (`HEAD:$B`) is not read.
+ *
  *   Bypass conditions (any one of them → exit 0):
  *     - The directory the command acts on is not inside a git repo
  *     - HEAD is NOT main/master
@@ -64,12 +70,12 @@
 // A lib that fails to load (half-written during a plugin update, version skew)
 // makes this hook a silent no-op instead of a hook error on every Bash call
 // (AUD-028).
-let gitOut, gitRun, hasNoCommits, isFirstCommitOnly, insideSafe, sentinelActive, isLinkedWorktree, gitCommonDir, samePath, isFastForwardOfMain, branchFix, foreignFix, threadWorktreeFor, ownWorktreeDecided, BYPASS, isCloud, gitCommandRe, gitSegments, unattributedGitWrite, WORD_END, remoteDeleteTargets, shellOfTool, harmlessWrite;
+let gitOut, gitRun, hasNoCommits, isFirstCommitOnly, insideSafe, sentinelActive, isLinkedWorktree, gitCommonDir, samePath, isFastForwardOfMain, branchFix, foreignFix, threadWorktreeFor, ownWorktreeDecided, BYPASS, isCloud, gitCommandRe, gitSegments, unattributedGitWrite, WORD_END, remoteDeleteTargets, shellOfTool, harmlessWrite, pushDestinations;
 try {
   require('../lib/plugin-guard');
   ({ gitCommandRe, gitSegments, unattributedGitWrite, isFastForwardOfMain, WORD_END, remoteDeleteTargets } = require('../lib/ship-guard-match'));
   ({ shellOfTool } = require('../lib/shell-scan'));
-  ({ harmlessWrite } = require('../lib/git-reach'));
+  ({ harmlessWrite, pushDestinations } = require('../lib/git-reach'));
   ({ gitOut, gitRun } = require('../lib/git-timeout'));
   ({ hasNoCommits, isFirstCommitOnly } = require('../lib/empty-repo'));
   ({ insideSafe } = require('../lib/thread-rights'));
@@ -147,6 +153,30 @@ function remoteHeadOf(cwd, remote) {
   return remoteHeads.get(key);
 }
 
+const isMain = (branch) => /^(?:main|master)$/i.test(branch || '');
+
+/**
+ * The protected branch one `git push` call writes to in the repo at `dir`, or
+ * null. `branch` is the branch HEAD is on when the call runs.
+ */
+function protectedPushTarget(argv, dir, branch) {
+  const { remote, all, refs, bare, dryRun } = pushDestinations(argv, branch);
+  if (dryRun) return null;
+  if (all) return 'main';
+  const direct = refs.find(r => r.matches ? r.matches('main') || r.matches('master') : isMain(r.name));
+  if (direct) return direct.name || 'main';
+  if (bare) {
+    // where a push without a refspec goes is configuration (push.default, upstream, remote.*.push)
+    const target = gitOut(dir, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{push}']);
+    const name = target ? target.slice(target.indexOf('/') + 1) : null;
+    if (!name) return null;
+    return isMain(name) || name === remoteHeadOf(dir, target.slice(0, target.indexOf('/'))) ? name : null;
+  }
+  if (!refs.length) return null;
+  const def = remoteHeadOf(dir, remote || 'origin');
+  return def && refs.some(r => r.matches ? r.matches(def) : r.name.toLowerCase() === def.toLowerCase()) ? def : null;
+}
+
 /**
  * The default branch of `remote`: refs/remotes/<remote>/HEAD, else (it is unset
  * when the remote was added without a fetch of its HEAD, #1275) the HEAD symref
@@ -201,10 +231,12 @@ process.stdin.on('end', () => {
     return remoteCache.get(dir).includes(name);
   };
   const segments = gitSegments(cmd, cwd, { shell: shellOfTool(tool) });
+  const pushes = [];
   for (const seg of segments) {
     const dir = seg.dir || cwd;
     const push = matches(seg, [PUSH_PATTERN]);
     const other = matches(seg, WRITE_PATTERNS) && !harmlessWrite(seg.argv);
+    if (push) pushes.push({ dir, argv: seg.argv });
     if (!other && !push) continue;
     // Post-ship cleanup: a pure fast-forward of main/master to its remote is no own work on main.
     if (isFastForwardOfMain(seg.argv, remoteOf(dir))) continue;
@@ -220,6 +252,7 @@ process.stdin.on('end', () => {
   }
 
   for (const [dir, { otherWrite }] of targets) checkDir({ hook, tool, cmd, segments, cwd: dir, otherWrite });
+  for (const { dir, argv } of pushes) checkPush({ hook, cmd, segments, cwd: dir, argv, otherWrite: targets.has(dir) && targets.get(dir).otherWrite });
   process.exit(0);
 });
 
@@ -257,6 +290,19 @@ function isSetup({ hook, cmd, segments, cwd, otherWrite }) {
   // has nothing to branch off: project setup may create and push it (#1237).
   // Only the plain `git push [-u] origin main`: a force push or delete could hit an existing remote main.
   return onlySetupPush(cmd) && ((isOneCommit(segments) && hasNoCommits(cwd)) || (!otherWrite && hasRemote(cwd) && isFirstCommitOnly(cwd)));
+}
+
+/** Exits 2 when a push in the command lands on main or the default branch of its remote, whatever branch HEAD is on. */
+function checkPush({ hook, cmd, segments, cwd, argv, otherWrite }) {
+  const target = protectedPushTarget(argv, cwd, () => currentBranch(cwd));
+  if (!target || !isGitRepo(cwd) || shipCovers(hook, cwd) || isSetup({ hook, cmd, segments, cwd, otherWrite })) return;
+  process.stderr.write(
+    `[pre.main.guard] BLOCKED: this push writes '${target}' on the remote.\n` +
+    `[pre.main.guard] Rule: Never push to '${target}' directly, from any branch. Land via /do-ship.\n` +
+    `[pre.main.guard] Fix: push the work branch itself (\`git push -u origin <branch>\`) and ship it. A tag or another branch may be pushed.\n` +
+    `[pre.main.guard] ${BYPASS}\n`
+  );
+  process.exit(2);
 }
 
 /** Exits 2 with the reason when a write in `cmd` acting on `cwd` lands on main/master of its repo. */

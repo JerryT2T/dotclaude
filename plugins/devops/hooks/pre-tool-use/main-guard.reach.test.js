@@ -56,6 +56,106 @@ afterAll(() => {
   try { rmSync(root, { recursive: true, force: true }); } catch { /* best effort */ }
 });
 
+describe("C — from a feature branch, a push that lands on main is blocked", () => {
+  test.each([
+    ["git push --force origin main"],
+    ["git push origin main"],
+    ["git push origin HEAD:main"],
+    ["git push origin @:main"],
+    ["git push -f origin feat/x:main"],
+    ["git push origin +feat/x:refs/heads/main"],
+    ["git push origin HEAD:heads/main"],
+    ["git push origin :main"],
+    ["git push origin --delete main"],
+    ["git push -d origin master"],
+    ["git push origin feat/x HEAD:master"],
+    ["git push origin 'HEAD:main'"],
+    ["git push \"origin\" \"HEAD:main\" 2>&1 | tail -3"],
+    ["git push -o ci.skip origin HEAD:main"],
+    ["git push --repo=origin HEAD:x HEAD:main"],
+    ["git push --all origin"],
+    ["git push --mirror origin"],
+    ["git push origin :"],
+    ["git push origin 'refs/heads/*:refs/heads/*'"],
+    ["git push https://github.com/o/r HEAD:main"],
+    ["git -P push origin HEAD:main"],
+    ["bash -c 'git push origin HEAD:main'"],
+    ["echo \"$(git push origin HEAD:main)\""],
+    ["cd sub && git push origin HEAD:main"],
+    ["# it's done\ngit push origin 'HEAD:main'"],
+    ["git push origin feat/x && git push origin main"],
+  ])("%j", (command) => {
+    const r = sh(command, f);
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain("BLOCKED");
+  }, TIMEOUT);
+
+  test("the default branch of the remote counts like main", () => {
+    expect(sh("git push origin HEAD:trunk", t).status).toBe(2);
+    expect(sh("git push origin trunk", t).status).toBe(2);
+    expect(sh("git push origin HEAD:trunk", f).status).toBe(0);
+  }, TIMEOUT);
+
+  test("a bare push whose configured target is main", () => {
+    const u = join(root, "u");
+    initRepo(u, { branch: "feat/x" });
+    git(["config", "branch.feat/x.remote", "origin"], u);
+    git(["config", "branch.feat/x.merge", "refs/heads/main"], u);
+    expect(sh("git push", u).status).toBe(0); // push.default=simple: git refuses it by itself
+    git(["config", "push.default", "upstream"], u);
+    expect(sh("git push", u).status).toBe(2);
+    expect(sh("git push origin", u).status).toBe(2);
+    expect(sh("git push origin feat/x", u).status).toBe(0);
+  }, TIMEOUT);
+
+  test.each([
+    ["git push"],
+    ["git push origin"],
+    ["git push -u origin feat/x"],
+    ["git push -u origin HEAD"],
+    ["git push origin HEAD:feat/y"],
+    ["git push --force-with-lease origin feat/x"],
+    ["git push origin main:feat/y"],
+    ["git push --dry-run origin HEAD:main"],
+    ["git push origin feat/main"],
+    ["git push origin HEAD:refs/heads/feat/main"],
+    ["git push origin v1.2.3"],
+    ["git push origin refs/tags/main"],
+    ["git push origin tag main"],
+    ["git push origin alpha/v1.2.3"],
+    ["git push --tags origin"],
+    ["git push origin --delete feat/y"],
+    ["git push origin :feat/y"],
+    ["git push -u origin feat/x 2>&1 | tail -3"],
+    ["git push -u origin feat/x > main"],
+    ["git push -u origin feat/x # not main"],
+    ["git push origin \"$(git branch --show-current)\""],
+    ["git commit -F - <<'EOF'\nfix: x\n\ngit push origin main\nEOF"],
+    ["git commit -m \"don't git push origin main\""],
+    ["gh pr create --base main --head feat/x"],
+    ["git fetch origin main && git merge origin/main && git push origin feat/x"],
+  ])("free: %j", (command) => {
+    expect(sh(command, f).status).toBe(0);
+  }, TIMEOUT);
+
+  test("exceptions: DEVOPS_ALLOW_MAIN, the ship sentinel, the first push of a new repo", () => {
+    expect(sh("git push origin HEAD:main", f, { env: { DEVOPS_ALLOW_MAIN: "1" } }).status).toBe(0);
+    const s = join(root, "s");
+    initRepo(s, { branch: "feat/x" });
+    mkdirSync(join(s, ".claude"));
+    writeFileSync(join(s, ".claude", ".ship-in-progress"), JSON.stringify({ ts: Date.now(), pid: process.pid }));
+    expect(sh("git push origin HEAD:main", s).status).toBe(0);
+    const n = join(root, "n");
+    initRepo(n, { branch: "feat/x" });
+    git(["symbolic-ref", "-d", "refs/remotes/origin/HEAD"], n);
+    git(["update-ref", "-d", "refs/remotes/origin/main"], n);
+    expect(sh("git push -u origin main", n).status).toBe(0); // own repo, one commit, nothing pushed yet
+    expect(sh("git push -f origin main", n).status).toBe(2);
+    expect(sh(`git -C "${n}" push -u origin main`, f).status).toBe(0); // another repo, first push
+    expect(sh("git push origin HEAD:main", root).status).toBe(0); // no repo here
+  }, TIMEOUT);
+});
+
 describe("D — harmless forms on main", () => {
   test.each([
     ["git clean -n"],

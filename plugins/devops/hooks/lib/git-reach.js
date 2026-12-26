@@ -6,6 +6,7 @@
  *   quotes and redirections gone, git's global options gone). Pure; no I/O.
  *
  *   harmlessWrite(argv)      a write subcommand in a form that changes nothing
+ *   pushDestinations(argv)   the branches a `push` writes to
  */
 
 'use strict';
@@ -37,4 +38,53 @@ function harmlessWrite(argv) {
   return opts.every((a) => rule.allows.test(a)) && opts.some((a) => rule.needs.test(a));
 }
 
-module.exports = { harmlessWrite };
+const PUSH_VALUE_OPTS = new Set(['-o', '--push-option', '--receive-pack', '--exec', '--repo', '--recurse-submodules']);
+
+/**
+ * Where a `git push` goes.
+ *   all      true for `--all` / `--branches` / `--mirror` / the matching refspec `:`
+ *   remote   the remote as typed, or null
+ *   refs     the branch written per refspec: `{name}`, or `{matches(branch)}` for a glob
+ *   dryRun   true for `-n` / `--dry-run`
+ *   bare     true without any refspec: configuration decides
+ * Tags and other namespaces are left out, and so is a destination only the shell knows.
+ * @param {string[]} argv
+ * @param {() => string|null} head the branch HEAD is on (asked only for a bare `HEAD` / `@`)
+ */
+function pushDestinations(argv, head) {
+  const words = [];
+  let all = false;
+  let tags = false;
+  let dryRun = false;
+  let repo = null;
+  for (let i = 1; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--') { words.push(...argv.slice(i + 1)); break; }
+    if (!a.startsWith('-')) { words.push(a); continue; }
+    if (a === '--all' || a === '--branches' || a === '--mirror') all = true;
+    else if (a === '--tags') tags = true;
+    else if (a === '-n' || a === '--dry-run') dryRun = true;
+    else if (a.startsWith('--repo=')) repo = a.slice(7);
+    else if (PUSH_VALUE_OPTS.has(a)) { i++; if (a === '--repo') repo = argv[i]; }
+  }
+  const specs = words.slice(1);
+  const refs = [];
+  for (let i = 0; i < specs.length; i++) {
+    if (specs[i] === 'tag') { i++; continue; } // `push origin tag v1`
+    const spec = specs[i].replace(/^\+/, '');
+    if (spec === ':') { all = true; continue; }
+    if (spec.startsWith('^')) continue;
+    const colon = spec.lastIndexOf(':');
+    let name = colon === -1 || colon === spec.length - 1 ? spec.replace(/:$/, '') : spec.slice(colon + 1);
+    if (name === 'HEAD' || name === '@') name = head() || '';
+    name = name.replace(/^refs\/heads\/|^heads\//, '');
+    if (!name || EXPANDS.test(name) || /^refs\//.test(name)) continue;
+    if (name.includes('*')) {
+      const [before, after] = [name.slice(0, name.indexOf('*')), name.slice(name.indexOf('*') + 1)];
+      refs.push({ name: '', matches: (b) => b.length >= before.length + after.length && b.startsWith(before) && b.endsWith(after) });
+    } else refs.push({ name });
+  }
+  return { remote: words[0] || repo, all, refs, dryRun, bare: !all && !tags && !specs.length };
+}
+
+module.exports = { harmlessWrite, pushDestinations };
