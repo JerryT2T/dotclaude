@@ -43,15 +43,28 @@ function prefixOf(prompt, resumesShip = false) {
   return resumesShip ? SHIPPING_PREFIX : WORK_PREFIX;
 }
 
+/** Opening of the full direct instruction (prompt.flow.title-work records by it that the rules went out). */
+const DIRECT_HEAD = '[prompt.flow.title-work] Desktop app only, once: mcp__ccd_session_mgmt__set_session_title';
+
 /**
  * The instruction when the hook already knows the current title: the exact
  * new title, set in parallel with the turn's first other tool call — no
- * get_session, no round trip of its own. Kept short: it is injected on
- * every marking prompt.
+ * get_session, no round trip of its own. Injected on every marking prompt, so
+ * `repeat` leaves out the standing rules once this session has them.
  */
-function directInstruction(title, { shipping = false, conceptYields = false, topic = false } = {}) {
+function directInstruction(title, { shipping = false, conceptYields = false, topic = false, repeat = false } = {}) {
+  // The rules went out earlier and are still in context: only this prompt's calls.
+  if (repeat && !topic) {
+    const q = ask.questionTitle(title);
+    return [
+      `[prompt.flow.title-work] Same rules as before, this turn's call: mcp__ccd_session_mgmt__set_session_title {session_id:"self", title:${JSON.stringify(title)}}` +
+        (q ? `; before a question that waits on the user: ${ask.setCall(q)}` : ''),
+      ...(shipping ? ['This is do-ship Pre-Step C done early.'] : []),
+      ...(conceptYields ? ['The concept prefix yields; if the concept page stays open after this turn, its completion card sets it again.'] : []),
+    ].join('\n');
+  }
   return [
-    '[prompt.flow.title-work] Desktop app only, once: mcp__ccd_session_mgmt__set_session_title ' +
+    `${DIRECT_HEAD} ` +
       `{session_id:"self", title:${JSON.stringify(title)}} in the SAME message as this turn's first other tool call ` +
       '(parallel — no get_session, no message of its own). No other tool this turn → call it alone.',
     'Only deferred → ToolSearch "select:mcp__ccd_session_mgmt__set_session_title" in that first batch, the set call in the next. ' +
@@ -177,7 +190,7 @@ function instruction(prefix = WORK_PREFIX, { machine = false } = {}) {
  *   `firstPrompt`: no transcript yet; `fresh`: isFreshSession of the transcript.
  * @returns {{ context: string, sessionTitle: string|null }} `context` '' = nothing to do.
  */
-function titlePlan({ prompt, current, firstPrompt, fresh, resumesShip = false, batchArmed, knownSub = false, burn }) {
+function titlePlan({ prompt, current, firstPrompt, fresh, resumesShip = false, batchArmed, knownSub = false, burn, repeat = false }) {
   // `burn` (title-scheme 3.2): true while this session's burn is open → 🔥 in place of ⏳.
   const prefix = burnPrefix(prefixOf(prompt, resumesShip), burn);
   const machine = isMachineTurn(prompt);
@@ -194,6 +207,7 @@ function titlePlan({ prompt, current, firstPrompt, fresh, resumesShip = false, b
       shipping: prefix === SHIPPING_PREFIX,
       conceptYields: classify(current) === 'concept-waiting',
       topic,
+      repeat,
     });
   }
   return { context, sessionTitle: context ? earlyTitleOf({ prompt, current, firstPrompt, prefix, machine, burn }) : null };
@@ -253,4 +267,4 @@ function replyOf(plan) {
   return JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: plan.context, sessionTitle: plan.sessionTitle } });
 }
 
-module.exports = { titlePlan, threadTitlePlan, threadInstruction, earlyTitleOf, replyOf, prefixOf, topicLine, directInstruction, freshInstruction, instruction, questionLine, SUB_SESSION_BRIEF };
+module.exports = { DIRECT_HEAD, titlePlan, threadTitlePlan, threadInstruction, earlyTitleOf, replyOf, prefixOf, topicLine, directInstruction, freshInstruction, instruction, questionLine, SUB_SESSION_BRIEF };

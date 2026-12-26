@@ -23,6 +23,9 @@
  *   "⚠ Concept-Bericht vom 15.11. nie gelandet → abschließen?" instead of only a count.
  *   ⚠ only for unmerged or uncommitted work in the current repo. It ends in a
  *   prompt, not a slash command: auto-cleanup is not user-invocable.
+ *   The line is for the person, so it is shown once per session: a compaction or
+ *   a resume does not bring it back. Mid-session it also leaves out the merged
+ *   branch of the main checkout, which the session's own commits make untrue.
  *   Backlog (same hint, other pile): when ~/.claude/backlog-report.json
  *   (scripts/backlog-scan.js) says this repo's open issues are clearly above
  *   its 30-day mean, one more line: "📋 Backlog: 18 offene Issues, Ø 30 Tage
@@ -39,6 +42,8 @@ const path = require('path');
 const { isUndecided } = require('../lib/park-register');
 
 const MAX_AGE_MS = 24 * 3_600_000;
+/** Key in lib/turn-state.js: this session has shown the line. */
+const SHOWN_KEY = 'orphanNudgeShown';
 const PROMPT = { de: '„Branches aufräumen“', en: '"branch cleanup"' };
 
 function reportPath() {
@@ -79,7 +84,7 @@ function readHead(repo) {
 }
 
 /** Info line: main checkout parked on a landed branch, landed worktrees outside .claude/worktrees (#879, #875). */
-function infoLine({ cwd, lang = 'de', report, now = Date.now(), env = process.env, headOf = readHead }) {
+function infoLine({ cwd, lang = 'de', report, now = Date.now(), env = process.env, headOf = readHead, midSession = false }) {
   const t = Date.parse((report && report.generatedAt) || '');
   if (!report || !Array.isArray(report.repos) || !Number.isFinite(t) || now - t > MAX_AGE_MS) return null;
   const here = norm(cwd);
@@ -91,7 +96,7 @@ function infoLine({ cwd, lang = 'de', report, now = Date.now(), env = process.en
   const lines = [];
   // The report is up to a day old: shown only while the checkout stands where the scan saw it.
   // Never in a cloud session, whose branch is assigned and whose rules forbid working on main.
-  const at = entry.mainOnLanded && env.CLAUDE_CODE_REMOTE !== 'true' ? headOf(entry.path) : null;
+  const at = entry.mainOnLanded && !midSession && env.CLAUDE_CODE_REMOTE !== 'true' ? headOf(entry.path) : null;
   if (at && at.branch === entry.mainOnLanded && at.sha === entry.mainOnLandedHead) {
     lines.push(en ? `ℹ main checkout sits on merged branch ${entry.mainOnLanded} → "switch to main"` : `ℹ Haupt-Checkout steht auf gemergtem Branch ${entry.mainOnLanded} → „auf main wechseln“`);
   }
@@ -308,12 +313,15 @@ function main() {
     try {
       const hook = input.trim() ? JSON.parse(input) : {};
       refreshIfStale(reportPath());
+      const midSession = hook.source === 'compact' || hook.source === 'resume';
+      const turnState = require('../lib/turn-state');
+      if (midSession && turnState.get(hook.session_id, SHOWN_KEY) !== null) process.exit(0);
       let lang = 'de';
       try { lang = require('../lib/locale').getLocale(hook.session_id); } catch { /* default */ }
       const lines = [];
       try {
         const report = JSON.parse(fs.readFileSync(reportPath(), 'utf8'));
-        const orphan = buildNudge({ cwd: hook.cwd || process.cwd(), lang, report });
+        const orphan = buildNudge({ cwd: hook.cwd || process.cwd(), lang, report, midSession });
         if (orphan) lines.push(orphan);
       } catch { /* no report or unreadable */ }
       try {
@@ -330,6 +338,7 @@ function main() {
       } catch { /* telemetry is optional */ }
       const line = lines.join('\n');
       if (line) {
+        try { turnState.set(hook.session_id, SHOWN_KEY, '1'); } catch { /* shown once more */ }
         process.stdout.write(JSON.stringify({
           hookSpecificOutput: {
             hookEventName: 'SessionStart',

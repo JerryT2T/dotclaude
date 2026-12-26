@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook post.flow.completion
- * @version 0.36.0
+ * @version 0.37.0
  * @event PostToolUse
  * @plugin devops
  * @description Keeps the completion-card contract in Claude's context: on the
@@ -1218,7 +1218,7 @@ function editMilestoneLines(hook, isCodeEdit, editCount) {
 /**
  * --- 3. Issue status check — with the card contract, once per turn ---
  * Appends the issue-status instruction to `lines` in place, only on the call
- * that carries the card contract.
+ * that carries the card contract; the full rules once per session, then one line.
  *
  * Exact read: the list drives GitHub writes (board status, issue comments),
  * so only THIS session's list may reach the contract. The glob fallback
@@ -1248,6 +1248,14 @@ function appendIssueStatusInstruction(hook, lines, cardContract) {
 
   if (Array.isArray(trackedIssues) && trackedIssues.length > 0) {
     const issueList = trackedIssues.map(n => `#${n}`).join(', ');
+    // The rules stay in context (a compaction drops the marker, ss.knowledge.index):
+    // later turns get the current list only.
+    const turnState = guardedRequire('../lib/turn-state');
+    if (turnState.get(hook.session_id, 'issueStatusSent') !== null) {
+      lines.push('', `[issue-status] Tracked issues this session: ${issueList} — same check as before, before the card.`);
+      return;
+    }
+    try { turnState.set(hook.session_id, 'issueStatusSent', '1'); } catch { /* best effort — the rules come once more */ }
     lines.push(
       '',
       `[issue-status] Tracked issues this session: ${issueList}`,
