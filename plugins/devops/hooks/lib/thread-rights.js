@@ -57,9 +57,13 @@ function safeRoots() {
  */
 const LEADS_OUT = /[{}]|(^|[\\/])\.(?:\*|\?(?!\?)|\[(?![!^]\.))/;
 
+/** Braces over plain names (`{a,b.txt}`): every result stays in the folder they are written in. */
+const NAME_LIST = /\{[\w@+-][\w.@+-]*(?:,[\w@+-][\w.@+-]*)+\}/g;
+
 /** True when `target` lies inside a scratch / temp folder (the session scratchpad lives under the temp root). */
 function insideSafe(target, cwd) {
-  if (LEADS_OUT.test(target || '')) return false;
+  target = (target || '').replace(NAME_LIST, 'x');
+  if (LEADS_OUT.test(target)) return false;
   if (!target || /[$%`]|^~/.test(target) || /(^|[\\/])\.\.([\\/]|$)/.test(target)) return false;
   if (/^\/(?:var\/)?tmp\/[^/]/.test(target)) return true; // a POSIX shell on Windows: /tmp is the temp folder
   const abs = norm(path.isAbsolute(target) || DRIVE.test(target) ? target : path.join(cwd || process.cwd(), target));

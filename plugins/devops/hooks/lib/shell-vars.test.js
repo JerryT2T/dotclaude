@@ -100,6 +100,14 @@ describe('a relative target counts from where the command went', () => {
   });
 });
 
+describe('braces in a delete target', () => {
+  it.each(['rm -rf /tmp/x/{a,b.txt}', 'rm -rf /tmp/{a,b}/c', 'S=/tmp/x; rm -rf $S/{a,b}'])(
+    'inside: %s', (cmd) => { expect(destructiveReason(cmd, HOME, { shell: 'bash' })).toBeNull(); });
+  it.each(['rm -rf /{tmp,home}/x', 'rm -rf {/tmp/a,/home/u}', 'rm -rf /tmp/{a,/../home/u}', 'rm -rf /tmp/{a,..}/home/u', 'rm -rf /tmp/{,a}',
+    'rm -rf /tmp/.{.,a}/home', 'rm -rf /tmp/{a,{b,/home/u}}', 'rm -rf /tmp/{a,$X}', 'rm -rf {a,b}'])(
+    'outside: %s', (cmd) => { expect(destructiveReason(cmd, HOME, { shell: 'bash' })).toBeTruthy(); });
+});
+
 describe('200 KB of assignments', () => {
   it('is read in one pass', () => {
     const many = Array.from({ length: 12000 }, (_, i) => `v${i}=/tmp/x${i}`).join('\n');
