@@ -37,6 +37,23 @@ function tokenize(text) {
     .filter((w) => w.length > 2);
 }
 
+/**
+ * Words that say nothing about a topic. Counted as hits they matched "und jetzt
+ * mit der app?" to any German title at 0.8, and "weiter" to "Weiterleitung" at 1.0.
+ */
+const STOP_WORDS = new Set((
+  'der die das den dem des ein eine einen einem einer und oder aber auch mit ohne für von vom zum zur bei beim nach aus auf ' +
+  'über unter ist sind war wird werden hat haben kann kannst soll sollen muss nicht noch nur mal doch dann wenn wie was wer wo warum ' +
+  'ich mir mich wir uns ihr sie dir dich hier jetzt schon alle alles diese dieser dieses bitte weiter mach mache machen schau ' +
+  'the and for with without from into that this these those are was were will can could should not but how what why when where ' +
+  'you your our its has have had does did now also please continue'
+).split(' '));
+
+/** The tokens of a query that can name a topic. */
+function queryWords(query) {
+  return tokenize(query).filter((w) => !STOP_WORDS.has(w));
+}
+
 /** 0–1: the share of query tokens found in the issue's title and labels. */
 function scoreIssue(issue, queryTokens) {
   // `type:bug` -> `bug`: the namespace prefix (type/role/module) is not content
@@ -59,7 +76,7 @@ function scoreIssue(issue, queryTokens) {
 
 /** Top matches at or above `threshold`, best first. */
 function matchIssues(issues, query, { maxResults = 3, threshold = 0.25 } = {}) {
-  const queryTokens = tokenize(query);
+  const queryTokens = queryWords(query);
   if (queryTokens.length === 0) return [];
   return (issues || [])
     .map((issue) => ({ ...issue, confidence: scoreIssue(issue, queryTokens) }))
@@ -140,5 +157,5 @@ function readCache(remoteUrl, { dir, now = Date.now(), maxAgeMs = CACHE_MAX_AGE_
 
 module.exports = {
   MATCH_ASK_MIN, CACHE_MAX_AGE_MS,
-  tokenize, scoreIssue, matchIssues, sanitizeTitle, defaultCacheDir, cacheDirSafe, normalizeRemote, cacheFile, writeCache, readCache,
+  tokenize, queryWords, scoreIssue, matchIssues, sanitizeTitle, defaultCacheDir, cacheDirSafe, normalizeRemote, cacheFile, writeCache, readCache,
 };
