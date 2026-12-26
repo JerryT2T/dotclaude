@@ -490,6 +490,10 @@
       "scripts/lib/concept-watcher.js"
     ],
     "prompt.cloud.state": [
+      "scripts/autonomous-shutdown-timer.js",
+      "scripts/bedtime-shutdown.js",
+      "scripts/burn-plan.js",
+      "scripts/statusline-usage.js",
       "scripts/task-queue.js"
     ]
   }

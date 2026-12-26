@@ -24,8 +24,9 @@ function rules({ thread, pluginRoot = path.resolve(__dirname, '..', '..') }) {
     '- **Work not pushed is lost with the container.** A turn that changed files ends with a commit and a push of the working branch, never of `main`, never forced.',
     `- **GitHub:** only REST works. \`gh issue\`, \`gh pr\`, \`gh label\` and \`gh repo\` answer 403. For their \`list\`, \`view\` and \`pr checks\` put \`${script('gh-rest.js')}\` in the place of \`gh\`, same arguments; everything else goes through \`gh api\`. An error means unknown, never "nothing found".`,
     `- **UI checks:** headless Chromium, \`${script('ui-check.js')} <url|file>\` (picture, console, network errors). Report it as "headless geprüft" / "checked headless", never as tested on a real device. The browser pane, Edge and computer-use do not exist here.`,
-    '- **The computer:** no shutdown, no watchdog task, no desktop app, no usage figures. Skip those steps and options.',
-    `- **Burn and other long runs:** no percentage to steer by. Write the tasks into \`${script('task-queue.js')} init --max <n> --hours <h> "<task>"…\` and let \`next\` decide about each further one; commit, push and \`done\` after every task. modes/burn.md § Cloud.`,
+    '- **The computer:** no shutdown, no watchdog task, no desktop app. Skip those steps and options.',
+    `- **Usage:** \`get_usage\` works here, or \`${script('cloud-usage.js')}\`: one minimal CLI call, reused for 5 minutes. A failed reading is unknown, never 0 %.`,
+    `- **Burn and other long runs:** follow modes/burn.md § Cloud. The tasks go into \`${script('task-queue.js')} init --max <n> --hours <h> "<task>"…\`, \`next\` decides about each further one and when the run ends, \`wake\` names the one wake-up to arm; commit, push and \`done\` after every task.`,
     `- **The rest needs the computer:** \`${script('handoff.js')} write --left "…" --why "…" --tests "…"\` pushes the branch and writes one note. "lokal weitermachen" / "continue locally" means: do that, then give the note to the coordinator, so it starts a thread on the computer. Taking over work: \`${script('handoff.js')} check --branch <name>\` first.`,
   );
   return lines.join('\n');

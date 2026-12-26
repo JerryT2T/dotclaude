@@ -48,20 +48,44 @@ to `burn-plan.js plan` / `init`.
 
 ## Cloud (`CLAUDE_CODE_REMOTE=true`)
 
-No usage figures, no PC and no cron that lasts exist there: `burn-plan.js` has
-nothing to steer by, and Steps 0.3 to 2 do not apply. The run is a list with a
-fixed end instead:
+The job is the same, the limits. There is no PC, no lane plan and no cron that
+lasts, so `burn-plan.js` and Steps 0.3 to 3 do not apply. The run is a list
+with a hard end that fills itself up again. `Q` below is
+`node "{PLUGIN_ROOT}/scripts/task-queue.js"`; it reads the week through
+`scripts/cloud-usage.js` and decides about targets, rounds and the end.
 
-1. Collect the tasks as in Step 2 (the prompt first, then the backlog).
-2. `node "{PLUGIN_ROOT}/scripts/task-queue.js" init --max <n> --hours <h> "<task>" …`.
-   The person named no size → 6 tasks, 4 hours, said in the start line.
-3. `next` → do the task it returns, commit, push the branch,
-   `done <id> --result "<one line>" --commit <sha>` (or `fail`), `next` again.
-   A `resumed: true` task was cut off: read its pushed commits first.
-4. `next` returns `stop` → the report, with the reason it gives. Landing
-   follows the rules of the run, as on the computer.
-
-No budget percentage in any line of the report: nothing measured it.
+1. **Tasks:** split the prompt as in Step 2. No backlog is collected up front.
+2. **List:** `Q init --max 50 --hours <h> --refill --until-week <percent|auto> "<task>" …`.
+   - No time named → `--hours 8`. It is a hard end, as `--max` is.
+   - No percent named → `auto`: what the person needs until the weekly reset
+     stays. "bis 90 %" → `90`. "alles leer" and the like → `100`.
+   - A `note` in the answer (the week is already past that point): the given
+     tasks are done, nothing is added.
+3. **Wake-up:** `Q wake`. `arm: true` → one call of the `tool` it names, at the
+   time it names, with its `prompt` word for word (it carries the `wakeId`).
+   Never a second one beside it. Refused, or no such tool → `Q wake --refused`.
+4. **Start line** from `Q status`: tasks, end time, `usage` as it stands, the
+   weekly target, and `wake`. With `none` there, say it plainly: a replaced
+   container stops the run until the person writes.
+5. **Each round:** `Q next`.
+   - `task` → do it, commit, push the branch, `Q done <id> --result "<one
+     line>" --commit <sha>` (or `fail`), `Q next` again. `resumed: true` was cut
+     off: read its pushed commits first.
+   - `refill` → one round at its `source` by
+     `{PLUGIN_ROOT}/skills/auto-agents/deep-knowledge/burn-refill.md` (brief,
+     floor, last call; the agent returns the array, `B state` does not exist
+     here). `Q add "<task>" …`, or `Q add --none` when nothing cleared the
+     floor. Proposals go into the report. Then `Q next`.
+   - A progress line carries `usage`. An unknown week is said as unknown and
+     does not stop the run: tasks and end time hold.
+   - `wake` says "not armed" → step 3 again. A `QUEUE_RESUME:` prompt means the
+     same: `Q status`, step 3, `Q next`. With the run over it only reports,
+     when that was not done yet.
+   - `stop` → step 6.
+6. **Report:** the reason `stop` gives, the results, and the week at the start
+   and at the end from `usage`. The points cover the whole account, other
+   sessions included: never call them the cost of this run. Landing follows the
+   rules of the run, as on the computer.
 
 ## Step 0.3 — Autostart (`BURN_AUTOSTART:`)
 
