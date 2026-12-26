@@ -62,9 +62,9 @@ function hasUnshippedWork(cwd, opts = {}) {
     if (git(cwd, ['status', '--porcelain', '--untracked-files=no']).trim()) return true;
     const base = defaultBranchRef(cwd, git);
     if (!base) return true;
-    const changed = git(cwd, ['diff', '--name-only', `${base}...HEAD`]).trim();
+    const changed = git(cwd, ['diff', '--name-only', '-z', `${base}...HEAD`]);
     if (!changed) return false;
-    const files = changed.split(/\r?\n/).filter(Boolean);
+    const files = changed.split('\0').filter(Boolean).map((f) => `:(top,literal)${f}`); // named from the root, cwd may be below it
     // `git diff --quiet` exits 1 when the contents differ → execFileSync throws.
     try {
       git(cwd, ['diff', '--quiet', base, 'HEAD', '--', ...files]);

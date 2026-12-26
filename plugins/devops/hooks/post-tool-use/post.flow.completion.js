@@ -460,7 +460,7 @@ function mergedFiles(cwd, sessionId) {
   const before = entries[i].sha;
   const after = entries[top].sha;
   try {
-    const names = gitRun(root, ['diff', '--name-only', before, after]);
+    const names = gitRun(root, ['-c', 'core.quotePath=false', 'diff', '--name-only', before, after]);
     return String(names).split(/\r?\n/).filter(Boolean).map(p => path.join(root, p));
   } catch {
     return [];

@@ -249,7 +249,7 @@ function run(opts) {
   }
   const mergeBase = (git(cwd, ['merge-base', `origin/${base}`, 'HEAD']) || '').trim();
   if (!mergeBase) return notChecked(`no merge base of HEAD and origin/${base} (shallow clone or unrelated history)`);
-  const diff = git(cwd, ['diff', '-U0', '--no-color', mergeBase, ...pathspec]);
+  const diff = git(cwd, ['-c', 'core.quotePath=false', 'diff', '-U0', '--no-color', mergeBase, ...pathspec]);
   if (diff === null) return notChecked('git diff failed');
   const added = addedLines(diff);
 

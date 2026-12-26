@@ -143,7 +143,7 @@ function candidates(run, ghJson, branch) {
     .slice(0, MAX_CANDIDATES).map((head) => ({ head, pr: null, author: null }));
 }
 
-const diffHunks = (git, from, to) => parseHunks(git(['diff', '-U0', '--no-color', '--no-renames', from, to]).out);
+const diffHunks = (git, from, to) => parseHunks(git(['-c', 'core.quotePath=false', 'diff', '-U0', '--no-color', '--no-renames', from, to]).out);
 
 /** A `git` that answers a repeated read from memory (the refs do not move after the fetch). */
 function memo(git) {
