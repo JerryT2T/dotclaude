@@ -12,6 +12,8 @@ beforeAll(async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "ui-check-"));
   fs.writeFileSync(path.join(dir, "good.html"), "<title>Good</title><h1>Hallo</h1><button onclick=\"this.textContent='Fertig'\">Los</button>");
   server = http.createServer((q, r) => {
+    if (q.url === "/slow") { r.setHeader("content-type", "text/html"); r.end("<p>x</p><button onclick=\"fetch('/api')\">Speichern</button>"); return; }
+    if (q.url === "/api") { setTimeout(() => { r.writeHead(500); r.end(); }, 900); return; }
     if (q.url !== "/") { r.writeHead(500); r.end(); return; }
     r.setHeader("content-type", "text/html");
     r.end("<title>Bad</title><p>x</p><script>fetch('/api').then(() => { throw new Error('kaputt'); }); console.error('rot')</script>");
@@ -42,6 +44,22 @@ describe.skipIf(!chromium)("in the container's Chromium", { timeout: 60_000 }, (
     expect(r).toMatchObject({ code: 0, ran: true, ok: true, checked: "headless", title: "Good", problems: [] });
     expect(fs.statSync(r.picture).size).toBeGreaterThan(1000);
     expect(r.say.de).toMatch(/^headless geprüft/);
+  });
+
+  test("a page that draws nothing is empty, a page of fields is not", async () => {
+    const html = {
+      hidden: "<body style='display:none'><h1>Hallo</h1></body>",
+      sprite: "<svg style='display:none'><symbol id='a'></symbol></svg><div id='root'></div>",
+      fields: "<input placeholder='Name'>",
+    };
+    for (const [n, h] of Object.entries(html)) fs.writeFileSync(path.join(dir, `${n}.html`), h);
+    for (const n of ["hidden", "sprite"]) expect((await run(path.join(dir, `${n}.html`))).problems, n).toEqual(["the page is empty"]);
+    expect((await run(path.join(dir, "fields.html"))).problems).toEqual([]);
+  });
+
+  test("a request a click starts is waited for", async () => {
+    const r = await run(`${base}slow`, "--click", "button");
+    expect(r.problems.join("\n")).toContain("HTTP 500");
   });
 
   test("a broken page names the failed request, the exception and the console error", async () => {
