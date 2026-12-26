@@ -8,13 +8,13 @@ import { validateStep, upsertEnv, leanSource, gitStatusOf, isInsideGitWorkTree }
 
 const CLI = path.join(__dirname, "web-guide.js");
 
-// `store`'s path-containment guard requires targets under process.cwd(), so
-// test fixtures live inside node_modules/ (already gitignored, so `store`'s
-// git-tracked/ignored checks stay quiet) rather than os.tmpdir().
-const TMP_ROOT = path.join(process.cwd(), "node_modules", ".web-guide-test-tmp");
+// `store`'s path-containment guard requires targets under the CLI's cwd, so the CLI runs in this
+// file's own temp folder (outside any git repo: `store`'s git checks stay quiet). Its real path,
+// as the CLI sees it. Not node_modules/: in a worktree that can be a link into another checkout.
+const TMP_ROOT = path.join(fs.realpathSync.native(os.tmpdir()), "web-guide-root");
+fs.mkdirSync(TMP_ROOT, { recursive: true });
 const tmpDirs = [];
 function makeTmpDir() {
-  fs.mkdirSync(TMP_ROOT, { recursive: true });
   const dir = fs.mkdtempSync(path.join(TMP_ROOT, "web-guide-test-"));
   // The guide marker lives under projectRoot(cwd); anchor it inside the tmp dir.
   fs.mkdirSync(path.join(dir, ".git"));
@@ -32,7 +32,7 @@ function run(args, { input, cwd } = {}) {
     const stdout = execFileSync("node", [CLI, ...args], {
       input: input ?? "",
       encoding: "utf8",
-      cwd,
+      cwd: cwd ?? TMP_ROOT,
     });
     return { code: 0, stdout, stderr: "" };
   } catch (err) {
