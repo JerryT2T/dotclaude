@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { git, gitStrict, detectDefaultBranch, NETWORK_TIMEOUT } from "../lib/git.js";
 import { compareCommits, createRelease, dispatchWorkflow, releaseExists } from "../lib/github.js";
 import { isCloudSession, promoteHandoff } from "../lib/tag-handoff.js";
+import { notStartable, tagStartersAt } from "../lib/tag-triggers.js";
 import { parseChannelTag, compareVersions } from "../lib/channels.js";
 import { parseLsRemoteTagOutput } from "../lib/remote-tags.js";
 import { retryUntil } from "../lib/retry.js";
@@ -372,6 +373,12 @@ async function promoteInCi({ plan, sha, base, version, from, to, attempts, delay
   } catch {
     return stop(`a cloud session cannot push tags and ${PROMOTE_WORKFLOW} is not on ${base}`, { workflowMissing: true });
   }
+  // A tag set in CI starts no workflow. One that builds on it must be startable by hand;
+  // pushed from a computer the same tags start it as always.
+  const starters = tagStartersAt(sha, plan.map((s) => s.tag), opts);
+  if (!starters) return stop(`the workflows of ${sha.slice(0, 12)} could not be read, so nothing was promoted: a build that waits for the tag would be missed`);
+  const why = notStartable(starters);
+  if (why) return stop(`not promoted: ${why}`, { why: `${why}. Until a version with that change ships, push the tags from a computer.` });
   try {
     dispatchWorkflow(PROMOTE_WORKFLOW, { ref: base, inputs: { version, from, to } }, opts);
   } catch (e) {
@@ -567,7 +574,23 @@ export async function handler(params) {
           await new Promise((r) => setTimeout(r, releasePollDelayMs));
         }
       }
-      if (exists === false) {
+      // Cloud: the tags came from CI, and the repo's own release workflow, started by
+      // promote-tag.yml, publishes with its build. An empty release here would hide a missing one.
+      const builders = exists === false && isCloudSession() ? tagStartersAt(sha, [bareTag], opts) : [];
+      const builder = builders === null ? "its workflow" : builders.find((b) => b.release)?.file;
+      if (builder) {
+        // Everything tagged before this call: the start of the build is what is missing. Repeating is safe.
+        let restart = "";
+        if (result.tagCreatedBy !== "ci") {
+          try {
+            dispatchWorkflow(PROMOTE_WORKFLOW, { ref: base, inputs: { version, from, to } }, opts);
+            restart = ` ${PROMOTE_WORKFLOW} was started again for it.`;
+          } catch (e) {
+            restart = ` ${PROMOTE_WORKFLOW} could not be started again: ${String(e.stderr || e.message).trim().slice(0, 120)}.`;
+          }
+        }
+        result.releaseError = `the release ${bareTag} is not there yet; ${builder} publishes it with its build.${restart} Check its run on the Actions tab, then run ship_promote again.`;
+      } else if (exists === false) {
         try {
           createRelease({ tag: bareTag, title: bareTag, notes: releaseNotes || `Release ${bareTag}`, prerelease: false }, opts);
           exists = true;

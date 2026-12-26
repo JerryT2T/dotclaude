@@ -145,6 +145,16 @@ describe("CLI", () => {
     expect(scaffoldPromoteWorkflow({ cwd: dir })).toMatchObject({ ok: false, existing: PROMOTE_PATH });
   });
 
+  test("a build that waits for a pushed version tag and cannot be started by hand: refused", () => {
+    const build = "on:\n  push:\n    tags: ['v*']\n";
+    put(".github/workflows/release.yml", `${build}jobs: {}\n`);
+    const res = scaffoldPromoteWorkflow({ cwd: dir, tags: ["alpha/v1.0.0"] });
+    expect(res).toMatchObject({ ok: false, reason: expect.stringMatching(/release\.yml .*without its build.*workflow_dispatch/) });
+    expect(existsSync(join(dir, PROMOTE_PATH))).toBe(false);
+    put(".github/workflows/release.yml", `${build}  workflow_dispatch:\njobs: {}\n`);
+    expect(scaffoldPromoteWorkflow({ cwd: dir, tags: ["alpha/v1.0.0"] })).toMatchObject({ ok: true });
+  });
+
   test("no ring tags: no promote workflow", () => {
     expect(scaffoldPromoteWorkflow({ cwd: dir, tags: ["v1.0.0"] })).toMatchObject({ ok: false });
     expect(existsSync(join(dir, PROMOTE_PATH))).toBe(false);

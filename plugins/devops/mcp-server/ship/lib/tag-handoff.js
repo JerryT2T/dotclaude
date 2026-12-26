@@ -61,16 +61,17 @@ const SETUP_OFFER = {
  * The hand-off of a cloud promotion that CI could not finish: the commands for
  * the tags still missing, in the order ship_promote creates them.
  *
- * @param {{ steps: {tag: string, payload: object}[], sha: string, workflowMissing?: boolean, error?: string }} p
+ * @param {{ steps: {tag: string, payload: object}[], sha: string, workflowMissing?: boolean, why?: string, error?: string }} p
+ *   why: the reason when the workflow was not started at all
  */
-export function promoteHandoff({ steps, sha, workflowMissing, error }) {
+export function promoteHandoff({ steps, sha, workflowMissing, why, error }) {
   return {
     tags: steps.map((s) => s.tag),
     target: sha,
     runWhere: "in a local clone of the repository (Desktop app or terminal)",
-    reason: workflowMissing
+    reason: why || (workflowMissing
       ? "Cloud sessions cannot push tags, and this repository has no .github/workflows/promote-tag.yml on its default branch that could do it."
-      : ".github/workflows/promote-tag.yml did not create the tags in time — check its run on the Actions tab, then promote again.",
+      : ".github/workflows/promote-tag.yml did not create the tags in time — check its run on the Actions tab, then promote again."),
     ...(error && { error: String(error).slice(0, 200) }),
     ...(workflowMissing && { setupOffer: SETUP_OFFER }),
     commands: [
