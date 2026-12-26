@@ -19,7 +19,7 @@ const fn = name => {
   return m[0];
 };
 const COLLECT = ["collectModeDecision", "collectModeDecisions", "noteWordCount", "hesitationFlag"].map(fn).join("\n");
-const PERSIST = ["_iterationPrefix", "saveState", "restoreState"].map(fn).join("\n");
+const PERSIST = ["_iterationPrefix", "_choiceKey", "saveState", "restoreState"].map(fn).join("\n");
 const STUBS = `const STORAGE_KEY = 'k'; const STATE_TTL_MS = 1e12; let _draftCleared = [];
 function _guardedSetItem(k, v) { localStorage.setItem(k, v); } function queueDraftSync() {}
 function _pruneSpentDrafts() { return false; } function _carryOverTypedWork(s) { return s; }`;

@@ -189,10 +189,11 @@ describe("device-view switcher — reference integrity", () => {
     expect(collect).toContain("scope.querySelectorAll('input, select, textarea')");
     const save = fn(jsSource, "saveState");
     expect(save).toContain("!el.closest('[data-device-clone]')");
-    // All four branches, not just the checkbox one: the escape hatch that
-    // already existed (data-no-persist) is honoured in one branch only, which
-    // is why this uses its own guard in every branch instead.
-    expect(save.match(/persistable\(el\)/g)?.length).toBeGreaterThanOrEqual(4);
+    // Every scan of form controls (choices, text, hidden engine state), not
+    // just the first: each one carries the guard itself.
+    const scans = save.match(/querySelectorAll\('(?:input|textarea|select)/g) || [];
+    expect(scans.length).toBeGreaterThanOrEqual(3);
+    expect(save.match(/persistable\(el\)/g)?.length).toBe(scans.length);
   });
 
   test("the scaled pair gets a size-compensating wrapper", () => {

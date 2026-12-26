@@ -294,6 +294,13 @@ body.viewing-frozen .journey, body.viewing-final .journey { display: none; }
 @keyframes jr-toast-in { from { opacity: 0; transform: translate(-50%, 12px); } to { opacity: 1; transform: translate(-50%, 0); } }
 body:has(.draft-offline-strip:not([hidden])) .jr-toast { bottom: calc(var(--an-comp-top, 1.25rem) + 14px + 2.75rem); }
 
+/* Phone: the row's small parts give way so "👉 Zur nächsten Runde" stays whole. */
+@media (max-width: 480px) {
+  .journey .jr-round .jr-fill { padding: 0 4px; }
+  .jr-round .jr-other, .jr-node { width: 24px; }
+  .jr-wire { width: 4px; }
+}
+@media (max-width: 370px) { .jr-wire { display: none; } }
 @media (prefers-reduced-motion: reduce) {
   .jr-toggle, .jr-face, .jr-face[data-on], .jr-face-lock, .jr-face-lock[data-on], .jr-wire, .jr-node, .jr-run-done { transition: none !important; }
   .jr-shine, .jr-bot, .journey.jr-build > *, .jr-toast, .jr-float, .jr-float i { animation: none !important; }

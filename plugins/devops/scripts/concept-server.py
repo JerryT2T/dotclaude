@@ -916,7 +916,40 @@ DRAFT_RECOVER_PREFIX = 'text:'
 # The slug arrives from the page and is used as a FILENAME. Same rule as the
 # attachment ids: match a strict shape BEFORE it touches the filesystem, so a
 # crafted slug can never traverse out of the drafts directory.
-_DRAFT_SLUG_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$')
+_DRAFT_SLUG_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,119}\Z')
+
+
+def _draft_slug(raw):
+    """The store name for the slug a page sent, or None when it is refused.
+
+    A page file may be called `übersicht 2.html`; its slug then arrives
+    percent-encoded and was refused, so the unsent notes never reached disk.
+    Such a name becomes a readable ASCII part plus a hash of the full name
+    (two names that differ only in the replaced characters stay apart). The
+    page derives the same name (`_draftSlug()` in templates-persistence-2.md);
+    this side covers pages built before that. A slug that contains a path
+    separator, a control character or only dots is still refused: no page
+    file is called that.
+    """
+    if not isinstance(raw, str) or len(raw) > 2048:
+        return None
+    if _DRAFT_SLUG_RE.match(raw):
+        return raw
+    name = urllib.parse.unquote(raw)
+    if not name.strip('.') or re.search(r'[/\\\x00-\x1f\x7f]', name):
+        return None
+    if _DRAFT_SLUG_RE.match(name):
+        return name
+    try:
+        quoted = urllib.parse.quote(name, safe="!~*'()")   # = encodeURIComponent
+    except UnicodeEncodeError:
+        return None
+    digest = 0x811c9dc5                                     # FNV-1a, 32 bit
+    for byte in quoted.encode('ascii'):
+        digest = ((digest ^ byte) * 0x01000193) & 0xffffffff
+    base = re.sub(r'[^A-Za-z0-9._-]+', '-', name)
+    base = re.sub(r'^[^A-Za-z0-9]+', '', base)[:100] or 'draft'
+    return f'{base}-{digest:08x}'
 
 _drafts_dir = None
 
@@ -1609,8 +1642,8 @@ class ConceptBridgeHandler(http.server.SimpleHTTPRequestHandler):
                 self.send_error(403, "forbidden origin")
                 return
             query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-            slug = (query.get('slug') or [''])[0]
-            if not _DRAFT_SLUG_RE.match(slug or ''):
+            slug = _draft_slug((query.get('slug') or [''])[0])
+            if slug is None:
                 self._error_response(400, {"ok": False, "reason": "bad_slug"})
                 return
             info = _draft_read(slug) if _store_ok else None
@@ -1888,8 +1921,8 @@ class ConceptBridgeHandler(http.server.SimpleHTTPRequestHandler):
             if not isinstance(payload, dict):
                 self._error_response(400, {"ok": False, "reason": "bad_json"})
                 return
-            slug = payload.get('slug')
-            if not isinstance(slug, str) or not _DRAFT_SLUG_RE.match(slug):
+            slug = _draft_slug(payload.get('slug'))
+            if slug is None:
                 self._error_response(400, {"ok": False, "reason": "bad_slug"})
                 return
             if not _store_ok:

@@ -116,6 +116,9 @@ Continues [bridge-server.md](bridge-server.md) (timestamp convention, steps 1 to
    **`drafts/` is for the half that was never submitted.** The page POSTs its whole state blob to `/draft` on every (debounced)
    autosave and flushes it with `sendBeacon` on `pagehide`, and the server
    fsyncs it before acking, exactly like a submission.
+   `<slug>` is the page's file name. A name outside plain ASCII is stored under
+   a readable ASCII part plus a hash (`_draft_slug()`); `GET /draft` accepts the
+   original name and answers with the stored one.
 
    **POST answers carry `Cache-Control: no-cache`, never `no-store`.** GET
    answers and the served HTML keep `no-store`. An unread `no-store` keepalive response pins Chromium's 64 KiB keepalive
