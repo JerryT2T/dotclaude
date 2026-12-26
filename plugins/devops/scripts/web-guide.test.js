@@ -701,14 +701,19 @@ describe("CLI: store", () => {
   test("a repository git refuses to read (foreign owner) is still a repository: nothing is written", () => {
     const dir = makeTmpDir();
     execFileSync("git", ["init", "-q"], { cwd: dir });
-    process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER = "1";
+    // An empty global config: CI runners set safe.directory=* there.
+    const none = path.join(dir, "none"), before = { ...process.env };
+    fs.writeFileSync(none, "");
+    Object.assign(process.env, { GIT_TEST_ASSUME_DIFFERENT_OWNER: "1", GIT_CONFIG_GLOBAL: none, GIT_CONFIG_NOSYSTEM: "1" });
     try {
       const r = run(["store", "--file", ".env", "--key", "MY_TOKEN"], { input: "x\n", cwd: dir });
       expect(r.code).toBe(1);
       expect(r.stderr).toContain("git cannot read the repository");
       expect(fs.existsSync(path.join(dir, ".env"))).toBe(false);
     } finally {
-      delete process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER;
+      for (const k of ["GIT_TEST_ASSUME_DIFFERENT_OWNER", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM"]) {
+        if (before[k] === undefined) delete process.env[k]; else process.env[k] = before[k];
+      }
     }
   });
 
