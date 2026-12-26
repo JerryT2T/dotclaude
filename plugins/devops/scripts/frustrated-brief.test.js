@@ -97,6 +97,10 @@ describe("main", () => {
     expect(main(["--session", "nope"], o).code).toBe(2);
   });
 
+  test("the code-free cut drops a path with umlauts whole", () => {
+    expect(codeFree("schau C:\\Users\\Jürgen\\Büro\\plan.js und /home/jörg/prüfung/x.ts an")).toBe("schau [path] und [path] an");
+  });
+
   test("feature off → 126", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fbrief-"));
     expect(main(["--transcript", "x"], { features: { pluginRoot: dir, channel: "alpha", home: dir } }).code).toBe(126);
