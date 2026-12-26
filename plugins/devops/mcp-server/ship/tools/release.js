@@ -894,8 +894,28 @@ export async function handler(params) {
     // elsewhere can have taken this version since the bump. A tag on a commit this branch does
     // not contain is such a ship; re-using the own last version (bump "none") is not.
     if (isCloudSession() && !intermediate && tag) {
-      const listed = gitTry(["ls-remote", "--tags", "origin", `alpha/${tag}`, `alpha/${tag}^{}`], { ...opts, timeout: NETWORK_TIMEOUT });
-      const taken = listed ? parseLsRemoteTagOutput(listed, `alpha/${tag}`) : null;
+      const listed = await retryUntil(
+        () => gitTry(["ls-remote", "--tags", "origin", `alpha/${tag}`, `alpha/${tag}^{}`], { ...opts, timeout: NETWORK_TIMEOUT }),
+        { attempts: tagVerifyAttempts, delayMs: tagRetryDelayMs },
+      );
+      let taken = listed.ok ? parseLsRemoteTagOutput(listed.value, `alpha/${tag}`) : null;
+      if (!listed.ok) {
+        // Unread is not free. GitHub's API is a second way to look; only when both fail the ship waits.
+        let unread = null;
+        try {
+          const found = getRemoteTagRest(`alpha/${tag}`, opts, { commit: true });
+          taken = found.exists ? found.commit : null;
+          if (found.exists && !taken) unread = "the commit of the tag could not be read";
+        } catch (e) {
+          unread = String(e.stderr || e.message || e).trim().slice(0, 200);
+        }
+        if (unread) {
+          result.success = false;
+          result.reason = "version-unchecked";
+          result.error = `Could not check whether alpha/${tag} is taken by a ship from another machine (${unread}). PR #${pr.number} left OPEN, NOT merged. Call ship_release again when GitHub answers.`;
+          return result;
+        }
+      }
       if (taken && !containsCommit(taken, "HEAD", opts)) {
         result.success = false;
         result.reason = "version-taken";
