@@ -147,7 +147,10 @@ async function run(argv, opts = {}) {
     const model = o.model || agent.MODEL_BY_TAG.audit || safe.DEFAULT_MODEL;
     const packs = buildPacks(root);
     const bytes = packs.reduce((s, p) => s + p.bytes, 0);
-    const d = policy.decide(
+    const requests = packs.map((p) => packRequest(p, model, o.focus));
+    // A batch over these very packs is still out: collect it whatever the policy says now.
+    const open = batch.findOpenBatch(requests, { home: opts.home });
+    const d = open ? { useBatch: true } : policy.decide(
       {
         requests: packs.length, estInputTokens: Math.round(bytes / 4), estOutputTokens: packs.length * 2500, model, unattended: true, cwd,
         monthBudgetUsd: opts.monthBudgetUsd, maxUsd: o.maxUsd > 0 ? o.maxUsd : DEFAULT_MAX_USD, // --max-usd caps the batch path too
@@ -157,16 +160,16 @@ async function run(argv, opts = {}) {
     if (!d.useBatch) {
       err(`api-credit-audit: batch skipped (${d.reason}) - running the normal audit\n`);
     } else {
-      const res = await batch.runBatch(packs.map((p) => packRequest(p, model, o.focus)), {
-        env: opts.env, home: opts.home, cwd, model, tag: 'audit', fetchImpl: opts.fetchImpl, featureOpts: opts.featureOpts, ...(opts.batchOpts || {}),
+      const res = await batch.runBatch(requests, {
+        env: opts.env, home: opts.home, cwd, model, tag: 'audit', estUsd: d.estUsd, fetchImpl: opts.fetchImpl, featureOpts: opts.featureOpts, ...(opts.batchOpts || {}),
       });
       const byId = new Map(packs.map((p) => [p.id, p]));
       batchText = res.done.map((r) => `## Pack: ${byId.get(r.custom_id).name} (${byId.get(r.custom_id).files.length} files)\n\n${r.text}\n`).join('\n');
-      // Ended and billed, results not fetched: running these packs again would pay twice.
+      // Created and billed, results not in: running these packs again would pay twice.
       if (res.uncollected) {
         const how = `node "${path.join(__dirname, 'claude-api-batch.js')}" --collect ${res.batchId}`;
-        err(`api-credit-audit: batch ${res.batchId} ended but was not collected (${res.reason}) - run: ${how}\n`);
-        return writeReport(root, `**Findings not collected.** ${res.uncollected.length} pack(s) ran and were billed, but the results could not be fetched (${res.reason}). Fetch them within 29 days, do not re-run the audit:\n\n\`\`\`\n${how}\n\`\`\`\n`, opts);
+        err(`api-credit-audit: batch ${res.batchId} is not collected (${res.reason}) - re-run the audit or run: ${how}\n`);
+        return writeReport(root, `**Findings not collected.** ${res.uncollected.length} pack(s) were submitted and are billed, but their results are not in (${res.reason}). Within 29 days, re-run the audit over unchanged files or fetch them with:\n\n\`\`\`\n${how}\n\`\`\`\n`, opts);
       }
       if (!res.unfinished.length) return writeReport(root, batchText, opts);
       const left = res.unfinished.map((id) => byId.get(id)).filter(Boolean);

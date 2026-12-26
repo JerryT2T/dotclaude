@@ -34,7 +34,7 @@ test("happy path: submit, poll until ended, collect, one batch usage line at 50 
   const r = await batch.runBatch(reqs, opts(home, fetchImpl));
   expect(r.unfinished).toEqual([]);
   expect(r.done.map((d) => d.text)).toEqual(["res-a", "res-b", "res-c"]);
-  const [line] = readLog(home);
+  const line = readLog(home).at(-1);
   expect(line).toMatchObject({ tool: "batch", batch: true, done: 3, unfinished: 0 });
   expect(line.usd).toBeCloseTo(line.savingUsd, 6);
   expect(line.usd).toBeGreaterThan(0);
@@ -73,7 +73,7 @@ test("deadline: waits through `canceling` until `ended` — billed results are s
   expect(r.unfinished).toEqual(["c"]);
 });
 
-test("deadline: a batch that never ends within the drain window → all unfinished, bounded", async () => {
+test("deadline: a canceled batch not ended within the drain window → uncollected with its id, never unfinished", async () => {
   const home = path.join(tmp, "h2c");
   let canceled = false;
   let polls = 0;
@@ -84,8 +84,18 @@ test("deadline: a batch that never ends within the drain window → all unfinish
     return res({ processing_status: canceled ? "canceling" : "in_progress" });
   };
   const r = await batch.runBatch(reqs, opts(home, fetchImpl, { deadlineMs: 5000 }));
-  expect(r.unfinished).toEqual(["a", "b", "c"]);
+  expect(r).toMatchObject({ done: [], unfinished: [], uncollected: ["a", "b", "c"], batchId: "msgbatch_2c", costUnknown: true });
   expect(polls).toBeLessThan(40);
+});
+
+test("poll failures and no end after the cancel → uncollected, never unfinished", async () => {
+  const fetchImpl = async (url, init) => {
+    if (url.endsWith("/cancel")) return res({}, false, 503);
+    if (init.method === "POST") return res({ id: "msgbatch_2g" });
+    return res({ error: { message: "flaky" } }, false, 503);
+  };
+  const r = await batch.runBatch(reqs, opts(path.join(tmp, "h2g"), fetchImpl));
+  expect(r).toMatchObject({ unfinished: [], uncollected: ["a", "b", "c"], batchId: "msgbatch_2g" });
 });
 
 test("poll failures: cancel, then salvage what ended — no request with a result goes back", async () => {
@@ -136,7 +146,7 @@ test("mixed-model batch: parts priced per request with its own model, Haiku tier
     return res({ processing_status: "ended", results_url: `${batch.BASE_URL}/msgbatch_2f/results` });
   };
   await batch.runBatch(reqs, opts(home, fetchImpl));
-  const [line] = readLog(home);
+  const line = readLog(home).at(-1);
   const safe = require("./claude-api-safe.js");
   const normal = 2 * safe.costOf("claude-haiku-5-5", big) + safe.costOf("claude-opus-5-5", usage);
   expect(line.model).toBe("mixed");
@@ -204,7 +214,7 @@ test("collect fails for good → batch id returned and logged, cost unknown, not
   expect(r).toMatchObject({ done: [], unfinished: [], uncollected: ["a", "b", "c"], batchId: "msgbatch_9", costUnknown: true });
   expect(r.reason).toMatch(/collect failed/);
   expect(api.results).toBe(5);
-  const [line] = readLog(home);
+  const line = readLog(home).at(-1);
   expect(line).toMatchObject({ tool: "batch", batchId: "msgbatch_9", costUnknown: true, uncollected: 3, unfinished: 0 });
   expect(require("./claude-api-safe.js").usageSummary({ home, since: "2000" }).unknownCost).toBe(1);
 });
@@ -248,4 +258,89 @@ test("collectBatch: a batch still running says so", async () => {
   const fetchImpl = async () => res({ processing_status: "in_progress" });
   const r = await batch.collectBatch("msgbatch_9", opts(path.join(tmp, "c6"), fetchImpl));
   expect(r).toMatchObject({ ok: false, batchId: "msgbatch_9", message: expect.stringMatching(/in_progress/) });
+});
+
+// The id must survive the process: it is on disk before the first poll.
+const safe = require("./claude-api-safe.js");
+const summary = (home) => safe.usageSummary({ home, since: "2000" });
+/** A process killed while polling: the first wait never returns. */
+async function killedRun(home, id, extra = {}) {
+  const fetchImpl = async (url, init) => (init.method === "POST" ? res({ id }) : res({ processing_status: "in_progress" }));
+  batch.runBatch(reqs, opts(home, fetchImpl, { sleep: () => new Promise(() => {}), ...extra }));
+  await new Promise((r) => setTimeout(r, 20));
+}
+/** The API of a later start: the earlier batch has ended. */
+function later(rows = jsonl(["a", "b", "c"])) {
+  const api = { submits: 0 };
+  api.fetchImpl = async (url, init) => {
+    if (init.method === "POST") { api.submits++; return res({ id: "msgbatch_new" }); }
+    if (url.endsWith("/results")) return res(rows);
+    return res({ processing_status: "ended" });
+  };
+  return api;
+}
+
+test("the batch id and the pre-flight estimate are logged before the first poll", async () => {
+  const home = path.join(tmp, "k1");
+  await killedRun(home, "msgbatch_k1", { estUsd: 1.25 });
+  expect(readLog(home)).toEqual([expect.objectContaining({ tool: "batch", batchId: "msgbatch_k1", usd: 1.25, costUnknown: true, estimate: true, open: true })]);
+  expect(summary(home)).toMatchObject({ usd: 1.25, estimatedUsd: 1.25, unknownCost: 1 });
+});
+
+test("without a caller estimate one is computed from the requests", async () => {
+  const home = path.join(tmp, "k1b");
+  const big = reqs.map((r) => ({ ...r, params: { ...r.params, max_tokens: 100000 } }));
+  const fetchImpl = async (url, init) => (init.method === "POST" ? res({ id: "msgbatch_k1b" }) : res({}));
+  batch.runBatch(big, opts(home, fetchImpl, { sleep: () => new Promise(() => {}) }));
+  await new Promise((r) => setTimeout(r, 20));
+  const floor = 3 * safe.costOf("claude-opus-5-5", { output_tokens: 100000 }) / 2;
+  expect(readLog(home)[0].usd).toBeGreaterThanOrEqual(floor);
+});
+
+test("a later start with the same input collects the open batch instead of submitting again", async () => {
+  const home = path.join(tmp, "k2");
+  await killedRun(home, "msgbatch_k2", { estUsd: 2 });
+  const api = later();
+  const r = await batch.runBatch(reqs, opts(home, api.fetchImpl));
+  expect(api.submits).toBe(0);
+  expect(r).toMatchObject({ batchId: "msgbatch_k2", unfinished: [], resumed: true });
+  expect(r.done).toHaveLength(3);
+  // The price replaces the estimate.
+  const s = summary(home);
+  expect(s).toMatchObject({ unknownCost: 0, estimatedUsd: 0, calls: 1 });
+  expect(s.usd).toBeLessThan(1);
+  // Collected and closed: the same input is a new job now.
+  await batch.runBatch(reqs, opts(home, api.fetchImpl));
+  expect(api.submits).toBe(1);
+});
+
+test("other input, or a batch the API no longer knows, is submitted", async () => {
+  const home = path.join(tmp, "k3");
+  await killedRun(home, "msgbatch_k3", { estUsd: 2 });
+  const api = later();
+  const other = [{ custom_id: "a", params: { model: "claude-opus-5-5", max_tokens: 11, messages: [] } }];
+  await batch.runBatch(other, opts(home, api.fetchImpl));
+  expect(api.submits).toBe(1);
+
+  const gone = later();
+  const real = gone.fetchImpl;
+  gone.fetchImpl = async (url, init) => (url.includes("msgbatch_k3") ? res({ error: { message: "not found" } }, false, 404) : real(url, init));
+  const r = await batch.runBatch(reqs, opts(home, gone.fetchImpl));
+  expect(gone.submits).toBe(1);
+  expect(r.batchId).toBe("msgbatch_new");
+  // What was possibly billed stays in the budget.
+  expect(summary(home)).toMatchObject({ estimatedUsd: 2, unknownCost: 1 });
+});
+
+test("the estimate counts against the month budget until collected", async () => {
+  const home = path.join(tmp, "k4");
+  await killedRun(home, "msgbatch_k4", { estUsd: 9 });
+  fs.writeFileSync(path.join(home, ".claude", "devops-api.env"), "DEVOPS_ANTHROPIC_API_KEY=sk-test\n");
+  const policy = require("./batch-policy.js");
+  const real = safe.loadSwitches;
+  safe.loadSwitches = () => ({ enabled: true });
+  try {
+    const d = policy.decide({ requests: 5, estInputTokens: 500000, estOutputTokens: 50000, unattended: true, monthBudgetUsd: 10, cwd: home }, { env: {}, home, featureOpts: { channel: "alpha" } });
+    expect(d).toMatchObject({ useBatch: false, rule: "R2", reason: expect.stringMatching(/month budget left \$1\.00/) });
+  } finally { safe.loadSwitches = real; }
 });

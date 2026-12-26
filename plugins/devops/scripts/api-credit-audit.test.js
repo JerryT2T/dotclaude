@@ -137,6 +137,36 @@ test("an ended batch whose results cannot be fetched is not audited (and paid) a
   expect(errs.join("")).toContain("msgbatch_lost");
 });
 
+test("a re-run over the same files collects the open batch, even when the policy says no", async () => {
+  enable();
+  const r = path.join(tmp, "openrepo");
+  fs.mkdirSync(path.join(r, "src"), { recursive: true });
+  fs.writeFileSync(path.join(r, "src", "x.js"), "open batch\n");
+  let up = false;
+  const urls = [];
+  let posts = 0;
+  const fetchImpl = async (url, init) => {
+    urls.push(url);
+    const j = (body, ok = true, status = 200) => ({ ok, status, json: async () => body, text: async () => (typeof body === "string" ? body : JSON.stringify(body)) });
+    if (init.method === "POST") { posts++; return j({ id: "msgbatch_open" }); }
+    if (url.endsWith("/results")) return up ? j(JSON.stringify({ custom_id: "pack-1", result: { type: "succeeded", message: { model: "m", content: [{ type: "text", text: "- low · late finding" }], usage: {} } } })) : j({}, false, 500);
+    return j({ processing_status: "ended" });
+  };
+  const policy = require("./batch-policy.js");
+  const real = policy.decide;
+  const o = { env: {}, home, cwd: proj, fetchImpl, featureOpts: { channel: "alpha" }, batchOpts: { sleep: async () => {}, firstPollMs: 1 }, err: () => {}, out: () => {} };
+  try {
+    policy.decide = () => ({ useBatch: true, estUsd: 3 });
+    await audit.run(["--batch", "--root", r], { ...o, now: Date.parse("2026-11-04T12:00:00Z") });
+    up = true;
+    policy.decide = () => ({ useBatch: false, reason: "R2 month budget left" });
+    expect(await audit.run(["--batch", "--root", r], { ...o, now: Date.parse("2026-11-04T13:00:00Z") })).toBe(0);
+  } finally { policy.decide = real; }
+  expect(posts).toBe(1);
+  expect(urls.every((u) => u.includes("/batches"))).toBe(true);
+  expect(fs.readFileSync(path.join(home, ".claude", "devops-audits", "openrepo-2026-11-04.md"), "utf8")).toContain("late finding");
+});
+
 test("--max-usd reaches the batch policy as its per-run cap (default 5)", async () => {
   enable();
   const policy = require("./batch-policy.js");

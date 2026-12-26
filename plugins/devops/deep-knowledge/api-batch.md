@@ -27,7 +27,12 @@ Not a batch job: do-run's backlog triage. It runs in the Präsenz phase with the
 
 `runBatch()` (`scripts/claude-api-batch.js`) never throws. Submit failure, 4xx/5xx, expiry, repeated poll failures: everything is returned as `unfinished`, with one exception below. At the deadline (or after 5 failed polls) it cancels, waits up to 10 min for the batch to reach `ended`, salvages every request that has a result (billed, so never re-run) and returns the rest as `unfinished`; the caller runs those on the normal path. The API key goes only to `https://api.anthropic.com` — a `results_url` on any other host is ignored. A credit-limit error on submit stores the usual rc-75 marker.
 
-Exception, because it is already billed: a batch that **ended** but whose results cannot be fetched (5 attempts with backoff) returns `unfinished: []`, `uncollected: [ids]`, `batchId`, `costUnknown: true`. Never run those requests again; fetch them later with `node scripts/claude-api-batch.js --collect <batch_id>` (the API keeps results 29 days). `--usage` counts such batches as `unknownCost` until collected.
+Exception, because it is already billed: once a batch has an id, its requests are only `unfinished` when it **ended** without a result for them. A batch that has not ended 10 min after the cancel, or ended but cannot be fetched (5 attempts with backoff), returns `unfinished: []`, `uncollected: [ids]`, `batchId`, `costUnknown: true`. Never run those requests on the normal path.
+
+- The id and the pre-flight estimate are logged right after creation, before the first poll, so a killed process loses nothing.
+- `runBatch()` over the same requests resumes the open batch (`resumed: true`) instead of submitting again; the month audit does so even when the policy now says no. `node scripts/claude-api-batch.js --collect <batch_id>` fetches it by id. The API keeps results 29 days.
+- Until collected, the estimate counts in `--usage` (`unknownCost`, `estimatedUsd`) and against the month budget (rule R2); the real price then replaces it.
+- A batch the API answers with 404 (other key or workspace) is submitted anew; its estimate stays counted.
 
 ## Seeing results
 
