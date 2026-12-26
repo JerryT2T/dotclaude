@@ -850,6 +850,11 @@ describe("the panel on a foreign page", () => {
     expect(host).toContain("direction:ltr!important");
   });
 
+  test("long paths wrap, and a wide copy label leaves the value its room", () => {
+    expect(rule(".fab,.panel")).toContain("overflow-wrap:anywhere");
+    expect(rule(".chip")).toContain("flex-wrap:wrap");
+  });
+
   test("the page's own zoom is undone for the overlay", () => {
     const p = page();
     Object.defineProperty(p.w.document.documentElement, "currentCSSZoom", { value: 2 });
