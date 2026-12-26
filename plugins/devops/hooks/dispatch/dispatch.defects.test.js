@@ -24,7 +24,10 @@ beforeEach(() => {
   git("remote", "add", "origin", path.join(root, "no-remote.git"));
   fs.writeFileSync(path.join(repo, "a.txt"), "a");
 });
-afterEach(() => { fs.rmSync(root, { recursive: true, force: true }); });
+afterEach(() => {
+  // Windows: a detached helper of a hook may still run in the repo. Leftovers in the temp folder are no failure.
+  try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch (e) { if (e.code !== "EBUSY" && e.code !== "EPERM") throw e; }
+});
 
 function dispatch(event, payload, { env = {}, args = [] } = {}) {
   const e = { ...process.env, HOME: home, USERPROFILE: home, ...env };
