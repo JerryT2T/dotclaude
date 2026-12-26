@@ -8,7 +8,10 @@ What `scripts/ship-harden.js` implements for `--invoked-by=ship` (`SKILL.md`
    changed lines: `git -C <cwd> diff -U0 origin/<base>...HEAD -- <files>` plus
    the uncommitted diff of the same files (`<cwd>` = `--cwd`, else the
    session's cwd; the fixes of step 4 edit files under that same `<cwd>`). Deleted files and generated/vendor
-   paths drop out. Empty → return `{ applicable: false, reason: "empty diff" }`.
+   paths drop out. Empty → return `{ applicable: false, checked: true, reason: "empty diff" }`.
+   No `origin/<base>`, no merge base or a failing diff → `{ applicable: false,
+   checked: false, reason: "not checked: …" }`: no check ran, the secret check
+   (H3) included — never a pass.
 2. **Static, inline, bounded.** Read the hunks, grep the added lines — no
    agents, no browser, no network, no test run (the ship's `ship_build`
    runs the suite on the result in its Step 2). Budget ~60 s and ≤ 40 files;
@@ -33,7 +36,7 @@ What `scripts/ship-harden.js` implements for `--invoked-by=ship` (`SKILL.md`
    report every finding (the ship's scope is what the user asked for; a
    drive-by line change is not).
 5. **Return** to the caller and stop:
-   `{ applicable, fixed: [{ id, file, line, change }], findings: [{ id, file, line, detail }], skipped: [...] }`.
+   `{ applicable, checked, fixed: [{ id, file, line, change }], findings: [{ id, file, line, detail }], skipped: [...] }`.
    No completion card, no AskUserQuestion, no session-title change, no
    commit — /do-ship owns the turn and lands the fixes with the ship.
 6. **Never blocks.** A finding is never a gate. The only red that stops a

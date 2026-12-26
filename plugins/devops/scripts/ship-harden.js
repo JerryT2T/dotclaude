@@ -12,8 +12,10 @@
  *   node ship-harden.js --base=<branch> [--cwd=<path>] [--strict] [--dry-run] [files…]
  *
  *   Prints one JSON object:
- *     { applicable, reason?, fixed: [{id,file,line,change}],
+ *     { applicable, checked, reason?, fixed: [{id,file,line,change}],
  *       findings: [{id,file,line,detail}], skipped: [...] }
+ *   `checked: false` (reason "not checked: …") means no check ran, the secret
+ *   check included — never a pass.
  *   H3 (secret-shaped literal) findings come first. Exit code is always 0 —
  *   a finding is never a gate.
  */
@@ -196,10 +198,17 @@ function parseArgs(argv) {
   return out;
 }
 
+/** stdout of git, or null when the command failed. */
 function git(cwd, args) {
   try {
     return execFileSync('git', ['-C', cwd, ...args], { windowsHide: true, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
-  } catch { return ''; }
+  } catch { return null; }
+}
+
+/** No check ran — callers must never read this as a pass. */
+function notChecked(why) {
+  const reason = `not checked: ${why}`;
+  return { applicable: false, checked: false, reason, fixed: [], findings: [], skipped: [reason] };
 }
 
 /** Added lines per file from a unified diff with -U0: { file → [{ line, text }] }. */
@@ -235,13 +244,17 @@ function run(opts) {
   // One diff from the merge-base to the WORKING TREE covers committed and
   // uncommitted changes with the line numbers the files have now. Two diffs
   // (base...HEAD plus HEAD→tree) reported lines the tree had already changed.
-  const mergeBase = git(cwd, ['merge-base', `origin/${base}`, 'HEAD']).trim();
-  const added = mergeBase
-    ? addedLines(git(cwd, ['diff', '-U0', '--no-color', mergeBase, ...pathspec]))
-    : new Map();
+  if (git(cwd, ['rev-parse', '--verify', '-q', `origin/${base}^{commit}`]) === null) {
+    return notChecked(`origin/${base} not found (fetch it, or pass the right --base)`);
+  }
+  const mergeBase = (git(cwd, ['merge-base', `origin/${base}`, 'HEAD']) || '').trim();
+  if (!mergeBase) return notChecked(`no merge base of HEAD and origin/${base} (shallow clone or unrelated history)`);
+  const diff = git(cwd, ['diff', '-U0', '--no-color', mergeBase, ...pathspec]);
+  if (diff === null) return notChecked('git diff failed');
+  const added = addedLines(diff);
 
   for (const f of [...added.keys()]) if (SKIP_PATH_RE.test(f)) added.delete(f);
-  if (added.size === 0) return { applicable: false, reason: 'empty diff', fixed: [], findings: [], skipped: [] };
+  if (added.size === 0) return { applicable: false, checked: true, reason: 'empty diff', fixed: [], findings: [], skipped: [] };
 
   const skipped = [];
   let files = [...added.keys()];
@@ -251,7 +264,7 @@ function run(opts) {
     files = files.slice(0, MAX_FILES);
   }
 
-  const root = git(cwd, ['rev-parse', '--show-toplevel']).trim() || cwd;
+  const root = (git(cwd, ['rev-parse', '--show-toplevel']) || '').trim() || cwd;
   const findings = [];
   const fixes = [];
   for (const file of files) {
@@ -327,7 +340,7 @@ function run(opts) {
 
   // H3 first, then by id.
   findings.sort((a, b) => (a.id === 'H3' ? -1 : b.id === 'H3' ? 1 : a.id.localeCompare(b.id)));
-  return { applicable: true, fixed, findings, skipped };
+  return { applicable: true, checked: true, fixed, findings, skipped };
 }
 
 function lineOf(lines, re) {
@@ -338,7 +351,7 @@ function lineOf(lines, re) {
 if (require.main === module) {
   let result;
   try { result = run(parseArgs(process.argv.slice(2))); }
-  catch (e) { result = { applicable: false, reason: `error: ${e.message}`, fixed: [], findings: [], skipped: [] }; }
+  catch (e) { result = notChecked(`error: ${e.message}`); }
   process.stdout.write(JSON.stringify(result, null, 2) + '\n');
 }
 

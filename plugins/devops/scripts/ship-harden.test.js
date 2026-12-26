@@ -36,8 +36,28 @@ function commit(files) {
 }
 
 describe("ship-harden — the auto-harden ship path as a script", () => {
-  test("empty diff → not applicable", () => {
-    expect(run({ base: "main", cwd: work, files: [] })).toMatchObject({ applicable: false, reason: "empty diff" });
+  test("empty diff → not applicable, but checked", () => {
+    expect(run({ base: "main", cwd: work, files: [] })).toMatchObject({ applicable: false, checked: true, reason: "empty diff" });
+  });
+
+  test("a missing origin/<base> is not checked, never an empty diff", () => {
+    commit({ "c.js": "const apiKey = '" + "abcdefghijklmnopqrstuvwxyz" + "';\n" });
+    const r = run({ base: "nope", cwd: work, files: [] });
+    expect(r).toMatchObject({ applicable: false, checked: false });
+    expect(r.reason).toMatch(/^not checked: .*origin\/nope/);
+    expect(r.skipped).toEqual([r.reason]);
+  });
+
+  test("outside a repository → not checked", () => {
+    const r = run({ base: "main", cwd: root, files: [] });
+    expect(r).toMatchObject({ applicable: false, checked: false });
+    expect(r.reason).toMatch(/^not checked: /);
+  });
+
+  test("unrelated histories (no merge base) → not checked", () => {
+    git(work, "checkout", "-q", "--orphan", "lone");
+    git(work, "commit", "-q", "-m", "orphan");
+    expect(run({ base: "main", cwd: work, files: [] })).toMatchObject({ checked: false, reason: expect.stringMatching(/merge base/) });
   });
 
   test("H1 and H2 are fixed mechanically, only on added lines", () => {
@@ -101,6 +121,12 @@ describe("ship-harden — the auto-harden ship path as a script", () => {
     const out = JSON.parse(res.stdout);
     expect(out.findings).toEqual([expect.objectContaining({ id: "H2", detail: "mechanical fix available (dry run)" })]);
     expect(fs.readFileSync(path.join(work, "a.js"), "utf8")).toContain("debugger;");
+  });
+
+  test("CLI: a missing base prints checked:false", () => {
+    const res = spawnSync(process.execPath, [SCRIPT, "--base=nope", `--cwd=${work}`], { encoding: "utf8" });
+    expect(res.status).toBe(0);
+    expect(JSON.parse(res.stdout)).toMatchObject({ applicable: false, checked: false });
   });
 
   test("addedLines reads -U0 hunks with their new line numbers", () => {

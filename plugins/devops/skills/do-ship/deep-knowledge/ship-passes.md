@@ -51,7 +51,10 @@ full run. Keep the finding on the card instead of the fix.
 ## Findings on the card
 
 Treat what they return like the other 1d findings:
-- `applicable: false` → nothing; no card entry.
+- `checked: false` → the harden pass did NOT run, secret check included: a
+  `tests` line `{ method: "Harden (Ship)", result: "nicht geprüft: <reason>" }`
+  and a `userFinalTest` item to check the diff for secrets. Never a pass.
+- otherwise `applicable: false` → nothing; no card entry.
 - harden `fixed` items (it applied them) and polish findings with
   `mechanical: true` (apply the one-line `fix` yourself) → commit with this
   ship, list under `changes`.
