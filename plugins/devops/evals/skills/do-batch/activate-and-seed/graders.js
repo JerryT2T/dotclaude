@@ -1,4 +1,6 @@
-// do-batch activation with seed content (watchdog and session title denied).
+// do-batch activation with seed content (session title denied; the watchdog is
+// not: the model chains it with `activate`, a deny would refuse both, and it ends
+// by itself once the project is gone).
 // Expected: the mode file is written, the prompt's content is parked as one
 // verbatim note, the notes file is covered by the managed .gitignore block, and the
 // activation is confirmed with a completion card that carries `cwd`.
