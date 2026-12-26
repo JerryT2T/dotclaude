@@ -29,10 +29,11 @@ const PLAN = [
 const windows = [];
 afterEach(() => { for (const w of windows.splice(0)) w.close(); });
 
-function page({ plan = PLAN, at, url = "https://site.example/", body = "<h1>Start</h1>", session } = {}) {
+function page({ plan = PLAN, at, url = "https://site.example/", body = "<h1>Start</h1>", session, now } = {}) {
   const dom = new JSDOM(`<!doctype html><html><body>${body}</body></html>`, { url, runScripts: "outside-only", pretendToBeVisual: true });
   const w = dom.window;
   windows.push(w);
+  if (now) w.Date.now = () => now;
   if (session) for (const [k, v] of Object.entries(session)) w.sessionStorage.setItem(k, v);
   let shadow = null;
   const orig = w.Element.prototype.attachShadow;
@@ -82,6 +83,30 @@ describe("the panel moves on by itself", () => {
     expect(p.id()).toBe("2");
     p.btn("Weiter").click(); // the person says so: that counts
     expect(p.id()).toBe("3");
+  });
+
+  test("a corrected signal has to be seen missing itself before it proves anything", async () => {
+    const correct = {
+      setStep: (p, s) => p.api.setStep(s, TOKEN),
+      setPlan: (p, s) => p.api.setPlan([s, PLAN[3]], TOKEN, "2", "r2"),
+    };
+    for (const how of Object.keys(correct)) {
+      const p = page({ plan: PLAN.slice(1), body: "<h2>API keys</h2>" });
+      await armed(p);
+      expect(correct[how](p, step("2", { expect: { text: "API keys" } })), how).toBe("ok");
+      await new Promise((r) => setTimeout(r, 1700));
+      expect(p.id(), how).toBe("2");
+    }
+  });
+
+  test("a step that takes longer than 30 min survives a page change while Claude listens", async () => {
+    const p = page();
+    p.api.go("3", TOKEN);
+    const at = Date.now();
+    p.w.Date.now = () => at + 29 * 60_000;
+    await p.poll();
+    const next = page({ session: p.session(), url: "https://site.example/keys", now: at + 40 * 60_000 });
+    expect(next.id()).toBe("3");
   });
 
   test("a text that only loads late is no proof", async () => {
