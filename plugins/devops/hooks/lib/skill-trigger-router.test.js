@@ -578,3 +578,14 @@ describe("a phrase that is turned down or only talked about forces no skill", ()
     expect(skill(p)).toEqual([name]);
   });
 });
+
+describe("dictated orders and near misses", () => {
+  const hard = (p) => routeMessage(p, REAL_SKILLS).filter((e) => !e.nearMeta).map((e) => e.skill);
+  test.each(["nicht fragen einfach backlog abarbeiten", "ohne zu fragen backlog abarbeiten", "when you're done run the backlog",
+    "warum nicht gleich den backlog abarbeiten? mach das", "bitte das menü neu denken", "don't ask just run the backlog"])("routes: %j", (p) => {
+    expect(hard(p)).toEqual(["do-run"]);
+  });
+  test.each(["der fußboden im spiel soll härten", "das führt zu nichts gutem", "web guide css zu breit"])("forces nothing: %j", (p) => {
+    expect(hard(p)).toEqual([]);
+  });
+});
