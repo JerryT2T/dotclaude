@@ -87,13 +87,15 @@ function origin(d) {
  * present so the mode is visible — and so a user who never heard of the
  * switch learns where it lives.
  */
-function delegationLine(d) {
+function delegationLine(d, env = process.env) {
   const what = {
     auto: 'tiers as in the policy',
     ask: 'no proactive spawn — offer any tier above Inline in one sentence, run only on a yes',
     off: 'no proactive delegation, no offers — only an explicit run-* skill or "with agents" in the prompt spawns',
   }[d.mode];
-  return `[delegation] ${d.mode} (${origin(d)}) — ${what}. Switch: ${FILE.project} {"mode":"auto"|"ask"|"off"} (project) or ${FILE.global}.`;
+  // A cloud container's home is new each time: only committed files last there.
+  const other = env.CLAUDE_CODE_REMOTE === 'true' ? '"delegation" in .claude/devops-cloud.json, committed' : FILE.global;
+  return `[delegation] ${d.mode} (${origin(d)}) — ${what}. Switch: ${FILE.project} {"mode":"auto"|"ask"|"off"} (project) or ${other}.`;
 }
 
 module.exports = { MODES, REL, readDelegation, delegationLine };

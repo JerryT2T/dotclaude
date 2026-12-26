@@ -33,6 +33,15 @@ function isProjectSession(env = process.env) {
   return env.CLAUDE_CODE_PROJECTS_SESSION === '1' || env.CLAUDE_CODE_ENTRYPOINT === 'remote_projects';
 }
 
+/**
+ * A Claude Projects thread in a cloud container: plain text reaches nobody, the
+ * thread's tools do. Known by the session's environment or its thread mark.
+ */
+function isCloudThread(hook, env = process.env) {
+  if (!isCloud(env)) return false;
+  return isProjectSession(env) || Boolean(hook && require('./project-thread').isThread(hook));
+}
+
 /** The most entries of a folder that are looked at for clones. */
 const MAX_ENTRIES = 500;
 
@@ -94,4 +103,4 @@ function anchorPayload(payload, env = process.env) {
   return { ...payload, cwd: root, cwd_session: payload.cwd };
 }
 
-module.exports = { isCloud, isProjectSession, reposBelow, cloudRepo, anchorPayload };
+module.exports = { isCloud, isProjectSession, isCloudThread, reposBelow, cloudRepo, anchorPayload };

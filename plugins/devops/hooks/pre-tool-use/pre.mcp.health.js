@@ -114,7 +114,7 @@ function noticeOnce(sentinel) {
   const file = path.join(os.tmpdir(), `dotclaude-mcp-stale-notice-${Math.floor(sentinel.mtimeMs)}-${process.env.CLAUDE_PID || 'x'}`);
   if (fs.existsSync(file)) return;
   try { fs.writeFileSync(file, ''); } catch { /* a repeated notice is harmless */ }
-  const text = `devops plugin updated mid-session (${sentinel.upgrades}). The MCP tools keep working on the version this session started with; restart Claude Code to get the new one.`;
+  const text = `devops plugin updated mid-session (${sentinel.upgrades}). The MCP tools keep working on the version this session started with; ${require('../lib/environment').isCloud() ? 'a new session gets' : 'restart Claude Code to get'} the new one.`;
   console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: text } }));
   console.error(text);
 }

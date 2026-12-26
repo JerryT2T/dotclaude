@@ -64,6 +64,7 @@ function main(hook) {
     if (D.delegatedSpawnTooSmall({ prompt, tokens })) return { block: tooSmallText(tokens, D.threshold(), formatTokens) };
     if (/--delegated\b/.test(prompt) && !/--resume\b/.test(prompt)) {
       const refusal = shippingTitleRefusal(hook);
+      if (require('../lib/environment').isCloud()) return null; // no sidebar, no session tools
       return refusal ? { block: refusal } : { context: titleText() };
     }
     return null;
@@ -101,6 +102,7 @@ const SET_TOOL = 'mcp__ccd_session_mgmt__set_session_title';
  * title in this message, or this turn already refused once.
  */
 function shippingTitleRefusal(hook) {
+  if (require('../lib/environment').isCloud()) return null;
   const S = require('../lib/title-scheme');
   const { readCurrentTitle } = require('../lib/session-title');
   const current = readCurrentTitle(hook.transcript_path);

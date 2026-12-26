@@ -254,6 +254,7 @@ function dropWake(sessionId) {
 }
 
 function instruction(lead, title) {
+  if (require('./environment').isCloud()) return null; // no sidebar, no session tools
   return [
     `${MARKER} ${lead}`,
     `Main thread, Desktop app only — a subagent reading this ignores it: ${SET_TOOL} {session_id:"self", title:${JSON.stringify(title)}} — exact title, no get_session.`,
