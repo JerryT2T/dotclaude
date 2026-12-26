@@ -129,6 +129,29 @@ describe('watcher tick with a fake adapter', () => {
     delete process.env.DOTCLAUDE_GOVERNOR_SCOPE_PID;
   });
 
+  it('a failing apply is logged once, and again only when the reason changes', async () => {
+    const clock = { t: 0 };
+    fs.writeFileSync(p.control, JSON.stringify({ manual: true, at: -1 }));
+    process.env.DOTCLAUDE_GOVERNOR_SCOPE_PID = '100';
+    const adapter = createFakeAdapter({ samples: [sample(0, [claudeProc(), busy()])] });
+    let reason = 'access denied';
+    let attempts = 0;
+    adapter.apply = async () => { attempts++; throw new Error(reason); };
+    const logged = [];
+    writeCfg();
+    const logger = { event: (name, f) => { if (name === 'apply-failed') logged.push(f.error); }, flush() {} };
+    const w = createWatcher({ adapter, p, loadCfg: cfg, now: () => clock.t, deps: { version: '0', logger } });
+    await w.init(null);
+    for (clock.t = 0; clock.t <= 30000; clock.t += 2000) {
+      if (clock.t > 16000) reason = 'no such process';
+      adapter.samples = [sample(clock.t, [claudeProc(), busy()])];
+      await w.tick();
+    }
+    expect(attempts).toBeGreaterThan(3);
+    expect(logged).toEqual(['access denied', 'no such process']);
+    delete process.env.DOTCLAUDE_GOVERNOR_SCOPE_PID;
+  });
+
   it('R3: a failed orphan revert keeps the record (carried into the throttles), retried on reapply', async () => {
     let fail = true;
     const adapter = createFakeAdapter({ samples: [sample(0, [claudeProc()])], failRelease: () => fail });

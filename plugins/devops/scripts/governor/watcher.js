@@ -315,9 +315,10 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
       save(); // BEFORE the OS call
       try { await adapter.apply(st.throttles[id].key, d.level, pids); ev('throttle', { key: st.throttles[id].key, kind: j.kind, name: j.name, resources: d.resources, level: d.level, by: st.priorityBy }); } catch (e) {
         // The record stays (a partial apply must be releasable); `failed` makes the next tick try again.
-        st.throttles[id].failed = true;
+        st.throttles[id].failed = e.message || 'unknown';
         save();
-        ev('apply-failed', { key: st.throttles[id].key, error: e.message }, 'error');
+        // Retried every tick: logged on the first failure and when the reason changes.
+        if (!old || old.failed !== st.throttles[id].failed) ev('apply-failed', { key: st.throttles[id].key, error: e.message }, 'error');
       }
       if (d.level >= 2 && !st.throttles[id].failed && !st.notified[id]) st.notified[id] = { pausedAt: t };
     }
