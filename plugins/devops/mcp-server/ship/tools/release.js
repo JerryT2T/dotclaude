@@ -6,8 +6,8 @@
 import { z } from "zod";
 import { execFileSync } from "node:child_process";
 import { gitArgs, gitTry, currentBranch, headShort, dirtyState, isWorktree, isRebasedOnto, fileOverlap, syncLocalBranch, treeOf, detectDefaultBranch, NETWORK_TIMEOUT } from "../lib/git.js";
-import { foreignTip, trackRemoteBranch } from "../lib/remote-branch.js";
-import { getRemoteTagRest, createPR, mergePR, findExistingPR, watchPRChecks, deleteRemoteBranch, markPRReady, DEFAULT_CHECKS_TIMEOUT_SEC } from "../lib/github.js";
+import { foreignTip, landedIn, trackRemoteBranch } from "../lib/remote-branch.js";
+import { getRemoteTagRest, createPR, mergePR, findExistingPR, findMergedPR, watchPRChecks, deleteRemoteBranch, markPRReady, DEFAULT_CHECKS_TIMEOUT_SEC } from "../lib/github.js";
 import { acquireLandingLock, LANDING_LOCK_TTL_MS, LANDING_LOCK_HEARTBEAT_MS } from "../lib/landing-lock.js";
 import { beatShipTurns } from "../lib/ship-turn.js";
 import { channelFields } from "../lib/channel-state.js";
@@ -236,6 +236,352 @@ export function tagsThisMerge(commit, mergeSha, baseBefore, opts) {
     && gitTry(["merge-base", "--is-ancestor", commit, baseBefore], opts) === null;
 }
 
+/**
+ * Everything after the irreversible step: merge facts, tree check, local base, remote head, ring tag.
+ * Runs right after the merge, and for a merge an earlier call of this ship made but could not finish.
+ */
+async function finishMerged(ctx) {
+  const {
+    params, result, opts, cwd, base, branch, intermediate, tag, tagDefaulted, tagDefaultSkip, tagSkipReason, releaseNotes,
+    tagVerifyAttempts, tagRetryDelayMs, merge, shippedTree, worktree, baseBeforeMerge, headSha,
+  } = ctx;
+  // The merge is the irreversible step. From here on the result MUST carry
+  // merged + mergeSha whatever else fails (#398, #372 contract): a caller
+  // reading a bare success:false after this line would retry (double-ship)
+  // or hand-tag. mergePR only throws while the merge is provably NOT done.
+  result.merged = base;
+  result.mergeSha = merge.fullSha ? merge.fullSha.slice(0, 8) : merge.sha;
+  if (merge.verified === false) result.mergeVerified = false;
+  if (merge.warning) result.mergeWarning = merge.warning;
+  // #1136 / #1155: a refused rebase merge landed as a merge commit (history kept) or, without merge
+  // commits, as squash — the card names a lost per-commit history.
+  if (merge.strategyFallback) { result.mergeStrategy = merge.strategyFallback.to; result.mergeStrategyFallback = merge.strategyFallback; }
+
+  // If mergePR could not fetch origin/base, retry the fetch here with backoff
+  // and recover mergeSha. Everything below (tree check, local sync, TAG) reads
+  // origin/base — tagging a stale ref would publish alpha/<tag> on the wrong
+  // commit, which is worse than no tag. `baseFetched` gates the tag step.
+  let baseFetched = merge.sha !== null;
+  if (!baseFetched) {
+    const refetch = await retryUntil(
+      () => {
+        gitArgs(["fetch", "origin", base], { cwd, timeout: NETWORK_TIMEOUT });
+        const sha = gitTry(["rev-parse", "--short", `origin/${base}`], opts);
+        return sha ? sha.trim() : null;
+      },
+      { attempts: tagVerifyAttempts, delayMs: tagRetryDelayMs },
+    );
+    if (refetch.ok) {
+      result.mergeSha = refetch.value;
+      baseFetched = true;
+    }
+  }
+
+  let mergeCommitUnknown = false;
+  // GitHub did not name the merge commit: find it by the tree this ship merged. The tip of the base may
+  // be another ship's commit by now, and a tag on it would name the wrong version.
+  if (!merge.fullSha && baseFetched && shippedTree && treeOf(`origin/${base}`, opts) !== shippedTree) {
+    const log = gitTry(["log", "--first-parent", "--reverse", "--format=%H %T", `${baseBeforeMerge}..origin/${base}`], opts) || "";
+    const own = log.split("\n").map((l) => l.trim().split(" ")).find(([, tree]) => tree === shippedTree);
+    if (own) { merge.fullSha = own[0]; result.mergeSha = own[0].slice(0, 8); }
+    else { mergeCommitUnknown = true; result.mergeSha = null; }
+  }
+
+  // Post-merge tree verification. mergePR already fetched origin/base, so its
+  // tree is current. With the pre-merge re-check holding, origin/base's tree
+  // MUST equal the shipped HEAD tree — squash/merge/rebase are all ff-equivalent
+  // here, so the merge result is byte-identical to the built+tested branch.
+  //   match  → the pre-merge build/test IS the post-merge validation; nothing
+  //            was dropped or overwritten.
+  //   differ → either a parallel non-overlapping ship squeezed into the ~1s
+  //            window between the re-check and gh's merge (GitHub 3-way merged
+  //            it in — those changes are PRESERVED, not lost) OR an unexpected
+  //            divergence. Non-fatal (the merge already landed) but surfaced so
+  //            the skill flags "verify main is consistent". (#207)
+  const baseTree = treeOf(`origin/${base}`, opts);
+  result.postMergeTreeMatch = shippedTree !== null && baseTree !== null && shippedTree === baseTree;
+  if (!result.postMergeTreeMatch) {
+    result.postMergeWarning =
+      `origin/${base} after merge does not match the shipped tree byte-for-byte. ` +
+      `Most likely a concurrent ship landed in parallel and was three-way merged in ` +
+      `(its changes are preserved). Verify main is logically consistent before relying on it.`;
+  }
+
+  // Sync the LOCAL base ref to the just-merged origin/base. After a remote-side
+  // merge, origin/base advanced but the local base ref does NOT move on its own.
+  // A bare `git fetch origin base` (the previous worktree-path behaviour) only
+  // moves origin/base, leaving local base — and the main checkout used for local
+  // testing — stale across ships (drifting further behind every release). This
+  // worktree-safe sync fast-forwards local base wherever it is checked out, or
+  // updates the bare ref directly when no worktree owns it. (#206)
+  const baseSync = syncLocalBranch(base, opts);
+  result.baseSync = baseSync.method;
+  if (baseSync.warning) result.baseSyncWarning = baseSync.warning;
+
+  // Worktree ships skipped `--delete-branch`, so the merged head is still on
+  // origin. Delete it here — the merge is the moment it is provably obsolete
+  // — and drop the stale remote-tracking ref, otherwise the next push from
+  // this worktree pins its lease to a ref origin no longer has and is
+  // rejected as "stale info" (the lease above reads refs/remotes/origin/<branch>).
+  // Only the head goes: `base` (a parent feature branch in hierarchical
+  // merges) is never touched. Failure is reported, never thrown (#442, #398).
+  if (worktree) {
+    const del = deleteRemoteBranch(branch, { ...opts, timeout: NETWORK_TIMEOUT, expectSha: headSha });
+    result.remoteBranchDeleted = del.ok;
+    if (del.ok) {
+      try {
+        gitArgs(["update-ref", "-d", `refs/remotes/origin/${branch}`], opts);
+      } catch {
+        /* the ref was never fetched — nothing to drop */
+      }
+    } else {
+      result.remoteBranchWarning = del.moved
+        ? `PR merged, but ${del.error}. Those commits are not in ${base}: ship them or delete the branch.`
+        : `PR merged, but the remote branch origin/${branch} could not be deleted (${del.error}) — ` +
+          `the cleanup page removes it (say "branch cleanup").`;
+    }
+  }
+
+  // Final ship of an integration branch: sub-branches merged into it with plain
+  // merge commits never had a ship of their own and would linger on origin (#876).
+  // Only refs named <branch>-* whose tip is an ancestor of the shipped head go.
+  if (!intermediate) {
+    try {
+      const swept = pruneMergedSubBranches(
+        { branch, defaultBranch: base, head: gitTry(["rev-parse", "HEAD"], opts) }, opts,
+      );
+      if (swept.deleted.length) result.subBranchesDeleted = swept.deleted.map((d) => d.name);
+    } catch {
+      /* best effort — the cleanup page still lists what is left */
+    }
+  }
+
+  // Alpha channel tag (only for final merges to main, skip for intermediate).
+  // Every ship publishes to the EARLIEST channel autonomously — beta/stable
+  // tags and GitHub Releases are created by ship_promote at promotion time
+  // (ring model, spec §3.1). The tag is ANNOTATED so channel identity and
+  // ship time live in the tag object (R4).
+  if (!intermediate && tag && mergeCommitUnknown) {
+    result.tag = `alpha/${tag}`;
+    result.channel = "alpha";
+    result.tagVerified = false;
+    result.tagSkipped = true;
+    result.tagWarning =
+      `PR merged into ${base}, but its merge commit is unknown: GitHub did not name it and another ship landed next to it. alpha/${tag} was NOT created. ` +
+      `Read the commit with gh pr view ${result.pr?.number ?? "<number>"} --json mergeCommit and set the annotated tag there.`;
+  } else if (!intermediate && tag && !baseFetched) {
+    // Merged, but origin/base never became readable — the tag target is
+    // unknown, so do NOT guess. Say so loudly; the caller creates the ring tag
+    // on the merge commit by hand (`git tag -a alpha/<tag> <mergeSha>`).
+    result.tag = `alpha/${tag}`;
+    result.channel = "alpha";
+    result.tagVerified = false;
+    result.tagSkipped = true;
+    result.tagWarning =
+      `PR merged into ${base}, but origin/${base} could not be fetched afterwards — ` +
+      `alpha/${tag} was NOT created (it would point at a stale ref). Create it manually on the merge commit.`;
+    result.tagHandoff = tagHandoff({
+      channelTag: `alpha/${tag}`, channel: "alpha", version: tag.replace(/^v/, ""),
+      sha: result.mergeSha || null, base, permanent: false,
+    });
+  } else if (!intermediate && tag) {
+    const channelTag = `alpha/${tag}`;
+    try {
+      // Retry the existence read too: a single null here (transient network /
+      // auth blip) used to read as "tag absent" and silently decide to create
+      // one — the same fail-open the verification below was hardened against.
+      const existing = await retryUntil(
+        () => gitTry(["ls-remote", "--tags", "origin", channelTag, `${channelTag}^{}`], { ...opts, timeout: NETWORK_TIMEOUT }),
+        { attempts: tagVerifyAttempts, delayMs: tagRetryDelayMs },
+      );
+      if (!existing.ok) {
+        // Still unreadable. Creating + pushing is safe (git refuses a
+        // conflicting remote tag), but say so rather than implying we looked.
+        result.tagWarning = `Could not read remote tags to check for ${channelTag} — proceeding to create it.`;
+      }
+      const remoteTag = existing.ok ? existing.value : null;
+      // The commit the ring tag must point at: the merge commit GitHub
+      // reported for THIS PR, not the moving origin/<base> tip.
+      const hasMergeCommit = !!merge.fullSha && gitTry(["cat-file", "-e", `${merge.fullSha}^{commit}`], opts) !== null;
+      const tagTarget = hasMergeCommit ? merge.fullSha : `origin/${base}`;
+      // Exact ref, not a substring: ls-remote tail-matches per path component,
+      // so a query for `v1.0.0` also returns `refs/tags/alpha/v1.0.0` (#251).
+      if (remoteTag !== null && remoteTagExists(remoteTag, channelTag)) {
+        // An existing tag only counts as verified when it points at THIS
+        // merge (bump "none" re-uses the previous version's tag name, which
+        // sits on the previous ship's commit).
+        const target = merge.fullSha || result.mergeSha;
+        const tagCommit = parseLsRemoteTagOutput(remoteTag, channelTag);
+        if (target && tagCommit && !tagCommit.startsWith(target.toLowerCase()) && !target.toLowerCase().startsWith(tagCommit)) {
+          result.tagVerified = false;
+          result.tagWarning =
+            `Tag ${channelTag} already exists on remote but points at ${tagCommit.slice(0, 8)}, not this merge (${target.slice(0, 8)}) — ` +
+            `it was NOT moved. This ship is untagged; bump the version or tag the merge commit by hand.`;
+        } else {
+          result.tagWarning = `Tag ${channelTag} already exists on remote — skipping creation.`;
+          result.tagVerified = true;
+        }
+      } else {
+        // Create tag on the merge commit (origin/base), not on the current HEAD. Origin is known not to
+        // have it: a local one is the leftover of a ship that died before its push, on whatever commit.
+        if (existing.ok) gitTry(["tag", "-d", channelTag], opts);
+        execFileSync("git", [
+          "tag", "-a", channelTag, tagTarget, "-m",
+          JSON.stringify({ channel: "alpha", version: tag.replace(/^v/, "") }),
+        ], { windowsHide: true, cwd, encoding: "utf8", timeout: 15_000, stdio: ["pipe", "pipe", "pipe"] });
+        // The tag push is its own retried step with its own timeout — never
+        // shared with, or capped by, the checks wait or the merge (#398). A
+        // push whose client side timed out after the ref landed is harmless
+        // to repeat: pushing an identical existing tag is a no-op success.
+        // A refusal for permission reasons (#566) fails identically on every
+        // attempt — it ends the loop at once and goes to the owner hand-off.
+        let refused = null;
+        const pushed = await retryUntil(
+          () => {
+            try {
+              gitArgs(["push", "origin", channelTag], { ...opts, timeout: NETWORK_TIMEOUT });
+              return true;
+            } catch (e) {
+              // tag-on-version.yml may have tagged this merge between our check and the push: take its tag.
+              const now = gitTry(["ls-remote", "--tags", "origin", channelTag, `${channelTag}^{}`], { ...opts, timeout: NETWORK_TIMEOUT });
+              const there = now ? parseLsRemoteTagOutput(now, channelTag) : null;
+              if (there && there === gitTry(["rev-parse", `${channelTag}^{commit}`], opts)?.trim()) {
+                gitTry(["fetch", "--force", "origin", `refs/tags/${channelTag}:refs/tags/${channelTag}`], { ...opts, timeout: NETWORK_TIMEOUT });
+                return true;
+              }
+              if (!isPermanentPushError(e)) throw e;
+              refused = e;
+              return false;
+            }
+          },
+          { attempts: tagVerifyAttempts, delayMs: tagRetryDelayMs },
+        );
+        // `pushed.ok` means "the loop settled", not "the push landed" — a
+        // refusal settles it too, so check `refused` first.
+        if (refused) {
+          const err = new Error(`tag push refused (permission) — not retried: ${refused.message?.slice(0, 200) || "unknown error"}`);
+          err.permanent = true;
+          throw err;
+        }
+        if (!pushed.ok) throw new Error(`tag push failed after ${pushed.attempts} attempts: ${pushed.error?.message?.slice(0, 200) || "unknown error"}`);
+        // Retry the verification: one negative read right after a push proves
+        // nothing (replica lag), which is the #251 false-negative class.
+        const verified = await retryUntil(
+          () => {
+            const out = gitTry(["ls-remote", "--tags", "origin", channelTag], { ...opts, timeout: NETWORK_TIMEOUT });
+            return out !== null && remoteTagExists(out, channelTag) ? true : null;
+          },
+          { attempts: tagVerifyAttempts, delayMs: tagRetryDelayMs },
+        );
+        result.tagVerified = verified.ok;
+      }
+      result.tag = channelTag;
+      result.channel = "alpha";
+    } catch (e) {
+      result.tag = channelTag;
+      result.channel = "alpha";
+      result.tagVerified = false;
+      result.tagError = e.message?.slice(0, 200);
+      // The merge landed; the owner can still create the tag (#566). Drop the
+      // unpushed local tag so the hand-off's `git tag -a` also works in this checkout.
+      if (e.permanent || /tag push failed/.test(e.message || "")) gitTry(["tag", "-d", channelTag], opts);
+      // #1212: a cloud session cannot push the tag, the repo's CI can. With
+      // tag-on-version.yml in the repo, wait for the workflow's tag instead
+      // of handing the step to the owner; only a tag that never shows up
+      // (or a repo without the workflow) falls back to the hand-off.
+      const cloudRefused = !!e.permanent && isCloudSession();
+      const hasTagWorkflow = cloudRefused && existsSync(join(cwd, ".github", "workflows", "tag-on-version.yml"));
+      let polled = false;
+      let foreign = null;
+      if (hasTagWorkflow) {
+        const attempts = params.tagPollAttempts ?? 6;
+        const delayMs = params.tagPollDelayMs ?? 10_000;
+        for (let i = 0; i < attempts && !polled && !foreign; i++) {
+          try {
+            const found = getRemoteTagRest(channelTag, opts, { commit: true });
+            // The name alone proves nothing: another ship may own it (bump "none", a race).
+            if (found.exists && tagsThisMerge(found.commit, merge.fullSha, baseBeforeMerge, opts)) polled = true;
+            else if (found.exists) foreign = found.commit;
+          } catch { /* read blip — next poll */ }
+          if (!polled && !foreign && i < attempts - 1 && delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
+        }
+      }
+      if (polled) {
+        result.tagVerified = true;
+        result.tagCreatedBy = "ci";
+        result.tagWarning = `${channelTag} was created by .github/workflows/tag-on-version.yml (the cloud session cannot push tags).`;
+        delete result.tagError;
+      } else if (foreign) {
+        result.tagWarning =
+          `Tag ${channelTag} already exists on remote but points at ${foreign.slice(0, 8)}, not this merge (${String(result.mergeSha).slice(0, 8)}) — ` +
+          `it was NOT moved. This ship is untagged; bump the version or tag the merge commit by hand.`;
+      } else {
+        result.tagHandoff = tagHandoff({
+          channelTag, channel: "alpha", version: tag.replace(/^v/, ""),
+          sha: result.mergeSha || null, base, permanent: !!e.permanent, error: e.message,
+          workflowMissing: cloudRefused && !hasTagWorkflow, workflowWaited: hasTagWorkflow,
+        });
+      }
+    }
+    if (tagDefaulted) result.tagDefaulted = true;
+
+    // No GitHub Release at ship time — promotion owns Releases. The notes
+    // land in the stable Release when ship_promote fast-tracks/promotes.
+    if (releaseNotes) {
+      result.releaseDeferred = true;
+    }
+  } else if (intermediate && tag) {
+    result.tag = null;
+    result.tagSkipped = "intermediate merge — tag/release deferred to final ship to main";
+  } else if (!intermediate) {
+    // Final merge to main with NO ring tag — main is now ahead of every ring
+    // and ship_promote has nothing to promote. Never silent: the caller's
+    // completion card must show the gap instead of an all-green ship.
+    result.tag = null;
+    result.channel = null;
+    result.tagSkipped = true;
+    if (tagSkipReason) {
+      result.tagSkipReason = tagSkipReason;
+      result.tagWarning = `No ring tag created — ${tagSkipReason}.`;
+    } else {
+      result.tagWarning = tagDefaultSkip
+        ? `No ring tag created — ${tagDefaultSkip}; main is ahead of every ring and ship_promote has nothing to promote. Pass tag explicitly.`
+        : "No ring tag created (tag: null) — main is ahead of every ring and ship_promote has nothing to promote. Omit tag to default it from the version file.";
+    }
+  }
+
+  // Ring state for the promotion-gap nudge (do-ship Step 6): one bounded
+  // ls-remote here so the skill never runs one itself. Best effort.
+  if (!intermediate) {
+    try {
+      const tags = gitTry(["ls-remote", "--tags", "origin"], { ...opts, timeout: NETWORK_TIMEOUT });
+      if (tags) {
+        Object.assign(result, channelFields(tags, {
+          ageOf: (v) => {
+            const t = Number(gitTry(["for-each-ref", "--format=%(creatordate:unix)", `refs/tags/alpha/v${v}`], opts));
+            return t > 0 ? t * 1000 : null;
+          },
+        }));
+      }
+    } catch { /* the nudge falls back to its own query */ }
+  }
+}
+
+/**
+ * The PR of an earlier call that merged exactly this HEAD, or null. git says first whether the base holds it
+ * (cheap, no network), GitHub then names the PR. `unknown`: the base holds it, GitHub did not answer.
+ */
+function landedEarlier({ branch, base, opts }) {
+  const headSha = gitTry(["rev-parse", "HEAD"], opts)?.trim() || null;
+  const baseRef = `origin/${base}`;
+  if (!headSha || !landedIn(headSha, baseRef, opts)) return null;
+  let pr;
+  try { pr = findMergedPR({ base, head: branch, headSha }, opts); } catch (e) { return { unknown: String(e.stderr || e.message || e).trim().split("\n")[0].slice(0, 200) }; }
+  // The merge commit must be in the base as fetched here, or everything after it would read a stale ref.
+  if (!pr?.mergeSha || gitTry(["merge-base", "--is-ancestor", pr.mergeSha, baseRef], opts) === null) return null;
+  return { number: pr.number, url: pr.url, headSha, merge: { sha: pr.mergeSha.slice(0, 8), fullSha: pr.mergeSha, verified: true } };
+}
+
 export async function handler(params) {
   const { base, body, releaseNotes, commitMessage, mergeStrategy, skipChecks, checksTimeoutSec } = params;
   // Clamp rather than reject: by the time we get here preflight, build and the
@@ -353,6 +699,7 @@ export async function handler(params) {
     }
   }
   const result = { branch, base, intermediate, mode: repoMode };
+  const ship = { params, result, opts, cwd, base, branch, intermediate, tag, tagDefaulted, tagDefaultSkip, tagSkipReason, releaseNotes, tagVerifyAttempts, tagRetryDelayMs };
   let lock = null;
 
   try {
@@ -533,6 +880,26 @@ export async function handler(params) {
 
     // Safety gate: verify branch is rebased onto latest base (prevents silent overwrites)
     gitArgs(["fetch", "origin", base], { cwd, timeout: NETWORK_TIMEOUT });
+    // An earlier call of this ship merged, but died or lost GitHub's answer before it could say so. Without
+    // this look the base (which holds that merge) is merged back in, bumped again and shipped a second time.
+    const landed = landedEarlier({ branch, base, opts });
+    if (landed?.unknown) {
+      result.success = false;
+      result.reason = "merge-unconfirmed";
+      result.error = `origin/${base} already holds everything of ${branch}, but GitHub did not say which PR brought it in (${landed.unknown}). ` +
+        `Nothing was pushed, merged or tagged by this call. Call ship_release again when GitHub answers.`;
+      return result;
+    }
+    if (landed) {
+      result.pr = { number: landed.number, url: landed.url, title };
+      result.resumedAfterMerge = true;
+      await finishMerged({
+        ...ship, merge: landed.merge, shippedTree: treeOf("HEAD", opts), worktree: true, // the head on origin is still there
+        baseBeforeMerge: gitTry(["rev-parse", "--verify", "--quiet", `${landed.merge.fullSha}^`], opts), headSha: landed.headSha,
+      });
+      result.success = true;
+      return result;
+    }
     if (!isRebasedOnto(`origin/${base}`, opts)) {
       // Check overlap to give actionable context
       const overlap = fileOverlap(`origin/${base}`, opts);
@@ -620,10 +987,11 @@ export async function handler(params) {
       result.prReused = true;
     } else {
       pr = createPR({ title, body, base, head: branch }, opts);
+      if (pr.existing) result.prReused = true;
     }
     // A draft PR opened early by ship_preflight (earlyPush) goes ready now, with
     // the final title/body, before the CI wait.
-    if (existingPR?.isDraft) {
+    if (pr.isDraft) {
       const ready = markPRReady(pr.number, { title, body }, opts);
       result.draftPrReady = ready.ok;
       if (!ready.ok) (result.warnings ||= []).push(`gh pr ready #${pr.number} failed: ${ready.error}`);
@@ -948,307 +1316,7 @@ export async function handler(params) {
     const headSha = gitTry(["rev-parse", "HEAD"], opts)?.trim() || null;
     // `headSha`: over REST GitHub refuses the merge when the branch got a commit nobody tested here.
     const merge = mergePR(pr.number, base, opts, { skipDeleteBranch: worktree, strategy: mergeStrategy, headBranch: branch, headSha });
-    // The merge is the irreversible step. From here on the result MUST carry
-    // merged + mergeSha whatever else fails (#398, #372 contract): a caller
-    // reading a bare success:false after this line would retry (double-ship)
-    // or hand-tag. mergePR only throws while the merge is provably NOT done.
-    result.merged = base;
-    result.mergeSha = merge.fullSha ? merge.fullSha.slice(0, 8) : merge.sha;
-    if (merge.verified === false) result.mergeVerified = false;
-    if (merge.warning) result.mergeWarning = merge.warning;
-    // #1136 / #1155: a refused rebase merge landed as a merge commit (history kept) or, without merge
-    // commits, as squash — the card names a lost per-commit history.
-    if (merge.strategyFallback) { result.mergeStrategy = merge.strategyFallback.to; result.mergeStrategyFallback = merge.strategyFallback; }
-
-    // If mergePR could not fetch origin/base, retry the fetch here with backoff
-    // and recover mergeSha. Everything below (tree check, local sync, TAG) reads
-    // origin/base — tagging a stale ref would publish alpha/<tag> on the wrong
-    // commit, which is worse than no tag. `baseFetched` gates the tag step.
-    let baseFetched = merge.sha !== null;
-    if (!baseFetched) {
-      const refetch = await retryUntil(
-        () => {
-          gitArgs(["fetch", "origin", base], { cwd, timeout: NETWORK_TIMEOUT });
-          const sha = gitTry(["rev-parse", "--short", `origin/${base}`], opts);
-          return sha ? sha.trim() : null;
-        },
-        { attempts: tagVerifyAttempts, delayMs: tagRetryDelayMs },
-      );
-      if (refetch.ok) {
-        result.mergeSha = refetch.value;
-        baseFetched = true;
-      }
-    }
-
-    // Post-merge tree verification. mergePR already fetched origin/base, so its
-    // tree is current. With the pre-merge re-check holding, origin/base's tree
-    // MUST equal the shipped HEAD tree — squash/merge/rebase are all ff-equivalent
-    // here, so the merge result is byte-identical to the built+tested branch.
-    //   match  → the pre-merge build/test IS the post-merge validation; nothing
-    //            was dropped or overwritten.
-    //   differ → either a parallel non-overlapping ship squeezed into the ~1s
-    //            window between the re-check and gh's merge (GitHub 3-way merged
-    //            it in — those changes are PRESERVED, not lost) OR an unexpected
-    //            divergence. Non-fatal (the merge already landed) but surfaced so
-    //            the skill flags "verify main is consistent". (#207)
-    const baseTree = treeOf(`origin/${base}`, opts);
-    result.postMergeTreeMatch = shippedTree !== null && baseTree !== null && shippedTree === baseTree;
-    if (!result.postMergeTreeMatch) {
-      result.postMergeWarning =
-        `origin/${base} after merge does not match the shipped tree byte-for-byte. ` +
-        `Most likely a concurrent ship landed in parallel and was three-way merged in ` +
-        `(its changes are preserved). Verify main is logically consistent before relying on it.`;
-    }
-
-    // Sync the LOCAL base ref to the just-merged origin/base. After a remote-side
-    // merge, origin/base advanced but the local base ref does NOT move on its own.
-    // A bare `git fetch origin base` (the previous worktree-path behaviour) only
-    // moves origin/base, leaving local base — and the main checkout used for local
-    // testing — stale across ships (drifting further behind every release). This
-    // worktree-safe sync fast-forwards local base wherever it is checked out, or
-    // updates the bare ref directly when no worktree owns it. (#206)
-    const baseSync = syncLocalBranch(base, opts);
-    result.baseSync = baseSync.method;
-    if (baseSync.warning) result.baseSyncWarning = baseSync.warning;
-
-    // Worktree ships skipped `--delete-branch`, so the merged head is still on
-    // origin. Delete it here — the merge is the moment it is provably obsolete
-    // — and drop the stale remote-tracking ref, otherwise the next push from
-    // this worktree pins its lease to a ref origin no longer has and is
-    // rejected as "stale info" (the lease above reads refs/remotes/origin/<branch>).
-    // Only the head goes: `base` (a parent feature branch in hierarchical
-    // merges) is never touched. Failure is reported, never thrown (#442, #398).
-    if (worktree) {
-      const del = deleteRemoteBranch(branch, { ...opts, timeout: NETWORK_TIMEOUT, expectSha: headSha });
-      result.remoteBranchDeleted = del.ok;
-      if (del.ok) {
-        try {
-          gitArgs(["update-ref", "-d", `refs/remotes/origin/${branch}`], opts);
-        } catch {
-          /* the ref was never fetched — nothing to drop */
-        }
-      } else {
-        result.remoteBranchWarning = del.moved
-          ? `PR merged, but ${del.error}. Those commits are not in ${base}: ship them or delete the branch.`
-          : `PR merged, but the remote branch origin/${branch} could not be deleted (${del.error}) — ` +
-            `the cleanup page removes it (say "branch cleanup").`;
-      }
-    }
-
-    // Final ship of an integration branch: sub-branches merged into it with plain
-    // merge commits never had a ship of their own and would linger on origin (#876).
-    // Only refs named <branch>-* whose tip is an ancestor of the shipped head go.
-    if (!intermediate) {
-      try {
-        const swept = pruneMergedSubBranches(
-          { branch, defaultBranch: base, head: gitTry(["rev-parse", "HEAD"], opts) }, opts,
-        );
-        if (swept.deleted.length) result.subBranchesDeleted = swept.deleted.map((d) => d.name);
-      } catch {
-        /* best effort — the cleanup page still lists what is left */
-      }
-    }
-
-    // Alpha channel tag (only for final merges to main, skip for intermediate).
-    // Every ship publishes to the EARLIEST channel autonomously — beta/stable
-    // tags and GitHub Releases are created by ship_promote at promotion time
-    // (ring model, spec §3.1). The tag is ANNOTATED so channel identity and
-    // ship time live in the tag object (R4).
-    if (!intermediate && tag && !baseFetched) {
-      // Merged, but origin/base never became readable — the tag target is
-      // unknown, so do NOT guess. Say so loudly; the caller creates the ring tag
-      // on the merge commit by hand (`git tag -a alpha/<tag> <mergeSha>`).
-      result.tag = `alpha/${tag}`;
-      result.channel = "alpha";
-      result.tagVerified = false;
-      result.tagSkipped = true;
-      result.tagWarning =
-        `PR merged into ${base}, but origin/${base} could not be fetched afterwards — ` +
-        `alpha/${tag} was NOT created (it would point at a stale ref). Create it manually on the merge commit.`;
-      result.tagHandoff = tagHandoff({
-        channelTag: `alpha/${tag}`, channel: "alpha", version: tag.replace(/^v/, ""),
-        sha: result.mergeSha || null, base, permanent: false,
-      });
-    } else if (!intermediate && tag) {
-      const channelTag = `alpha/${tag}`;
-      try {
-        // Retry the existence read too: a single null here (transient network /
-        // auth blip) used to read as "tag absent" and silently decide to create
-        // one — the same fail-open the verification below was hardened against.
-        const existing = await retryUntil(
-          () => gitTry(["ls-remote", "--tags", "origin", channelTag, `${channelTag}^{}`], { ...opts, timeout: NETWORK_TIMEOUT }),
-          { attempts: tagVerifyAttempts, delayMs: tagRetryDelayMs },
-        );
-        if (!existing.ok) {
-          // Still unreadable. Creating + pushing is safe (git refuses a
-          // conflicting remote tag), but say so rather than implying we looked.
-          result.tagWarning = `Could not read remote tags to check for ${channelTag} — proceeding to create it.`;
-        }
-        const remoteTag = existing.ok ? existing.value : null;
-        // The commit the ring tag must point at: the merge commit GitHub
-        // reported for THIS PR, not the moving origin/<base> tip.
-        const hasMergeCommit = !!merge.fullSha && gitTry(["cat-file", "-e", `${merge.fullSha}^{commit}`], opts) !== null;
-        const tagTarget = hasMergeCommit ? merge.fullSha : `origin/${base}`;
-        // Exact ref, not a substring: ls-remote tail-matches per path component,
-        // so a query for `v1.0.0` also returns `refs/tags/alpha/v1.0.0` (#251).
-        if (remoteTag !== null && remoteTagExists(remoteTag, channelTag)) {
-          // An existing tag only counts as verified when it points at THIS
-          // merge (bump "none" re-uses the previous version's tag name, which
-          // sits on the previous ship's commit).
-          const target = merge.fullSha || result.mergeSha;
-          const tagCommit = parseLsRemoteTagOutput(remoteTag, channelTag);
-          if (target && tagCommit && !tagCommit.startsWith(target.toLowerCase()) && !target.toLowerCase().startsWith(tagCommit)) {
-            result.tagVerified = false;
-            result.tagWarning =
-              `Tag ${channelTag} already exists on remote but points at ${tagCommit.slice(0, 8)}, not this merge (${target.slice(0, 8)}) — ` +
-              `it was NOT moved. This ship is untagged; bump the version or tag the merge commit by hand.`;
-          } else {
-            result.tagWarning = `Tag ${channelTag} already exists on remote — skipping creation.`;
-            result.tagVerified = true;
-          }
-        } else {
-          // Create tag on the merge commit (origin/base), not on the current HEAD
-          execFileSync("git", [
-            "tag", "-a", channelTag, tagTarget, "-m",
-            JSON.stringify({ channel: "alpha", version: tag.replace(/^v/, "") }),
-          ], { windowsHide: true, cwd, encoding: "utf8", timeout: 15_000, stdio: ["pipe", "pipe", "pipe"] });
-          // The tag push is its own retried step with its own timeout — never
-          // shared with, or capped by, the checks wait or the merge (#398). A
-          // push whose client side timed out after the ref landed is harmless
-          // to repeat: pushing an identical existing tag is a no-op success.
-          // A refusal for permission reasons (#566) fails identically on every
-          // attempt — it ends the loop at once and goes to the owner hand-off.
-          let refused = null;
-          const pushed = await retryUntil(
-            () => {
-              try {
-                gitArgs(["push", "origin", channelTag], { ...opts, timeout: NETWORK_TIMEOUT });
-                return true;
-              } catch (e) {
-                // tag-on-version.yml may have tagged this merge between our check and the push: take its tag.
-                const now = gitTry(["ls-remote", "--tags", "origin", channelTag, `${channelTag}^{}`], { ...opts, timeout: NETWORK_TIMEOUT });
-                const there = now ? parseLsRemoteTagOutput(now, channelTag) : null;
-                if (there && there === gitTry(["rev-parse", `${channelTag}^{commit}`], opts)?.trim()) {
-                  gitTry(["fetch", "--force", "origin", `refs/tags/${channelTag}:refs/tags/${channelTag}`], { ...opts, timeout: NETWORK_TIMEOUT });
-                  return true;
-                }
-                if (!isPermanentPushError(e)) throw e;
-                refused = e;
-                return false;
-              }
-            },
-            { attempts: tagVerifyAttempts, delayMs: tagRetryDelayMs },
-          );
-          // `pushed.ok` means "the loop settled", not "the push landed" — a
-          // refusal settles it too, so check `refused` first.
-          if (refused) {
-            const err = new Error(`tag push refused (permission) — not retried: ${refused.message?.slice(0, 200) || "unknown error"}`);
-            err.permanent = true;
-            throw err;
-          }
-          if (!pushed.ok) throw new Error(`tag push failed after ${pushed.attempts} attempts: ${pushed.error?.message?.slice(0, 200) || "unknown error"}`);
-          // Retry the verification: one negative read right after a push proves
-          // nothing (replica lag), which is the #251 false-negative class.
-          const verified = await retryUntil(
-            () => {
-              const out = gitTry(["ls-remote", "--tags", "origin", channelTag], { ...opts, timeout: NETWORK_TIMEOUT });
-              return out !== null && remoteTagExists(out, channelTag) ? true : null;
-            },
-            { attempts: tagVerifyAttempts, delayMs: tagRetryDelayMs },
-          );
-          result.tagVerified = verified.ok;
-        }
-        result.tag = channelTag;
-        result.channel = "alpha";
-      } catch (e) {
-        result.tag = channelTag;
-        result.channel = "alpha";
-        result.tagVerified = false;
-        result.tagError = e.message?.slice(0, 200);
-        // The merge landed; the owner can still create the tag (#566). Drop the
-        // unpushed local tag so the hand-off's `git tag -a` also works in this checkout.
-        if (e.permanent || /tag push failed/.test(e.message || "")) gitTry(["tag", "-d", channelTag], opts);
-        // #1212: a cloud session cannot push the tag, the repo's CI can. With
-        // tag-on-version.yml in the repo, wait for the workflow's tag instead
-        // of handing the step to the owner; only a tag that never shows up
-        // (or a repo without the workflow) falls back to the hand-off.
-        const cloudRefused = !!e.permanent && isCloudSession();
-        const hasTagWorkflow = cloudRefused && existsSync(join(cwd, ".github", "workflows", "tag-on-version.yml"));
-        let polled = false;
-        let foreign = null;
-        if (hasTagWorkflow) {
-          const attempts = params.tagPollAttempts ?? 6;
-          const delayMs = params.tagPollDelayMs ?? 10_000;
-          for (let i = 0; i < attempts && !polled && !foreign; i++) {
-            try {
-              const found = getRemoteTagRest(channelTag, opts, { commit: true });
-              // The name alone proves nothing: another ship may own it (bump "none", a race).
-              if (found.exists && tagsThisMerge(found.commit, merge.fullSha, baseBeforeMerge, opts)) polled = true;
-              else if (found.exists) foreign = found.commit;
-            } catch { /* read blip — next poll */ }
-            if (!polled && !foreign && i < attempts - 1 && delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
-          }
-        }
-        if (polled) {
-          result.tagVerified = true;
-          result.tagCreatedBy = "ci";
-          result.tagWarning = `${channelTag} was created by .github/workflows/tag-on-version.yml (the cloud session cannot push tags).`;
-          delete result.tagError;
-        } else if (foreign) {
-          result.tagWarning =
-            `Tag ${channelTag} already exists on remote but points at ${foreign.slice(0, 8)}, not this merge (${String(result.mergeSha).slice(0, 8)}) — ` +
-            `it was NOT moved. This ship is untagged; bump the version or tag the merge commit by hand.`;
-        } else {
-          result.tagHandoff = tagHandoff({
-            channelTag, channel: "alpha", version: tag.replace(/^v/, ""),
-            sha: result.mergeSha || null, base, permanent: !!e.permanent, error: e.message,
-            workflowMissing: cloudRefused && !hasTagWorkflow, workflowWaited: hasTagWorkflow,
-          });
-        }
-      }
-      if (tagDefaulted) result.tagDefaulted = true;
-
-      // No GitHub Release at ship time — promotion owns Releases. The notes
-      // land in the stable Release when ship_promote fast-tracks/promotes.
-      if (releaseNotes) {
-        result.releaseDeferred = true;
-      }
-    } else if (intermediate && tag) {
-      result.tag = null;
-      result.tagSkipped = "intermediate merge — tag/release deferred to final ship to main";
-    } else if (!intermediate) {
-      // Final merge to main with NO ring tag — main is now ahead of every ring
-      // and ship_promote has nothing to promote. Never silent: the caller's
-      // completion card must show the gap instead of an all-green ship.
-      result.tag = null;
-      result.channel = null;
-      result.tagSkipped = true;
-      if (tagSkipReason) {
-        result.tagSkipReason = tagSkipReason;
-        result.tagWarning = `No ring tag created — ${tagSkipReason}.`;
-      } else {
-        result.tagWarning = tagDefaultSkip
-          ? `No ring tag created — ${tagDefaultSkip}; main is ahead of every ring and ship_promote has nothing to promote. Pass tag explicitly.`
-          : "No ring tag created (tag: null) — main is ahead of every ring and ship_promote has nothing to promote. Omit tag to default it from the version file.";
-      }
-    }
-
-    // Ring state for the promotion-gap nudge (do-ship Step 6): one bounded
-    // ls-remote here so the skill never runs one itself. Best effort.
-    if (!intermediate) {
-      try {
-        const tags = gitTry(["ls-remote", "--tags", "origin"], { ...opts, timeout: NETWORK_TIMEOUT });
-        if (tags) {
-          Object.assign(result, channelFields(tags, {
-            ageOf: (v) => {
-              const t = Number(gitTry(["for-each-ref", "--format=%(creatordate:unix)", `refs/tags/alpha/v${v}`], opts));
-              return t > 0 ? t * 1000 : null;
-            },
-          }));
-        }
-      } catch { /* the nudge falls back to its own query */ }
-    }
-
+    await finishMerged({ ...ship, merge, shippedTree, worktree, baseBeforeMerge, headSha });
     result.success = true;
   } catch (e) {
     result.success = false;
@@ -1266,13 +1334,13 @@ export async function handler(params) {
       }
     } else {
       result.error = msg;
-      if (e.code === "merged-elsewhere") result.reason = e.code;
+      if (["merged-elsewhere", "merge-unconfirmed", "pr-closed"].includes(e.code)) result.reason = e.code;
     }
   } finally {
     try { lock?.release(); } catch { /* lock cleanup never fails the ship */ }
     // A PR that did not merge stays open (incl. a draft opened early by
     // preflight): the caller must say so instead of implying nothing was created.
-    if (!result.success && !result.merged && result.pr && result.reason !== "merged-elsewhere") {
+    if (!result.success && !result.merged && result.pr && !["merged-elsewhere", "merge-unconfirmed", "pr-closed"].includes(result.reason)) {
       result.prLeftOpen = { number: result.pr.number, url: result.pr.url };
     }
   }
