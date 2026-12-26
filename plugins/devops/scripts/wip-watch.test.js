@@ -150,6 +150,37 @@ describe("detection", () => {
     expect(wip.discoverRepos([w.root], w.home)).toHaveLength(1);
   }, 60000);
 
+  const age = (file, days) => { const t = new Date(Date.now() - days * DAY); fs.utimesSync(file, t, t); };
+
+  test("an old untracked folder with a freshly edited file is not stale", () => {
+    const w = world();
+    write(w.repo, "notes/deep/today.txt", "x\n");
+    age(path.join(w.repo, "notes", "deep"), 60);
+    age(path.join(w.repo, "notes"), 60);
+    const f = findings(w, { now: Date.now() + 3 * DAY }).find((x) => x.kind === "worktree-dirty");
+    expect(f.suggestion.action).toBe("commit");
+    expect(f.ageDays).toBeLessThan(4);
+  }, 60000);
+
+  test("a scan cut off at the entry cap never advises discard", () => {
+    const w = world();
+    for (let i = 0; i < 301; i++) {
+      write(w.repo, `bulk/f${String(i).padStart(3, "0")}`, "x");
+      age(path.join(w.repo, "bulk", `f${String(i).padStart(3, "0")}`), i < 300 ? 90 : 0);
+    }
+    const f = findings(w, { now: Date.now() + 3 * DAY }).find((x) => x.kind === "worktree-dirty");
+    expect(f.suggestion.action).toBe("review");
+  }, 60000);
+
+  test("an untracked nested repo cannot be dated, so never discard", () => {
+    const w = world();
+    write(w.repo, "vendored/code.txt", "x\n");
+    g(path.join(w.repo, "vendored"), "init", "-q");
+    age(path.join(w.repo, "vendored"), 90);
+    const f = findings(w, { now: Date.now() + 3 * DAY }).find((x) => x.kind === "worktree-dirty");
+    expect(f.suggestion.action).toBe("review");
+  }, 60000);
+
   test("dirty main checkout is found too", () => {
     const w = world();
     write(w.repo, "a.txt", "changed\n");

@@ -178,21 +178,29 @@ function parseWorktrees(text) {
   return list;
 }
 
-/** Last activity (ms) of a dirty worktree: newest mtime of its dirty paths, else HEAD's commit time. */
+/**
+ * Last activity of a dirty worktree: `at` (ms) is the newest mtime of its dirty
+ * files, else HEAD's commit time. `-uall` because a folder's mtime does not move
+ * when a file in it is edited. `partial` = not every change could be dated (git
+ * failed, more than MAX_STATS entries, or a nested repo git does not list):
+ * the worktree may be younger than `at`, so it must never be called stale.
+ */
 function lastActivity(wtPath, headTimeMs) {
-  const st = git(wtPath, ['status', '--porcelain', '-z']);
+  const st = git(wtPath, ['status', '--porcelain', '-z', '-uall']);
   const parts = st.out.split('\0').filter(Boolean);
   let newest = 0;
   let n = 0;
-  for (let i = 0; i < parts.length && n < MAX_STATS; i++) {
+  let partial = !st.ok;
+  for (let i = 0; i < parts.length; i++, n++) {
+    if (n === MAX_STATS) { partial = true; break; }
     const e = parts[i];
     const x = e[0];
     const rel = e.slice(3);
     if (x === 'R' || x === 'C') i++; // next entry is the rename source
-    n++;
+    if (rel.endsWith('/')) partial = true;
     try { newest = Math.max(newest, fs.statSync(path.join(wtPath, rel)).mtimeMs); } catch { /* deleted */ }
   }
-  return newest || headTimeMs;
+  return { at: newest || headTimeMs, partial };
 }
 
 /* --------------------------------------------------------------- repo scan */
@@ -248,16 +256,19 @@ function scanRepo(repo, io, opts) {
     }
     if (!st.out.trim()) continue;
     const headTime = Number(git(w.path, ['log', '-1', '--format=%ct', 'HEAD']).out.trim()) * 1000 || now;
-    const ageDays = Math.max(0, (now - lastActivity(w.path, headTime)) / DAY_MS);
+    const activity = lastActivity(w.path, headTime);
+    const ageDays = Math.max(0, (now - activity.at) / DAY_MS);
     if (ageDays < ACTIVE_GRACE_DAYS) continue; // likely a running session
     const c = counts('HEAD');
     const stale = ageDays > discardDays;
     push({
       kind: 'worktree-dirty', worktree: wtPath, branch: w.branch ? w.branch.replace(/^refs\/heads\//, '') : undefined,
       ...c, ageDays: Math.round(ageDays * 10) / 10, landed: false,
-      suggestion: stale
-        ? { action: 'discard', reason: `uncommitted changes untouched for ${Math.floor(ageDays / 7)} weeks` }
-        : { action: 'commit', reason: 'uncommitted changes — commit and secure them' },
+      suggestion: !stale
+        ? { action: 'commit', reason: 'uncommitted changes — commit and secure them' }
+        : activity.partial
+          ? { action: 'review', reason: 'not every change could be dated — check by hand' }
+          : { action: 'discard', reason: `uncommitted changes untouched for ${Math.floor(ageDays / 7)} weeks` },
       tip: w.head || '',
     });
   }
