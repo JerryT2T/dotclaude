@@ -412,8 +412,13 @@ async function runEvent(o) {
     const tool = o.payload && typeof o.payload.tool_name === 'string' ? o.payload.tool_name : '';
     tele.record({ id, hook: mod.name, phase: 'end', event: o.event, ...(tool ? { tool } : {}), ms: r.ms || 0, outcome: r.stuck ? 'stuck' : (r.timedOut ? 'timeout' : 'skipped'), chars: 0, dispatched: true });
   };
-  // The standing rules may use the whole event budget: they are worth more than any module after them.
-  const budgetFor = (mod) => (mod.rank === 0 ? left() : Math.min(mod.timeoutS * 1000, left()));
+  // The standing rules get more than their 5 s, but never the event: a hanging one is replayed once, then read directly.
+  const headLeft = () => Math.min(left(), startedAt + startLane.HEAD_START_MS - Date.now());
+  const owedLeft = () => Math.min(left(), startedAt + startLane.REPLAY_MS - Date.now());
+  const budgetFor = (mod) => {
+    if (mod.owed) return owedLeft();
+    return mod.rank === 0 ? headLeft() : Math.min(mod.timeoutS * 1000, left());
+  };
   const rawOf = (mod) => mod.raw || o.raw;
 
   // process-isolated modules (or all, when dispatch is off): parallel, like separate hooks
@@ -439,7 +444,7 @@ async function runEvent(o) {
       next = null;
       // A loaded machine: housekeeping waits for the next start instead of holding the first prompt back.
       const late = o.event === 'SessionStart' && mod.rank === 2 && Date.now() - startedAt > startLane.LATEST_START_MS;
-      if (late || left() < MIN_START_MS) {
+      if (late || mod.direct || (mod.rank === 0 ? budgetFor(mod) : left()) < MIN_START_MS) {
         if (prep) prep.worker.terminate().catch(() => {});
         results[i] = { name: mod.name, code: 0, stdout: '', stderr: '', skipped: true, ms: 0 };
         note(mod, results[i], id);
@@ -462,7 +467,7 @@ async function runEvent(o) {
   };
   await runLanes(lanes, o, runLane);
   await Promise.all(procRuns);
-  let replies = withNoticeHold(o, results.map((r, i) => failClosed(o.event, o.modules[i], o.modules[i].owed ? startLane.forEvent(r, o.event) : r)));
+  let replies = withNoticeHold(o, results.map((r, i) => failClosed(o.event, o.modules[i], o.modules[i].owed ? startLane.owedReply(o.modules[i], r, o.event, o.payload) : r)));
   if (o.event === 'SessionStart' || o.modules.some((m) => m.owed)) {
     try { replies = startLane.capContext(o.event, replies, new Map(o.modules.map((m) => [m.name, m.rank])), o.payload && o.payload.session_id); } catch { /* as they are */ }
   }
@@ -515,8 +520,11 @@ function withOwed(event, payload, modules, manifest) {
     const owed = sid ? startLane.readOwed(sid) : null;
     if (!owed) return plain;
     const raw = JSON.stringify(startLane.replayPayload(owed, sid));
-    const again = laneModules(manifest, 'SessionStart').filter((m) => owed.names.includes(m.name)).map((m) => ({ ...m, raw, owed: true }));
-    return { modules: [...again, ...modules], settle: (results) => startLane.settle(sid, owed, names(results)) };
+    // Noted before the run: a replay that was killed is not tried again.
+    const direct = !startLane.noteReplay(sid, owed);
+    const again = laneModules(manifest, 'SessionStart').filter((m) => owed.names.includes(m.name)).map((m) => ({ ...m, raw, owed: true, direct }));
+    // Every owed module answers now, by its run or by owedReply: nothing stays owed.
+    return { modules: [...again, ...modules], settle: () => startLane.settle(sid, owed, owed.names) };
   } catch { return plain; }
 }
 
