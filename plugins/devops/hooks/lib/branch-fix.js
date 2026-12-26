@@ -46,7 +46,7 @@ function cloudFix({ branch = 'main', remote = true, repo = '' } = {}) {
   return [
     `Why: ${root || 'this clone'} is on ${branch}. This container belongs to this session alone, so switching the branch here is safe and no worktree is needed.`,
     remote
-      ? `Fix: git switch -c <branch> origin/${branch}, run as \`${git} fetch origin ${branch} && ${git} switch -c <branch> origin/${branch}\`. <branch>: the development branch your session instructions assign for this repo, exactly as written there (it is the only one this session may push); none assigned → claude/<topic>. It exists already → \`${git} switch <branch>\`.`
+      ? `Fix: \`${git} fetch origin ${branch} && ${git} switch -c <branch> origin/${branch}\`. <branch>: the development branch your session instructions assign for this repo, exactly as written there (it is the only one this session may push); none assigned → claude/<topic>. It exists already → \`${git} switch <branch>\`.`
       : `Fix: ${git} switch -c <branch>, no origin remote, so this branches from local ${branch}. <branch>: the one your session instructions assign, else claude/<topic>.`,
     'Changes already made here come along with the switch. Then retry the same call.',
   ];

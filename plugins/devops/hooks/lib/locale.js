@@ -225,6 +225,11 @@ function osLocale() {
   return found;
 }
 
+/** The language of the repo's cloud profile (lib/cloud-profile.js), null on the person's computer. */
+function cloudLanguage({ cwd } = {}) {
+  try { return require('./cloud-profile').readProfile({ cwd }).language || null; } catch { return null; }
+}
+
 /**
  * First call per session: detect from `prompt` and persist. Later calls
  * follow the language of the latest prompt, but only when it carries a clear
@@ -263,7 +268,8 @@ function ensureLocale(sessionId, prompt, opts) {
       return { lang, isFresh: false };
     }
   }
-  const detected = detectFromPrompt(prompt);
+  // Cloud container: a prompt without a clear signal ("ok") takes the repo's cloud profile.
+  const detected = detectSignal(prompt) || cloudLanguage(opts) || detectFromPrompt(prompt);
   setLocale(sessionId, detected);
   return { lang: detected, isFresh: true };
 }
