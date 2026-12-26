@@ -251,3 +251,54 @@ describe("D — harmless forms on main", () => {
     ]) expect(sh(c, m, ps).status, c).toBe(2);
   }, TIMEOUT);
 });
+
+describe("E — a switch to main inside the command is followed", () => {
+  test.each([
+    ["git switch main && git commit -m x"],
+    ["git checkout main && git merge feat/x && git push"],
+    ["git checkout main && git merge feat/x"],
+    ["git checkout -q main; git merge feat/x"],
+    ["git switch main\ngit cherry-pick abc"],
+    ["git checkout main -- && git commit -m x"],
+    ["git checkout main && cd sub && git commit -m x"],
+    ["cd sub && git checkout main && cd .. && git commit -m x"],
+    ["git -P switch main && git -P commit -m x"],
+    ["bash -c 'git switch main && git commit -m x'"],
+    ["(git switch main); git commit -m x"],
+    ["git checkout --track origin/main && git commit -m x"],
+    ["git switch -c y && git switch main && git commit -m x"],
+    ["git checkout -B main && git commit -m x"],
+    ["git switch main && git switch - && git switch - && git commit -m x"],
+    ["git switch main && git push"],
+    ["git switch main && git push origin HEAD"],
+  ])("blocked: %j", (command) => {
+    expect(sh(command, f).status).toBe(2);
+  }, TIMEOUT);
+
+  test("only the directory that was switched", () => {
+    expect(sh(`git -C "${m}" switch main && git commit -m x`, f).status).toBe(0);
+    expect(sh(`git switch main && git -C "${t}" commit -m x`, f).status).toBe(0);
+    expect(sh(`git -C "${f}" switch main && git -C "${f}" commit -m x`, root).status).toBe(2);
+  }, TIMEOUT);
+
+  test.each([
+    ["git checkout main -- x.txt && git commit -m x"],
+    ["git checkout main x.txt && git commit -m x"],
+    ["git checkout -- main && git commit -m x"],
+    ["git switch main && git switch feat/x && git commit -m x"],
+    ["git switch main && git switch - && git commit -m x"],
+    ["git switch main && git switch -c feat/y && git commit -m x"],
+    ["git checkout -b main-fix && git commit -m x"],
+    ["git switch -c feat/y main && git commit -m x"],
+    ["git switch -c feat/y origin/main && git commit -m x"],
+    ["git switch main && git pull --ff-only"],
+    ["git switch main && git merge --ff-only origin/main"],
+    ["git checkout main && git pull && git log -3"],
+    ["git switch main && git push origin --delete feat/y"],
+    ["echo 'git switch main' && git commit -m x"],
+    ["git commit -m x && git switch main"],
+    ["git merge main && git commit -m x"],
+  ])("free: %j", (command) => {
+    expect(sh(command, f).status).toBe(0);
+  }, TIMEOUT);
+});

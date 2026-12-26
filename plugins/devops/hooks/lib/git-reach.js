@@ -6,6 +6,7 @@
  *   quotes and redirections gone, git's global options gone). Pure; no I/O.
  *
  *   harmlessWrite(argv)      a write subcommand in a form that changes nothing
+ *   switchTarget(argv)       the branch a `switch` / `checkout` moves HEAD to
  *   pushDestinations(argv)   the branches a `push` writes to
  */
 
@@ -37,6 +38,42 @@ function harmlessWrite(argv) {
   const opts = (end === -1 ? args : args.slice(0, end)).filter((a) => a.startsWith('-'));
   return opts.every((a) => rule.allows.test(a)) && opts.some((a) => rule.needs.test(a));
 }
+
+/**
+ * The branch `git switch` / `git checkout` moves HEAD to: a name, '-' (the
+ * branch before), null (detached), or undefined when the call moves no HEAD
+ * (another subcommand, `checkout main -- file`) or its target cannot be read.
+ * @param {string[]} argv
+ * @returns {string|null|undefined}
+ */
+function switchTarget(argv) {
+  const sub = argv[0];
+  if (sub !== 'switch' && sub !== 'checkout') return undefined;
+  const names = [];
+  let track = false;
+  let detach = false;
+  for (let i = 1; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--') {
+      if (sub === 'checkout' && i < argv.length - 1) return undefined; // paths
+      continue;
+    }
+    if (a === '-' || !a.startsWith('-')) { names.push(a); continue; }
+    const create = sub === 'switch' ? /^(?:-[a-zA-Z]*[cC]|--create|--force-create|--orphan)(?:=(.+))?$/ : /^(?:-[a-zA-Z]*[bB]|--orphan)(?:=(.+))?$/;
+    const m = create.exec(a);
+    if (m) return readable(m[1] || argv[i + 1]);
+    if (/^(?:-t|--track(?:=.*)?)$/.test(a)) track = true;
+    else if (a === '--detach' || a === '-d') detach = true;
+    else if (/^(?:-p|--patch|--ours|--theirs|--pathspec-from-file.*|-h|--help)$/.test(a)) return undefined;
+    else if (a === '--conflict') i++;
+  }
+  if (detach) return null;
+  if (!names.length || (sub === 'checkout' && names.length > 1)) return undefined; // `checkout main file`
+  // `--track origin/main` creates the local branch after the remote's name
+  return readable(track ? names[0].replace(/^(?:refs\/)?(?:remotes\/)?[^/]+\//, '') : names[0]);
+}
+
+const readable = (name) => (name && !EXPANDS.test(name) ? name : undefined);
 
 const PUSH_VALUE_OPTS = new Set(['-o', '--push-option', '--receive-pack', '--exec', '--repo', '--recurse-submodules']);
 
@@ -87,4 +124,4 @@ function pushDestinations(argv, head) {
   return { remote: words[0] || repo, all, refs, dryRun, bare: !all && !tags && !specs.length };
 }
 
-module.exports = { harmlessWrite, pushDestinations };
+module.exports = { harmlessWrite, switchTarget, pushDestinations };

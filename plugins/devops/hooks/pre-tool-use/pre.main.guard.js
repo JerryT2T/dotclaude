@@ -22,6 +22,11 @@
  *   there). A dry run, a tag or another branch stays free; a destination only the shell
  *   knows (`HEAD:$B`) is not read.
  *
+ *   A switch to main inside the command (`git switch main && git commit`,
+ *   `git checkout main && git merge x`) counts for the git writes after it in
+ *   the same work tree, until the command switches away again. A checkout that
+ *   started on main stays on main for this check, whatever the command switches to.
+ *
  *   Bypass conditions (any one of them → exit 0):
  *     - The directory the command acts on is not inside a git repo
  *     - HEAD is NOT main/master
@@ -70,12 +75,12 @@
 // A lib that fails to load (half-written during a plugin update, version skew)
 // makes this hook a silent no-op instead of a hook error on every Bash call
 // (AUD-028).
-let gitOut, gitRun, hasNoCommits, isFirstCommitOnly, insideSafe, sentinelActive, isLinkedWorktree, gitCommonDir, samePath, isFastForwardOfMain, branchFix, foreignFix, threadWorktreeFor, ownWorktreeDecided, BYPASS, isCloud, gitCommandRe, gitSegments, unattributedGitWrite, WORD_END, remoteDeleteTargets, shellOfTool, harmlessWrite, pushDestinations;
+let gitOut, gitRun, hasNoCommits, isFirstCommitOnly, insideSafe, sentinelActive, isLinkedWorktree, gitCommonDir, samePath, isFastForwardOfMain, branchFix, foreignFix, threadWorktreeFor, ownWorktreeDecided, BYPASS, isCloud, gitCommandRe, gitSegments, unattributedGitWrite, WORD_END, remoteDeleteTargets, shellOfTool, harmlessWrite, pushDestinations, switchTarget;
 try {
   require('../lib/plugin-guard');
   ({ gitCommandRe, gitSegments, unattributedGitWrite, isFastForwardOfMain, WORD_END, remoteDeleteTargets } = require('../lib/ship-guard-match'));
   ({ shellOfTool } = require('../lib/shell-scan'));
-  ({ harmlessWrite, pushDestinations } = require('../lib/git-reach'));
+  ({ harmlessWrite, pushDestinations, switchTarget } = require('../lib/git-reach'));
   ({ gitOut, gitRun } = require('../lib/git-timeout'));
   ({ hasNoCommits, isFirstCommitOnly } = require('../lib/empty-repo'));
   ({ insideSafe } = require('../lib/thread-rights'));
@@ -231,30 +236,65 @@ process.stdin.on('end', () => {
     return remoteCache.get(dir).includes(name);
   };
   const segments = gitSegments(cmd, cwd, { shell: shellOfTool(tool) });
+  const heads = followSwitches(segments);
   const pushes = [];
   for (const seg of segments) {
     const dir = seg.dir || cwd;
     const push = matches(seg, [PUSH_PATTERN]);
     const other = matches(seg, WRITE_PATTERNS) && !harmlessWrite(seg.argv);
-    if (push) pushes.push({ dir, argv: seg.argv });
+    const head = heads.step(seg, dir);
+    if (push) pushes.push({ dir, argv: seg.argv, head });
     if (!other && !push) continue;
     // Post-ship cleanup: a pure fast-forward of main/master to its remote is no own work on main.
     if (isFastForwardOfMain(seg.argv, remoteOf(dir))) continue;
-    const prev = targets.get(dir) || { otherWrite: false };
-    targets.set(dir, { otherWrite: prev.otherWrite || other });
+    const prev = targets.get(dir) || { otherWrite: false, onMain: false };
+    targets.set(dir, { otherWrite: prev.otherWrite || other, onMain: prev.onMain || isMain(head) });
   }
   // A write no attributed segment accounts for (exotic syntax): the session's folder is checked too,
   // also when other segments were attributed or a fast-forward was seen.
   const strayOther = unattributedGitWrite(segments, WRITE_PATTERNS);
   if (strayOther || unattributedGitWrite(segments, [PUSH_PATTERN])) {
-    const prev = targets.get(cwd) || { otherWrite: false };
-    targets.set(cwd, { otherWrite: prev.otherWrite || strayOther });
+    const prev = targets.get(cwd) || { otherWrite: false, onMain: false };
+    targets.set(cwd, { otherWrite: prev.otherWrite || strayOther, onMain: prev.onMain });
   }
 
-  for (const [dir, { otherWrite }] of targets) checkDir({ hook, tool, cmd, segments, cwd: dir, otherWrite });
-  for (const { dir, argv } of pushes) checkPush({ hook, cmd, segments, cwd: dir, argv, otherWrite: targets.has(dir) && targets.get(dir).otherWrite });
+  for (const [dir, { otherWrite, onMain }] of targets) checkDir({ hook, tool, cmd, segments, cwd: dir, otherWrite, onMain });
+  for (const { dir, argv, head } of pushes) checkPush({ hook, cmd, segments, cwd: dir, argv, head, otherWrite: targets.has(dir) && targets.get(dir).otherWrite });
   process.exit(0);
 });
+
+/**
+ * Follows `git switch` / `git checkout <branch>` through the command. `step`
+ * returns the branch a call runs on when an earlier call of the command
+ * switched its work tree, else undefined (the repo's own HEAD counts). Without
+ * any switch in the command nothing is probed.
+ */
+function followSwitches(segments) {
+  const any = segments.some(s => switchTarget(s.argv) !== undefined);
+  const tops = new Map();
+  const state = new Map(); // work tree → { branch, previous }
+  const topOf = (dir) => {
+    if (!tops.has(dir)) tops.set(dir, gitOut(dir, ['rev-parse', '--show-toplevel']) || dir);
+    return tops.get(dir);
+  };
+  return {
+    step(seg, dir) {
+      if (!any) return undefined;
+      const top = topOf(dir);
+      const now = state.get(top);
+      const to = switchTarget(seg.argv);
+      if (to !== undefined) {
+        const branch = now ? now.branch : currentBranch(dir);
+        let next = to;
+        if (to === '-') {
+          next = now ? now.previous : gitOut(dir, ['rev-parse', '--abbrev-ref', '@{-1}']);
+        }
+        state.set(top, { branch: next, previous: branch });
+      }
+      return now ? now.branch : undefined;
+    },
+  };
+}
 
 /** Does the write act on another repository than the one the session sits in (or sits in none)? */
 function isForeign(sessionCwd, dir) {
@@ -293,8 +333,8 @@ function isSetup({ hook, cmd, segments, cwd, otherWrite }) {
 }
 
 /** Exits 2 when a push in the command lands on main or the default branch of its remote, whatever branch HEAD is on. */
-function checkPush({ hook, cmd, segments, cwd, argv, otherWrite }) {
-  const target = protectedPushTarget(argv, cwd, () => currentBranch(cwd));
+function checkPush({ hook, cmd, segments, cwd, argv, head, otherWrite }) {
+  const target = protectedPushTarget(argv, cwd, head === undefined ? () => currentBranch(cwd) : () => head);
   if (!target || !isGitRepo(cwd) || shipCovers(hook, cwd) || isSetup({ hook, cmd, segments, cwd, otherWrite })) return;
   process.stderr.write(
     `[pre.main.guard] BLOCKED: this push writes '${target}' on the remote.\n` +
@@ -306,12 +346,14 @@ function checkPush({ hook, cmd, segments, cwd, argv, otherWrite }) {
 }
 
 /** Exits 2 with the reason when a write in `cmd` acting on `cwd` lands on main/master of its repo. */
-function checkDir({ hook, tool, cmd, segments, cwd, otherWrite }) {
+function checkDir({ hook, tool, cmd, segments, cwd, otherWrite, onMain }) {
   if (!isGitRepo(cwd)) return;
   if (shipCovers(hook, cwd)) return;
 
-  const branch = currentBranch(cwd);
-  if (branch !== 'main' && branch !== 'master') return;
+  const current = currentBranch(cwd);
+  const started = current === 'main' || current === 'master';
+  if (!started && !onMain) return;
+  const branch = started ? current : 'main';
   if (isSetup({ hook, cmd, segments, cwd, otherWrite })) return;
   const foreign = isForeign(hook.cwd, cwd);
 
