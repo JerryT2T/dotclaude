@@ -53,12 +53,14 @@ const CREATE = { switch: /^(?:-[a-zA-Z]*[cC]|--create|--force-create|--orphan)(?
 function discardsWork(argv, isFile) {
   const [sub, ...args] = argv;
   if (sub !== 'switch' && sub !== 'checkout') return false;
-  if (args.some((a) => /^(?:-[a-zA-Z]*f[a-zA-Z]*|--force|--discard-changes)$/.test(a) && !/^-[a-zA-Z]*[bBcC]f/.test(a))) return true;
+  // after -b / -c the rest of the word is the new branch's name
+  if (args.some((a) => /^(?:-[a-zA-Z]*f[a-zA-Z]*|--force|--discard-changes)$/.test(a) && !/^-[^f-]*[bBcC]/.test(a))) return true;
   if (sub === 'switch' || args.includes('--') || args.some((a) => CREATE.checkout.test(a) || /^(?:-t|--track|--detach|-d)/.test(a))) return false;
   const words = args.filter((a, i) => !a.startsWith('-') && args[i - 1] !== '--conflict');
-  if (words.length > 1) return true;
+  // What `$(…)`, `${…}` or a backtick puts in is not known; a `*` in there is no file pattern.
+  if (words.length > 1) return !words.some((w) => EXPANDS.test(w)) || isFile(words[words.length - 1]);
   // no branch name can look like the first four
-  return words.length === 1 && (/^\.{1,2}(?:[\\/]|$)|^:|[*?[]/.test(words[0]) || isFile(words[0]));
+  return words.length === 1 && (/^\.{1,2}(?:[\\/]|$)|^:|[*?[]/.test(words[0].replace(/\$\([\s\S]*\)|\$\{[^}]*\}|`[^`]*`/g, 'x')) || isFile(words[0]));
 }
 
 /**

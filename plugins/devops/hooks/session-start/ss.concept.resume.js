@@ -974,7 +974,9 @@ function report({ state, path: statePath }, { store, html, gone, elsewhere, hear
   }
   if (elsewhere) {
     return `Open /auto-concept page ${state.slug || state.html_path} (port ${state.port}) belongs to another running Claude session, ` +
-      `which has its watchers. Leave it alone: no relaunch, no watchers, no shutdown.`;
+      `which has its watchers. Leave it alone: no relaunch, no watchers, no shutdown.` +
+      // a dead session's leftover record plus a reused process id looks the same
+      (store.unprocessed ? ` It holds an unprocessed submission (version ${store.version}): if no other session is open, tell the user and offer to take it over.` : '');
   }
   // Where the mod can ask, the band offers the resume (#1239); it has room for one concept.
   const offered = () => {

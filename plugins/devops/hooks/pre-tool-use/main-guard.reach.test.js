@@ -321,3 +321,23 @@ describe("E — a switch to main inside the command is followed", () => {
     expect(sh(command, f).status).toBe(0);
   }, TIMEOUT);
 });
+
+describe("F — on main, a checkout of a name only the shell knows", () => {
+  test.each([
+    ["git checkout $(git branch --list \"feat*\" | head -1)"],
+    ["git checkout \"$(git describe --tags --match \"v*\" --abbrev=0)\""],
+    ["git checkout ${B##*/}"],
+    ["git checkout \"${BRANCH:?missing}\""],
+    ["git checkout -q $FLAGS feature"],
+    ["git switch -cstuff"],
+    ["${GH:-gh} issue comment 5 --body \"first; git commit -m x\""],
+  ])("%s passes", (cmd) => { expect(sh(cmd, m).status, cmd).toBe(0); }, TIMEOUT);
+
+  test.each([
+    ["git checkout $SHA x.txt"],
+    ["git checkout $(git rev-parse HEAD~1) x.txt"],
+    ["git checkout $D/*"],
+    ["git switch -fc stuff"],
+    ["${GIT:-git} commit -m \"a b\""],
+  ])("%s is blocked", (cmd) => { expect(sh(cmd, m).status, cmd).toBe(2); }, TIMEOUT);
+});

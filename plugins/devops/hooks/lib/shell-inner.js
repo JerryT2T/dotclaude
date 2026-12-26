@@ -109,7 +109,8 @@ const DEFAULT_WORD = /^\$\{\w+:?[-=+]([\s\S]+)\}$/;
 function innerCode(command, unit, docs, fed) {
   const { head, args, herestrings } = command;
   const own = DEFAULT_WORD.exec(args[0] || '');
-  if (own && unit.shell === 'bash') return [{ src: [own[1], ...args.slice(1)].join(' '), shell: 'bash' }];
+  // the default is read as code, the arguments after it stay the single words they are
+  if (own && unit.shell === 'bash') return [{ src: [own[1], ...args.slice(1).map((a) => (/[\s;&|<>()'"`#]/.test(a) && !/^[$`]/.test(a) ? `'${a.replace(/'/g, "'\\''")}'` : a))].join(' '), shell: 'bash' }];
   if (EVALS.has(head)) return [{ src: args.slice(1).filter((a) => !/^-command$/i.test(a)).join(' ') || fed, shell: unit.shell }];
   if (!SHELLS.has(head)) return null;
   const shell = dialectOf(head);
