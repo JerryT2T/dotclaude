@@ -2,7 +2,7 @@ import { describe, test, expect } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 
@@ -164,6 +164,26 @@ describe("runner as a real process", () => {
     const j = JSON.parse(metric);
     expect(j.exit).toBe(1);
     expect(j.printedChars).toBeLessThan(j.totalChars);
+  });
+  test("a program that prints a lot and exits at once loses no line", () => {
+    const r = run(temp(), [process.execPath, "-e", script.replace("300", "20000")]);
+    const m = r.stdout.match(/full output: (\d+) lines → (.+)\n/);
+    expect(m[1]).toBe("20001");
+    expect(fs.readFileSync(m[2], "utf8")).toContain("line 19999\n");
+  });
+  test("a run still at work has named its log already", async () => {
+    const home = temp();
+    const child = spawn(process.execPath, [RUNNER, "--", process.execPath, "-e", "for(let i=0;i<300;i++)console.log('line '+i);setTimeout(()=>{},5000)"], {
+      env: { ...process.env, HOME: home, USERPROFILE: home, TMPDIR: home, TEMP: home, TMP: home } });
+    try {
+      const first = await new Promise((resolve) => { child.stdout.once("data", (b) => resolve(String(b))); });
+      expect(first).toMatch(/^\[devops\] long output, written as it comes to /);
+      expect(child.exitCode).toBeNull();
+    } finally {
+      const gone = new Promise((resolve) => { child.once("close", resolve); });
+      child.kill();
+      await gone;
+    }
   });
   test("a long run names its log before it ends, so a killed run leaves its output findable", () => {
     const r = run(temp(), [process.execPath, "-e", script]);

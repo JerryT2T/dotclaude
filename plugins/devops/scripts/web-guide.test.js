@@ -19,7 +19,6 @@ const ROOT = path.dirname(fs.realpathSync(MODULES));
 const TMP_ROOT = path.join(ROOT, "node_modules", ".web-guide-test-tmp");
 const tmpDirs = [];
 function makeTmpDir() {
-  fs.mkdirSync(TMP_ROOT, { recursive: true });
   const dir = fs.mkdtempSync(path.join(TMP_ROOT, "web-guide-test-"));
   // The guide marker lives under projectRoot(cwd); anchor it inside the tmp dir.
   fs.mkdirSync(path.join(dir, ".git"));

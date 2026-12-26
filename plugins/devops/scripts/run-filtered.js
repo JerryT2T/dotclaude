@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @script run-filtered
- * @version 0.1.0
+ * @version 0.2.0
  * @plugin devops
  * @description Runs the command after `--` through the platform shell and
  *   prints only what the model needs: short output unchanged, long output as
