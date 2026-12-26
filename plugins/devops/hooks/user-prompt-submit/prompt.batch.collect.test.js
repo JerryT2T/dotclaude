@@ -1057,3 +1057,22 @@ describe("session scope (#841)", () => {
     expect(r.stdout).toContain("alte Idee");
   });
 });
+
+describe("the merge context reaches the model whole", () => {
+  // Claude Code replaces hook output over 10,000 characters with a 2 KB preview.
+  const at = (i) => `2026-08-16T10:${String(i).padStart(2, "0")}:00.000Z`;
+  const notes = (n) => Array.from({ length: n }, (_, i) => ({ at: at(i), text: `Notiz ${i + 1}: ${"der Dialog soll breiter werden und die Knöpfe rechts. ".repeat(4)}` }));
+
+  test("30 parked notes stay under the cap and name the file to read", () => {
+    const ctx = buildMergeContext(notes(30), "", "/tmp/p/.claude/batch.md", { sync: { ran: true, output: "" }, title: null });
+    expect(ctx.length).toBeLessThan(10_000);
+    expect(ctx).toContain("Index aller 30 Notizen");
+    expect(ctx).toContain("Lies /tmp/p/.claude/batch.md VOLLSTÄNDIG");
+  });
+
+  test("a very long text beside the marker does not push it over", () => {
+    const ctx = buildMergeContext(notes(30), "x".repeat(20_000), "/tmp/p/.claude/batch.md", { sync: { ran: true, output: "" }, title: null });
+    expect(ctx.length).toBeLessThan(10_000);
+    expect(ctx).toContain("steht vollständig im Prompt");
+  });
+});

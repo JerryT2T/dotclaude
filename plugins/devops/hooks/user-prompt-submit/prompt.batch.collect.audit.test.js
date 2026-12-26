@@ -132,7 +132,7 @@ describe("AUD-C028 — over the inline limit, image lines still reach the model"
     expect(out.length).toBeGreaterThan(0);
     expect(out).toContain("Index aller 12 Notizen");
     for (let i = 0; i < 12; i++) expect(out).toContain(`[Anhang-Datei] /tmp/img-${i}.png`);
-    expect(INLINE_LIMIT).toBe(24000);
+    expect(INLINE_LIMIT).toBeLessThan(10_000);
   });
 });
 

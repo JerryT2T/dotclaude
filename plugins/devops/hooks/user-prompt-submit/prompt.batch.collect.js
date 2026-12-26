@@ -124,7 +124,10 @@ const SYNC_FETCH_TIMEOUT_MS = 12_000;
  * context carries a numbered index of every note plus a mandatory full read, so
  * the count stays checkable even when the text does not fit.
  */
-const INLINE_LIMIT = 24000;
+const INLINE_LIMIT = 9000;
+
+/** The text beside the marker is in the prompt already; a long one must not eat the cap. */
+const REST_LIMIT = 1500;
 
 /** Per-note excerpt length in the over-limit index. */
 const EXCERPT_CHARS = 200;
@@ -423,7 +426,7 @@ function buildMergeContext(notes, rest, notesFile, opts = {}) {
     head.push(
       '',
       '--- Der Nutzer schreibt zusätzlich zum Auslöser ---',
-      rest,
+      rest.length > REST_LIMIT ? `${rest.slice(0, REST_LIMIT)} … (gekürzt: der Text steht vollständig im Prompt selbst)` : rest,
       '--- Ende ---',
       'Das ist Teil des Auftrags, kein Beiwerk. Ist es eine Frage, beantworte sie',
       `ZUERST und mach dann weiter. Enthält es Anforderungen, behandle sie wie Notiz #${n + 1}`,
