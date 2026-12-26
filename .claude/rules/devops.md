@@ -1,7 +1,7 @@
 <!-- >>> devops (managed) >>> -->
 # Working rules (devops plugin)
 
-Written by the devops plugin and kept current by it. Your own text goes outside the markers.
+Written by the devops plugin (revision 5) and kept current by it. Your own text goes outside the markers.
 
 ## Branches
 - Never work on `main`, `master` or the default branch. Branch off it as `<type>/<topic>`

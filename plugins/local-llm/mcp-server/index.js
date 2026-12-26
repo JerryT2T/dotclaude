@@ -49,6 +49,11 @@ const MAX_TOKENS_DEFAULT = CONFIG.generation?.maxTokens ?? 4096;
 // ---------------------------------------------------------------------------
 
 async function getPhase() {
+  // A cloud container has no desktop app and no way to the one on the user's PC.
+  if (process.env.CLAUDE_CODE_REMOTE === "true" && http.isThisMachine(BASE_URL)) {
+    return { phase: "not_installed", ready: false, hint: "Cloud container: there is no local AnythingLLM here and nothing to set up. Write the code directly." };
+  }
+
   if (!hasApiKey(CONFIG)) {
     return {
       phase: "needs_api_key",
@@ -59,6 +64,8 @@ async function getPhase() {
 
   const health = await http.checkHealth(BASE_URL);
   if (!health.online) {
+    const elsewhere = http.offlineReason(BASE_URL, health);
+    if (elsewhere) return { phase: "network_blocked", ready: false, hint: elsewhere };
     const install = lifecycle.detectInstallation();
     if (!install.installed) {
       return {
@@ -294,7 +301,7 @@ server.registerTool(
     // Savings log for the plugin audit: output Claude did not have to write
     // (estimate, ~3.5 chars/token). Fail-silent.
     try {
-      require(join(LIB_ROOT, "savings-log.js")).recordDelegated(result.content, result.tokensUsed);
+      require(join(LIB_ROOT, "savings-log.js")).recordDelegated(output.code, result.tokensUsed);
     } catch { /* never blocks */ }
 
     return {

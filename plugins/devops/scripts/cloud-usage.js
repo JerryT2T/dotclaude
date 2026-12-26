@@ -52,6 +52,7 @@ const ARGS = [
 function childEnv(env = process.env) {
   const out = {};
   for (const [k, v] of Object.entries(env)) {
+    if (k === 'ANTHROPIC_API_KEY') continue; // a project's key would be billed and knows no weekly limit
     if (k === 'CLAUDECODE' || k === 'CLAUDE_PID' || (k.startsWith('CLAUDE_CODE_') && !k.startsWith('CLAUDE_CODE_OAUTH'))) continue;
     out[k] = v;
   }

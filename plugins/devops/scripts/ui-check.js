@@ -23,7 +23,7 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 const { createRequire } = require('module');
 
-/* global document -- runs in the page, inside page.evaluate */
+/* global document, window -- runs in the page, inside page.evaluate */
 const HELP = 'usage: ui-check.js <url|file.html> [--out <dir>] [--name <name>] [--size 1280x800] [--dark] [--mobile] [--full] [--wait <selector>] [--click <selector>]… [--expect <text>]… [--timeout <s>]';
 const WORDING = { de: 'headless geprüft (Chromium ohne Bildschirm, kein echtes Gerät)', en: 'checked headless (Chromium without a screen, no real device)' };
 const MAX_LINES = 20;
@@ -95,6 +95,16 @@ async function check(o) {
     // An aborted request is the page's own doing (navigation, cancelled fetch).
     page.on('requestfailed', (r) => { const why = r.failure() && r.failure().errorText; if (why !== 'net::ERR_ABORTED') add(problems, `request failed: ${r.method()} ${short(r.url())} (${why})`); });
     page.on('response', (r) => { if (r.status() >= 400) add(problems, `HTTP ${r.status()}: ${r.request().method()} ${short(r.url())}`); });
+    let open = 0;
+    let quietSince = Date.now();
+    page.on('request', () => { open++; });
+    for (const done of ['requestfinished', 'requestfailed']) page.on(done, () => { open--; quietSince = Date.now(); });
+    // The 'networkidle' load state is reached once and stays reached; what a click starts needs its own wait.
+    const settle = async () => {
+      const until = Date.now() + Math.min(3000, o.timeoutMs);
+      quietSince = Date.now();
+      while (Date.now() < until && (open > 0 || Date.now() - quietSince < 300)) await page.waitForTimeout(50);
+    };
     page.on('dialog', (d) => { add(warnings, `dialog dismissed: ${short(d.message())}`); d.dismiss().catch(() => {}); });
 
     try { await page.goto(url, { waitUntil: 'load', timeout: o.timeoutMs }); } catch (e) { throw new NotRun(`page not reachable: ${short(e.message)}`); }
@@ -103,13 +113,20 @@ async function check(o) {
     const step = async (what, fn) => { try { await fn(); } catch (e) { add(problems, `${what}: ${short(String(e.message).split('\n')[0])}`); } };
     if (o.wait) await step(`never appeared: ${o.wait}`, () => page.waitForSelector(o.wait));
     for (const s of o.click) await step(`click failed: ${s}`, () => page.click(s));
-    if (o.click.length) await page.waitForTimeout(300);
+    if (o.click.length) await settle();
     for (const t of o.expect) if (!(await page.locator('body').innerText()).includes(t)) add(problems, `text not on the page: ${short(t)}`);
 
-    const seen = await page.evaluate(() => ({
-      title: document.title, empty: !document.body || (!document.body.innerText.trim() && !document.querySelector('img,svg,canvas,video')),
-      wider: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-    }));
+    const seen = await page.evaluate(() => {
+      // innerText of a hidden <body> still returns its text; an icon sprite is a hidden <svg>.
+      const drawn = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && window.getComputedStyle(el).visibility !== 'hidden'; };
+      const b = document.body;
+      return {
+        title: document.title,
+        empty: !b || window.getComputedStyle(b).display === 'none'
+          || (!b.innerText.trim() && ![...document.querySelectorAll('img,svg,canvas,video,iframe,input,textarea,select,button')].some(drawn)),
+        wider: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      };
+    });
     if (seen.empty) add(problems, 'the page is empty');
     if (seen.wider > 1) add(warnings, `the page scrolls sideways by ${seen.wider}px`);
 

@@ -15,6 +15,7 @@ const { cloudRepo } = createRequire(import.meta.url)("../../hooks/lib/environmen
 
 export const tokenize = shared.tokenize;
 export const scoreIssue = shared.scoreIssue;
+export const matchIn = shared.matchIssues;
 
 /** `gh issue list --limit`; a list this long may have been cut off. */
 export const ISSUE_LIST_LIMIT = 100;

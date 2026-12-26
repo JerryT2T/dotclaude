@@ -207,7 +207,7 @@ const UNITS = {
   // channel-gated (features.json frustrated-mode), docs/dev/feature-flags.md
   // rule 2 "Skills": entry by the alpha detector hook or the do-run Q4 option,
   // never picked by the model on its own, never in the slash menu
-  "auto-frustrated": { layer: 0, visibility: "read-entry", invokes: ["auto-concept", "do-run", "auto-fix", "do-learn", "auto-guide"] },
+  "auto-frustrated": { layer: 0, visibility: "read-entry", invokes: ["auto-concept", "do-run", "do-learn", "auto-guide"] },
 };
 
 // Skills of a gated feature: `disable-model-invocation: true` on top, so the

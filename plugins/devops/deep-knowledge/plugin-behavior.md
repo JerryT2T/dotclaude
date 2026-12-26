@@ -136,7 +136,7 @@ the `redteam` agent in Wave 0.
 1. **No cleanup before confirmed merge.** Cleanup only after PR merge succeeds.
 2. **No ship with dirty state.** Pre-flight gate blocks when uncommitted files exist.
 3. **Never delete what isn't merged.** Branch deletion only after commits are on main.
-4. **Session-end protection.** `stop.ship.guard` warns about uncommitted changes.
+4. **Session-end protection.** `stop.session.autosave` snapshots uncommitted or unpushed work of a session worktree to a local branch.
 
 ## Subagent Obligations
 

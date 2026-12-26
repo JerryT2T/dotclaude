@@ -37,6 +37,14 @@ describe("answerHtml", () => {
     expect(h.startsWith('<div class="dc-answer"')).toBe(true);
   });
 
+  test("a numbered list split by blank lines or a code block goes on counting", () => {
+    const starts = (md) => [...answerHtml(md).matchAll(/<ol(?: start="(\d+)")?[ >]/g)].map((m) => m[1] || "1");
+    expect(starts("1. a\n\n2. b\n\n3. c")).toEqual(["1", "2", "3"]);
+    expect(starts("1. a\n```\nnpm test\n```\n2. b\n3. c")).toEqual(["1", "2"]);
+    expect(starts("7) a\n8) b")).toEqual(["7"]);
+    expect(answerHtml("- a\n\n- b")).not.toContain("start=");
+  });
+
   // Reported: unstyled, the answer inherited the widget host's base type —
   // everything bold and large, lists without bullets, no paragraph gaps.
   test("every element carries the card's own typography inline", () => {

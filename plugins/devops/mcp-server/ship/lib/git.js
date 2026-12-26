@@ -85,6 +85,19 @@ export function gitTry(args, opts = {}) {
 }
 
 /**
+ * Why git refused a merge, on one line: its error line plus the files it lists
+ * below it. `--no-overwrite-ignore` makes that list name an ignored local file
+ * too, which git otherwise overwrites without a word (fast-forward only).
+ */
+export function mergeRefusal(e) {
+  const lines = String((e && (e.stderr || e.message)) || e).split(/\r?\n/).filter(Boolean);
+  const at = Math.max(0, lines.findIndex((l) => /^(error|fatal):/.test(l)));
+  const files = [];
+  for (let i = at + 1; i < lines.length && /^\t/.test(lines[i]); i++) files.push(lines[i].trim());
+  return [lines[at] || "unknown error", files.join(", ")].filter(Boolean).join(" ");
+}
+
+/**
  * Get current branch name.
  */
 export function currentBranch(opts) {
@@ -281,7 +294,7 @@ export function syncLocalBranch(branch, opts = {}) {
   const wtPath = worktreePathForBranch(branch, opts);
   if (wtPath) {
     try {
-      gitArgs(["merge", "--ff-only", `origin/${branch}`], { ...opts, cwd: wtPath });
+      gitArgs(["merge", "--no-overwrite-ignore", "--ff-only", `origin/${branch}`], { ...opts, cwd: wtPath });
       return { updated: true, method: "merge-ff", path: wtPath };
     } catch (e) {
       return {
@@ -292,7 +305,7 @@ export function syncLocalBranch(branch, opts = {}) {
           `Local '${branch}' (checked out at ${wtPath}) is not fast-forwardable to ` +
           `origin/${branch} — diverged or its working tree blocks the merge. ` +
           `Reconcile manually: cd "${wtPath}" && git merge origin/${branch}. ` +
-          `(${(e.message || "").slice(0, 160)})`,
+          `(${mergeRefusal(e).slice(0, 300)})`,
       };
     }
   }

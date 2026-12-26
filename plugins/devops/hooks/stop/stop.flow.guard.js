@@ -550,6 +550,7 @@ process.stdin.on('end', () => {
       } else if (next) {
         try { turnState.set(sessionId, INTERRUPT_FLAG, next); marked = true; } catch { /* unwritable marker → no block (see below) */ }
       }
+      if (require('../lib/environment').isCloud()) marked = false; // no sidebar, no session tools
       // No marker, no block: without it the follow-up stop could block again.
       if (marked) {
         decision.action = 'block';
@@ -574,7 +575,7 @@ process.stdin.on('end', () => {
     if (cardRendered && !silent) {
       const demanded = String(titleFlag.content || '');
       const current = readCurrentTitle(hook.transcript_path);
-      const reason = titleMismatchReason(demanded, current);
+      const reason = require('../lib/environment').isCloud() ? null : titleMismatchReason(demanded, current);
       if (headless) {
         titlePending.keepPending(sessionId, { from: current, title: demanded });
       } else if (reason) {

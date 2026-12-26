@@ -133,13 +133,14 @@ describe('takeover by a session somebody opens or prompts', () => {
     const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', '--', '-p', '--resume', 's1'], { stdio: 'ignore', detached: process.platform !== 'win32', windowsHide: true });
     const gone = new Promise((r) => { child.on('exit', r); });
     try {
-      const cmd = Runs.commandLine(child.pid);
+      // A cold PowerShell on a loaded Windows runner needs longer than the budget a prompt may wait.
+      const cmd = Runs.commandLine(child.pid, 30_000);
       expect(Runs.isRunOf(cmd, 's1')).toBe(true);
       Runs.killTree(child.pid);
       await gone;
       expect(S.isAlive(child.pid)).toBe(false);
     } finally { try { child.kill(); } catch { /* gone */ } }
-  }, 30000);
+  }, 60_000);
 
   it('a long journal keeps background work and changed files', () => {
     const f = path.join(dir, 'long.jsonl');

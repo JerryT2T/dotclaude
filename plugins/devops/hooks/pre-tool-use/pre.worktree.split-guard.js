@@ -33,6 +33,7 @@ require('../lib/plugin-guard');
 const { execFileSync } = require('node:child_process');
 const { isActive: sentinelActive } = require('../lib/ship-sentinel');
 const { gitCommandRe, matchesGitCommand, WORD_END } = require('../lib/ship-guard-match');
+const { shellOfTool } = require('../lib/shell-scan');
 const { isLinkedWorktree } = require('../lib/linked-worktree');
 
 // Mutating commands that create the limbo state when run from the main root.
@@ -87,7 +88,7 @@ process.stdin.on('end', () => {
 
   const cmd = (hook.tool_input || {}).command || '';
   if (!cmd) process.exit(0);
-  if (!matchesGitCommand(cmd, SPLIT_PATTERNS)) process.exit(0);
+  if (!matchesGitCommand(cmd, SPLIT_PATTERNS, { shell: shellOfTool(tool) })) process.exit(0);
 
   const cwd = hook.cwd || process.cwd();
 

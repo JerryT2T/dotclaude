@@ -29,6 +29,11 @@ Commit message format and granularity: [commit-conventions.md](commit-convention
   block these actions unless a sentinel file `.claude/.ship-in-progress` is present
   (written by `ship_preflight`, cleared by `ship_cleanup`) or `DEVOPS_ALLOW_MAIN=1`
   is set for an explicit one-shot bypass.
+- `pre.main.guard` also blocks, from every branch, a push that lands on main, master
+  or the remote's default branch (`git push origin HEAD:main`, `:main`, `--all`), and
+  a write after `git switch main` / `git checkout main` in the same command. On main
+  it lets the harmless forms pass: `git clean -n`, `git restore --staged <paths>`,
+  `git apply --check`, and `--abort` of merge, rebase, cherry-pick, revert and am.
 - Exception: a repo without any commit has nothing to branch off. Its scaffold, its
   first commit and the first non-force push of that single commit may happen on main
   (`hooks/lib/empty-repo.js`); from then on main is guarded as usual.

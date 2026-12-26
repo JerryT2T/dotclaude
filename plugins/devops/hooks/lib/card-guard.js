@@ -1075,7 +1075,8 @@ function buildBlockReason(pluginRoot, opts = {}) {
     '[stop.flow.guard] Completion card required — not yet rendered this turn.',
     '',
     'Order: (1) render the card, (2) show it, (3) end the turn on it. A text-only reply is NOT a card.',
-    'Desktop app: the mcp__visualize__show_widget call IS the card — the LAST action, no text after it.',
+    // A cloud container has no card widget: only the markdown line applies.
+    ...(process.env.CLAUDE_CODE_REMOTE === 'true' ? [] : ['Desktop app: the mcp__visualize__show_widget call IS the card — the LAST action, no text after it.']),
     'Terminal: the returned markdown, output VERBATIM as the LAST thing — nothing after the closing ---.',
     'Variant choice, `pending`, `concept`, `validation`, `answer`: see the render_completion_card tool description.',
     '',
@@ -1107,10 +1108,14 @@ function buildNotRelayedReason(foreignTitle) {
     '',
     ...foreign,
     'Terminal: output the markdown of the LAST card you rendered VERBATIM now,',
-    'character-for-character, as the LAST thing in the response. Desktop app: call',
-    `mcp__visualize__show_widget with title "${CARD_WIDGET_TITLE}" and that card's widget HTML`,
-    'verbatim as the LAST action —',
-    'no text before or after it. If circumstances changed since that render (a',
+    ...(process.env.CLAUDE_CODE_REMOTE === 'true' ? [
+      'character-for-character, as the LAST thing in the response. If circumstances changed since that render (a',
+    ] : [
+      'character-for-character, as the LAST thing in the response. Desktop app: call',
+      `mcp__visualize__show_widget with title "${CARD_WIDGET_TITLE}" and that card's widget HTML`,
+      'verbatim as the LAST action —',
+      'no text before or after it. If circumstances changed since that render (a',
+    ]),
     'blocker cleared, a gate got fixed), re-render first and deliver the new card',
     'instead. Nothing after the card.',
     NO_OUTPUT_NUDGE_REPLY,

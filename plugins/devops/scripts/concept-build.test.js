@@ -755,3 +755,127 @@ describe("concept-build — the try-it target must answer (#1287)", () => {
     } finally { if (prev !== undefined) process.env.CONCEPT_BUILD_NO_PROBE = prev; }
   }, 15_000);
 });
+
+describe("concept-build — a later round reuses a decision id", () => {
+  // Same control name in every round, a frozen answer on "discard".
+  const round = (n, checked, baked = false) => `<section data-iteration="${n}" data-iteration-template="decision"${baked ? " data-baked" : ""}>
+  <section id="sso-${n}" class="variant-card" data-nav-label="SSO"><div class="variant-evaluation" data-decision="sso" data-label="SSO">
+    <label class="eval-option"><input type="radio" name="eval-sso" value="discard"${checked === "discard" ? " checked" : ""}></label>
+    <label class="eval-option"><input type="radio" name="eval-sso" value="include"${checked === "include" ? " checked" : ""}></label>
+    <textarea data-comment="sso-note"></textarea>
+  </div></section>
+</section>`;
+  const answer = (d, n) => d.querySelector(`#iter-${n} input[name="eval-sso"]:checked`)?.value;
+  function twoRounds() {
+    const p = project();
+    cb.init(p.dir, { title: "T", locale: "de", mode: "decision" });
+    write(p.dir, 1, round(1, "include"));
+    cb.bakeRound(p.dir, 1, { iteration: 1, allFields: { "eval-sso": "discard" } });
+    write(p.dir, 2, round(2, "include"));
+    const r = cb.build(p.dir, { home: p.home });
+    expect(r.problems).toEqual([]);
+    return { ...p, r };
+  }
+
+  test("the frozen round keeps showing the submitted choice, also after a click in the live round", () => {
+    const { r } = twoRounds();
+    const d = doc(r.html);
+    expect([answer(d, 1), answer(d, 2)]).toEqual(["discard", "include"]);
+    d.querySelector('#iter-2 input[value="discard"]').click();
+    expect([answer(d, 1), answer(d, 2)]).toEqual(["discard", "discard"]);
+    d.querySelector('#iter-2 input[value="include"]').click();
+    expect([answer(d, 1), answer(d, 2)]).toEqual(["discard", "include"]);
+    // The live round stays outside any form; the forms stand before the rounds.
+    expect(d.querySelector("#iter-2 input").form).toBeNull();
+    expect(d.querySelector("form#frozen-i1").hidden).toBe(true);
+    expect(r.html.indexOf('<form id="frozen-i1"')).toBeLessThan(r.html.indexOf('id="iter-1"'));
+  });
+
+  test("freezing twice changes nothing; a re-imported page builds with the same answers", () => {
+    const { dir, home, r } = twoRounds();
+    const once = cb.freezeFragment(round(1, "discard"));
+    expect(cb.freezeFragment(once)).toBe(once);
+    cb.importPage(r.out, dir, { force: true });
+    expect(read(dir, 1)).not.toContain("<form");
+    const again = cb.build(dir, { home, force: true });
+    expect(again.problems).toEqual([]);
+    expect(answer(doc(again.html), 1)).toBe("discard");
+    expect(again.html.match(/<form id="frozen-i1"/g)).toHaveLength(1);
+  });
+});
+
+describe("concept-build — user text inside embedded JSON", () => {
+  const NASTY = 'a <!--<script b </script> c <section data-iteration="9"> d $& \\u003c \u2028\u2029 "q" ä 👉';
+  const spec = { id: "m", type: "assign", items: [{ id: "a", label: "A" }], slots: [{ id: "s", label: "S" }] };
+  const source = `${decisionRound(1, `<section data-mapping="m"><script type="application/json" data-mapping-spec>${JSON.stringify(spec)}</script></section>`)}`;
+  const payload = {
+    iteration: 1, allFields: { "v1-note": NASTY },
+    comments: { general: { text: NASTY, attachments: [] } },
+    mappings: [{ id: "m", assigned: { a: "s" }, order: {}, adhocItems: [], slotNotes: { s: NASTY } }],
+  };
+  const json = (d, sel) => JSON.parse(d.querySelector(sel).textContent);
+  const check = (html) => {
+    const d = doc(html);
+    expect([...d.querySelectorAll("section[data-iteration]")].map((s) => s.dataset.iteration)).toEqual(["1", "2"]);
+    expect(json(d, "#iter-1 [data-frozen-feedback]").general.text).toBe(NASTY);
+    expect(json(d, "#iter-1 [data-mapping-spec]").submitted.slotNotes.s).toBe(NASTY);
+    expect(d.querySelector("#iter-1 textarea").value).toBe(NASTY);
+  };
+
+  test("a note with markup neither breaks the page nor blocks the next build, and reads back unchanged", () => {
+    const { dir, home } = project();
+    cb.init(dir, { title: "T", locale: "de", mode: "decision" });
+    write(dir, 1, source);
+    expect(cb.bakeRound(dir, 1, payload).notes).toEqual([]);
+    const once = read(dir, 1);
+    for (const m of once.matchAll(/<script type="application\/json"[^>]*>([\s\S]*?)<\/script>/g)) expect(m[1]).not.toMatch(/[<\u2028\u2029]/);
+    cb.bakeRound(dir, 1, payload);
+    expect(read(dir, 1)).toBe(once);
+    write(dir, 2, decisionRound(2));
+    const r = cb.build(dir, { home, dryRun: true });
+    expect(r.problems).toEqual([]);
+    check(r.html);
+  });
+
+  test("a round baked with the old escaping builds and imports again", () => {
+    const { dir, home } = project();
+    cb.init(dir, { title: "T", locale: "de", mode: "decision" });
+    write(dir, 1, source);
+    cb.bakeRound(dir, 1, payload);
+    // What bake wrote before: only "</script" was escaped.
+    const old = read(dir, 1).replace(/(<script type="application\/json"[^>]*>)([\s\S]*?)(<\/script>)/g,
+      (_, a, b, c) => a + JSON.stringify(JSON.parse(b)).replace(/<\/script/gi, "<\\/script") + c);
+    expect(old).toContain("<!--<script");
+    write(dir, 1, old);
+    write(dir, 2, decisionRound(2));
+    const r = cb.build(dir, { home });
+    expect(r.problems).toEqual([]);
+    check(r.html);
+    // A page file that still carries the old escaping splits into its rounds.
+    fs.writeFileSync(r.out, r.html.replace(/<section[^>]*data-iteration="1"[\s\S]*(?=<section[^>]*data-iteration="2")/, () => old + "\n"));
+    expect(cb.importPage(r.out, dir, { force: true }).rounds).toBe(2);
+    const again = cb.build(dir, { home, force: true });
+    expect(again.problems).toEqual([]);
+    check(again.html);
+  });
+});
+
+describe("concept-build — init wants an ASCII name", () => {
+  test("an umlaut or a space is refused with a usable name; nothing is written", () => {
+    const { dir } = project();
+    const at = (n) => path.join(path.dirname(dir), n);
+    expect(() => cb.init(at("2026-12-26-größe prüfen"), { title: "T" })).toThrow(at("2026-12-26-groesse-pruefen"));
+    expect(() => cb.init(at("概念"), { title: "T" })).toThrow(/"[^"]*concept"$/);
+    expect(fs.existsSync(at("2026-12-26-größe prüfen"))).toBe(false);
+    expect(cb.init(at("2026-12-26-groesse-pruefen"), { title: "T" }).title).toBe("T");
+  });
+
+  test("a concept that already has such a name keeps building", () => {
+    const { dir, home } = project();
+    cb.init(dir, { title: "T", locale: "de", mode: "decision" });
+    write(dir, 1, decisionRound(1));
+    const old = path.join(path.dirname(dir), "übersicht");
+    fs.renameSync(dir, old);
+    expect(cb.build(old, { home }).ok).toBe(true);
+  });
+});

@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
 
@@ -19,6 +20,23 @@ describe("gen-readme-sections", () => {
     // per README card example (all in parallel, ~10 s on a loaded Windows
     // machine, 35 s seen under a full parallel suite).
   }, 90000);
+
+  it("a dollar sign in a hook's description reaches the README as written", () => {
+    const root = mkdtempSync(join(tmpdir(), "gen-readme-"));
+    const plugin = join(root, "plugins", "devops");
+    try {
+      for (const d of ["hooks/stop", "skills", "agents", "deep-knowledge"]) mkdirSync(join(plugin, d), { recursive: true });
+      writeFileSync(join(plugin, "hooks", "hooks.json"), JSON.stringify({ hooks: { Stop: [{ hooks: [{ command: "node hooks/stop/stop.x.js" }] }] } }));
+      writeFileSync(join(plugin, "hooks", "stop", "stop.x.js"), "/**\n * @description Warns above $1 and expands $& never.\n */\n");
+      writeFileSync(join(root, "README.md"), "<!--devops:block:hook-lifecycle-->\nold\n<!--/devops:block:hook-lifecycle-->\nBy hand.\n");
+      execFileSync(process.execPath, [SCRIPT, root], { stdio: "pipe" });
+      const text = readFileSync(join(root, "README.md"), "utf8");
+      expect(text).toContain("Warns above $1 and expands $& never.");
+      expect(text.endsWith("<!--/devops:block:hook-lifecycle-->\nBy hand.\n")).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 
   it("never lists a channel-gated hook, skill or doc (feature-flags.md rule 3)", () => {
     const reg = JSON.parse(readFileSync(join(REPO_ROOT, "plugins", "devops", "features.json"), "utf8"));

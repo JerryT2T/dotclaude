@@ -255,6 +255,41 @@ describe("waitUntilQuiet", () => {
     expect(res.capped).toBe(true);
     expect(res.active.map((a) => a.name)).toEqual(["X"]);
   });
+
+  test("a session that pauses between two turns right at the cap is not read as quiet", async () => {
+    let t = NOW;
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "sessions-wait-"));
+    fs.mkdirSync(path.join(home, "sessions"), { recursive: true });
+    const write = () => {
+      const min = (t - NOW) / MIN;
+      const status = min >= 9.5 && min < 11 ? "idle" : "busy"; // idle for 90 s around the 10-minute cap
+      fs.writeFileSync(path.join(home, "sessions", "1.json"), JSON.stringify({ pid: 1, sessionId: "a", name: "X", status, statusUpdatedAt: t, startedAt: t }));
+    };
+    write();
+    const res = await sa.waitUntilQuiet({ quietMin: 4, intervalSec: 30, capMin: 10 }, {
+      home, isAlive: () => true, bootMs: 0, openTasks: () => [],
+      now: () => t, sleep: async (ms) => { t += ms; write(); },
+    });
+    fs.rmSync(home, { recursive: true, force: true });
+    expect(res).toMatchObject({ capped: true, active: [{ name: "X" }] });
+  });
+});
+
+describe("CLI", () => {
+  test("check counts a burn that waits for its window, as the library call does", () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "sessions-cli-"));
+    const now = Date.now();
+    fs.mkdirSync(path.join(home, ".claude", "sessions"), { recursive: true });
+    fs.writeFileSync(path.join(home, ".claude", "sessions", `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: "burn1", status: "idle", startedAt: now, statusUpdatedAt: now - 60 * MIN }));
+    const activity = path.join(home, "activity.json");
+    fs.writeFileSync(activity, JSON.stringify({ id: "a", startedAt: iso(now - 60 * MIN), sessions: { burn1: { id: "burn1", project: "C:/Users/Jörg/repo", status: "paused", heartbeatAt: iso(now - 10 * MIN), resumeAt: iso(now + 60 * MIN) } } }));
+    const r = require("child_process").spawnSync(process.execPath, [require.resolve("./sessions-active.js"), "check", "--all"], {
+      encoding: "utf8", env: { ...process.env, HOME: home, USERPROFILE: home, DEVOPS_BURN_ACTIVITY: activity },
+    });
+    fs.rmSync(home, { recursive: true, force: true });
+    expect(JSON.parse(r.stdout).active).toMatchObject([{ id: "burn1", why: "burn-pause" }]);
+    expect(r.status).toBe(3);
+  });
 });
 
 describe("selfIdsFrom", () => {

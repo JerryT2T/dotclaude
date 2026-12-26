@@ -68,9 +68,9 @@ function sidePatterns() {
 }
 
 /** True when `cmd` (Bash/PowerShell) takes a whole side. */
-function takesWholeSide(cmd) {
+function takesWholeSide(cmd, opts) {
   const { matchesGitCommand } = require('../lib/ship-guard-match');
-  return matchesGitCommand(cmd, sidePatterns());
+  return matchesGitCommand(cmd, sidePatterns(), opts);
 }
 
 /** Generated files that are regenerated after a merge, never hand-merged: lockfiles and the project map. */
@@ -108,9 +108,9 @@ function isGeneratedSidePick(segment) {
  * files (`git checkout --theirs package-lock.json`): they are regenerated, not
  * merged. Every other segment stays for the whole-side check.
  */
-function withoutGeneratedPicks(cmd) {
+function withoutGeneratedPicks(cmd, opts) {
   const { maskQuotedToken } = require('../lib/ship-guard-match');
-  const masked = maskQuotedToken(cmd);
+  const masked = maskQuotedToken(cmd, opts);
   if (masked.length !== cmd.length) return cmd;
   let out = '';
   let start = 0;
@@ -147,10 +147,10 @@ function isUnmerged(file, cwd) {
  * fine), unless the ledger decided it. Returns the block message or null.
  * Fails open: no default branch, no anchor, any git error → null.
  */
-function pushLosesUpstream(cmd, cwd) {
+function pushLosesUpstream(cmd, cwd, opts) {
   try {
     const { matchesGitCommand, gitCommandRe } = require('../lib/ship-guard-match');
-    if (!matchesGitCommand(cmd, [gitCommandRe(String.raw`push\b`)])) return null;
+    if (!matchesGitCommand(cmd, [gitCommandRe(String.raw`push\b`)], opts)) return null;
     if (/(?:^|[\s;&|])DEVOPS_ALLOW_UPSTREAM_LOSS=1\b/.test(cmd) || process.env.DEVOPS_ALLOW_UPSTREAM_LOSS === '1') return null;
     const { gitOut } = require('../lib/git-timeout');
     const branch = String(gitOut(cwd, ['symbolic-ref', '--quiet', '--short', 'HEAD']) || '').trim();
@@ -187,11 +187,12 @@ function main(hook) {
   if (tool !== 'Bash' && tool !== 'PowerShell') return null;
   const cmd = typeof input.command === 'string' ? input.command : '';
   if (!cmd) return null;
-  const lost = pushLosesUpstream(cmd, hook.cwd || process.cwd());
+  const opts = { shell: require('../lib/shell-scan').shellOfTool(tool) };
+  const lost = pushLosesUpstream(cmd, hook.cwd || process.cwd(), opts);
   if (lost) return { block: `[pre.merge.guard] ${lost}` };
   if (!/\b(?:ours|theirs|union)\b|-X|-s\b/.test(cmd)) return null;
   if (process.env.DEVOPS_ALLOW_SIDE_PICK === '1' || /(?:^|[\s;&|])DEVOPS_ALLOW_SIDE_PICK=1\b/.test(cmd)) return null;
-  return takesWholeSide(withoutGeneratedPicks(cmd)) ? { block: `[pre.merge.guard] ${MESSAGE_CMD}` } : null;
+  return takesWholeSide(withoutGeneratedPicks(cmd, opts), opts) ? { block: `[pre.merge.guard] ${MESSAGE_CMD}` } : null;
 }
 
 if (require.main === module) {

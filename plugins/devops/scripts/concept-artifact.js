@@ -57,7 +57,7 @@ const { patchCsp } = require('./lib/concept-csp');
 const W = require('./lib/concept-watcher');
 const { isCloud } = require('../hooks/lib/environment');
 const { CLOUD_WAKE } = require('../hooks/lib/concept-armed');
-const { savePointer, restoreRecords } = require('../hooks/lib/concept-pointer');
+const { rootKey, savePointer, restoreRecords } = require('../hooks/lib/concept-pointer');
 
 const START = '<!-- concept-artifact:wrapper:start -->';
 const END = '<!-- concept-artifact:wrapper:end -->';
@@ -185,12 +185,6 @@ const URL_RE = /^https:\/\/claude\.ai\/(code\/)?artifact\/[A-Za-z0-9-]{6,}\/?$/;
 /** A pickup claim older than this belongs to a session that died mid-pickup. */
 const CLAIM_TTL_MS = 10 * 60 * 1000;
 const SESSION_RE = /^[A-Za-z0-9._:-]{1,80}$/;
-
-/** One spelling per folder: absolute, forward slashes, case-folded on Windows. */
-function rootKey(root) {
-  const abs = path.resolve(root || process.cwd()).replace(/\\/g, '/').replace(/\/+$/, '');
-  return process.platform === 'win32' ? abs.toLowerCase() : abs;
-}
 
 function lockPath(pagePath, root) {
   return path.join(path.dirname(recordPath(pagePath, root)), 'pickup.lock');

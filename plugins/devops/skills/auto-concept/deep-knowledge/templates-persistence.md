@@ -66,7 +66,7 @@ function _guardedSetItem(key, value) {
 // Debounced, because `input` fires per keystroke. Flushed via sendBeacon on
 // pagehide/hidden so a closed tab, a crash or a reload cannot outrun the last
 // write.
-const DRAFT_SLUG = STORAGE_KEY.replace(/^concept-state-/, '');
+const DRAFT_SLUG = _draftSlug(STORAGE_KEY.replace(/^concept-state-/, ''));   // § State Persistence (continued 2)
 const DRAFT_DEBOUNCE_MS = 1000;
 // Failed mirror POSTs (404 / unreachable) stretch the debounce 5 s → 10 → … →
 // 60 s (same curve as makeBackoff, § Claude Connection Heartbeat); the first
@@ -106,6 +106,7 @@ function _draftPayload(cleared) {
   const live = document.querySelector('section[data-iteration][data-active]');
   return JSON.stringify({
     slug: DRAFT_SLUG,
+    storage_key: STORAGE_KEY,   // the artifact copy reads the same blob; the slug may differ from it
     page_version: document.documentElement.dataset.pageVersion || '',
     iteration: live ? String(live.dataset.iteration || '') : '',
     state: _readStoredState(),
@@ -310,6 +311,7 @@ function saveState() {
   // Keys whose node IS present are overwritten below as before, so this only
   // ever preserves entries the current DOM has nothing to say about.
   let state = {};
+  const _ns = _iterationPrefix();
   try {
     const prev = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
     // Same two rejections restoreState() makes. Without them a merge would
@@ -340,7 +342,11 @@ function saveState() {
   const persistable = el => !el.closest('[data-device-clone]')
     && !el.closest('section[data-iteration]:not([data-active])')
     && !(_frozenView && el.closest('#feedback-dock'));
-  document.querySelectorAll('input[type="checkbox"], input[type="radio"]').forEach(el => {
+  // Choices of a round carry its number like the typed text does: decision ids
+  // repeat across rounds, and an unprefixed key preselected round N's answer in
+  // round N+1 and submitted it. Page chrome outside the rounds (the disposition
+  // radios) keeps its plain key and lives on. See _choiceKey().
+  document.querySelectorAll('input[type="checkbox"], input[type="radio"], input[type="range"], select').forEach(el => {
     // data-no-persist opts a control out of reload restoration. Used by the
     // close-out sheet's ship question and its follow-up routes, which must
     // be answered fresh every time: a restored "yes" from hours ago would
@@ -348,9 +354,9 @@ function saveState() {
     // follow-up — that the user never re-authorised.
     if (el.dataset.noPersist !== undefined) return;
     if (!persistable(el)) return;
-    if (el.name || el.id) state['input:' + (el.name || el.id) + ':' + el.value] = el.checked;
+    const _ck = _choiceKey(el, _ns);
+    if (_ck) state[_ck] = _ck.startsWith('input:') ? el.checked : el.value;
   });
-  const _ns = _iterationPrefix();
   document.querySelectorAll('textarea, input[type="text"], input[type="number"]').forEach(el => {
     if (!persistable(el)) return;
     const _key = el.id || el.dataset.comment;
@@ -381,14 +387,6 @@ function saveState() {
     const _hk = 'text:' + _ns + el.name;
     if (el.value === '' && state[_hk]) _draftCleared.push(_hk);
     state[_hk] = el.value;
-  });
-  document.querySelectorAll('input[type="range"]').forEach(el => {
-    if (!persistable(el)) return;
-    if (el.id || el.name) state['range:' + (el.id || el.name)] = el.value;
-  });
-  document.querySelectorAll('select').forEach(el => {
-    if (!persistable(el)) return;
-    if (el.id || el.name) state['select:' + (el.id || el.name)] = el.value;
   });
   // Design template only, and read off the DOM rather than passed in: the
   // design layout keeps its viewport state inside its own IIFE, and
@@ -510,7 +508,7 @@ function _carryOverTypedWork(state) {
   return carried;
 }
 
-// _pruneSpentDrafts(): § State Persistence (continued 2).
+// _pruneSpentDrafts(), _choiceKey(): § State Persistence (continued 2).
 function restoreState() {
   const raw = localStorage.getItem(STORAGE_KEY);
   if (!raw) return;
@@ -532,6 +530,8 @@ function restoreState() {
     // frozen and its HTML carries the sent values): once the next round is
     // on screen they are spent and are cleared, so no later round — nor a
     // rebuilt round of the same number — can ever be pre-filled with them.
+    // Choices stored before they carried a round number are moved to round 1,
+    // or dropped from round 2 on (nobody can tell whose answer they are).
     if (_pruneSpentDrafts(state)) _guardedSetItem(STORAGE_KEY, JSON.stringify(state));
     // Restore targets the LIVE round only. Frozen rounds carry their submitted
     // values in the HTML, and their form-element names/ids repeat across
@@ -541,6 +541,14 @@ function restoreState() {
     const _live = document.querySelector('section[data-iteration][data-active]');
     const _ns = _live ? 'i' + String(_live.dataset.iteration) + ':' : '';
     const _pick = sel => (_live && _live.querySelector(sel)) || document.querySelector(sel);
+    // Every restorable choice of the live round and of the page chrome, by key.
+    // A key of another round, or of a control that is gone, finds nothing.
+    const _choices = new Map();
+    document.querySelectorAll('input, select').forEach(el => {
+      if (el.closest('[data-device-clone]') || el.closest('section[data-iteration]:not([data-active])')) return;
+      const k = _choiceKey(el, _ns);
+      if (k && !_choices.has(k)) _choices.set(k, el);
+    });
     if (state.theme) document.documentElement.setAttribute('data-theme', state.theme);
     // Mirror of the theme restore above — see saveState(). Only ADDS the
     // class; never removes it here, since the default (no class) already
@@ -576,8 +584,7 @@ function restoreState() {
       if (key.startsWith('_')) return;
       const [type, ...rest] = key.split(':');
       if (type === 'input') {
-        const [name, val] = [rest.slice(0, -1).join(':'), rest[rest.length - 1]];
-        const el = _pick(`input[name="${name}"][value="${val}"], input[id="${name}"][value="${val}"]`);
+        const el = _choices.get(key);
         // Mirror of the saveState() guard — also covers stale entries written
         // before a control was marked data-no-persist. `touched` is the same
         // re-entrancy guard the text branch below documents: restoreState()
@@ -614,12 +621,10 @@ function restoreState() {
         // not stamp a stored value over newer keystrokes.
         if (el && el.dataset.touched === undefined) el.value = value;
       } else if (type === 'range') {
-        const id = rest.join(':');
-        const el = _pick(`input#${CSS.escape(id)}, input[name="${id}"]`);
+        const el = _choices.get(key);
         if (el) { el.value = value; el.dispatchEvent(new Event('input')); }
       } else if (type === 'select') {
-        const id = rest.join(':');
-        const el = _pick(`select#${CSS.escape(id)}, select[name="${id}"]`);
+        const el = _choices.get(key);
         if (el) el.value = value;
       }
     });

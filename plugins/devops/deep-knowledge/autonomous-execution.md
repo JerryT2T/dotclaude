@@ -269,7 +269,7 @@ After 3 failed attempts on the same operation, or immediately on a hard signal
    See AUTONOMOUS-RESUME.json for state.
    ```
    Then still attempt Step 8. If even Bash is unavailable, the external watchdog
-   from Step 4d will fire at the 6h mark and force shutdown regardless.
+   from Step 4d will fire at the 8h mark (shutdown mode: it powers off).
 
 ### Why the watchdog is critical here
 

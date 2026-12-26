@@ -1,4 +1,5 @@
 import { describe, test, expect, afterAll } from "vitest";
+import { execFileSync } from "child_process";
 import fs from "fs";
 import path from "path";
 import { git, runSync, runSyncExplain, write, read, commitAll, makeWorld, advanceOrigin, cleanupWorlds } from "./__fixtures__/git-sync-world.js";
@@ -109,6 +110,31 @@ describe("parked work after a merge that did not land", () => {
     const wip = await git(wt, ["rev-parse", "HEAD^"]);
     expect(report).toContain(`stays parked in local commit ${wip.slice(0, 7)} (HEAD moved meanwhile)`);
     expect(await git(wt, ["show", `${wip}:base.txt`])).toBe("work in progress");
+  });
+});
+
+describe("a file saved after it was parked", () => {
+  // A `git` in front of the real one saves the file right before `git merge` starts.
+  test.skipIf(process.platform === "win32")("git refuses the merge: says so, without a command that would drop the save", async () => {
+    const { root, wt, other } = await makeWorld();
+    await advanceOrigin(other, "base.txt", "edited on main\n", "main edits base.txt");
+    write(wt, "own.txt", "own\n");
+    await commitAll(wt, "own commit");
+    write(wt, "base.txt", "parked\n");
+    const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+    const bin = path.join(root, "bin");
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, "git"),
+      `#!/bin/sh\ncase " $* " in *" merge origin/main "*) echo "saved since it was parked" > "${path.join(wt, "base.txt")}";; esac\nexec "${real}" "$@"\n`,
+      { mode: 0o755 });
+
+    const report = await runSync(wt, path.join(root, "result"), { PATH: `${bin}${path.delimiter}${process.env.PATH}` });
+
+    expect(report).toContain("✗ origin/main → feature: not merged, base.txt changed meanwhile");
+    expect(report).toContain("stays parked in local commit");
+    expect(report).not.toMatch(/git checkout|mid-checkout/);
+    expect(read(wt, "base.txt")).toBe("saved since it was parked\n");
+    expect(await git(wt, ["show", "HEAD:base.txt"])).toBe("parked");
   });
 });
 

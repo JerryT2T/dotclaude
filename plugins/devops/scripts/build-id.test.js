@@ -48,6 +48,31 @@ describe("build-id.js — a tracked file deleted in the working tree (#423)", ()
     expect(buildId()).toBe(intact);
   });
 
+  test("a change in a file with an umlaut in its name moves the id", () => {
+    const file = path.join(repo, "src", "grün.js");
+    fs.writeFileSync(file, "export const a = 1;\n");
+    const before = buildId();
+    fs.writeFileSync(file, "export const a = 2;\n");
+    expect(buildId()).not.toBe(before);
+    fs.unlinkSync(file);
+  });
+
+  test("a nested repository gives an id, and a new commit in it another one", () => {
+    const sub = path.join(repo, "nested");
+    const commit = () => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "x"], { cwd: sub });
+    fs.mkdirSync(sub);
+    execFileSync("git", ["init", "-q"], { cwd: sub });
+    commit();
+    const before = buildId();
+    expect(before).toMatch(/^[0-9a-f]{7}$/);
+    commit();
+    fs.writeFileSync(path.join(sub, "x.js"), "1\n");
+    execFileSync("git", ["add", "-A"], { cwd: sub });
+    commit();
+    expect(buildId()).not.toBe(before);
+    fs.rmSync(sub, { recursive: true, force: true });
+  });
+
   test("a genuinely broken git call still exits 1 with the error prefix", () => {
     const outside = fs.mkdtempSync(path.join(os.tmpdir(), "build-id-nogit-"));
     try {

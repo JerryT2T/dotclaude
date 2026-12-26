@@ -11,7 +11,12 @@ const CLI = path.join(__dirname, "web-guide.js");
 // `store`'s path-containment guard requires targets under process.cwd(), so
 // test fixtures live inside node_modules/ (already gitignored, so `store`'s
 // git-tracked/ignored checks stay quiet) rather than os.tmpdir().
-const TMP_ROOT = path.join(process.cwd(), "node_modules", ".web-guide-test-tmp");
+// In a git worktree node_modules is often a symlink to the main checkout: then
+// the fixtures lie there, so the CLI has to start there, too.
+const MODULES = path.join(process.cwd(), "node_modules");
+fs.mkdirSync(MODULES, { recursive: true });
+const ROOT = path.dirname(fs.realpathSync(MODULES));
+const TMP_ROOT = path.join(ROOT, "node_modules", ".web-guide-test-tmp");
 const tmpDirs = [];
 function makeTmpDir() {
   fs.mkdirSync(TMP_ROOT, { recursive: true });
@@ -27,7 +32,7 @@ afterEach(() => {
   }
 });
 
-function run(args, { input, cwd } = {}) {
+function run(args, { input, cwd = ROOT } = {}) {
   try {
     const stdout = execFileSync("node", [CLI, ...args], {
       input: input ?? "",
@@ -676,6 +681,35 @@ describe("CLI: store", () => {
     const r = run(["store", "--file", outside, "--key", "MY_TOKEN"], { input: "x\n" });
     expect(r.code).toBe(1);
     expect(r.stderr).toContain("file must be inside the current working directory");
+  });
+
+  test.skipIf(process.platform === "win32")("a project reached through a symlink: its own file by that path is stored, a neighbour is not", () => {
+    const dir = makeTmpDir();
+    const link = `${dir}-link`;
+    fs.mkdirSync(path.join(dir, "app"));
+    fs.symlinkSync(dir, link);
+    tmpDirs.push(link);
+    const cwd = path.join(link, "app");
+    const ok = run(["store", "--file", path.join(cwd, "sub", ".env"), "--key", "MY_TOKEN"], { input: "x\n", cwd });
+    expect(ok.stderr).toBe("");
+    expect(fs.readFileSync(path.join(dir, "app", "sub", ".env"), "utf8")).toBe("MY_TOKEN=x\n");
+    const no = run(["store", "--file", path.join(link, "other.env"), "--key", "MY_TOKEN"], { input: "x\n", cwd });
+    expect(no.code).toBe(1);
+    expect(fs.existsSync(path.join(dir, "other.env"))).toBe(false);
+  });
+
+  test("a repository git refuses to read (foreign owner) is still a repository: nothing is written", () => {
+    const dir = makeTmpDir();
+    execFileSync("git", ["init", "-q"], { cwd: dir });
+    process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER = "1";
+    try {
+      const r = run(["store", "--file", ".env", "--key", "MY_TOKEN"], { input: "x\n", cwd: dir });
+      expect(r.code).toBe(1);
+      expect(r.stderr).toContain("git cannot read the repository");
+      expect(fs.existsSync(path.join(dir, ".env"))).toBe(false);
+    } finally {
+      delete process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER;
+    }
   });
 
   test("refuses to write through an existing symlink", () => {

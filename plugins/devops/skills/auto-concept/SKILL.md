@@ -282,7 +282,7 @@ Exit 126 or `"known":false` → nothing changes. `known:true` → read the `doc`
      goes straight through. This is what makes a second forced round impossible.
    - Otherwise `POST /status {"phase":"reality-check","version":$NOTED_VERSION}`
      (before the fetch, so the longer wait stays legible), then run
-     `node "{plugin-root}/scripts/concept-drift.js" --state "{session-cwd}/.claude/concept-active.json" --owner {owner} --paths "<paths the concept names>"`.
+     `node "{plugin-root}/scripts/concept-drift.js" --state "{session-cwd}/.claude/concept-active.json" --paths "<paths the concept names>"`.
    - `verdict: "skip"` or `"clear"` → advance the baseline (`--capture --sha
      <advanceTo>`) and continue with step 1 below. Every unresolvable condition
      — no remote, offline, force-pushed baseline — lands here: the check never

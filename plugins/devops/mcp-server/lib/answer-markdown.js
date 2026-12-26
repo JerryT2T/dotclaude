@@ -103,7 +103,7 @@ export function answerHtml(md) {
   const lines = escapeHtml(text).replace(/\r\n?/g, "\n").split("\n");
   const out = [];
   let para = [];
-  let list = null; // { tag, items }
+  let list = null; // { tag, items, start }
   const flushPara = () => {
     if (para.length) out.push(`<p style="${S.p}">${para.map(inline).join("<br>")}</p>`);
     para = [];
@@ -111,7 +111,9 @@ export function answerHtml(md) {
   const flushList = () => {
     if (list) {
       const type = list.tag === "ul" ? "disc" : "decimal";
-      out.push(`<${list.tag} style="${S.list};list-style:${type}">` +
+      // A list split by a blank line or a code block goes on counting.
+      const start = list.start === 1 ? "" : ` start="${list.start}"`;
+      out.push(`<${list.tag}${start} style="${S.list};list-style:${type}">` +
         `${list.items.map((i) => `<li style="${S.li}">${inline(i)}</li>`).join("")}</${list.tag}>`);
     }
     list = null;
@@ -145,13 +147,13 @@ export function answerHtml(md) {
       continue;
     }
     const ul = /^\s*[-*]\s+(.*)$/.exec(line);
-    const ol = /^\s*\d+[.)]\s+(.*)$/.exec(line);
+    const ol = /^\s*(\d{1,9})[.)]\s+(.*)$/.exec(line);
     if (ul || ol) {
       flushPara();
       const tag = ul ? "ul" : "ol";
       if (list && list.tag !== tag) flushList();
-      if (!list) list = { tag, items: [] };
-      list.items.push((ul || ol)[1]);
+      if (!list) list = { tag, items: [], start: ol ? Number(ol[1]) : 1 };
+      list.items.push(ul ? ul[1] : ol[2]);
       continue;
     }
     if (!line.trim()) { flushPara(); flushList(); continue; }

@@ -197,6 +197,11 @@ both guarantee. When appending iteration N+1, the previous section is frozen:
    one, and dropping it while rewriting the file re-arms a check that has
    already been answered.
 2. On every `input`, `textarea`, `select`, `button` inside it: set `disabled`.
+   On every radio also `form="frozen-iN"`, with one empty
+   `<form id="frozen-iN" hidden></form>` per frozen round BEFORE `<main>`:
+   radios group by name and form, so without it a later round that reuses a
+   decision id unchecks the submitted answer of this one. Read a choice only
+   inside its round, never with a page-wide `input[name="…"]:checked`.
 3. On every `textarea`, `input[type="text"]`: set `readonly`.
 4. For bi-state buttons: keep the `aria-pressed`/selected class exactly as
    the user submitted it — do NOT clear selections.

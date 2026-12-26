@@ -49,7 +49,7 @@ describe("the rate limit event", () => {
 describe("one call", () => {
   test("no shell, hidden window, time limit, neutral folder, no session variables, but the sign-in", () => {
     const spawn = spawnOf({ stdout: event() });
-    refresh({ spawn, env: { CLAUDECODE: "1", CLAUDE_CODE_SESSION_ID: "s", CLAUDE_CODE_OAUTH_TOKEN: "t", PATH: "p" } });
+    refresh({ spawn, env: { CLAUDECODE: "1", CLAUDE_CODE_SESSION_ID: "s", ANTHROPIC_API_KEY: "k", CLAUDE_CODE_OAUTH_TOKEN: "t", PATH: "p" } });
     const [bin, args, o] = spawn.calls[0];
     expect(bin).toBe("claude");
     expect(args).toEqual(U.ARGS);

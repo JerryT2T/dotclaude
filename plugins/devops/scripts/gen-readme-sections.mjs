@@ -168,7 +168,8 @@ function replaceCount(content, key, value) {
 
 function replaceBlock(content, key, inner) {
   const re = new RegExp(`(<!--devops:block:${key}-->)([\\s\\S]*?)(<!--/devops:block:${key}-->)`, "g");
-  return content.replace(re, `$1\n${inner}\n$3`);
+  // A function: in a replacement string a "$1" or "$&" of the text itself would be expanded.
+  return content.replace(re, (_, open, old, close) => `${open}\n${inner}\n${close}`);
 }
 
 function buildLifecycle(hooks) {

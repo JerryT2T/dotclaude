@@ -2,6 +2,7 @@ import { describe, test, expect, afterEach } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -75,6 +76,42 @@ describe("cloud-rules block", () => {
     expect(cr.checkText(ok)).toEqual({ ok: true, issues: [] });
     expect(cr.checkText(ok + ok).issues).toContain("duplicate");
   });
+});
+
+describe("two plugin versions on one repo", () => {
+  const newer = cr.applyBlock("").replace(/revision \d+/, `revision ${cr.REVISION + 1}`).replace("## Commits", "## Commits, reworded later");
+
+  test("an older plugin leaves a newer block alone and does not call it outdated", () => {
+    const text = `mine\n\n${newer}`;
+    expect(cr.applyBlock(text)).toBe(text);
+    expect(cr.checkText(text)).toEqual({ ok: true, issues: [] });
+  });
+
+  test("a block without a revision (written before there was one) or with a lower one is brought up to date", () => {
+    for (const old of [newer.replace(/ \(revision \d+\)/, ""), newer.replace(/revision \d+/, "revision 1")]) {
+      expect(cr.checkText(old).issues).toEqual(["outdated"]);
+      expect(cr.applyBlock(old)).toBe(cr.applyBlock(""));
+    }
+  });
+
+  test("of two copies the newer one stays", () => {
+    expect(cr.applyBlock(`${cr.applyBlock("")}\n${newer}`).trim()).toBe(newer.trim());
+  });
+
+  // Same revision, other text = the two versions overwrite each other again.
+  test("the text belongs to its revision: changed it? raise REVISION and pin the new hash here", () => {
+    const hash = createHash("sha256").update(cr.renderBlock().replace(/revision \d+/, "")).digest("hex").slice(0, 12);
+    expect([cr.REVISION, hash]).toEqual([5, "41ce018087e9"]);
+  });
+});
+
+test("a block whose end marker got lost: own text below it survives, and the file settles", () => {
+  const broken = `${cr.BLOCK_START}\nold body\n\nmy own rule\n`;
+  const once = cr.applyBlock(broken);
+  const twice = cr.applyBlock(once);
+  expect(twice).toContain("my own rule");
+  expect(twice).toBe(once);
+  expect(cr.checkText(once)).toEqual({ ok: true, issues: [] });
 });
 
 describe("cloud-rules write / check", () => {

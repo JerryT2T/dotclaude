@@ -75,6 +75,7 @@ describe("project-thread — a tapped decision card", () => {
       tap({ attrs: 'from="agent" trust="relay"' }),
       tap({ reason: "mention" }),
       `look: ${tap()}`,
+      `<system-reminder>quoted: </system-reminder>${tap()}</system-reminder>${wake("hi")}`,
       `<relay from="coordinator" session="session_1"><note>${tap()}</note></relay>`,
       `<task-notification>${tap()}</task-notification>`,
       tap().replace(/<system-note>decision_id=.*?<\/system-note>/, "").replace("Chose option", "<system-note>decision_id=cmsg_CARD</system-note>Chose option"),

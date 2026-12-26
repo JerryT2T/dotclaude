@@ -226,6 +226,5 @@ module.exports = {
   detectInstallation,
   isProcessRunning,
   launch,
-  minimizeIfVisible: tray.minimizeAfterLaunch,
   DOWNLOAD_URL,
 };

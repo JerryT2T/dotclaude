@@ -445,6 +445,8 @@ function setCall(title) {
  */
 export function titleInstruction(prefix, current = null, sub = false) {
   if (prefix === null) return "";
+  // A cloud container has no Desktop session tools and no sidebar.
+  if (process.env.CLAUDE_CODE_REMOTE === "true") return "";
   if (typeof current === "string" && current.trim()) return knownTitleInstruction(prefix, current, sub);
   const list =
     `every "<status> ➜ <activity> " prefix (<activity> one emoji, or 🤖🤖🤖; also the older "<status> ➜ <activity> <Word> ┃ " and "<status> ┃ <activity> <Word> " forms) whose status icon is one of ${Object.values(S.STATUS).join(" ")} ` +

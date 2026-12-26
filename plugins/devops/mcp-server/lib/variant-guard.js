@@ -18,13 +18,30 @@
  */
 
 export const DOWNGRADE_NOTE = {
-  de: 'ℹ️ **Variante auf `ready` korrigiert** — `ship-successful` braucht `state.merged` + `state.pushed` als Merge-Beweis; beides fehlte im Aufruf. Wirklich gemerged? Dann beim Render `state:{ pushed:true, merged:"<base>" }` mitgeben.',
-  en: 'ℹ️ **Variant corrected to `ready`** — `ship-successful` needs `state.merged` + `state.pushed` as merge proof; both were missing from the call. Actually merged? Pass `state:{ pushed:true, merged:"<base>" }` when rendering.',
+  de: 'ℹ️ **Variante auf `ready` korrigiert** — `ship-successful` braucht `state.merged` + `state.pushed` als Merge-Beweis; beides ist im Aufruf nicht gesetzt. Wirklich gemerged? Dann beim Render `state:{ pushed:true, merged:"<base>" }` mitgeben.',
+  en: 'ℹ️ **Variant corrected to `ready`** — `ship-successful` needs `state.merged` + `state.pushed` as merge proof; neither is set in the call. Actually merged? Pass `state:{ pushed:true, merged:"<base>" }` when rendering.',
+};
+
+/** One half of the proof is there: the note names only the other one. */
+export const PARTIAL_PROOF_NOTE = {
+  de: (field, value) => `ℹ️ **Variante auf \`ready\` korrigiert** — \`ship-successful\` braucht \`state.merged\` + \`state.pushed\` als Merge-Beweis; im Aufruf ist \`${field}\` nicht gesetzt. Wirklich gemerged? Dann beim Render \`${value}\` mitgeben.`,
+  en: (field, value) => `ℹ️ **Variant corrected to \`ready\`** — \`ship-successful\` needs \`state.merged\` + \`state.pushed\` as merge proof; the call does not set \`${field}\`. Actually merged? Pass \`${value}\` when rendering.`,
+};
+
+/** `released` over a state that says nothing was pushed. */
+export const RELEASED_NOTE = {
+  de: 'ℹ️ **Variante auf `ready` korrigiert** — `released` heißt, ein Kanal wurde auf dem Remote bewegt, der Aufruf sagt aber `state.pushed: false`. Wirklich promotet? Dann beim Render `state.pushed` weglassen oder auf `true` setzen.',
+  en: 'ℹ️ **Variant corrected to `ready`** — `released` means a channel moved on the remote, but the call says `state.pushed: false`. Actually promoted? Drop `state.pushed` or set it to `true` when rendering.',
 };
 
 export const FILE_ONLY_NOTE = {
   de: 'ℹ️ **Variante auf `ready-files` korrigiert** — dieses Projekt ist kein Git-Repo (`state.mode: "file-only"`), also gibt es weder Push noch PR noch Merge. Die Arbeit liegt auf der Platte; die Card behauptet bewusst nichts über ein Remote.',
   en: 'ℹ️ **Variant corrected to `ready-files`** — this project is not a git repo (`state.mode: "file-only"`), so there is no push, no PR and no merge. The work is on disk; the card deliberately claims nothing about a remote.',
+};
+
+export const RELEASED_LOCAL_NOTE = {
+  de: 'ℹ️ **Variante auf `ship-successful` korrigiert** — dieses Repo hat kein Remote (`state.mode: "git-no-remote"`), also wurde kein Kanal bewegt. Gemergt ist nur lokal.',
+  en: 'ℹ️ **Variant corrected to `ship-successful`** — this repo has no remote (`state.mode: "git-no-remote"`), so no channel moved. The merge is local only.',
 };
 
 export const NO_REMOTE_NOTE = {
@@ -38,13 +55,16 @@ export const FOREIGN_ROOT_NOTE = {
 };
 
 /**
- * Decide the effective completion-card variant. Only `ship-successful` is policed.
+ * Decide the effective completion-card variant. Policed are the variants that
+ * claim something about the remote: `ship-successful` (needs push + merge as
+ * proof) and `released` (a promote-only card carries no state, so only a state
+ * that contradicts it counts: `pushed: false`, no repo, no remote, a foreign root).
  * @param {string} variant - the requested variant
  * @param {object} [state] - completion state ({ pushed, merged, ... })
  * @returns {{ variant: string, downgraded: boolean, reason: string|null }}
  */
 export function correctShipVariant(variant, state) {
-  if (variant === 'ship-successful') {
+  if (variant === 'ship-successful' || variant === 'released') {
     const s = state || {};
     // A file-only project can never satisfy pushed+merged — there is no remote
     // to push to and no PR to merge. Downgrading it to `ready` with the standard
@@ -71,12 +91,23 @@ export function correctShipVariant(variant, state) {
     // the proof, there is nothing to push. Without it the ship ended at the
     // commit, and "pass pushed + merged" is advice nobody can follow (#500).
     if (s.mode === 'git-no-remote') {
-      if (s.merged) return { variant, downgraded: false, reason: null };
+      // Without a remote no channel moves (promote needs origin): what is left
+      // of a "release" is the local merge.
+      if (s.merged) {
+        return variant === 'released'
+          ? { variant: 'ship-successful', downgraded: true, reason: 'released-local: no remote, only the local merge happened' }
+          : { variant, downgraded: false, reason: null };
+      }
       return {
         variant: 'ready',
         downgraded: true,
         reason: 'git-no-remote: the ship ends at the local commit',
       };
+    }
+    if (variant === 'released') {
+      return s.pushed === false
+        ? { variant: 'ready', downgraded: true, reason: 'released: pushed=false' }
+        : { variant, downgraded: false, reason: null };
     }
     if (!s.pushed || !s.merged) {
       return {
@@ -91,13 +122,21 @@ export function correctShipVariant(variant, state) {
 
 /**
  * Localized self-documenting note shown on the card when a downgrade fired.
- * The file-only downgrade gets its own wording — the generic note's remedy
- * cannot be carried out in a project without a remote.
+ * It names only what the call really left out. The file-only downgrade gets its
+ * own wording — the generic note's remedy cannot be carried out in a project
+ * without a remote.
  */
 export function renderDowngradeNote(lang, reason) {
+  const proof = /^pushed=(true|false), merged=(true|false)$/.exec(reason || '');
+  if (proof && proof[1] !== proof[2]) {
+    const note = PARTIAL_PROOF_NOTE[lang] || PARTIAL_PROOF_NOTE.de;
+    return proof[1] === 'false' ? note('state.pushed', 'state.pushed: true') : note('state.merged', 'state.merged: "<base>"');
+  }
   const table = (reason && reason.startsWith('file-only')) ? FILE_ONLY_NOTE
     : (reason && reason.startsWith('git-no-remote')) ? NO_REMOTE_NOTE
       : (reason && reason.startsWith('git-foreign-root')) ? FOREIGN_ROOT_NOTE
-        : DOWNGRADE_NOTE;
+        : (reason && reason.startsWith('released-local')) ? RELEASED_LOCAL_NOTE
+          : (reason && reason.startsWith('released')) ? RELEASED_NOTE
+            : DOWNGRADE_NOTE;
   return table[lang] || table.de;
 }

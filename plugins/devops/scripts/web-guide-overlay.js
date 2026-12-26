@@ -1008,6 +1008,11 @@
   function provenDone(step, text) {
     return !step.input && !step.done && !!seenUnmet["#" + step.id] && isMet(step, text);
   }
+  // A signal seen missing only proves the step while it stays the same signal:
+  // a corrected `expect` may name something the page showed all along.
+  function forgetProof(prev, step) {
+    if (prev && nativeStringify(prev.expect) !== nativeStringify(step.expect)) delete seenUnmet["#" + step.id];
+  }
   function noteUnmet(text) {
     var added = false;
     if (document.readyState !== "complete") settledAt = 0;
@@ -1813,6 +1818,7 @@
       if (at === -1) at = plan.length;
       plan.splice(at, 0, step);
     } else {
+      forgetProof(plan[at], step);
       plan[at] = step;
     }
     planPos = maxPos = at;
@@ -1862,6 +1868,10 @@
       if (destroyed) mount();
       var want = at || (currentStep && currentStep.id);
       var p = Math.max(0, route.findIndex((x) => x.id === want));
+      (plan || []).forEach((old) => {
+        var now = route.find((x) => x.id === old.id);
+        if (now) forgetProof(old, now);
+      });
       plan = route;
       planRev = String(rev || "");
       planPos = maxPos = p;
@@ -1908,6 +1918,9 @@
         pendingWaiter = null;
         stale({ type: "superseded" });
       }
+      // A listening Claude keeps the stored route fresh: a step may take longer
+      // than STEP_TTL_MS, and the next page would start the route over.
+      if (plan && currentStep) saveState();
       if (ack) {
         eventQueue = eventQueue.filter((e) => e.ts > ack);
         saveQueue();

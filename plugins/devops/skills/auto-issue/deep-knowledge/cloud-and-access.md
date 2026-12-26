@@ -35,6 +35,8 @@ In a cloud session every GraphQL call fails (`GitHub GraphQL is not available fr
 |---|---|
 | `gh issue create --title T --body-file F --label L` | `gh api repos/{o}/{r}/issues -f title=T -F body=@F -f 'labels[]=L'  # via auto-issue` |
 | `gh issue edit N --body-file F` | `gh api -X PATCH repos/{o}/{r}/issues/N -F body=@F  # via auto-issue` |
+| `gh issue edit N --add-label L` | `gh api repos/{o}/{r}/issues/N/labels -f 'labels[]=L'  # via auto-issue`. Never `labels[]` in a PATCH of the issue: that replaces every label it has |
+| `--milestone 'Name'` (create or edit) | `-F milestone=<number>` on the create or PATCH call; the number: `gh api 'repos/{o}/{r}/milestones?state=all&per_page=100' --jq 'map([.number, .title])'` |
 | `gh issue view`, `gh issue list`, `gh label list`, `gh pr list`, `gh pr view`, `gh repo view` | `node "{PLUGIN_ROOT}/scripts/gh-rest.js" issue view N --json ...`: the same arguments and JSON as gh. Exit 1 means unknown, never "nothing found" |
 
 Create returns `html_url`: Step 4 verifies that URL's repo as usual. Outside cloud sessions keep `gh issue`.

@@ -182,6 +182,8 @@ function spawnOptions(plan) {
  * effect (the plugin's docs already say Edge).
  */
 function browserLine(o = {}) {
+  // A cloud container has no browser of the person's (ss.cloud.rules says what checks a UI there).
+  if ((o.env || process.env).CLAUDE_CODE_REMOTE === 'true') return '';
   let b;
   try { b = resolveBrowser(o); } catch { return ''; }
   if (b.id === 'edge') return '';

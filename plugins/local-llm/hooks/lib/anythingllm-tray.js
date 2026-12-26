@@ -50,6 +50,7 @@ function minimizeAfterLaunch() {
       ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', PS_SCRIPT],
       { detached: true, stdio: 'ignore', windowsHide: true }
     );
+    child.on('error', () => { /* no powershell.exe on PATH: arrives async, would end the hook */ });
     child.unref();
     return { ok: true, pid: child.pid };
   } catch (err) {

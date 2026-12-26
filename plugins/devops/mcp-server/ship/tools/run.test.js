@@ -167,6 +167,13 @@ describe("ship_run — decision points", () => {
     h2.deps.rebase.mockReturnValue({ ok: false, reason: "code-conflict", files: ["src/a.js"] });
     const c = await handler(P(), h2.deps);
     expect(c).toMatchObject({ needs: "conflict", detail: { files: ["src/a.js"] } });
+    expect(c.resume.hint).toContain("git merge origin/main");
+
+    // Files git ignores in the way: the usual hint (merge by hand) would destroy them.
+    h2.deps.rebase.mockReturnValue({ ok: false, reason: "ignored-overwrite", files: [".env.local"] });
+    const i = await handler(P(), h2.deps);
+    expect(i).toMatchObject({ needs: "conflict", detail: { reason: "ignored-overwrite", files: [".env.local"] } });
+    expect(i.resume.hint).toContain("do NOT merge by hand");
   });
 
   test("full-suite-required: one full local build (ciSuite false) and a retry; twice → needs", async () => {

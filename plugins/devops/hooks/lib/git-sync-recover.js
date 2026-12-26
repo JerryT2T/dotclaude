@@ -146,6 +146,24 @@ function firstErrorLine(stderr, max = 160) {
 }
 
 /**
+ * The files git named when it refused a merge before writing anything
+ * ("… would be overwritten by merge", "Entry 'x' not uptodate"), else null.
+ */
+function refusedFiles(stderr) {
+  const lines = String(stderr || '').split(/\r?\n/);
+  const files = [];
+  let refused = false;
+  for (let i = 0; i < lines.length; i++) {
+    const entry = /^error: Entry '(.+)' (?:not uptodate|would be overwritten by merge)\b/.exec(lines[i]);
+    if (entry) { refused = true; files.push(entry[1]); }
+    if (!/^error: .*would be (?:overwritten|removed) by (?:merge|checkout)/.test(lines[i]) || entry) continue;
+    refused = true;
+    while (/^\t/.test(lines[i + 1] || '')) files.push(lines[++i].trim());
+  }
+  return refused ? files : null;
+}
+
+/**
  * Where HEAD stands after a failed merge: 'unchanged' (still preHead — the
  * case to repair), 'completed' (the merge landed before it was stopped: HEAD
  * moved and contains the source), 'moved' (something else moved it — hands
@@ -351,6 +369,7 @@ module.exports = {
   writeTimeoutMs,
   gitRunner,
   firstErrorLine,
+  refusedFiles,
   headState,
   releaseKilledIndexLock,
   incomingPaths,
