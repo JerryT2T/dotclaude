@@ -342,3 +342,10 @@ describe("the OS resume trigger (#1401)", () => {
     expect(ba.armResume({ session: "b", name: "burn-resume-b", fireAt: f2, now: T0 + 10 * 3600000, file, registered: reg(true) })).toMatchObject({ armed: true, owner: true, ownerSession: "b" });
   });
 });
+
+describe("quotesKeepOn — a negated phrase is no wish to keep the PC on", () => {
+  test.each(["PC nicht anlassen", "bitte nicht an lassen", "er soll nicht anbleiben", "don't keep the pc on", "do not leave it on"])(
+    "%s → false", (q) => expect(ba.quotesKeepOn(q)).toBe(false));
+  test.each(["PC anlassen", "lass den PC an", "nicht ausschalten, anlassen", "don't shut down", "keep the pc on", "2"])(
+    "%s → true", (q) => expect(ba.quotesKeepOn(q)).toBe(true));
+});
