@@ -177,7 +177,8 @@ function check(repo) {
 function write(repo) {
   const t = rulesFile(repo);
   if (!t) return { root: null, file: null, changed: false, created: false, rel: REL_PATH };
-  const old = readOrNull(t.file);
+  let old = null;
+  try { old = fs.readFileSync(t.file, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; } // locked is not absent: it holds the repo's own rules too
   const next = applyBlock(old || '');
   const current = old !== null && old.replace(/\r\n/g, '\n') === next;
   if (current) return { root: t.root, file: t.file, changed: false, created: false, rel: REL_PATH };

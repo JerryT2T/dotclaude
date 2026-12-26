@@ -42,8 +42,9 @@ const SKIP_EXT = new Set([
 function loadConfig() {
   try {
     return JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
-  } catch {
-    return { tokensPerByte: 0.25, expensiveFiles: [] };
+  } catch (e) {
+    // A typo or a locked file is not a missing one: saving over it would drop the chosen plan.
+    return e.code === 'ENOENT' ? { tokensPerByte: 0.25, expensiveFiles: [] } : null;
   }
 }
 
@@ -122,6 +123,10 @@ if (require.main === module && require('../lib/deferred-results').deferOrRun({ n
 
 // Main
 const cfg = loadConfig();
+if (!cfg || typeof cfg !== 'object') {
+  process.stderr.write(`[ss.tokens.scan] ${CONFIG_PATH} cannot be read as JSON, left as it is\n`);
+  process.exit(0);
+}
 const plan = detectPlan(cfg);
 const planDefaults = PLAN_DEFAULTS[plan] || PLAN_DEFAULTS.max_20;
 

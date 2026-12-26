@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -46,5 +46,57 @@ describe("a file that cannot be read right now is not overwritten", () => {
     const after = lock(path.join(dir, ".claude", "key-portals.json"), text);
     expect(() => require("./secret-inventory.js").record({ project: "p", portal: "Vercel" }, { home: dir })).toThrow(/EBUSY/);
     expect(after()).toBe(text);
+  });
+
+  test("devops-setup: ~/.claude/settings.json", () => {
+    const text = '{"permissions":{"allow":["Bash"]}}';
+    const after = lock(path.join(dir, ".claude", "settings.json"), text);
+    expect(() => require("../hooks/lib/devops-setup.js").setLanguage("de", dir)).toThrow(/EBUSY/);
+    expect(after()).toBe(text);
+  });
+
+  test("cloud-rules: the repo's own lines in .claude/rules/devops.md", () => {
+    execFileSync("git", ["init", "-q", dir]);
+    const rules = require("./cloud-rules.js");
+    const after = lock(rules.check(dir).file, "our own rule\n");
+    expect(() => rules.write(dir)).toThrow(/EBUSY/);
+    expect(after()).toBe("our own rule\n");
+  });
+
+  test("project setup at session start: .gitignore and .git/info/exclude", () => {
+    execFileSync("git", ["init", "-q", dir]);
+    const { syncGitignore } = require("../hooks/session-start/ss.project.setup.js");
+    let after = lock(path.join(dir, ".git", "info", "exclude"), "/mine\n");
+    expect(syncGitignore(dir, false, path.join(dir, ".git"))).toBe("error");
+    expect(after()).toBe("/mine\n");
+    after = lock(path.join(dir, ".gitignore"), "node_modules/\n");
+    expect(syncGitignore(dir, true, path.join(dir, ".git"))).toBe("error");
+    expect(after()).toBe("node_modules/\n");
+  });
+});
+
+describe("a settings file with a typo is not overwritten", () => {
+  const run = (script, args, env) => spawnSync(process.execPath, [path.join(import.meta.dirname, script), ...args], { cwd: dir, encoding: "utf8", env: { ...process.env, ...env } });
+
+  test("governor: config.json", () => {
+    const { paths } = require("./governor/config.js");
+    const p = paths(dir);
+    fs.mkdirSync(path.dirname(p.config), { recursive: true });
+    fs.writeFileSync(p.config, '{"enabled": true,}');
+    const r = run("governor/cli.js", ["not-priority", "game.exe"], { DOTCLAUDE_GOVERNOR_HOME: dir, HOME: dir, USERPROFILE: dir });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/cannot be read as JSON/);
+    expect(fs.readFileSync(p.config, "utf8")).toBe('{"enabled": true,}');
+  });
+
+  test("token scan: .claude/token-config.json", () => {
+    execFileSync("git", ["init", "-q", dir]);
+    const file = path.join(dir, ".claude", "token-config.json");
+    fs.mkdirSync(path.dirname(file));
+    fs.writeFileSync(file, '{"plan":"pro",}');
+    fs.utimesSync(file, new Date(0), new Date(0));
+    const r = run("../hooks/session-start/ss.tokens.scan.js", [], { DEVOPS_DEFERRED_PHASE: "1", HOME: dir, USERPROFILE: dir });
+    expect(r.stderr).toMatch(/cannot be read as JSON/);
+    expect(fs.readFileSync(file, "utf8")).toBe('{"plan":"pro",}');
   });
 });

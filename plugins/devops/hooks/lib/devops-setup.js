@@ -74,15 +74,18 @@ function recordOffer(home = os.homedir()) {
 
 function readJson(file) {
   let raw;
-  try { raw = fs.readFileSync(file, 'utf8'); } catch { return {}; }
-  const obj = JSON.parse(raw); // a throw = unparseable: the caller refuses to write
+  try { raw = fs.readFileSync(file, 'utf8'); } catch (e) {
+    if (e.code === 'ENOENT') return {};
+    throw e; // there, but locked: the caller would write over the person's settings
+  }
+  const obj = JSON.parse(raw.replace(/^\uFEFF/, '')); // a throw = unparseable: the caller refuses to write
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new Error(`${file} is not a JSON object`);
   return obj;
 }
 
 function writeJson(file, obj) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(obj, null, 2) + '\n');
+  require('./atomic-write').writeFileAtomic(file, JSON.stringify(obj, null, 2) + '\n');
 }
 
 function patchSettings(home, patch) {

@@ -102,5 +102,10 @@ describe('ledger I/O', () => {
     fs.mkdirSync(path.join(repo, '.claude'));
     fs.writeFileSync(path.join(repo, '.claude', 'merge-decisions.json'), '{oops');
     expect(D.readLedger(repo)).toEqual(D.emptyLedger());
+    // … but is never written over: its decisions would be gone
+    expect(D.writeLedger(repo, D.emptyLedger())).toBe(false);
+    expect(fs.readFileSync(path.join(repo, '.claude', 'merge-decisions.json'), 'utf8')).toBe('{oops');
+    fs.writeFileSync(path.join(repo, '.claude', 'merge-decisions.json'), '<<<<<<< ours\n{}\n=======\n{}\n>>>>>>> theirs\n');
+    expect(D.writeLedger(repo, D.emptyLedger())).toBe(true);
   });
 });
