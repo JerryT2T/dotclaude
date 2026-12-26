@@ -606,6 +606,24 @@ describe("detectActivation — the prompt that turns the mode on", () => {
     expect(nl).toMatchObject({ activating: true, viaCommand: false, carriesContent: true });
   });
 
+  test.each([
+    "<command-name>/devops:do-batch</command-name><command-args>on der Header ist rot und die Filter-API fehlt</command-args>",
+    "/do-batch der Header ist rot und die Filter-API fehlt",
+    "/devops:do-batch on der Header ist rot und die Filter-API fehlt",
+    "/do-batch soll der Header rot sein?",
+  ])("every form of the command carries its notes: %s", (t) => {
+    const d = detectActivation(t);
+    expect(d).toMatchObject({ activating: true, viaCommand: true, carriesContent: true });
+    expect(d.payload).toMatch(/^(der|soll der) Header/);
+  });
+
+  test("text beside an exit is no first note", () => {
+    for (const t of ["/do-batch off und dann den Header fixen", "/do-batch help was macht der Modus", "/devops:do-batch status bitte ausführlich zeigen"]) {
+      expect(detectActivation(t)).toMatchObject({ viaCommand: true, carriesContent: false });
+    }
+    expect(detectActivation("wir sollten /do-batch dokumentieren, der Text fehlt").activating).toBe(false);
+  });
+
   test("another slash command with a long payload is not an activation", () => {
     expect(detectActivation(
       "<command-name>/do-ship</command-name><command-args>der Header ist rot</command-args>",

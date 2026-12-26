@@ -823,10 +823,20 @@ function fireMerge({ cwd, text, marker, modeActive, sessionId, transcriptPath, r
  * Answer a stored prompt. On the computer the prompt is blocked, the panel shows `message`.
  * In a cloud thread a blocked prompt and its panel reach nobody: the turn runs instead and
  * confirms in the thread, and the notes get a copy outside the container.
+ * `stored: false`: the prompt was a bare `/do-batch` or `help`. It filed nothing, so the turn
+ * only posts the answer and must not say anything was kept.
  */
-function answerStored(hook, message, cwd) {
+function answerStored(hook, message, cwd, { stored = true } = {}) {
   const { isCloud } = require('../lib/environment');
   if (!isCloud() || !require('../lib/project-thread').isThread(hook)) blockPrompt(message);
+  if (!stored) {
+    process.stdout.write([
+      '[do-batch] Collect mode: this prompt only called the command. It is NOT a note and nothing was stored; never say it was. Do not start other work: no plan, no research, no edits. No other devops hint of this prompt applies.',
+      'Post the text below in the thread with mcp__hearthbot__post_message, unchanged:',
+      message,
+    ].join('\n') + '\n');
+    process.exit(0);
+  }
   let copy = '';
   try { copy = B.shareNotes(cwd); } catch { /* the container's own file stays */ }
   process.stdout.write([
@@ -931,7 +941,7 @@ process.stdin.on('end', () => {
       const inv = B.parseBatchCommand(text);
       if (inv?.route === 'help') {
         // Static text — the long form of the summary. Nothing to store.
-        answerStored(hook, B.renderHelp({ marker, ...bounds }), cwd);
+        answerStored(hook, B.renderHelp({ marker, ...bounds }), cwd, { stored: false });
       }
       const residue = B.stripHarnessBlocks(inv?.residue || '');
       // An image pasted with `/do-batch <text>` belongs to that note too (#490);
@@ -946,7 +956,7 @@ process.stdin.on('end', () => {
         process.stderr.write('[do-batch] Aufruf konnte nicht als Notiz gespeichert werden — Skill übernimmt.\n');
         process.exit(0);
       }
-      answerStored(hook, buildRearmAck(count, marker, Boolean(noteText), bounds, copies.length), cwd);
+      answerStored(hook, buildRearmAck(count, marker, Boolean(noteText), bounds, copies.length), cwd, { stored: Boolean(noteText) });
     } catch (err) {
       // Could not store — let the skill handle it, as before this branch existed.
       process.stderr.write(`[do-batch] Aufruf konnte nicht abgefangen werden (${err.message}) — Skill übernimmt.\n`);
