@@ -15,8 +15,10 @@ test("the bundled packages are the ones package.json asks for", () => {
 });
 
 test("on the person's computer nothing is linked", () => {
+  const modules = path.join(MCP, "node_modules"); // a checkout may have its own
+  const before = fs.existsSync(modules);
   expect(linkVendored(MCP, {})).toBe(false);
-  expect(fs.existsSync(path.join(MCP, "node_modules"))).toBe(false);
+  expect(fs.existsSync(modules)).toBe(before);
 });
 
 describe("a fresh cloud container", () => {

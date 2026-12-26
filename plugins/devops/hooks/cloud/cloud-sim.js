@@ -19,7 +19,7 @@ const PLUGIN_ROOT = path.resolve(__dirname, '..', '..');
 /** Variables of the session that runs the tests: none may leak into the simulated one. */
 const LEAKS = /^(?:CLAUDE|CCR|DEVOPS_|DOTCLAUDE_|LC_|LANG|npm_)/;
 
-const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, timeout: 30000 });
 
 /** A thread prompt as the runtime sends it. */
 function wake(text) {
