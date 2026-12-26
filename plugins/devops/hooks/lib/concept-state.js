@@ -33,9 +33,13 @@ const isLegacy = (p) => path.basename(p).toLowerCase() === LEGACY;
 /** Is `p` a concept state file (either kind)? Accepts both slash styles. */
 const isStateFile = (p) => NAME_RE.test(String(p || '').split(/[\\/]/).pop());
 
-/** File-name key of a page: readable ASCII, plus a hash once anything had to be changed. */
+/**
+ * File-name key of a page: readable ASCII, plus a hash once anything had to be changed.
+ * A page in a folder below docs/concepts/ is named with it: `a/index.html` and `b/index.html` are two concepts.
+ */
 function keyFor(html) {
-  const base = path.posix.basename(normHtml(html)).replace(/\.html$/i, '');
+  const nested = /(?:^|\/)docs\/concepts\/(.+\/[^/]+)$/i.exec(normHtml(html));
+  const base = (nested ? nested[1] : path.posix.basename(normHtml(html))).replace(/\.html$/i, '');
   const safe = base.replace(/[^A-Za-z0-9_-]+/g, '-').slice(0, 60);
   return safe && safe === base ? safe : `${safe || 'page'}-${crypto.createHash('sha1').update(base).digest('hex').slice(0, 8)}`;
 }
@@ -125,7 +129,7 @@ function resolve(statePath, { port, owner } = {}) {
 /** Atomic; a direct write is the fallback for Windows' EPERM on a rename over an open file. */
 function put(p, state) {
   const data = `${JSON.stringify(state, null, 2)}\n`;
-  const tmp = `${p}.tmp-${process.pid}`;
+  const tmp = `${p}.tmp-${process.pid}-${Math.random().toString(36).slice(2, 10)}`; // hooks are threads of one pid
   try {
     fs.writeFileSync(tmp, data);
     fs.renameSync(tmp, p);

@@ -67,6 +67,16 @@ describe("open / list", () => {
     const u = CS.keyFor("docs/concepts/über.html");
     expect(u).toMatch(/^[A-Za-z0-9_-]+$/);
     expect(u).not.toBe(CS.keyFor("docs/concepts/öber.html"));
+  });
+
+  test("same page name in two folders: two concepts, two files", () => {
+    const a = CS.open(root, { port: 1, html_path: "docs/concepts/a/index.html", owner: "x" });
+    const b = CS.open(root, { port: 2, html_path: "docs/concepts/b/index.html", owner: "y" });
+    expect(a).not.toBe(b);
+    for (const p of [a, b]) expect(CS.isStateFile(p)).toBe(true);
+    expect(CS.list(root).map((e) => e.state.port).sort()).toEqual([1, 2]);
+    CS.remove(b);
+    expect(CS.list(root).map((e) => e.state.port)).toEqual([1]);
     expect(CS.isStateFile("C:\\x\\.claude\\concept-active.a.json")).toBe(true);
     expect(CS.isStateFile("/x/concept-active.a.json.tmp-1")).toBe(false);
   });
