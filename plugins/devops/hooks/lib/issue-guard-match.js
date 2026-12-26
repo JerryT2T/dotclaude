@@ -1,6 +1,6 @@
 /**
  * @module issue-guard-match
- * @version 0.3.1
+ * @version 0.4.0
  * @description Pure matcher for pre.issue.guard — decides whether a Bash or
  *   PowerShell command contains a REAL issue write that must instead go
  *   through the auto-issue skill (formerly setup-issue), the single
@@ -12,32 +12,26 @@
  *       method — any `-f`/`-F`/`--field`/`--raw-field`/`--input` (gh then
  *       sends a POST). `-X GET` with fields is a read.
  *
- *   Line continuations are joined first (`\` + newline in bash, a backtick +
- *   newline in PowerShell), so a multi-line write is one segment.
- *
- *   Two-stage match (as ship-guard-match, #198):
- *     1. maskQuoted() blanks quoted spans, heredocs and here-strings
- *        (offsets preserved), so `gh issue create` merely appearing inside
- *        prose (an issue body, a commit message, a grep pattern) does not
- *        count.
- *     2. The pattern is anchored to a command position — start of the
- *        command or right after a separator (`\n ; & | ( ) { }` and a
- *        backtick) — and tolerates what may sit between that position and
- *        the write: env assignments (`GH_REPO=x`), `env`, `command`, `exec`,
- *        `sudo`, `time`, `nohup`, a path to the binary (`/usr/bin/gh`,
- *        `gh.exe`), gh's global flags (`-R owner/repo`, `--repo=x`) before
- *        or after `issue` / `api`.
+ *   The command is read by lib/shell-scan.js (as ship-guard-match, #198):
+ *   quoted text, comments and here-doc bodies are no commands, so `gh issue
+ *   create` in prose (an issue body, a commit message, a grep pattern) does
+ *   not count; a substitution, `bash -c '…'` and a here-doc fed to a shell do.
+ *   Env assignments, wrappers, a path to the binary (`/usr/bin/gh`, `gh.exe`)
+ *   and gh's global flags (`-R owner/repo`) before or after `issue` / `api`
+ *   are stepped over. Line continuations are part of the command.
  *
  *   Marker: auto-issue appends `# via auto-issue` to every issue write it
  *   runs. The marker only counts on the SAME command segment as the gh call —
  *   the shell comment that ends that very command (before the next
- *   separator or newline). Every write in a command must carry its own
+ *   separator or newline); for a call inside `$(…)` or `bash -c '…'` also the
+ *   comment that ends the command around it. Every write in a command must carry its own
  *   marker. A marker inside quotes never counts. The marker alone is not
  *   enough: pre.issue.guard also requires auto-issue (or the old name setup-issue) to have
  *   been invoked in the current turn.
  */
 
-const { maskQuoted, ghVerbRe, ghApiRe, joinContinuations, segmentBounds, isApiWrite } = require('./ship-guard-match');
+const { commandMask } = require('./shell-scan');
+const { ghVerbRe, ghApiRe, ghCalls, isApiWrite } = require('./ship-guard-match');
 
 const WRITE_RE = ghVerbRe('issue', ['create', 'edit']);
 
@@ -53,43 +47,46 @@ const API_ISSUE_PATH_RE =
  *  extension or a cached skill body still passes. */
 const MARKER_RE = /#\s*via\s+(?:auto|setup)-issue\b/i;
 
-/** Does the segment's own trailing comment carry the marker? */
-function segmentMarked(cmd, masked, from) {
-  const { hash } = segmentBounds(masked, from);
-  if (hash === -1) return false;
-  // A comment runs to the end of the line, past `;`/`|` inside it.
-  const nl = masked.indexOf('\n', hash);
-  const commentEnd = nl === -1 ? cmd.length : nl;
-  return MARKER_RE.test(masked.slice(hash, commentEnd));
+/** Does the comment that ends this command (or the command around it) carry the marker? */
+function isMarked(command, masks) {
+  // the body follows on new lines, so a marker behind the here-doc operator does not end the command
+  if (command.heredocs.length) return false;
+  for (let c = command; c; c = c.parent) {
+    const { unit } = c;
+    if (!unit.comments.length) continue;
+    if (!masks.has(unit)) masks.set(unit, commandMask(unit));
+    const sep = /[\n;|&]/g;
+    sep.lastIndex = c.b - unit.start;
+    const end = sep.exec(masks.get(unit));
+    const until = end ? unit.start + end.index : unit.end;
+    const own = unit.comments.find((x) => x.start >= c.a && x.start <= until);
+    if (own && MARKER_RE.test(unit.src.slice(own.start, own.end))) return true;
+  }
+  return false;
 }
 
-/** Is this `gh api` segment (quotes removed, comment cut) an issue write? */
+/** Is this `gh api` line (quotes removed, no comment) an issue write? */
 function isApiIssueWrite(args) {
   return API_ISSUE_PATH_RE.test(args) && isApiWrite(args);
 }
 
 /**
- * Every real issue write in the command, with whether its own segment
- * carries the marker.
+ * Every real issue write in the command, in order, with whether its own
+ * command carries the marker.
  * @param {string} cmd raw command
- * @returns {{index:number, verb:string, marked:boolean}[]}
+ * @param {{shell?: string}} [opts]
+ * @returns {{verb:string, marked:boolean}[]}
  */
-function findIssueWrites(cmd) {
+function findIssueWrites(cmd, opts) {
   if (!cmd || typeof cmd !== 'string') return [];
-  const joined = joinContinuations(cmd);
-  const masked = maskQuoted(joined);
+  const masks = new Map();
   const out = [];
-  for (const m of masked.matchAll(WRITE_RE)) {
-    out.push({ index: m.index, verb: m[1].toLowerCase(), marked: segmentMarked(joined, masked, m.index + m[0].length) });
+  for (const { line, command } of ghCalls(cmd, opts)) {
+    const m = [...line.matchAll(WRITE_RE)][0];
+    if (m) out.push({ verb: m[1].toLowerCase(), marked: isMarked(command, masks) });
+    else if (line.search(API_RE) !== -1 && isApiIssueWrite(line)) out.push({ verb: 'api', marked: isMarked(command, masks) });
   }
-  for (const m of masked.matchAll(API_RE)) {
-    const from = m.index + m[0].length;
-    const { end, hash } = segmentBounds(masked, from);
-    const args = joined.slice(from, hash === -1 ? end : hash).replace(/["']/g, '');
-    if (!isApiIssueWrite(args)) continue;
-    out.push({ index: m.index, verb: 'api', marked: segmentMarked(joined, masked, from) });
-  }
-  return out.sort((a, b) => a.index - b.index);
+  return out;
 }
 
 /**
@@ -137,7 +134,6 @@ module.exports = {
   isUnmarkedIssueWrite,
   isApiIssueWrite,
   isMcpIssueWriteTool,
-  joinContinuations,
   MARKER_RE,
   MCP_ISSUE_WRITE_RE,
 };

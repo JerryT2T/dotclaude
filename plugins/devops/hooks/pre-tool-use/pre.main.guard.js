@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook pre.main.guard
- * @version 0.8.0
+ * @version 0.9.0
  * @event PreToolUse
  * @plugin devops
  * @matcher Bash|PowerShell
@@ -11,7 +11,6 @@
  *     git commit, git merge, git rebase, git cherry-pick,
  *     git push (any form except the remote deletes below), git reset --hard,
  *     git revert, git apply, git am
- *
  *   Bypass conditions (any one of them → exit 0):
  *     - The directory the command acts on is not inside a git repo
  *     - HEAD is NOT main/master
@@ -40,7 +39,8 @@
  *   shell (`bash <<'EOF'`, `bash -s <<EOF`) is judged like a plain command,
  *   with the directory in effect at the wrapper and its own `cd`s (which do
  *   not leak out). A here-doc that is content (`cat > f <<EOF`) is not.
- *   Not seen: `ssh host '…'`, `xargs git …`, `eval "…"`, `cat <<EOF | bash`.
+ *   Also followed: `$(…)` and backticks, in quotes and unquoted here-docs too,
+ *   and `cat <<EOF | bash`. Not seen: `ssh host '…'`, `eval "…"`, `bash <<< "…"`.
  *
  *   Read-only git commands (status, log, diff, fetch, branch listing) pass
  *   through untouched.
@@ -59,10 +59,11 @@
 // A lib that fails to load (half-written during a plugin update, version skew)
 // makes this hook a silent no-op instead of a hook error on every Bash call
 // (AUD-028).
-let gitOut, gitRun, hasNoCommits, isFirstCommitOnly, insideSafe, sentinelActive, isLinkedWorktree, gitCommonDir, samePath, isFastForwardOfMain, branchFix, foreignFix, threadWorktreeFor, ownWorktreeDecided, BYPASS, isCloud, gitCommandRe, matchesGitCommand, gitSegments, unattributedGitWrite, WORD_END, remoteDeleteTargets;
+let gitOut, gitRun, hasNoCommits, isFirstCommitOnly, insideSafe, sentinelActive, isLinkedWorktree, gitCommonDir, samePath, isFastForwardOfMain, branchFix, foreignFix, threadWorktreeFor, ownWorktreeDecided, BYPASS, isCloud, gitCommandRe, gitSegments, unattributedGitWrite, WORD_END, remoteDeleteTargets, shellOfTool;
 try {
   require('../lib/plugin-guard');
-  ({ gitCommandRe, matchesGitCommand, gitSegments, unattributedGitWrite, isFastForwardOfMain, WORD_END, remoteDeleteTargets } = require('../lib/ship-guard-match'));
+  ({ gitCommandRe, gitSegments, unattributedGitWrite, isFastForwardOfMain, WORD_END, remoteDeleteTargets } = require('../lib/ship-guard-match'));
+  ({ shellOfTool } = require('../lib/shell-scan'));
   ({ gitOut, gitRun } = require('../lib/git-timeout'));
   ({ hasNoCommits, isFirstCommitOnly } = require('../lib/empty-repo'));
   ({ insideSafe } = require('../lib/thread-rights'));
@@ -90,14 +91,19 @@ const WRITE_PATTERNS = [
 const PUSH_PATTERN = gitCommandRe('push' + WORD_END);
 WRITE_PATTERNS.push(gitCommandRe(String.raw`checkout(?:\s+[^\n;&|]*)?\s--(?=\s)`));
 
+/** Does this git call (a gitSegments entry) match one of the patterns? */
+const matches = (seg, res) => res.some(re => re.test(seg.line));
+
 // The setup push in its one plain shape. Allow-list, not a force-flag search: a
 // variable, `-c remote.*.push=+…`, an abbreviated option or another refspec
 // leaves a "push" behind and keeps the block.
-const SETUP_PUSH = /(^|&&|;|\n)\s*git(?:\s+-C\s+(?:"[^"$`]*"|[\w./:\\-]+))?\s+push(?:\s+(?:-u|--set-upstream))?\s+origin\s+(?:main|master)(?:\s+2>&1)?\s*(?=$|&&|;|\n)/g;
+const SETUP_PUSH = /(^|&&|;|\n)[ \t\r]*git(?:\s+-C\s+(?:"[^"$`]*"|[\w./:\\-]+))?\s+push(?:\s+(?:-u|--set-upstream))?\s+origin\s+(?:main|master)(?:\s+2>&1)?\s*(?=$|&&|;|\n)/g;
 // The probe sees the repo BEFORE the command runs, so a chain is bounded here:
 // at most one commit and no other write (merge, reset, pull, ...).
-const isOneCommit = (cmd, dir) => !matchesGitCommand(cmd, [...WRITE_PATTERNS.slice(1), gitCommandRe('pull' + WORD_END)])
-  && gitSegments(cmd, dir).filter(s => matchesGitCommand(s.text, WRITE_PATTERNS.slice(0, 1))).length <= 1;
+const PULL_PATTERN = gitCommandRe('pull' + WORD_END);
+const isOneCommit = (segments) => !unattributedGitWrite(segments, [...WRITE_PATTERNS, PULL_PATTERN])
+  && !segments.some(s => matches(s, [...WRITE_PATTERNS.slice(1), PULL_PATTERN]))
+  && segments.filter(s => matches(s, WRITE_PATTERNS.slice(0, 1))).length <= 1;
 const onlySetupPush = (cmd) => !/push|\$|`/i.test(cmd.replace(SETUP_PUSH, '$1'));
 
 function currentBranch(cwd) {
@@ -124,6 +130,17 @@ function hasRemote(cwd) {
 
 const LS_REMOTE_TIMEOUT_MS = 3000;
 
+/** The default branch the clone knows for `remote` (refs/remotes/<remote>/HEAD), or null. No network. */
+const remoteHeads = new Map();
+function remoteHeadOf(cwd, remote) {
+  const key = `${cwd}\n${remote}`;
+  if (!remoteHeads.has(key)) {
+    const head = gitOut(cwd, ['symbolic-ref', '--quiet', '--short', `refs/remotes/${remote}/HEAD`]);
+    remoteHeads.set(key, head && head.startsWith(`${remote}/`) ? head.slice(remote.length + 1) : null);
+  }
+  return remoteHeads.get(key);
+}
+
 /**
  * The default branch of `remote`: refs/remotes/<remote>/HEAD, else (it is unset
  * when the remote was added without a fetch of its HEAD, #1275) the HEAD symref
@@ -132,8 +149,8 @@ const LS_REMOTE_TIMEOUT_MS = 3000;
  */
 function defaultBranchOf(cwd, remote) {
   if (gitOut(cwd, ['remote', 'get-url', remote]) === null) return null; // not a configured remote
-  const head = gitOut(cwd, ['symbolic-ref', '--quiet', '--short', `refs/remotes/${remote}/HEAD`]);
-  if (head && head.startsWith(`${remote}/`)) return head.slice(remote.length + 1);
+  const head = remoteHeadOf(cwd, remote);
+  if (head) return head;
   try {
     const out = gitRun(cwd, ['ls-remote', '--symref', remote, 'HEAD'], LS_REMOTE_TIMEOUT_MS);
     const m = /^ref:\s+refs\/heads\/(\S+)\s+HEAD\s*$/m.exec(out);
@@ -177,26 +194,26 @@ process.stdin.on('end', () => {
     }
     return remoteCache.get(dir).includes(name);
   };
-  const segments = gitSegments(cmd, cwd);
+  const segments = gitSegments(cmd, cwd, { shell: shellOfTool(tool) });
   for (const seg of segments) {
-    const other = matchesGitCommand(seg.text, WRITE_PATTERNS);
-    const push = matchesGitCommand(seg.text, [PUSH_PATTERN]);
+    const dir = seg.dir || cwd;
+    const push = matches(seg, [PUSH_PATTERN]);
+    const other = matches(seg, WRITE_PATTERNS);
     if (!other && !push) continue;
     // Post-ship cleanup: a pure fast-forward of main/master to its remote is no own work on main.
-    if (isFastForwardOfMain(seg.text, remoteOf(seg.dir || cwd))) continue;
-    const dir = seg.dir || cwd;
+    if (isFastForwardOfMain(seg.argv, remoteOf(dir))) continue;
     const prev = targets.get(dir) || { otherWrite: false };
     targets.set(dir, { otherWrite: prev.otherWrite || other });
   }
   // A write no attributed segment accounts for (exotic syntax): the session's folder is checked too,
   // also when other segments were attributed or a fast-forward was seen.
-  const strayOther = unattributedGitWrite(cmd, segments, WRITE_PATTERNS);
-  if (strayOther || unattributedGitWrite(cmd, segments, [PUSH_PATTERN])) {
+  const strayOther = unattributedGitWrite(segments, WRITE_PATTERNS);
+  if (strayOther || unattributedGitWrite(segments, [PUSH_PATTERN])) {
     const prev = targets.get(cwd) || { otherWrite: false };
     targets.set(cwd, { otherWrite: prev.otherWrite || strayOther });
   }
 
-  for (const [dir, { otherWrite }] of targets) checkDir(hook, tool, cmd, dir, otherWrite);
+  for (const [dir, { otherWrite }] of targets) checkDir({ hook, tool, cmd, segments, cwd: dir, otherWrite });
   process.exit(0);
 });
 
@@ -207,42 +224,51 @@ function isForeign(sessionCwd, dir) {
   return Boolean(target && !(own && samePath(own, target)));
 }
 
-/** Exits 2 with the reason when a write in `cmd` acting on `cwd` lands on main/master of its repo. */
-function checkDir(hook, tool, cmd, cwd, otherWrite) {
-  if (!isGitRepo(cwd)) return;
-  if (sentinelActive(cwd)) return;
+/** Is a ship running that covers a write in the repo at `cwd`? */
+function shipCovers(hook, cwd) {
+  if (sentinelActive(cwd)) return true;
   // The ship pipeline of THIS session's checkout also covers a write in another
   // worktree of the SAME repository (same git common dir) — never another repo.
   if (hook.cwd && sentinelActive(hook.cwd)) {
     const own = gitCommonDir(hook.cwd);
     const target = gitCommonDir(cwd);
-    if (own && target && samePath(own, target)) return;
+    if (own && target && samePath(own, target)) return true;
   }
+  return false;
+}
 
-  const branch = currentBranch(cwd);
-  if (!branch) return;
-  if (branch !== 'main' && branch !== 'master') return;
-
+/** Is `cwd` a repo being set up, where a write or push to main is normal work? */
+function isSetup({ hook, cmd, segments, cwd, otherWrite }) {
   // A repo the session does not sit in: creating one (git init, first commit, first
   // push) and a scratchpad repo are normal work, not a write on somebody's main.
-  const foreign = isForeign(hook.cwd, cwd);
-  if (foreign) {
-    if (gitOut(cwd, ['rev-parse', '--verify', '--quiet', 'HEAD']) === null) return;
-    if (/[\\/]scratchpad(?:[\\/]|$)/i.test(cwd) && insideSafe(cwd, hook.cwd)) return;
-    if (!otherWrite && hasRemote(cwd) && !gitOut(cwd, ['for-each-ref', '--count=1', 'refs/remotes'])) return;
+  if (isForeign(hook.cwd, cwd)) {
+    if (gitOut(cwd, ['rev-parse', '--verify', '--quiet', 'HEAD']) === null) return true;
+    if (/[\\/]scratchpad(?:[\\/]|$)/i.test(cwd) && insideSafe(cwd, hook.cwd)) return true;
+    if (!otherWrite && hasRemote(cwd) && !gitOut(cwd, ['for-each-ref', '--count=1', 'refs/remotes'])) return true;
   }
 
   // A repo without any commit (or with only the setup commit, not yet pushed)
   // has nothing to branch off: project setup may create and push it (#1237).
   // Only the plain `git push [-u] origin main`: a force push or delete could hit an existing remote main.
-  if (onlySetupPush(cmd) && ((isOneCommit(cmd, hook.cwd || cwd) && hasNoCommits(cwd)) || (!otherWrite && hasRemote(cwd) && isFirstCommitOnly(cwd)))) return;
+  return onlySetupPush(cmd) && ((isOneCommit(segments) && hasNoCommits(cwd)) || (!otherWrite && hasRemote(cwd) && isFirstCommitOnly(cwd)));
+}
+
+/** Exits 2 with the reason when a write in `cmd` acting on `cwd` lands on main/master of its repo. */
+function checkDir({ hook, tool, cmd, segments, cwd, otherWrite }) {
+  if (!isGitRepo(cwd)) return;
+  if (shipCovers(hook, cwd)) return;
+
+  const branch = currentBranch(cwd);
+  if (branch !== 'main' && branch !== 'master') return;
+  if (isSetup({ hook, cmd, segments, cwd, otherWrite })) return;
+  const foreign = isForeign(hook.cwd, cwd);
 
   // Only a push matched: a pure delete of non-default remote branches is fine.
   // Bash syntax only — PowerShell parses arguments differently, so it keeps
   // the plain block. Each named remote's default branch must be readable
   // (refs/remotes/<remote>/HEAD); unknown → block (fail closed).
   if (!otherWrite && tool === 'Bash') {
-    const t = remoteDeleteTargets(cmd);
+    const t = remoteDeleteTargets(cmd, { shell: 'bash' });
     if (t) {
       const protectedRefs = new Set(['main', 'master']);
       let known = true;
