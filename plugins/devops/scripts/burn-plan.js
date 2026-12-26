@@ -2065,6 +2065,7 @@ const SALVAGE_EXCLUDES = [
   '.env', '.env.*', '*.env', '*.pem', '*.key', '*.p12', '*.pfx', '*.jks', '*.keystore', '*.ppk',
   '*.tfvars', '*.tfvars.json', 'id_rsa*', 'id_dsa*', 'id_ecdsa*', 'id_ed25519*',
   'credentials', 'credentials.json', '*.credentials', '*service-account*.json', 'secrets.*',
+  '*service_account*.json', 'client_secret*.json',
   '.git-credentials', '.netrc', '_netrc', '.npmrc', '.pypirc', 'token.txt', '*.token',
 ];
 

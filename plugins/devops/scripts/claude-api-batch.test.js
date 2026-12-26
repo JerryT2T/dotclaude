@@ -171,3 +171,81 @@ test("flag off → nothing is fetched, all unfinished; CLI exits 126", async () 
   const cli = spawnSync(process.execPath, [path.join(__dirname, "claude-api-batch.js"), "x.json"], { encoding: "utf8", env: { ...process.env, HOME: tmp, USERPROFILE: tmp } });
   expect(cli.status).toBe(126);
 });
+
+// An ended batch is billed: a failed results GET must never send its requests back to be paid again.
+const ended = { processing_status: "ended", results_url: `${batch.BASE_URL}/msgbatch_9/results` };
+const flaky = (failures, status = 503, rows = jsonl(["a", "b", "c"])) => {
+  const seen = { results: 0, submits: 0 };
+  seen.fetchImpl = async (url, init) => {
+    if (init.method === "POST") { seen.submits++; return res({ id: "msgbatch_9" }); }
+    if (url.endsWith("/results")) return ++seen.results <= failures ? res({ error: { message: "overloaded" } }, false, status) : res(rows);
+    return res(ended);
+  };
+  return seen;
+};
+
+test("collect is retried with backoff after an ended batch", async () => {
+  const home = path.join(tmp, "c1");
+  const api = flaky(3);
+  const waits = [];
+  const o = opts(home, api.fetchImpl);
+  const r = await batch.runBatch(reqs, { ...o, sleep: async (ms) => { waits.push(ms); await o.sleep(ms); } });
+  expect(r.done.map((d) => d.custom_id)).toEqual(["a", "b", "c"]);
+  expect(api.results).toBe(4);
+  const backoff = waits.slice(1);
+  expect(backoff).toEqual([...backoff].sort((x, y) => x - y));
+  expect(backoff.length).toBe(3);
+});
+
+test("collect fails for good → batch id returned and logged, cost unknown, nothing to re-run", async () => {
+  const home = path.join(tmp, "c2");
+  const api = flaky(99);
+  const r = await batch.runBatch(reqs, opts(home, api.fetchImpl));
+  expect(r).toMatchObject({ done: [], unfinished: [], uncollected: ["a", "b", "c"], batchId: "msgbatch_9", costUnknown: true });
+  expect(r.reason).toMatch(/collect failed/);
+  expect(api.results).toBe(5);
+  const [line] = readLog(home);
+  expect(line).toMatchObject({ tool: "batch", batchId: "msgbatch_9", costUnknown: true, uncollected: 3, unfinished: 0 });
+  expect(require("./claude-api-safe.js").usageSummary({ home, since: "2000" }).unknownCost).toBe(1);
+});
+
+test("a 4xx on the results is not retried", async () => {
+  const api = flaky(99, 404);
+  const r = await batch.runBatch(reqs, opts(path.join(tmp, "c3"), api.fetchImpl));
+  expect(api.results).toBe(1);
+  expect(r.batchId).toBe("msgbatch_9");
+  expect(r.unfinished).toEqual([]);
+});
+
+test("canceled at the deadline, ended, but results unreadable → uncollected, not re-run", async () => {
+  let canceled = false;
+  const fetchImpl = async (url, init) => {
+    if (url.endsWith("/cancel")) { canceled = true; return res({}); }
+    if (init.method === "POST") return res({ id: "msgbatch_9" });
+    if (url.endsWith("/results")) return res({}, false, 500);
+    return res(canceled ? ended : { processing_status: "in_progress" });
+  };
+  const r = await batch.runBatch(reqs, opts(path.join(tmp, "c4"), fetchImpl, { deadlineMs: 5000 }));
+  expect(r).toMatchObject({ unfinished: [], uncollected: ["a", "b", "c"], batchId: "msgbatch_9" });
+});
+
+test("collectBatch: fetches an uncollected batch later by id and logs its cost once", async () => {
+  const home = path.join(tmp, "c5");
+  await batch.runBatch(reqs, opts(home, flaky(99).fetchImpl));
+  const rows = `${jsonl(["a", "b"])}\n${JSON.stringify({ custom_id: "c", result: { type: "errored" } })}`;
+  const api = flaky(1, 503, rows);
+  const r = await batch.collectBatch("msgbatch_9", opts(home, api.fetchImpl));
+  expect(r).toMatchObject({ ok: true, batchId: "msgbatch_9", failed: ["c"] });
+  expect(r.done.map((d) => d.text)).toEqual(["res-a", "res-b"]);
+  expect(api.submits).toBe(0);
+  await batch.collectBatch("msgbatch_9", opts(home, api.fetchImpl));
+  const priced = readLog(home).filter((l) => !l.costUnknown);
+  expect(priced).toHaveLength(1);
+  expect(priced[0].usd).toBeGreaterThan(0);
+});
+
+test("collectBatch: a batch still running says so", async () => {
+  const fetchImpl = async () => res({ processing_status: "in_progress" });
+  const r = await batch.collectBatch("msgbatch_9", opts(path.join(tmp, "c6"), fetchImpl));
+  expect(r).toMatchObject({ ok: false, batchId: "msgbatch_9", message: expect.stringMatching(/in_progress/) });
+});

@@ -324,6 +324,8 @@ function usageSummary({ home, since }) {
     .map((r) => `${r.ts} ${r.tag || r.tool} (${r.project || '?'}): read ${(r.cacheRead / 1e6).toFixed(1)} M cache tokens, $${(r.usd || 0).toFixed(2)}`);
   const result = {
     since, calls: rows.length, ok: rows.filter((r) => r.rc === 0).length, usd,
+    // Billed calls whose price is not in `usd` (a batch whose results were never fetched).
+    unknownCost: new Set(rows.filter((r) => r.costUnknown && !rows.some((o) => o.batchId === r.batchId && !o.costUnknown)).map((r) => r.batchId)).size,
     byUse: group((r) => r.tag || r.tool), byProject: group((r) => r.project || '?'), byModel: group((r) => r.model || '?'),
     byCostType: byType, topCalls, warnings,
   };

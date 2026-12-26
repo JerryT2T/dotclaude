@@ -107,6 +107,36 @@ test("--batch with all rules true: packs go through the batch, no agent loop", a
   expect(fs.readFileSync(path.join(home, ".claude", "devops-audits", "bigrepo-2026-11-02.md"), "utf8")).toContain("batch finding");
 });
 
+test("an ended batch whose results cannot be fetched is not audited (and paid) a second time", async () => {
+  enable();
+  const r = path.join(tmp, "lostrepo");
+  fs.mkdirSync(path.join(r, "src"), { recursive: true });
+  fs.writeFileSync(path.join(r, "src", "x.js"), "x\n");
+  const urls = [];
+  const fetchImpl = async (url, init) => {
+    urls.push(url);
+    const j = (body, ok = true, status = 200) => ({ ok, status, json: async () => body, text: async () => JSON.stringify(body) });
+    if (init.method === "POST") return j({ id: "msgbatch_lost" });
+    if (url.endsWith("/results")) return j({}, false, 500);
+    return j({ processing_status: "ended" });
+  };
+  const policy = require("./batch-policy.js");
+  const real = policy.decide;
+  policy.decide = () => ({ useBatch: true });
+  const errs = [];
+  try {
+    const rc = await audit.run(["--batch", "--root", r], {
+      env: {}, home, cwd: proj, now: Date.parse("2026-11-03T12:00:00Z"), fetchImpl, featureOpts: { channel: "alpha" },
+      batchOpts: { sleep: async () => {}, firstPollMs: 1 }, err: (s) => errs.push(s), out: () => {},
+    });
+    expect(rc).toBe(0);
+  } finally { policy.decide = real; }
+  expect(urls.every((u) => u.includes("/batches"))).toBe(true);
+  const report = fs.readFileSync(path.join(home, ".claude", "devops-audits", "lostrepo-2026-11-03.md"), "utf8");
+  expect(report).toMatch(/not collected[\s\S]*--collect msgbatch_lost/);
+  expect(errs.join("")).toContain("msgbatch_lost");
+});
+
 test("--max-usd reaches the batch policy as its per-run cap (default 5)", async () => {
   enable();
   const policy = require("./batch-policy.js");

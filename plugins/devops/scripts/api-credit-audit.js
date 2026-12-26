@@ -162,6 +162,12 @@ async function run(argv, opts = {}) {
       });
       const byId = new Map(packs.map((p) => [p.id, p]));
       batchText = res.done.map((r) => `## Pack: ${byId.get(r.custom_id).name} (${byId.get(r.custom_id).files.length} files)\n\n${r.text}\n`).join('\n');
+      // Ended and billed, results not fetched: running these packs again would pay twice.
+      if (res.uncollected) {
+        const how = `node "${path.join(__dirname, 'claude-api-batch.js')}" --collect ${res.batchId}`;
+        err(`api-credit-audit: batch ${res.batchId} ended but was not collected (${res.reason}) - run: ${how}\n`);
+        return writeReport(root, `**Findings not collected.** ${res.uncollected.length} pack(s) ran and were billed, but the results could not be fetched (${res.reason}). Fetch them within 29 days, do not re-run the audit:\n\n\`\`\`\n${how}\n\`\`\`\n`, opts);
+      }
       if (!res.unfinished.length) return writeReport(root, batchText, opts);
       const left = res.unfinished.map((id) => byId.get(id)).filter(Boolean);
       const paths = [...new Set(left.flatMap((p) => p.files))];
