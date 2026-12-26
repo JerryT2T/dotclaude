@@ -2041,4 +2041,21 @@ describe("2026-12-26 audit — wrong stops, no stops and wrong estimates on the 
     expect(bp.gate(r.state, u, later, null).decision).toBe("spawn");
     expect(bp.gate(r.state, blind, later, null).decision).toBe("hold");
   });
+
+  test("a run that crossed the weekly reset leaves no spend in the new week's ledger", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "burn-ledger-"));
+    const at = (f) => path.join(dir, f);
+    const env = { ...process.env, DEVOPS_BURN_USAGE_FILE: at("usage.json"), DEVOPS_BURN_CALIBRATION: at("cal.json"), DEVOPS_BURN_LEDGER: at("ledger.json"), DEVOPS_BURN_SOLO: "1", DEVOPS_BURN_NOW: String(NOW) };
+    fs.writeFileSync(at("usage.json"), JSON.stringify(raw({ weeklyUsed: 50, weeklyResetMin: 100 * 60 })));
+    const finish = (target) => {
+      const s = { ...stateFor(p, q, u0, { target }), weekResetAt: new Date(NOW + 100 * 3600000).toISOString() };
+      fs.writeFileSync(at("BURN-STATE.json"), JSON.stringify(s));
+      execFileSync(process.execPath, [SCRIPT, "state", "finish", "--no-refresh", `--state=${at("BURN-STATE.json")}`], { env, timeout: 30_000 });
+      return fs.existsSync(at("ledger.json"));
+    };
+    const target = bp.deriveTarget({ usage: u0, nowMs: NOW });
+    expect(finish({ ...target, stale: true })).toBe(false);
+    expect(finish(target)).toBe(true);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
 });

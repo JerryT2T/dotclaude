@@ -2994,7 +2994,8 @@ function stateOp(op, id, file, opts, now, finishUsage) {
           // What this burn took from the week, for the next burn's pace.
           const first = s.plan && typeof s.plan.remainingAtFirstStart === 'number' ? s.plan.remainingAtFirstStart : null;
           const weekRolled = s.weekResetAt && now >= Date.parse(s.weekResetAt);
-          if (usage.ok && first !== null && !weekRolled && first - usage.weeklyRemaining > 0 && s.weekResetAt) {
+          const oldWeek = weekRolled || !!(s.target && s.target.stale); // `first` was read before the reset
+          if (usage.ok && first !== null && !oldWeek && first - usage.weeklyRemaining > 0 && s.weekResetAt) {
             try {
               writeJsonAtomic(LEDGER_FILE(), ledgerAdd(readJson(LEDGER_FILE()), {
                 weekResetAt: s.weekResetAt, spentPct: round1(first - usage.weeklyRemaining),
