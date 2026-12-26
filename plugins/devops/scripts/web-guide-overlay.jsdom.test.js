@@ -913,3 +913,90 @@ describe("the panel on a foreign page", () => {
     p.api().destroy(TOKEN); // ends the watch timer
   });
 });
+
+// A site's showModal() makes everything outside the dialog inert (API-key
+// dialogs do that). jsdom knows neither showModal() nor hit testing, so both
+// are modelled: `modals` is the top layer, the hit test answers with its last.
+describe("a site's modal dialog", () => {
+  const settle = (ms = 650) => new Promise((r) => setTimeout(r, ms));
+
+  function modalPage() {
+    const p = page();
+    const { w } = p;
+    const modals = [];
+    const orig = w.Element.prototype.matches;
+    w.Element.prototype.matches = function (sel) { return sel === ":modal" ? modals.includes(this) : orig.call(this, sel); };
+    w.document.elementFromPoint = () => modals.filter((d) => d.isConnected).at(-1) || w.document.body;
+    const dialog = (id) => {
+      const d = w.document.createElement("dialog");
+      d.id = id;
+      w.document.body.appendChild(d);
+      return d;
+    };
+    const close = (d) => { modals.splice(modals.indexOf(d), 1); d.dispatchEvent(new w.Event("close")); };
+    p.api().setStep({ ...STEP, input: { type: "text", name: "key", label: "Key" } }, TOKEN);
+    const host = p.shadow().host;
+    return { ...p, modals, dialog, close, host, end: () => p.api().destroy(TOKEN) };
+  }
+
+  test("the panel moves into the topmost dialog and back, values and step kept", async () => {
+    const p = modalPage();
+    const field = p.shadow().querySelector("input.f");
+    field.value = "halb";
+    const lower = p.dialog("lower");
+    p.modals.push(lower);
+    await settle();
+    expect(p.host.parentNode).toBe(lower);
+    expect(p.host.getAttribute("popover")).toBe("manual");
+    const upper = p.dialog("upper");
+    p.modals.push(upper);
+    await settle();
+    expect(p.host.parentNode).toBe(upper);
+    p.close(upper);
+    expect(p.host.parentNode).toBe(lower);
+    p.close(lower);
+    expect(p.host.parentNode).toBe(p.w.document.documentElement);
+    expect(p.host.hasAttribute("popover")).toBe(false);
+    expect(p.shadow().querySelector("input.f")).toBe(field);
+    expect(field.value).toBe("halb");
+    expect(p.api().state().stepId).toBe(STEP.id);
+    p.end();
+  });
+
+  test("a dialog the site removes does not take the panel along", async () => {
+    const p = modalPage();
+    const d = p.dialog("d");
+    p.modals.push(d);
+    await settle();
+    expect(p.host.parentNode).toBe(d);
+    d.remove();
+    await settle();
+    expect(p.host.parentNode).toBe(p.w.document.documentElement);
+    p.end();
+  });
+
+  test("Escape in the panel folds the panel only; the next one belongs to the dialog", async () => {
+    const p = modalPage();
+    const d = p.dialog("d");
+    p.modals.push(d);
+    await settle();
+    const esc = () => {
+      const e = new p.w.KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true, cancelable: true });
+      p.shadow().querySelector(".fab").dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    expect(esc()).toBe(true);
+    expect(p.api().state().collapsed).toBe(true);
+    p.shadow().querySelector(".fab").dispatchEvent(new p.w.Event("blur")); // its tooltip goes
+    expect(esc()).toBe(false);
+    p.end();
+  });
+
+  test("destroy() ends the watch: a later dialog gets no panel", async () => {
+    const p = modalPage();
+    p.end();
+    p.modals.push(p.dialog("d"));
+    await settle();
+    expect(p.host.isConnected).toBe(false);
+  });
+});

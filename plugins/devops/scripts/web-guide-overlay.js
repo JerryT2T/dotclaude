@@ -376,6 +376,8 @@
     // direction alone, and the panel's text is German on an RTL page too.
     ":host{all:initial!important;position:fixed!important;inset:0!important;z-index:2147483647!important;",
     "  pointer-events:none!important;color-scheme:light dark!important;direction:ltr!important;zoom:var(--wg-zoom,1)!important}",
+    // Inside a site dialog the host is a popover (see dock()): no backdrop of its own.
+    ":host::backdrop{display:none!important}",
     "*{box-sizing:border-box}",
     ".fab,.panel{pointer-events:auto;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:14px;color:#111;overflow-wrap:anywhere}",
     ".fab{position:fixed;width:56px;height:56px;border-radius:50%;background:#6d28d9;color:#fff;",
@@ -715,7 +717,7 @@
   // `html{zoom:1.5}` would scale the panel away from the window pixels it is
   // placed in (and the ring away from its control): undo it for the overlay.
   function undoPageZoom() {
-    var z = document.documentElement.currentCSSZoom;
+    var z = (host.parentElement || document.documentElement).currentCSSZoom;
     if (isNum(z) && z > 0) host.style.setProperty("--wg-zoom", String(1 / z));
   }
 
@@ -1745,7 +1747,8 @@
   // while focus sits inside it, so "focus is on body/host" covers both the
   // untouched-page case and "the user was already inside the panel".
   function focusIsFreeForOverlay() {
-    var ae = document.activeElement;
+    var root = host.getRootNode ? host.getRootNode() : document; // a dialog in a shadow root
+    var ae = root.activeElement === host ? host : document.activeElement;
     return !ae || ae === document.body || ae === host;
   }
 
@@ -1756,6 +1759,9 @@
   function panelKey(e) {
     if (e.type !== "keydown") return;
     if (e.key === "Escape") {
+      // Inside a site's modal dialog an Escape meant for the panel must not close the dialog too.
+      var ours = !fabTip.hidden || abortConfirm || edgeTab || !collapsed;
+      if (ours && host.parentNode !== document.documentElement && typeof e.preventDefault === "function") e.preventDefault();
       // An open tooltip is dismissed first (WCAG 1.4.13); the next Escape acts.
       var tipOpen = !fabTip.hidden;
       hideFabTip();
@@ -1838,9 +1844,86 @@
     document.documentElement.addEventListener("focusout", onRootFocusOut);
     window.addEventListener("resize", onResize);
     window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("toggle", dock, true); // a dialog opened (not every engine) …
+    window.addEventListener("close", dock, true); // … or closed; the loop sees the rest
+    dockLoop();
     KEY_TYPES.forEach(function (type) {
       window.addEventListener(type, onWinKeyCap, true);
     });
+  }
+
+  // A site's showModal() makes everything outside that <dialog> inert and lies
+  // above any z-index. So the host moves into the topmost open modal dialog and
+  // back to <html> afterwards.
+  var DOCK_MS = 500, dockTimer = null, lastFocus = null;
+  shadow.addEventListener("focusin", function (e) { lastFocus = e.target; });
+  shadow.addEventListener("focusout", function (e) {
+    // Removing the dialog blurs first: look once the page's script is through.
+    Promise.resolve().then(function () { if (host.isConnected && lastFocus === e.target) lastFocus = null; });
+  });
+
+  function modalOf(el) {
+    for (; el; el = el.assignedSlot || el.parentNode || el.host) {
+      if (el === host) return null;
+      if (el.localName === "dialog" && el.matches(":modal")) return el;
+    }
+    return null;
+  }
+  // The page cannot ask for the top of the top layer, but a hit test can: under
+  // a modal dialog every point outside it answers with that dialog (backdrop).
+  function topModal() {
+    try {
+      var w = window.innerWidth, h = window.innerHeight;
+      var points = [[1, 1], [w - 2, 1], [1, h - 2], [w - 2, h - 2], [w / 2, h / 2]];
+      for (var i = 0; i < points.length; i++) {
+        var root = document, el = null, hit;
+        while (root && (hit = root.elementFromPoint(points[i][0], points[i][1])) && hit !== el) {
+          el = hit;
+          root = el.shadowRoot;
+        }
+        var modal = modalOf(el);
+        if (modal) return modal;
+      }
+      // A backdrop that lets the pointer through: the last one in the document.
+      return Array.prototype.slice.call(document.querySelectorAll("dialog:modal")).pop() || null;
+    } catch {
+      return null; // engine without :modal or hit testing
+    }
+  }
+  function dock() {
+    if (destroyed) return;
+    var modal = topModal();
+    var home = modal || document.documentElement;
+    if (host.parentNode === home) return;
+    var scroll = panel.scrollTop, focused = lastFocus;
+    try {
+      home.moveBefore(host, null); // keeps focus and scroll position where supported
+    } catch {
+      home.appendChild(host);
+    }
+    try {
+      // As a popover the host joins the top layer itself, so a dialog with a
+      // transform, `contain` or `overflow` neither clips nor shifts the panel.
+      if (modal) {
+        host.setAttribute("popover", "manual");
+        if (!host.matches(":popover-open")) host.showPopover();
+      } else {
+        host.removeAttribute("popover");
+      }
+    } catch { /* no popover support: a plain fixed child of the dialog */ }
+    panel.scrollTop = scroll;
+    // Never against the site: focus comes back only when it fell to the page body.
+    if (focused && focused.isConnected && shadow.activeElement !== focused && document.activeElement === document.body) {
+      try {
+        focused.focus({ preventScroll: true });
+      } catch {}
+    }
+    onResize();
+  }
+  function dockLoop() {
+    clearTimeout(dockTimer);
+    if (!document.hidden) dock();
+    dockTimer = setTimeout(dockLoop, DOCK_MS);
   }
 
   function authorized(token) {
@@ -2198,6 +2281,9 @@
       document.documentElement.removeEventListener("focusout", onRootFocusOut);
       window.removeEventListener("resize", onResize);
       window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("toggle", dock, true);
+      window.removeEventListener("close", dock, true);
+      clearTimeout(dockTimer);
       window.removeEventListener("beforeunload", onLeave);
       targetEl = null;
       KEY_TYPES.forEach(function (type) {
