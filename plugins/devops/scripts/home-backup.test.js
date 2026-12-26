@@ -409,7 +409,7 @@ describe('targets', () => {
     let cron = null;
     const run = (cmd, args, o = {}) => {
       if (cmd === 'crontab') {
-        if (args[0] === '-l') return cron === null ? { status: 1, stdout: '', stderr: '' } : { status: 0, stdout: cron, stderr: '' };
+        if (args[0] === '-l') return cron === null ? { status: 1, stdout: '', stderr: 'no crontab for u' } : { status: 0, stdout: cron, stderr: '' };
         cron = o.input;
         return { status: 0, stdout: '', stderr: '' };
       }
@@ -470,7 +470,7 @@ describe('setup, disable, status', () => {
       if (args[0] === 'repo' && args[1] === 'create') { ghRepoExists = true; return { status: 0, stdout: '', stderr: '' }; }
     }
     if (cmd === 'crontab') {
-      if (args[0] === '-l') return cron === null ? { status: 1, stdout: '', stderr: '' } : { status: 0, stdout: cron, stderr: '' };
+      if (args[0] === '-l') return cron === null ? { status: 1, stdout: '', stderr: 'no crontab for u' } : { status: 0, stdout: cron, stderr: '' };
       cron = o.input;
       return { status: 0, stdout: '', stderr: '' };
     }

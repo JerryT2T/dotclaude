@@ -58,6 +58,13 @@ describe("parseRanges / regionsOverlap", () => {
     expect(ew.parseRanges(d)).toEqual({ "a.css": [[10, 12], [30, 31]] });
   });
 
+  test("toNewSide shifts past earlier hunks and widens a line the diff rewrote", () => {
+    const hunks = [{ a: 0, al: 0, b: 1, bl: 5 }, { a: 20, al: 1, b: 25, bl: 3 }];
+    expect(ew.toNewSide([10, 10], hunks)).toEqual([15, 15]);
+    expect(ew.toNewSide([20, 20], hunks)).toEqual([25, 27]);
+    expect(ew.toNewSide([30, 31], hunks)).toEqual([37, 38]);
+  });
+
   test("intersections only", () => {
     expect(ew.regionsOverlap([[1, 5]], [[6, 9]])).toEqual([]);
     expect(ew.regionsOverlap([[1, 5]], [[5, 9]])).toEqual([[5, 5]]);
@@ -128,5 +135,89 @@ describe("maybeStart / takeWarning", () => {
 
   test("a spawn failure is swallowed", () => {
     expect(ew.maybeStart("C:/repo", { tmpdir, spawn: () => { throw new Error("x"); } })).toBe(false);
+  });
+});
+
+// Observed live: the branch was warned about files it never touched, because
+// "own" was everything since the other branch forked, main's progress included.
+describe("scan — only this branch's own, not yet landed changes count", () => {
+  const scan = () => ew.scan(mine, { run: ghPrs([{ headRefName: "alex/button", number: 7, author: { login: "alex" } }]) });
+  const theirPush = (file, text) => {
+    commit(theirs, file, text, "their change");
+    g(theirs, "push", "-q", "origin", "alex/button");
+  };
+  /** Commit straight onto origin/main, from their clone. */
+  const onMain = (change) => {
+    g(theirs, "checkout", "-q", "main");
+    g(theirs, "pull", "-q", "origin", "main");
+    change();
+    g(theirs, "push", "-q", "origin", "main");
+    g(theirs, "checkout", "-q", "alex/button");
+    g(mine, "fetch", "-q", "origin");
+  };
+  const squash = () => onMain(() => {
+    g(theirs, "merge", "-q", "--squash", "alex/button");
+    g(theirs, "commit", "-q", "-m", "squash (#7)");
+  });
+  const mergeMain = () => g(mine, "merge", "-q", "--no-edit", "origin/main");
+
+  test("the other branch was squash-merged and main merged into this one: silent", () => {
+    theirPush("ui.css", lines(40, { 10: "theirs 10" }));
+    squash();
+    mergeMain();
+    commit(mine, "other.txt", "mine\n", "mine");
+    expect(scan()).toEqual([]);
+  });
+
+  test("a landed branch stays silent when this one, or main, edits those lines afterwards", () => {
+    theirPush("ui.css", lines(40, { 10: "theirs 10" }));
+    squash();
+    mergeMain();
+    commit(mine, "ui.css", lines(40, { 10: "mine on top" }), "mine");
+    expect(scan()).toEqual([]);
+    onMain(() => commit(theirs, "ui.css", lines(40, { 10: "main again" }), "main edits"));
+    expect(scan()).toEqual([]);
+  });
+
+  test("a region only main changed is not this branch's", () => {
+    theirPush("ui.css", lines(40, { 30: "theirs 30" }));
+    onMain(() => commit(theirs, "ui.css", lines(40, { 30: "main 30" }), "main edits"));
+    mergeMain();
+    commit(mine, "ui.css", lines(40, { 5: "mine 5", 30: "main 30" }), "mine");
+    expect(scan()).toEqual([]);
+  });
+
+  test("this branch's landed part no longer counts", () => {
+    commit(mine, "ui.css", lines(40, { 10: "mine 10" }), "mine, shipped");
+    g(mine, "push", "-q", "origin", "me/button");
+    onMain(() => {
+      g(theirs, "fetch", "-q", "origin");
+      g(theirs, "merge", "-q", "--squash", "origin/me/button");
+      g(theirs, "commit", "-q", "-m", "squash mine");
+    });
+    commit(mine, "other.txt", "more\n", "still working");
+    g(theirs, "checkout", "-q", "-B", "alex/button", "main");
+    theirPush("ui.css", lines(40, { 10: "theirs on top" }));
+    expect(scan()).toEqual([]);
+  });
+
+  test("a real overlap is still found, in current main's line numbers, after main moved the lines", () => {
+    theirPush("ui.css", lines(40, { 10: "theirs 10" }));
+    const shifted = (edits) => "a\nb\nc\nd\ne\n" + lines(40, edits);
+    onMain(() => commit(theirs, "ui.css", shifted(), "main inserts on top"));
+    mergeMain();
+    commit(mine, "ui.css", shifted({ 10: "mine 10" }), "mine");
+    const out = scan();
+    expect(out).toHaveLength(1);
+    expect(out[0]).toContain("ui.css:15-15");
+  });
+
+  test("a branch stacked on this one is not a clash", () => {
+    commit(mine, "ui.css", lines(40, { 10: "mine 10" }), "mine");
+    g(mine, "push", "-q", "origin", "me/button");
+    g(theirs, "fetch", "-q", "origin");
+    g(theirs, "checkout", "-q", "-B", "alex/button", "origin/me/button");
+    theirPush("ui.css", lines(40, { 10: "mine 10", 20: "theirs 20" }));
+    expect(scan()).toEqual([]);
   });
 });

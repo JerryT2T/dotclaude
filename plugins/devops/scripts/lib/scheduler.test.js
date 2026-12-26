@@ -151,3 +151,33 @@ describe("desktop-notify", () => {
     expect(notify({ title: "t", body: "b" }, { platform: "linux", run: () => { throw new Error("no notify-send"); } })).toBe(false);
   });
 });
+
+// `crontab -l` failing is not an empty crontab: writing then would delete every
+// other line the person has.
+describe("scheduler — an unreadable crontab is never overwritten", () => {
+  const job = { name: "home-backup", schedule: { kind: "daily", time: "12:30" }, command: ["node", "j.js"] };
+  const failures = {
+    "permission error": { status: 1, stderr: "crontab: you are not allowed to use this program\n" },
+    timeout: { status: null, stderr: "spawnSync crontab ETIMEDOUT" },
+  };
+
+  for (const [label, answer] of Object.entries(failures)) {
+    test(`${label}: register and unregister report ok:false and write nothing`, () => {
+      const f = fakeRun({ "crontab -l": answer });
+      const io = { platform: "linux", run: f.run };
+      expect(s.registerJob(job, io)).toMatchObject({ ok: false, method: "crontab", detail: expect.stringContaining(answer.stderr.trim()) });
+      expect(s.unregisterJob("home-backup", io)).toMatchObject({ ok: false, method: "crontab" });
+      expect(s.isRegistered("home-backup", io)).toBeNull();
+      expect(f.calls.every((c) => c.args[0] === "-l")).toBe(true);
+    });
+  }
+
+  test("'no crontab for <user>' is an empty crontab", () => {
+    const f = fakeRun({ "crontab -l": { status: 1, stderr: "no crontab for jerry\n" } });
+    const io = { platform: "darwin", run: f.run };
+    expect(s.registerJob(job, io).ok).toBe(true);
+    expect(f.calls.find((c) => c.args[0] === "-").input).toBe(`${s.cronLine(job.name, job.schedule, job.command)}\n`);
+    expect(s.unregisterJob("home-backup", io)).toEqual({ ok: true, method: "crontab", detail: "no crontab" });
+    expect(s.isRegistered("home-backup", io)).toBe(false);
+  });
+});
