@@ -55,16 +55,27 @@ function resetInMinutes(resetsAtSec, nowMs) {
 }
 
 /**
+ * The absolute reset time (epoch ms) of a window read from `prev`: the stored
+ * anchor, else its countdown from the snapshot's timestamp. Re-deriving minutes
+ * from a moving timestamp and rounding each time would freeze a countdown that
+ * is rendered more often than every 30 s. Null when the window names no reset.
+ */
+function anchorOf(win, stamped, prevTimestamp, nowMs) {
+  if (!win || win.resetInMinutes == null) return null;
+  if (Number.isFinite(Number(stamped)) && Number(stamped) > 0) return Number(stamped);
+  const ts = Date.parse(prevTimestamp || '');
+  return (Number.isFinite(ts) ? ts : nowMs) + Number(win.resetInMinutes) * 60000;
+}
+
+/**
  * The previous 5 h window carried over while the host sends none (#40094).
  * A window that was DELIVERED (known reset) carries until its own reset: an
  * account with a real limit must not read as free in a brief host gap. An idle
  * placeholder (0 %, no reset) carries as is only for an account that had a real
  * window (`seen`); otherwise it is just the "no limit" stand-in.
  *
- * The countdown is anchored to an ABSOLUTE reset stamp (`sessionResetAt`, epoch
- * ms, kept beside the snapshot). Re-deriving minutes from a moving timestamp
- * and rounding each time would freeze a countdown that is rendered more often
- * than every 30 s. Returns `{ session, resetAt }` or null.
+ * The countdown is anchored in `sessionResetAt` (anchorOf), kept beside the
+ * snapshot. Returns `{ session, resetAt }` or null.
  */
 function carriedSession(prev, nowMs, seen) {
   const s = prev && prev.session;
@@ -73,13 +84,23 @@ function carriedSession(prev, nowMs, seen) {
     if (!seen || Number(s.pct) > 0) return null;
     return { session: s, resetAt: null };
   }
-  const prevTs = Date.parse(prev.timestamp || '');
-  const stamped = Number(prev.sessionResetAt);
-  const resetAt = Number.isFinite(stamped) && stamped > 0
-    ? stamped
-    : (Number.isFinite(prevTs) ? prevTs : nowMs) + Number(s.resetInMinutes) * 60000;
+  const resetAt = anchorOf(s, prev.sessionResetAt, prev.timestamp, nowMs);
   const left = (resetAt - nowMs) / 60000;
   return left > 0 ? { session: { ...s, resetInMinutes: Math.round(left) }, resetAt } : null;
+}
+
+/**
+ * The previous weekly window while the host sends none, counted down to its
+ * anchor (`weeklyResetAt`) and dropped once that passed. Without a known reset
+ * it carries as is. Returns `{ weekly, resetAt }` or null.
+ */
+function carriedWeekly(prev, nowMs) {
+  const w = prev && prev.weekly;
+  if (!w) return null;
+  const resetAt = anchorOf(w, prev.weeklyResetAt, prev.timestamp, nowMs);
+  if (resetAt == null) return { weekly: w, resetAt: null };
+  const left = (resetAt - nowMs) / 60000;
+  return left > 0 ? { weekly: { ...w, resetInMinutes: Math.round(left) }, resetAt } : null;
 }
 
 /**
@@ -112,6 +133,7 @@ function buildSnapshot(statusJson, prev, nowMs, _tier) {
     ? { pct: five.used_percentage, resetInMinutes: resetInMinutes(five.resets_at, nowMs) }
     : (carried && carried.session);
 
+  const keptWeek = weeklyValid ? null : carriedWeekly(prev, nowMs);
   const weekly = weeklyValid
     ? {
         pct: seven.used_percentage,
@@ -119,7 +141,7 @@ function buildSnapshot(statusJson, prev, nowMs, _tier) {
         resetTime: null,
         resetInMinutes: resetInMinutes(seven.resets_at, nowMs),
       }
-    : ((prev && prev.weekly) || null);
+    : (keptWeek && keptWeek.weekly);
 
   // Need at least one real window to justify a write.
   if (!session && !weekly) return null;
@@ -133,6 +155,7 @@ function buildSnapshot(statusJson, prev, nowMs, _tier) {
   // weeklySonnet is not exposed natively — preserve a prior value if present,
   // otherwise omit (matches the scraper emitting `undefined` when absent).
   if (prev && prev.weeklySonnet) snapshot.weeklySonnet = prev.weeklySonnet;
+  if (keptWeek && keptWeek.resetAt) snapshot.weeklyResetAt = keptWeek.resetAt;
   if (seen) snapshot.fiveHourSeen = true;
   if (carried && carried.resetAt) snapshot.sessionResetAt = carried.resetAt;
   return snapshot;

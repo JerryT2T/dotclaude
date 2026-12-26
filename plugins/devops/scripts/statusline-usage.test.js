@@ -122,3 +122,27 @@ describe("renderStatusLine — terminal line", () => {
     expect(renderStatusLine(null, {})).toBe("");
   });
 });
+
+describe("buildSnapshot — carried weekly (host sends five_hour only)", () => {
+  const fiveOnly = (atMs) => ({ rate_limits: { five_hour: { used_percentage: 10, resets_at: atMs / 1000 + 3600 } } });
+  const prev = {
+    timestamp: new Date(NOW).toISOString(),
+    session: { pct: 40, resetInMinutes: 200 },
+    weekly: { pct: 99, resetDay: null, resetTime: null, resetInMinutes: 60 },
+  };
+
+  test("countdown is anchored and runs down across renders", () => {
+    let snap = prev;
+    for (let t = NOW; t <= NOW + 30 * 60_000; t += 10_000) snap = buildSnapshot(fiveOnly(t), snap, t);
+    expect(snap.weekly).toMatchObject({ pct: 99, resetInMinutes: 30 });
+    expect(snap.weeklyResetAt).toBe(NOW + 60 * 60_000);
+  });
+
+  test("dropped once the reset passed", () => {
+    const first = buildSnapshot(fiveOnly(NOW), prev, NOW);
+    const later = NOW + 30 * 3600_000;
+    const snap = buildSnapshot(fiveOnly(later), first, later);
+    expect(snap.weekly).toBeNull();
+    expect(snap.weeklyResetAt).toBeUndefined();
+  });
+});
