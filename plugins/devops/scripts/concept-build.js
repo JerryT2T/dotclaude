@@ -845,7 +845,7 @@ function build(dir, opts = {}) {
   });
   const slug = path.basename(out).replace(/\.html?$/i, '');
   if (!page.pageVersion) page.pageVersion = stamp();          // fixed from the first build on
-  const res = assemble({ page, head: head.html, fragments, slug, store: storeName(out), md: opts.md });
+  const res = assemble({ page, head: head.html, fragments, slug, store: storeName(out, projectRootOf(out)), md: opts.md });
   const g = runGate(out, res.html);
   g.warnings = [...(g.warnings || []), ...liveWarnings, ...tryItWarnings(res.html, opts)];
   const problems = [...res.problems, ...liveProblems];

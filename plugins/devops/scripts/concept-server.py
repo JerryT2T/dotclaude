@@ -545,21 +545,93 @@ def _repair_torn_tail(path):
         pass
 
 
-def _store_name(html):
+def _page_of(html):
+    page = re.sub(r'^(?:\.?/)+', '', str(html or '').replace('\\', '/')).rstrip('/')
+    return re.sub(r'(?<=[^/])\.html?$', '', page, flags=re.I)
+
+
+def _nested_of(html):
+    """A page's name below docs/concepts/ (`a/index`), or None."""
+    m = re.search(r'(?:^|/)docs/concepts/(.+/[^/]+)$', _page_of(html), re.I)
+    return m.group(1) if m else None
+
+
+def _nested_pages(root):
+    out = []
+    top = os.path.join(root, 'docs', 'concepts')
+    for folder, dirs, files in os.walk(top):
+        rel = os.path.relpath(folder, top).replace('\\', '/')
+        depth = 0 if rel == '.' else rel.count('/') + 1
+        if depth >= 4:
+            dirs[:] = []
+        if depth:
+            out += [f"{rel}/{_page_of(n)}" for n in files
+                    if re.search(r'.\.html?$', n, re.I) and not re.search(r'\.artifact\.html?$', n, re.I)]
+    return out
+
+
+def _json_of(path):
+    try:
+        with open(path, 'r', encoding='utf-8-sig') as f:
+            obj = json.load(f)
+        return obj if isinstance(obj, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _owns_old_store(root, nested, base):
+    """`ownsOldStore` of hooks/lib/concept-state.js: is the store under the
+    plain file name, written before nested pages had their own, this page's?"""
+    store = os.path.join(root, '.claude', 'concepts', base)
+    if not os.path.exists(store):
+        return False
+    me = nested.lower()
+    named = ''
+    try:
+        with open(os.path.join(store, 'PAGE'), 'r', encoding='utf-8') as f:
+            named = f.read().strip()
+    except (OSError, ValueError):
+        pass
+    named = named or _json_of(os.path.join(store, 'artifact.json')).get('page')
+    if isinstance(named, str) and named:
+        return (_nested_of(named) or '').lower() == me
+    if any(os.path.exists(os.path.join(root, 'docs', 'concepts', base + e)) for e in ('.html', '.htm')):
+        return False
+
+    def same(names):
+        return {n.lower() for n in names if n and n.lower().split('/')[-1] == base.lower()}
+
+    try:
+        states = [n for n in os.listdir(os.path.join(root, '.claude'))
+                  if re.match(r'^concept-active(?:\.[A-Za-z0-9_-]{1,80})?\.json$', n, re.I)]
+    except OSError:
+        states = []
+    pages = [_json_of(os.path.join(root, '.claude', n)).get('html_path') for n in states]
+    opened = same(_nested_of(p) for p in pages if isinstance(p, str))
+    if opened:
+        return opened == {me}
+    return not same(_nested_pages(root)) - {me}
+
+
+def _store_name(html, root=None):
     """Folder name of a page's store below `.claude/concepts/`.
 
     The same rule as `storeName` in hooks/lib/concept-state.js, which every
     reader uses: change both. A page directly in docs/concepts/ gets its plain
     file name, one in a folder below its folder, name and a hash:
-    `a/index.html` and `b/index.html` are two concepts.
+    `a/index.html` and `b/index.html` are two concepts. With `root`, a page
+    whose store was written under the plain name keeps that one.
     """
-    page = re.sub(r'^(?:\.?/)+', '', html.replace('\\', '/'))
-    nested = re.search(r'(?:^|/)docs/concepts/(.+/[^/]+)$', page, re.I)
+    nested = _nested_of(html)
+    base = _page_of(html).rsplit('/', 1)[-1]
     if not nested:
-        return os.path.splitext(page.rsplit('/', 1)[-1])[0]
-    base = re.sub(r'\.html$', '', nested.group(1), flags=re.I)
-    safe = re.sub(r'[^A-Za-z0-9_-]+', '-', base)[:60]
-    return f"{safe}-{hashlib.sha1(base.encode('utf-8', 'replace')).hexdigest()[:8]}"
+        return base
+    safe = re.sub(r'[^A-Za-z0-9_-]+', '-', nested)[:60]
+    key = f"{safe}-{hashlib.sha1(nested.encode('utf-8', 'replace')).hexdigest()[:8]}"
+    if (root and not os.path.exists(os.path.join(root, '.claude', 'concepts', key))
+            and _owns_old_store(root, nested, base)):
+        return base
+    return key
 
 
 def _store_init(store_dir):
@@ -3218,7 +3290,7 @@ if __name__ == '__main__':
     if args.store:
         store_dir = os.path.abspath(args.store)
     elif args.html:
-        store_dir = os.path.abspath(os.path.join('.claude', 'concepts', _store_name(args.html)))
+        store_dir = os.path.abspath(os.path.join('.claude', 'concepts', _store_name(args.html, os.getcwd())))
     else:
         store_dir = os.path.abspath(os.path.join('.claude', 'concepts', f'port-{port}'))
 
@@ -3233,6 +3305,13 @@ if __name__ == '__main__':
         sys.exit(1)
 
     _load_accepted_submission_ids()
+    nested = _nested_of(args.html) if args.html and not args.store else None
+    if nested:
+        # A second page of the same name may appear later: the store says whose it is.
+        try:
+            _durable_write(os.path.join(store_dir, 'PAGE'), f'docs/concepts/{nested}.html\n'.encode('utf-8'))
+        except OSError:
+            pass
     restored = _store_restore()
     if restored:
         _resume_note = (

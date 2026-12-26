@@ -40,8 +40,9 @@ function ghJson(args, cwd) {
 function secretsIn(cwd, range) {
   const commits = range.replace('...', '..');
   // Every commit, not the end result: a removed file is still in the history. -z: git quotes a path with an umlaut.
-  const names = git(['log', '--name-only', '-z', '--diff-filter=AMR', '--format=', commits], cwd);
-  const added = git(['log', '-p', '--no-color', '--format=', commits], cwd);
+  // -c: what a merge commit itself brings in; log shows nothing for merges by default.
+  const names = git(['log', '-c', '--name-only', '-z', '--no-renames', '--diff-filter=AM', '--format=', commits], cwd);
+  const added = git(['log', '-c', '-p', '--no-color', '--no-textconv', '--format=', commits], cwd);
   if (added === null || names === null) return ['(outgoing commits not readable)'];
   const hits = [...new Set(names.split('\0').map((n) => n.trim()).filter(Boolean))].filter(isSecretPath);
   if (added.split('\n').some((l) => l.startsWith('+') && SECRET_CONTENT.test(l))) hits.push('(a line that looks like a key)');

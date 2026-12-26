@@ -762,17 +762,8 @@ const KEPT_SPEC_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** Store names of the pages in folders below docs/concepts/: a store name alone does not lead back to its page. */
 function nestedStores(root) {
-  const out = new Set();
-  const walk = (rel, depth) => {
-    let ents = [];
-    try { ents = fs.readdirSync(path.join(root, rel), { withFileTypes: true }); } catch { return; }
-    for (const e of ents) {
-      if (e.isDirectory() && depth < 4) walk(`${rel}/${e.name}`, depth + 1);
-      else if (depth && /\.html$/i.test(e.name)) out.add(conceptState.storeName(`${rel}/${e.name}`));
-    }
-  };
-  walk('docs/concepts', 0);
-  return out;
+  // Also the plain name: a store from before nested pages had their own.
+  return new Set(conceptState.nestedPages(root).flatMap((n) => [conceptState.storeName(`docs/concepts/${n}.html`), n.split('/').pop()]));
 }
 
 /**
@@ -790,7 +781,7 @@ function sweepConceptStores(root = cwd, now = Date.now(), activeHtml = null) {
   const removed = [];
   let names = [];
   try { names = fs.readdirSync(base, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name); } catch { return removed; }
-  const active = new Set([].concat(activeHtml || []).map(conceptState.storeName));
+  const active = new Set([].concat(activeHtml || []).map((h) => conceptState.storeName(h, root)));
   let pages = null;
   for (const slug of names) {
     try {

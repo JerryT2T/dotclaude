@@ -149,13 +149,13 @@ function parseArgs(argv) {
 // --- the session's record per concept --------------------------------------
 
 /** `docs/concepts/x.html` and `x.artifact.html` are the same concept. */
-function slugOf(pagePath) {
+function slugOf(pagePath, root) {
   const p = String(pagePath || '');
-  return storeName(p.slice(0, p.length - path.extname(p).length).replace(/\.artifact$/, ''));
+  return storeName(p.slice(0, p.length - path.extname(p).length).replace(/\.artifact$/, ''), root || process.cwd());
 }
 
 function recordPath(pagePath, root) {
-  return path.join(root || process.cwd(), '.claude', 'concepts', slugOf(pagePath), 'artifact.json');
+  return path.join(root || process.cwd(), '.claude', 'concepts', slugOf(pagePath, root), 'artifact.json');
 }
 
 function readRecord(pagePath, root) {
@@ -276,11 +276,11 @@ function record(opts) {
   const prev = readRecord(opts.page, opts.root) || {};
   const now = new Date().toISOString();
   const rec = {
-    slug: slugOf(opts.page),
+    slug: slugOf(opts.page, opts.root),
     page: String(opts.page).replace(/\\/g, '/').replace(/\.artifact\.html$/, '.html'),
     url: opts.url,
     // #1284: the folder owns the concept, whichever session runs there.
-    owner: { root: rootKey(opts.root), slug: slugOf(opts.page) },
+    owner: { root: rootKey(opts.root), slug: slugOf(opts.page, opts.root) },
     recorded_at: prev.recorded_at || now,
     updated_at: now,
     open: true,
@@ -341,7 +341,7 @@ function mark(opts) {
   const locked = lockedRecord(opts);
   if (locked) return locked;
   // No record (a thread that never ran record): start one, the ids matter more than the url.
-  const rec = readRecord(opts.page, opts.root) || { slug: slugOf(opts.page), page: String(opts.page).replace(/\\/g, '/'), url: null, open: true, processed: [] };
+  const rec = readRecord(opts.page, opts.root) || { slug: slugOf(opts.page, opts.root), page: String(opts.page).replace(/\\/g, '/'), url: null, open: true, processed: [] };
   const ids = String(opts.ids).split(',').map((s) => s.trim()).filter(Boolean);
   // An implement order is processed only once its result is on the page: a
   // `_processed_at` releases the waiting panel and reloads every open view, so
@@ -613,7 +613,7 @@ function recordImplementOrder(opts, prev, out) {
   try {
     const p = out.process.find((x) => x.action === 'implement');
     if (!p) return;
-    const rec = prev || { slug: slugOf(opts.page), page: String(opts.page).replace(/\\/g, '/'), url: null, open: true, processed: [] };
+    const rec = prev || { slug: slugOf(opts.page, opts.root), page: String(opts.page).replace(/\\/g, '/'), url: null, open: true, processed: [] };
     if (rec.implement_order && rec.implement_order.id === p.id) return;
     const root = opts.root || process.cwd();
     rec.implement_order = require('../hooks/lib/implement-order').newOrder({ id: p.id, docId: p.doc_id, round: p.iteration, by: p.by, root });
