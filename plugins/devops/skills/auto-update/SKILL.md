@@ -116,8 +116,10 @@ unreachable. Limits: `claude-desktop-app-setup.md` § Account copy of a plugin.
 ## Step 1 — Run update hook
 
 ```bash
-node HOOK_SCRIPT --force
+CLAUDE_PLUGIN_ROOT="{PLUGIN_ROOT}" node HOOK_SCRIPT --force
 ```
+
+The variable is required here as in Step 0a.
 
 `--force` is required: at SessionStart the hook is throttled by a 6 h cooldown
 (#324) and defers cache repairs to a detached child; `--force` skips both so
