@@ -15,6 +15,9 @@
  *     write [repo]            the current block in the file — idempotent; text outside the
  *                             markers is kept, the file is created when absent
  *
+ *   Two plugin versions on one repo (stable here, alpha there) would rewrite the
+ *   block back and forth: it carries a revision, and a higher one than ours stays.
+ *
  *   Never called on its own for an established repo: a new repo gets it from
  *   ss.project.setup, an established one from its next ship (ship_preflight
  *   adds it to the ship's diff). Pure fs; the repo root comes from
@@ -33,10 +36,14 @@ const BLOCK_END = '<!-- <<< devops (managed) <<< -->';
 /** The budget of the whole file: a rules file is read on every session start. */
 const MAX_LINES = 40;
 
+/** Raise it with EVERY change to BODY: a plugin leaves a block with a higher revision alone. */
+const REVISION = 5;
+const REVISION_RE = /^Written by the devops plugin \(revision (\d+)\)/m;
+
 const BODY = [
   '# Working rules (devops plugin)',
   '',
-  'Written by the devops plugin and kept current by it. Your own text goes outside the markers.',
+  `Written by the devops plugin (revision ${REVISION}) and kept current by it. Your own text goes outside the markers.`,
   '',
   '## Branches',
   '- Never work on `main`, `master` or the default branch. Branch off it as `<type>/<topic>`',
@@ -79,27 +86,53 @@ function renderBlock() {
   return [BLOCK_START, ...BODY, BLOCK_END].join('\n');
 }
 
+/** 0 for a block from before there were revisions. */
+function revisionOf(block) {
+  const m = REVISION_RE.exec(block);
+  return m ? Number(m[1]) : 0;
+}
+
+/**
+ * [first, last] line of every complete block. A start marker that meets the next
+ * one before its end is no block: the text between them is the owner's.
+ */
+function blockRanges(lines) {
+  const out = [];
+  let start = -1;
+  lines.forEach((l, i) => {
+    if (l.trim() === BLOCK_START) start = i;
+    else if (l.trim() === BLOCK_END && start !== -1) { out.push([start, i]); start = -1; }
+  });
+  return out;
+}
+
 /**
  * Put the current block into `text` (LF). Absent → appended after the existing
- * content (or the whole file); present → replaced in place; a second copy is dropped.
+ * content (or the whole file); present → replaced in place, unless a newer plugin
+ * wrote it (higher revision); a second copy is dropped.
  * @param {string} text
  * @returns {string}
  */
 function applyBlock(text) {
-  const block = renderBlock();
   const lines = String(text || '').replace(/\r\n/g, '\n').split('\n');
-  const out = [];
-  let placed = false;
-  for (let i = 0; i < lines.length; i++) {
-    if (lines[i].trim() !== BLOCK_START) { out.push(lines[i]); continue; }
-    const end = lines.findIndex((l, j) => j > i && l.trim() === BLOCK_END);
-    if (end === -1) { out.push(lines[i]); continue; } // unterminated marker: leave it, append below
-    if (!placed) { out.push(block); placed = true; }
-    i = end;
+  const ranges = blockRanges(lines);
+  let block = renderBlock();
+  for (const [a, b] of ranges) {
+    const found = lines.slice(a, b + 1).join('\n');
+    if (revisionOf(found) > revisionOf(block)) block = found;
   }
-  let result = out.join('\n');
-  if (!placed) {
-    result = result.replace(/\s+$/, '');
+  let result;
+  if (ranges.length) {
+    const out = [];
+    let at = 0;
+    ranges.forEach(([a, b], n) => {
+      out.push(...lines.slice(at, a));
+      if (n === 0) out.push(block);
+      at = b + 1;
+    });
+    result = [...out, ...lines.slice(at)].join('\n');
+  } else {
+    result = lines.join('\n').replace(/\s+$/, '');
     result = result ? `${result}\n\n${block}` : block;
   }
   return result.replace(/\n+$/, '') + '\n';
@@ -108,12 +141,12 @@ function applyBlock(text) {
 /** @returns {{ok:boolean, issues:string[]}} */
 function checkText(text) {
   if (text === null || text === undefined) return { ok: false, issues: ['missing'] };
-  const lines = String(text).replace(/\r\n/g, '\n').split('\n');
-  const starts = lines.filter((l) => l.trim() === BLOCK_START).length;
+  const lf = String(text).replace(/\r\n/g, '\n');
+  const blocks = blockRanges(lf.split('\n')).length;
   const issues = [];
-  if (starts === 0) issues.push('no-block');
-  else if (starts > 1) issues.push('duplicate');
-  if (starts >= 1 && applyBlock(text) !== String(text).replace(/\r\n/g, '\n').replace(/\n*$/, '\n')) issues.push('outdated');
+  if (blocks === 0) issues.push('no-block');
+  else if (blocks > 1) issues.push('duplicate');
+  if (blocks >= 1 && applyBlock(lf) !== lf.replace(/\n*$/, '\n')) issues.push('outdated');
   return { ok: issues.length === 0, issues };
 }
 
@@ -173,4 +206,4 @@ function main(argv) {
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
 
-module.exports = { REL_PATH, BLOCK_START, BLOCK_END, MAX_LINES, renderBlock, applyBlock, checkText, check, write };
+module.exports = { REL_PATH, BLOCK_START, BLOCK_END, MAX_LINES, REVISION, renderBlock, applyBlock, checkText, check, write };
