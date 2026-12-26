@@ -12,8 +12,8 @@
  *   .env.local or a local build result is nowhere else, so ask first.
  *
  *   Interface (CommonJS):
- *     guardIgnored({ run, top, source, dirty })  for whoever merges
- *       → { restore() } — go ahead, and call restore() when the merge is over,
+ *     guardIgnored({ run, top, source, dirty, head? })  for whoever merges
+ *       → { restore(), identical } — go ahead, and call restore() when the merge is over,
  *         landed or undone | { blocked: string[] } — do not merge | { error }
  *     ignoredOverlap({ run, top, head, source, dirty, lstat? })
  *       → { blocked: string[], identical: string[] } | { error }
@@ -26,8 +26,9 @@
 const fs = require('fs');
 const path = require('path');
 const { incomingPaths } = require('./git-sync-recover');
-const { keepIgnored } = require('./git-sync-park');
 
+/** Above this no copy is held in memory, and the file blocks the merge instead. */
+const COPY_MAX_BYTES = 32 * 1024 * 1024;
 const GITLINK = '160000';
 const list = r => r.out.split('\0').filter(Boolean);
 
@@ -102,12 +103,43 @@ function ignoredOverlap({ run, top, head, source, dirty, lstat = fs.lstatSync })
   return { blocked: [...blocked], identical };
 }
 
-function guardIgnored({ run, top, source, dirty }) {
-  const { error, blocked, identical } = ignoredOverlap({ run, top, head: 'HEAD', source, dirty });
+function copyOf(top, file) {
+  try {
+    const abs = path.join(top, file);
+    const st = fs.lstatSync(abs);
+    return st.isFile() && st.size <= COPY_MAX_BYTES ? { abs, bytes: fs.readFileSync(abs), mode: st.mode & 0o777 } : null;
+  } catch { return null; }
+}
+
+/**
+ * Ignored files with exactly the incoming content, around a merge: undoing a
+ * merge deletes them with the rest of what it added. Returns the restore step,
+ * or null when a copy could not be taken (then the merge must not run).
+ */
+function keepIgnored(top, files) {
+  const copies = files.map(f => copyOf(top, f)).filter(Boolean);
+  if (copies.length !== files.length) return null;
+  return () => {
+    for (const { abs, bytes, mode } of copies) {
+      try {
+        if (!fs.existsSync(abs)) {
+          fs.mkdirSync(path.dirname(abs), { recursive: true });
+          fs.writeFileSync(abs, bytes, { flag: 'wx' });
+        }
+        // A private file stays private, but the executable bit is content.
+        const now = fs.statSync(abs).mode & 0o777;
+        if (now !== mode && !((now ^ mode) & 0o100)) fs.chmodSync(abs, mode);
+      } catch { /* the content is in the merged ref */ }
+    }
+  };
+}
+
+function guardIgnored({ run, top, source, dirty, head = 'HEAD' }) {
+  const { error, blocked, identical } = ignoredOverlap({ run, top, head, source, dirty });
   if (error) return { error };
   if (blocked.length) return { blocked };
   const restore = keepIgnored(top, identical);
-  return restore ? { restore } : { blocked: identical };
+  return restore ? { restore, identical } : { blocked: identical };
 }
 
 module.exports = { ignoredOverlap, guardIgnored };

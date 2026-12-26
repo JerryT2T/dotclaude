@@ -256,22 +256,36 @@ therefore reported as `✗`, never as a `⚠` with an empty file list, and a rea
 conflict is never downgraded to `✗` because unrelated scratch files happen to
 sit in the worktree.
 
-**A merge that dies mid-checkout is put back, never left half-applied.**
-`git merge` writes the working tree first, then the index, then HEAD. Killed by
-a timeout, or stopped by its own error on a file it cannot write (a smudge
-filter, a Windows file lock), it leaves part of the incoming tree on disk with
-HEAD and index on the old commit — on Windows also a stale `index.lock` that
-fails every later git write (e.g. a fast-forward killed by the 15 s budget). So the sync's writing calls (merge, abort,
-add, commit) run under their own ceiling — `DEVOPS_GIT_SYNC_WRITE_TIMEOUT_MS`,
-default 5 min; reads keep 15 s — and a failed merge without conflicted files
-goes through `hooks/lib/git-sync-recover.js`: a path whose content is exactly
-the source's blob, or that is gone while HEAD has it, goes back to HEAD
-(`.gitattributes` first, so the rest is written with HEAD's attributes); a path
+**The merge is computed beside the worktree, and only its result lands.**
+`hooks/lib/git-sync-land.js` merges with `git merge-tree` (needs git 2.38; an
+older git gets a `✗` that says so, fast-forwards work everywhere) and a private
+index file. Until the result is complete, HEAD, index and worktree are not
+touched, so a conflict, a failure or a kill leaves nothing to clean up, and a
+`git add` or `git commit` of another session meanwhile sees its own state. The
+result lands in one step under git's own `index.lock`: HEAD must still be the
+commit the merge was computed from (else it is computed again, at most three
+times), git's two-tree checkout refuses a file that was saved since, then index
+and HEAD move (in that order: a commit after a cut in between then holds what
+came in instead of reverting it). Another git command in that moment fails with git's lock
+message; it can never commit a half state.
+
+**A landing that dies mid-checkout is put back, never left half-applied.**
+Killed by a timeout, or stopped by its own error on a file it cannot write (a
+smudge filter, a Windows file lock), the checkout leaves part of the incoming
+tree on disk. The sync's writing calls run under their own ceiling
+(`DEVOPS_GIT_SYNC_WRITE_TIMEOUT_MS`, default 5 min; reads keep 15 s), and
+`hooks/lib/git-sync-recover.js` undoes the rest: a path whose content is exactly
+the source's blob, or that is gone while the old commit has it, goes back
+(`.gitattributes` first, so the rest is written with the old attributes); a path
 matching neither side may be the user's and is left alone, named in the `✗`
-line for manual repair; an `index.lock` is removed only when the merge child
-the sync killed wrote it. The `✗` line says what happened (`merge timed out
+line for manual repair. The `✗` line says what happened (`merge timed out
 after …` / `merge failed (<git's reason>) mid-checkout — worktree restored to
-<sha>`), and the next sync retries.
+<sha>`), and the next sync retries. When the sync itself is killed while
+landing, its journal and its lock stay; the next sync, also without a remote,
+finishes or undoes that landing (`earlier-sync → <branch>`), and steps aside
+while the other, or the git it started, still runs. It removes an `index.lock`
+only when that carries the sync's mark or is the same file as the sync's
+second name for it; one it cannot delete is reported (`index-lock → <branch>`).
 
 ## Parallel Shipping Without Losses
 
@@ -379,15 +393,10 @@ branch current while the user works:
 - **Overlap with uncommitted work:** a local `wip(sync): …` commit (never
   pushed) is created and the merge runs, instead of skipping. It holds
   only the files the merge would write itself. Everything else stays as it is,
-  staged or not: staged entries are set aside for the merge (git refuses to
-  merge over them) and staged again after it, landed or not; what cannot be
-  staged again is named with its `refs/devops/staged/…` ref. When the merge
-  conflicts or fails, HEAD, index (staged vs. unstaged) and files go back to
-  what they were and the report says so. When that is not safe (HEAD, index or
-  worktree changed meanwhile), the commit stays and the report names it
-  (`hooks/lib/git-sync-park.js`). A sync killed in between leaves a journal in
-  the git dir; the next run puts the work back or names the commit and ref that
-  hold it (`earlier-sync → <branch>`), and steps aside while the other still runs.
+  staged or not. When the merge conflicts or fails, no commit is made and
+  nothing was touched. A staged version that differs from both the last commit
+  and the parked file is kept as `refs/devops/staged/…` and named in the report.
+  How it lands: § What git-sync.js Merges, and When It Refuses.
 - After each sync merge the survival check runs; open decisions go to
   `.claude/merge-queue.json` (runtime, ignored) and are shown by
   `prompt.git.sync` as turn context. The ship gate recomputes from git and

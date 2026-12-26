@@ -1,14 +1,12 @@
 import { describe, test, expect, afterAll } from "vitest";
-import { execFileSync } from "child_process";
 import fs from "fs";
 import path from "path";
 import { git, runSync, runSyncExplain, write, read, commitAll, makeWorld, advanceOrigin, cleanupWorlds } from "./__fixtures__/git-sync-world.js";
 
 /**
  * Uncommitted work that overlaps the incoming merge is parked in a local
- * commit so the merge can run. When the merge does not land, the user must
- * find the worktree, the index and HEAD exactly as they left them — or be told
- * by name which commit holds the work.
+ * commit so the merge can run. When the merge does not land, the worktree,
+ * the index and HEAD are exactly as they were.
  */
 
 afterAll(cleanupWorlds);
@@ -45,7 +43,7 @@ describe("parked work after a merge that did not land", () => {
     const report = await runSync(wt, path.join(root, "result"));
 
     expect(report).toContain("⚠ origin/main → feature: 1 file(s)");
-    expect(report).toContain("uncommitted work is back as it was");
+    expect(report).toContain("your uncommitted changes to base.txt are untouched");
     expect(await state(wt)).toEqual(before);
     expect(read(wt, "base.txt")).toBe("edited v2\n");
     expect(await git(wt, ["show", ":base.txt"])).toBe("staged v1");
@@ -92,50 +90,6 @@ describe("parked work after a merge that did not land", () => {
     expect(await state(wt)).toEqual(before);
   });
 
-  test("work that cannot be put back safely stays in the commit, which is named", async () => {
-    const { root, wt, other } = await makeWorld();
-    await advanceOrigin(other, "base.txt", "edited on main\n", "main edits base.txt");
-    write(wt, "base.txt", "work in progress\n");
-    // A merge driver stands in for whoever commits while the merge runs
-    // (plumbing: the merge holds the index lock).
-    await git(wt, ["config", "merge.meddle.driver", 'git update-ref HEAD "$(git commit-tree -m meanwhile -p HEAD "HEAD^{tree}")"; exit 1']);
-    const info = await git(wt, ["rev-parse", "--path-format=absolute", "--git-path", "info/attributes"]);
-    fs.mkdirSync(path.dirname(info), { recursive: true });
-    fs.writeFileSync(info, "base.txt merge=meddle\n");
-
-    const report = await runSync(wt, path.join(root, "result"));
-
-    expect(await git(wt, ["log", "-1", "--format=%s"])).toBe("meanwhile");
-    expect(await git(wt, ["log", "-1", "--format=%s", "HEAD^"])).toContain("wip(sync)");
-    const wip = await git(wt, ["rev-parse", "HEAD^"]);
-    expect(report).toContain(`stays parked in local commit ${wip.slice(0, 7)} (HEAD moved meanwhile)`);
-    expect(await git(wt, ["show", `${wip}:base.txt`])).toBe("work in progress");
-  });
-});
-
-describe("a file saved after it was parked", () => {
-  // A `git` in front of the real one saves the file right before `git merge` starts.
-  test.skipIf(process.platform === "win32")("git refuses the merge: says so, without a command that would drop the save", async () => {
-    const { root, wt, other } = await makeWorld();
-    await advanceOrigin(other, "base.txt", "edited on main\n", "main edits base.txt");
-    write(wt, "own.txt", "own\n");
-    await commitAll(wt, "own commit");
-    write(wt, "base.txt", "parked\n");
-    const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
-    const bin = path.join(root, "bin");
-    fs.mkdirSync(bin);
-    fs.writeFileSync(path.join(bin, "git"),
-      `#!/bin/sh\ncase " $* " in *" merge origin/main "*) echo "saved since it was parked" > "${path.join(wt, "base.txt")}";; esac\nexec "${real}" "$@"\n`,
-      { mode: 0o755 });
-
-    const report = await runSync(wt, path.join(root, "result"), { PATH: `${bin}${path.delimiter}${process.env.PATH}` });
-
-    expect(report).toContain("✗ origin/main → feature: not merged, base.txt changed meanwhile");
-    expect(report).toContain("stays parked in local commit");
-    expect(report).not.toMatch(/git checkout|mid-checkout/);
-    expect(read(wt, "base.txt")).toBe("saved since it was parked\n");
-    expect(await git(wt, ["show", "HEAD:base.txt"])).toBe("parked");
-  });
 });
 
 describe("what gets parked", () => {
