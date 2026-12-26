@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook ss.mcp.envcheck
- * @version 0.1.0
+ * @version 0.2.0
  * @event SessionStart
  * @plugin devops
  * @description Detect enabled plugins whose .mcp.json references env vars
@@ -118,23 +118,40 @@ for (const [key, enabled] of Object.entries(enabledPlugins)) {
 
 if (issues.length === 0) process.exit(0);
 
-const out = [];
-out.push('MCP env-var check at session start. Show the user this block verbatim:');
-out.push('');
-out.push('⚠️  **MCP-Server-Konfiguration unvollständig**');
-out.push('');
-out.push('Diese aktivierten Plugins erwarten Environment-Variablen, die nicht gesetzt sind. Sobald Claude den jeweiligen Server kontaktiert, crasht der Tool-Call mit `mcp-config-invalid` (genau wie in deinen letzten Errors):');
-out.push('');
-for (const issue of issues) {
-  const vars = issue.missing.map((v) => `\`${v}\``).join(', ');
-  out.push(`- **${issue.plugin}** (\`${issue.marketplace}\`) → fehlt: ${vars}`);
-}
-out.push('');
-out.push('**Was tun — eine Option pro Plugin wählen:**');
-out.push('');
-out.push('1. **Variable setzen** — den Token/Wert in eine User-Env oder in `~/.claude/settings.json` unter `env: { ... }` eintragen, dann neue Session starten.');
-out.push('2. **Plugin deaktivieren** — in `~/.claude/settings.json` unter `enabledPlugins` den Eintrag auf `false` setzen. Spart den Crash, wenn du das Plugin gerade nicht brauchst.');
-out.push('');
-out.push('Frag den Nutzer welche Option für jedes betroffene Plugin gelten soll, bevor du Änderungen machst.');
+// The block is shown verbatim, so it has to be in the person's language already.
+let lang = 'en';
+try { lang = require('../lib/locale').startLocale(null, { cwd: process.cwd(), home }); } catch { /* English */ }
+const T = lang === 'de' ? {
+  title: 'MCP-Server-Konfiguration unvollständig',
+  intro: 'Diese aktivierten Plugins erwarten Environment-Variablen, die nicht gesetzt sind. Sobald Claude den jeweiligen Server kontaktiert, bricht der Tool-Call mit `mcp-config-invalid` ab:',
+  missing: 'fehlt',
+  what: 'Was tun — eine Option pro Plugin wählen:',
+  set: '**Variable setzen** — den Token/Wert in eine User-Env oder in `~/.claude/settings.json` unter `env: { ... }` eintragen, dann neue Session starten.',
+  off: '**Plugin deaktivieren** — in `~/.claude/settings.json` unter `enabledPlugins` den Eintrag auf `false` setzen. Spart den Fehler, wenn du das Plugin gerade nicht brauchst.',
+} : {
+  title: 'MCP server configuration incomplete',
+  intro: 'These enabled plugins expect environment variables that are not set. As soon as Claude contacts the server, the tool call fails with `mcp-config-invalid`:',
+  missing: 'missing',
+  what: 'What to do — pick one option per plugin:',
+  set: '**Set the variable** — put the token/value into a user environment variable or into `~/.claude/settings.json` under `env: { ... }`, then start a new session.',
+  off: '**Disable the plugin** — set its entry under `enabledPlugins` in `~/.claude/settings.json` to `false`. Avoids the error while you do not need the plugin.',
+};
+
+const out = [
+  'MCP env-var check at session start. Show the user the block between the lines verbatim:',
+  '---',
+  `⚠️  **${T.title}**`,
+  '',
+  T.intro,
+  '',
+  ...issues.map((i) => `- **${i.plugin}** (\`${i.marketplace}\`) → ${T.missing}: ${i.missing.map((v) => `\`${v}\``).join(', ')}`),
+  '',
+  `**${T.what}**`,
+  '',
+  `1. ${T.set}`,
+  `2. ${T.off}`,
+  '---',
+  'Ask the user which option each affected plugin should get before you change anything.',
+];
 
 process.stdout.write(out.join('\n'));

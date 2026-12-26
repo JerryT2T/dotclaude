@@ -107,7 +107,7 @@ The job runs the launcher `~/.claude/devops-jobs/home-backup.js` (not in the bac
 | User says | Run |
 |---|---|
 | "Home-Backup aus" / "disable home backup" | `node "{PLUGIN_ROOT}/scripts/home-backup.js" disable` — removes the job, sets `homeBackup.enabled=false`; the target and `~/.claude/.git` stay (say so) |
-| "Backup-Details", "Home-Backup Status" | `node "{PLUGIN_ROOT}/scripts/home-backup.js" status` — enabled, target + destination, keep days, routine mode, job registered, last run, every left-out file as file:line (rule). Offer the choices of § A scan hit for those files. |
+| "Backup-Details" / "backup details", "Home-Backup Status" | `node "{PLUGIN_ROOT}/scripts/home-backup.js" status` — enabled, target + destination, keep days, routine mode, job registered, last run, every left-out file as file:line (rule). Offer the choices of § A scan hit for those files. |
 | "was würde gesichert / prüfen" | `node "{PLUGIN_ROOT}/scripts/home-backup.js" scan` — dry run of both scans, prints file:line rule |
 | run now | `node "{PLUGIN_ROOT}/scripts/home-backup.js" run` |
 
