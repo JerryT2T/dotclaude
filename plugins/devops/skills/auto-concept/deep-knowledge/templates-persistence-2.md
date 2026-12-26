@@ -131,6 +131,36 @@ document.addEventListener('input', e => {
 }, true);
 document.addEventListener('change', saveState);
 document.addEventListener('input', saveState);
+
+// The same page open in a second tab of this browser: both tabs save one
+// blob, and a save writes EVERY choice of the round — so the tab that saved
+// last put its old choices back over what the other one had just decided. An
+// answer changed elsewhere is therefore taken over here before this tab saves
+// again; the field being typed in stays as it is. A tab the phone froze gets no
+// `storage` event, so coming back into view looks once as well.
+function adoptOtherTab() {
+  if (document.body.classList.contains('viewing-frozen')) return;   // the dock shows a past round right now
+  let state = null;
+  try { state = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null'); } catch (e) { return; }
+  if (!state || state._pageVersion !== (document.documentElement.dataset.pageVersion || '')) return;
+  const ns = _iterationPrefix();
+  const stale = [];
+  document.querySelectorAll('input, select, textarea').forEach(el => {
+    if (el === document.activeElement && el.matches('textarea, input[type="text"], input[type="number"]')) return;
+    if (el.closest('[data-device-clone]') || el.closest('section[data-iteration]:not([data-active])')) return;
+    const choice = _choiceKey(el, ns);
+    const id = el.type === 'hidden' ? (/^dm-/.test(el.name) ? el.name : '') : (el.id || el.dataset.comment);
+    const key = choice || (id ? 'text:' + ns + id : '');
+    if (!key || !Object.prototype.hasOwnProperty.call(state, key)) return;
+    if (state[key] !== (choice.startsWith('input:') ? el.checked : el.value)) stale.push(el);
+  });
+  if (!stale.length) return;
+  stale.forEach(el => { delete el.dataset.touched; });
+  restoreState();
+  if (typeof updateNoteMarkers === 'function') updateNoteMarkers();
+}
+window.addEventListener('storage', e => { if (e.key === STORAGE_KEY && e.newValue) adoptOtherTab(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') adoptOtherTab(); });
 ```
 
 **Rules:**
