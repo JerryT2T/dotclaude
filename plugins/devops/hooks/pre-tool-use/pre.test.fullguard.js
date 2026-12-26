@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook pre.test.fullguard
- * @version 0.2.0
+ * @version 0.3.0
  * @event PreToolUse
  * @plugin devops
  * @matcher Bash|PowerShell
@@ -16,7 +16,7 @@
  *   Project lock: outside a ship too, only ONE full run at a time per repo
  *   (lib/full-suite-lock, shared by all worktrees of a clone); a second run
  *   from another session is blocked with holder and age. post.test.release
- *   frees the lock. Runs of OTHER projects are not blocked here: whether the
+ *   frees the lock; the dispatcher frees it when the call is blocked. Runs of OTHER projects are not blocked here: whether the
  *   machine has room for them is the load governor's call (pre.governor.gate).
  *
  *   Bypass: inline `DEVOPS_ALLOW_FULL_SUITE=1` in the command or in the hook
@@ -47,7 +47,10 @@ function main(hook, deps = {}) {
   const cwd = typeof hook.cwd === 'string' && hook.cwd ? hook.cwd : process.cwd();
   if (isActive(cwd)) return { block: MESSAGE };
   const lock = deps.lock || require('../lib/full-suite-lock');
-  const r = lock.acquire({ sessionId: hook.session_id, toolUseId: hook.tool_use_id, cwd });
+  const r = lock.acquire({
+    sessionId: hook.session_id, toolUseId: hook.tool_use_id, cwd,
+    transcriptPath: hook.transcript_path, agentId: hook.agent_id, background: !!hook.tool_input.run_in_background,
+  });
   return r.ok ? null : { block: lock.blockMessage(r.holder) };
 }
 

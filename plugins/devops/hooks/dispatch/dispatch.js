@@ -94,6 +94,10 @@
  *      its own `node <file>` child process, all in parallel, each with its
  *      own timeout — the old process model, merged by the same rules.
  *
+ *   8. A blocked shell call never runs, so PostToolUse never fires: what a
+ *      module took for that call is given back here, where the merged verdict
+ *      is known (the full-suite lock of pre.test.fullguard).
+ *
  *   7. Command filter — every Bash call starts every Bash module, and one worker
  *      costs about 35 ms of CPU before the module does anything (measured
  *      2026-11-05, 13 modules per call). A module that only acts on commands
@@ -503,6 +507,21 @@ function anchorInput(raw, payload) {
   } catch { return { raw, payload }; }
 }
 
+/** True when the merged reply keeps the call from running. */
+function isBlocked(r) {
+  if ((r.code || 0) === 2) return true;
+  const json = parseJson(r.stdout);
+  return !!json && !!json.hookSpecificOutput && json.hookSpecificOutput.permissionDecision === 'deny';
+}
+
+/** Give back the full-suite lock of a call that is held back (decision 8). Never throws. */
+function releaseBlocked(event, payload, r) {
+  if (event !== 'PreToolUse' || !payload || (payload.tool_name !== 'Bash' && payload.tool_name !== 'PowerShell')) return;
+  const hardEnd = r.guarded && (r.results || []).some((x) => x && x.stuck);
+  if (!payload.tool_use_id || (!isBlocked(r) && !hardEnd)) return;
+  try { require('../lib/full-suite-lock').release({ sessionId: payload.session_id, toolUseId: payload.tool_use_id }); } catch { /* lease expires */ }
+}
+
 async function main() {
   const startedAt = Date.now() - Math.round(process.uptime() * 1000);
   const event = String(process.argv[2] || '');
@@ -531,6 +550,7 @@ async function main() {
   const lanes = loadLanes();
   const r = await runEvent({ event, raw, payload, modules: toRun, budgetS: eventBudgetS(all), startedAt, processMode: dispatchDisabled(), tele, lanes: lanes ? lanes[laneKey] : undefined });
   const p = payload && typeof payload === 'object' ? payload : {};
+  releaseBlocked(event, payload, { ...r, guarded: guardedLane(all, fast) });
   return { ...r, guarded: guardedLane(all, fast), sessionId: typeof p.session_id === 'string' ? p.session_id : '', tool: typeof p.tool_name === 'string' ? p.tool_name : '' };
 }
 
