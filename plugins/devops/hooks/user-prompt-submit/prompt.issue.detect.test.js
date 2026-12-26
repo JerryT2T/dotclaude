@@ -17,11 +17,11 @@ const HOOK = fileURLToPath(new URL("./prompt.issue.detect.js", import.meta.url))
 let cwd;
 let tmp;
 
-function run(prompt, session) {
+function run(prompt, session, locale = "de") {
   const res = spawnSync(process.execPath, [HOOK], {
     input: JSON.stringify({ cwd, session_id: session, prompt }),
     cwd,
-    env: { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp },
+    env: { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp, DOTCLAUDE_OS_LOCALE: locale },
     encoding: "utf8",
   });
   return { code: res.status, stdout: res.stdout || "" };
@@ -232,4 +232,26 @@ describe("prompt.issue.detect — first-prompt matching runs in the hook (issue-
     expect(run("dark mode toggle settings", "m-once").stdout).toContain("#7");
     expect(run("dark mode toggle settings again", "m-once").stdout).toBe("");
   });
+});
+
+describe("prompt.issue.detect — consumer projects", () => {
+  const remote = (url) => execFileSync("git", ["remote", "add", "origin", url], { cwd });
+
+  test("the question is asked in the language of the session", () => {
+    expect(run("The bug from #12 is back", "l-os", "en").stdout).toContain('"Are you working on issue #12?"');
+    expect(run("The bug from #12 is still back again", "l-prompt", "none").stdout).toContain('"Are you working on issue #12?"');
+    expect(run("Der Fehler aus #12 ist wieder da", "l-de", "none").stdout).toContain('"Arbeitest du an Issue #12?"');
+  });
+
+  test.each(["https://gitlab.com/a/b.git", "git@bitbucket.org:a/b.git", "https://dev.azure.com/o/p/_git/r", "/srv/git/b.git", "C:/git/b.git", "file:///srv/b.git", "../b.git"])(
+    "no GitHub issue search for the remote %s", (url) => {
+      remote(url);
+      expect(run("dark mode toggle settings", "r-other").stdout).toBe("");
+    });
+
+  test.each(["https://github.com/a/b.git", "git@github.com:a/b.git", "github-work:a/b.git", "https://github.acme.example/a/b.git"])(
+    "still searches for %s", (url) => {
+      remote(url);
+      expect(run("dark mode toggle settings", "r-gh").stdout).toContain("match_issues");
+    });
 });

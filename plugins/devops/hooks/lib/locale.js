@@ -1,6 +1,6 @@
 /**
  * @module locale
- * @version 0.2.0
+ * @version 0.3.0
  * @description Session-scoped UI locale detection and lookup.
  *
  *   The plugin renders user-facing strings (completion-card CTAs, hook prompts,
@@ -225,6 +225,25 @@ function osLocale() {
   return found;
 }
 
+/**
+ * The language at session start, before a prompt says anything: the configured
+ * language, else the remembered one, else the OS's, else the default.
+ */
+function startLocale(sessionId, opts) {
+  return configuredLocale(opts) || (sessionId ? peekLocale(sessionId) : null) || osLocale() || DEFAULT_LOCALE;
+}
+
+/**
+ * The language this prompt will be answered in, by ensureLocale's rules but
+ * without writing: hooks of one event run side by side, and only the one that
+ * announces the locale may consume "first call of the session".
+ */
+function promptLocale(sessionId, prompt, opts) {
+  const own = typeof prompt === 'string' && !isInjectedPrompt(prompt) ? ownWords(prompt) : null;
+  return configuredLocale(opts) || osLocale() || (own ? detectSignal(own) : null)
+    || (sessionId ? peekLocale(sessionId) : null) || cloudLanguage(opts) || (own ? detectFromPrompt(own) : DEFAULT_LOCALE);
+}
+
 /** The language of the repo's cloud profile (lib/cloud-profile.js), null on the person's computer. */
 function cloudLanguage({ cwd } = {}) {
   try { return require('./cloud-profile').readProfile({ cwd }).language || null; } catch { return null; }
@@ -295,6 +314,8 @@ function t(key, lang, dict) {
 }
 
 module.exports = {
+  startLocale,
+  promptLocale,
   DEFAULT_LOCALE,
   SUPPORTED,
   detectFromPrompt,
