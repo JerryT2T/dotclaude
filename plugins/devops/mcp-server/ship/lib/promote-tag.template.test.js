@@ -56,7 +56,10 @@ describe.skipIf(process.platform === "win32")("promote-tag.yml script", { timeou
     mkdirSync(join(dir, "bin"));
     mkdirSync(work);
     writeFileSync(join(dir, "bin", "gh"), `#!/bin/bash
-if [ "$1 $2" = "run list" ]; then grep -c "workflow run $4 --ref $6\$" "$GH_LOG.runs" 2>/dev/null || true; [ -f "$GH_LOG.runs" ] || echo 0; exit 0; fi
+if [ "$1 $2" = "run list" ]; then
+  state='"completed","conclusion":"success"'; [ ! -f "$GH_LOG.state" ] || state="$(cat "$GH_LOG.state")"
+  grep "workflow run $4 --ref $6\$" "$GH_LOG.runs" 2>/dev/null | sed "s/.*/{\\"databaseId\\":1,\\"status\\":STATE}/" | while IFS= read -r l; do printf '%s\\n' "\${l/STATE/$state}"; done | jq -s "\${@: -1}"; exit 0
+fi
 if [ "$1 $2" = "workflow run" ]; then [ ! -f "$GH_LOG.refuse" ] || exit 1; echo "$*" >> "$GH_LOG.runs"; exit 0; fi
 if [ "$2" = view ]; then [ -f "$GH_LOG" ]; exit; fi
 echo "$*" > "$GH_LOG"; cat "\${@: -1}" >> "$GH_LOG"
@@ -152,8 +155,19 @@ echo "$*" > "$GH_LOG"; cat "\${@: -1}" >> "$GH_LOG"
       expect(remote("v1.3.0")).toBe(sha);
       expect(runs()).toEqual(["workflow run release.yml --ref v1.3.0"]);
       expect(existsSync(join(dir, "gh"))).toBe(false);
-      expect(run("1.3.0", "alpha", "stable").stdout).toMatch(/already ran/);
+      expect(run("1.3.0", "alpha", "stable").stdout).toMatch(/runs or ran/);
       expect(runs()).toHaveLength(1);
+    });
+
+    test("a build that failed or was cancelled is started again, a running one is not", () => {
+      ship(`${BUILD}  workflow_dispatch:\n${JOB}`);
+      expect(run("1.3.0", "alpha", "stable").status).toBe(0);
+      const state = (s) => { writeFileSync(join(dir, "gh.state"), s); const r = run("1.3.0", "alpha", "stable"); expect(r.stderr).not.toMatch(/::error::/); return runs().length; };
+      expect(state('"in_progress","conclusion":""')).toBe(1);
+      expect(state('"queued","conclusion":null')).toBe(1);
+      expect(state('"completed","conclusion":"failure"')).toBe(2);
+      expect(state('"completed","conclusion":"cancelled"')).toBe(3);
+      expect(state('"completed","conclusion":"success"')).toBe(3);
     });
 
     test("a failed start fails the run, and the repeat starts it", () => {

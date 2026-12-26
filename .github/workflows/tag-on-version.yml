@@ -155,8 +155,9 @@ jobs:
           fi
           while read -r file tag _; do
             [ -n "$file" ] || continue
-            runs="$(gh run list --workflow "$file" --branch "$tag" --limit 1 --json databaseId --jq length)" || die "Could not read the runs of ${file}; run this again"
-            if [ "$runs" != "0" ]; then echo "${file} already ran on ${tag}."; continue; fi
+            # A failed or cancelled run built nothing: only a running or a successful one counts.
+            runs="$(gh run list --workflow "$file" --branch "$tag" --limit 50 --json status,conclusion --jq 'map(select(.status != "completed" or .conclusion == "success")) | length')" || die "Could not read the runs of ${file}; run this again"
+            if [ "$runs" != "0" ]; then echo "${file} runs or ran on ${tag}."; continue; fi
             gh workflow run "$file" --ref "$tag" || die "${file} could not be started on ${tag}; run this again"
             echo "Started ${file} on ${tag}."
           done <<< "$STARTERS"

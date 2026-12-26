@@ -102,7 +102,9 @@ describe.skipIf(process.platform === "win32")("tag-on-version.yml script", { tim
     work = join(dir, "work");
     mkdirSync(join(dir, "bin")); mkdirSync(work);
     writeFileSync(join(dir, "bin", "gh"), `#!/bin/bash
-if [ "$1 $2" = "run list" ]; then if [ -f "$GH_LOG" ]; then echo 1; else echo 0; fi; exit 0; fi
+if [ "$1 $2" = "run list" ]; then
+  if [ -f "$GH_LOG" ]; then echo "[{\\"status\\":\\"completed\\",\\"conclusion\\":\\"$GH_CONCLUSION\\"}]"; else echo "[]"; fi | jq "\${@: -1}"; exit 0
+fi
 [ -z "$GH_REFUSE" ] || exit 1
 echo "$*" >> "$GH_LOG"
 `);
@@ -144,7 +146,12 @@ echo "$*" >> "$GH_LOG"
     setUp(`${BUILD}  workflow_dispatch:\n`);
     expect(run({ GH_REFUSE: "1" }).status).not.toBe(0);
     expect(run().stdout).toMatch(/nothing to do/);
+    const once = "workflow run release.yml --ref v1.2.0";
     expect(run({ GITHUB_RUN_ATTEMPT: "2" }).status).toBe(0);
-    expect(started()).toBe("workflow run release.yml --ref v1.2.0");
+    expect(started()).toBe(once);
+    expect(run({ GITHUB_RUN_ATTEMPT: "2", GH_CONCLUSION: "success" }).stdout).toMatch(/runs or ran/);
+    expect(started()).toBe(once);
+    expect(run({ GITHUB_RUN_ATTEMPT: "2", GH_CONCLUSION: "failure" }).status).toBe(0);
+    expect(started()).toBe(`${once}\n${once}`);
   });
 });
