@@ -1,0 +1,35 @@
+name: Cloud container tests
+
+# The hooks as a claude.ai cloud container runs them (Linux, empty home, session
+# started above the clone), plus the proof that the same hooks answer as before on
+# the person's computer. The Windows shards of ci-suite run the same test file.
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-cloud-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cloud:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Run the cloud tests
+        run: npx vitest run plugins/devops/hooks/cloud

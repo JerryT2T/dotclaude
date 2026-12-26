@@ -41,6 +41,8 @@ process.env.SECRET_INVENTORY_HOME = path.join(root, "inventory-home");
 // title-pending.js keeps titles of headless runs: never into (or from) the real ~/.claude.
 process.env.DEVOPS_TITLE_PENDING_DIR = path.join(root, "title-pending");
 for (const k of ["CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_HOST_SESSION_ID", "CODEX_COMPANION_SESSION_ID"]) delete process.env[k];
+// Run from a cloud container, the suite still tests the computer: a suite that means the cloud sets the variable itself.
+delete process.env.CLAUDE_CODE_REMOTE;
 // The machine's real backlog report would add a 📋 point to every card a test renders: a per-file empty one.
 if (!process.env.DEVOPS_BACKLOG_REPORT) process.env.DEVOPS_BACKLOG_REPORT = path.join(root, "backlog-report.json");
 process.env.CLAUDE_PLUGIN_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "plugins", "devops");
