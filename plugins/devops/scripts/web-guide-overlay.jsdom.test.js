@@ -855,6 +855,30 @@ describe("the panel on a foreign page", () => {
     expect(rule(".chip")).toContain("flex-wrap:wrap");
   });
 
+  test("a low window puts the panel beside the button, inside the window", () => {
+    const p = windowOf(640, 180);
+    const s = inline(p, ".panel");
+    expect(px(s.maxHeight)).toBe(164);
+    expect(px(s.bottom)).toBe(8);
+    expect(px(s.right)).toBe(24 + 56 + 12);
+    // Too narrow for that: over the button, still inside.
+    const q = inline(windowOf(320, 200), ".panel");
+    expect(px(q.maxHeight) + px(q.bottom)).toBeLessThanOrEqual(200 - 8);
+  });
+
+  test("a new step shows its instruction first: focus does not scroll the panel", () => {
+    const p = page();
+    const calls = [];
+    const orig = p.w.HTMLElement.prototype.focus;
+    p.w.HTMLElement.prototype.focus = function (o) { calls.push(o); return orig.call(this, o); };
+    p.api().setStep(STEP, TOKEN);
+    expect(calls).toEqual([{ preventScroll: true }]);
+  });
+
+  test("the abort question scrolls when the panel is lower than it", () => {
+    expect(rule(".confirm")).toContain("overflow:auto");
+  });
+
   test("the page's own zoom is undone for the overlay", () => {
     const p = page();
     Object.defineProperty(p.w.document.documentElement, "currentCSSZoom", { value: 2 });

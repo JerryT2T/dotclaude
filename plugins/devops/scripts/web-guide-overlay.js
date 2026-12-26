@@ -425,8 +425,9 @@
     ".comment input.f{margin:0;flex:1;min-width:0;padding:6px 8px;font-size:13px}",
     ".note{background:#eef2ff;color:#1e1b4b;border-radius:8px;padding:8px 10px;font-size:13px;line-height:1.4;margin:0 0 10px}",
     // Abort confirmation: a modal layer over the panel, opened by the header ×.
-    ".confirm{position:absolute;inset:0;background:rgba(17,17,17,.45);display:flex;align-items:center;justify-content:center;padding:16px;border-radius:12px;z-index:1}",
-    ".confirm .card{background:#fff;border-radius:10px;padding:14px;box-shadow:0 8px 30px rgba(0,0,0,.35);width:100%}",
+    ".confirm{position:absolute;inset:0;background:rgba(17,17,17,.45);display:flex;align-items:flex-start;overflow:auto;justify-content:center;padding:16px;border-radius:12px;z-index:1}",
+    // A panel lower than the card scrolls inside the layer; the auto margin keeps the card's top reachable.
+    ".confirm .card{background:#fff;border-radius:10px;padding:14px;box-shadow:0 8px 30px rgba(0,0,0,.35);width:100%;margin:auto 0}",
     ".confirm .row{display:flex;gap:8px;justify-content:flex-end;margin-top:10px;flex-wrap:wrap}",
     ".danger{background:#b91c1c;color:#fff}",
     "input.f,textarea.f{width:100%;font:inherit;padding:8px;border:1px solid #ccc;border-radius:8px;margin-bottom:8px}",
@@ -719,8 +720,8 @@
       edgeTabBtn.textContent = "▴";
     }
   }
-
     undoPageZoom();
+
   // Fix 3: the panel is placed relative to the FAB (never a fixed offset),
   // flipping above/below as space allows and clamping fully inside the
   // viewport (8px margin) with a max-height capped to the space actually
@@ -783,6 +784,19 @@
       // matching click to `el`, never to the child (#516).
       if (startsOnInteractive(el, e)) return;
       dragging = true;
+    // Neither side of the FAB has room (a low window, a high zoom): use the full
+    // height next to the FAB, or over it when the window is narrow as well.
+    var space = Math.max(spaceAbove, spaceBelow);
+    if (space < 200) {
+      var beside = vw - pos.right - FAB - GAP - M >= panelW ? pos.right + FAB + GAP
+        : pos.right - GAP - M >= panelW ? pos.right - GAP - panelW : -1;
+      if (beside >= 0 || space < 160) {
+        if (beside >= 0) right = beside;
+        maxH = Math.max(0, vh - M * 2);
+        panel.style.top = above ? "" : M + "px";
+        panel.style.bottom = above ? M + "px" : "";
+      }
+    }
       dragged = false;
       startX = e.clientX;
       startY = e.clientY;
@@ -1666,7 +1680,8 @@
 
     if (focus && focusTarget && focusTarget.focus) {
       try {
-        focusTarget.focus();
+        // In a low window the button lies below the fold: scrolling to it would skip the instruction.
+        focusTarget.focus({ preventScroll: true });
       } catch {}
     }
   }
