@@ -462,6 +462,7 @@
   "writers": {
     "ss.git.sync": [
       "hooks/lib/git-sync-bg.js",
+      "hooks/lib/git-sync-land.js",
       "hooks/lib/knowledge-anchor.js"
     ],
     "ss.concept.resume": [
@@ -476,6 +477,7 @@
     ],
     "stop.git.sync": [
       "hooks/lib/git-sync-bg.js",
+      "hooks/lib/git-sync-land.js",
       "hooks/lib/knowledge-anchor.js"
     ],
     "prompt.knowledge.dispatch": [
@@ -487,6 +489,7 @@
     ],
     "prompt.git.sync": [
       "hooks/lib/git-sync-bg.js",
+      "hooks/lib/git-sync-land.js",
       "hooks/lib/knowledge-anchor.js",
       "hooks/lib/merge-queue.js"
     ],
