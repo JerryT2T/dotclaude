@@ -19,22 +19,28 @@
  *   `git stash`: its list is shared by all worktrees of the repo.
  *
  *   unpark() returns HEAD, the index and the parked files to what they were:
- *   the index as a file, because only its bytes keep staged vs unstaged,
- *   `add -N` and skip-worktree apart, and the overlapping files byte by byte,
- *   because a checkout may have normalised their line endings. Until the last
- *   step the commit is what holds the work, so any doubt (HEAD, index or
- *   worktree are not what the park left) stops before HEAD moves, and the
- *   caller names the commit.
+ *   the index entry by entry, never as a saved file. The entries of files the
+ *   merge rewrote must keep the size git noted then: with the old one, a file
+ *   checked out with CRLF again (autocrlf) shows as modified for good. The
+ *   parked files come back byte by byte, because a checkout may have
+ *   normalised their line endings. Until the last step the commit is what
+ *   holds the work, so any doubt (HEAD, index or worktree are not what the
+ *   park left) stops before HEAD moves, and the caller names the commit.
  *
  *   Interface (CommonJS):
- *     setAside({ run, top, gitDir, noHooks, branch })
+ *     setAside({ run, gitDir, noHooks, branch })
  *       → { ok: true, … } | { ok: false, staged, reason }
- *     putBack(aside, { landed, parked, isBusy })
+ *     putBack(aside, { parked, isBusy })
  *       → { lost: string[], older: string[], ref }  (both empty = all staged
  *       again; `older` = staged versions a parked file has replaced)
+ *     recoverKilled({ run, gitDir, noHooks, branch, isBusy })
+ *       → null | { running: true } | { ok, note }   what a sync that was killed
+ *       between the two halves left behind, put back or named, once
+ *     finished(gitDir)   the caller is through: nothing is left half done
  *     park({ run, top, gitDir, noHooks, source, overlap })
  *       → { ok: true, before, commit, … } | { ok: false, staged, reason }
- *     unpark(parked, { isBusy }) → { ok: true } | { ok: false, reason }
+ *     unpark(parked, { isBusy }) → { ok: true, saved: string[] } | { ok: false, reason }
+ *       `saved` = parked files somebody saved meanwhile, left as they are
  */
 
 const fs = require('fs');
@@ -43,6 +49,15 @@ const { firstErrorLine, releaseKilledIndexLock } = require('./git-sync-recover')
 
 const STAGED_REFS = 'refs/devops/staged/';
 const ABSENT = '000000';
+const PARK_SUBJECT = 'wip(sync): park work before merging';
+/**
+ * The journal: written before the first change, removed by finished(). One
+ * that is still there belongs to a sync that is running, or was killed. It
+ * lies in the git dir of the worktree, so parallel worktrees never meet.
+ */
+const JOURNAL = 'devops-git-sync-parked.json';
+/** Longer than any sync runs: from then on a live pid is somebody else's. */
+const JOURNAL_MAX_AGE_MS = 60 * 60_000;
 /** Above this a file comes back through git's checkout alone, not byte by byte. */
 const SNAPSHOT_MAX_BYTES = 32 * 1024 * 1024;
 const RENAME_TRIES = 10;
@@ -53,29 +68,35 @@ const revParse = (run, rev) => {
 };
 const wait = ms => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
 
+const journalFile = gitDir => path.join(gitDir, JOURNAL);
+function readJournal(gitDir) {
+  try { return JSON.parse(fs.readFileSync(journalFile(gitDir), 'utf8')); } catch { return null; }
+}
+/** False = not written; then nothing may be changed either. */
+function writeJournal(gitDir, data) {
+  const tmp = `${journalFile(gitDir)}.${process.pid}`;
+  try {
+    fs.writeFileSync(tmp, JSON.stringify({ pid: process.pid, at: Date.now(), entries: [], overlap: [], ...readJournal(gitDir), ...data }));
+    return renameOver(tmp, journalFile(gitDir));
+  } catch { return false; }
+}
+function finished(gitDir) {
+  try { fs.unlinkSync(journalFile(gitDir)); } catch { /* there was nothing to do */ }
+}
+function isAlive(pid) {
+  try { process.kill(pid, 0); return true; } catch (e) { return Boolean(e) && e.code === 'EPERM'; }
+}
+
 function snapshotFiles(top, files) {
   const out = [];
   for (const file of files) {
     try {
       const abs = path.join(top, file);
       const st = fs.lstatSync(abs);
-      if (st.isFile() && st.size <= SNAPSHOT_MAX_BYTES) out.push({ abs, bytes: fs.readFileSync(abs), mode: st.mode & 0o777 });
+      if (st.isFile() && st.size <= SNAPSHOT_MAX_BYTES) out.push({ file, abs, bytes: fs.readFileSync(abs), mode: st.mode & 0o777 });
     } catch { /* deleted or unreadable: git's own copy has to do */ }
   }
   return out;
-}
-
-function snapshotIndex(run, top) {
-  // --git-path honours a linked worktree and GIT_INDEX_FILE alike.
-  const r = run(['rev-parse', '--git-path', 'index']);
-  if (!r.ok) return null;
-  const file = path.resolve(top, r.out.replace(/\r?\n$/, ''));
-  try {
-    const st = fs.statSync(file);
-    return { file, bytes: fs.readFileSync(file), mtimeMs: st.mtimeMs, mode: st.mode & 0o777 };
-  } catch {
-    return null;
-  }
 }
 
 /** Renaming over a file another process has open fails on Windows for a moment. */
@@ -86,33 +107,6 @@ function renameOver(from, to) {
       wait(100);
     }
   }
-}
-
-/**
- * Put the index file back, under git's own lock, if it still holds `tree` —
- * otherwise somebody staged something since, and that stays. `commitStep` runs
- * between the check and the swap; its undo function takes it back should the
- * swap fail. Returns null, or why the index was left alone.
- */
-function restoreIndex({ run, index, tree }, commitStep = () => ({ ok: true })) {
-  const lock = `${index.file}.lock`;
-  let fd;
-  try { fd = fs.openSync(lock, 'wx', index.mode); } catch { return 'the index is locked'; } // not ours: hands off
-  const giveUp = reason => { try { fs.unlinkSync(lock); } catch { /* gone */ } return reason; };
-  try {
-    try { fs.writeFileSync(fd, index.bytes); } finally { fs.closeSync(fd); }
-    // The old time belongs to the content: git re-reads a file only when it is
-    // not older than the index, so a fresh time would hide an edit made in the
-    // same second as the `git add` before it. Rounded down = checked once more.
-    const t = Math.floor(index.mtimeMs / 1000);
-    fs.utimesSync(lock, t, t);
-  } catch { return giveUp('the index could not be written'); }
-  if (!run(['diff', '--cached', '--quiet', '--ignore-submodules=none', tree]).ok) return giveUp('the index changed meanwhile');
-  const step = commitStep();
-  if (!step.ok) return giveUp(step.reason);
-  if (renameOver(lock, index.file)) return null;
-  if (step.undo) step.undo();
-  return giveUp('the index could not be written');
 }
 
 /** `git update-index` with its input, releasing the lock of a killed call. */
@@ -150,22 +144,25 @@ function stagedEntries(run) {
   return out;
 }
 
-function setAside({ run, top, gitDir, noHooks, branch }) {
+function setAside({ run, gitDir, noHooks, branch }) {
   const entries = stagedEntries(run);
   if (!entries) return { ok: false, reason: 'staged changes unreadable' };
   if (!entries.length) return { ok: true, entries };
   const before = revParse(run, 'HEAD');
-  const index = snapshotIndex(run, top);
   const written = run(['write-tree']);
-  if (!before || !index || !written.ok) return { ok: false, reason: 'staged changes unreadable' };
+  if (!before || !written.ok) return { ok: false, reason: 'staged changes unreadable' };
   const tree = written.out.trim();
   // One ref per staged state: a kept one is never overwritten by the next sync.
   const ref = `${STAGED_REFS}${branch}/${tree.slice(0, 12)}`;
   if (!run([...noHooks, 'update-ref', ref, tree]).ok) return { ok: false, reason: 'staged changes could not be saved' };
-  const aside = { ok: true, run, gitDir, noHooks, entries, before, index, tree, ref };
+  if (!writeJournal(gitDir, { branch, before, entries, tree, ref })) {
+    run([...noHooks, 'update-ref', '-d', ref, tree]);
+    return { ok: false, reason: 'staged changes could not be saved' };
+  }
+  const aside = { ok: true, run, gitDir, noHooks, entries, before, tree, ref };
   const res = writeEntries(run, gitDir, entries.map(e => e.head));
   if (res.ok) return aside;
-  const back = putBack(aside, { landed: false, isBusy: () => false });
+  const back = putBack(aside, { isBusy: () => false });
   return {
     ok: false,
     staged: back.lost.length > 0,
@@ -174,11 +171,10 @@ function setAside({ run, top, gitDir, noHooks, branch }) {
   };
 }
 
-function putBack({ run, gitDir, noHooks, entries, before, index, tree, ref }, { landed, parked = null, isBusy }) {
+function putBack({ run, gitDir, noHooks, entries, tree, ref }, { parked = null, isBusy }) {
   if (!entries.length) return { lost: [], older: [], ref: null };
   const done = () => { run([...noHooks, 'update-ref', '-d', ref, tree]); return { lost: [], older: [], ref: null }; };
   if (isBusy()) return { lost: entries.map(e => e.file), older: [], ref };
-  if (!landed && revParse(run, 'HEAD') === before && restoreIndex({ run, index, tree: before }) === null) return done();
 
   // Entry by entry onto the new index — each only where the index still holds
   // what the set-aside left there, so nothing staged since is overwritten.
@@ -207,15 +203,35 @@ function putBack({ run, gitDir, noHooks, entries, before, index, tree, ref }, { 
   return lost.length || older.length ? { lost, older, ref } : done();
 }
 
-function park({ run, top, gitDir, noHooks, source, overlap }) {
+/** The blob of each of `files` in `rev`: Map of file → { file, mode, id }, null where it is absent. */
+function treeEntries(run, rev, files) {
+  const out = new Map(files.map(f => [f, null]));
+  const r = run(['ls-tree', '-r', '-z', rev]);
+  if (!r.ok) return null; // never "all absent": that would be written as deletions
+  for (const rec of r.out.split('\0')) {
+    const m = /^(\d{6}) \w+ ([0-9a-f]+)\t([\s\S]+)$/.exec(rec);
+    if (m && out.has(m[3])) out.set(m[3], { file: m[3], mode: m[1], id: m[2] });
+  }
+  return out;
+}
+const blobsOf = entries => entries && new Map([...entries].map(([f, e]) => [f, e && e.id]));
+
+/** Take `files` in the index back to `before`, if it still holds `tree`: what was staged since stays. */
+function unstage({ run, gitDir, tree, before, files }) {
+  const entries = treeEntries(run, before, files);
+  if (!entries) return false;
+  const old = [...entries].map(([file, e]) => e || { file, mode: ABSENT, id: '0'.repeat(40) });
+  return run(['diff', '--cached', '--quiet', '--ignore-submodules=none', tree]).ok && writeEntries(run, gitDir, old).ok;
+}
+
+function park({ run, top, gitDir, noHooks, branch, source, overlap }) {
   const before = revParse(run, 'HEAD');
-  const index = snapshotIndex(run, top);
-  if (!before || !index) return { ok: false, reason: 'HEAD or index unreadable' };
-  const files = snapshotFiles(top, overlap);
+  if (before && !writeJournal(gitDir, { branch, before, overlap })) return { ok: false, reason: 'the git dir is not writable' };
+  if (!before) return { ok: false, reason: 'HEAD unreadable' };
 
   let tree = null; // what the index holds after our last write to it
   const refuse = (what, res) => {
-    const left = tree ? restoreIndex({ run, index, tree }) : null;
+    const left = tree && !unstage({ run, gitDir, tree, before, files: overlap }) ? 'the index changed or is locked' : '';
     return {
       ok: false,
       staged: Boolean(left),
@@ -230,31 +246,38 @@ function park({ run, top, gitDir, noHooks, source, overlap }) {
   const written = run(['write-tree']);
   if (!written.ok) return refuse('stage', written);
   tree = written.out.trim();
-  const blobs = new Map(overlap.map(f => [f, null]));
-  for (const rec of (run(['ls-tree', '-r', '-z', tree]).out).split('\0')) {
-    const m = /^\d{6} \w+ ([0-9a-f]+)\t([\s\S]+)$/.exec(rec);
-    if (m && blobs.has(m[2])) blobs.set(m[2], m[1]);
-  }
+  const blobs = blobsOf(treeEntries(run, tree, overlap));
+  if (!blobs) return refuse('read', { err: '' });
   // Only the index differed and the file is HEAD's again: nothing to commit.
   if (tree === revParse(run, 'HEAD^{tree}')) return { ok: true, empty: true, blobs };
 
   const startedAt = Date.now();
-  const res = run([...noHooks, 'commit', '--no-verify', '--no-gpg-sign', '-m', `wip(sync): park work before merging ${source}`, '--quiet']);
+  const res = run([...noHooks, 'commit', '--no-verify', '--no-gpg-sign', '-m', `${PARK_SUBJECT} ${source}`, '--quiet']);
   const commit = revParse(run, 'HEAD');
   // A commit cut off after its ref update is made all the same.
   const made = commit && commit !== before && revParse(run, `${commit}^`) === before && revParse(run, `${commit}^{tree}`) === tree;
   if (!res.ok) releaseKilledIndexLock({ gitDir, startedAt, timedOut: res.timedOut });
+  // Copied only now, and kept only where the copy is what the commit holds: a
+  // file saved since the staging is newer, and an old copy must not replace it.
+  const files = made ? snapshotFiles(top, overlap).filter(({ file, bytes }) => {
+    const h = run(['hash-object', '--stdin', `--path=${file}`], { input: bytes });
+    return h.ok && h.out.trim() === blobs.get(file);
+  }) : [];
   if (!made) return refuse('park', res);
-  return { ok: true, run, noHooks, before, commit, index, files, blobs };
+  return { ok: true, run, gitDir, noHooks, before, commit, files, blobs };
 }
 
-function unpark({ empty, run, noHooks, before, commit, index, files, blobs }, { isBusy }) {
-  if (empty) return { ok: true };
+function unpark({ empty, run, gitDir, noHooks, before, commit, files, blobs }, { isBusy }) {
+  if (empty) return { ok: true, saved: [] };
   const no = reason => ({ ok: false, reason });
   if (isBusy()) return no('another git operation is in progress');
   if (revParse(run, 'HEAD') !== commit) return no('HEAD moved meanwhile');
   // The parked files must be on disk as the commit holds them. Where one is
   // not, the commit may be the only place left with the user's version.
+  // Read before that check: these are the bytes git's checkout left. A save
+  // after it shows as a difference below, and the copy is not written over it.
+  const read = abs => { try { return fs.readFileSync(abs); } catch { return null; } };
+  const checkedOut = new Map(files.map(({ abs }) => [abs, read(abs)]));
   const diff = run(['diff', '--name-only', '-z', '--ignore-submodules=dirty', commit]);
   if (!diff.ok) return no('worktree state unreadable');
   const other = diff.out.split('\0').filter(f => blobs.has(f));
@@ -262,18 +285,23 @@ function unpark({ empty, run, noHooks, before, commit, index, files, blobs }, { 
 
   // Compare-and-swap both ways: a HEAD somebody else moved is left alone.
   const moveHead = (to, from) => run([...noHooks, 'update-ref', '-m', 'git-sync: put parked work back', 'HEAD', to, from]).ok;
-  const left = restoreIndex({ run, index, tree: commit }, () => (moveHead(before, commit)
-    ? { ok: true, undo: () => moveHead(commit, before) }
-    : { ok: false, reason: 'HEAD could not be moved back' }));
-  if (left) return no(left);
+  if (!run(['diff', '--cached', '--quiet', '--ignore-submodules=none', commit]).ok) return no('the index changed meanwhile');
+  if (!moveHead(before, commit)) return no('HEAD could not be moved back');
+  if (!unstage({ run, gitDir, tree: commit, before, files: [...blobs.keys()] })) {
+    if (moveHead(commit, before)) return no('the index is locked');
+  }
 
-  for (const { abs, bytes, mode } of files) {
+  const saved = [];
+  for (const { file, abs, bytes, mode } of files) {
+    const was = checkedOut.get(abs);
+    const now = read(abs);
+    if (!was || !now || !now.equals(was)) { saved.push(file); continue; }
     try {
-      if (!fs.readFileSync(abs).equals(bytes)) fs.writeFileSync(abs, bytes);
+      if (!now.equals(bytes)) fs.writeFileSync(abs, bytes);
       if ((fs.statSync(abs).mode & 0o777) !== mode) fs.chmodSync(abs, mode);
     } catch { /* git's checkout of the same content stays */ }
   }
-  return { ok: true };
+  return { ok: true, saved };
 }
 
 /**
@@ -299,4 +327,51 @@ function keepIgnored(top, files) {
   };
 }
 
-module.exports = { setAside, putBack, park, unpark, keepIgnored };
+/**
+ * The other half of a sync that was killed. Everything goes entry by entry
+ * and only where the repo still is as that sync left it; the rest is named,
+ * with the commit or ref that holds it, and named once.
+ */
+function recoverKilled({ run, gitDir, noHooks, branch, isBusy }) {
+  const j = readJournal(gitDir);
+  if (!j) { finished(gitDir); return null; } // absent, or cut off while written: before any change
+  if (Date.now() - j.at < JOURNAL_MAX_AGE_MS && j.pid !== process.pid && isAlive(j.pid)) return { running: true };
+
+  const staged = j.ref ? `the staged changes it had set aside are in ${j.ref} (\`git show ${j.ref}:<path>\`)` : '';
+  const named = (...parts) => ({ ok: false, note: ['an earlier sync was cut off', ...parts, staged].filter(Boolean).join('; ') });
+  if (isBusy()) {
+    // Perhaps its own half-done merge, perhaps the user already works on it.
+    if (j.named) return null;
+    writeJournal(gitDir, { named: true });
+    return named('a merge is still open here: finish it or run `git merge --abort`');
+  }
+  const wip = run(['log', '--first-parent', '--format=%H %s', `${j.before}..HEAD`]).out.split('\n')
+    .find(l => l.slice(41).startsWith(PARK_SUBJECT));
+  const commit = j.overlap.length && wip ? wip.slice(0, 40) : '';
+  const inCommit = commit ? `your uncommitted work is in local commit ${commit.slice(0, 7)}` : '';
+  if (j.branch !== branch || !run(['merge-base', '--is-ancestor', j.before, 'HEAD']).ok) {
+    finished(gitDir);
+    return staged || inCommit ? named(inCommit) : null;
+  }
+
+  const blobs = commit ? blobsOf(treeEntries(run, commit, j.overlap)) : null;
+  if (commit && !blobs) return named(inCommit); // unreadable now: the journal stays for the next run
+  let back = null;
+  if (commit && revParse(run, 'HEAD') === commit) back = unpark({ run, gitDir, noHooks, before: j.before, commit, files: [], blobs }, { isBusy });
+  const { lost, older } = putBack(
+    { run, gitDir, noHooks, entries: j.entries, tree: j.tree, ref: j.ref },
+    { parked: back && back.ok ? null : blobs, isBusy },
+  );
+  finished(gitDir);
+  const kept = [...lost, ...older];
+  if ((back && !back.ok) || lost.length) return named(back && !back.ok ? `${inCommit} (${back.reason})` : inCommit, lost.length ? `not staged again: ${lost.join(', ')}` : '');
+  if (!commit && !j.entries.length) return null; // killed before it changed anything
+  return {
+    ok: true,
+    note: ['an earlier sync was cut off', back ? 'your uncommitted work is back as it was' : inCommit,
+      j.entries.length ? 'staged changes are staged again' : '', kept.length ? `an older staged version of ${kept.join(', ')} is kept in ${j.ref}` : '',
+    ].filter(Boolean).join('; '),
+  };
+}
+
+module.exports = { recoverKilled, finished, setAside, putBack, park, unpark, keepIgnored };

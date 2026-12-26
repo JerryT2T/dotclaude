@@ -25,9 +25,9 @@ const { execFileSync } = require('child_process');
 const { existsSync, readFileSync, writeFileSync } = require('fs');
 const { join } = require('path');
 const {
-  writeTimeoutMs, gitRunner, firstErrorLine, headState, releaseKilledIndexLock, restoreIncomingTree,
+  writeTimeoutMs, gitRunner, firstErrorLine, refusedFiles, headState, releaseKilledIndexLock, restoreIncomingTree,
 } = require('../hooks/lib/git-sync-recover');
-const { setAside, putBack, park, unpark } = require('../hooks/lib/git-sync-park');
+const { recoverKilled, finished, setAside, putBack, park, unpark } = require('../hooks/lib/git-sync-park');
 const { guardIgnored } = require('../hooks/lib/git-ignored-overlap');
 const { parseUnmerged, hasMarkerConflict, resolveText } = require('../hooks/lib/git-sync-conflicts');
 
@@ -39,12 +39,16 @@ let cwd = process.cwd();
 // The background spawner never passes it — silence stays its "nothing to say".
 const EXPLAIN = process.argv.includes('--explain');
 
+/** What a killed earlier sync left behind, as a report line; said on every way out. */
+let leftover = '';
+
 /**
  * Exit quietly — or, under --explain, say why nothing was merged.
  * `=` marks a state with nothing to merge; `– skipped:` a sync that stepped
  * aside although the branch may well be behind.
  */
 function quit(reason, { nothingToDo = false } = {}) {
+  if (leftover) emit(leftover);
   if (EXPLAIN) {
     process.stdout.write(`[git-sync] ${nothingToDo ? `= ${reason}` : `– skipped: ${reason}`}\n`);
   }
@@ -262,8 +266,11 @@ function shipInFlight() {
   }
 }
 
-if (repoBusy()) quit('a merge/rebase/cherry-pick is in progress or the index has unmerged entries');
 if (shipInFlight()) quit('a /do-ship run owns this worktree');
+const recovered = recoverKilled({ run: gitWrite, gitDir, noHooks: NO_HOOKS, branch, isBusy: repoBusy });
+if (recovered && recovered.running) quit('another sync is running in this worktree');
+if (recovered) leftover = `${recovered.ok ? '✓' : '✗'} earlier-sync → ${branch}: ${recovered.note}`;
+if (repoBusy()) quit('a merge/rebase/cherry-pick is in progress or the index has unmerged entries');
 
 // Ensure diff3 is set for meaningful conflict markers
 const conflictStyle = git(['config', '--get', 'merge.conflictstyle']);
@@ -400,6 +407,11 @@ function undoFailedMerge({ source, count, merge, lock, preHead }) {
       : `merge refused, no conflicted files${why ? ` — ${why}` : ''}`);
   }
 
+  // Refused before the first write: nothing to put back, and the file git
+  // names holds somebody's newer content. Never offer a command that drops it.
+  const refused = merge.timedOut ? null : refusedFiles(merge.err);
+  if (refused && refused.length) return fail(`not merged, ${listPaths(refused)} changed meanwhile or is in the way; the file is untouched`);
+
   if (!top) return fail(`${cause} — work tree root unreadable, check \`git status\``);
   const rec = restoreIncomingTree({ run, top, preHead, source });
   const undone = rec.restored.length + rec.removed.length;
@@ -408,7 +420,7 @@ function undoFailedMerge({ source, count, merge, lock, preHead }) {
   if (rec.manual.length) {
     return fail(
       `${cause} mid-checkout — put ${undone} file(s) back${lockNote}; needs manual repair: ${listPaths(rec.manual)} ` +
-      `(compare with \`git show ${source}:<path>\`, restore with \`git checkout HEAD -- <path>\`)`
+      `(compare with \`git show ${source}:<path>\` and \`git show HEAD:<path>\`; neither matches, so it may hold your own newer edit)`
     );
   }
   if (undone) return fail(`${cause} mid-checkout — worktree restored to ${preHead.slice(0, 7)} (${undone} file(s)${lockNote}); the next sync retries`);
@@ -452,6 +464,7 @@ function tryMerge(source, { ffOnly = false } = {}) {
 
   if (ffOnly && overlap.length) return { source, skipped: `uncommitted changes overlap the incoming merge: ${listPaths(overlap)}` };
   const result = mergeAroundWork(source, count, { ffOnly, overlap });
+  finished(gitDir); // whatever could not be put back is named in the result
   ignored.restore();
   return result;
 }
@@ -469,10 +482,10 @@ function mergeAroundWork(source, count, { ffOnly, overlap }) {
 
   // A refusal that left the index changed is news, not a quiet skip.
   const refused = r => (r.staged ? { source, commits: count, failed: true, reason: r.reason } : { source, skipped: r.reason });
-  const opts = { run: gitWrite, top: cwd, gitDir, noHooks: NO_HOOKS };
-  const aside = setAside({ ...opts, branch });
+  const opts = { run: gitWrite, top: cwd, gitDir, noHooks: NO_HOOKS, branch };
+  const aside = setAside(opts);
   if (!aside.ok) return refused(aside);
-  const restage = o => {
+  const restage = (o = {}) => {
     const { lost, older, ref } = putBack(aside, { ...o, isBusy: repoBusy });
     return {
       lost: lost.length ? `could not stage ${listPaths(lost)} again; the staged state is kept in ${ref}: \`git show ${ref}:<path>\`` : '',
@@ -482,7 +495,7 @@ function mergeAroundWork(source, count, { ffOnly, overlap }) {
 
   const parked = overlap.length ? park({ ...opts, source, overlap }) : { ok: true, empty: true };
   if (!parked.ok) {
-    const { lost } = restage({ landed: false });
+    const { lost } = restage();
     return refused({
       staged: parked.staged || Boolean(lost),
       reason: `uncommitted changes overlap the incoming merge: ${listPaths(overlap)} (${parked.reason})${lost ? ` — ${lost}` : ''}`,
@@ -491,14 +504,14 @@ function mergeAroundWork(source, count, { ffOnly, overlap }) {
 
   const result = mergeSource(source, count, { ffOnly });
   if (landed(result)) {
-    const { lost, older } = restage({ landed: true, parked: parked.blobs });
+    const { lost, older } = restage({ parked: parked.blobs });
     return { ...result, parked: !parked.empty, stagedLost: lost, stagedOlder: older };
   }
 
   // The merge did not land, so the commit made for it has no reason to stay.
   const back = unpark(parked, { isBusy: repoBusy });
   if (back.ok && !parked.empty) writeIntentSnapshot(); // it pointed at the commit just taken back
-  const { lost, older } = restage({ landed: false, parked: back.ok ? null : parked.blobs });
+  const { lost, older } = restage({ parked: back.ok ? null : parked.blobs });
   const trouble = [
     back.ok ? '' : `your uncommitted work stays parked in local commit ${parked.commit.slice(0, 7)} (${back.reason})`, lost, older,
   ].filter(Boolean).join('; ');
@@ -508,7 +521,9 @@ function mergeAroundWork(source, count, { ffOnly, overlap }) {
       ? { source, commits: count, failed: true, reason: result.skipped, workNote: trouble }
       : { ...result, workNote: trouble };
   }
-  return parked.empty ? result : { ...result, workNote: 'your uncommitted work is back as it was' };
+  if (parked.empty) return result;
+  const saved = back.saved.length ? ` (${listPaths(back.saved)} was saved meanwhile and is left as saved)` : '';
+  return { ...result, workNote: `your uncommitted work is back as it was${saved}` };
 }
 
 /** Why the index must not be written right now, or null. */
@@ -700,7 +715,7 @@ if (!sources.length) {
 if (!ON_MAIN) gitRunner({ cwd, timeoutMs: Math.min(FETCH_TIMEOUT_MS, 5000), env: GIT_ENV })(['fetch', origin, `${MAIN}:${MAIN}`, '--quiet']);
 
 // Merge each parent into current branch (root → closest parent)
-const messages = EXPLAIN ? [...fetchSkips] : [];
+const messages = [...(leftover ? [leftover] : []), ...(EXPLAIN ? fetchSkips : [])];
 /** Parents whose merge landed (commits came in) — input of the survival check. */
 const mergedResults = [];
 let anySkipped = fetchSkips.length > 0;
@@ -789,8 +804,10 @@ if (!anySkipped && process.env.DEVOPS_GIT_SYNC_TIP_FILE && process.env.DEVOPS_GI
   try { writeFileSync(process.env.DEVOPS_GIT_SYNC_TIP_FILE, process.env.DEVOPS_GIT_SYNC_TIP, 'utf8'); } catch { /* retried next window */ }
 }
 
-if (messages.length) {
-  const line = `[git-sync] ${messages.join(' | ')}\n`;
+if (messages.length) emit(messages.join(' | '));
+
+function emit(text) {
+  const line = `[git-sync] ${text}\n`;
 
   // Background mode (hooks/lib/git-sync-bg.js): the caller detached this process
   // and is not reading stdout — it polls a result file on the next user turn.

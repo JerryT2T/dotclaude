@@ -300,3 +300,13 @@ describe("gitRunner — env forwarding (AUD-C059)", { timeout: SPAWN_TEST_MS }, 
     expect(res.out.trim()).toBe(a.preHead);
   });
 });
+
+describe("refusedFiles — git said no before it wrote anything", () => {
+  test("names the files of every wording, null for any other failure", () => {
+    expect(R.refusedFiles("error: Your local changes to the following files would be overwritten by merge:\n\ta b.txt\n\tc.txt\nPlease commit your changes\nAborting\n")).toEqual(["a b.txt", "c.txt"]);
+    expect(R.refusedFiles("error: The following untracked working tree files would be overwritten by merge:\r\n\tx\r\n")).toEqual(["x"]);
+    expect(R.refusedFiles("error: Entry 'intent.txt' not uptodate. Cannot merge.\n")).toEqual(["intent.txt"]);
+    expect(R.refusedFiles("error: unable to create file x: Permission denied\n")).toBeNull();
+    expect(R.refusedFiles("")).toBeNull();
+  });
+});

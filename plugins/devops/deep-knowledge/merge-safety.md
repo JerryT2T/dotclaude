@@ -385,7 +385,9 @@ branch current while the user works:
   conflicts or fails, HEAD, index (staged vs. unstaged) and files go back to
   what they were and the report says so. When that is not safe (HEAD, index or
   worktree changed meanwhile), the commit stays and the report names it
-  (`hooks/lib/git-sync-park.js`).
+  (`hooks/lib/git-sync-park.js`). A sync killed in between leaves a journal in
+  the git dir; the next run puts the work back or names the commit and ref that
+  hold it (`earlier-sync → <branch>`), and steps aside while the other still runs.
 - After each sync merge the survival check runs; open decisions go to
   `.claude/merge-queue.json` (runtime, ignored) and are shown by
   `prompt.git.sync` as turn context. The ship gate recomputes from git and
