@@ -144,6 +144,11 @@ tags anything (`mcp-server/ship/lib/stable-gate.js`):
 | `suite` | the `suite` check is green and no other check is red, on this SHA or, as CI runs on PRs only, on the head of the PR it was merged from when both have the identical git tree (no `suite` found = fail) |
 | `latency` | median hook dispatch (PreToolUse and PostToolUse, last 3 UTC days, `~/.claude/devops-hook-telemetry-daily.json`) ≤ 0.5 s (the median's histogram bucket ends at or below 500 ms) |
 
+In a cloud session `mcp` (beyond open issues) and `latency` are "hier nicht
+messbar", which counts as not passed: a container knows nothing about the
+owner's PC. Stable then needs a promotion from the PC or the user's explicit
+override; say so.
+
 Any failure (or an unreadable signal) refuses the promote; the result's `error`
 and `stableGate.criteria` list each criterion with a short detail line. Show
 that list to the user verbatim. The override `force_stable_gate: true` +
