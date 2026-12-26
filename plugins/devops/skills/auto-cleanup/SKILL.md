@@ -204,7 +204,7 @@ is excluded from ALL subsequent steps — classification, recommendations, AND c
      squash).
    - For a `clean` session that is ahead, additionally run the **own-content
      check** Step 3 already prescribes for branches (two-dot diff, status `A`
-     files — `deep-knowledge/investigation.md` § Worktrees): `own_content: true`
+     files — `deep-knowledge/investigation.md` § Aktive Session): `own_content: true`
      when the commits carry files main does not have, else `false` (content is
      fully in main via squash). Display it as an informational badge, never as a lock.
    - For `has-changes`: collect counts (modified, added, untracked files) and
