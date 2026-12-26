@@ -17,6 +17,8 @@ import { leaveShipTurnFor } from "../lib/ship-turn.js";
 import { detectRepoMode, refusesGitWrites, probeTimeoutError } from "../lib/repo-mode.js";
 
 const require = createRequire(import.meta.url);
+const { guardIgnored } = require("../../../hooks/lib/git-ignored-overlap.js");
+const { gitRunner } = require("../../../hooks/lib/git-sync-recover.js");
 
 /**
  * A completed ship moves the session's knowledge anchor to the new base tip:
@@ -115,9 +117,18 @@ export function syncKeptBranch(cwd, branch, base) {
     // A cloud thread goes on working on this very branch. Another ship that landed next to this
     // one makes the trees differ; when merging the branch would add nothing, all of it landed.
     if (process.env.CLAUDE_CODE_REMOTE === "true" && addsNothing(headSha, baseSha, opts)) {
+      // `reset --keep` protects tracked changes only: a local file git ignores (an .env.local) is
+      // overwritten without a word when the base brings one of that name.
+      const top = gitTry(["rev-parse", "--show-toplevel"], opts);
+      if (!top) return { synced: false, reason: "ignored-check-failed: no top level" };
+      const guard = guardIgnored({
+        run: gitRunner({ cwd: top, timeoutMs: 60_000 }), top, source: baseSha, dirty: new Set(dirty.map((l) => l.slice(3))),
+      });
+      if (guard.error) return { synced: false, reason: `ignored-check-failed: ${guard.error}` };
+      if (guard.blocked) return { synced: false, reason: "ignored-overwrite", files: guard.blocked };
       try { gitArgs(["reset", "--keep", baseSha], opts); } catch (e) {
         return { synced: false, reason: `reset failed: ${String(e && e.message).split("\n")[0]}` };
-      }
+      } finally { guard.restore(); }
       gitTry(["branch", "--unset-upstream", branch], opts);
       return { synced: true, from: headSha, to: baseSha };
     }
@@ -236,6 +247,10 @@ export async function handler(params) {
       keepWarnings.push(`Keep-mode: '${branch}' moved to origin/${base} (merged, same tree) — no unpushed commits left`);
     } else if (branchSync.reason === "tree-differs") {
       keepWarnings.push(`Keep-mode: '${branch}' left as is — its tree differs from origin/${base}, so it holds work that did not land`);
+    } else if (branchSync.reason === "ignored-overwrite") {
+      keepWarnings.push(`Keep-mode: everything of '${branch}' landed, but it was not moved to origin/${base}: that would overwrite local files git ignores (${branchSync.files.slice(0, 5).join(", ")}). Move them away, then git reset --keep origin/${base}`);
+    } else if (/^ignored-check-failed/.test(branchSync.reason || "")) {
+      keepWarnings.push(`Keep-mode: '${branch}' was not moved to origin/${base}: could not check whether local files git ignores are in the way`);
     }
     return {
       success: true,
