@@ -265,4 +265,24 @@ describe("user text on the drawn card", () => {
     expect(doc.querySelector(".card-title").getAttribute("style")).toContain("min-width:0");
     expect(doc.querySelector(".card-budget").getAttribute("style")).toContain("flex-wrap:wrap");
   });
+
+  test("an address cut by the point limit is text, not a dead link", () => {
+    const doc = draw({ points: ["Öffne http://localhost:5173/pfad/pf…", "Lies https://e.org/a/b…"] });
+    expect(doc.querySelectorAll(".card-point a, .card-point [role=button]")).toHaveLength(0);
+    expect(doc.querySelector(".card-points").textContent).toContain("http://localhost:5173/pfad/pf…");
+  });
+
+  test("dim text keeps 4.5:1 in the tinted box on a light canvas", () => {
+    const [, hex, pct] = CARD_CLIENT_SOURCE.match(/dim: "color-mix\(in srgb, #(\w{6}) (\d+)%, var\(--text-primary\)\)"/);
+    const rgb = (h) => [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+    const mix = (a, share, b) => a.map((v, i) => v * share + b[i] * (1 - share));
+    const lum = (c) => c.map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+      .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const blue = [55, 138, 221];
+    for (const canvas of ["ffffff", "faf9f5", "f5f4ed"]) {
+      const box = mix(blue, 0.1, mix(blue, 0.06, rgb(canvas))); // decision box on the card surface
+      const text = mix(rgb(hex), pct / 100, rgb("1a1a18"));
+      expect((lum(box) + 0.05) / (lum(text) + 0.05)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
 });

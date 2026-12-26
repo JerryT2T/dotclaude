@@ -371,9 +371,13 @@
   var shadow = host.attachShadow({ mode: "closed" });
 
   var CSS_TEXT = [
-    ":host{all:initial;position:fixed;inset:0;z-index:2147483647;pointer-events:none;color-scheme:light dark}",
+    // The page's own rules (`div:empty{display:none}`, `*{letter-spacing:…}`) outrank a plain :host
+    // rule; an !important one inside the shadow tree beats even the page's !important. `all` leaves
+    // direction alone, and the panel's text is German on an RTL page too.
+    ":host{all:initial!important;position:fixed!important;inset:0!important;z-index:2147483647!important;",
+    "  pointer-events:none!important;color-scheme:light dark!important;direction:ltr!important;zoom:var(--wg-zoom,1)!important}",
     "*{box-sizing:border-box}",
-    ".fab,.panel{pointer-events:auto;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:14px;color:#111}",
+    ".fab,.panel{pointer-events:auto;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:14px;color:#111;overflow-wrap:anywhere}",
     ".fab{position:fixed;width:56px;height:56px;border-radius:50%;background:#6d28d9;color:#fff;",
     "  display:flex;align-items:center;justify-content:center;box-shadow:0 4px 14px rgba(0,0,0,.35);",
     "  cursor:grab;touch-action:none;border:none;font-weight:700}",
@@ -397,8 +401,8 @@
     // #514: location breadcrumb, copy chips, local checklist.
     ".loc{background:#f3e8ff;color:#5b21b6;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:700;margin:0 0 10px}",
     ".copylist{display:flex;flex-direction:column;gap:6px;margin:0 0 10px}",
-    ".chip{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#f5f5f7;border-radius:8px;padding:6px 8px}",
-    ".chip code{font-family:ui-monospace,Consolas,monospace;font-size:12px;overflow-wrap:anywhere}",
+    ".chip{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;background:#f5f5f7;border-radius:8px;padding:6px 8px}",
+    ".chip code{flex:1 1 140px;font-family:ui-monospace,Consolas,monospace;font-size:12px;overflow-wrap:anywhere}",
     ".chipbtn{background:#eee;color:#333;border:none;border-radius:6px;padding:4px 8px;font-size:12px;cursor:pointer;flex:none}",
     ".checklist{list-style:none;margin:0 0 10px;padding:0;display:flex;flex-direction:column;gap:6px}",
     ".checklist label{display:flex;gap:6px;align-items:flex-start;font-size:13px}",
@@ -421,8 +425,9 @@
     ".comment input.f{margin:0;flex:1;min-width:0;padding:6px 8px;font-size:13px}",
     ".note{background:#eef2ff;color:#1e1b4b;border-radius:8px;padding:8px 10px;font-size:13px;line-height:1.4;margin:0 0 10px}",
     // Abort confirmation: a modal layer over the panel, opened by the header ×.
-    ".confirm{position:absolute;inset:0;background:rgba(17,17,17,.45);display:flex;align-items:center;justify-content:center;padding:16px;border-radius:12px;z-index:1}",
-    ".confirm .card{background:#fff;border-radius:10px;padding:14px;box-shadow:0 8px 30px rgba(0,0,0,.35);width:100%}",
+    ".confirm{position:absolute;inset:0;background:rgba(17,17,17,.45);display:flex;align-items:flex-start;overflow:auto;justify-content:center;padding:16px;border-radius:12px;z-index:1}",
+    // A panel lower than the card scrolls inside the layer; the auto margin keeps the card's top reachable.
+    ".confirm .card{background:#fff;border-radius:10px;padding:14px;box-shadow:0 8px 30px rgba(0,0,0,.35);width:100%;margin:auto 0}",
     ".confirm .row{display:flex;gap:8px;justify-content:flex-end;margin-top:10px;flex-wrap:wrap}",
     ".danger{background:#b91c1c;color:#fff}",
     "input.f,textarea.f{width:100%;font:inherit;padding:8px;border:1px solid #ccc;border-radius:8px;margin-bottom:8px}",
@@ -679,8 +684,43 @@
     ring.style.width = Math.round(r.width + 12) + "px";
     ring.style.height = Math.round(r.height + 12) + "px";
   }
+  // The panel must not hide the very control it points to: move it to a free
+  // corner, once per step, and never again after the person dragged it there.
+  var movedFor = null;
+  function uncoverTarget() {
+    if (ring.hidden || !targetEl || movedFor === currentStep.id) return;
+    var t = targetEl.getBoundingClientRect();
+    var covered = function () {
+      return [panel, fabButton].some(function (el) {
+        var r = el.getBoundingClientRect();
+        return r.width > 0 && r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top;
+      });
+    };
+    if (!covered()) return;
+    movedFor = currentStep.id;
+    var home = pos, far = 1e6; // applyPosition() clamps to the window
+    var corners = [{ right: far, bottom: home.bottom }, { right: home.right, bottom: far }, { right: far, bottom: far }, { right: 24, bottom: 24 }];
+    for (var i = 0; i < corners.length; i++) {
+      pos = corners[i];
+      applyPosition();
+      if (!covered()) {
+        saveState();
+        return;
+      }
+    }
+    pos = home;
+    applyPosition();
+  }
+
+  // `html{zoom:1.5}` would scale the panel away from the window pixels it is
+  // placed in (and the ring away from its control): undo it for the overlay.
+  function undoPageZoom() {
+    var z = document.documentElement.currentCSSZoom;
+    if (isNum(z) && z > 0) host.style.setProperty("--wg-zoom", String(1 / z));
+  }
 
   function clampPosition() {
+    undoPageZoom();
     var vw = window.innerWidth || 800;
     var vh = window.innerHeight || 600;
     pos.right = clampNum(pos.right, 8, vw - 56 - 8);
@@ -744,6 +784,19 @@
       panel.style.bottom = "";
     }
     var right = clampNum(pos.right, M, Math.max(M, vw - panelW - M));
+    // Neither side of the FAB has room (a low window, a high zoom): use the full
+    // height next to the FAB, or over it when the window is narrow as well.
+    var space = Math.max(spaceAbove, spaceBelow);
+    if (space < 200) {
+      var beside = vw - pos.right - FAB - GAP - M >= panelW ? pos.right + FAB + GAP
+        : pos.right - GAP - M >= panelW ? pos.right - GAP - panelW : -1;
+      if (beside >= 0 || space < 160) {
+        if (beside >= 0) right = beside;
+        maxH = Math.max(0, vh - M * 2);
+        panel.style.top = above ? "" : M + "px";
+        panel.style.bottom = above ? M + "px" : "";
+      }
+    }
     panel.style.right = Math.round(right) + "px";
     panel.style.left = "";
     panel.style.maxHeight = Math.round(maxH) + "px";
@@ -793,6 +846,7 @@
       var dx = e.clientX - startX;
       var dy = e.clientY - startY;
       if (Math.abs(dx) > 4 || Math.abs(dy) > 4) dragged = true;
+      if (dragged && currentStep) movedFor = currentStep.id;
       pos = { right: startRight - dx, bottom: startBottom - dy };
       applyPosition();
     });
@@ -1034,6 +1088,7 @@
     openStep(plan[p], auto);
     findTarget();
     placeRing();
+    uncoverTarget();
   }
 
   // Finish the current step: gates and the end of the route wait for Claude,
@@ -1097,6 +1152,7 @@
       metTicks = provenDone(currentStep, text) && currentStep.id === plan[planPos].id ? metTicks + 1 : 0;
       findTarget();
       placeRing();
+      uncoverTarget();
       cost = Date.now() - began;
       // Two ticks in a row, so a label flashing by does not count.
       if (metTicks === 2 && (!sentFlag || unmetClick)) {
@@ -1661,7 +1717,8 @@
 
     if (focus && focusTarget && focusTarget.focus) {
       try {
-        focusTarget.focus();
+        // In a low window the button lies below the fold: scrolling to it would skip the instruction.
+        focusTarget.focus({ preventScroll: true });
       } catch {}
     }
   }

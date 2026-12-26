@@ -268,7 +268,7 @@ page without the overlay (it navigated between two calls) they return
 | `checklist` | Optional, **2-4** strings (1-140 chars each, no HTML). Locally tickable sub-actions for one screen that needs more than one click; purely client-side UI state, never emitted as an event, and it does not participate in verification. |
 | `input` | Optional. Types: `text`, `secret`, `choice`, `confirm`. `secret` renders `<input type="password">` — value is still returned in the event (see § Secrets). `choice` renders one button per `options[]` entry; clicking one is the event (no separate Weiter). `confirm` is a checkbox the user must tick before Weiter. `required: true` disables Weiter until non-empty; `secret` and `confirm` are always required, and a secret is trimmed (whitespace alone never enables Weiter). |
 | `expect` | The signal that proves the step done: `url` (part of host + path + query, without `https://`) and/or `text` (visible text, case ignored; a list = any of them). Both given = both must hold. Every planned step but the last needs `expect`, `hold` or an `input`. Writing rules: authoring.md § `expect`. |
-| `target` | Exact label (or alternatives) of the one control the step is about: the panel frames it. It never clicks it. |
+| `target` | Exact label (or alternatives) of the one control the step is about: the panel frames it, and moves to a free corner (once per step) when it would cover it. It never clicks it. |
 | `hold` | `true` = a gate: the panel waits for Claude's `go`. `secret` and `choice` steps are gates by themselves. |
 | `done` | `true` on the final step: panel shows a ✅ state, primary button reads **Fertig**, the hint says „Klicke **Fertig** — danach kannst du den Tab schließen." |
 
