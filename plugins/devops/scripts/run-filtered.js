@@ -46,9 +46,14 @@ const FAILURE = new RegExp([
   '\\bfailed\\b.*\\btests?\\b|\\btests?\\b.*\\bfailed\\b',
 ].join('|'));
 
-/** Quote an argument the platform shell would otherwise split or interpret. */
+/**
+ * Quote an argument the platform shell would otherwise split, interpret or
+ * drop. Backslashes in front of a quote are doubled, the closing one included:
+ * `"C:\\my dir\\"` would read as an open string and swallow the next argument.
+ */
 function quoteArg(a) {
-  return /[\s"'&|<>^()]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a;
+  return a === '' || /[\s"'&|<>^()]/.test(a)
+    ? `"${a.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"` : a;
 }
 
 /**
