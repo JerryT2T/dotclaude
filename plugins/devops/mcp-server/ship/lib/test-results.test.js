@@ -1,6 +1,6 @@
 import { describe, test, expect, beforeEach, afterEach } from "vitest";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -62,6 +62,25 @@ describe("treeKey", () => {
     expect(treeKey(dir).treeHash).toBe(base);
     writeFileSync(join(dir, "untracked.txt"), "x");
     expect(treeKey(dir).treeHash).not.toBe(base);
+  });
+
+  test("a rewrite of the same size in the second of the last git add changes the key", () => {
+    git("config", "core.trustctime", "false");
+    git("config", "core.checkstat", "minimal");
+    const t = Math.floor(Date.now() / 1000) - 60;
+    const file = join(dir, "a.txt");
+    utimesSync(file, t, t);
+    git("add", "--renormalize", "a.txt");
+    git("update-index", "--refresh");
+    utimesSync(join(dir, ".git", "index"), t, t);
+    writeFileSync(file, "two\n");
+    utimesSync(file, t, t);
+    const key = treeKey(dir);
+    expect(key.method).toBe("worktree");
+    git("add", "-A");
+    git("commit", "-q", "-m", "c2");
+    expect(git("show", "HEAD:a.txt")).toBe("two");
+    expect(key.treeHash).toBe(git("rev-parse", "HEAD^{tree}"));
   });
 
   test("outside a git repo → null", () => {

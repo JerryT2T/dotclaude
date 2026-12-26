@@ -808,7 +808,10 @@ describe("ship_promote — cloud session promotes through promote-tag.yml", () =
     gitLib.gitStrict.mockImplementation((c, ...a) => { if (c.startsWith("cat-file")) throw new Error("missing"); return strict(c, ...a); });
     const r = await handler(cloud({ to: "stable" }));
     expect(r).toMatchObject({ success: false, pushed: [], missing: ["beta/v0.113.0", "stable/v0.113.0", "v0.113.0"] });
-    expect(r.promoteHandoff.setupOffer.reply).toBe("Tag-Workflow einrichten");
+    expect(r.promoteHandoff.setupOffer).toMatchObject({
+      reply: "Tag-Workflow einrichten", target: ".github/workflows/promote-tag.yml", text: expect.stringMatching(/dann die Promotion wiederholen/),
+    });
+    expect(r.promoteHandoff.setupOffer.text).not.toMatch(/setzt dann den fehlenden Tag/);
     expect(r.promoteHandoff.commands).toContain(`git tag -a beta/v0.113.0 ${SHA} -m '{"from":"alpha","to":"beta","version":"0.113.0"}'`);
     expect(r.promoteHandoff.commands).toContain("git push origin refs/tags/v0.113.0");
     expect(ghLib.dispatchWorkflow).not.toHaveBeenCalled();
@@ -821,6 +824,46 @@ describe("ship_promote — cloud session promotes through promote-tag.yml", () =
     expect(late.promoteHandoff.reason).toMatch(/Actions tab/);
     ghLib.dispatchWorkflow.mockImplementation(() => { throw new Error("HTTP 403"); });
     expect((await handler(cloud())).error).toMatch(/could not be started: HTTP 403/);
+  });
+
+  describe("a workflow that builds on the version tag", () => {
+    const all = ["beta/v0.113.0", "stable/v0.113.0", "v0.113.0"];
+    const withRelease = (text) => {
+      const real = gitLib.git.getMockImplementation();
+      gitLib.git.mockImplementation((c, ...a) => {
+        if (c.startsWith("ls-tree")) return ".github/workflows/ci.yml\n.github/workflows/release.yml";
+        if (c.startsWith("show ")) return c.includes("release.yml") ? text : "on:\n  push:\n";
+        return real(c, ...a);
+      });
+    };
+    const BUILD = "on:\n  push:\n    tags: ['v*']\n";
+
+    test("no manual start: refused before a tag, with the commands for a computer", async () => {
+      mockRemote({ "alpha/v0.113.0": SHA });
+      withRelease(BUILD);
+      const r = await handler(cloud({ to: "stable" }));
+      expect(r).toMatchObject({ success: false, missing: all, error: expect.stringMatching(/release\.yml .*workflow_dispatch/) });
+      expect(r.promoteHandoff.reason).toMatch(/from a computer/);
+      expect(r.promoteHandoff.commands).toContain("git push origin refs/tags/v0.113.0");
+      expect(ghLib.dispatchWorkflow).not.toHaveBeenCalled();
+    });
+
+    test("started, but no release yet: said so, no empty release", async () => {
+      mockRemote({ "alpha/v0.113.0": SHA });
+      withRelease(`${BUILD}  workflow_dispatch:\n`);
+      const dispatched = { ...Object.fromEntries(all.map((t) => [t, SHA])), "alpha/v0.113.0": SHA };
+      ghLib.dispatchWorkflow.mockImplementation(() => { mockRemote(dispatched); withRelease(`${BUILD}  workflow_dispatch:\n# release\n`); });
+      ghLib.releaseExists.mockReturnValue(false);
+      const r = await handler(cloud({ to: "stable" }));
+      expect(r).toMatchObject({ pushed: all, release: false, releaseError: expect.stringMatching(/release\.yml publishes it/) });
+      expect(ghLib.createRelease).not.toHaveBeenCalled();
+      expect(ghLib.dispatchWorkflow).toHaveBeenCalledTimes(1);
+      const again = await handler(cloud({ to: "stable" }));
+      expect(again.releaseError).toMatch(/started again/);
+      expect(again.alreadyPromoted).toBeUndefined();
+      expect(ghLib.createRelease).not.toHaveBeenCalled();
+      expect(ghLib.dispatchWorkflow).toHaveBeenCalledTimes(2);
+    });
   });
 
   test("a local session never starts the workflow", async () => {

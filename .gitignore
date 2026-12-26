@@ -1,5 +1,5 @@
-# Dependencies
-node_modules/
+# Dependencies (no trailing slash: ensure-deps links node_modules, and a link is no folder to git)
+node_modules
 
 # Runtime & cache
 __pycache__/

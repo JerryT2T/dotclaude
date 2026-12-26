@@ -10,7 +10,8 @@
  *
  *   Run in this repo after a change of mcp-server/package.json:
  *     node plugins/devops/scripts/build-mcp-vendor.mjs [--from <node_modules with the packages>]
- *   vendor.test.js fails while the bundle does not match package.json.
+ *   vendor.test.js fails while the bundle does not match package.json, or while the exact versions
+ *   in vendor/source.json are not the ones that were bundled.
  */
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -64,7 +65,7 @@ try {
     return `${meta.name} ${meta.version} (${meta.license})\n\n${file ? readFileSync(join(dir, file), "utf8").trim() : ""}\n`;
   });
   writeFileSync(join(MCP, "vendor", "NOTICES.txt"), notices.join(`\n${"-".repeat(72)}\n\n`));
-  writeFileSync(join(MCP, "vendor", "source.json"), `${JSON.stringify({ dependencies: JSON.parse(readFileSync(join(MCP, "package.json"), "utf8")).dependencies, bundled: [...pkgs].sort() }, null, 2)}\n`);
+  writeFileSync(join(MCP, "vendor", "source.json"), `${JSON.stringify({ dependencies: JSON.parse(readFileSync(join(MCP, "package.json"), "utf8")).dependencies, bundled: Object.fromEntries([...pkgs].sort().map((p) => [p, version(p)])) }, null, 2)}\n`);
   if (!existsSync(join(OUT, "zod", "index.js"))) throw new Error("no zod entry was written");
   console.log(`vendored ${pkgs.size} package(s) into ${OUT}`);
 } finally {
