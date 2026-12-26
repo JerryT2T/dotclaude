@@ -46,9 +46,14 @@ const FAILURE = new RegExp([
   '\\bfailed\\b.*\\btests?\\b|\\btests?\\b.*\\bfailed\\b',
 ].join('|'));
 
-/** Quote an argument the platform shell would otherwise split or interpret. */
+/**
+ * Quote an argument the platform shell would otherwise split, interpret or
+ * drop. Backslashes in front of a quote are doubled, the closing one included:
+ * `"C:\\my dir\\"` would read as an open string and swallow the next argument.
+ */
 function quoteArg(a) {
-  return /[\s"'&|<>^()]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a;
+  return a === '' || /[\s"'&|<>^()]/.test(a)
+    ? `"${a.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"` : a;
 }
 
 /**
@@ -116,13 +121,6 @@ function run(argv) {
   const shownPath = file.replace(/\\/g, '/');
   const chunks = [];
   const { spawn, spawnSync } = require('child_process');
-  const opts = { stdio: ['inherit', 'pipe', 'pipe'], env: process.env, windowsHide: true };
-  // Windows needs the shell for the .cmd shims (npm, npx, vitest). Elsewhere
-  // the arguments go to the program as they are: a second shell would expand
-  // `$` and globs the calling shell had already settled.
-  const child = process.platform === 'win32'
-    ? spawn(parts.map(quoteArg).join(' '), { ...opts, shell: true })
-    : spawn(parts[0], parts.slice(1), opts);
 
   // The log grows with the run, and the first line past the short-output limit
   // names it at once: a run that is killed (tool timeout, interrupt) can print
@@ -135,7 +133,6 @@ function run(argv) {
   const take = (b) => {
     chunks.push(b);
     if (!logOk) return;
-    try { fs.appendFileSync(file, b); } catch { logOk = false; return; }
     chars += b.length;
     for (const c of b) if (c === 10) newlines++;
     if (!announced && (newlines > MAX_LINES || chars > MAX_CHARS)) {
@@ -143,10 +140,36 @@ function run(argv) {
       process.stdout.write(`[devops] long output, written as it comes to ${shownPath}\n`);
     }
   };
-  child.stdout.on('data', take);
-  child.stderr.on('data', take);
+
+  // Elsewhere than on Windows the command writes the log itself and this process reads along:
+  // Node's pipes are sockets there, and a runner that ends with process.exit() loses what
+  // such a socket has not taken yet.
+  let fd = null;
+  if (logOk && process.platform !== 'win32') try { fd = fs.openSync(file, 'a+'); } catch { /* pipes */ }
+  let pos = 0;
+  const readAlong = () => {
+    const buf = Buffer.alloc(64 * 1024);
+    try { for (let n; (n = fs.readSync(fd, buf, 0, buf.length, pos)) > 0; pos += n) take(Buffer.from(buf.subarray(0, n))); } catch { /* next time */ }
+  };
+
+  const opts = { stdio: ['inherit', fd ?? 'pipe', fd ?? 'pipe'], env: process.env, windowsHide: true };
+  // Windows needs the shell for the .cmd shims (npm, npx, vitest). Elsewhere
+  // the arguments go to the program as they are: a second shell would expand
+  // `$` and globs the calling shell had already settled.
+  const child = process.platform === 'win32'
+    ? spawn(parts.map(quoteArg).join(' '), { ...opts, shell: true })
+    : spawn(parts[0], parts.slice(1), opts);
+  if (fd === null) {
+    const append = (b) => {
+      if (logOk) try { fs.appendFileSync(file, b); } catch { logOk = false; }
+      take(b);
+    };
+    child.stdout.on('data', append);
+    child.stderr.on('data', append);
+  } else setInterval(readAlong, 100).unref();
 
   const report = (exit) => {
+    if (fd !== null) readAlong();
     const text = Buffer.concat(chunks).toString('utf8');
     const shown = logOk ? filterOutput(text, exit, shownPath) : text;
     recordMetric({ ts: new Date().toISOString(), runner: parts[0], exit, totalChars: text.length, printedChars: shown.length });

@@ -22,7 +22,7 @@ const path = require('node:path');
 const LIB = path.resolve(__dirname, '..', 'hooks', 'lib');
 const http = require(path.join(LIB, 'anythingllm-http.js'));
 const lifecycle = require(path.join(LIB, 'anythingllm-lifecycle.js'));
-const { resolveConfig, saveApiKey, USER_CONFIG_PATH } = require(path.join(LIB, 'anythingllm-config.js'));
+const { resolveConfig, saveApiKey, workspaceNameFor, USER_CONFIG_PATH } = require(path.join(LIB, 'anythingllm-config.js'));
 
 function readStdin() {
   try { return require('node:fs').readFileSync(0, 'utf8'); } catch { return ''; }
@@ -48,6 +48,13 @@ function readStdin() {
   const health = await http.checkHealth(baseUrl);
   if (!health.online) {
     const savedPath = save(); // cannot verify while the app is down — keep the key for the next start
+    const elsewhere = http.offlineReason(baseUrl, health);
+    if (elsewhere) {
+      process.stdout.write(JSON.stringify({
+        ok: true, saved: savedPath, verified: false, phase: 'network_blocked', hint: `Key saved, but not verified. ${elsewhere}`,
+      }));
+      return;
+    }
     const install = lifecycle.detectInstallation();
     process.stdout.write(JSON.stringify({
       ok: true,
@@ -91,7 +98,8 @@ function readStdin() {
     if (exists) {
       workspaceReady = true;
     } else {
-      const created = await http.createWorkspace(baseUrl, apiKey, workspaceName);
+      const name = workspaceNameFor(workspaceSlug, workspaceName);
+      const created = name ? await http.createWorkspace(baseUrl, apiKey, name) : { ok: false };
       workspaceReady = created.ok;
     }
   }

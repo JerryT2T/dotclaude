@@ -28,6 +28,17 @@ function transcript(root, name, cwd, ageMin) {
   fs.utimesSync(f, t, t);
 }
 
+test("finds a project whose first prompt is larger than the first read", () => {
+  const root = tmp(), work = tmp();
+  repo(path.join(work, "alpha"));
+  const cwd = path.join(work, "alpha");
+  const d = path.join(root, "projects", "a");
+  fs.mkdirSync(d, { recursive: true });
+  const lines = [{ type: "queue-operation", content: "ü".repeat(100_000) }, { type: "user", message: { content: "x".repeat(300_000) }, cwd }];
+  fs.writeFileSync(path.join(d, "s.jsonl"), lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+  expect(recentProjects({ root }).map((p) => p.path)).toEqual([cwd]);
+});
+
 test("skips Claude Desktop scratch workspaces", () => {
   const root = tmp(), work = tmp();
   repo(path.join(work, "alpha"));

@@ -94,10 +94,10 @@ The setup skill always writes to the user layer.
 |-------|---------|
 | `baseUrl` | AnythingLLM API root. Keep default unless the app runs on a different port/host. A project config may only set a loopback host (`localhost`, `127.0.0.0/8`, `::1`) — the API key is sent there; any other project value is ignored with a warning. A remote server goes into `~/.claude/local-llm/config.json`. |
 | `apiKey` | User-global secret. Only read from `~/.claude/local-llm/config.json`. |
-| `workspaceSlug` | Workspace the plugin talks to. Auto-created if missing. |
-| `workspaceName` | Human-readable name used when the workspace is auto-created. |
+| `workspaceSlug` | Workspace the plugin talks to. Auto-created if missing (lowercase letters, digits, hyphens). |
+| `workspaceName` | Human-readable name used when the workspace is auto-created; the slug itself is used when the name does not lead to it. |
 | `autoLaunch` | If true, the SessionStart hook launches AnythingLLM when installed but not running. |
-| `launchTimeoutMs` | How long the hook waits for the API to become reachable after launch (advisory; the hook itself never blocks the prompt). |
+| `launchTimeoutMs`, `pollIntervalMs` | Not read by any code: the hook launches the app and does not wait. |
 | `recommendedModel` | Ollama pull tag shown in the ready banner when the workspace has no `chatModel` set. Not enforced — the user's AnythingLLM selection always wins. |
 | `recommendedModelUrl` | HuggingFace page for the recommended model, shown alongside the Ollama tag in the recommendation block. |
 | `generation.temperature` | Default sampling temperature for `local_generate`. Keep ≤ 0.5 for code. |
@@ -111,13 +111,17 @@ The SessionStart hook and `local_status` tool return one of these phases:
 |-------|---------|
 | `ready` | All systems go. `local_generate` is usable. |
 | `needs_api_key` | No key saved yet. Run `local-llm-setup`. |
-| `not_installed` | AnythingLLM Desktop not found on disk. |
+| `not_installed` | AnythingLLM Desktop not found on disk, or a cloud container (nothing to set up there). |
 | `not_running` | Installed but process not up, and `autoLaunch` is disabled. |
 | `starting` | Just launched; API not yet responding. Retry on next SessionStart. |
-| `network_blocked` | Process up, but `/api/ping` fails. Enable Network Discovery in AnythingLLM Settings → API. |
+| `network_blocked` | Process up, but `/api/ping` fails. Enable Network Discovery in AnythingLLM Settings → API. Also: another program answers on the port, or a remote `baseUrl` is down (the hint says which). |
 | `auth_failed` | API key rejected. Re-run setup. |
 | `configuring` | API reachable, workspace missing. Creation triggered in background. |
-| `request_failed` | A completion call failed mid-flight (MCP-only). |
+| `request_failed` | A completion call failed or AnythingLLM returned no model answer (`local_generate` only). |
+| `tier_disabled` | The benchmark rated the current model LOW; generation is off (`local_generate` only). |
+| `bad_output` | The model's answer was empty or cut off while reasoning (`local_generate` only). |
+
+`local_generate` answers `{"deferred":"governor"}` without a phase while the load governor holds the GPU or RAM for another app.
 
 ## Troubleshooting
 
