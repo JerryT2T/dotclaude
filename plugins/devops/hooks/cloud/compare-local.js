@@ -7,7 +7,8 @@
  * @description Does this checkout's plugin still say the same as another checkout's on the
  *   person's computer? Runs one set of hook events (no CLAUDE_CODE_REMOTE) against both plugin
  *   trees in identical worlds and compares the replies byte for byte, paths and ids normalised.
- *   `node plugins/devops/hooks/cloud/compare-local.js <other checkout>` exits 1 on a difference.
+ *   `node plugins/devops/hooks/cloud/compare-local.js <other checkout> [stable|alpha]` exits 1 on a
+ *   difference. One channel per call lets two calls run side by side.
  */
 
 const path = require('path');
@@ -41,6 +42,9 @@ function record(pluginRoot, channel) {
       put('grep', w.run('PreToolUse', { tool_name: 'Grep', tool_input: { pattern: 'x' } }, { ...opts, fast: true }));
       put('skill', w.run('PreToolUse', { tool_name: 'Skill', tool_input: { skill: 'devops:do-ship' } }, opts));
       put('post edit', w.run('PostToolUse', { tool_name: 'Edit', tool_input: { file_path: path.join(w.repo, 'README.md') }, tool_response: {} }, opts));
+      put('far cron', w.run('PreToolUse', { tool_name: 'CronCreate', tool_input: { cron: '0 0 1 1 *', recurring: false, prompt: 'AUTONOMOUS_RESUME: x' } }, opts));
+      put('devops status', w.prompt('devops status', opts));
+      put('gh issue list', w.bash('gh issue list', opts));
       put('stop', w.run('Stop', { stop_hook_active: false }, opts));
       put('compact', w.run('SessionStart', { source: 'compact' }, opts));
     } finally { w.dispose(); }
@@ -50,10 +54,11 @@ function record(pluginRoot, channel) {
 
 function main() {
   const other = process.argv[2];
-  if (!other) { console.error('usage: compare-local.js <other checkout>'); process.exit(2); }
+  if (!other) { console.error('usage: compare-local.js <other checkout> [stable|alpha]'); process.exit(2); }
   let bad = 0;
   let n = 0;
-  for (const channel of [undefined, 'alpha']) {
+  const only = process.argv[3];
+  for (const channel of only ? [only === 'stable' ? undefined : only] : [undefined, 'alpha']) {
     const a = record(path.join(path.resolve(other), 'plugins', 'devops'), channel);
     const b = record(path.resolve(__dirname, '..', '..'), channel);
     for (const k of Object.keys(a)) {
