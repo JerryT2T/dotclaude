@@ -97,7 +97,7 @@
 
 const { RENAMED, FOLDED, modeForPhrase } = require('./skill-names');
 const { gatedSkills } = require('./features');
-const { ASKING_CLAUSE, clauseAt, isRefused } = require('./prompt-clause');
+const { clauseAt, isAsking, isRefused } = require('./prompt-clause');
 
 /** Skills owned by a dedicated UserPromptSubmit hook: `do-ship`
  *  (prompt.ship.detect), `do-batch` (prompt.batch.collect). Strict is no
@@ -184,7 +184,14 @@ const META_WINDOW = 3;
 /** A UI label right beside the phrase: "der Button API key anlegen ist grau"
  *  and "the create issue form" name a control of the user's own app. */
 const UI_BEFORE_RE = /(?:^|\s)(?:button|knopf|dialog|formular|menü|menu|seite|page|link|label|tab|modal|maske|feld|fenster)\s+$/;
-const UI_AFTER_RE = /^[\s-]+(?:button|knopf|dialog|formular|form|link|label|tab|modal|maske|feld|field|screen)(?![\p{L}])/u;
+const UI_AFTER_RE = /^[\s-]+(?:button|knopf|dialog|formular|form|link|label|tab|modal|maske|feld|field|screen|css|html|overlay|panel|bubble|layout|design|text)(?![\p{L}])/u;
+/** Verbs of the user's order, not labels: "das menü neu denken" at a clause end. */
+const VERB_SKILLS = new Set(['do-run', 'auto-harden']);
+/** "der fußboden soll härten": something else does it, nobody is asked to. */
+const BY_ITSELF_RE = /(?:^|\s)(?:soll|muss|wird|kann)\s/;
+const BY_US_RE = /(?:^|\s)(?:du|wir|ich|man|bitte)\s/;
+/** "das führt zu nichts gutem": the phrase goes on and means something else. */
+const PHRASE_GOES_ON = Object.freeze({ 'das führt zu nichts': /^\s+(?:\p{L}+em|als|außer)(?!\p{L})/u });
 /** A phrase that is a sentence of its own ("wir drehen uns im Kreis") cannot
  *  be turned down; a "nicht" before it belongs to the sentence before. */
 const STATEMENT_RE = /^(?:wir|das|ich|this|it)\s|^festgefahren$/i;
@@ -429,11 +436,14 @@ function matchWordTriggers(message, corpus) {
     const { before, after } = clauseAt(haystack, i, i + entry.matcher.length);
     // "kein concept", "nicht härten": the user turns the skill down.
     if (!STATEMENT_RE.test(entry.phrase) && isRefused(before, after)) continue;
+    const goesOn = PHRASE_GOES_ON[entry.phrase.toLowerCase()];
+    if (goesOn && goesOn.test(after)) continue;
     seen.add(entry.skill);
     const hit = { skill: entry.skill, phrase: entry.phrase };
     if (entry.mode) hit.mode = entry.mode;
-    if (nearMetaWord(haystack, i, entry.matcher.length) || ASKING_CLAUSE.test(before)
-      || UI_BEFORE_RE.test(before) || UI_AFTER_RE.test(after)) hit.nearMeta = true;
+    if (nearMetaWord(haystack, i, entry.matcher.length) || isAsking(before)
+      || (UI_BEFORE_RE.test(before) && !(VERB_SKILLS.has(entry.skill) && !after.trim()))
+      || (entry.matcher.isSingleWord && BY_ITSELF_RE.test(before) && !BY_US_RE.test(before)) || UI_AFTER_RE.test(after)) hit.nearMeta = true;
     out.push(hit);
   }
   return out;

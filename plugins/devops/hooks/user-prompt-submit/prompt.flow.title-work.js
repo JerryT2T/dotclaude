@@ -126,8 +126,8 @@ const { runOnce, releaseOnce } = require('../lib/run-once');
 const { isSilent, isScheduledTask, isMachineTurn } = require('./prompt.flow.silent-turn');
 
 /** An interrupted ship this prompt resumes, or null — never fatal. */
-function resumesShip(prompt, cwd) {
-  try { return !!require('../lib/ship-resume').shipResumeFor(prompt, cwd); } catch { return false; }
+function resumesShip(prompt, cwd, transcriptPath) {
+  try { return !!require('../lib/ship-resume').shipResumeFor(prompt, cwd, transcriptPath); } catch { return false; }
 }
 
 
@@ -148,8 +148,8 @@ const {
 const thread = require('../lib/project-thread');
 
 /** The prefix for this prompt; the ship to resume is read off disk here, the rule is in lib/title-plan.js. */
-function prefixFor(prompt, cwd) {
-  return prefixOf(prompt, resumesShip(prompt, cwd));
+function prefixFor(prompt, cwd, transcriptPath) {
+  return prefixOf(prompt, resumesShip(prompt, cwd, transcriptPath));
 }
 
 /** The title Claude Code reports in the hook input, else the transcript / sidecar one. */
@@ -196,7 +196,7 @@ function planFor(hook, prompt, cwd) {
       prompt: fields.prompt,
       origin: fields.prompt_origin,
       current: thread.lastThreadTitle(hook.transcript_path),
-      resumesShip: resumesShip(fields.prompt, cwd),
+      resumesShip: resumesShip(fields.prompt, cwd, hook.transcript_path),
       burn,
     });
   }
@@ -209,7 +209,7 @@ function planFor(hook, prompt, cwd) {
     knownSub: knownSub(hook, prompt, current),
     firstPrompt: isFirstPrompt(hook.transcript_path),
     fresh: current === null ? isFreshSession(hook.transcript_path) : false,
-    resumesShip: prefixFor(prompt, cwd) === SHIPPING_PREFIX,
+    resumesShip: prefixFor(prompt, cwd, hook.transcript_path) === SHIPPING_PREFIX,
     batchArmed: batchArmedIn(cwd),
     burn,
     repeat: rulesSent(hook),

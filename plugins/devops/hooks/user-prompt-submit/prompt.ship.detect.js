@@ -220,7 +220,7 @@ process.stdin.on('end', () => {
   // did not finish — delegated when the context is large, as a new ship is.
   const rawPrompt = hook.prompt || hook.user_message || hook.message || '';
   // A colleague's note never resumes or continues a ship: that step carries the person's channel.
-  const resume = colleague ? null : shipResumeFor(rawPrompt, hook.cwd || process.cwd());
+  const resume = colleague ? null : shipResumeFor(rawPrompt, hook.cwd || process.cwd(), hook.transcript_path);
   if (resume) {
     const delegate = shouldDelegate({ tokens: currentContextTokens(hook.transcript_path), prompt: rawPrompt });
     process.stdout.write([
