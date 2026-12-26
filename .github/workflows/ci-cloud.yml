@@ -32,4 +32,13 @@ jobs:
         run: npm ci
 
       - name: Run the cloud tests
-        run: npx vitest run plugins/devops/hooks/cloud
+        run: >-
+          npx vitest run
+          plugins/devops/hooks/cloud
+          plugins/devops/hooks/lib/cloud-wake.test.js
+          plugins/devops/hooks/user-prompt-submit/prompt.cloud.state.test.js
+          plugins/devops/mcp-server/vendor.test.js
+          plugins/devops/mcp-server/ship/tools/release.two-clouds.test.js
+          plugins/devops/scripts/handoff.test.js
+          plugins/devops/scripts/task-queue.test.js
+          plugins/devops/scripts/lib/gh.test.js
