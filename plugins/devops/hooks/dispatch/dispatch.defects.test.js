@@ -126,3 +126,24 @@ describe("Read estimate", () => {
   });
 });
 
+describe("input of the wrong type", () => {
+  const crashed = /TypeError|ERR_INVALID_ARG_TYPE|held back/;
+
+  test("a non-string command does not crash the token guard", { timeout: 60_000 }, () => {
+    for (const command of [123, { a: 1 }]) {
+      const r = dispatch("PreToolUse", { session_id: "c", tool_name: "Bash", tool_input: { command } });
+      expect(r.stderr).not.toMatch(/pre\.tokens\.guard\.js/);
+    }
+  });
+  test("a non-string file_path does not crash the token guard", { timeout: 60_000 }, () => {
+    const r = dispatch("PreToolUse", { session_id: "c", tool_name: "Read", tool_input: { file_path: 5 } }, { args: ["--fast"] });
+    expect(r.stderr).not.toMatch(crashed);
+  });
+  test("a numeric cwd does not crash any SessionStart or prompt hook", { timeout: 60_000 }, () => {
+    for (const event of ["SessionStart", "UserPromptSubmit", "Stop"]) {
+      const r = dispatch(event, { session_id: `n-${event}`, cwd: 5, prompt: "hi" });
+      expect(r.stderr).not.toMatch(crashed);
+    }
+  });
+});
+

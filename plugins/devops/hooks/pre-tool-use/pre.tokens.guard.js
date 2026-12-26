@@ -347,7 +347,7 @@ process.stdin.on('end', () => {
 
   // Per-tool estimation
   if (toolName === 'Read') {
-    const filePath = toolInput.file_path || '';
+    const filePath = typeof toolInput.file_path === 'string' ? toolInput.file_path : '';
     const absPath = path.isAbsolute(filePath) ? filePath : path.join(process.cwd(), filePath);
     // The plugin's own skills / deep-knowledge / agents are mandatory reads:
     // SKILL.md pointers say "Read … completely". Advising offset + limit there
@@ -387,7 +387,7 @@ process.stdin.on('end', () => {
   }
 
   else if (toolName === 'Bash') {
-    const cmd = toolInput.command || '';
+    const cmd = typeof toolInput.command === 'string' ? toolInput.command : '';
     // Commands that don't produce output Claude needs to process — no token
     // cost. Per-segment command-head classification (bash-context-cost):
     // a path handed to `ls`/`mv`/`echo`/`git add` never reaches context.

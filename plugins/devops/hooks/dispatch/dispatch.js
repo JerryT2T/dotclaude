@@ -491,6 +491,18 @@ function normalizeInput(event, raw, payload) {
 }
 
 /**
+ * A `cwd` that is no string is left out, so every hook takes its own fallback
+ * instead of throwing in `path.join`.
+ * @returns {{ raw: string, payload: object|null }}
+ */
+function dropBadCwd(raw, payload) {
+  if (!payload || payload.cwd === undefined || typeof payload.cwd === 'string') return { raw, payload };
+  const next = { ...payload };
+  delete next.cwd;
+  return { raw: JSON.stringify(next), payload: next };
+}
+
+/**
  * Cloud container only (lib/environment.js): a session that starts above its clone hands
  * every hook the clone as `cwd`, and the process works there too, so the hooks need no
  * case of their own. On the person's computer the input is returned as it came.
@@ -539,6 +551,7 @@ async function main() {
   if (payload === null && /^(?:null|true|false|-?\d[\d.eE+-]*|\[[\s\S]*\]|"[\s\S]*")$/.test(String(raw || '').replace(/^\uFEFF/, '').trim())) return { code: 0, stdout: '', stderr: '' };
   let manifest;
   try { manifest = loadManifest(); } catch { return unchecked(event, fast, 'the hook manifest could not be read'); }
+  ({ raw, payload } = dropBadCwd(raw, payload));
   ({ raw, payload } = normalizeInput(event, raw, payload));
   ({ raw, payload } = anchorInput(raw, payload));
   const all = laneModules(manifest, event, PLUGIN_ROOT, { fast });
