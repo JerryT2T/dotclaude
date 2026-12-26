@@ -68,6 +68,7 @@ import { backlogHint } from "./lib/backlog-hint.js";
 import { dropNextStepOpenItems, dropSelfManagedNotices, refuseInScopeFindings } from "./lib/open-admission.js";
 import { hasPending, pendingWhat, renderPendingLine, hasConcept, normalizePending, normalizeConcept, CONCEPT_LABEL } from "./lib/pending.js";
 import { clampText, clampEllipsis } from "./lib/soft-limits.js";
+import { mdHardBreaks, mdText } from "./lib/card-markdown.js";
 import { summarizeShip, shipDurationTest } from "./ship/lib/ship-timings.js";
 import { CARD_VARIANTS, coerceCardInput, validateCardInput, formatIssues, unknownCardKeys } from "./lib/card-input.js";
 import { batchGuide, conceptCloseoutOnly, conceptUrl, readBatch, readRunContractLine, sameProjectRoot, titlePrefixFor, titleInstruction, demandedTitle, currentSessionTitle, isLinkedSub, burnPhaseOf, burnTitlePrefix, titleStateForKey, hasMandatoryStep, onlyTasksPending, isLocalDone, TITLE_SCHEME, projectThreadMode, currentThreadTitle, threadTitleInstruction, coordinatorSession, coordinatorStatusInstruction } from "./lib/mode-state.js";
@@ -733,7 +734,7 @@ function renderTitle(summary) {
   // blockquote \u2014 it must pop, not dim.
   // Clamp here, not only in the schema transform: the CLI fallback and the
   // renderer must agree, and a 100-character headline is a paragraph.
-  return '### **\u2728\u2728\u2728 ' + clampText(String(summary), SUMMARY_MAX).value + ' \u2728\u2728\u2728**';
+  return '### **\u2728\u2728\u2728 ' + mdText(clampText(String(summary), SUMMARY_MAX).value) + ' \u2728\u2728\u2728**';
 }
 
 // ---------------------------------------------------------------------------
@@ -2624,9 +2625,9 @@ function renderCard(input, usageData, delta5h, deltaWk, healthLine, buildId, { t
 
   const resultLines = buildResultLines(input, lang);
   if (body) {
-    for (const l of resultLines) parts.push('› ' + l);
+    for (const l of resultLines) parts.push('› ' + mdText(l));
     const evidenceLine = renderEvidenceRowMd(buildEvidencePosts(input, lang, key));
-    if (evidenceLine) parts.push(evidenceLine);
+    if (evidenceLine) parts.push(mdText(evidenceLine));
     // Pipeline first, budget last (§ 2.5 / § 2.4): the "where it lies" line
     // belongs to the evidence; the budget is the card's footer.
     const pipelineLine = renderPipelineLine(input, lang, buildId);
@@ -2640,14 +2641,14 @@ function renderCard(input, usageData, delta5h, deltaWk, healthLine, buildId, { t
     if (budgetLine) parts.push(budgetLine);
     if (input._staleServerLine) parts.push(input._staleServerLine);
   } else if (resultLines[0]) {
-    parts.push('› ' + resultLines[0]);
+    parts.push('› ' + mdText(resultLines[0]));
   }
   parts.push('');
 
   const decision = buildDecisionBlock(input, lang, key, delivery, state);
-  parts.push('## ' + decision.heading);
-  if (body && decision.context) parts.push(decision.context);
-  if (body) limitPoints(decision.points).points.forEach((p, i) => parts.push((i + 1) + '. ' + p));
+  parts.push('## ' + mdText(decision.heading));
+  if (body && decision.context) parts.push(decision.context.split('\n').map(mdText).join('\n'));
+  if (body) limitPoints(decision.points).points.forEach((p, i) => parts.push((i + 1) + '. ' + mdText(p)));
 
   parts.push('');
   parts.push('---');
@@ -2865,7 +2866,8 @@ const THREAD_RELAY_INSTRUCTION =
 
 /** The card as a thread post: the terminal spacer line (`&nbsp;`) is no markdown a chat renders. */
 function threadCardText(cardMarkdown) {
-  return String(cardMarkdown).split('\n').filter((line) => line.trim() !== '&nbsp;').join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  const text = String(cardMarkdown).split('\n').filter((line) => line.trim() !== '&nbsp;').join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  return mdHardBreaks(text);
 }
 
 /**

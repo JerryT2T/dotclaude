@@ -67,6 +67,10 @@ Gesamt [time bar | 45 %] noch 6 d 20 h   Fable [...] noch 6 d 20 h   🧠 1180 C
 - Wording by intent class: Feature → new behaviour · Fix → symptom gone, cause
   in a half-sentence · Analysis → finding + recommendation · Ship → what is
   live where.
+- User text is shown as written: `` `code` `` and `**bold**` are drawn in the widget
+  (result, heading, context, point lines), long words wrap. In the markdown
+  card `<tag>` outside code is escaped (`\<`), a cut-open backtick too, and a
+  line break becomes a space (`lib/card-markdown.js`).
 - **A deviation is line 1**, bright, prefixed `**Nicht erreicht:**` /
   `**Not achieved:**` (red tests, unbuilt part, cut scope, aborted reason).
   Never hidden in the evidence row, never parked as an open point. Every
