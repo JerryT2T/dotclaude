@@ -44,17 +44,61 @@ function keyFor(html) {
   return safe && safe === base ? safe : `${safe || 'page'}-${crypto.createHash('sha1').update(base).digest('hex').slice(0, 8)}`;
 }
 
+/** A page's name below docs/concepts/ (`a/index`), or null for a page directly in it or elsewhere. */
+const nestedOf = (html) => (/(?:^|\/)docs\/concepts\/(.+\/[^/]+)$/i.exec(pageOf(html)) || [])[1] || null;
+const pageOf = (html) => normHtml(html).replace(/\/+$/, '').replace(/(?<=[^/])\.html?$/i, '');
+
+/** Names (`a/index`) of the pages in folders below docs/concepts/. */
+function nestedPages(root) {
+  const out = [];
+  const walk = (rel, depth) => {
+    let ents = [];
+    try { ents = fs.readdirSync(path.join(root || process.cwd(), 'docs', 'concepts', rel), { withFileTypes: true }); } catch { return; }
+    for (const e of ents) {
+      if (e.isDirectory() && depth < 4) walk(`${rel}${e.name}/`, depth + 1);
+      else if (depth && /.\.html?$/i.test(e.name) && !/\.artifact\.html?$/i.test(e.name)) out.push(rel + pageOf(e.name));
+    }
+  };
+  walk('', 0);
+  return out;
+}
+
+/**
+ * Before pages in folders had a store of their own, `shop/index.html` wrote to `index`. That store is still
+ * its store when nothing else can claim it: by the page named in it (`PAGE`, artifact.json), else by the open
+ * concepts, else because no other page has this file name.
+ */
+function ownsOldStore(root, nested, base) {
+  const store = path.join(dirOf(root), 'concepts', base);
+  if (!fs.existsSync(store)) return false;
+  const me = nested.toLowerCase();
+  const same = (n) => Boolean(n) && n.toLowerCase().split('/').pop() === base.toLowerCase();
+  let named = null;
+  try { named = fs.readFileSync(path.join(store, 'PAGE'), 'utf8').trim(); } catch { /* not claimed yet */ }
+  if (!named) try { named = JSON.parse(fs.readFileSync(path.join(store, 'artifact.json'), 'utf8')).page; } catch { /* a bridge concept */ }
+  if (typeof named === 'string' && named) return (nestedOf(named) || '').toLowerCase() === me;
+  if (['.html', '.htm'].some((e) => fs.existsSync(path.join(root || process.cwd(), 'docs', 'concepts', base + e)))) return false;
+  const open = new Set(list(root, { pid: 0 }).map((s) => nestedOf(s.state.html_path)).filter(same).map((n) => n.toLowerCase()));
+  if (open.size) return open.size === 1 && open.has(me);
+  return !nestedPages(root).some((n) => same(n) && n.toLowerCase() !== me);
+}
+
 /**
  * Folder name of a page's durable store and artifact record below `.claude/concepts/`.
  * `_store_name` in scripts/concept-server.py is the same rule: change both. A page directly in
  * docs/concepts/ keeps its plain file name (every store written so far), one in a folder below has its key.
+ * With `root`, a page whose store was written under the plain name keeps that one.
  */
-function storeName(html) {
-  const p = normHtml(html);
-  return /(?:^|\/)docs\/concepts\/.+\/[^/]+$/i.test(p) ? keyFor(p) : path.posix.basename(p).replace(/\.html$/i, '');
+function storeName(html, root) {
+  const nested = nestedOf(html);
+  const base = path.posix.basename(pageOf(html));
+  if (!nested) return base;
+  const key = keyFor(`docs/concepts/${nested}`);
+  if (root && !fs.existsSync(path.join(dirOf(root), 'concepts', key)) && ownsOldStore(root, nested, base)) return base;
+  return key;
 }
 
-const storeDir = (root, html) => path.join(dirOf(root), 'concepts', storeName(html));
+const storeDir = (root, html) => path.join(dirOf(root), 'concepts', storeName(html, root || process.cwd()));
 
 const pathFor = (root, html) => path.join(dirOf(root), `concept-active.${keyFor(html)}.json`);
 
@@ -222,6 +266,6 @@ function pause(statePath, { owner, port, now = Date.now() } = {}) {
 }
 
 module.exports = {
-  LEGACY, NAME_RE, isStateFile, isLegacy, legacyPath, pathFor, keyFor, storeName, storeDir, rootOf, claudePid,
+  LEGACY, NAME_RE, isStateFile, isLegacy, legacyPath, pathFor, keyFor, storeName, storeDir, nestedPages, rootOf, claudePid,
   read, readBeat, list, any, resolve, open, write, remove, pause,
 };
