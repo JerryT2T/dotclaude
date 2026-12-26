@@ -34,36 +34,24 @@ import { createRequire } from "node:module";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gitArgs, gitTry, dirtyState, NETWORK_TIMEOUT } from "./git.js";
-import { resolveVersionConflicts, VERSION_FILE_RE, bumpKind } from "./version-rebase.js";
+import { resolveVersionConflicts, unmergedFiles, exactly, VERSION_FILE_RE, bumpKind } from "./version-rebase.js";
 import { readVersion, bumpVersion, updateVersionFiles, verifyVersionFiles } from "./version.js";
 
 const require = createRequire(import.meta.url);
 const survival = () => require("../../../hooks/lib/survival.js");
 const ledger = () => require("../../../hooks/lib/merge-decisions.js");
 const generatedFiles = () => require("../../../hooks/lib/generated-files.js");
+const { splitHunks } = require("../../../hooks/lib/git-sync-conflicts.js");
 
-/** During a merge `<<<<<<<` is ours and `>>>>>>>` theirs; resolveVersionConflicts expects the base first. */
+/**
+ * During a merge `<<<<<<<` is ours and `>>>>>>>` theirs; resolveVersionConflicts expects the base first.
+ * Null when a hunk cannot be told apart (a `=======` underline in its text): then nobody may resolve it by rule.
+ */
 export function swapConflictSides(content) {
   const eol = content.includes("\r\n") ? "\r\n" : "\n";
-  const lines = content.split(/\r?\n/);
-  const out = [];
-  for (let i = 0; i < lines.length; i++) {
-    if (!lines[i].startsWith("<<<<<<<")) { out.push(lines[i]); continue; }
-    const ours = []; const base = []; const theirs = [];
-    let part = ours; let hasBase = false; let end = null; const start = lines[i];
-    for (i++; i < lines.length && !lines[i].startsWith(">>>>>>>"); i++) {
-      if (lines[i].startsWith("|||||||")) { part = base; hasBase = true; continue; }
-      if (lines[i].startsWith("=======")) { part = theirs; continue; }
-      part.push(lines[i]);
-    }
-    end = i < lines.length ? lines[i] : ">>>>>>>";
-    out.push(start, ...theirs, ...(hasBase ? ["|||||||", ...base] : []), "=======", ...ours, end);
-  }
-  return out.join(eol);
-}
-
-function unmergedFiles(opts) {
-  return (gitTry(["diff", "--name-only", "--diff-filter=U"], opts) || "").split("\n").filter(Boolean);
+  const parts = splitHunks(content.split(/\r?\n/));
+  return parts && parts.flatMap((p) => (typeof p === "string" ? [p]
+    : [p.open, ...p.theirs, ...(p.base ? ["|||||||", ...p.base] : []), "=======", ...p.ours, p.close])).join(eol);
 }
 
 function versionAt(ref, file, opts) {
@@ -77,8 +65,8 @@ function versionAt(ref, file, opts) {
  * Deleted there: deleted here too. The ship's next build or bump writes its own part again.
  */
 function takeUpstream(f, opts) {
-  if (gitTry(["checkout", "--theirs", "--", `:/${f}`], opts) !== null) return gitTry(["add", "--", `:/${f}`], opts) !== null;
-  return gitTry(["rm", "-q", "-f", "--", `:/${f}`], opts) !== null;
+  if (gitTry(["checkout", "--theirs", "--", exactly(f)], opts) !== null) return gitTry(["add", "--", exactly(f)], opts) !== null;
+  return gitTry(["rm", "-q", "-f", "--", exactly(f)], opts) !== null;
 }
 
 /**
@@ -93,7 +81,7 @@ function mergeLedgerFile(f, root, opts) {
   const ours = side(2);
   if (!theirs && !ours) return false;
   if (!L.writeLedger(root, L.mergeLedgers(theirs || L.emptyLedger(), ours || L.emptyLedger()))) return false;
-  return gitTry(["add", "--", `:/${f}`], opts) !== null;
+  return gitTry(["add", "--", exactly(f)], opts) !== null;
 }
 
 export function mergeOnto(base, cwd, { push = true, fetch = true, upstream = null } = {}) {
@@ -146,10 +134,11 @@ export function mergeOnto(base, cwd, { push = true, fetch = true, upstream = nul
           continue;
         }
         const abs = join(root, f);
-        const next = resolveVersionConflicts(swapConflictSides(readFileSync(abs, "utf8")), f);
+        const swapped = swapConflictSides(readFileSync(abs, "utf8"));
+        const next = swapped === null ? null : resolveVersionConflicts(swapped, f);
         if (next === null) { abort(); return { ok: false, reason: "non-version-hunk", files: [f] }; }
         writeFileSync(abs, next);
-        gitArgs(["add", "--", `:/${f}`], opts);
+        gitArgs(["add", "--", exactly(f)], opts);
         resolved.push(f);
       }
       if (gitTry(["-c", "core.editor=true", "commit", "--no-edit"], opts) === null) { abort(); return { ok: false, reason: "merge-commit-failed" }; }

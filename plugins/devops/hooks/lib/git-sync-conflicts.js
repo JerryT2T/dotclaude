@@ -14,6 +14,9 @@
  *     hasMarkerConflict(entry)  both sides still hold a regular file of the
  *       same mode — the only shape whose conflict lives in the file's text
  *     resolveText(content, source) → { content, resolved, ambiguous }
+ *     splitHunks(lines) → [string | { open, close, ours, base, theirs }], or
+ *       null when a hunk cannot be told apart. For the ship's own resolvers
+ *       (mcp-server/ship/lib): any label, base null without a ||||||| part.
  */
 
 const REGULAR = new Set(['100644', '100755']);
@@ -62,7 +65,7 @@ function settle({ ours, base, theirs }) {
 /** `<marker>` or `<marker> <label>`, with the CR of a CRLF file tolerated. */
 function isMarker(line, marker, label) {
   const l = line.endsWith('\r') ? line.slice(0, -1) : line;
-  if (label === undefined) return l === marker || l.startsWith(`${marker} `);
+  if (!label) return l === marker || l.startsWith(`${marker} `);
   // A renamed file's label carries the path: "HEAD:old/name.txt".
   return l === `${marker} ${label}` || l.startsWith(`${marker} ${label}:`);
 }
@@ -73,25 +76,26 @@ function isMarker(line, marker, label) {
  * cannot be told: `=======` is also a heading underline, and only its position
  * makes it the separator. Before the `|||||||` line it is always content.
  */
-function readHunk(lines, start, source) {
+function readHunk(lines, start, source, { open = 'HEAD', needBase = true } = {}) {
   let baseAt = -1;
   const splits = [];
   for (let i = start + 1; i < lines.length; i++) {
     if (isMarker(lines[i], '>>>>>>>', source)) {
-      const sections = baseAt >= 0 && splits.length === 1
+      const split = splits.filter(at => at > baseAt);
+      const sections = split.length === 1 && (baseAt >= 0 || !needBase)
         ? {
-          ours: lines.slice(start + 1, baseAt),
-          base: lines.slice(baseAt + 1, splits[0]),
-          theirs: lines.slice(splits[0] + 1, i),
+          ours: lines.slice(start + 1, baseAt >= 0 ? baseAt : split[0]),
+          base: baseAt >= 0 ? lines.slice(baseAt + 1, split[0]) : null,
+          theirs: lines.slice(split[0] + 1, i),
         }
         : null;
       return { end: i, sections };
     }
-    if (isMarker(lines[i], '<<<<<<<', 'HEAD')) return { end: null, sections: null };
+    if (isMarker(lines[i], '<<<<<<<', open)) return { end: null, sections: null };
     if (isMarker(lines[i], '|||||||')) {
       if (baseAt >= 0) return { end: null, sections: null };
       baseAt = i;
-    } else if (baseAt >= 0 && lines[i].replace(/\r$/, '') === '=======') splits.push(i);
+    } else if (lines[i].replace(/\r$/, '') === '=======') splits.push(i);
   }
   return { end: null, sections: null };
 }
@@ -123,4 +127,16 @@ function resolveText(content, source) {
   return { content: ambiguous ? null : out.join('\n'), resolved, ambiguous };
 }
 
-module.exports = { parseUnmerged, hasMarkerConflict, resolveText };
+function splitHunks(lines) {
+  const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (!isMarker(lines[i], '<<<<<<<')) { out.push(lines[i]); continue; }
+    const { end, sections } = readHunk(lines, i, null, { open: null, needBase: false });
+    if (!sections) return null;
+    out.push({ open: lines[i], close: lines[end], ...sections });
+    i = end;
+  }
+  return out;
+}
+
+module.exports = { parseUnmerged, hasMarkerConflict, resolveText, splitHunks };
