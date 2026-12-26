@@ -80,6 +80,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
+const { ghCommand } = require("../../../scripts/lib/gh.js");
 const { autosaveSuperseded } = require("../../../scripts/lib/autosave-superseded.js");
 const { contentInBase } = require("../../../scripts/lib/content-landed.js");
 const { chainLanded: chainLandedShared, supersededByHead: supersededByHeadShared, filesInBase: filesInBaseShared } = require("../../../scripts/lib/chain-landed.js");
@@ -372,8 +373,8 @@ function fetchPrList(cwd) {
   if (hit && Date.now() - hit.at < PR_LIST_TTL_MS) return hit.list;
   let list = null;
   try {
-    const out = execFileSync("gh", ["pr", "list", "--state", "all", "--limit", String(PR_LIST_LIMIT),
-      "--json", "number,state,headRefName,headRefOid,baseRefName"], { windowsHide: true,
+    const out = execFileSync(...ghCommand(["pr", "list", "--state", "all", "--limit", String(PR_LIST_LIMIT),
+      "--json", "number,state,headRefName,headRefOid,baseRefName"]), { windowsHide: true,
       cwd, encoding: "utf8", timeout: NETWORK_TIMEOUT, stdio: ["pipe", "pipe", "pipe"],
     });
     list = JSON.parse(out);
@@ -1582,8 +1583,8 @@ export const STALE_PR_DAYS = 5;
  */
 export function fetchOwnOpenPrs(cwd) {
   try {
-    const out = execFileSync("gh", ["pr", "list", "--state", "open", "--author", "@me", "--limit", "100",
-      "--json", "number,title,headRefName,headRefOid,createdAt,updatedAt,files,commits"], { windowsHide: true,
+    const out = execFileSync(...ghCommand(["pr", "list", "--state", "open", "--author", "@me", "--limit", "100",
+      "--json", "number,title,headRefName,headRefOid,createdAt,updatedAt,files,commits"]), { windowsHide: true,
       cwd, encoding: "utf8", timeout: NETWORK_TIMEOUT, stdio: ["pipe", "pipe", "pipe"],
     });
     const list = JSON.parse(out);

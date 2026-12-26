@@ -23,14 +23,12 @@ Script rules: bodies written to files and passed with `--body-file` (never inlin
 
 ## 3. Cloud sessions: REST, not `gh issue`
 
-In a cloud session every GraphQL call fails (`GitHub GraphQL is not available from Claude Code sessions`), and all `gh issue ...` commands use GraphQL. Same root cause and same decision as #1202 (`mcp-server/ship/lib/github.js` `restMode()`: `CLAUDE_CODE_REMOTE=true`, or `DEVOPS_GH_REST=1`). That helper is JavaScript for the ship tools; the skill has no script, so use the equivalents, each with the trailing `# via auto-issue` marker (`pre.issue.guard` accepts marked `gh api` issue writes):
+In a cloud session every GraphQL call fails (`GitHub GraphQL is not available from Claude Code sessions`), and all `gh issue ...` commands use GraphQL. Same root cause and same decision as #1202 (`mcp-server/ship/lib/github.js` `restMode()`: `CLAUDE_CODE_REMOTE=true`, or `DEVOPS_GH_REST=1`). Reading has a script with the arguments of gh, writing goes through `gh api` with the trailing `# via auto-issue` marker (`pre.issue.guard` accepts marked `gh api` issue writes):
 
 | Instead of | Use |
 |---|---|
 | `gh issue create --title T --body-file F --label L` | `gh api repos/{o}/{r}/issues -f title=T -F body=@F -f 'labels[]=L'  # via auto-issue` |
 | `gh issue edit N --body-file F` | `gh api -X PATCH repos/{o}/{r}/issues/N -F body=@F  # via auto-issue` |
-| `gh issue view N --json ...` | `gh api repos/{o}/{r}/issues/N` (fields: `number,title,body,labels,milestone,state,html_url`) |
-| `gh issue list --search Q` | `gh api -X GET search/issues -f q='repo:{o}/{r} is:issue Q'` (list: `gh api repos/{o}/{r}/issues -f state=all`) |
-| `gh label list --repo R --limit 1000` | `gh api repos/{o}/{r}/labels --paginate --jq '.[].name'` |
+| `gh issue view`, `gh issue list`, `gh label list`, `gh pr list`, `gh pr view`, `gh repo view` | `node "{PLUGIN_ROOT}/scripts/gh-rest.js" issue view N --json ...`: the same arguments and JSON as gh. Exit 1 means unknown, never "nothing found" |
 
 Create returns `html_url`: Step 4 verifies that URL's repo as usual. Outside cloud sessions keep `gh issue`.

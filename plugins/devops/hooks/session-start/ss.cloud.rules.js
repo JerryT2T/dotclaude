@@ -22,7 +22,7 @@ function rules({ thread, pluginRoot = path.resolve(__dirname, '..', '..') }) {
   lines.push(
     '- **Later:** a cron, a background agent and a background command end with the container, after about 10 to 15 idle minutes. Longer waits need `mcp__claude-code-remote__send_later`; a refusal means nothing wakes this session, and then no reply says that it continues by itself.',
     '- **Work not pushed is lost with the container.** A turn that changed files ends with a commit and a push of the working branch, never of `main`, never forced.',
-    `- **GitHub:** only REST works. \`gh issue\`, \`gh pr\`, \`gh release\` and GraphQL answer 403; use \`${script('gh-rest.js')} --help\` or \`gh api\`. An error means unknown, never "nothing found".`,
+    `- **GitHub:** only REST works. \`gh issue\`, \`gh pr\`, \`gh label\` and \`gh repo\` answer 403. For their \`list\`, \`view\` and \`pr checks\` put \`${script('gh-rest.js')}\` in the place of \`gh\`, same arguments; everything else goes through \`gh api\`. An error means unknown, never "nothing found".`,
     `- **UI checks:** headless Chromium, \`${script('ui-check.js')} <url|file>\` (picture, console, network errors). Report it as "headless geprüft" / "checked headless", never as tested on a real device. The browser pane, Edge and computer-use do not exist here.`,
     '- **The computer:** no shutdown, no watchdog task, no desktop app, no usage figures. Skip those steps and options. A burn works off a fixed list of tasks instead of a percentage.',
     `- **The rest needs the computer:** \`${script('handoff.js')} write\` puts branch, commit, what is left, why and the test state in one note for the other side.`,

@@ -41,6 +41,7 @@ const { spawnSync } = require('child_process');
 const { recentProjects } = require('./recent-projects.js');
 const cfg = require('../hooks/lib/devops-config');
 const { contentInBase } = require('./lib/content-landed');
+const { ghCommand } = require('./lib/gh');
 const scheduler = require('./lib/scheduler');
 const desktop = require('./lib/desktop-notify');
 
@@ -140,8 +141,8 @@ function defaultBase(repo) {
 
 /** Merged-PR heads via gh (optional, bounded); null when unavailable. */
 function ghMergedHeads(repo, defaultBranch) {
-  const r = spawnSync('gh', ['pr', 'list', '--state', 'merged', '--limit', '1000',
-    '--json', 'headRefName,headRefOid,baseRefName'], {
+  const r = spawnSync(...ghCommand(['pr', 'list', '--state', 'merged', '--limit', '1000',
+    '--json', 'headRefName,headRefOid,baseRefName']), {
     cwd: repo, encoding: 'utf8', timeout: GH_TIMEOUT, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
   });
   if (r.error || r.status !== 0) return null;

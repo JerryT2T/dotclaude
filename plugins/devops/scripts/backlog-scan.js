@@ -26,6 +26,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 
 const { backlogMetric, WINDOW_DAYS } = require('./lib/backlog-metric');
+const { ghCommand } = require('./lib/gh');
 
 const GH_TIMEOUT = 30_000;
 const LIMIT = '1000';
@@ -57,7 +58,7 @@ function mainCheckout(cwd) {
 }
 
 /** One repo's entry; `gh` is injectable for tests. */
-function scanRepo(repo, { now = Date.now(), gh = (args) => run('gh', args, repo) } = {}) {
+function scanRepo(repo, { now = Date.now(), gh = (args) => run(...ghCommand(args), repo) } = {}) {
   const at = new Date(now).toISOString();
   try {
     const slug = JSON.parse(gh(['repo', 'view', '--json', 'nameWithOwner'])).nameWithOwner || '';
