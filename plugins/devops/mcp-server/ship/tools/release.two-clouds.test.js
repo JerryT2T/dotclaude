@@ -248,6 +248,22 @@ describe.skipIf(process.platform === "win32")("two cloud containers ship at the 
     expect(git(path.join(dir, "origin.git"), "log", "-1", "--format=%s", "claude/a")).toBe("late");
   });
 
+  test("after the ship a local file git ignores is not overwritten by one of that name in the base", async () => {
+    const a = container("a");
+    fs.appendFileSync(path.join(a, ".git", "info", "exclude"), "local.cfg\n");
+    write(a, "local.cfg", "only here\n");
+    expect((await ship(a)).success).toBe(true);
+    const c = path.join(dir, "c");
+    execFileSync("git", ["clone", "-q", path.join(dir, "origin.git"), c], { stdio: "ignore" });
+    write(c, "local.cfg", "from the base\n"); git(c, "add", "-A"); git(c, "commit", "-qm", "c"); git(c, "push", "-q", "origin", "main");
+    const head = git(a, "rev-parse", "HEAD");
+    const r = await cleanup({ cwd: a, branch: "claude/a", base: "main", keep: true });
+    expect(fs.readFileSync(path.join(a, "local.cfg"), "utf8")).toBe("only here\n");
+    expect(r.branchSync).toMatchObject({ synced: false, reason: "ignored-overwrite", files: ["local.cfg"] });
+    expect(r.warnings.join("\n")).toMatch(/local\.cfg/);
+    expect(git(a, "rev-parse", "HEAD")).toBe(head);
+  });
+
   test("after the ship the assigned branch stays and starts from the new base", async () => {
     const a = container("a");
     expect((await ship(a)).success).toBe(true);
