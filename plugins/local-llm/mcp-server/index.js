@@ -59,6 +59,8 @@ async function getPhase() {
 
   const health = await http.checkHealth(BASE_URL);
   if (!health.online) {
+    const elsewhere = http.offlineReason(BASE_URL, health);
+    if (elsewhere) return { phase: "network_blocked", ready: false, hint: elsewhere };
     const install = lifecycle.detectInstallation();
     if (!install.installed) {
       return {

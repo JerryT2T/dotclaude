@@ -18,10 +18,14 @@
 
 const http = require('node:http');
 const https = require('node:https');
+const os = require('node:os');
 const { URL } = require('node:url');
 
+const { isLoopbackUrl } = require('./anythingllm-config');
+
 const HEALTH_TIMEOUT_MS = 2000;
-const REQUEST_TIMEOUT_MS = 60_000;
+// Workspace lookups run inside the SessionStart hook (30 s limit): a stuck app may not hold up the session.
+const REQUEST_TIMEOUT_MS = 8000;
 const COMPLETION_TIMEOUT_MS = 300_000;
 
 function requestJson({ baseUrl, path, method = 'GET', apiKey, body, timeoutMs = REQUEST_TIMEOUT_MS }) {
@@ -97,10 +101,38 @@ function requestJson({ baseUrl, path, method = 'GET', apiKey, body, timeoutMs = 
   });
 }
 
+/** Loopback, this machine's name or one of its own addresses. */
+function isThisMachine(baseUrl) {
+  if (isLoopbackUrl(baseUrl)) return true;
+  let host;
+  try { host = new URL(baseUrl).hostname.replace(/^\[|\]$/g, '').toLowerCase(); } catch { return true; }
+  if (host === '0.0.0.0' || host === 'host.docker.internal' || host === os.hostname().toLowerCase()) return true;
+  return Object.values(os.networkInterfaces()).flat().some((i) => i && i.address === host);
+}
+
 async function checkHealth(baseUrl) {
   const res = await requestJson({ baseUrl, path: '/api/ping', timeoutMs: HEALTH_TIMEOUT_MS });
-  if (res.ok) return { online: true };
+  if (res.ok && res.data?.online === true) return { online: true };
+  // Port 3001 is a common dev port: a web app there answers every path with 200 and its page.
+  if (res.status) return { online: false, errorType: 'foreign_server', error: `HTTP ${res.status}, but not AnythingLLM's ping answer` };
   return { online: false, errorType: res.errorType || 'unknown', error: res.error };
+}
+
+/**
+ * Why an offline result has nothing to do with the AnythingLLM app on this
+ * machine (then neither "not installed" nor a launch fits), or null.
+ */
+function offlineReason(baseUrl, health) {
+  if (health.errorType === 'foreign_server') {
+    return `${baseUrl} answers, but not like AnythingLLM (${health.error}). Another program holds the port, or anythingllm.baseUrl names the wrong one.`;
+  }
+  if (health.errorType === 'bad_url' || health.errorType === 'bad_request') {
+    return `anythingllm.baseUrl ${JSON.stringify(baseUrl)} is no usable address (expected e.g. http://localhost:3001).`;
+  }
+  if (!isThisMachine(baseUrl)) {
+    return `The AnythingLLM server at ${baseUrl} (another machine) is not reachable: ${health.error || health.errorType}.`;
+  }
+  return null;
 }
 
 async function verifyAuth(baseUrl, apiKey) {
@@ -199,6 +231,7 @@ async function chatCompletion(baseUrl, apiKey, { workspaceSlug, messages, temper
 
 module.exports = {
   checkHealth,
+  offlineReason,
   verifyAuth,
   getWorkspaces,
   getWorkspace,

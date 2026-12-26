@@ -249,6 +249,12 @@ function spawnBenchmark(model) {
     return;
   }
 
+  const elsewhere = http.offlineReason(BASE_URL, health);
+  if (elsewhere) {
+    emit('network_blocked', disabledHint(elsewhere));
+    return;
+  }
+
   if (!install.installed) {
     emit('not_installed', disabledHint(
       `AnythingLLM Desktop is not installed. Download: ${lifecycle.DOWNLOAD_URL}\n` +

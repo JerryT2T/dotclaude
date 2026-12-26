@@ -48,6 +48,13 @@ function readStdin() {
   const health = await http.checkHealth(baseUrl);
   if (!health.online) {
     const savedPath = save(); // cannot verify while the app is down — keep the key for the next start
+    const elsewhere = http.offlineReason(baseUrl, health);
+    if (elsewhere) {
+      process.stdout.write(JSON.stringify({
+        ok: true, saved: savedPath, verified: false, phase: 'network_blocked', hint: `Key saved, but not verified. ${elsewhere}`,
+      }));
+      return;
+    }
     const install = lifecycle.detectInstallation();
     process.stdout.write(JSON.stringify({
       ok: true,
