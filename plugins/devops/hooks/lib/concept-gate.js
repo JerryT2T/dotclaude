@@ -255,11 +255,15 @@ function pageCode(html) {
   return [...scripts, ...handlers].join('\n');
 }
 
+/** A label longer than this is a card or a row that happens to be a link. */
+const LABEL_MAX = 120;
+
 /** Labels of the page's buttons and links that offer to copy something for Claude. */
-function hasCopyLabel(html) {
-  const labels = [...html.matchAll(/<(button|a|summary)\b[^>]*>([\s\S]*?)<\/\1>/gi)].map(m => m[2].replace(/<[^>]*>/g, ' '));
+function hasCopyLabel(page) {
+  const html = page.replace(/<!--[\s\S]*?-->|<(script|style)\b[\s\S]*?<\/\1>/gi, '\n');
+  const labels = [...html.matchAll(/<(button|a|summary)\b[^>]*>([\s\S]*?)<\/\1>/gi)].map(m => m[2].replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim());
   for (const m of html.matchAll(/<input\b[^>]*\svalue=["']([^"']*)["']/gi)) labels.push(m[1]);
-  return labels.some(l => COPY_WORD.test(l) && FOR_CLAUDE.test(l));
+  return labels.some(l => l.length <= LABEL_MAX && COPY_WORD.test(l) && FOR_CLAUDE.test(l));
 }
 
 /** A sentence that tells the reader to put the page's result into the chat. */
