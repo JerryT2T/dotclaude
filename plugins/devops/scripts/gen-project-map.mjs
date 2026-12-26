@@ -361,6 +361,12 @@ function generate() {
     }
   })();
 
+  // A map somebody wrote by hand is theirs, not ours to replace.
+  if (existing?.trim() && !/AUTO-GENERATED/.test(existing.slice(0, 300))) {
+    console.error("[gen-project-map] project-map.md is hand-written (no AUTO-GENERATED line) — left alone");
+    return false;
+  }
+
   if (checkMode) {
     if (existing === content) return false;
     console.error("[gen-project-map] project-map.md is stale or missing");
