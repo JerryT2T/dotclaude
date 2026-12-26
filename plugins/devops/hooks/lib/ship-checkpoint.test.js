@@ -206,3 +206,26 @@ describe("ship-resume — which prompt picks the ship up", () => {
     expect(cp.branchOf({ branch: null }, path.join(root, "nope"))).toBe("");
   });
 });
+
+describe("ship-resume with a ship open on disk", () => {
+  const transcript = (text) => {
+    const f = path.join(root, "t.jsonl");
+    fs.writeFileSync(f, JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text }] } }) + "\n");
+    return f;
+  };
+  test("words that name other work resume nothing", () => {
+    preflight();
+    for (const p of ["continue with the login page", "continue without shipping", "resume the login work", "go on with the next issue", "continue, but don't ship", "mach weiter mit dem menü"]) {
+      expect(resume.shipResumeFor(p, root), p).toBeNull();
+    }
+    for (const p of ["ok weiter", "bitte weiter", "mach weiter wo du aufgehört hast", "limit ist wieder da, weiter", "continue with the ship", "yes please continue"]) {
+      expect(resume.shipResumeFor(p, root), p).not.toBeNull();
+    }
+  });
+  test("a bare yes answers the question before it", () => {
+    preflight();
+    expect(resume.shipResumeFor("ja", root, transcript("Soll ich die Login-Seite umbauen?"))).toBeNull();
+    expect(resume.shipResumeFor("ja", root, transcript("Der Ship ist offen. Fortsetzen?"))).not.toBeNull();
+    expect(resume.shipResumeFor("ja", root, transcript("You've hit your session limit"))).not.toBeNull();
+  });
+});
