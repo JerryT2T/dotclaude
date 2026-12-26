@@ -9,6 +9,7 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const { isManualShipCommand, matchesGitCommand, gitCommandRe, WORD_END } = require("./ship-guard-match.js");
+const { destructiveReason } = require("./thread-rights.js");
 const { findIssueWrites } = require("./issue-guard-match.js");
 const { takesWholeSide } = require("../pre-tool-use/pre.merge.guard.js");
 
@@ -185,6 +186,68 @@ describe("A — issue writes and their marker", () => {
   ])("%j -> %j", (cmd, want) => expect(marks(cmd)).toEqual(want));
 });
 
+describe("B — the colleague rights", () => {
+  const cwd = "/srv/proj";
+  test.each([
+    ["# it's stale\ngit push -f origin feat/x"],
+    ["# don't keep it\nrm -rf src"],
+    ["echo \\'; rm -rf src; echo \\'"],
+    ["cat <<EOF\n$(rm -rf src)\nEOF"],
+    ["cat <<EOF\nit's `rm -rf src`\nEOF"],
+    ["bash <<'EOF'\nrm -rf src\nEOF"],
+    ["sh -s <<EOF\ngit push --force\nEOF"],
+    ["cat <<'EOF' | bash\ngit push --force\nEOF"],
+    ["echo \"$(git push --force)\""],
+    ["echo \"`rm -rf src`\""],
+    ["x=\"$(bash -c 'rm -rf src')\""],
+    ["if true; then rm -rf src; fi"],
+    ["for d in a b; do rm -rf $d; done"],
+    ["git -P push -f"],
+    ["git --namespace x push -f"],
+    ["git --config-env a.b=C push -f"],
+    ["timeout 5 git push -f"],
+    ["find . -name x | xargs -n 1 rm -rf"],
+    ["git push origin \"+feat/x\""],
+    ["{ rm -rf src; }"],
+    ["rm \\\n  -rf src"],
+    ["echo it's; rm -rf src"],
+    ["git push -f 2>&1 | tail -3"],
+    ["bash -ce 'rm -rf src'"],
+  ])("denied: %j", (cmd) => expect(destructiveReason(cmd, cwd)).toBeTruthy());
+
+  test.each([
+    ["# don't\nrm -r -fo src"],
+    ["<# don't #> Remove-Item -Recurse src"],
+    ["Write-Host 'C:\\'; Remove-Item -Recurse src"],
+    ["Write-Host \"$(Remove-Item -Recurse src)\""],
+  ])("PowerShell, denied: %j", (cmd) => expect(destructiveReason(cmd, cwd, PS)).toBeTruthy());
+
+  test.each([
+    ["git commit -F - <<'EOF'\ndocs: say it's off\n\ngit push --force\nrm -rf src\nEOF"],
+    ["git commit -m \"$(cat <<'EOF'\nfix: don't\n\ngit push --force is denied\n(rm -rf src)\nEOF\n)\""],
+    ["cat > notes.md <<EOF\ngit push --force\nEOF"],
+    ["# git push --force"],
+    ["git status # ; rm -rf src"],
+    ["echo '\"'; echo \"; git push --force\""],
+    ["gh pr comment 5 --body \"never git push --force; rm -rf src\""],
+    ["gh api repos/o/r/issues/5/comments -f body='it is; rm -rf src'"],
+    ["jq -r '.[] | select(.x == \"a\") | .y' f.json"],
+    ["grep -rn 'rm -rf' src | head"],
+    ["git push -u origin feat/x 2>&1 | tail -3"],
+    ["git push origin feat/x && gh pr create --fill"],
+    ["rm -rf \"/tmp/a b\" && ls"],
+    ["cd \"C:\\Users\\me\\proj\" && git push origin feat/x"],
+    ["git log --format='%h %s' -n 5"],
+    ["node -e \"console.log('rm -rf src')\""],
+  ])("free: %j", (cmd) => expect(destructiveReason(cmd, cwd)).toBeNull());
+
+  test.each([
+    ["$b = @'\ndon't git push --force\nrm -r src\n'@\ngit commit -m $b"],
+    ["Get-ChildItem C:\\proj | Where-Object { $_.Name -like '*.log' } | Select-Object -First 5"],
+    ["Set-Location 'C:\\my proj'; git push origin feat/x"],
+  ])("PowerShell, free: %j", (cmd) => expect(destructiveReason(cmd, cwd, PS)).toBeNull());
+});
+
 describe("cost — a hook runs on every call", () => {
   const big = (piece) => piece.repeat(Math.ceil(200_000 / piece.length));
   test.each([
@@ -199,6 +262,7 @@ describe("cost — a hook runs on every call", () => {
       matchesGitCommand(cmd, RESET, opts);
       isManualShipCommand(cmd, opts);
       findIssueWrites(cmd, opts);
+      destructiveReason(cmd, "/srv/proj", opts);
       // about 1 s on a slow machine; a quadratic scan needs minutes
       expect(performance.now() - from).toBeLessThan(15_000);
     }

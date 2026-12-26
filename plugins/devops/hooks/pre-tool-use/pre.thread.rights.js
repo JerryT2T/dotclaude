@@ -32,13 +32,14 @@ const DENY =
 
 function main(hook) {
   const rights = require('../lib/thread-rights');
+  const { shellOfTool } = require('../lib/shell-scan');
   let reason = null;
   if (rights.isPromoteTool(hook.tool_name)) {
     reason = 'a promote to beta/stable (ship_promote)';
   } else {
     const command = hook.tool_input && typeof hook.tool_input.command === 'string' ? hook.tool_input.command : '';
     if (!command) return null;
-    reason = rights.destructiveReason(command, hook.cwd);
+    reason = rights.destructiveReason(command, hook.cwd, { shell: shellOfTool(hook.tool_name) });
   }
   if (!reason) return null; // the common case: nothing destructive, no transcript read
   const thread = require('../lib/project-thread');
