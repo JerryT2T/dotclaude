@@ -59,6 +59,18 @@
         ]
       }
     ],
+    ".github/workflows/promote-tag.yml›file›content": [
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: 4e80435 fix(ship): start the repo's release build for a tag set in CI; edf27e8 fix(ship): check every planned tag before promote-tag sets one",
+        "decided": true,
+        "at": "2026-12-26T23:01:24.360Z",
+        "hunks": [
+          "a5c2204b706d"
+        ]
+      }
+    ],
     "README.md›count:hooks›value": [
       {
         "ship": "#1147",
@@ -1027,6 +1039,18 @@
         ]
       }
     ],
+    "plugins/devops/deep-knowledge/project-threads.md›What a cloud thread needs without the plugin comes from the ›content": [
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: e50623f fix(setup): keep cloud setup answers in the repo; 268700c feat(run): cloud burn refills, wakes up and stops at a weekly target",
+        "decided": true,
+        "at": "2026-12-26T23:01:24.360Z",
+        "hunks": [
+          "fafcd49f905f"
+        ]
+      }
+    ],
     "plugins/devops/deep-knowledge/project-threads.md›What happens table›A concept page row": [
       {
         "ship": "claude/project-thread-rgged7",
@@ -1516,6 +1540,42 @@
         ]
       }
     ],
+    "plugins/devops/hooks/lib/batch-state.js›function archiveNotes(cwd, stampSource) {›content": [
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: a8c573c fix(batch): restore parked notes after a cloud container was replaced",
+        "decided": true,
+        "at": "2026-12-26T23:01:24.360Z",
+        "hunks": [
+          "47f6b1d5525d"
+        ]
+      }
+    ],
+    "plugins/devops/hooks/lib/batch-state.js›function readNotes(cwd) {›content": [
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: a8c573c fix(batch): restore parked notes after a cloud container was replaced",
+        "decided": true,
+        "at": "2026-12-26T23:01:24.360Z",
+        "hunks": [
+          "74e41e85b897"
+        ]
+      }
+    ],
+    "plugins/devops/hooks/lib/batch-state.js›module.exports = {›content": [
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: a44dfa9 feat(cloud): questions, wake-ups and collect mode that reach the person",
+        "decided": true,
+        "at": "2026-12-26T23:01:24.360Z",
+        "hunks": [
+          "6240a55dcb35"
+        ]
+      }
+    ],
     "plugins/devops/hooks/lib/browser-choice.js›openCommand›signature": [
       {
         "ship": "claude/project-thread-kf9trt",
@@ -1528,6 +1588,18 @@
         ]
       }
     ],
+    "plugins/devops/hooks/lib/cloud-profile.js›file›content": [
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: 02dc696 fix(cloud): never report a home-folder setting as saved",
+        "decided": true,
+        "at": "2026-12-26T23:01:24.360Z",
+        "hunks": [
+          "132d4f247edc"
+        ]
+      }
+    ],
     "plugins/devops/hooks/lib/cloud-update.js›STEPS›value": [
       {
         "ship": "#1265",
@@ -1537,6 +1609,42 @@
         "at": "2026-11-29T10:10:10.965Z",
         "hunks": [
           "6d811691411b"
+        ]
+      }
+    ],
+    "plugins/devops/hooks/lib/cloud-wake.js›file›content": [
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: 268700c feat(run): cloud burn refills, wakes up and stops at a weekly target",
+        "decided": true,
+        "at": "2026-12-26T23:01:24.360Z",
+        "hunks": [
+          "968051357ead"
+        ]
+      }
+    ],
+    "plugins/devops/hooks/lib/early-warning.js›function candidates(run, ghJson, branch) {›content": [
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: 6f8fd8f perf(hooks): cut the early-warning scan from 585 to 51 git calls",
+        "decided": true,
+        "at": "2026-12-26T23:01:24.360Z",
+        "hunks": [
+          "0501907f6351"
+        ]
+      }
+    ],
+    "plugins/devops/hooks/lib/environment.js›file›content": [
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: 3a27470 fix(hooks): stop pointing a cloud session at Desktop-only things",
+        "decided": true,
+        "at": "2026-12-26T23:01:24.360Z",
+        "hunks": [
+          "b181e5e675e9"
         ]
       }
     ],
@@ -1672,6 +1780,30 @@
         ]
       }
     ],
+    "plugins/devops/hooks/lib/thread-rights.js›file›content": [
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: b03b6bc: denies every way to start the promote workflow, header comment reworded",
+        "decided": true,
+        "at": "2026-12-26T23:01:24.360Z",
+        "hunks": [
+          "deb27a429204"
+        ]
+      }
+    ],
+    "plugins/devops/hooks/lib/thread-rights.js›function ghReason(t) {›content": [
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: b03b6bc: denies every way to start the promote workflow, header comment reworded",
+        "decided": true,
+        "at": "2026-12-26T23:01:24.360Z",
+        "hunks": [
+          "95f982a43b0f"
+        ]
+      }
+    ],
     "plugins/devops/hooks/lib/title-budget.js›clampTitle›clamp call": [
       {
         "ship": "claude/chat-title-emoticons-separator-b41eeb",
@@ -1792,6 +1924,18 @@
         ]
       }
     ],
+    "plugins/devops/hooks/lib/wip-commit.js›async function wipCommit(wt, message, { detached } = {}) {›content": [
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: b423397 fix(security): share one secret-file list for API reads and commits",
+        "decided": true,
+        "at": "2026-12-26T23:01:24.360Z",
+        "hunks": [
+          "c067e73fb9ff"
+        ]
+      }
+    ],
     "plugins/devops/hooks/mods/index.tsx›AbovePrompt band›idle early-return": [
       {
         "ship": "claude/batch-206a00",
@@ -1842,6 +1986,78 @@
         "at": "2026-11-15T01:43:05.969Z",
         "hunks": [
           "e506f3697dd3"
+        ]
+      }
+    ],
+    "plugins/devops/hooks/pre-tool-use/pre.main.guard.js›file›content": [
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: 0fbb7b7 fix(guards): read shell commands with one left-to-right scanner",
+        "decided": true,
+        "at": "2026-12-26T23:01:24.360Z",
+        "hunks": [
+          "9aea857ed316"
+        ]
+      }
+    ],
+    "plugins/devops/hooks/session-start/ss.cloud.rules.js›file›content": [
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: e78dc7c fix(cleanup): let a Dry-Run decision card confirm deletions; 268700c feat(run): cloud burn refills, wakes up and stops at a weekly target; f12a80c perf(hooks): do not repeat start notes that are still in context",
+        "decided": true,
+        "at": "2026-12-26T23:01:24.360Z",
+        "hunks": [
+          "ef51078c4a17"
+        ]
+      }
+    ],
+    "plugins/devops/hooks/user-prompt-submit/prompt.batch.collect.js›function fireMerge({ cwd, text, marker, modeActive, sessionI›content": [
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: 2691a91 fix(batch): recognise every command form, claim no unstored note; a8c573c fix(batch): restore parked notes after a cloud container was replaced",
+        "decided": true,
+        "at": "2026-12-26T23:01:24.360Z",
+        "hunks": [
+          "8c7ea39e0215"
+        ]
+      }
+    ],
+    "plugins/devops/hooks/user-prompt-submit/prompt.batch.collect.js›process.stdin.on('end', () => {›content": [
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: 2691a91 fix(batch): recognise every command form, claim no unstored note",
+        "decided": true,
+        "at": "2026-12-26T23:01:24.360Z",
+        "hunks": [
+          "950268a2cf96"
+        ]
+      }
+    ],
+    "plugins/devops/hooks/user-prompt-submit/prompt.cloud.state.js›file›content": [
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: header comment reworded",
+        "decided": true,
+        "at": "2026-12-26T23:01:24.360Z",
+        "hunks": [
+          "821c864f825d"
+        ]
+      }
+    ],
+    "plugins/devops/hooks/user-prompt-submit/prompt.cloud.state.test.js›file›content": [
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: e166cbf test(cloud): keep the live session's usage out of the state test",
+        "decided": true,
+        "at": "2026-12-26T23:01:24.360Z",
+        "hunks": [
+          "10806e240a1c"
         ]
       }
     ],
@@ -1966,6 +2182,150 @@
         ]
       }
     ],
+    "plugins/devops/mcp-server/ship/lib/promote-tag.template.test.js›file›content": [
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: 4e80435 fix(ship): start the repo's release build for a tag set in CI; 3976a39 test(ship): give the promote-tag script tests time under load",
+        "decided": true,
+        "at": "2026-12-26T23:01:24.360Z",
+        "hunks": [
+          "f8173dab4fe4"
+        ]
+      }
+    ],
+    "plugins/devops/mcp-server/ship/lib/tag-handoff.js›export function isPermanentPushError(err, env = process.env)›content": [
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: 4e80435 fix(ship): start the repo's release build for a tag set in CI; f8150e5 fix(ship): offer the promote workflow with its own text",
+        "decided": true,
+        "at": "2026-12-26T23:01:24.360Z",
+        "hunks": [
+          "b5555e237c72"
+        ]
+      }
+    ],
+    "plugins/devops/mcp-server/ship/lib/tag-workflow-scaffold.js›export function scaffoldTagWorkflow(o = {}) {›content": [
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: 4e80435 fix(ship): start the repo's release build for a tag set in CI",
+        "decided": true,
+        "at": "2026-12-26T23:01:24.360Z",
+        "hunks": [
+          "8089d61eb567"
+        ]
+      }
+    ],
+    "plugins/devops/mcp-server/ship/lib/test-results.test.js›describe(\"treeKey\", () => {›content": [
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: a82632e: same test in a stricter form that also compares the tree hash",
+        "decided": true,
+        "at": "2026-12-26T23:01:24.360Z",
+        "hunks": [
+          "c673ba0aacdb"
+        ]
+      }
+    ],
+    "plugins/devops/mcp-server/ship/tools/promote.js›export async function handler(params) {›content": [
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: e6b4b16 fix(ship): tell a shallow clone from a foreign commit",
+        "decided": true,
+        "at": "2026-12-26T23:01:24.360Z",
+        "hunks": [
+          "644529bb207d"
+        ]
+      }
+    ],
+    "plugins/devops/mcp-server/ship/tools/promote.js›import { git, gitStrict, detectDefaultBranch, NETWORK_TIMEOU›content": [
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: e6b4b16 fix(ship): tell a shallow clone from a foreign commit",
+        "decided": true,
+        "at": "2026-12-26T23:01:24.360Z",
+        "hunks": [
+          "f2b8dc3d0c5f"
+        ]
+      }
+    ],
+    "plugins/devops/mcp-server/ship/tools/promote.test.js›describe(\"stable gate in ship_promote\", () => {›content": [
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: f8150e5 fix(ship): offer the promote workflow with its own text",
+        "decided": true,
+        "at": "2026-12-26T23:01:24.360Z",
+        "hunks": [
+          "38b961a44caf"
+        ]
+      }
+    ],
+    "plugins/devops/mcp-server/ship/tools/release.js›export async function handler(params) {›content": [
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: b2f53cd fix(ship): do not read an unanswered tag check as a free version",
+        "decided": true,
+        "at": "2026-12-26T23:01:24.360Z",
+        "hunks": [
+          "2313ce35a3f0"
+        ]
+      }
+    ],
+    "plugins/devops/mcp-server/vendor.test.js›file›content": [
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: 4f621e7 test(mcp): wait for the server to end before removing its folder",
+        "decided": true,
+        "at": "2026-12-26T23:01:24.360Z",
+        "hunks": [
+          "68ebfd3d01de"
+        ]
+      }
+    ],
+    "plugins/devops/mcp-server/vendor/source.json›file›content": [
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: 5d92eb2 chore(mcp): record the exact versions in the vendored bundle",
+        "decided": true,
+        "at": "2026-12-26T23:01:24.360Z",
+        "hunks": [
+          "e3f106ad88fe"
+        ]
+      }
+    ],
+    "plugins/devops/scripts/build-mcp-vendor.mjs›file›content": [
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: 5d92eb2 chore(mcp): record the exact versions in the vendored bundle",
+        "decided": true,
+        "at": "2026-12-26T23:01:24.360Z",
+        "hunks": [
+          "71f57b9e93a7"
+        ]
+      }
+    ],
+    "plugins/devops/scripts/cloud-profile.js›file›content": [
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: e50623f fix(setup): keep cloud setup answers in the repo; 02dc696 fix(cloud): never report a home-folder setting as saved",
+        "decided": true,
+        "at": "2026-12-26T23:01:24.360Z",
+        "hunks": [
+          "b1a73c9fd525"
+        ]
+      }
+    ],
     "plugins/devops/scripts/cloud-rules.js›header›version": [
       {
         "ship": "#1219",
@@ -1997,6 +2357,30 @@
         "at": "2026-11-23T19:51:58.818Z"
       }
     ],
+    "plugins/devops/scripts/gh-rest.js›file›content": [
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: 4339e4f fix(ship): read every page of a commit's checks",
+        "decided": true,
+        "at": "2026-12-26T23:01:24.360Z",
+        "hunks": [
+          "9077502c2745"
+        ]
+      }
+    ],
+    "plugins/devops/scripts/handoff.js›file›content": [
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: b423397 fix(security): share one secret-file list for API reads and commits; 8286d62 fix(tests): keep the suite's fixtures out of the project's shared folder",
+        "decided": true,
+        "at": "2026-12-26T23:01:24.360Z",
+        "hunks": [
+          "24eebd7a04b1"
+        ]
+      }
+    ],
     "plugins/devops/scripts/sessions-active.js›shortName›head strip": [
       {
         "ship": "claude/chat-title-emoticons-separator-b41eeb",
@@ -2018,6 +2402,66 @@
         "at": "2026-11-22T10:22:42.269Z",
         "hunks": [
           "5988e7567ab0"
+        ]
+      }
+    ],
+    "plugins/devops/scripts/task-queue.js›file›content": [
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: 268700c feat(run): cloud burn refills, wakes up and stops at a weekly target",
+        "decided": true,
+        "at": "2026-12-26T23:01:24.360Z",
+        "hunks": [
+          "6d5854173eac"
+        ]
+      }
+    ],
+    "plugins/devops/scripts/task-queue.test.js›file›content": [
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: 268700c feat(run): cloud burn refills, wakes up and stops at a weekly target; b790aaa fix(queue): answer running for an own task instead of handing it out again",
+        "decided": true,
+        "at": "2026-12-26T23:01:24.360Z",
+        "hunks": [
+          "7b7cf5166d02"
+        ]
+      }
+    ],
+    "plugins/devops/scripts/ui-check.js›file›content": [
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: c353415 fix(ui-check): see blank pages and errors that follow a click",
+        "decided": true,
+        "at": "2026-12-26T23:01:24.360Z",
+        "hunks": [
+          "c58b122ed56e"
+        ]
+      }
+    ],
+    "plugins/devops/scripts/web-guide-plan.jsdom.test.js›describe(\"Weiter is checked on the spot\", () => {›content": [
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: 308a988: new test that uses the same wait line, nothing brought back",
+        "decided": true,
+        "at": "2026-12-26T23:01:24.360Z",
+        "hunks": [
+          "9a68b07c6b1c"
+        ]
+      }
+    ],
+    "plugins/devops/scripts/web-guide-plan.jsdom.test.js›describe(\"gates wait for Claude\", () => {›content": [
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: 308a988: new test that uses the same wait line, nothing brought back",
+        "decided": true,
+        "at": "2026-12-26T23:01:24.360Z",
+        "hunks": [
+          "cc3e3a615a25"
         ]
       }
     ],
@@ -2965,6 +3409,66 @@
         "at": "2026-11-22T01:06:11.417Z",
         "hunks": [
           "d80a2b7ac7b1"
+        ]
+      }
+    ],
+    "plugins/devops/skills/do-run/modes/burn.md›to `burn-plan.js plan` / `init`.›content": [
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: 268700c feat(run): cloud burn refills, wakes up and stops at a weekly target",
+        "decided": true,
+        "at": "2026-12-26T23:01:24.360Z",
+        "hunks": [
+          "c5a3b9a43e5c"
+        ]
+      }
+    ],
+    "plugins/devops/skills/do-ship/deep-knowledge/release-flow.md›a repo without a JSON version file is refused. Report the re›content": [
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: 4e80435 fix(ship): start the repo's release build for a tag set in CI",
+        "decided": true,
+        "at": "2026-12-26T23:01:24.360Z",
+        "hunks": [
+          "9085f6411c39"
+        ]
+      }
+    ],
+    "plugins/devops/skills/do-ship/deep-knowledge/release-flow.md›found -> `tagHandoff` with a `workflowNote`. No workflow -> ›content": [
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: 4e80435 fix(ship): start the repo's release build for a tag set in CI",
+        "decided": true,
+        "at": "2026-12-26T23:01:24.360Z",
+        "hunks": [
+          "9c972396d325"
+        ]
+      }
+    ],
+    "plugins/devops/skills/do-ship/modes/promote.md›error names it and the remedy (`git tag -d <tag>`) — delete ›content": [
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: f8150e5 fix(ship): offer the promote workflow with its own text",
+        "decided": true,
+        "at": "2026-12-26T23:01:24.360Z",
+        "hunks": [
+          "f951bc22ac8f"
+        ]
+      }
+    ],
+    "plugins/devops/templates/promote-tag.yml›file›content": [
+      {
+        "ship": "#1434",
+        "by": "Claude (project thread, Jerry asked it to decide overnight; not reviewed by Jerry)",
+        "value": "later branch version: 4e80435 fix(ship): start the repo's release build for a tag set in CI; edf27e8 fix(ship): check every planned tag before promote-tag sets one",
+        "decided": true,
+        "at": "2026-12-26T23:01:24.360Z",
+        "hunks": [
+          "79823c834dcb"
         ]
       }
     ],
