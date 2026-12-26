@@ -37,6 +37,8 @@ const EXPLAIN = process.argv.includes('--explain');
 
 /** What a killed earlier sync left behind, as a report line; said on every way out. */
 let leftover = '';
+/** Set when a landing could not remove its own index.lock. */
+let lockLeft = '';
 
 /**
  * Exit quietly — or, under --explain, say why nothing was merged.
@@ -163,42 +165,6 @@ if (git(['rev-parse', '--is-inside-work-tree']) !== 'true') {
   quit('not a git work tree', { nothingToDo: true });
 }
 
-const remotes = (git(['remote']) || '').split('\n').filter(Boolean);
-if (!remotes.length) quit('no remote configured', { nothingToDo: true });
-// A fork checkout has both `origin` and `upstream`; picking the first line
-// alphabetically would sync a branch against somebody else's default branch.
-const origin = remotes.includes('origin') ? 'origin' : remotes[0];
-
-// The default branch is asked for, not assumed. A hardcoded 'main' makes the
-// whole sync a silent no-op in a `master` repo — the same class of quiet
-// nothing-happens this version exists to remove.
-const MAIN = (() => {
-  const head = git(['symbolic-ref', '--quiet', '--short', `refs/remotes/${origin}/HEAD`]);
-  const candidates = [];
-  // origin/HEAD is a local symlink written at clone time. It happily keeps
-  // pointing at a branch that has since been renamed or deleted, so it is a
-  // hint to be verified, not an answer.
-  if (head && head.startsWith(`${origin}/`)) candidates.push(head.slice(origin.length + 1));
-  candidates.push('main', 'master');
-  for (const candidate of candidates) {
-    if (git(['rev-parse', '--verify', '--quiet', `refs/remotes/${origin}/${candidate}`])) return candidate;
-  }
-  return 'main';
-})();
-
-// Detached HEAD → `rev-parse --abbrev-ref HEAD` answers the literal "HEAD",
-// which is not MAIN and used to sail straight through. Merging onto a detached
-// HEAD writes a commit nothing points at (lost at the next checkout) and
-// rewrites the working tree of someone who is inspecting an old commit. The
-// worktrees here sit detached between tasks, so this is the common state, not
-// an exotic one.
-const branch = git(['symbolic-ref', '--quiet', '--short', 'HEAD']);
-if (!branch) quit('detached HEAD — check out a branch first');
-// On the default branch itself the only parent is origin/MAIN, and it is only
-// ever fast-forwarded (#802): a main with unpushed local commits is skipped,
-// never merged — a merge commit on main is a decision, not a background sync.
-const ON_MAIN = branch === MAIN;
-
 // An unfinished merge/rebase/cherry-pick/revert/bisect owns the index. A merge
 // attempted on top of one fails without conflicts of its own, and the recovery
 // path below would then pick up THAT operation's conflicted files, rewrite them
@@ -263,13 +229,54 @@ function shipInFlight() {
 }
 
 if (shipInFlight()) quit('a /do-ship run owns this worktree');
+// The current branch, null on a detached HEAD.
+const branch = git(['symbolic-ref', '--quiet', '--short', 'HEAD']);
 const LAND = {
-  top: cwd, gitDir, branch, noHooks: NO_HOOKS, writeTimeout: seconds(WRITE_TIMEOUT_MS),
+  top: cwd, gitDir, branch, noHooks: NO_HOOKS, writeTimeout: seconds(WRITE_TIMEOUT_MS), writeTimeoutMs: WRITE_TIMEOUT_MS,
   runner: env => gitRunner({ cwd, timeoutMs: WRITE_TIMEOUT_MS, env: { ...GIT_ENV, ...env } }),
 };
+// Before every "nothing to merge" exit: what a killed sync left (its index.lock
+// above all) blocks this worktree with or without a remote or a branch.
 const recovered = recoverKilled(LAND, { isBusy: repoBusy });
-if (recovered && recovered.running) quit('another sync is running in this worktree');
-if (recovered) leftover = `${recovered.ok ? '✓' : '✗'} earlier-sync → ${branch}: ${recovered.note}`;
+if (recovered && recovered.running) quit(recovered.why);
+if (recovered) leftover = `${recovered.ok ? '✓' : '✗'} earlier-sync → ${branch || 'HEAD'}: ${recovered.note}`;
+if (recovered && recovered.stop) quit('an earlier sync is not cleaned up yet');
+
+const remotes = (git(['remote']) || '').split('\n').filter(Boolean);
+if (!remotes.length) quit('no remote configured', { nothingToDo: true });
+// A fork checkout has both `origin` and `upstream`; picking the first line
+// alphabetically would sync a branch against somebody else's default branch.
+const origin = remotes.includes('origin') ? 'origin' : remotes[0];
+
+// The default branch is asked for, not assumed. A hardcoded 'main' makes the
+// whole sync a silent no-op in a `master` repo — the same class of quiet
+// nothing-happens this version exists to remove.
+const MAIN = (() => {
+  const head = git(['symbolic-ref', '--quiet', '--short', `refs/remotes/${origin}/HEAD`]);
+  const candidates = [];
+  // origin/HEAD is a local symlink written at clone time. It happily keeps
+  // pointing at a branch that has since been renamed or deleted, so it is a
+  // hint to be verified, not an answer.
+  if (head && head.startsWith(`${origin}/`)) candidates.push(head.slice(origin.length + 1));
+  candidates.push('main', 'master');
+  for (const candidate of candidates) {
+    if (git(['rev-parse', '--verify', '--quiet', `refs/remotes/${origin}/${candidate}`])) return candidate;
+  }
+  return 'main';
+})();
+
+// Detached HEAD → `rev-parse --abbrev-ref HEAD` answers the literal "HEAD",
+// which is not MAIN and used to sail straight through. Merging onto a detached
+// HEAD writes a commit nothing points at (lost at the next checkout) and
+// rewrites the working tree of someone who is inspecting an old commit. The
+// worktrees here sit detached between tasks, so this is the common state, not
+// an exotic one.
+if (!branch) quit('detached HEAD — check out a branch first');
+// On the default branch itself the only parent is origin/MAIN, and it is only
+// ever fast-forwarded (#802): a main with unpushed local commits is skipped,
+// never merged — a merge commit on main is a decision, not a background sync.
+const ON_MAIN = branch === MAIN;
+
 if (repoBusy()) quit('a merge/rebase/cherry-pick is in progress or the index has unmerged entries');
 
 // Ensure diff3 is set for meaningful conflict markers
@@ -419,6 +426,7 @@ function tryMerge(source, { ffOnly = false, attempt = 1 } = {}) {
     return notNow() || (same ? null : 'ignored files changed meanwhile');
   };
   const landed = land(LAND, { head, ours, target, overlap, identical: ignored.identical, source, isBusy });
+  if (landed.lockLeft) lockLeft = landed.lockLeft;
   if (landed.ok) {
     // The survival check compares lost upstream hunks with what this branch
     // itself had before the integration (survival.js).
@@ -579,6 +587,8 @@ for (const parent of sources) {
     messages.push(`✓ ${parent} → ${branch}: ${result.commits} commit(s)${resolvedNote}${parkNote}${olderNote}`);
   }
 }
+
+if (lockLeft) messages.push(`✗ index-lock → ${branch}: ${lockLeft}`);
 
 /**
  * Survival check after each merged parent: hunks other people landed on the

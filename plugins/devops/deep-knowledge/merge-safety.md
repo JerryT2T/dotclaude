@@ -264,8 +264,9 @@ touched, so a conflict, a failure or a kill leaves nothing to clean up, and a
 `git add` or `git commit` of another session meanwhile sees its own state. The
 result lands in one step under git's own `index.lock`: HEAD must still be the
 commit the merge was computed from (else it is computed again, at most three
-times), git's two-tree checkout refuses a file that was saved since, then HEAD
-and index move. Another git command in that moment fails with git's lock
+times), git's two-tree checkout refuses a file that was saved since, then index
+and HEAD move (in that order: a commit after a cut in between then holds what
+came in instead of reverting it). Another git command in that moment fails with git's lock
 message; it can never commit a half state.
 
 **A landing that dies mid-checkout is put back, never left half-applied.**
@@ -280,8 +281,11 @@ matching neither side may be the user's and is left alone, named in the `✗`
 line for manual repair. The `✗` line says what happened (`merge timed out
 after …` / `merge failed (<git's reason>) mid-checkout — worktree restored to
 <sha>`), and the next sync retries. When the sync itself is killed while
-landing, its journal and its lock stay; the next sync finishes or undoes that
-landing (`earlier-sync → <branch>`), and steps aside while the other still runs.
+landing, its journal and its lock stay; the next sync, also without a remote,
+finishes or undoes that landing (`earlier-sync → <branch>`), and steps aside
+while the other, or the git it started, still runs. It removes an `index.lock`
+only when that carries the sync's mark or is the same file as the sync's
+second name for it; one it cannot delete is reported (`index-lock → <branch>`).
 
 ## Parallel Shipping Without Losses
 
