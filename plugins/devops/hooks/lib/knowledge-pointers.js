@@ -79,6 +79,8 @@ const POINTERS = Object.freeze([
     phrases: Object.freeze([
       'set up this project', 'init repo', 'audit gitignore', 'add license', 'fix gitignore', 'repo hygiene',
       'Projekt einrichten', 'Repo aufsetzen', 'Lizenz hinzufügen', 'gitignore prüfen',
+      'richte das projekt ein', 'richte dieses projekt ein', 'richte das repo ein', 'richte dieses repo ein', 'set up this repo',
+      'add a license', 'add an MIT license', 'eine Lizenz hinzu', 'die Lizenz hinzu', 'add a gitignore', 'eine gitignore an',
       '/setup-project',
       'push it to GitHub', 'new GitHub repo', 'neues GitHub-Repo', 'make it robust', 'mach es robust', 'publish this project',
     ]),
