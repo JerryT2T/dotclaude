@@ -220,4 +220,42 @@ describe("scan — only this branch's own, not yet landed changes count", () => 
     theirPush("ui.css", lines(40, { 10: "mine 10", 20: "theirs 20" }));
     expect(scan()).toEqual([]);
   });
+
+  test("a scan stays cheap: one fetch, and only base commits on the branch's files are compared", () => {
+    theirPush("ui.css", lines(40, { 10: "theirs 10" }));
+    onMain(() => { for (let i = 0; i < 12; i++) commit(theirs, "log.txt", `${i}\n`, `main ${i}`); });
+    for (const b of ["b1", "b2", "b3"]) {
+      g(theirs, "checkout", "-q", "-b", b, "main");
+      commit(theirs, `${b}.txt`, "x\n", b);
+      g(theirs, "push", "-q", "origin", b);
+    }
+    commit(mine, "ui.css", lines(40, { 10: "mine 10" }), "mine");
+    const prs = ["alex/button", "b1", "b2", "b3"].map((headRefName, i) => ({ headRefName, number: i + 1, author: null }));
+    const calls = [];
+    const real = ghPrs(prs);
+    const out = ew.scan(mine, { run: (cmd, args, t) => { calls.push(args.filter((a) => !a.startsWith("--literal"))[0]); return real(cmd, args, t); } });
+    expect(out).toHaveLength(1);
+    expect(calls.filter((c) => c === "fetch")).toHaveLength(1);
+    expect(calls.length).toBeLessThan(35);
+  });
+
+  test("a head that is gone from origin does not stop the others from being fetched", () => {
+    theirPush("ui.css", lines(40, { 10: "theirs 10" }));
+    commit(mine, "ui.css", lines(40, { 10: "mine 10" }), "mine");
+    const run = ghPrs([{ headRefName: "gone", number: 1, author: null }, { headRefName: "alex/button", number: 7, author: null }]);
+    expect(ew.scan(mine, { run })).toHaveLength(1);
+  });
+
+  test("a pull request from a fork is not compared with the origin branch of the same name", () => {
+    theirPush("ui.css", lines(40, { 10: "theirs 10" }));
+    commit(mine, "ui.css", lines(40, { 10: "mine 10" }), "mine");
+    expect(ew.scan(mine, { run: ghPrs([{ headRefName: "alex/button", number: 9, author: { login: "x" }, isCrossRepository: true }]) })).toEqual([]);
+  });
+
+  test("a branch without own commits asks neither gh nor the remote", () => {
+    const asked = [];
+    const real = ghPrs([]);
+    ew.scan(mine, { run: (cmd, args, t) => { asked.push(cmd === "gh" ? "gh" : args[0]); return real(cmd, args, t); } });
+    expect(asked.filter((a) => /^(gh|fetch|ls-remote)$/.test(a))).toEqual([]);
+  });
 });

@@ -50,6 +50,7 @@ const PREFIX = 'dotclaude-devops-early-warning';
 const MAX_CANDIDATES = 15;
 const MAX_LINES = 3;
 const MAX_BASE_COMMITS = 30;
+const MAX_PATHSPECS = 100; // keeps the command line below the Windows limit
 
 const throttleFile = (cwd, tmpdir = os.tmpdir()) => path.join(tmpdir, `${PREFIX}-throttle-${keyFor(cwd)}`);
 const resultFile = (cwd, tmpdir = os.tmpdir()) => path.join(tmpdir, `${PREFIX}-result-${keyFor(cwd)}`);
@@ -123,12 +124,12 @@ function regionsOverlap(a, b) {
 
 function candidates(run, ghJson, branch) {
   if (ghJson) {
-    const gh = run(...ghCommand(['pr', 'list', '--state', 'open', '--limit', String(MAX_CANDIDATES), '--json', 'headRefName,number,author']), 20000);
+    const gh = run(...ghCommand(['pr', 'list', '--state', 'open', '--limit', String(MAX_CANDIDATES), '--json', 'headRefName,number,author,isCrossRepository']), 20000);
     if (gh.ok) {
       try {
         const list = JSON.parse(gh.out);
         return list
-          .filter((p) => p && p.headRefName && p.headRefName !== branch)
+          .filter((p) => p && p.headRefName && p.headRefName !== branch && !p.isCrossRepository) // a fork's head is not on origin
           .map((p) => ({ head: p.headRefName, pr: p.number, author: p.author && (p.author.login || p.author.name) || null }));
       } catch { /* fall through to the remote heads */ }
     }
@@ -144,15 +145,30 @@ function candidates(run, ghJson, branch) {
 
 const diffHunks = (git, from, to) => parseHunks(git(['diff', '-U0', '--no-color', '--no-renames', from, to]).out);
 
+/** A `git` that answers a repeated read from memory (the refs do not move after the fetch). */
+function memo(git) {
+  const seen = new Map();
+  return (args) => {
+    const key = args.join('\0');
+    if (!seen.has(key)) seen.set(key, git(args));
+    return seen.get(key);
+  };
+}
+
+/** What `tip` changed since its own merge base with `baseRef`. */
+function ownHunks(git, tip, baseRef) {
+  const mb = git(['merge-base', tip, baseRef]).out.trim();
+  return mb ? { mb, own: diffHunks(git, mb, tip) } : { mb, own: {} };
+}
+
 /**
  * What `tip` itself changed and has not landed, as ranges in `baseRef`'s line
  * numbers. `fork` is where the two compared branches part: what they already
  * share (a stacked branch) is not a clash.
  */
 function ownRegions(git, tip, baseRef, fork) {
-  const mb = git(['merge-base', tip, baseRef]).out.trim();
+  const { mb, own } = ownHunks(git, tip, baseRef);
   if (!mb) return {};
-  const own = diffHunks(git, mb, tip);
   const sinceFork = diffHunks(git, fork, tip);
   const moved = diffHunks(git, mb, baseRef);
   const unlanded = diffHunks(git, baseRef, tip);
@@ -171,15 +187,26 @@ function ownRegions(git, tip, baseRef, fork) {
 
 /**
  * Whether the content of `tip` reached the base: at its tip, or at a commit on
- * the way there (main may have edited the same lines since the squash).
+ * the way there (main may have edited the same lines since the squash). Only a
+ * commit that touches one of the branch's files can be the one it landed with.
  */
 function hasLanded(cwd, git, tip, baseRef) {
-  if (contentInBase(cwd, tip, baseRef).landed) return true;
+  const literal = (args) => git(['--literal-pathspecs', ...args]);
+  const atTip = contentInBase(cwd, tip, baseRef, { git: literal });
+  if (atTip.landed) return true;
   const mb = git(['merge-base', tip, baseRef]).out.trim();
   if (!mb) return false;
-  return git(['rev-list', '--first-parent', `--max-count=${MAX_BASE_COMMITS}`, `${mb}..${baseRef}`]).out
+  const files = atTip.files.length <= MAX_PATHSPECS ? atTip.files : [];
+  return literal(['rev-list', '--first-parent', `--max-count=${MAX_BASE_COMMITS}`, `${mb}..${baseRef}`, '--', ...files]).out
     .split(/\s+/).filter(Boolean)
-    .some((c) => contentInBase(cwd, tip, c).landed);
+    .some((c) => contentInBase(cwd, tip, c, { git: literal }).landed);
+}
+
+/** Bring the base and the candidates up to date: one connection; one each only when a head is gone meanwhile. */
+function fetchHeads(git, heads) {
+  const spec = (h) => `+refs/heads/${h}:refs/remotes/origin/${h}`;
+  if (git(['fetch', 'origin', ...heads.map(spec), '--quiet'], 60000).ok) return;
+  for (const h of heads) git(['fetch', 'origin', spec(h), '--quiet'], 30000);
 }
 
 /**
@@ -199,25 +226,32 @@ function scan(cwd, opts = {}) {
     const base = require('./anchor-recording').baseFor(cwd, branch);
     if (!base || base === branch) return [];
 
-    const list = candidates(run, opts.ghJson !== false, branch).filter((c) => c.head !== base);
     const baseRef = `refs/remotes/origin/${base}`;
-    if (list.length && opts.fetch !== false) git(['fetch', 'origin', `+refs/heads/${base}:${baseRef}`, '--quiet'], 30000);
-    if (!git(['rev-parse', '--verify', '--quiet', baseRef]).out.trim()) return [];
+    // Nothing of its own committed yet: nothing can clash, so no network either.
+    if (git(['merge-base', '--is-ancestor', 'HEAD', baseRef]).ok) return [];
+
+    const list = candidates(run, opts.ghJson !== false, branch).filter((c) => c.head !== base);
+    if (!list.length) return [];
+    if (opts.fetch !== false) fetchHeads(git, [base, ...list.map((c) => c.head)]);
+    const read = memo(git);
+    if (!read(['rev-parse', '--verify', '--quiet', baseRef]).out.trim()) return [];
+    const mine = ownHunks(read, 'HEAD', baseRef).own;
     const lines = [];
     for (const c of list) {
       const ref = `refs/remotes/origin/${c.head}`;
-      if (opts.fetch !== false) git(['fetch', 'origin', `+refs/heads/${c.head}:${ref}`, '--quiet'], 30000);
-      if (!git(['rev-parse', '--verify', '--quiet', ref]).out.trim()) continue;
-      const mb = git(['merge-base', 'HEAD', ref]);
+      // The cheap question first: most branches share no file with this one.
+      const other = ownHunks(read, ref, baseRef).own;
+      if (!Object.keys(mine).some((f) => other[f])) continue;
+      const mb = read(['merge-base', 'HEAD', ref]);
       if (!mb.ok || !mb.out.trim()) continue;
       const fork = mb.out.trim();
-      const own = ownRegions(git, 'HEAD', baseRef, fork);
+      const own = ownRegions(read, 'HEAD', baseRef, fork);
       if (!Object.keys(own).length) continue;
-      const theirs = ownRegions(git, ref, baseRef, fork);
+      const theirs = ownRegions(read, ref, baseRef, fork);
       const clashes = Object.keys(own).filter((f) => theirs[f])
         .map((f) => ({ file: f, hits: regionsOverlap(own[f], theirs[f]) }))
         .filter((s) => s.hits.length);
-      if (!clashes.length || hasLanded(cwd, git, ref, baseRef)) continue;
+      if (!clashes.length || hasLanded(cwd, read, ref, baseRef)) continue;
       const mt = git(['merge-tree', '--write-tree', '--no-messages', 'HEAD', ref]);
       const conflicts = mt.ok === false && mt.status === 1;
       const who = c.pr ? `PR #${c.pr}${c.author ? ` (${c.author})` : ''}` : `branch ${c.head}`;
