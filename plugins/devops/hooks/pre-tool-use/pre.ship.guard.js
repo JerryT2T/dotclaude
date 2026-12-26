@@ -28,6 +28,7 @@
 require('../lib/plugin-guard');
 
 const { isManualShipCommand } = require('../lib/ship-guard-match');
+const { shellOfTool } = require('../lib/shell-scan');
 const { isServerAlive } = require('../lib/mcp-status');
 const { deepKnowledgePath } = require('../lib/plugin-root');
 
@@ -43,7 +44,7 @@ process.stdin.on('end', () => {
   if (hook.tool_name !== 'Bash' && hook.tool_name !== 'PowerShell') process.exit(0);
 
   const cmd = (hook.tool_input || {}).command || '';
-  if (!isManualShipCommand(cmd)) process.exit(0);
+  if (!isManualShipCommand(cmd, { shell: shellOfTool(hook.tool_name) })) process.exit(0);
 
   const shipAlive = isServerAlive('dotclaude');
 

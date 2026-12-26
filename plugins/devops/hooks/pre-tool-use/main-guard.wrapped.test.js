@@ -89,8 +89,12 @@ describe("on main: wrapped writes are blocked", () => {
   }, TIMEOUT);
 });
 
-describe("on a feature branch: wrapped writes are allowed", () => {
-  test.each(BLOCKED)("%j", (command) => {
+describe("on a feature branch: wrapped writes are allowed, a push to main is not", () => {
+  const PUSH_MAIN = 'bash -c "git push origin main"';
+  test("the wrapped push to main", () => {
+    expect(sh(PUSH_MAIN, f).status).toBe(2);
+  }, TIMEOUT);
+  test.each(BLOCKED.filter(([c]) => c !== PUSH_MAIN))("%j", (command) => {
     expect(sh(command, f).status).toBe(0);
   }, TIMEOUT);
 });

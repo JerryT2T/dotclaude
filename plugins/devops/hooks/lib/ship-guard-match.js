@@ -1,6 +1,6 @@
 /**
  * @module ship-guard-match
- * @version 0.5.0
+ * @version 0.6.0
  * @description Pure matcher for pre.ship.guard — decides whether a Bash command
  *   is a REAL manual PR create/merge invocation that must go through /do-ship.
  *
@@ -16,21 +16,24 @@
  *   inside quoted text (an issue body, a commit message, a here-string) rather
  *   than as an actual invocation.
  *
- *   Two-stage match:
- *     1. maskQuoted() blanks quoted spans (single/double quotes, PowerShell
- *        here-strings, bash heredoc bodies) so embedded prose can't trip it.
- *     2. The patterns are anchored to a command position (start of command or
- *        right after a shell separator) so only real command tokens match, not
- *        arbitrary substrings.
+ *   Reading (one parser for every guard, lib/shell-scan.js; what a shell call
+ *   really runs, lib/shell-inner.js): the command is cut into simple commands
+ *   from left to right. Quoted text, comments and here-doc bodies are no
+ *   commands; `$(…)`, backticks, `bash -c '…'`, `cmd /c …`, `pwsh -c …` and a
+ *   here-doc fed to a shell are. A quote that never ends hides nothing.
+ *   The patterns then run on one normalised line per command (`git <verb> …`),
+ *   without git's global options, wrappers and redirections.
  *
- *   gitSegments also follows shell wrappers (`bash -c '…'`, `cmd /c …`,
- *   `pwsh -c …`, a here-doc fed to a bare shell; lib/shell-inner.js, depth 3):
- *   their inner git calls are returned with the directory in effect there.
+ *   Every matcher takes `{ shell }` ('bash' | 'powershell'): quotes, escapes
+ *   and comments differ. Default is bash.
  *
  *   This is a nudge, not a security boundary — over-stripping quotes is fine; the
  *   goal is zero false positives on documentation/quoted text while still
  *   catching the direct `gh pr create …` invocations Claude actually issues.
  */
+
+const { scanShell, maskOf, commandMask } = require('./shell-scan');
+const { eachCommand, gitVerbIndex } = require('./shell-inner');
 
 // A command position: start of string, or immediately after a shell separator
 // (newline, ; & | ( ) { }). `&&` / `||` are covered by the single & / | chars.
@@ -45,7 +48,7 @@ const GH_CALL = String.raw`(?:^|[\n;&|(){}\x60])[ \t]*`
 /** A gh flag, optionally with a value that is not itself one of `keywords`. */
 function ghFlag(keywords) {
   const stop = keywords.map((k) => k + String.raw`\b`).join('|');
-  return String.raw`[ \t]+-{1,2}[\w-]+(?:=\S*|[ \t]+(?!${stop}|-)[^\s;&|]+)?`;
+  return String.raw`[ \t]+-[\w-]+(?:=\S*|[ \t]+(?!${stop}|-)[^\s;&|]+)?`;
 }
 
 /** `gh <group> <verb>` with global flags around the group; `m[1]` is the verb. */
@@ -68,29 +71,6 @@ const API_MERGE_PATH_RE = /(?:^|\s)\S*pulls\/[^\s/?]+\/merge(?:\?\S*)?(?=\s|$)/i
 const API_METHOD_RE = /(?:^|\s)(?:-X|--method)(?:[ \t]+|=)?([A-Za-z]+)/;
 const API_WRITE_METHODS = new Set(['POST', 'PATCH', 'PUT', 'DELETE']);
 const API_FIELD_RE = /(?:^|\s)(?:-[fF]|--field|--raw-field|--input)/;
-/** Separators that end a command segment (after quote masking). */
-const SEGMENT_END_RE = /[\n;|&]/;
-
-/**
- * Join line continuations: bash `\` + newline, PowerShell backtick + newline.
- * @param {string} cmd
- */
-function joinContinuations(cmd) {
-  return cmd.replace(/\\\r?\n/g, '  ').replace(/\x60\r?\n/g, '  ');
-}
-
-/**
- * Where the segment starting at `from` ends in the masked command, and the
- * index of its unquoted `#` comment (or -1).
- */
-function segmentBounds(masked, from) {
-  const rest = masked.slice(from);
-  const sep = rest.search(SEGMENT_END_RE);
-  const end = sep === -1 ? masked.length : from + sep;
-  const hash = masked.slice(from, end).indexOf('#');
-  return { end, hash: hash === -1 ? -1 : from + hash };
-}
-
 /** Does this `gh api` segment write? An explicit method decides, else a field does. */
 function isApiWrite(args) {
   const method = API_METHOD_RE.exec(args);
@@ -98,47 +78,56 @@ function isApiWrite(args) {
   return API_FIELD_RE.test(args);
 }
 
-/**
- * Remove quoted / here-doc spans so command words inside prose don't match.
- * Order matters: multi-line here-strings and heredocs first (they contain
- * quotes), then plain double- then single-quoted spans.
- *
- * @param {string} s
- * @returns {string}
- */
-function stripQuoted(s) {
-  return replaceQuoted(s, () => ' ');
+/** One word of a command for the patterns: its value when that is a plain word (no option), else its mask. */
+function patternWord({ v, m }) {
+  return v !== m && /^[\w./:@^~+][\w./:@^~+=-]*$/.test(v) ? v : m;
 }
 
 /**
- * Like stripQuoted, but each removed span becomes the same number of spaces,
- * so offsets in the result are offsets in the original command.
- * @param {string} s
- * @returns {string}
+ * Every gh call of `cmd` as one line: `gh <args…>`, quotes removed, whitespace
+ * and separators inside an argument as `_`. `command` is eachCommand's entry.
+ * @returns {{line: string, command: object}[]}
  */
-function maskQuoted(s) {
-  return replaceQuoted(s, (m) => ' '.repeat(m.length));
+function ghCalls(cmd, { shell } = {}) {
+  const out = [];
+  eachCommand(cmd, shell, (command) => {
+    if (command.head !== 'gh') return;
+    out.push({ line: ['gh', ...command.args.slice(1).map((a) => a.replace(/[\s;&|(){}`]+/g, '_'))].join(' '), command });
+  });
+  return out;
 }
 
 /**
- * Like maskQuoted, but each removed span becomes underscores, so a quoted
- * argument (`git -C "my dir" commit`) stays one non-space token and the git
- * option matcher can step over it. Offsets are preserved.
+ * The command with quoted text, comments, here-doc bodies and substitutions
+ * removed (blanks), so command words inside prose don't match.
  * @param {string} s
  * @returns {string}
  */
-function maskQuotedToken(s) {
-  return replaceQuoted(s, (m) => '_'.repeat(m.length));
+function stripQuoted(s, { shell } = {}) {
+  return maskOf(scanShell(s, shell), ' ').replace(/ {2,}/g, ' ');
+}
+
+/** Like stripQuoted, offsets preserved. */
+function maskQuoted(s, { shell } = {}) {
+  return maskOf(scanShell(s, shell), ' ');
+}
+
+/**
+ * Like maskQuoted, but a removed quote becomes underscores, so a quoted
+ * argument (`git -C "my dir" commit`) stays one non-space token.
+ */
+function maskQuotedToken(s, { shell } = {}) {
+  return commandMask(scanShell(s, shell));
 }
 
 // The global options git takes before its subcommand: `-C <dir>`, `-c k=v`,
 // `--git-dir[=]<p>`, `--work-tree[=]<p>`, `--no-pager` and friends. Leading
 // `VAR=value` assignments are a command prefix as well.
-const ENV_PREFIX = String.raw`(?:[A-Za-z_]\w*=\S*\s+)*`;
+const ENV_PREFIX = String.raw`(?:[A-Za-z_]\w*=[^\s;&|]*\s+)*`;
 // A git call also stands after a backtick substitution and behind a shell keyword
 // (`then git commit`, `do …`, `else …`, `! …`, `time …`).
 const GIT_BOUNDARY = String.raw`(?:^|[\n;&|(){}\x60])\s*(?:(?:then|do|else|elif|if|while|until|time|!)\s+)*`;
-const GIT_GLOBAL_OPTS = String.raw`(?:\s+(?:-C\s+\S+|-c\s+\S+|--(?:git-dir|work-tree|namespace)(?:=\S+|\s+\S+)|--no-pager|--paginate|-p|--bare|--no-replace-objects|--literal-pathspecs))*`;
+const GIT_GLOBAL_OPTS = String.raw`(?:\s+(?:-C\s+\S+|-c\s+\S+|--(?:git-dir|work-tree|namespace|config-env|attr-source)(?:=\S+|\s+\S+)|--(?:exec-path|super-prefix)=\S+|--no-pager|--paginate|-p|-P|--bare|--no-replace-objects|--no-lazy-fetch|--no-optional-locks|--no-advice|--(?:literal|glob|noglob|icase)-pathspecs))*`;
 /** The end of a subcommand word: whitespace, a separator, or the end. */
 const WORD_END = String.raw`(?=[\s;&|(){}]|$)`;
 
@@ -154,63 +143,73 @@ function gitCommandRe(rest) {
 }
 
 /**
- * Does `cmd` invoke git with one of the subcommand patterns? Quoted text,
- * heredoc bodies and here-strings never match.
- * @param {string} cmd
- * @param {RegExp[]} res built by gitCommandRe
- * @returns {boolean}
+ * Every git call of `cmd`, as one pattern line (`git <verb> <args…>`) each,
+ * and what is left of the command text without them (`rest`): a write the
+ * walk did not read as a git call (exotic syntax) still matches there.
  */
-function matchesGitCommand(cmd, res) {
-  if (!cmd || typeof cmd !== 'string') return false;
-  const masked = maskQuotedToken(cmd);
-  return res.some((re) => re.test(masked));
+function readGit(cmd, shell, visit, dir) {
+  const units = new Map();
+  eachCommand(cmd, shell, (command, state) => {
+    if (!units.has(command.unit)) units.set(command.unit, []);
+    if (visit(command, state)) units.get(command.unit).push(command);
+  }, dir);
+  const rest = [];
+  for (const [unit, read] of units) {
+    const mask = commandMask(unit);
+    const parts = [];
+    let at = 0;
+    for (const c of read) { parts.push(mask.slice(at, c.a - unit.start), ' '); at = c.b - unit.start; }
+    parts.push(mask.slice(at));
+    // one blank per run: the patterns start with `\s*` at every separator
+    rest.push(parts.join('').replace(/\s+/g, (w) => (w.includes('\n') ? '\n' : ' ')));
+  }
+  return rest;
 }
 
-function replaceQuoted(s, fill) {
-  let out = s;
-  // PowerShell here-strings: @"..."@ and @'...'@ (may span lines)
-  out = out.replace(/@"[\s\S]*?"@/g, fill);
-  out = out.replace(/@'[\s\S]*?'@/g, fill);
-  // Bash heredocs: <<['"]?TAG ... \n TAG  (optional <<- dash, quoted/unquoted tag)
-  out = out.replace(/<<-?\s*(['"]?)([A-Za-z_]\w*)\1[\s\S]*?\n[ \t]*\2\b/g, fill);
-  // Remaining double- then single-quoted spans
-  out = out.replace(/"[^"]*"/g, fill);
-  out = out.replace(/'[^']*'/g, fill);
-  return out;
+/** The pattern line of a git command, or null when it is none (or has no verb of its own). */
+function gitLine(command) {
+  if (command.head !== 'git') return null;
+  const words = command.words.slice(command.at);
+  const verb = gitVerbIndex(command.args);
+  return verb < words.length ? ['git', ...words.slice(verb).map(patternWord)].join(' ') : null;
+}
+
+/**
+ * Does `cmd` invoke git with one of the subcommand patterns, directly, in a
+ * substitution or through a shell wrapper? Quoted text, comments, here-doc
+ * bodies and here-strings never match.
+ * @param {string} cmd
+ * @param {RegExp[]} res built by gitCommandRe
+ * @param {{shell?: string}} [opts]
+ * @returns {boolean}
+ */
+function matchesGitCommand(cmd, res, { shell } = {}) {
+  if (!cmd || typeof cmd !== 'string') return false;
+  let hit = false;
+  const rest = readGit(cmd, shell, (command) => {
+    const line = gitLine(command);
+    if (line && !hit) hit = res.some((re) => re.test(line));
+    return line !== null;
+  });
+  return hit || rest.some((text) => res.some((re) => re.test(text)));
 }
 
 /**
  * @param {string} cmd  Raw Bash or PowerShell command from the tool input.
+ * @param {{shell?: string}} [opts]
  * @returns {boolean}   true only for a real manual PR create/merge invocation.
  */
-function isManualShipCommand(cmd) {
+function isManualShipCommand(cmd, opts) {
   if (!cmd || typeof cmd !== 'string') return false;
-  const joined = joinContinuations(cmd);
-  const masked = maskQuoted(joined);
-  if ([...masked.matchAll(PR_WRITE_RE)].length) return true;
-  for (const m of masked.matchAll(PR_API_RE)) {
-    const from = m.index + m[0].length;
-    const { end, hash } = segmentBounds(masked, from);
-    const args = joined.slice(from, hash === -1 ? end : hash).replace(/["']/g, '');
-    if (API_MERGE_PATH_RE.test(args) && isApiWrite(args)) return true;
-  }
-  return false;
+  return ghCalls(cmd, opts).some(({ line }) => {
+    if (line.search(PR_WRITE_RE) !== -1) return true;
+    if (line.search(PR_API_RE) === -1) return false;
+    return API_MERGE_PATH_RE.test(line) && isApiWrite(line);
+  });
 }
 
 // ── the directory a git command acts on ─────────────────────────────────────
 
-const { SHELLS, MAX_DEPTH, headName, innerCommand, shellHeredocBody } = require('./shell-inner');
-
-const WRAPPERS = new Set(['env', 'command', 'exec', 'sudo', 'time', 'nohup']);
-// Shell keywords that stand in front of a command (`then git commit`).
-const KEYWORDS = new Set(['then', 'do', 'else', 'elif', 'if', 'while', 'until', '!']);
-
-/** Index of the command word in `toks`: past env assignments and wrapper commands. */
-function skipPrefix(toks) {
-  let i = 0;
-  while (i < toks.length && (/^[A-Za-z_]\w*=/.test(toks[i]) || WRAPPERS.has(toks[i].toLowerCase()) || KEYWORDS.has(toks[i].toLowerCase()))) i++;
-  return i;
-}
 const DIR_CHANGERS = new Set(['cd', 'chdir', 'pushd', 'set-location', 'sl', 'push-location', 'popd', 'pop-location']);
 const DIR_PUSHERS = new Set(['pushd', 'push-location']);
 const DIR_POPPERS = new Set(['popd', 'pop-location']);
@@ -228,22 +227,12 @@ function gitDirTarget(base, value) {
  * That moves the ref to what the remote already has and is no own work on
  * main — the post-ship "local main up to date" step. Everything else (another
  * branch, no --ff-only, extra options) is not.
- * @param {string} text one command segment as typed
+ * @param {string[]} argv the git call from its subcommand on (gitSegments' `argv`)
  * @returns {boolean}
  */
-function isFastForwardOfMain(text, isRemote) {
-  const toks = shellTokens(text || '');
-  let i = 0;
-  while (i < toks.length && (/^[A-Za-z_]\w*=/.test(toks[i]) || WRAPPERS.has(toks[i].toLowerCase()))) i++;
-  if (!/^git(?:\.exe)?$/i.test((toks[i] || '').replace(/^.*[\\/]/, ''))) return false;
-  i++;
-  for (; i < toks.length && toks[i].startsWith('-'); i++) {
-    if (toks[i] === '-C' || toks[i] === '-c') i++;
-    else if (/^--(?:git-dir|work-tree|namespace)$/.test(toks[i])) i++;
-  }
-  const sub = (toks[i] || '').toLowerCase();
+function isFastForwardOfMain(argv, isRemote) {
+  const [sub, ...rest] = argv || [];
   if (sub !== 'merge' && sub !== 'pull') return false;
-  const rest = toks.slice(i + 1);
   if (!rest.includes('--ff-only')) return false;
   const args = rest.filter(t => !t.startsWith('-'));
   if (rest.some(t => t.startsWith('-') && !['--ff-only', '-q', '--quiet', '-v', '--verbose'].includes(t))) return false;
@@ -259,22 +248,6 @@ function isFastForwardOfMain(text, isRemote) {
   }
   if (args.length > 2 || args.some(a => !NAME.test(a))) return false;
   return args.length < 2 || BRANCH.test(args[1]);
-}
-
-/** Quote-aware whitespace split; quotes are stripped, backslashes stay (Windows paths). */
-function shellTokens(text) {
-  const out = [];
-  let cur = '';
-  let q = null;
-  let has = false;
-  for (const ch of text) {
-    if (q) { if (ch === q) q = null; else cur += ch; continue; }
-    if (ch === '"' || ch === "'") { q = ch; has = true; continue; }
-    if (/\s/.test(ch)) { if (cur || has) out.push(cur); cur = ''; has = false; continue; }
-    cur += ch;
-  }
-  if (cur || has) out.push(cur);
-  return out;
 }
 
 /**
@@ -297,100 +270,79 @@ function resolveDir(base, arg) {
 }
 
 /**
- * Every command segment of `cmd` with the directory it acts on: the session's
- * `cwd` moved by earlier `cd <dir>` / `pushd <dir>` / `Set-Location <dir>`
- * segments, then by the `-C <dir>` options of the git call itself. `dir` is
- * null when it cannot be read (variable, `--git-dir`, `cd -` …); the caller
- * then falls back to the cwd. Only segments with a git call are returned;
- * `text` is the segment as typed, for the caller's own matchers.
+ * Every git call of `cmd` with the directory it acts on: the session's `cwd`
+ * moved by earlier `cd <dir>` / `pushd <dir>` / `Set-Location <dir>` commands,
+ * then by the `-C <dir>` options of the call itself. `dir` is null when it
+ * cannot be read (variable, `--git-dir`, `cd -` …); the caller then falls back
+ * to the cwd. Substitutions and shell wrappers are followed; their `cd` does
+ * not leak out.
+ *
+ * `text` is the command as typed, `argv` its words from the subcommand on
+ * (values, redirections dropped), `line` what the gitCommandRe patterns run on.
  *
  * @param {string} cmd
  * @param {string} cwd
- * @returns {{text: string, dir: string|null}[]}
+ * @param {{shell?: string}} [opts]
+ * @returns {{text: string, dir: string|null, argv: string[], line: string}[]}
  */
-function gitSegments(cmd, cwd, depth = 0) {
+function gitSegments(cmd, cwd, { shell } = {}) {
   if (!cmd || typeof cmd !== 'string') return [];
-  const joined = joinContinuations(cmd);
-  const masked = maskQuotedToken(joined);
-  const sep = /[\n;&|(){}\x60]/g;
-  const spans = [];
-  let start = 0;
-  let opener = '';
-  for (let m; (m = sep.exec(masked)); start = m.index + 1) { spans.push([start, m.index, opener]); opener = m[0]; }
-  spans.push([start, masked.length, opener]);
-  let shellDir = cwd || null;
-  // A `cd` inside `( … )` ends with the subshell: the directory before it is back.
-  const saved = [];
-  const dirStack = [];
   const out = [];
-  for (const [a, b, before] of spans) {
-    if (before === '(') saved.push(shellDir);
-    else if (before === ')' && saved.length) shellDir = saved.pop();
-    const text = joined.slice(a, b);
-    const toks = shellTokens(text);
-    const i = skipPrefix(toks);
-    const env = {};
-    for (let k = 0; k < i; k++) {
-      const em = /^(GIT_DIR|GIT_WORK_TREE)=(.*)$/.exec(toks[k]);
-      if (em) env[em[1]] = em[2];
-    }
-    // A shell that runs another command: the inner command is judged on its own,
-    // starting in the directory in effect here; a `cd` inside does not leak out.
-    if (depth < MAX_DEPTH) {
-      const shell = headName(toks[i]);
-      const inner = SHELLS.has(shell) ? innerCommand(toks.slice(i), shell) : null;
-      const body = inner || shellHeredocBody(text, shellTokens, skipPrefix);
-      if (body) { out.push(...gitSegments(body, shellDir, depth + 1).map((x) => ({ text: x.text, dir: x.dir }))); continue; } // offsets of the inner body mean nothing here
-    }
-    const head = (toks[i] || '').replace(/^.*[\\/]/, '').toLowerCase();
-    if (DIR_POPPERS.has(head)) { shellDir = dirStack.length ? dirStack.pop() : null; continue; }
+  const pushed = new WeakMap(); // the pushd stack of each walk state
+  const rest = readGit(cmd, shell, (command, state) => {
+    const { head, args } = command;
+    if (DIR_POPPERS.has(head)) { const s = pushed.get(state); state.dir = s && s.length ? s.pop() : null; return false; }
     if (DIR_CHANGERS.has(head)) {
-      if (DIR_PUSHERS.has(head)) dirStack.push(shellDir);
-      const arg = toks.slice(i + 1).find((t) => !t.startsWith('-') && !/^\/[a-z]$/i.test(t));
-      shellDir = arg === undefined ? null : resolveDir(shellDir, arg);
-      continue;
+      if (DIR_PUSHERS.has(head)) { if (!pushed.has(state)) pushed.set(state, []); pushed.get(state).push(state.dir); }
+      const arg = args.slice(1).find((t) => !t.startsWith('-') && !/^\/[a-z]$/i.test(t));
+      state.dir = arg === undefined ? null : resolveDir(state.dir, arg);
+      return false;
     }
-    if (head !== 'git' && head !== 'git.exe') continue;
-    let dir = shellDir;
-    let j = i + 1;
-    let workTree = null;
-    let gitDir = null;
-    for (; j < toks.length && toks[j].startsWith('-'); j++) {
-      const t = toks[j];
-      if (t === '-C') { dir = resolveDir(dir, toks[++j]); } else if (t === '-c') j++;
-      else if (/^--(?:git-dir|work-tree)/.test(t)) {
-        const eq = t.indexOf('=');
-        const val = eq === -1 ? toks[++j] : t.slice(eq + 1);
-        if (t.startsWith('--work-tree')) workTree = val; else gitDir = val;
-      } else if (t === '--namespace') j++;
-    }
-    // The option beats the env var; a work tree beats a git dir. A value that
-    // cannot be read leaves the directory unknown (the caller uses the cwd).
-    workTree = workTree !== null ? workTree : env.GIT_WORK_TREE;
-    gitDir = gitDir !== null ? gitDir : env.GIT_DIR;
-    if (workTree !== undefined && workTree !== null) dir = resolveDir(dir, workTree);
-    else if (gitDir !== undefined && gitDir !== null) dir = gitDirTarget(dir, gitDir);
-    out.push({ text, dir, start: a });
-  }
+    const line = gitLine(command);
+    if (!line) return false;
+    const verb = gitVerbIndex(args);
+    const { a, b, unit } = command;
+    out.push({ text: unit.src.slice(a, b), dir: gitDir(state.dir, command.env, args.slice(1, verb)), argv: args.slice(verb), line });
+    return true;
+  }, cwd || null);
+  Object.defineProperty(out, 'rest', { value: rest });
   return out;
 }
 
+/** The directory of one git call: `base` moved by its `-C`, `--git-dir`, `--work-tree` options and env. */
+function gitDir(base, env, opts) {
+  let dir = base;
+  let workTree;
+  let repo;
+  for (const e of env) {
+    const em = /^(GIT_DIR|GIT_WORK_TREE)=(.*)$/.exec(e);
+    if (em && em[1] === 'GIT_DIR') repo = em[2];
+    else if (em) workTree = em[2];
+  }
+  // The option beats the env var; a work tree beats a git dir. A value that
+  // cannot be read leaves the directory unknown (the caller uses the cwd).
+  for (let j = 0; j < opts.length; j++) {
+    const m = /^(--git-dir|--work-tree)(?:=(.*))?$/.exec(opts[j]);
+    if (opts[j] === '-C') dir = resolveDir(dir, opts[++j]);
+    else if (m) {
+      const val = m[2] === undefined ? opts[++j] : m[2];
+      if (m[1] === '--work-tree') workTree = val; else repo = val;
+    } else if (/^(?:-c|--namespace|--config-env|--attr-source)$/.test(opts[j])) j++;
+  }
+  if (workTree !== undefined) return resolveDir(dir, workTree);
+  return repo !== undefined ? gitDirTarget(dir, repo) : dir;
+}
+
 /**
- * Does `cmd` still hold a git call matching one of `res` once the text of the
- * attributed `segments` is blanked out? Then a write exists that gitSegments did
- * not account for (exotic syntax): the caller checks the session's folder too.
- * @param {string} cmd
- * @param {{text: string, start?: number}[]} segments from gitSegments(cmd, …)
+ * Does the command still hold a git call matching one of `res` outside of the
+ * attributed `segments`? Then a write exists that gitSegments did not account
+ * for (exotic syntax): the caller checks the session's folder too.
+ * @param {object[]} segments the result of gitSegments
  * @param {RegExp[]} res built by gitCommandRe
  * @returns {boolean}
  */
-function unattributedGitWrite(cmd, segments, res) {
-  let s = joinContinuations(cmd || '');
-  for (const seg of segments) {
-    if (typeof seg.start !== 'number') continue;
-    s = s.slice(0, seg.start) + ' '.repeat(seg.text.length) + s.slice(seg.start + seg.text.length);
-  }
-  return matchesGitCommand(s, res);
+function unattributedGitWrite(segments, res) {
+  return (segments.rest || []).some((text) => res.some((re) => re.test(text)));
 }
 
 // Options `git push` may carry in a pure remote-branch delete. Anything else
@@ -414,8 +366,8 @@ const PLAIN_SPEC = /^:?[A-Za-z0-9._/-]+$/;
  * @param {string} cmd
  * @returns {string[]|null}
  */
-function remoteDeleteRefs(cmd) {
-  const t = remoteDeleteTargets(cmd);
+function remoteDeleteRefs(cmd, opts) {
+  const t = remoteDeleteTargets(cmd, opts);
   return t ? t.refs : null;
 }
 
@@ -424,9 +376,9 @@ function remoteDeleteRefs(cmd) {
  * @param {string} cmd
  * @returns {{remotes: string[], refs: string[]}|null}
  */
-function remoteDeleteTargets(cmd) {
+function remoteDeleteTargets(cmd, { shell } = {}) {
   if (!cmd || typeof cmd !== 'string') return null;
-  const masked = maskQuotedToken(cmd);
+  const masked = maskQuotedToken(cmd, { shell });
   const pushRe = gitCommandRe(String.raw`push` + WORD_END);
   const refs = [];
   const remotes = new Set();
@@ -468,11 +420,15 @@ function remoteDeleteTargets(cmd) {
       refs.push(name);
     }
   }
+  // A push this reading does not see (in a substitution, behind a wrapper) is no known delete.
+  let all = 0;
+  eachCommand(cmd, shell, (c) => { if (c.head === 'git' && c.args[gitVerbIndex(c.args)] === 'push') all++; });
+  if (all !== pushes) return null;
   return pushes ? { remotes: [...remotes], refs } : null;
 }
 
 module.exports = {
   isManualShipCommand, stripQuoted, maskQuoted, maskQuotedToken,
-  ghVerbRe, ghApiRe, joinContinuations, segmentBounds, isApiWrite,
+  ghVerbRe, ghApiRe, ghCalls, isApiWrite,
   gitSegments, unattributedGitWrite, isFastForwardOfMain, BOUNDARY, WORD_END, gitCommandRe, matchesGitCommand, remoteDeleteRefs, remoteDeleteTargets,
 };
