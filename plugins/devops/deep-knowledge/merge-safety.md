@@ -223,7 +223,13 @@ Conflicts are then resolved in two tiers:
 1. **Trivial conflicts** — resolved automatically without user intervention:
    - One side unchanged from base → take the other side
    - Both sides made identical changes → take either
-   - Only whitespace differences on one side → take the substantive change
+   - Only trailing whitespace or line endings differ on one side → take the
+     substantive change. Indentation and blanks inside a line are meaning
+     (a dedented Python line is a different program) and are never settled here
+
+   A hunk counts only when git's own markers for this merge split it
+   unmistakably; a `=======` heading underline that makes the split unclear,
+   or a file without a marker block, is ambiguous.
 
 2. **Ambiguous conflicts** — merge is aborted, warning printed:
    - Both sides changed the same code in different ways

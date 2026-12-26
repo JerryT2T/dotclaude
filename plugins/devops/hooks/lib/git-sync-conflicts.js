@@ -1,0 +1,101 @@
+'use strict';
+/**
+ * @module git-sync-conflicts
+ * @version 0.1.0
+ * @plugin devops
+ * @description Which conflicts of a background merge scripts/git-sync.js may
+ *   settle without a reader, and the text that settles them.
+ *
+ *   Everything here answers "ambiguous" when in doubt: an ambiguous file ends
+ *   in a ⚠ somebody reads, a wrong guess ends in a merge commit nobody saw.
+ *
+ *   Interface (CommonJS):
+ *     resolveText(content, source) → { content, resolved, ambiguous }
+ */
+
+/**
+ * Trailing blanks and the line ending carry no meaning; everything else does —
+ * indentation above all (Python, YAML, Makefiles), but also blanks inside a
+ * line. Comparing with ALL whitespace removed used to throw a dedent away.
+ */
+const trimEnds = lines => lines.map(l => l.replace(/[ \t\r]+$/, ''));
+const same = (a, b) => a.length === b.length && a.every((l, i) => l === b[i]);
+
+/** The lines that settle one hunk, or null when somebody has to read it. */
+function settle({ ours, base, theirs }) {
+  // One side unchanged from base → take the other side's change
+  if (same(ours, base)) return theirs;
+  if (same(theirs, base)) return ours;
+  // Both sides made identical changes → take either
+  if (same(ours, theirs)) return ours;
+  // One side differs from base only in trailing whitespace / line endings
+  if (same(trimEnds(ours), trimEnds(base))) return theirs;
+  if (same(trimEnds(theirs), trimEnds(base))) return ours;
+  return null;
+}
+
+/** `<marker>` or `<marker> <label>`, with the CR of a CRLF file tolerated. */
+function isMarker(line, marker, label) {
+  const l = line.endsWith('\r') ? line.slice(0, -1) : line;
+  if (label === undefined) return l === marker || l.startsWith(`${marker} `);
+  // A renamed file's label carries the path: "HEAD:old/name.txt".
+  return l === `${marker} ${label}` || l.startsWith(`${marker} ${label}:`);
+}
+
+/**
+ * Read the hunk that starts at `lines[start]`. `end` is null when no closing
+ * marker follows; `sections` is null when the split between base and theirs
+ * cannot be told: `=======` is also a heading underline, and only its position
+ * makes it the separator. Before the `|||||||` line it is always content.
+ */
+function readHunk(lines, start, source) {
+  let baseAt = -1;
+  const splits = [];
+  for (let i = start + 1; i < lines.length; i++) {
+    if (isMarker(lines[i], '>>>>>>>', source)) {
+      const sections = baseAt >= 0 && splits.length === 1
+        ? {
+          ours: lines.slice(start + 1, baseAt),
+          base: lines.slice(baseAt + 1, splits[0]),
+          theirs: lines.slice(splits[0] + 1, i),
+        }
+        : null;
+      return { end: i, sections };
+    }
+    if (isMarker(lines[i], '<<<<<<<', 'HEAD')) return { end: null, sections: null };
+    if (isMarker(lines[i], '|||||||')) {
+      if (baseAt >= 0) return { end: null, sections: null };
+      baseAt = i;
+    } else if (baseAt >= 0 && lines[i].replace(/\r$/, '') === '=======') splits.push(i);
+  }
+  return { end: null, sections: null };
+}
+
+/**
+ * Settle every hunk of a conflicted file. Only git's own markers for THIS
+ * merge count (`HEAD` / `source` as labels), so marker examples in the file's
+ * text stay text. No hunk found at all (binary, `-merge`, rerere) counts as
+ * one ambiguous conflict: git says the file is unmerged, and nothing here
+ * proves otherwise.
+ * @param {string} content the file as the merge left it (diff3 markers)
+ * @param {string} source the merged ref, as it was given to `git merge`
+ */
+function resolveText(content, source) {
+  const lines = content.split('\n');
+  const out = [];
+  let resolved = 0;
+  let ambiguous = 0;
+  for (let i = 0; i < lines.length; i++) {
+    if (!isMarker(lines[i], '<<<<<<<', 'HEAD')) { out.push(lines[i]); continue; }
+    const { end, sections } = readHunk(lines, i, source);
+    const text = sections && settle(sections);
+    if (!text) ambiguous++;
+    else { resolved++; out.push(...text); }
+    if (end === null) break;
+    i = end;
+  }
+  if (!resolved && !ambiguous) ambiguous = 1;
+  return { content: ambiguous ? null : out.join('\n'), resolved, ambiguous };
+}
+
+module.exports = { resolveText };

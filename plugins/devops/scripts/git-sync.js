@@ -24,6 +24,7 @@ const { join } = require('path');
 const {
   writeTimeoutMs, gitRunner, firstErrorLine, headState, releaseKilledIndexLock, restoreIncomingTree,
 } = require('../hooks/lib/git-sync-recover');
+const { resolveText } = require('../hooks/lib/git-sync-conflicts');
 
 let cwd = process.cwd();
 
@@ -277,139 +278,20 @@ function getParentChain(branchName) {
 }
 
 /**
- * Parse conflict markers from file content (diff3 format).
- * Returns array of { ours, base, theirs, startLine } or null if no markers found.
+ * Settle the conflicts of one file and stage it. False = it needs a reader;
+ * what may be settled without one is decided in hooks/lib/git-sync-conflicts.js.
+ * latin1 maps every byte to one character and back: a file in another encoding
+ * keeps its bytes, where utf8 would write U+FFFD over them.
  */
-function parseConflicts(content) {
-  const lines = content.split('\n');
-  const conflicts = [];
-  let i = 0;
-
-  while (i < lines.length) {
-    if (lines[i].startsWith('<<<<<<<')) {
-      const startLine = i + 1;
-      const ours = [];
-      const base = [];
-      const theirs = [];
-      let section = 'ours';
-      i++;
-
-      while (i < lines.length) {
-        if (lines[i].startsWith('|||||||')) {
-          section = 'base';
-          i++;
-          continue;
-        }
-        if (lines[i].startsWith('=======')) {
-          section = 'theirs';
-          i++;
-          continue;
-        }
-        if (lines[i].startsWith('>>>>>>>')) {
-          conflicts.push({
-            ours: ours.join('\n'),
-            base: base.join('\n'),
-            theirs: theirs.join('\n'),
-            startLine,
-          });
-          i++;
-          break;
-        }
-        if (section === 'ours') ours.push(lines[i]);
-        else if (section === 'base') base.push(lines[i]);
-        else theirs.push(lines[i]);
-        i++;
-      }
-    } else {
-      i++;
-    }
-  }
-
-  return conflicts.length > 0 ? conflicts : null;
-}
-
-/**
- * Determine if a conflict is trivially resolvable without semantic analysis.
- * Returns the resolved content string, or null if the conflict needs Claude.
- */
-function tryTrivialResolve(conflict) {
-  const { ours, base, theirs } = conflict;
-
-  // One side unchanged from base → take the other side's change
-  if (ours === base) return theirs;
-  if (theirs === base) return ours;
-
-  // Both sides made identical changes → take either
-  if (ours === theirs) return ours;
-
-  // Whitespace-only difference on one side
-  if (ours.replace(/\s+/g, '') === base.replace(/\s+/g, '')) return theirs;
-  if (theirs.replace(/\s+/g, '') === base.replace(/\s+/g, '')) return ours;
-
-  // Not trivially resolvable
-  return null;
-}
-
-/**
- * Attempt to resolve all conflicts in a file.
- * Returns { resolved: true, content } or { resolved: false, ambiguousCount, file }.
- */
-function resolveFile(filePath) {
-  const fullPath = join(cwd, filePath);
-  let content;
+function resolveFile(file, source) {
   try {
-    content = readFileSync(fullPath, 'utf8');
+    const { content, ambiguous } = resolveText(readFileSync(join(cwd, file), 'latin1'), source);
+    if (ambiguous) return false;
+    writeFileSync(join(cwd, file), content, 'latin1');
   } catch {
-    return { resolved: false, ambiguousCount: 1, file: filePath };
+    return false;
   }
-
-  const conflicts = parseConflicts(content);
-  if (!conflicts) return { resolved: true, content };
-
-  let ambiguousCount = 0;
-  let result = content;
-
-  // Process conflicts in reverse order to preserve line positions
-  for (let i = conflicts.length - 1; i >= 0; i--) {
-    const conflict = conflicts[i];
-    const resolution = tryTrivialResolve(conflict);
-
-    if (resolution !== null) {
-      // Build the full conflict block regex for this specific conflict
-      const lines = result.split('\n');
-      let blockStart = -1;
-      let blockEnd = -1;
-      let currentConflictIdx = 0;
-
-      for (let j = 0; j < lines.length; j++) {
-        if (lines[j].startsWith('<<<<<<<')) {
-          if (currentConflictIdx === i) {
-            blockStart = j;
-          }
-          currentConflictIdx++;
-        }
-        if (blockStart >= 0 && lines[j].startsWith('>>>>>>>')) {
-          blockEnd = j;
-          break;
-        }
-      }
-
-      if (blockStart >= 0 && blockEnd >= 0) {
-        lines.splice(blockStart, blockEnd - blockStart + 1, ...resolution.split('\n'));
-        result = lines.join('\n');
-      }
-    } else {
-      ambiguousCount++;
-    }
-  }
-
-  if (ambiguousCount > 0) {
-    return { resolved: false, ambiguousCount, file: filePath };
-  }
-
-  writeFileSync(fullPath, result, 'utf8');
-  gitWrite(['--literal-pathspecs', 'add', '--', filePath]);
-  return { resolved: true, content: result };
+  return gitWrite(['--literal-pathspecs', 'add', '--', file]).ok;
 }
 
 /**
@@ -594,7 +476,10 @@ function tryMerge(source, { ffOnly = false } = {}) {
   // Snapshot the own tip BEFORE the integration: the survival check compares
   // the lost upstream hunks with what this branch itself changed (survival.js).
   if (!ffOnly) writeIntentSnapshot();
-  const merge = gitWrite([...NO_HOOKS, 'merge', ...(ffOnly ? ['--ff-only'] : []), source, '--no-edit', '--quiet']);
+  // diff3 for this call whatever the user configured: resolveText needs the
+  // base section, and zdiff3 moves lines both sides share out of the hunk while
+  // the base keeps them, so "unchanged from base" would be read wrongly.
+  const merge = gitWrite([...NO_HOOKS, '-c', 'merge.conflictstyle=diff3', 'merge', ...(ffOnly ? ['--ff-only'] : []), source, '--no-edit', '--quiet']);
   if (merge.ok) {
     return { source, commits: count, ...(parked ? { parked: true } : {}) };
   }
@@ -607,18 +492,9 @@ function tryMerge(source, { ffOnly = false } = {}) {
 
   if (files.length === 0) return undoFailedMerge({ source, count, merge, lock, preHead });
 
-  let totalAmbiguous = 0;
-  const ambiguousFiles = [];
+  const ambiguousFiles = files.filter(file => !resolveFile(file, source));
 
-  for (const file of files) {
-    const result = resolveFile(file);
-    if (!result.resolved) {
-      totalAmbiguous += result.ambiguousCount;
-      ambiguousFiles.push(file);
-    }
-  }
-
-  if (totalAmbiguous > 0) {
+  if (ambiguousFiles.length > 0) {
     // Some conflicts couldn't be resolved — abort and warn
     gitWrite(['merge', '--abort']);
 
