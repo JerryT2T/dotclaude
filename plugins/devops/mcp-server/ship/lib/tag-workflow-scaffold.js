@@ -5,6 +5,7 @@
  *   literal tag prefix (ring tags present: `alpha/`, else none) and its JSON
  *   version file. It only writes the file; do-ship lands it through a branch
  *   and a PR, never a push to main. An existing tag workflow is never replaced.
+ *   A repo with ring tags also gets `promote-tag.yml` for beta and stable.
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -12,6 +13,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const WORKFLOW_PATH = ".github/workflows/tag-on-version.yml";
+export const PROMOTE_PATH = ".github/workflows/promote-tag.yml";
+const PROMOTE_TEMPLATE = fileURLToPath(new URL("../../../templates/promote-tag.yml", import.meta.url));
 const TEMPLATE = fileURLToPath(new URL("../../../templates/tag-on-version.yml", import.meta.url));
 
 // Same order as readVersion: the plugin manifest before package.json.
@@ -96,6 +99,24 @@ export function scaffoldTagWorkflow(o = {}) {
   if (existsSync(target)) return { ok: false, reason: `${WORKFLOW_PATH} already exists; it is left unchanged`, existing: WORKFLOW_PATH };
   writeFileSync(target, text, { flag: "wx" });
   return { ok: true, path: WORKFLOW_PATH, prefix, versionFile, branch };
+}
+
+/**
+ * Write promote-tag.yml, the beta/stable half. Only for a repo with ring tags;
+ * never overwrites. The template needs no filling: it reads the default branch at run time.
+ * @param {{ cwd?: string, tags?: string[] }} [o]
+ * @returns {{ ok: true, path: string } | { ok: false, reason: string, existing?: string }}
+ */
+export function scaffoldPromoteWorkflow(o = {}) {
+  const cwd = o.cwd || process.cwd();
+  const target = join(cwd, PROMOTE_PATH);
+  if (existsSync(target)) return { ok: false, reason: `${PROMOTE_PATH} already exists; it is left unchanged`, existing: PROMOTE_PATH };
+  const tags = o.tags || listTags(cwd);
+  if (!tags) return { ok: false, reason: "origin did not answer, so its tags are unknown; try again" };
+  if (!detectTagPrefix(tags)) return { ok: false, reason: "no alpha/vX.Y.Z tags: the repo has no channels to promote between" };
+  mkdirSync(join(cwd, ".github", "workflows"), { recursive: true });
+  writeFileSync(target, readFileSync(PROMOTE_TEMPLATE, "utf8").replaceAll("\r\n", "\n"), { flag: "wx" });
+  return { ok: true, path: PROMOTE_PATH };
 }
 
 /** True when a push was refused because the token lacks the `workflow` scope. */

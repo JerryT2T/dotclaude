@@ -23,7 +23,7 @@ alone as a merge, `rebaseRequired` / `autoRebased`) stay in the skill.
   plus `tagHandoff.gates` as the reason when `permanent: true`. Never fold it into
   "Promotion ausgesetzt". The block's format and rules: `release-flow.md` § owner hand-off.
   Cloud (#1212): `tagVerified: true` + `tagCreatedBy: "ci"` → no item, the tag is on the card.
-  `tagHandoff.setupOffer` → add a second open item `{ text: setupOffer.text, reply: setupOffer.reply }`;
+  `tagHandoff.setupOffer` → put it BEFORE the tag item, it also sets the missing tag: open item `{ text: setupOffer.text, reply: setupOffer.reply }`;
   `tagHandoff.workflowNote` → name it in the first item. See `release-flow.md` § CI creates the tag.
 
 ## Other return shapes

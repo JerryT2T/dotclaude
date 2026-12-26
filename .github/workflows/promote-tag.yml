@@ -1,0 +1,119 @@
+# promote-tag.yml — CI promotes a shipped version to beta or stable when a session cannot push tags.
+#
+# Why: claude.ai cloud sessions cannot push tags (the GitHub proxy takes branch
+# pushes only), but they may start a workflow. ship_promote runs its own gates
+# first, then starts this one and waits for the tags. Started by hand it is the
+# "Run workflow" button on the Actions tab.
+#
+# It re-tags the SAME commit the source tag points at: no build, no version bump,
+# no tag is ever moved. Every step is skip-if-exists, so a failed run is repeated
+# as it is. Copied as is by the do-ship reply "Tag-Workflow einrichten".
+#
+# Tag scheme: alpha/vX.Y.Z -> beta/vX.Y.Z -> stable/vX.Y.Z plus the bare vX.Y.Z.
+#
+# GITHUB_TOKEN note: a tag created with GITHUB_TOKEN does NOT trigger other
+# workflows (`on: push: tags`). The GitHub Release of a stable version is
+# therefore created here. A build or deploy that starts on the tag needs a PAT or
+# GitHub App token in the checkout step instead.
+name: Promote tag
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Shipped version, x.y.z"
+        required: true
+        type: string
+      from:
+        description: "Channel the version is on"
+        required: true
+        type: choice
+        options: [alpha, beta]
+      to:
+        description: "Channel to promote to"
+        required: true
+        type: choice
+        options: [beta, stable]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: promote-tag
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    # A run from another branch would execute that branch's copy of this file.
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Re-tag the shipped commit
+        env:
+          VERSION: ${{ inputs.version }}
+          FROM: ${{ inputs.from }}
+          TO: ${{ inputs.to }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          die() { echo "::error::$1" >&2; exit 1; }
+
+          printf '%s\n' "$VERSION" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+' || die "Version is not x.y.z"
+          case "${FROM}:${TO}" in
+            alpha:beta|alpha:stable|beta:stable) ;;
+            *) die "Invalid promotion ${FROM} to ${TO}" ;;
+          esac
+
+          # Commit a remote tag points at (the peeled line wins), empty when absent.
+          # A failed read ends the run: it is not the same as "absent".
+          commit_of() {
+            local out
+            out="$(git ls-remote --tags origin "refs/tags/$1" "refs/tags/$1^{}")" || die "Could not read the tags on the remote"
+            printf '%s\n' "$out" | awk 'NF { sha = $1 } END { print sha }'
+          }
+          # Highest version on a channel, empty when it has none.
+          latest_on() {
+            local out
+            out="$(git ls-remote --tags origin "refs/tags/$1/v*")" || die "Could not read the tags on the remote"
+            printf '%s\n' "$out" | sed -nE "s#^.*refs/tags/$1/v([0-9]+\.[0-9]+\.[0-9]+)\$#\1#p" | sort -V | tail -n 1
+          }
+          # newer A B: A is a higher version than B
+          newer() { [ -n "$1" ] && [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]; }
+
+          SHA="$(commit_of "${FROM}/v${VERSION}")"
+          [ -n "$SHA" ] || die "Source tag ${FROM}/v${VERSION} does not exist"
+          git merge-base --is-ancestor "$SHA" "origin/${BRANCH}" || die "${SHA} is not on ${BRANCH}"
+          LATEST="$(latest_on "$TO")"
+          if newer "$LATEST" "$VERSION"; then die "${TO} is already at v${LATEST}"; fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          ensure_tag() {
+            local have
+            have="$(commit_of "$1")"
+            if [ "$have" = "$SHA" ]; then echo "Tag $1 already exists."; return; fi
+            [ -z "$have" ] || die "Tag $1 already exists on ${have}; published tags are immutable"
+            git tag -a "$1" "$SHA" -m "{\"from\":\"$2\",\"to\":\"$3\",\"version\":\"${VERSION}\"}"
+            git push origin "refs/tags/$1:refs/tags/$1"
+          }
+
+          # alpha to stable takes beta along, unless beta already has a newer version.
+          if [ "${FROM}:${TO}" = "alpha:stable" ]; then
+            BETA="$(latest_on beta)"
+            newer "$BETA" "$VERSION" || ensure_tag "beta/v${VERSION}" alpha beta
+          fi
+          ensure_tag "${TO}/v${VERSION}" "$FROM" "$TO"
+          [ "$TO" = "stable" ] || exit 0
+          ensure_tag "v${VERSION}" stable bare
+
+          if gh release view "v${VERSION}" >/dev/null 2>&1; then echo "Release v${VERSION} already exists."; exit 0; fi
+          NOTES="$(mktemp)"
+          CHANGELOG="$(git show "${SHA}:CHANGELOG.md" 2>/dev/null || true)"
+          printf '%s\n' "$CHANGELOG" | awk -v head="## [${VERSION}]" 'index($0, head) == 1 { on = 1; next } on && /^## \[/ { exit } on { print }' > "$NOTES"
+          [ -s "$NOTES" ] || echo "Release v${VERSION}" > "$NOTES"
+          gh release create "v${VERSION}" --verify-tag --title "v${VERSION}" --notes-file "$NOTES"

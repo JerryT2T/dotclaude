@@ -24,7 +24,7 @@ describe("cloud-rules block", () => {
     expect(text).toMatch(/<type>\(<scope>\): <subject>/);
     expect(text).toMatch(/CHANGELOG belong to the ship step/);
     expect(text).toMatch(/✨✨✨ <title> ✨✨✨/);
-    expect(text).toMatch(/cannot push tags/);
+    expect(text).toMatch(/cannot push tags; `\.github\/workflows\/tag-on-version\.yml` sets the release tag/);
   });
 
   test("the rules carry the one-line note for a Claude Project thread without the plugin, and only for that case", () => {

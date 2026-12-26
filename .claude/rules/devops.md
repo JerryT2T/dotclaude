@@ -15,7 +15,8 @@ Written by the devops plugin and kept current by it. Your own text goes outside 
 
 ## Version and changelog
 - The version number and CHANGELOG belong to the ship step. A work commit never bumps them.
-- A cloud session cannot push tags. The ship hands the tag over as exact commands: pass them on.
+- A cloud session cannot push tags; `.github/workflows/tag-on-version.yml` sets the release tag after the merge: look
+  with `git ls-remote --tags origin`, report the tag, ask for nothing. Only without that file pass on the tag commands.
 
 ## Result format (when no devops plugin renders the completion card)
 - End every task with one plain-text reply: a heading `✨✨✨ <title> ✨✨✨`, then a line that starts
