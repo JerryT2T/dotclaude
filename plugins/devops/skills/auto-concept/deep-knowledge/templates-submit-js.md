@@ -11,6 +11,9 @@ let _submittedAt = 0;
 // and the user sees re-enabled buttons on the still-active old iteration.
 let _submittedReloadCounter = null;
 let _submitInFlight = false;
+// The sent round never reached the bridge and waits in the local queue: the
+// page then says so instead of "Rethinking" (nobody is thinking about it yet).
+let _submitQueued = false;
 // Action picked at submit time ("iterate" | "implement"). Drives whether
 // the third progress step ("Implementierung abgeschlossen") is shown.
 // Reset on restorePanelToReady.
@@ -146,7 +149,9 @@ async function submitWithAction(action, extra) {
       // Offline / bridge down. This case self-heals — retryPendingSubmission()
       // fires on reconnect — so the submitted panel stays up and we only
       // explain the delay.
+      _submitQueued = true;
       showSubmitWarning('{{panel.submit_queued_offline}}');
+      if (typeof renderPanelStatus === 'function') renderPanelStatus();
     } else {
       // The bridge answered but could not persist (disk full, store gone).
       // The heartbeat retry keeps offering the local copy, but nothing says
@@ -222,6 +227,8 @@ async function restoreInFlightRound() {
   _submittedAt = Date.now();
   _submittedReloadCounter = _bootReloadCounter;
   _submittedAction = data.action;
+  _submitQueued = bridgeThrew;
+  if (_submitQueued && typeof showSubmitWarning === 'function') showSubmitWarning('{{panel.submit_queued_offline}}');
   if (typeof resetStatusSteps === 'function') resetStatusSteps(data.action);
   if (typeof updateStatusSteps === 'function') updateStatusSteps(data);
   if (typeof renderPanelStatus === 'function') renderPanelStatus();
@@ -314,15 +321,15 @@ if (document.readyState === 'loading') {
 //                                        eingesammelt werden — nichts wurde
 //                                        gesendet. …" (+ the error message)
 function showSubmitWarning(msg) {
-  // Host = whichever panel is ON SCREEN. Both panels exist at all times and
-  // only `display` flips between them; a warning raised while the ready
-  // panel is up (collector threw, restorePanelToReady() ran first) must not
-  // land in the hidden submitted panel where nobody sees it.
-  const submitted = document.getElementById('panel-submitted');
-  const host = (submitted && submitted.style.display !== 'none') ? submitted
-            : (document.getElementById('panel-ready') || submitted);
+  // Host = what is ON SCREEN: the ready panel, else the foot around it.
+  // #panel-submitted is never painted (§ Journey row), and a final report has
+  // no ready panel — a warning in either was a warning nobody saw.
+  const ready = document.getElementById('panel-ready');
+  const foot = document.querySelector('.concept-decision-panel .panel-cta');
+  const host = (ready && ready.style.display !== 'none') ? ready : (foot || ready);
   if (!host) return;
-  let strip = host.querySelector('.submit-warning');
+  let strip = host.querySelector(':scope > .submit-warning');
+  if (!strip) document.querySelectorAll('.submit-warning').forEach(el => el.remove());
   if (!strip) {
     strip = document.createElement('div');
     strip.className = 'submit-warning';

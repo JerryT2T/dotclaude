@@ -330,6 +330,7 @@ function _setCacheHints(visible) {
 // The one renderer for the pinned .panel-status line. Inputs, in priority:
 //   frozen tab (body.viewing-frozen)        → 🕘 {tab label} · nur lesen
 //   submission in flight (_submittedAt)     → 🤖 überdenkt | setzt um · gespeichert
+//     … still in the local queue          → ⏳ alles gespeichert · verbinde…
 //     … and the bridge's owner is gone      → 🤖 … · übermittelt, aber niemand antwortet — schreib „weiter“ im Chat
 //   disconnected                            → 👉 Du bist dran · alles gespeichert · verbinde…
 //   draft mirror failing, not disconnected  → 👉 Du bist dran · nur in diesem Browser gespeichert
@@ -378,7 +379,11 @@ function renderPanelStatus() {
     // ends: the user has to wake Claude from the chat.
     const ownerGone = typeof _ownerGone !== 'undefined' && _ownerGone === true;
     const lost = typeof _connectionLost !== 'undefined' && _connectionLost === true;
-    text = ownerGone ? '{{panel.status_owner_gone}}'
+    // Still in the local queue: nobody has it, so nobody is working on it.
+    const queued = typeof _submitQueued !== 'undefined' && _submitQueued === true;
+    if (queued) { glyph = '⏳'; turn = ''; }
+    text = queued && !lost ? '{{panel.status_local_only}}'
+      : ownerGone && !queued ? '{{panel.status_owner_gone}}'
       : lost ? '{{panel.status_connection_lost}}'
       : conn === 'disconnected' ? '{{panel.status_reconnecting}}' : '{{panel.status_working}}';
     turnKey = implementing ? 'implementing' : (finalizing ? 'finalizing' : (staging ? 'staging' : 'rethinking'));
@@ -489,7 +494,7 @@ function refreshStatusToast() {
   if (!_toastMode) { toast.hidden = true; return; }
   const phase = (typeof journeyPhase === 'function') ? journeyPhase() : 'you';
   const conn = (document.getElementById('connection-status') || { dataset: {} }).dataset.state;
-  const away = conn === 'disconnected';
+  const away = conn === 'disconnected' || (typeof _submitQueued !== 'undefined' && _submitQueued === true);
   const cap = toast.querySelector('.jr-toast-cap');
   const run = toast.querySelector('.jr-toast-run');
   const you = toast.querySelector('.jr-toast-you');
