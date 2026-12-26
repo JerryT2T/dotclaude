@@ -90,6 +90,10 @@ the panel at all, so give the dialog's steps one; when a `help` or comment still
 reports it, tell the user in a `note` to collapse the panel with **»** while in
 the dialog.
 
+A native `<dialog>` opened with `showModal()` makes the rest of the page inert. The
+overlay moves into the topmost one and back within 0.5 s of its closing. It cannot
+follow into a closed shadow root or an iframe.
+
 ## Listening (5a) — every failure
 
 Count **time**, not calls: note when the last real event or page change arrived.
