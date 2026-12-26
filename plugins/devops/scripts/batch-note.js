@@ -144,7 +144,7 @@ function fileNote(req, now = Date.now()) {
   const probe = text
     .replace(/\[Image\s*#?\d*\]/gi, '')
     .replace(/\[Pasted text[^\]]*\]/gi, '')
-    .replace(/(^|\s)@(?=[\w.\-/\\]+\.[A-Za-z0-9]{1,8}(\s|$))/g, '$1');
+    .replace(/(^|\s)@(?=[\p{L}\p{M}\p{N}_.\-/\\]+\.[A-Za-z0-9]{1,8}(\s|$))/gu, '$1');
   // A typed slash command is the harness's, never a note (the hook only meets its expansion).
   if (/^\s*\//.test(text)) return { ok: false, reason: 'not-collectable:slash' };
   if (probe.trim()) {

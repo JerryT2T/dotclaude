@@ -98,7 +98,7 @@ const ATTACHMENT_PATTERNS = [
   /\[Image\s*#?\d*\]/i,
   /\[Pasted text\s*#?\d*/i,
   // @path/to/file.ext — the harness expands these into the prompt
-  /(^|\s)@[\w.\-/\\]+\.[A-Za-z0-9]{1,8}(\s|$)/,
+  /(^|\s)@[\p{L}\p{M}\p{N}_.\-/\\]+\.[A-Za-z0-9]{1,8}(\s|$)/u, // any script: @docs/übersicht.md
 ];
 
 /**
@@ -906,7 +906,7 @@ function attachmentRefs(text, hookInput) {
     }
   }
   if (typeof text === 'string') {
-    for (const m of text.matchAll(/(^|\s)@([\w.\-/\\]+\.[A-Za-z0-9]{1,8})(\s|$)/g)) refs.push(m[2]);
+    for (const m of text.matchAll(/(^|\s)@([\p{L}\p{M}\p{N}_.\-/\\]+\.[A-Za-z0-9]{1,8})(\s|$)/gu)) refs.push(m[2]);
   }
   return [...new Set(refs.filter(Boolean))].slice(0, 20);
 }
