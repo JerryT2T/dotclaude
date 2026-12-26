@@ -402,7 +402,7 @@ function spawnSuccessor(parentId = 'unknown') {
   const { spawn } = require('child_process');
   // Its output reaches nobody, so it runs as a quiet heartbeat carrier only:
   // no WAKER_MISSING, no further successor, yields to any other pulser.
-  spawn(process.execPath, [...process.argv.slice(1), '--successor', String(parentId)], { detached: true, stdio: 'ignore', windowsHide: true })
+  spawn(process.execPath, [...process.argv.slice(1), '--successor', String(parentId)], { cwd: require('os').homedir(), detached: true, stdio: 'ignore', windowsHide: true })
     .on('error', () => {}).unref();
 }
 
