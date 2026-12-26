@@ -440,6 +440,20 @@ describe("stop.flow.guard — autonomous run idle with open obligations (#1178)"
     }
   });
 
+  test("a wake-up armed in an earlier turn counts until it is due", async () => {
+    for (const [ago, blocked] of [[60_000, false], [3_600_000, true]]) {
+      const dir = autonomousProject();
+      try {
+        const p = idleTranscript(dir);
+        const armed = { type: "assistant", timestamp: new Date(Date.now() - ago).toISOString(), message: { role: "assistant", content: [{ type: "tool_use", id: "toolu_w", name: "ScheduleWakeup", input: { delaySeconds: 1200 } }] } };
+        fs.writeFileSync(p, JSON.stringify(armed) + "\n" + fs.readFileSync(p, "utf8"));
+        expect(/AUTONOMOUS RUN STILL OPEN/.test(await stop(dir, { transcript_path: p }))).toBe(blocked);
+      } finally {
+        cleanup(dir);
+      }
+    }
+  });
+
   test("an interactive run is not blocked for that", async () => {
     const dir = project();
     try {

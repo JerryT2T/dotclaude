@@ -36,3 +36,28 @@ describe("a full-suite run stays one when the output filter wraps it", () => {
     expect(unwrapFiltered("node build.js -- npm test")).toBe("node build.js -- npm test");
   });
 });
+
+describe("trailingFullSuite: what a pass may be recorded for", () => {
+  test("the directory the suite ran in, quoted, nested or pushed", () => {
+    for (const [cmd, cdTo] of [
+      ['cd "C:/Meine Projekte/app" && npm test', "C:/Meine Projekte/app"],
+      ["cd '/a b' && git pull && npm test", "/a b"],
+      ["cd a && cd b && npm test", "a/b"],
+      ["cd a && cd /b && npm test", "/b"],
+      ["pushd x && npm test", "x"],
+    ]) expect(trailingFullSuite(cmd), cmd).toEqual({ segment: "npm test", cdTo });
+  });
+
+  test("a directory change it cannot read is no record", () => {
+    for (const cmd of ["cd - && npm test", "cd && npm test", "cd a && popd && npm test", 'cd "$A"/b && npm test'])
+      expect(trailingFullSuite(cmd), cmd).toBeNull();
+  });
+
+  test("a run of part of the suite, or of another one, is not the full suite", () => {
+    for (const flags of ["-t foo", "--testNamePattern=foo", "--shard=1/8", "--shard 1/8", "--dir src", "--project a", "--exclude=x", "--root ../x", "--config e2e.config.js"])
+      expect(trailingFullSuite(`npx vitest run ${flags}`), flags).toBeNull();
+    expect(trailingFullSuite("npx vitest run --reporter=dot --maxWorkers 2")).not.toBeNull();
+    // the guards still see a sharded run as the heavy run it is
+    expect(containsFullSuite("npx vitest run --shard=1/8")).toBe(true);
+  });
+});

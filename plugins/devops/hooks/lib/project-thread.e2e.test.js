@@ -266,6 +266,24 @@ describe("the Stop gate in a thread: stuck checklist and card-less ship (#1250)"
     expect((await stop(w)).stdout).toBe("");
   });
 
+  test("a ✱ line passes while the payload lists running work or a wake-up is still due", async () => {
+    const w = await thread("payload-checklist");
+    w.append(checklist("Backlog\n\n✱ wartet auf CI"));
+    for (const type of ["shell", "subagent", "monitor"]) {
+      const background_tasks = [{ id: "b1", type, status: "running", description: "ci", command: "gh run watch" }];
+      expect((await stop(w, { background_tasks })).stdout, type).toBe("");
+    }
+    const later = (id, at) => {
+      w.append({ type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id, name: "mcp__claude-code-remote__send_later", input: { delay_minutes: 40 } }] } });
+      w.append({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: [{ type: "text", text: JSON.stringify({ fire_at: new Date(at).toISOString() }) }] }] } });
+      w.append({ type: "user", message: { role: "user", content: wake("wie lange noch?") } });
+    };
+    later("s1", Date.now() - 60_000);
+    expect((await stop(w)).stdout).toContain("block");
+    later("s2", Date.now() + 1_800_000);
+    expect((await stop(w)).stdout).toBe("");
+  });
+
   test("a merged ship without a rendered card blocks and names render + post_message", async () => {
     const w = await thread("ship-no-card");
     setFlag(w, "dotclaude-devops-shipped");

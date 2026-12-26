@@ -61,6 +61,27 @@ describe('autosave', () => {
     expect(remoteHas('claude/sess1')).toBe(false);
   });
 
+  test('changes inside a submodule: named as not saved, once a day, also next to a real save', async () => {
+    const lib = path.join(root, 'lib');
+    g(root, 'init', '-b', 'main', 'lib');
+    fs.writeFileSync(path.join(lib, 'l.txt'), 'l');
+    g(lib, 'add', '-A');
+    g(lib, ...id, 'commit', '-m', 'lib');
+    g(wt, '-c', 'protocol.file.allow=always', 'submodule', 'add', lib, 'sub');
+    g(wt, ...id, 'commit', '-am', 'add sub');
+    g(wt, 'push', 'origin', 'claude/sess1');
+    write('sub/l.txt', 'changed');
+    const local = (now) => opts({ mode: 'local', now });
+    const r = await autosave(local(T0));
+    expect(r.message).toMatch(/inside sub \(submodule\) are NOT saved/);
+    expect(r.message).not.toMatch(/autosaved/);
+    expect(await autosave(local(T0 + 3600_000))).toBeNull();
+    write('work.txt');
+    const both = await autosave(local(T0 + 25 * 3600_000));
+    expect(both.message).toMatch(/autosaved session work.*inside sub \(submodule\) are NOT saved/);
+    expect(both.message).not.toMatch(/left out/);
+  });
+
   test('push mode: stable ref pushed fast-forward across windows, session branch never created', async () => {
     write('work.txt');
     expect((await autosave(opts())).message).toMatch(/pushed to origin as parked\/autosave\/sess1/);

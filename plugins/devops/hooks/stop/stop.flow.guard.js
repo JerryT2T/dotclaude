@@ -109,10 +109,11 @@ const {
   editsThisTurn,
   sendToProjectOnlyTurn,
   armedWaitsThisTurn,
+  wakeStillDue,
   foreignWidgetTitle,
   PENDING_TAIL_BYTES,
 } = require('../lib/card-guard');
-const { scanOpenTasksInFile, openTaskNames, scanLinkedSessionsInFile, withPayloadTasks } = require('../lib/pending-tasks');
+const { scanOpenTasksInFile, openTaskNames, scanLinkedSessionsInFile, withPayloadTasks, isConceptInfra } = require('../lib/pending-tasks');
 const { processStartOf, launchedByProcess } = require('../lib/process-start');
 const { completionMcpDown: completionMcpState } = require('../lib/mcp-heartbeat');
 const { releaseOnce } = require('../lib/run-once');
@@ -263,7 +264,11 @@ process.stdin.on('end', () => {
       const tr = safeReadTranscript(hook.transcript_path, PENDING_TAIL_BYTES);
       const stuck = require('../lib/project-thread').openChecklistSteps(tr);
       if (stuck.length) {
-        const live = scanOpenTasksInFile(hook.transcript_path, PENDING_TAIL_BYTES).length > 0
+        // The payload lists what the scan cannot see, a Monitor among it.
+        const monitors = (Array.isArray(hook.background_tasks) ? hook.background_tasks : [])
+          .some(t => t && t.type === 'monitor' && t.status === 'running' && !isConceptInfra(t));
+        const live = monitors || wakeStillDue(tr)
+          || withPayloadTasks(scanOpenTasksInFile(hook.transcript_path, PENDING_TAIL_BYTES), hook.background_tasks).length > 0
           || scanLinkedSessionsInFile(hook.transcript_path, PENDING_TAIL_BYTES).length > 0
           || (armedWaitsThisTurn(tr) || []).length > 0;
         if (!live) {
@@ -504,7 +509,7 @@ process.stdin.on('end', () => {
   // Blocked once (stop_hook_active lets the follow-up stop through) with the
   // next open obligation's exact call.
   if (decision.action !== 'block' && !silent && !stopHookActive && !scheduledTask && !guideActive
-      && openTasks.length === 0 && openLinked.length === 0 && waitingOn.length === 0) {
+      && openTasks.length === 0 && openLinked.length === 0 && waitingOn.length === 0 && !wakeStillDue(transcript)) {
     const stall = autonomousStall(hook, sessionId);
     if (stall) {
       decision.action = 'block';

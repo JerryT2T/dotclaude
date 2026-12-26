@@ -48,7 +48,7 @@ function transcriptWithEnd(dir, status, summary, output) {
   return transcript;
 }
 
-function stop(dir, transcriptPath) {
+function stop(dir, transcriptPath, payload = {}) {
   const tmp = dir + "-tmp";
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [STOP_HOOK], {
@@ -62,7 +62,7 @@ function stop(dir, transcriptPath) {
     child.on("close", () => resolve(out));
     child.stdin.end(JSON.stringify({
       session_id: SESSION, cwd: dir, stop_hook_active: false,
-      transcript_path: transcriptPath || path.join(dir, "missing-transcript.jsonl"),
+      transcript_path: transcriptPath || path.join(dir, "missing-transcript.jsonl"), ...payload,
     }));
   });
 }
@@ -170,6 +170,27 @@ describe("stop.flow.browsertest — background agents that may still change file
     } finally { cleanup(dir); }
   });
 
+  test("an agent launched more than a megabyte of transcript ago still defers it", async () => {
+    const dir = project();
+    try {
+      owe(dir);
+      const file = transcriptWithAgent(dir, "devops:builder");
+      const filler = JSON.stringify({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "x".repeat(10_000) }] } });
+      fs.appendFileSync(file, (filler + "\n").repeat(130));
+      expect(await stop(dir, file)).toBe("");
+      expect(hasFlag(dir, "light-pending")).toBe(true);
+    } finally { cleanup(dir); }
+  });
+
+  test("an agent only the Stop payload lists defers it too", async () => {
+    const dir = project();
+    try {
+      owe(dir);
+      const background_tasks = [{ id: "a1", type: "subagent", status: "running", agent_type: "devops:builder", description: "Build" }];
+      expect(await stop(dir, undefined, { background_tasks })).toBe("");
+    } finally { cleanup(dir); }
+  });
+
   test("a read-only agent (research, qa, redteam) defers nothing", async () => {
     const dir = project();
     try {
@@ -211,5 +232,36 @@ describe("stop.flow.browsertest — a skip recorded by the completion card", () 
       expect(decision.decision).toBe("block");
       expect(decision.reason).toMatch(/verification: \{ skipped: true, reason/);
     } finally { cleanup(dir); }
+  });
+});
+
+// A project-thread turn that ends with no_reply_needed reports nothing: the
+// check is owed by the turn that posts the result.
+describe("stop.flow.browsertest — an intermediate project-thread turn", () => {
+  const use = (name, input = {}) => ({ type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id: `t-${name}`, name, input }] } });
+  const prompt = { type: "user", message: { role: "user", content: "<task-notification>\n<task-id>a1</task-id>\n</task-notification>" } };
+
+  async function run(entries) {
+    const dir = project();
+    try {
+      fs.writeFileSync(flagPath(dir, "light-pending"), path.join(dir, "a.js"));
+      fs.writeFileSync(flagPath(dir, "light-kind"), "any");
+      const file = path.join(dir, "thread.jsonl");
+      fs.writeFileSync(file, entries.map((e) => JSON.stringify(e)).join("\n") + "\n");
+      const out = await stop(dir, file);
+      return { out, pending: hasFlag(dir, "light-pending"), blocks: hasFlag(dir, "light-blockcount") };
+    } finally { cleanup(dir); }
+  }
+
+  test("only a checklist and no_reply_needed → no block, the check stays owed", async () => {
+    expect(await run([prompt, use("mcp__hearthbot__update_progress_checklist"), use("Bash"), use("mcp__hearthbot__no_reply_needed")]))
+      .toEqual({ out: "", pending: true, blocks: false });
+  });
+
+  test("a turn that posts a result still owes it, also after an earlier quiet turn", async () => {
+    const posted = await run([prompt, use("mcp__hearthbot__no_reply_needed"), prompt, use("mcp__hearthbot__post_message")]);
+    expect(JSON.parse(posted.out).decision).toBe("block");
+    const both = await run([prompt, use("mcp__hearthbot__post_message"), use("mcp__hearthbot__no_reply_needed")]);
+    expect(JSON.parse(both.out).decision).toBe("block");
   });
 });
