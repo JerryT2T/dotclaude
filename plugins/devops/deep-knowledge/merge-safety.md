@@ -213,6 +213,11 @@ Before touching the index, the sync refuses to run at all when:
   work** — untracked files and renames included. The sync stays silent and
   merges at a later window. On any other branch the work is parked instead
   (§ Sync in the session).
+- **It would overwrite a local file git ignores** (`.env.local`, a build
+  result) — git does that without a word: also for a folder of ignored files
+  where the merge brings a file, and the other way round. Reported as `✗` with
+  the file names, never silent; a file with exactly the incoming content does
+  not block (`hooks/lib/git-ignored-overlap.js`).
 
 Its own git calls run with `core.hooksPath` pointed at a non-existent directory:
 the process is detached and console-less, so a repo hook that prompts cannot be
@@ -372,9 +377,11 @@ branch current while the user works:
   merge only when the remote tip differs from the last synced tip, with a
   short floor (about 2 minutes) against bursts — no fixed 30-minute throttle.
 - **Overlap with uncommitted work:** a local `wip(sync): …` commit (never
-  pushed) is created and the merge runs, instead of skipping. It holds the
-  tracked changes and the untracked files the merge would write itself; other
-  untracked files (`.env.local`, scratch) stay out of it. When the merge
+  pushed) is created and the merge runs, instead of skipping. It holds
+  only the files the merge would write itself. Everything else stays as it is,
+  staged or not: staged entries are set aside for the merge (git refuses to
+  merge over them) and staged again after it, landed or not; what cannot be
+  staged again is named with its `refs/devops/staged/…` ref. When the merge
   conflicts or fails, HEAD, index (staged vs. unstaged) and files go back to
   what they were and the report says so. When that is not safe (HEAD, index or
   worktree changed meanwhile), the commit stays and the report names it
