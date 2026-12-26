@@ -1640,7 +1640,7 @@ function conceptHeadingWhat(concept, pending, lang) {
   const L = CONCEPT_HEADING[lang] || CONCEPT_HEADING.de;
   const work = pendingWhat(pending, lang);
   if (phase === 'waiting') return L.waiting + (work ? ' · ' + work : '');
-  return (CONCEPT_LABEL[lang] || CONCEPT_LABEL.de)[phase] + (work ? '. ' + work : '') + L.tail;
+  return (CONCEPT_LABEL[lang] || CONCEPT_LABEL.de)[phase] + (work ? '. ' + work.charAt(0).toUpperCase() + work.slice(1) : '') + L.tail;
 }
 const POINTS_TAIL = { de: (n) => ' +' + n + ' weitere', en: (n) => ' +' + n + ' more' };
 

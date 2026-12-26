@@ -1342,6 +1342,11 @@ describe("render_completion_card — every input. field lands somewhere", () => 
       concept: { phase: "implementing" },
     });
     expect(en).toMatch(/^## ⏳ 🧭 Concept — in implementation — I will report back$/m);
+    const one = await cardText({
+      variant: "ready", summary: "x", lang: "en", session_id: "test-fields-concept-en-one",
+      concept: { phase: "implementing" }, pending: [{ name: "devops:builder", doing: "x" }],
+    });
+    expect(one).toMatch(/^## ⏳ 🧭 Concept — in implementation\. Agent `devops:builder` is working — I will report back$/m);
   });
 
   // #637: the page link reads as a call to act on the page — it belongs only
