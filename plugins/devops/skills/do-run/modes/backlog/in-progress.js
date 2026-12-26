@@ -9,7 +9,7 @@
  *   `gh issue list --json number,title,labels,assignees,projectItems`.
  *
  *   CLI:  gh issue list … --json … | node in-progress.js [--me <login>]
- *         prints {"queue":[…],"skipped":[{number,title,why}]} — the same filter runs again
+ *         prints {"queue":[…],"skipped":[{number,title,why}]}, or {"error"} and exit 1 without a list — the same filter runs again
  *         right before each issue of the Step 4 loop (the mark may have appeared since).
  */
 
@@ -57,8 +57,14 @@ if (require.main === module) {
   process.stdin.setEncoding('utf8');
   process.stdin.on('data', (c) => { raw += c; });
   process.stdin.on('end', () => {
-    let issues = [];
-    try { issues = JSON.parse(raw); } catch { /* empty input: nothing to filter */ }
+    let issues = null;
+    try { issues = JSON.parse(raw); } catch { /* gh failed upstream of the pipe */ }
+    if (!Array.isArray(issues)) {
+      // An empty queue here would read as "the backlog is done".
+      process.stdout.write(`${JSON.stringify({ error: 'no issue list on stdin: the gh call before the pipe failed' })}\n`);
+      process.exitCode = 1;
+      return;
+    }
     process.stdout.write(`${JSON.stringify(filterInProgress(issues, { me }))}\n`);
   });
 }
