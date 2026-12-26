@@ -101,7 +101,7 @@ Handle the need, then call `ship_run` again with the same params (plus what `res
 | `version-file-missing` | `bump` ≠ none but no version file was found: declare `versionFiles:` in the project's do-ship reference.md (Step 0 captures it), or ship with bump `none` |
 | `full-suite-required` | `ship_run` already ran one full local build; still red/absent → `ship-blocked` |
 | `checks-failed` | real red checks → `ship-blocked` with names + links. `ciQuotaDecisionNeeded` → ask the user (skip-checks / wait), re-call with `quotaDecision`; never `skipChecks` on your own (`deep-knowledge/release-results.md` § Account-limited CI) |
-| `release-failed` | `ship-blocked` with `detail.error`; `prLeftOpen` names the open draft |
+| `release-failed` | `resume.hint` or `detail.reason: "merge-unconfirmed"` → re-call once with the same params; else `ship-blocked` with `detail.error`; `prLeftOpen` names the open draft |
 | `land-refused` | `landPr` only: the PR is not an eligible Dependabot PR — report `detail.reason`, land nothing, never fall back to `gh pr merge` |
 | `turn-wait` | other ships of this repo are ahead (`detail.position`, `detail.ahead`) and the wait hit its bound; this ship's place is kept. Re-call with the same params. Never build, merge or push by hand meanwhile, and never pass `shipTurn: false` to jump the order |
 | `tool-error` | re-call once; again → the fallback pipeline from the stage named |

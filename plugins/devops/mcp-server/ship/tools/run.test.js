@@ -272,6 +272,8 @@ describe("ship_run — switches and helpers", () => {
     const now = Date.parse("2026-10-26T12:00:00Z");
     expect(insertChangelogEntry("# C\n\n## v1.0.0 (2026-01-02)\n- a\n", "1.1.0", "- b", now)).toBe("# C\n\n## v1.1.0 (2026-10-26)\n\n- b\n\n## v1.0.0 (2026-01-02)\n- a\n");
     expect(insertChangelogEntry("## [1.1.0] — 2026-10-26\n", "1.1.0", "- b", now)).toBeNull();
+    const crlf = insertChangelogEntry("# C\r\n\r\n## [1.0.0] — 2026-01-02\r\n- a\r\n", "1.1.0", "- b\n- c", now);
+    expect(crlf).toBe("# C\r\n\r\n## [1.1.0] — 2026-10-26\r\n\r\n- b\r\n- c\r\n\r\n## [1.0.0] — 2026-01-02\r\n- a\r\n");
     expect(insertChangelogEntry("", "0.1.0", "## [0.1.0]\n\n- first", now)).toBe("# Changelog\n\n## [0.1.0] — 2026-10-26\n\n- first\n");
   });
 });

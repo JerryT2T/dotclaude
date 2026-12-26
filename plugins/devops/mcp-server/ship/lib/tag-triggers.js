@@ -66,10 +66,10 @@ export function tagStartersIn(cwd, tags) {
 
 /** The same at commit `sha`: a tag push runs the workflows of the tagged commit. Null when git could not read them. */
 export function tagStartersAt(sha, tags, opts) {
-  const names = git(`ls-tree --name-only ${sha} .github/workflows/`, opts);
+  const names = git(`ls-tree -z --name-only ${sha} .github/workflows/`, opts);
   if (typeof names !== "string") return null;
   const files = [];
-  for (const path of names.split("\n").map((l) => l.trim()).filter(isWorkflow)) {
+  for (const path of names.split("\0").filter(isWorkflow)) {
     const text = git(`show "${sha}:${path}"`, opts);
     if (typeof text !== "string") return null;
     files.push({ file: path.slice(path.lastIndexOf("/") + 1), text });

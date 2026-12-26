@@ -1,4 +1,4 @@
-import { describe, test, expect, beforeEach, afterEach } from "vitest";
+import { describe, test, expect, vi, beforeEach, afterEach } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -26,6 +26,16 @@ describe("ship-checkpoint — the ship server records every step", () => {
     expect(cp.openCheckpoint(root).steps.bump).toEqual({ bump: "minor", vOld: "1.0.0", vNew: "1.2.0" });
     cp.recordShipStep("ship_release", { cwd: root }, { success: false, rebaseRequired: true, autoRebased: { ok: true, from: "1.2.0", to: "1.2.0", bump: "none" } });
     expect(cp.openCheckpoint(root).steps.bump.vNew).toBe("1.2.0");
+  });
+
+  test("a write cut off half-way keeps the last whole checkpoint", () => {
+    preflight();
+    cp.recordShipStep("ship_version_bump", { cwd: root }, { success: true, bump: "minor", vOld: "1.0.0", vNew: "1.1.0" });
+    const write = fs.writeFileSync;
+    const spy = vi.spyOn(fs, "writeFileSync").mockImplementation((f, d, o) => { write(f, String(d).slice(0, 20), o); throw new Error("crash"); });
+    cp.recordShipStep("ship_release", { cwd: root }, { success: true, merged: "main" });
+    spy.mockRestore();
+    expect(cp.openCheckpoint(root).steps.bump.vNew).toBe("1.1.0");
   });
 
   test("preflight opens it, build/bump/release fill it, cleanup removes it", () => {

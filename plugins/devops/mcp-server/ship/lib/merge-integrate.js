@@ -35,6 +35,7 @@ import { createRequire } from "node:module";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gitArgs, gitTry, dirtyState, NETWORK_TIMEOUT } from "./git.js";
+import { landedIn } from "./remote-branch.js";
 import { resolveVersionConflicts, unmergedFiles, exactly, VERSION_FILE_RE, bumpKind } from "./version-rebase.js";
 import { readVersion, bumpVersion, updateVersionFiles, verifyVersionFiles } from "./version.js";
 
@@ -119,6 +120,9 @@ export function mergeOnto(base, cwd, { push = true, fetch = true, upstream = nul
       const mb = gitTry(["merge-base", "HEAD", up], opts);
       mbVersion = sourceFile && mb ? versionAt(mb, sourceFile, opts) : null;
       kind = mbVersion ? bumpKind(mbVersion, ourVersion) : "none";
+      // The branch went on after its own squash merge: that bump is released, only the new work is not.
+      const bumpedBy = kind !== "none" && gitTry(["log", "-1", "--format=%H", `${mb}..HEAD`, "--", sourceFile], opts);
+      if (bumpedBy && landedIn(bumpedBy, up, opts)) kind = "none";
       upVersion = sourceFile ? versionAt(up, sourceFile, opts) : null;
     } catch { /* no version file: nothing to re-bump */ }
 

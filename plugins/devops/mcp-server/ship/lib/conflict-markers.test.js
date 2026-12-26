@@ -37,7 +37,7 @@ function stubRepo(files, { worktree = [], tracked = null } = {}) {
   git.mockImplementation((cmd) => {
     if (cmd.startsWith("rev-parse --show-toplevel")) return dir;
     if (cmd.startsWith("merge-base")) return "abc123";
-    if (cmd.startsWith("diff --name-only")) return files.join("\n");
+    if (cmd.startsWith("diff --name-only")) return files.join("\0");
     if (cmd.startsWith("ls-files")) return (tracked ?? files).join("\0");
     return null;
   });

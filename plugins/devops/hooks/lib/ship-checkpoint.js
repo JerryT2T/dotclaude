@@ -30,6 +30,7 @@
 const fs = require('fs');
 const path = require('path');
 const { projectRoot } = require('./project-root');
+const { writeFileAtomic } = require('./atomic-write');
 
 const CHECKPOINT_REL = path.join('.claude', '.ship-checkpoint.json');
 /** A week: long enough for a weekly usage limit, short enough that an
@@ -62,7 +63,8 @@ function writeCheckpoint(cwd, data) {
   try {
     const p = checkpointPath(cwd);
     fs.mkdirSync(path.dirname(p), { recursive: true });
-    fs.writeFileSync(p, JSON.stringify({ ...data, updatedAt: Date.now() }, null, 2), 'utf8');
+    // Whole or not at all: a file cut off by a crash forgets the bump and the merge it recorded.
+    writeFileAtomic(p, JSON.stringify({ ...data, updatedAt: Date.now() }, null, 2));
     return true;
   } catch {
     return false;

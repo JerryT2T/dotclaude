@@ -365,11 +365,11 @@ export function fileOverlap(base, opts) {
   const mergeBase = gitTry(["merge-base", "HEAD", base], opts);
   if (!mergeBase) return { mergeBase: null, branchFiles: [], baseFiles: [], overlap: [] };
 
-  const branchRaw = gitTry(["diff", "--name-only", mergeBase, "HEAD"], opts) || "";
-  const baseRaw = gitTry(["diff", "--name-only", mergeBase, base], opts) || "";
+  const branchRaw = gitTry(["diff", "--name-only", "-z", mergeBase, "HEAD"], opts) || "";
+  const baseRaw = gitTry(["diff", "--name-only", "-z", mergeBase, base], opts) || "";
 
-  const branchFiles = branchRaw.split("\n").filter(Boolean);
-  const baseFiles = baseRaw.split("\n").filter(Boolean);
+  const branchFiles = branchRaw.split("\0").filter(Boolean);
+  const baseFiles = baseRaw.split("\0").filter(Boolean);
   const baseSet = new Set(baseFiles);
   const overlap = branchFiles.filter((f) => baseSet.has(f));
 
@@ -460,8 +460,8 @@ export function parkedConceptPaths(defaultBranch, opts = {}, maxRefs = 50) {
   const out = gitTry(["for-each-ref", "--sort=-committerdate", `--count=${maxRefs}`, "--format=%(refname)", "refs/heads/parked/autosave"], opts);
   if (!out) return [];
   const lsTree = (ref) => {
-    const r = gitTry(["ls-tree", "-r", "--name-only", ref, "--", "docs/concepts"], opts);
-    return r ? r.split("\n").map((l) => l.trim()).filter(Boolean) : [];
+    const r = gitTry(["ls-tree", "-r", "-z", "--name-only", ref, "--", "docs/concepts"], opts);
+    return r ? r.split("\0").filter(Boolean) : [];
   };
   const known = new Set(lsTree("HEAD"));
   if (defaultBranch) {

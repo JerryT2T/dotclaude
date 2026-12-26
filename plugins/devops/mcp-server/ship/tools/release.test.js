@@ -61,6 +61,7 @@ vi.mock("../lib/github.js", () => ({
   mergePR: vi.fn(() => ({ sha: "merge12", verified: true })),
   createRelease: vi.fn(() => undefined),
   findExistingPR: vi.fn(() => null),
+  findMergedPR: vi.fn(() => null),
   watchPRChecks: vi.fn(() => ({ status: "passed", checks: [] })),
   deleteRemoteBranch: vi.fn(() => ({ ok: true, method: "gh-api" })),
   markPRReady: vi.fn(() => ({ ok: true })),

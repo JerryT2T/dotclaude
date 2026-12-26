@@ -102,8 +102,9 @@ export function candidateFiles(cwd, base) {
   for (const ref of [base && `origin/${base}`, base].filter(Boolean)) {
     const mergeBase = gitTry(["merge-base", "HEAD", ref], opts);
     if (!mergeBase) continue;
-    const raw = gitTry(["diff", "--name-only", mergeBase, "HEAD"], opts) || "";
-    for (const f of raw.split("\n").filter(Boolean)) files.add(f);
+    // -z: without it git quotes a name like "grün.md", the file is then not found and never scanned.
+    const raw = gitTry(["diff", "--name-only", "-z", mergeBase, "HEAD"], opts) || "";
+    for (const f of raw.split("\0").filter(Boolean)) files.add(f);
     scope = "diff+worktree";
     break;
   }
