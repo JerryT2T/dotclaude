@@ -917,6 +917,12 @@ process.stdin.on('end', () => {
           process.stdout.write(`[do-batch] Notizen einer anderen Session archiviert (nicht gemerged): ${dest} — \`/do-batch go\` übernimmt sie bewusst.\n`);
         }
       } catch { /* advisory — the prompt still runs */ }
+    } else {
+      // Silent, the person would believe the merge fired on an empty queue.
+      try {
+        const n = B.countNotes(cwd);
+        if (n) process.stdout.write(`[do-batch] Nicht gemerged: der Sammelmodus gehört jetzt einer anderen Session in diesem Ordner (${n} Notiz(en)). Sag das in einer Zeile; \`/do-batch go\` übernimmt sie hierher.\n`);
+      } catch { /* advisory */ }
     }
     process.exit(0);
   }

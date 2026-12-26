@@ -1089,3 +1089,19 @@ describe("cloud thread in a replaced container", () => {
     expect(r.stdout).toContain("der Dialog ist zu schmal");
   });
 });
+
+describe("`go` after another session took the queue over", () => {
+  test("is not merged, and says so instead of staying silent", () => {
+    activate(cwd, { sessionId: "first" });
+    const env = fakeHome({});
+    runHook({ prompt: "der Dialog ist zu schmal", session_id: "first" }, env);
+    runHook({ prompt: "noch eine Idee aus dem zweiten Fenster", session_id: "second" }, env);
+    const r = runHook({ prompt: "go", session_id: "first" }, env);
+    expect(r.blocked).toBe(false);
+    expect(r.stdout).toContain("Nicht gemerged");
+    expect(r.stdout).toContain("2 Notiz");
+    expect(r.stdout).toContain("/do-batch go");
+    expect(readNotes(cwd)).toHaveLength(2);
+    expect(isModeActive(cwd)).toBe(true);
+  });
+});
