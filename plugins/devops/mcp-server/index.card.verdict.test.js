@@ -103,3 +103,21 @@ describe("render_completion_card — a test card with red tests", () => {
     expect(mod.resolveCardKey({ ...red, state: { mode: "file-only" } })).toBe("test");
   });
 });
+
+describe("render_completion_card — push and release claims", () => {
+  test("merged with pushed:false never says the push is done", async () => {
+    const text = await cardText({ variant: "ship-successful", state: { branch: "feat/x", pushed: false, merged: "main" } });
+    expect(text).toContain("○ push");
+    expect(text).not.toContain("✓ push");
+    expect(text).toContain("im Aufruf ist `state.pushed` nicht gesetzt");
+    expect(mod.renderPipelineLine({ variant: "ready", state: { merged: "main" } }, "de", "b")).toContain("✓ push");
+  });
+
+  test("released with pushed:false offers no Promote stable", async () => {
+    const delivery = { promote: { current: "beta", channels: { beta: "0.2.0" } } };
+    const text = await cardText({ variant: "released", state: { branch: "feat/x", pushed: false }, delivery });
+    expect(text).not.toMatch(/nach Stable/);
+    expect(text).toContain("`state.pushed: false`");
+    expect(await cardText({ variant: "released", delivery })).toMatch(/nach Stable\?/);
+  });
+});

@@ -1247,7 +1247,8 @@ function renderPipelineLine(input, lang, buildId) {
     if (version) local += ' · ' + displayVersion(version);
     return tail(local);
   }
-  const pushDone = !!(state.pushed || state.merged);
+  // A merge implies its push — unless the caller says there was none.
+  const pushDone = !!(state.pushed || (state.merged && state.pushed !== false));
   const prDone = !!state.pr;
   const mergeDone = !!state.merged;
   const prLabel = 'PR' + (state.pr && state.pr.number ? ' #' + state.pr.number : '');
@@ -3164,6 +3165,9 @@ function buildCompletionCard(params) {
   // payload (#712 R6) is matched against at the end.
   const requestedVariant = params.variant;
   // 0a. Repo mode — before the variant guard, which routes git-no-remote.
+  // A released card is judged by the state the caller gave: a promotion may be
+  // reported from a folder above the repo, which detection reads as "no repo".
+  const statedState = params.state;
   withDetectedRepoMode(params);
 
   // 0. Variant guard — "ship-successful" is ONLY valid after ship_release ran
@@ -3172,10 +3176,10 @@ function buildCompletionCard(params) {
   //    booting the server. On downgrade we flag params._downgraded so renderCard
   //    surfaces a self-documenting note — a genuinely-shipped run that forgot to
   //    pass state must not be silently mis-shown as "READY — SHIP?".
-  const shipGuard = correctShipVariant(params.variant, params.state);
+  const shipGuard = correctShipVariant(params.variant, params.variant === 'released' ? statedState : params.state);
   if (shipGuard.downgraded) {
     console.error(
-      `[dotclaude-mcp] Variant guard: "ship-successful" rejected ` +
+      `[dotclaude-mcp] Variant guard: "${params.variant}" rejected ` +
       `(${shipGuard.reason}) → corrected to "${shipGuard.variant}"`
     );
     params.variant = shipGuard.variant;
