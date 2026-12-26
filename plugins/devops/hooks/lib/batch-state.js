@@ -98,7 +98,7 @@ const ATTACHMENT_PATTERNS = [
   /\[Image\s*#?\d*\]/i,
   /\[Pasted text\s*#?\d*/i,
   // @path/to/file.ext — the harness expands these into the prompt
-  /(^|\s)@[\w.\-/\\]+\.[A-Za-z0-9]{1,8}(\s|$)/,
+  /(^|\s)@[\p{L}\p{M}\p{N}_.\-/\\]+\.[A-Za-z0-9]{1,8}(\s|$)/u, // any script: @docs/übersicht.md
 ];
 
 /**
@@ -660,12 +660,12 @@ function pruneAssets(cwd, { maxAgeDays = ASSET_MAX_AGE_DAYS, now = Date.now() } 
       try {
         for (const f of fs.readdirSync(claudeDir(cwd))) {
           if (f === 'batch.md' || /^batch-.+\.md$/.test(f)) {
-            try { referenced += fs.readFileSync(path.join(claudeDir(cwd), f), 'utf8'); } catch { /* unreadable */ }
+            referenced += fs.readFileSync(path.join(claudeDir(cwd), f), 'utf8');
           }
         }
-      } catch { /* no .claude dir */ }
+      } catch { referenced = false; /* one of them cannot be read: it may name any image, so none goes */ }
     }
-    return referenced.includes(name);
+    return referenced === false || referenced.includes(name);
   };
   for (const name of names) {
     if (name === 'captured.json' || !IMAGE_EXT.test(name)) continue;
@@ -906,7 +906,7 @@ function attachmentRefs(text, hookInput) {
     }
   }
   if (typeof text === 'string') {
-    for (const m of text.matchAll(/(^|\s)@([\w.\-/\\]+\.[A-Za-z0-9]{1,8})(\s|$)/g)) refs.push(m[2]);
+    for (const m of text.matchAll(/(^|\s)@([\p{L}\p{M}\p{N}_.\-/\\]+\.[A-Za-z0-9]{1,8})(\s|$)/gu)) refs.push(m[2]);
   }
   return [...new Set(refs.filter(Boolean))].slice(0, 20);
 }

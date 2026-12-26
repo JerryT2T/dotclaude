@@ -206,25 +206,25 @@ function readStore(storeDir) {
   let state = null;
   try {
     state = JSON.parse(fs.readFileSync(path.join(storeDir, 'state.json'), 'utf8'));
-  } catch {
-    return empty;
-  }
-  if (!state || typeof state !== 'object') return empty;
+  } catch { /* absent, damaged or locked */ }
+  let marker = null;
+  try {
+    marker = JSON.parse(fs.readFileSync(path.join(storeDir, 'UNPROCESSED'), 'utf8'));
+  } catch { /* absent = clean teardown */ }
+  // The marker alone still says that a submission waits: the server rebuilds it from the journal.
+  const lostState = !state || typeof state !== 'object';
+  if (lostState && !marker) return empty;
+  if (lostState) state = { version: marker.version };
 
   // `submitted: true` in the persisted payload is the authoritative signal.
   // The marker file is corroborating evidence of HOW the process died
   // (watchdog reap / crash vs. a clean exit), not the source of truth — a
   // marker write can fail on a full disk while the fsynced payload is fine.
-  let unprocessed = false;
-  try {
+  let unprocessed = lostState;
+  if (!lostState) try {
     const payload = JSON.parse(state.decisions);
     unprocessed = payload && payload.submitted === true;
   } catch { /* unparseable payload — treat as nothing pending */ }
-
-  let marker = null;
-  try {
-    marker = JSON.parse(fs.readFileSync(path.join(storeDir, 'UNPROCESSED'), 'utf8'));
-  } catch { /* absent = clean teardown */ }
 
   const progress = [];
   try {

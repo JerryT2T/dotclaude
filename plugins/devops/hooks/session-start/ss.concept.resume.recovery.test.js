@@ -82,6 +82,14 @@ describe("readStore works with no live server", () => {
     expect(s.marker.reason).toBe("watchdog:heartbeat_stale");
   });
 
+  test("a damaged state.json does not hide the submission its marker names", () => {
+    writeStore({ version: 7 });
+    fs.writeFileSync(path.join(dir, "state.json"), '{"version": 7, "deci');
+    expect(readStore(dir)).toMatchObject({ present: true, unprocessed: true, version: 7 });
+    fs.unlinkSync(path.join(dir, "UNPROCESSED"));
+    expect(readStore(dir)).toMatchObject({ present: false, unprocessed: false });
+  });
+
   test("an already-processed submission is not resurrected", () => {
     writeStore({ submitted: false, marker: false });
     expect(readStore(dir).unprocessed).toBe(false);

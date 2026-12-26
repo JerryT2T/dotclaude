@@ -85,6 +85,8 @@ describe("attachments pass through", () => {
 
   test("@file mention", () => {
     expect(hasAttachment("schau dir @src/components/Header.tsx an")).toBe(true);
+    expect(hasAttachment("schau dir @docs/übersicht.md an")).toBe(true);
+    expect(attachmentRefs("schau dir @docs/übersicht.md an", {})).toEqual(["docs/übersicht.md"]);
   });
 
   test("hook input carrying attachments", () => {

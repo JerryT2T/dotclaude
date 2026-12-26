@@ -92,7 +92,7 @@ function writeKeepingEol(file, old, next) {
 function syncExcludeFallback(commonDir) {
   const file = path.join(commonDir, 'info', 'exclude');
   let old = '';
-  try { old = fs.readFileSync(file, 'utf8'); } catch { /* absent */ }
+  try { old = fs.readFileSync(file, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') return 'error'; /* locked is not absent */ }
   const text = old.replace(/\r\n/g, '\n');
   const next = applyExcludeFallback(text);
   if (next === text) return 'current';
@@ -115,7 +115,7 @@ function syncExcludeFallback(commonDir) {
 function syncGitignore(root, isNew, commonDir = null) {
   const file = path.join(root, '.gitignore');
   let old = '';
-  try { old = fs.readFileSync(file, 'utf8'); } catch { /* absent */ }
+  try { old = fs.readFileSync(file, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') return 'error'; /* locked is not absent */ }
   const text = old.replace(/\r\n/g, '\n');
   const hasBlock = text.split('\n').some((l) => l.startsWith(BLOCK_START));
   if (!hasBlock && !isNew) return commonDir ? syncExcludeFallback(commonDir) : 'skipped';

@@ -237,6 +237,8 @@ function run(argv, { file, now = Date.now(), usage = null, refused = false, sess
 
 /** One command on the list, under its lock. */
 function apply(cmd, o, { file, now, usage, refused, me }) {
+  // Locked, or the shared mount hiccups: `init` would replace the list others work on.
+  try { fs.readFileSync(file); } catch (e) { if (e.code !== 'ENOENT') return { ok: false, error: `the list ${file} cannot be read right now (${e.code}): call again` }; }
   const q = read(file);
   const task = (text, id) => ({ id, text, state: 'open', tries: 0 });
   const topId = q ? Math.max(0, ...q.tasks.map((t) => t.id)) : 0;

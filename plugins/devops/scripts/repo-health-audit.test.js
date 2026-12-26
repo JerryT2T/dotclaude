@@ -111,3 +111,14 @@ describe('readRepoState + auditRepo — against a real bare remote', () => {
     expect(r.findings.map((f) => f.branch)).toEqual(['origin', 'origin', 'main', 'main']);
   });
 });
+
+test('an unreadable candidate list is an error (2), never an audit result', () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'rha-')), 'c.json');
+  const audit = () => { try { execFileSync(process.execPath, [join(import.meta.dirname, 'repo-health-audit.js'), '.', file], { encoding: 'utf8', stdio: 'pipe' }); return { status: 0 }; } catch (e) { return e; } };
+  for (const body of [null, '[{"branch":', '{}', '[null]']) {
+    if (body !== null) writeFileSync(file, body);
+    const r = audit();
+    expect(r.status).toBe(2);
+    expect(r.stderr).toMatch(/^repo-health-audit: cannot use .*\n$/);
+  }
+});

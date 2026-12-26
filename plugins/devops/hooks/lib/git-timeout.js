@@ -123,7 +123,8 @@ function gitOut(root, args, { budget } = {}) {
  *   otherwise a shared `budget` bounds the chain, else GIT_TIMEOUT_MS.
  */
 function gitLines(root, args, { timeout, budget } = {}) {
-  return gitRun(root, args, timeout || callTimeout(budget)).split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+  // quotePath off: git writes a path with an umlaut as "gr\303\266…" otherwise.
+  return gitRun(root, ['-c', 'core.quotePath=false', ...args], timeout || callTimeout(budget)).split(/\r?\n/).map(s => s.trim()).filter(Boolean);
 }
 
 module.exports = { GIT_TIMEOUT_MS, TOTAL_GIT_BUDGET_MS, SMALL_GIT_BUDGET_MS, gitBudget, gitRun, gitOut, gitLines };

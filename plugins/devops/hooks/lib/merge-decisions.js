@@ -29,7 +29,8 @@
  *     aspectId(file, element, property = '*') → string;  parseAspectId(id) → { file, element, property } | null
  *     emptyLedger() → Ledger
  *     readLedger(cwd) → Ledger (empty on missing/corrupt);  readLedgerAt(cwd, ref) → Ledger
- *     writeLedger(cwd, ledger) → boolean (stable key order, trailing newline)
+ *     writeLedger(cwd, ledger) → boolean (stable key order, trailing newline;
+ *       false over a file that is there but cannot be read)
  *     appendEntry(ledger, aspect, entry) → Ledger            (pure)
  *     recordDecision(ledger, aspect, { ship, by, value, at?, hunks?, chain? }) → Ledger  (pure)
  *     chainOf(ledger, aspect) → Entry[];  latestDecision(ledger, aspect) → Entry | null
@@ -95,11 +96,22 @@ function readLedgerAt(cwd, ref) {
   return text ? parse(text) : emptyLedger();
 }
 
+/** There, but locked or broken by hand: every decision in it would be lost. Conflict markers are the merge's own to replace. */
+function unreadable(file) {
+  try {
+    const text = fs.readFileSync(file, 'utf8');
+    if (/^<{7} /m.test(text)) return false;
+    JSON.parse(text);
+    return false;
+  } catch (e) { return e.code !== 'ENOENT'; }
+}
+
 function writeLedger(cwd, ledger) {
   try {
     const l = normalize(ledger);
     const sorted = { version: 1, aspects: Object.fromEntries(Object.keys(l.aspects).sort().map((k) => [k, l.aspects[k]])) };
     const file = path.join(rootOf(cwd), LEDGER_FILE);
+    if (unreadable(file)) return false;
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, `${JSON.stringify(sorted, null, 2)}\n`);
     return true;

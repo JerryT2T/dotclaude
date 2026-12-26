@@ -111,7 +111,7 @@ Continues [bridge-server.md](bridge-server.md) (timestamp convention, steps 1 to
    .claude/concepts/{date}-{slug}/
      journal.jsonl    append-only, fsynced: submissions, pickups, progress
                       checkpoints, attachments, resets, teardowns
-     state.json       atomically-replaced snapshot; restored on boot
+     state.json       atomically-replaced snapshot; restored on boot, from the journal where that is ahead
      attachments/     <sha256>.<ext> — pasted/dropped/uploaded files, any
                       type (#312). Extension is derived, never trusted
                       verbatim — see § Attachment HTTP contract.

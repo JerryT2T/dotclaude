@@ -1144,6 +1144,16 @@ describe("post.flow.completion — subagent and out-of-tree changes do not touch
     cleanup(dir);
   });
 
+  test("subagent-gates: a merged file with an umlaut owes both", () => {
+    const { dir } = repo("größe.js");
+    const sid = "s-merge-umlaut";
+    seed(dir, sid);
+    git(dir, ["merge", "-q", "b"]);
+    bash(dir, sid, "git merge b");
+    expectOwed(dir, sid);
+    cleanup(dir);
+  });
+
   test("subagent-gates: `git cherry-pick <sha>` of a code commit owes both", () => {
     const { dir, sha } = repo("pick.js");
     const sid = "s-pick";

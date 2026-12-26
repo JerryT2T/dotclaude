@@ -178,4 +178,12 @@ describe("pathOfStatusLine", () => {
     expect(lib.pathOfStatusLine("R  old.js -> src/new.js")).toBe("src/new.js");
     expect(lib.pathOfStatusLine('?? "docs/concepts/x y.html"')).toBe("docs/concepts/x y.html");
   });
+
+  test("a second edit of a file with an umlaut counts as a change", () => {
+    const f = path.join(dir, "src", "größe.js");
+    fs.writeFileSync(f, "1");
+    const before = lib.treeState(dir);
+    fs.writeFileSync(f, "2");
+    expect(lib.treeState(dir).dirty).not.toBe(before.dirty);
+  });
 });

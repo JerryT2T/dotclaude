@@ -66,7 +66,7 @@ function treeState(root) {
     // One spawn for both: a git process costs about a second on a busy Windows machine.
     const [head, top = root] = run(['rev-parse', 'HEAD', '--show-toplevel']).split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
     if (!head) return null;
-    const lines = run(['status', '--porcelain', '--untracked-files=all']).split(/\r?\n/).filter(Boolean)
+    const lines = run(['-c', 'core.quotePath=false', 'status', '--porcelain', '--untracked-files=all']).split(/\r?\n/).filter(Boolean)
       .filter((l) => !NO_BUILD_RE.test(pathOfStatusLine(l)))
       .map((l) => {
         return `${l}\t${fileMark(path.join(top, pathOfStatusLine(l)))}`;
