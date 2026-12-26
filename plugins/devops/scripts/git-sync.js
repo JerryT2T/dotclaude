@@ -24,7 +24,7 @@ const { join } = require('path');
 const {
   writeTimeoutMs, gitRunner, firstErrorLine, headState, releaseKilledIndexLock, restoreIncomingTree,
 } = require('../hooks/lib/git-sync-recover');
-const { resolveText } = require('../hooks/lib/git-sync-conflicts');
+const { parseUnmerged, hasMarkerConflict, resolveText } = require('../hooks/lib/git-sync-conflicts');
 
 let cwd = process.cwd();
 
@@ -488,11 +488,11 @@ function tryMerge(source, { ffOnly = false } = {}) {
   const lock = releaseKilledIndexLock({ gitDir, startedAt, timedOut: merge.timedOut });
 
   // Merge conflicted — try resolving trivial conflicts
-  const files = paths(gitRead(['diff', '--name-only', '-z', '--diff-filter=U']).out);
+  const files = parseUnmerged(gitRead(['ls-files', '--unmerged', '-z']).out);
 
   if (files.length === 0) return undoFailedMerge({ source, count, merge, lock, preHead });
 
-  const ambiguousFiles = files.filter(file => !resolveFile(file, source));
+  const ambiguousFiles = files.filter(f => !hasMarkerConflict(f) || !resolveFile(f.file, source)).map(f => f.file);
 
   if (ambiguousFiles.length > 0) {
     // Some conflicts couldn't be resolved — abort and warn

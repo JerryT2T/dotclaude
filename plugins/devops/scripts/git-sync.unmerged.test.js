@@ -22,6 +22,57 @@ async function shared(w, file, content) {
   await git(w.wt, ["pull", "--quiet", "origin", "main"]);
 }
 
+async function deleteOnMain(other, file) {
+  await git(other, ["pull", "--quiet", "--ff-only", "origin", "main"]);
+  await git(other, ["rm", "--quiet", file]);
+  await commitAll(other, `main deletes ${file}`);
+  await git(other, ["push", "--quiet", "origin", "main"]);
+}
+
+describe("conflicts without markers", () => {
+  test("modified here, deleted on main → ⚠ with the file", async () => {
+    const { root, wt, other } = await makeWorld();
+    await deleteOnMain(other, "base.txt");
+    write(wt, "base.txt", "edited here\n");
+    await commitAll(wt, "edit base.txt");
+
+    const report = await runSync(wt, path.join(root, "result"));
+    expect(report).toContain("⚠ origin/main → feature: 1 file(s) with ambiguous conflicts");
+    expect(report).toContain("base.txt");
+    expect(report).not.toContain("✗");
+    expect(read(wt, "base.txt")).toBe("edited here\n");
+    await unwound(wt);
+  });
+
+  test("deleted here, modified on main → ⚠ with the file, still deleted", async () => {
+    const { root, wt, other } = await makeWorld();
+    await advanceOrigin(other, "base.txt", "edited on main\n", "main edits base.txt");
+    await git(wt, ["rm", "--quiet", "base.txt"]);
+    await commitAll(wt, "delete base.txt");
+
+    const report = await runSync(wt, path.join(root, "result"));
+    expect(report).toContain("⚠ origin/main → feature: 1 file(s) with ambiguous conflicts");
+    expect(report).toContain("base.txt");
+    expect(fs.existsSync(path.join(wt, "base.txt"))).toBe(false);
+    await unwound(wt);
+  });
+
+  test("a binary conflict → ⚠ with the file", async () => {
+    const w = await makeWorld();
+    const { root, wt, other } = w;
+    await shared(w, "logo.bin", Buffer.from([0, 1, 2, 3]));
+    await advanceOrigin(other, "logo.bin", Buffer.from([0, 9, 9, 9]), "main redraws the logo");
+    fs.writeFileSync(path.join(wt, "logo.bin"), Buffer.from([0, 7, 7, 7]));
+    await commitAll(wt, "redraw the logo here");
+
+    const report = await runSync(wt, path.join(root, "result"));
+    expect(report).toContain("⚠ origin/main → feature: 1 file(s) with ambiguous conflicts");
+    expect(report).toContain("logo.bin");
+    expect([...fs.readFileSync(path.join(wt, "logo.bin"))]).toEqual([0, 7, 7, 7]);
+    await unwound(wt);
+  });
+});
+
 describe("marker look-alikes and bytes", () => {
   const BLANKS = "  ";
 

@@ -234,6 +234,8 @@ Conflicts are then resolved in two tiers:
 2. **Ambiguous conflicts** — merge is aborted, warning printed:
    - Both sides changed the same code in different ways
    - No trivial resolution determinable from the diff alone
+   - Conflicts without a marker block: modify/delete, binary files, symlinks,
+     submodules, differing file modes
    - Claude resolves semantically (Steps 2–6 above) on the next user turn:
      the sync runs detached from `ss.git.sync` / `stop.git.sync` and leaves a
      result file that `prompt.git.sync` injects as turn context. Conflicts

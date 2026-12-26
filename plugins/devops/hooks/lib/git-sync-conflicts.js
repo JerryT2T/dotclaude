@@ -10,8 +10,33 @@
  *   in a ⚠ somebody reads, a wrong guess ends in a merge commit nobody saw.
  *
  *   Interface (CommonJS):
+ *     parseUnmerged(text)  `git ls-files --unmerged -z` → [{ file, stages: { 1|2|3: mode } }]
+ *     hasMarkerConflict(entry)  both sides still hold a regular file of the
+ *       same mode — the only shape whose conflict lives in the file's text
  *     resolveText(content, source) → { content, resolved, ambiguous }
  */
+
+const REGULAR = new Set(['100644', '100755']);
+
+function parseUnmerged(text) {
+  const byFile = new Map();
+  for (const rec of String(text || '').split('\0')) {
+    const m = /^(\d{6}) [0-9a-f]+ ([123])\t([\s\S]+)$/.exec(rec);
+    if (!m) continue;
+    if (!byFile.has(m[3])) byFile.set(m[3], { file: m[3], stages: {} });
+    byFile.get(m[3]).stages[m[2]] = m[1];
+  }
+  return [...byFile.values()];
+}
+
+/**
+ * Modify/delete, rename/rename, a symlink, a submodule or a mode conflict has
+ * no marker block: whatever the worktree shows is one side or a leftover, not
+ * a merge result.
+ */
+function hasMarkerConflict({ stages }) {
+  return REGULAR.has(stages[2]) && stages[2] === stages[3];
+}
 
 /**
  * Trailing blanks and the line ending carry no meaning; everything else does —
@@ -98,4 +123,4 @@ function resolveText(content, source) {
   return { content: ambiguous ? null : out.join('\n'), resolved, ambiguous };
 }
 
-module.exports = { resolveText };
+module.exports = { parseUnmerged, hasMarkerConflict, resolveText };

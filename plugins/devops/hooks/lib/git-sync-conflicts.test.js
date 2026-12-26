@@ -2,7 +2,7 @@ import { describe, test, expect } from "vitest";
 import { createRequire } from "module";
 
 const require = createRequire(import.meta.url);
-const { resolveText } = require("./git-sync-conflicts.js");
+const { parseUnmerged, hasMarkerConflict, resolveText } = require("./git-sync-conflicts.js");
 
 const SRC = "origin/main";
 const hunk = (ours, base, theirs, { eol = "\n", head = "HEAD", src = SRC } = {}) =>
@@ -59,5 +59,30 @@ describe("resolveText", () => {
       "<<<<<<< HEAD\nx\n||||||| 1\nx\n=======\ny\n",
       "<<<<<<< HEAD\nx\n=======\ny\n>>>>>>> origin/main\n",
     ]) expect(resolveText(text, SRC)).toMatchObject({ content: null, ambiguous: 1 });
+  });
+});
+
+describe("parseUnmerged / hasMarkerConflict", () => {
+  const rec = (mode, stage, file) => `${mode} ${"a".repeat(40)} ${stage}\t${file}\0`;
+  const only = text => {
+    const list = parseUnmerged(text);
+    expect(list).toHaveLength(1);
+    return hasMarkerConflict(list[0]);
+  };
+
+  test("groups the stages per file, names verbatim", () => {
+    const text = rec("100644", 1, "größe\t1.txt") + rec("100644", 2, "größe\t1.txt") + rec("100644", 3, "größe\t1.txt") + rec("100644", 2, "b");
+    expect(parseUnmerged(text).map(f => f.file)).toEqual(["größe\t1.txt", "b"]);
+    expect(parseUnmerged("")).toEqual([]);
+  });
+
+  test("only two regular files of one mode conflict in their text", () => {
+    expect(only(rec("100644", 1, "f") + rec("100644", 2, "f") + rec("100644", 3, "f"))).toBe(true);
+    expect(only(rec("100644", 2, "f") + rec("100644", 3, "f"))).toBe(true); // add/add
+    expect(only(rec("100644", 1, "f") + rec("100644", 2, "f"))).toBe(false); // deleted there
+    expect(only(rec("100644", 1, "f") + rec("100644", 3, "f"))).toBe(false); // deleted here
+    expect(only(rec("100644", 1, "f") + rec("100755", 2, "f") + rec("100644", 3, "f"))).toBe(false);
+    expect(only(rec("120000", 1, "f") + rec("120000", 2, "f") + rec("120000", 3, "f"))).toBe(false);
+    expect(only(rec("160000", 1, "f") + rec("160000", 2, "f") + rec("160000", 3, "f"))).toBe(false);
   });
 });
