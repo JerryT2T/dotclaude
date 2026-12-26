@@ -135,15 +135,15 @@ const KEY_FILES = [
 
 function gitFiles(cwd) {
   try {
-    const out = execSync("git ls-files", { windowsHide: true,
+    // -z: without it git quotes and octal-escapes every path with an umlaut
+    // (`"src/Gr\303\266…"`). maxBuffer: the 1 MB default ends a large repo with no map.
+    const out = execSync("git ls-files -z", { windowsHide: true,
       cwd,
       encoding: "utf8",
       timeout: 15_000,
+      maxBuffer: 256 * 1024 * 1024,
     });
-    return out
-      .trim()
-      .split("\n")
-      .filter((f) => f);
+    return out.split("\0").filter((f) => f);
   } catch {
     return [];
   }
