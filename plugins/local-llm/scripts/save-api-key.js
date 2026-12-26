@@ -45,6 +45,7 @@ function askHidden(input = process.stdin, output = process.stderr) {
     };
     // Terminals may wrap a paste in ESC[200~ … ESC[201~.
     const onData = (chunk) => {
+  // eslint-disable-next-line no-control-regex -- the escape character is what is stripped
       for (const ch of chunk.replace(/\x1b\[20[01]~/g, '')) {
         if (ch === '\r' || ch === '\n') { done(line); return; }
         if (ch === '\u0003' || ch === '\u0004') { done(null); return; }
