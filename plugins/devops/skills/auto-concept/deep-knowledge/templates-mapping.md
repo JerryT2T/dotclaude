@@ -227,6 +227,8 @@ screens; the views group holds only the views that name no design of the round.
 .map-item-chip.is-unassigned .map-item-count { color: var(--warning-color); }
 
 /* palette: sticky tray at the bottom of the mapping's scroll box */
+/* ... so a slot control that takes focus stops above it, not behind it */
+.map-slot :is(button, textarea) { scroll-margin-bottom: 45vh; }
 .map-palette { position: sticky; bottom: 0; background: var(--panel-bg); border-top: 1px solid var(--border-color); padding: 0.5rem 0; display: flex; flex-direction: column; gap: 0.4rem; z-index: 1; }
 .map-palette-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .map-palette-title { font-weight: 600; }

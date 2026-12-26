@@ -43,6 +43,7 @@
   window.openPanel = () => {
     const dock = document.getElementById('feedback-dock');
     const fromDock = dock?.contains(document.activeElement);
+    const fromToggle = !!panelToggle && document.activeElement === panelToggle;
     window.closeDock?.(true);
     if (panel) panel.inert = false;   // before the focus move below: a closed panel is out of the tab order
     panel?.classList.add('open');
@@ -60,10 +61,12 @@
     document.body.classList.add('panel-open');
     window.markPanelCurrent?.();
     // Only re-home focus that the dock just lost — never steal it from a
-    // pointer user who was not typing anywhere.
-    if (fromDock) panelCloseBtn?.focus();
+    // pointer user who was not typing anywhere. The ☰ button fades out under
+    // the panel, so focus must not stay on it either.
+    if (fromDock || fromToggle) panelCloseBtn?.focus();
   };
   window.closePanel = () => {
+    const hadFocus = !!panel?.contains?.(document.activeElement);   // read before inert drops it
     panel?.classList.remove('open');
     if (panel) panel.inert = true;
     backdrop?.classList.remove('visible');
@@ -74,6 +77,7 @@
       if (lbl) { panelToggle.setAttribute('aria-label', lbl); panelToggle.dataset.tip = lbl; }
     }
     document.body.classList.remove('panel-open');
+    if (hadFocus) panelToggle?.focus?.();
   };
   if (panel && !panel.classList.contains('open')) panel.inert = true;   // closed = inert (tab order, screen readers)
   // Bound by reference, exactly as before the extraction: both handlers are
@@ -105,6 +109,18 @@
   panelToggle?.addEventListener('click', openPanel);
   panelCloseBtn?.addEventListener('click', () => closeForReal());
   backdrop?.addEventListener('click', () => closeForReal());
+
+  // The backdrop covers the rest of the page: Tab goes round inside the open
+  // panel instead of onto controls nobody can see (Escape closes it).
+  panel?.addEventListener('keydown', e => {
+    if (e.key !== 'Tab' || e.defaultPrevented || !panel.classList.contains('open')) return;
+    const stops = [...panel.querySelectorAll('button, a[href], input, select, textarea, summary, [tabindex]')]
+      .filter(el => !el.disabled && el.tabIndex >= 0 && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
+    const edge = stops[e.shiftKey ? 0 : stops.length - 1];
+    if (!edge || document.activeElement !== edge) return;
+    e.preventDefault();
+    stops[e.shiftKey ? stops.length - 1 : 0].focus();
+  });
 
   // "What is open now" is always marked in the menu, live: the layout writes
   // data-active on its nav entries (screen / view / overview items, design
