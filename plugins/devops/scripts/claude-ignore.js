@@ -35,7 +35,10 @@ function gitPaths(repo) {
 }
 
 function read(file) {
-  try { return fs.readFileSync(file, 'utf8'); } catch { return null; }
+  try { return fs.readFileSync(file, 'utf8'); } catch (e) {
+    if (e.code === 'ENOENT') return null;
+    throw e; // there, but locked or not ours: read as empty it would be overwritten
+  }
 }
 
 /** Keep the file's own line endings when rewriting it. */
