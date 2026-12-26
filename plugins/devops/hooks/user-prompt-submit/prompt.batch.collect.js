@@ -116,7 +116,8 @@ const SYNC_READ_TIMEOUT_MS = 5_000;
 const SYNC_FETCH_TIMEOUT_MS = 12_000;
 
 /**
- * Inline the full note text up to this size.
+ * Inline the full note text up to this size. Claude Code replaces hook output over 10,000
+ * characters (all UserPromptSubmit hooks joined) with a 2 KB preview, so stay below it.
  *
  * Beyond it the notes are NOT dropped in favour of a bare file pointer — that
  * was how a long queue lost items: the turn was told to read a file, read part
@@ -124,7 +125,10 @@ const SYNC_FETCH_TIMEOUT_MS = 12_000;
  * context carries a numbered index of every note plus a mandatory full read, so
  * the count stays checkable even when the text does not fit.
  */
-const INLINE_LIMIT = 24000;
+const INLINE_LIMIT = 9000;
+
+/** The text beside the marker is in the prompt already; a long one must not eat the cap. */
+const REST_LIMIT = 1500;
 
 /** Per-note excerpt length in the over-limit index. */
 const EXCERPT_CHARS = 200;
@@ -423,7 +427,7 @@ function buildMergeContext(notes, rest, notesFile, opts = {}) {
     head.push(
       '',
       '--- Der Nutzer schreibt zusätzlich zum Auslöser ---',
-      rest,
+      rest.length > REST_LIMIT ? `${rest.slice(0, REST_LIMIT)} … (gekürzt: der Text steht vollständig im Prompt selbst)` : rest,
       '--- Ende ---',
       'Das ist Teil des Auftrags, kein Beiwerk. Ist es eine Frage, beantworte sie',
       `ZUERST und mach dann weiter. Enthält es Anforderungen, behandle sie wie Notiz #${n + 1}`,
@@ -820,6 +824,9 @@ function fireMerge({ cwd, text, marker, modeActive, sessionId, transcriptPath, r
   B.deactivate(cwd);
 }
 
+/** The thread's id that a replaced container keeps. */
+const cloudSession = (hook) => process.env.CLAUDE_CODE_REMOTE_SESSION_ID || hook.session_id || '';
+
 /**
  * Answer a stored prompt. On the computer the prompt is blocked, the panel shows `message`.
  * In a cloud thread a blocked prompt and its panel reach nobody: the turn runs instead and
@@ -839,7 +846,7 @@ function answerStored(hook, message, cwd, { stored = true } = {}) {
     process.exit(0);
   }
   let copy = '';
-  try { copy = B.shareNotes(cwd); } catch { /* the container's own file stays */ }
+  try { copy = B.shareNotes(cwd, undefined, cloudSession(hook)); } catch { /* the container's own file stays */ }
   process.stdout.write([
     '[do-batch] Collect mode: this prompt is a NOTE and already stored. Do NOT act on it: no plan, no research, no edits. No other devops hint of this prompt applies.',
     'Confirm it in the thread: mcp__hearthbot__react with 📥 on the message, then mcp__hearthbot__no_reply_needed. Only when the text below answers a question of the person, post it with mcp__hearthbot__post_message instead:',
@@ -867,6 +874,10 @@ process.stdin.on('end', () => {
   // Reading only `user_message` would yield '' here and destroy every prompt.
   const text = hook.prompt || hook.user_message || hook.message || '';
   const cwd  = hook.cwd || process.cwd();
+
+  try {
+    if (require('../lib/environment').isCloud() && !B.isMachinePrompt(text)) B.restoreNotes(cwd, cloudSession(hook));
+  } catch { /* the shared copy stays where it is */ }
 
   let modeActive;
   let marker;
@@ -906,6 +917,12 @@ process.stdin.on('end', () => {
           process.stdout.write(`[do-batch] Notizen einer anderen Session archiviert (nicht gemerged): ${dest} — \`/do-batch go\` übernimmt sie bewusst.\n`);
         }
       } catch { /* advisory — the prompt still runs */ }
+    } else {
+      // Silent, the person would believe the merge fired on an empty queue.
+      try {
+        const n = B.countNotes(cwd);
+        if (n) process.stdout.write(`[do-batch] Nicht gemerged: der Sammelmodus gehört jetzt einer anderen Session in diesem Ordner (${n} Notiz(en)). Sag das in einer Zeile; \`/do-batch go\` übernimmt sie hierher.\n`);
+      } catch { /* advisory */ }
     }
     process.exit(0);
   }

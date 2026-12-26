@@ -25,7 +25,8 @@ function runHook(payload, env) {
     input: JSON.stringify({ cwd, ...payload }),
     cwd,
     encoding: "utf8",
-    env: { ...process.env, ...(env || {}) },
+    // Never the real shared project folder of a cloud session running the tests.
+    env: { ...process.env, DEVOPS_BATCH_SHARED_DIR: path.join(cwd, "shared"), ...(env || {}) },
   });
   return panelView(res);
 }
@@ -1055,5 +1056,52 @@ describe("session scope (#841)", () => {
   test("explicit /do-batch go adopts another session's notes", () => {
     const r = runHook({ prompt: "/do-batch go", session_id: "other" });
     expect(r.stdout).toContain("alte Idee");
+  });
+});
+
+describe("the merge context reaches the model whole", () => {
+  // Claude Code replaces hook output over 10,000 characters with a 2 KB preview.
+  const at = (i) => `2026-08-16T10:${String(i).padStart(2, "0")}:00.000Z`;
+  const notes = (n) => Array.from({ length: n }, (_, i) => ({ at: at(i), text: `Notiz ${i + 1}: ${"der Dialog soll breiter werden und die Knöpfe rechts. ".repeat(4)}` }));
+
+  test("30 parked notes stay under the cap and name the file to read", () => {
+    const ctx = buildMergeContext(notes(30), "", "/tmp/p/.claude/batch.md", { sync: { ran: true, output: "" }, title: null });
+    expect(ctx.length).toBeLessThan(10_000);
+    expect(ctx).toContain("Index aller 30 Notizen");
+    expect(ctx).toContain("Lies /tmp/p/.claude/batch.md VOLLSTÄNDIG");
+  });
+
+  test("a very long text beside the marker does not push it over", () => {
+    const ctx = buildMergeContext(notes(30), "x".repeat(20_000), "/tmp/p/.claude/batch.md", { sync: { ran: true, output: "" }, title: null });
+    expect(ctx.length).toBeLessThan(10_000);
+    expect(ctx).toContain("steht vollständig im Prompt");
+  });
+});
+
+describe("cloud thread in a replaced container", () => {
+  test("`go` finds the notes of the thread's shared copy", () => {
+    const shared = path.join(cwd, "shared", "devops");
+    fs.mkdirSync(shared, { recursive: true });
+    fs.writeFileSync(path.join(shared, `batch-${path.basename(cwd)}.cse_1.md`), "<!-- 2026-08-16T10:00:00.000Z -->\nder Dialog ist zu schmal\n");
+    const r = runHook({ session_id: "s-new", prompt: "go" },
+      { ...fakeHome({}), CLAUDE_CODE_REMOTE: "true", CLAUDE_CODE_REMOTE_SESSION_ID: "cse_1", DEVOPS_BATCH_NO_SYNC: "1" });
+    expect(r.stdout).toContain("1 Notiz(en) gesammelt");
+    expect(r.stdout).toContain("der Dialog ist zu schmal");
+  });
+});
+
+describe("`go` after another session took the queue over", () => {
+  test("is not merged, and says so instead of staying silent", () => {
+    activate(cwd, { sessionId: "first" });
+    const env = fakeHome({});
+    runHook({ prompt: "der Dialog ist zu schmal", session_id: "first" }, env);
+    runHook({ prompt: "noch eine Idee aus dem zweiten Fenster", session_id: "second" }, env);
+    const r = runHook({ prompt: "go", session_id: "first" }, env);
+    expect(r.blocked).toBe(false);
+    expect(r.stdout).toContain("Nicht gemerged");
+    expect(r.stdout).toContain("2 Notiz");
+    expect(r.stdout).toContain("/do-batch go");
+    expect(readNotes(cwd)).toHaveLength(2);
+    expect(isModeActive(cwd)).toBe(true);
   });
 });
