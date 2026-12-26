@@ -255,6 +255,24 @@ describe("waitUntilQuiet", () => {
     expect(res.capped).toBe(true);
     expect(res.active.map((a) => a.name)).toEqual(["X"]);
   });
+
+  test("a session that pauses between two turns right at the cap is not read as quiet", async () => {
+    let t = NOW;
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "sessions-wait-"));
+    fs.mkdirSync(path.join(home, "sessions"), { recursive: true });
+    const write = () => {
+      const min = (t - NOW) / MIN;
+      const status = min >= 9.5 && min < 11 ? "idle" : "busy"; // idle for 90 s around the 10-minute cap
+      fs.writeFileSync(path.join(home, "sessions", "1.json"), JSON.stringify({ pid: 1, sessionId: "a", name: "X", status, statusUpdatedAt: t, startedAt: t }));
+    };
+    write();
+    const res = await sa.waitUntilQuiet({ quietMin: 4, intervalSec: 30, capMin: 10 }, {
+      home, isAlive: () => true, bootMs: 0, openTasks: () => [],
+      now: () => t, sleep: async (ms) => { t += ms; write(); },
+    });
+    fs.rmSync(home, { recursive: true, force: true });
+    expect(res).toMatchObject({ capped: true, active: [{ name: "X" }] });
+  });
 });
 
 describe("CLI", () => {
