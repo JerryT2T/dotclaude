@@ -225,6 +225,16 @@ describe("pickSentinel — parallel-session resolution (2026-07-05 incident)", (
     expect(pickSentinel([A, B], hllOverlay).match).toBe(B);
   });
 
+  test("single sentinel of ANOTHER session in an unrelated cwd → no match", () => {
+    const foreign = { ...B, data: { ...B.data, sessionId: "sess-b" } };
+    expect(pickSentinel([foreign], tijedeaWt, "sess-a").match).toBeNull();
+    // own session (cwd drifted), the project dir itself, or an id unknown on either side still resolve
+    expect(pickSentinel([foreign], tijedeaWt, "sess-b").match).toBe(foreign);
+    expect(pickSentinel([foreign], hllOverlay, "sess-a").match).toBe(foreign);
+    expect(pickSentinel([foreign], tijedeaWt, "").match).toBe(foreign);
+    expect(pickSentinel([B], tijedeaWt, "sess-a").match).toBe(B);
+  });
+
   test("cwd in a SUBDIRECTORY of the project still resolves that project", () => {
     const r = pickSentinel([A, B], path.join(hllOverlay, "src", "deep"));
     expect(r.match).toBe(B);
