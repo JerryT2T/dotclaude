@@ -44,28 +44,64 @@ const fs = require('fs');
 const { sessionFile, readSessionFile, writeSessionFile } = require('../lib/session-id');
 const { decideLightTest, hasSkipJustification, LIGHT_SKIPPED_FLAG } = require('../lib/browsertest-guard');
 const { safeReadTranscript, lastAssistantText, armedWaitsThisTurn, PENDING_TAIL_BYTES } = require('../lib/card-guard');
+const { isPromptEntry } = require('../lib/skill-invocations');
 const { BGRUN_FLAG, settleRecordedRuns } = require('../lib/light-bgrun');
-const { scanOpenTasks } = require('../lib/pending-tasks');
+const { scanOpenTasksInFile, withPayloadTasks } = require('../lib/pending-tasks');
+const { processStartOf, launchedByProcess } = require('../lib/process-start');
 
 /** Agent roles that only read, review or research — they never move the tree. */
 const READ_ONLY_AGENT_RE = /(^|:)(research|scout|qax|qa|redteam|pox|po|rethinker|Explore|Plan|claude-code-guide|codex-rescue|scan-\w+|explore)$/i;
+
+/**
+ * The background work still running at this Stop, as stop.flow.guard reads it:
+ * the whole transcript (an agent launched more than a tail slice ago still
+ * runs), without what died with an earlier process, plus the payload's list.
+ */
+function openWork(hook) {
+  return withPayloadTasks(launchedByProcess(
+    scanOpenTasksInFile(hook.transcript_path, PENDING_TAIL_BYTES, { times: true }),
+    processStartOf(hook.session_id),
+  ), hook.background_tasks);
+}
 
 /**
  * #1199: the turn ends waiting on its own live work — a backgrounded Bash
  * still open (a dev server, `npm ci`) or a Monitor / wake-up this turn armed.
  * The check belongs to the turn that reaches the end state, not to this one.
  */
-function waitingOnOwnWork(transcript) {
-  if (!transcript) return false;
-  if (scanOpenTasks(transcript).some(t => t.kind === 'task')) return true;
-  return (armedWaitsThisTurn(transcript) || []).length > 0;
+function waitingOnOwnWork(open, transcript) {
+  return open.some(t => t.kind === 'task') || (armedWaitsThisTurn(transcript) || []).length > 0;
 }
 
 /** A background agent or workflow that may still change files is running. */
-function implementersRunning(transcript) {
-  if (!transcript) return false;
-  return scanOpenTasks(transcript).some(t =>
+function implementersRunning(open) {
+  return open.some(t =>
     t.kind === 'workflow' || (t.kind === 'agent' && !READ_ONLY_AGENT_RE.test(String(t.name || ''))));
+}
+
+/**
+ * A project-thread turn that said `no_reply_needed` and posted nothing: it
+ * claims no result, so it is no end state either. The turn that posts one owes
+ * the check.
+ */
+function endsWithoutReply(transcript) {
+  let quiet = false;
+  const lines = transcript.split('\n');
+  for (let i = lines.length - 1; i >= 0; i--) {
+    let entry;
+    try { entry = JSON.parse(lines[i]); } catch { continue; }
+    if (!entry || entry.isSidechain) continue;
+    if (entry.type === 'user' && isPromptEntry(entry)) break;
+    const content = entry.type === 'assistant' && entry.message && entry.message.content;
+    if (!Array.isArray(content)) continue;
+    for (const b of content) {
+      if (!b || b.type !== 'tool_use') continue;
+      const name = String(b.name || '');
+      if (name === 'mcp__hearthbot__no_reply_needed') quiet = true;
+      else if (/^mcp__hearthbot__(?:post_|request_|set_thread_resolved)|render_completion_card$/.test(name)) return false;
+    }
+  }
+  return quiet;
 }
 
 let inputData = '';
@@ -114,11 +150,13 @@ process.stdin.on('end', () => {
     // Background agents that may still change files: verifying now would
     // test a tree that is about to move, and the forced turn only produced
     // SKIP-VERIFICATION replies. Defer like an in-flight test run — every
-    // flag stays, and the Stop after their results enforces the check.
+    // flag stays, and the Stop after their results enforces the check. The
+    // same goes for a thread turn that reports nothing (endsWithoutReply).
     if (!inFlight) {
       try {
         const tail = safeReadTranscript(hook.transcript_path, PENDING_TAIL_BYTES);
-        inFlight = implementersRunning(tail) || waitingOnOwnWork(tail);
+        const open = openWork(hook);
+        inFlight = implementersRunning(open) || waitingOnOwnWork(open, tail) || endsWithoutReply(tail);
       } catch { /* unreadable: enforce as usual */ }
     }
   }
