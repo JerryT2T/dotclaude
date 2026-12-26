@@ -61,6 +61,8 @@ The script writes to `~/.claude/local-llm/config.json` and probes AnythingLLM. I
 - `{ok:true, verified:false, phase:"auth_failed"}` — key rejected and NOT saved (the stored key stays); ask the user to check the key.
 - `{ok:true, verified:false, phase:"not_running"}` — key saved; AnythingLLM is installed but not running.
 - `{ok:true, verified:false, phase:"not_installed"}` — key saved; AnythingLLM must be installed first.
+- `{ok:true, verified:false, phase:"network_blocked"}` — key saved but not verified; pass the `hint` on (another program on the port, remote server down).
+- `{ok:false, error}` — nothing saved; pass the `error` on.
 
 ## Step 4 — Report
 
