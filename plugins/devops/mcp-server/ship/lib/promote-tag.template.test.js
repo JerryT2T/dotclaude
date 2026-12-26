@@ -101,4 +101,13 @@ echo "$*" > "$GH_LOG"; cat "\${@: -1}" >> "$GH_LOG"
     git("remote", "set-url", "origin", join(dir, "gone.git"));
     expect(run("1.2.0", "alpha", "beta").stderr).toMatch(/Could not read/);
   });
+
+  test("a bare tag on another commit is found before beta and stable are set", () => {
+    git("tag", "-a", "v1.2.0", "main", "-m", "x");
+    git("push", "-q", "origin", "refs/tags/v1.2.0");
+    const r = run("1.2.0", "alpha", "stable");
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toMatch(/v1\.2\.0 already exists on .*immutable/);
+    for (const t of ["beta/v1.2.0", "stable/v1.2.0"]) expect(remote(t)).toBe("");
+  });
 });

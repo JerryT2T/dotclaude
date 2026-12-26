@@ -91,26 +91,34 @@ jobs:
           LATEST="$(latest_on "$TO")"
           if newer "$LATEST" "$VERSION"; then die "${TO} is already at v${LATEST}"; fi
 
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          ensure_tag() {
-            local have
-            have="$(commit_of "$1")"
-            if [ "$have" = "$SHA" ]; then echo "Tag $1 already exists."; return; fi
-            [ -z "$have" ] || die "Tag $1 already exists on ${have}; published tags are immutable"
-            git tag -a "$1" "$SHA" -m "{\"from\":\"$2\",\"to\":\"$3\",\"version\":\"${VERSION}\"}"
-            git push origin "refs/tags/$1:refs/tags/$1"
-          }
-
+          # Everything is checked before the first tag is set: a run that dies half way leaves a
+          # version on beta and stable without its bare tag.
           # alpha to stable takes beta along, unless beta already has a newer version.
+          PLAN=("${TO}/v${VERSION} ${FROM} ${TO}")
           if [ "${FROM}:${TO}" = "alpha:stable" ]; then
             BETA="$(latest_on beta)"
-            newer "$BETA" "$VERSION" || ensure_tag "beta/v${VERSION}" alpha beta
+            newer "$BETA" "$VERSION" || PLAN=("beta/v${VERSION} alpha beta" "${PLAN[@]}")
           fi
-          ensure_tag "${TO}/v${VERSION}" "$FROM" "$TO"
-          [ "$TO" = "stable" ] || exit 0
-          ensure_tag "v${VERSION}" stable bare
+          [ "$TO" != "stable" ] || PLAN+=("v${VERSION} stable bare")
 
+          MISSING=()
+          for step in "${PLAN[@]}"; do
+            tag="${step%% *}"
+            have="$(commit_of "$tag")"
+            if [ "$have" = "$SHA" ]; then echo "Tag $tag already exists."; continue; fi
+            [ -z "$have" ] || die "Tag $tag already exists on ${have}; published tags are immutable. No tag was set"
+            MISSING+=("$step")
+          done
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for step in ${MISSING[@]+"${MISSING[@]}"}; do
+            read -r tag from to <<< "$step"
+            git tag -a "$tag" "$SHA" -m "{\"from\":\"${from}\",\"to\":\"${to}\",\"version\":\"${VERSION}\"}"
+            git push origin "refs/tags/${tag}:refs/tags/${tag}"
+          done
+
+          [ "$TO" = "stable" ] || exit 0
           if gh release view "v${VERSION}" >/dev/null 2>&1; then echo "Release v${VERSION} already exists."; exit 0; fi
           NOTES="$(mktemp)"
           CHANGELOG="$(git show "${SHA}:CHANGELOG.md" 2>/dev/null || true)"
