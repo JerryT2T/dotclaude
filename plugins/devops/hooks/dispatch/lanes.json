@@ -454,6 +454,9 @@
       ],
       [
         "prompt.cloud.wake"
+      ],
+      [
+        "prompt.cloud.state"
       ]
     ]
   },
@@ -485,6 +488,9 @@
     ],
     "prompt.skill.enforce": [
       "scripts/lib/concept-watcher.js"
+    ],
+    "prompt.cloud.state": [
+      "scripts/task-queue.js"
     ]
   }
 }

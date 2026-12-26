@@ -2306,7 +2306,9 @@ function buildDecisionBlock(input, lang, key, delivery, state) {
 function withContinueLocal(input, lang, block) {
   const reason = input.continueLocal && typeof input.continueLocal.reason === 'string' ? input.continueLocal.reason.trim() : '';
   if (!reason || process.env.CLAUDE_CODE_REMOTE !== 'true' || hasConcept(input.concept)) return block;
-  const line = (lang === 'en' ? '› Then on your computer: ' : '› Danach an deinem Computer: ') + reason;
+  const line = (lang === 'en' ? '› Then on your computer: ' : '› Danach an deinem Computer: ') + reason
+    // Where the card arrives as plain text its button does not: the words do the same.
+    + (lang === 'en' ? ' (reply "continue locally" to hand it over)' : ' (Antwort „lokal weitermachen“ übergibt es)');
   const context = [block.context, line].filter(Boolean).join('\n');
   if (block.customButtons) return { ...block, context, customButtons: [...block.customButtons, continueLocalButton(reason, lang)] };
   return { ...block, context, extraButtons: [...(block.extraButtons || []), continueLocalButton(reason, lang, !block.buttonsKey)] };
