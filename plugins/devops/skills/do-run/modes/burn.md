@@ -54,6 +54,10 @@ with a hard end that fills itself up again. `Q` below is
 `node "{PLUGIN_ROOT}/scripts/task-queue.js"`; it reads the week through
 `scripts/cloud-usage.js` and decides about targets, rounds and the end.
 
+One list per repo, shared by every thread on it. A running task stays with its
+session; another thread gets the next open one. A session without any call for
+2 hours has lost its task, so during a long task run `Q status` now and then.
+
 1. **Tasks:** split the prompt as in Step 2. No backlog is collected up front.
 2. **List:** `Q init --max 50 --hours <h> --refill --until-week <percent|auto> "<task>" …`.
    - No time named → `--hours 8`. It is a hard end, as `--max` is.
@@ -76,11 +80,15 @@ with a hard end that fills itself up again. `Q` below is
      floor, last call; the agent returns the array, `B state` does not exist
      here). `Q add "<task>" …`, or `Q add --none` when nothing cleared the
      floor. Proposals go into the report. Then `Q next`.
+   - `wait` → what is left runs in another session. No report, no `Q end`:
+     step 3 when `wake` says "not armed", then end the turn.
    - A progress line carries `usage`. An unknown week is said as unknown and
      does not stop the run: tasks and end time hold.
    - `wake` says "not armed" → step 3 again. A `QUEUE_RESUME:` prompt means the
      same: `Q status`, step 3, `Q next`. With the run over it only reports,
      when that was not done yet.
+   - `Q end` refuses for another thread's live run. `--force` only when the
+     person asks to stop that run.
    - `stop` → step 6.
 6. **Report:** the reason `stop` gives, the results, and the week at the start
    and at the end from `usage`. The points cover the whole account, other
