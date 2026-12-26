@@ -6,7 +6,7 @@
 import { z } from "zod";
 import { execFileSync } from "node:child_process";
 import { gitArgs, gitTry, currentBranch, headShort, dirtyState, isWorktree, isRebasedOnto, fileOverlap, syncLocalBranch, treeOf, detectDefaultBranch, NETWORK_TIMEOUT } from "../lib/git.js";
-import { trackRemoteBranch } from "../lib/remote-branch.js";
+import { foreignTip, trackRemoteBranch } from "../lib/remote-branch.js";
 import { getRemoteTagRest, createPR, mergePR, findExistingPR, watchPRChecks, deleteRemoteBranch, markPRReady, DEFAULT_CHECKS_TIMEOUT_SEC } from "../lib/github.js";
 import { acquireLandingLock, LANDING_LOCK_TTL_MS, LANDING_LOCK_HEARTBEAT_MS } from "../lib/landing-lock.js";
 import { beatShipTurns } from "../lib/ship-turn.js";
@@ -584,6 +584,15 @@ export async function handler(params) {
       remoteBranchSha = gitArgs(["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${branch}`], opts) || null;
     } catch {
       remoteBranchSha = null;
+    }
+    const foreign = foreignTip(branch, `origin/${base}`, opts);
+    if (foreign) {
+      result.success = false;
+      result.reason = "branch-moved";
+      result.error =
+        `origin/${branch} holds commits this checkout never had (${foreign.slice(0, 8)}): another session or a person works on the same branch. ` +
+        `Nothing was pushed or merged. Take them in (git merge origin/${branch}), test, and ship again.`;
+      return result;
     }
     const leaseArg = remoteBranchSha
       ? `--force-with-lease=${branch}:${remoteBranchSha}`

@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import { readdirSync, statSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { gitArgs, gitTry, currentBranch, dirtyState, commitsAhead, unpushedCommits, isWorktree, detectParentBranch, detectDefaultBranch, branchExists, fileOverlap, getConfig, parkedConceptPaths, NETWORK_TIMEOUT } from "../lib/git.js";
-import { trackRemoteBranch } from "../lib/remote-branch.js";
+import { foreignTip, trackRemoteBranch } from "../lib/remote-branch.js";
 import { dirtySessionWorktrees } from "../lib/worktree.js";
 import { readVersion, verifyVersionFiles } from "../lib/version.js";
 import { versionFilesSchema } from "./version-bump.js";
@@ -74,6 +74,8 @@ export function openEarlyDraft({ branch, base, cwd }) {
   const opts = { cwd };
   // #1202: track origin/<branch> explicitly (a narrow-refspec clone never does), so the lease is current.
   trackRemoteBranch(branch, opts);
+  const foreign = foreignTip(branch, `origin/${base}`, opts);
+  if (foreign) return { earlyPush: { pushed: false, error: `origin/${branch} holds commits of another session (${foreign.slice(0, 8)}): git merge origin/${branch}` }, earlyPr: null };
   try {
     gitArgs(["push", "-u", "origin", branch, "--force-with-lease"], { cwd, timeout: 60_000 });
   } catch (e) {

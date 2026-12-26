@@ -8,6 +8,7 @@
  *   trackRemoteBranch(branch) refreshes the tracking ref, or drops it when origin has no such
  *                             branch. A narrow refspec (cloud clones) never prunes it, and a
  *                             lease pinned to a stale one is rejected as "stale info" forever.
+ *   foreignTip(branch, base)  origin's tip when it holds commits this clone never had
  *   landedIn(tip, baseRef)    is all of `tip` in the base, merge, rebase or squash?
  */
 
@@ -35,6 +36,19 @@ export function trackRemoteBranch(branch, opts = {}) {
   } catch { /* not on origin, or origin did not answer */ }
   const tip = remoteBranchTip(branch, opts);
   if (tip.known && !tip.sha) dropTracking(branch, opts);
+}
+
+/**
+ * After trackRemoteBranch the lease names origin's present tip, so it protects nothing that was
+ * pushed before: a second session on the same branch lost its commits. Returns that tip when it is
+ * not this branch's own earlier state (HEAD or the base holds its content, or the local reflog
+ * knows it), else null.
+ */
+export function foreignTip(branch, baseRef, opts = {}) {
+  const tip = gitTry(["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${branch}`], opts)?.trim();
+  if (!tip || landedIn(tip, "HEAD", opts) || landedIn(tip, baseRef, opts)) return null;
+  const own = gitTry(["reflog", "show", "--format=%H", `refs/heads/${branch}`], opts) || "";
+  return own.split("\n").includes(tip) ? null : tip;
 }
 
 /**

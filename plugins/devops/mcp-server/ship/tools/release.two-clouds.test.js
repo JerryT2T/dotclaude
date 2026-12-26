@@ -33,6 +33,14 @@ if (route === "pulls" && method === "POST") { const p = { number: prs.length + 1
 if ((m = /^pulls\\/(\\d+)\\/merge$/.exec(route))) {
   const p = prs[m[1] - 1], tip = git("rev-parse", p.head.ref), main = git("rev-parse", "main");
   fs.appendFileSync(path.join(dir, "merges.jsonl"), JSON.stringify(body) + "\\n");
+  if (process.env.FAKE_PERSON_MERGES) {
+    // somebody clicked "Merge" on GitHub first: at this head, or before its last commit arrived
+    const at = process.env.FAKE_PERSON_MERGES === "older" ? git("rev-parse", tip + "~1") : tip;
+    const sha = git("commit-tree", at + "^{tree}", "-p", main, "-m", "by hand");
+    git("update-ref", "refs/heads/main", sha);
+    Object.assign(p, { merged: true, state: "closed", merge_commit_sha: sha }); p.head.sha = at; save();
+    fail(405, "Pull Request is not mergeable");
+  }
   if (process.env.FAKE_LATE_PUSH) fail(409, "Head branch was modified. Review and try the merge again.");
   if (body.sha && body.sha !== tip) fail(409, "Head branch was modified. Review and try the merge again.");
   const sha = git("commit-tree", tip + "^{tree}", "-p", main, "-m", p.title);
@@ -45,6 +53,7 @@ if ((m = /^pulls\\/(\\d+)\\/merge$/.exec(route))) {
 }
 if ((m = /^pulls\\/(\\d+)$/.exec(route))) { const p = prs[m[1] - 1]; if (!p.merged) p.head.sha = git("rev-parse", p.head.ref); say({ ...p, mergeable: true }); }
 if ((m = /^git\\/refs\\/heads\\/(.+)$/.exec(route))) { git("update-ref", "-d", "refs/heads/" + m[1]); process.exit(0); }
+if (process.env.FAKE_TAGS_DOWN && route.startsWith("git/")) fail(502, "Bad Gateway");
 if ((m = /^git\\/ref\\/tags\\/(.+)$/.exec(route))) { let s; try { s = git("rev-parse", "refs/tags/" + m[1]); } catch { fail(404, "Not Found"); } say({ ref: "refs/tags/" + m[1], object: { type: git("cat-file", "-t", s), sha: s } }); }
 if ((m = /^git\\/tags\\/(.+)$/.exec(route))) say({ object: { type: "commit", sha: git("rev-parse", m[1] + "^{commit}") } });
 fail(404, "Not Found");
@@ -151,6 +160,83 @@ describe.skipIf(process.platform === "win32")("two cloud containers ship at the 
     expect(r.success).toBe(false);
     expect(r.error).toMatch(/Head branch was modified/);
     expect(r.prLeftOpen.number).toBe(1);
+  });
+
+  test("somebody merges the PR by hand at the same head: the ship counts as landed", async () => {
+    const a = container("a");
+    vi.stubEnv("FAKE_PERSON_MERGES", "same");
+    const r = await ship(a);
+    expect(r).toMatchObject({ success: true, merged: "main", mergeSha: git(path.join(dir, "origin.git"), "rev-parse", "main").slice(0, 8) });
+  });
+
+  test("somebody merged an older state of the PR: nothing of the ship is called landed and the branch stays", async () => {
+    const a = container("a");
+    vi.stubEnv("FAKE_PERSON_MERGES", "older");
+    const r = await ship(a);
+    expect(r).toMatchObject({ success: false, reason: "merged-elsewhere" });
+    expect(r.merged).toBeFalsy();
+    expect(r.prLeftOpen).toBeUndefined();
+    expect(r.error).toMatch(/merged by somebody else/);
+    const bare = path.join(dir, "origin.git");
+    expect(git(bare, "rev-parse", "claude/a")).toBe(git(a, "rev-parse", "HEAD"));
+    expect(git(bare, "tag", "-l")).toBe("");
+  });
+
+  test("work that somebody merged by hand meanwhile gets no second, empty PR", async () => {
+    const a = container("a");
+    const bare = path.join(dir, "origin.git");
+    git(bare, "update-ref", "refs/heads/main", git(bare, "commit-tree", "claude/a^{tree}", "-p", "main", "-m", "by hand"));
+    git(a, "fetch", "-q", "origin"); git(a, "merge", "-q", "--no-edit", "origin/main");
+    const r = await ship(a);
+    expect(r).toMatchObject({ success: false, reason: "already-landed" });
+    expect(fs.existsSync(path.join(dir, "prs.json"))).toBe(false);
+  });
+
+  test("commits another session pushed to the same branch are not overwritten", async () => {
+    const a = container("a");
+    const other = path.join(dir, "other");
+    execFileSync("git", ["clone", "-q", "-b", "claude/a", path.join(dir, "origin.git"), other], { stdio: "ignore" });
+    write(other, "other.js", "// other\n"); git(other, "add", "-A"); git(other, "commit", "-qm", "other"); git(other, "push", "-q");
+    const r = await ship(a);
+    expect(r).toMatchObject({ success: false, reason: "branch-moved" });
+    expect(r.error).toMatch(/git merge origin\/claude\/a/);
+    expect(git(path.join(dir, "origin.git"), "rev-parse", "claude/a")).toBe(git(other, "rev-parse", "HEAD"));
+    git(a, "merge", "-q", "--no-edit", "origin/claude/a");
+    expect((await ship(a)).success).toBe(true);
+  });
+
+  test("an own rewritten branch is still pushed over its old state", async () => {
+    const a = container("a");
+    git(a, "commit", "-q", "--amend", "-m", "chore: v1.1.0, again");
+    write(a, "a.js", "// a2\n"); git(a, "commit", "-qa", "--amend", "--no-edit");
+    expect((await ship(a)).success).toBe(true);
+  });
+
+  describe("git cannot list the tags on origin before the merge", () => {
+    beforeEach(() => {
+      const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+      fs.writeFileSync(path.join(dir, "bin", "git"), `#!/bin/sh\ncase "$*" in *"ls-remote --tags"*) [ -f "${dir}/merges.jsonl" ] || exit 128;; esac\nexec "${real}" "$@"\n`);
+      fs.chmodSync(path.join(dir, "bin", "git"), 0o755);
+    });
+
+    test("GitHub says it is free: the ship goes on", async () => {
+      expect(await ship(container("a"))).toMatchObject({ success: true, tag: "alpha/v1.1.0" });
+    });
+
+    test("GitHub says it is taken: stopped", async () => {
+      const a = container("a");
+      const bare = path.join(dir, "origin.git");
+      git(bare, "tag", "-a", "alpha/v1.1.0", git(bare, "commit-tree", "main^{tree}", "-p", "main", "-m", "elsewhere"), "-m", "x");
+      expect(await ship(a)).toMatchObject({ success: false, reason: "version-taken" });
+    });
+
+    test("GitHub does not say either: not merged, and the reason is that nobody could look", async () => {
+      vi.stubEnv("FAKE_TAGS_DOWN", "1");
+      const r = await ship(container("a"));
+      expect(r).toMatchObject({ success: false, reason: "version-unchecked" });
+      expect(r.error).toMatch(/could not check/i);
+      expect(fs.existsSync(path.join(dir, "merges.jsonl"))).toBe(false);
+    });
   });
 
   test("a commit pushed right after the merge keeps the branch on origin", async () => {
