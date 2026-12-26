@@ -15,6 +15,7 @@ const SCRIPTS = [
   "scripts/post-merge-watcher.js",
   "scripts/git-sync.js",
   "scripts/refresh-usage-headless.js",
+  "scripts/cloud-usage.js",
   "scripts/governor/watcher.js",
   "hooks/lib/mcp-reaper.js",
   "hooks/lib/cache-rebuild-runner.js",

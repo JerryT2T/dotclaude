@@ -97,6 +97,7 @@ export function describeScrapeFailure(err) {
     3: "usage data parse error",
     4: "CDP connection failed",
     5: "scraper instance could not launch (Edge not installed?)",
+    6: "the claude CLI gave no usage reading (cloud container)",
   };
   return reasons[status] || `scrape exit code ${status}`;
 }
