@@ -262,6 +262,7 @@ Run the probe in the order of the use case (localhost/public: pane → Chrome-MC
 logged-in external: Chrome-MCP → pane → Playwright), set `$BROWSER_TOOL`
 (`pane|chrome-mcp|playwright`) to the first responder. If none respond → show the error block from the strategy
 doc and abort browser-dependent work. Never use computer-use for browser tasks.
+Cloud container: no probe and no abort — check with `scripts/ui-check.js` (headless).
 
 Mark `[--] Browser nicht benötigt` ONLY for pure non-UI work (CLI tool without
 web frontend, backend-only service, config/docs/scripts). If ANY web-tech gate
