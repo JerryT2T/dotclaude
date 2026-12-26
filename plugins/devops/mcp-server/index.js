@@ -68,6 +68,7 @@ import { backlogHint } from "./lib/backlog-hint.js";
 import { dropNextStepOpenItems, dropSelfManagedNotices, refuseInScopeFindings } from "./lib/open-admission.js";
 import { hasPending, pendingWhat, renderPendingLine, hasConcept, normalizePending, normalizeConcept, CONCEPT_LABEL } from "./lib/pending.js";
 import { clampText, clampEllipsis } from "./lib/soft-limits.js";
+import { mdHardBreaks, mdText } from "./lib/card-markdown.js";
 import { summarizeShip, shipDurationTest } from "./ship/lib/ship-timings.js";
 import { CARD_VARIANTS, coerceCardInput, validateCardInput, formatIssues, unknownCardKeys } from "./lib/card-input.js";
 import { batchGuide, conceptCloseoutOnly, conceptUrl, readBatch, readRunContractLine, sameProjectRoot, titlePrefixFor, titleInstruction, demandedTitle, currentSessionTitle, isLinkedSub, burnPhaseOf, burnTitlePrefix, titleStateForKey, hasMandatoryStep, onlyTasksPending, isLocalDone, TITLE_SCHEME, projectThreadMode, currentThreadTitle, threadTitleInstruction, coordinatorSession, coordinatorStatusInstruction } from "./lib/mode-state.js";
@@ -733,7 +734,7 @@ function renderTitle(summary) {
   // blockquote \u2014 it must pop, not dim.
   // Clamp here, not only in the schema transform: the CLI fallback and the
   // renderer must agree, and a 100-character headline is a paragraph.
-  return '### **\u2728\u2728\u2728 ' + clampText(String(summary), SUMMARY_MAX).value + ' \u2728\u2728\u2728**';
+  return '### **\u2728\u2728\u2728 ' + mdText(clampText(String(summary), SUMMARY_MAX).value) + ' \u2728\u2728\u2728**';
 }
 
 // ---------------------------------------------------------------------------
@@ -1247,6 +1248,9 @@ function renderPipelineLine(input, lang, buildId) {
     if (version) local += ' · ' + displayVersion(version);
     return tail(local);
   }
+  // Promote only: the tags moved, nothing went through this track in this turn —
+  // drawn as open steps it read as a release that is not merged.
+  if (input.variant === 'released' && !delivery.ship && !commitDone && !state.pr) return rootShipped ? 'Build ' + buildId : '';
   // A merge implies its push — unless the caller says there was none.
   const pushDone = !!(state.pushed || (state.merged && state.pushed !== false));
   const prDone = !!state.pr;
@@ -1375,7 +1379,9 @@ function buildChannelLadder(input) {
   const channels = { ...(promote.channels || {}) };
   // The version this card reports sits on the channel it landed on, even when
   // the caller only filled `ship.version`.
-  const reported = stripV((delivery.ship && delivery.ship.version) || (input.cta && input.cta.version));
+  // An untagged ship (#1356) landed on no channel: its version never fills one.
+  const reported = shipUntagged(delivery) ? ''
+    : stripV((delivery.ship && delivery.ship.version) || (input.cta && input.cta.version));
   const current = promote.current || 'alpha';
   if (reported && !channels[current]) channels[current] = reported;
   // A channel above the landed one never trails it: stable ⊆ beta ⊆ alpha.
@@ -1639,7 +1645,7 @@ function conceptHeadingWhat(concept, pending, lang) {
   const L = CONCEPT_HEADING[lang] || CONCEPT_HEADING.de;
   const work = pendingWhat(pending, lang);
   if (phase === 'waiting') return L.waiting + (work ? ' · ' + work : '');
-  return (CONCEPT_LABEL[lang] || CONCEPT_LABEL.de)[phase] + (work ? '. ' + work : '') + L.tail;
+  return (CONCEPT_LABEL[lang] || CONCEPT_LABEL.de)[phase] + (work ? '. ' + work.charAt(0).toUpperCase() + work.slice(1) : '') + L.tail;
 }
 const POINTS_TAIL = { de: (n) => ' +' + n + ' weitere', en: (n) => ' +' + n + ' more' };
 
@@ -2624,9 +2630,9 @@ function renderCard(input, usageData, delta5h, deltaWk, healthLine, buildId, { t
 
   const resultLines = buildResultLines(input, lang);
   if (body) {
-    for (const l of resultLines) parts.push('› ' + l);
+    for (const l of resultLines) parts.push('› ' + mdText(l));
     const evidenceLine = renderEvidenceRowMd(buildEvidencePosts(input, lang, key));
-    if (evidenceLine) parts.push(evidenceLine);
+    if (evidenceLine) parts.push(mdText(evidenceLine));
     // Pipeline first, budget last (§ 2.5 / § 2.4): the "where it lies" line
     // belongs to the evidence; the budget is the card's footer.
     const pipelineLine = renderPipelineLine(input, lang, buildId);
@@ -2640,14 +2646,14 @@ function renderCard(input, usageData, delta5h, deltaWk, healthLine, buildId, { t
     if (budgetLine) parts.push(budgetLine);
     if (input._staleServerLine) parts.push(input._staleServerLine);
   } else if (resultLines[0]) {
-    parts.push('› ' + resultLines[0]);
+    parts.push('› ' + mdText(resultLines[0]));
   }
   parts.push('');
 
   const decision = buildDecisionBlock(input, lang, key, delivery, state);
-  parts.push('## ' + decision.heading);
-  if (body && decision.context) parts.push(decision.context);
-  if (body) limitPoints(decision.points).points.forEach((p, i) => parts.push((i + 1) + '. ' + p));
+  parts.push('## ' + mdText(decision.heading));
+  if (body && decision.context) parts.push(decision.context.split('\n').map(mdText).join('\n'));
+  if (body) limitPoints(decision.points).points.forEach((p, i) => parts.push((i + 1) + '. ' + mdText(p)));
 
   parts.push('');
   parts.push('---');
@@ -2865,7 +2871,8 @@ const THREAD_RELAY_INSTRUCTION =
 
 /** The card as a thread post: the terminal spacer line (`&nbsp;`) is no markdown a chat renders. */
 function threadCardText(cardMarkdown) {
-  return String(cardMarkdown).split('\n').filter((line) => line.trim() !== '&nbsp;').join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  const text = String(cardMarkdown).split('\n').filter((line) => line.trim() !== '&nbsp;').join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  return mdHardBreaks(text);
 }
 
 /**

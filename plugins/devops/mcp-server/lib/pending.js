@@ -329,7 +329,9 @@ export function conceptWhat(concept, pending, lang) {
   const L = CONCEPT_LABEL[lang] || CONCEPT_LABEL.de;
   const work = pendingWhat(pending, lang);
   if (!work) return L[c.phase];
-  return L[c.phase] + (c.phase === 'waiting' ? ' · ' : '. ') + work;
+  if (c.phase === 'waiting') return L[c.phase] + ' · ' + work;
+  // Its own sentence, so it starts with a capital ("agent `x`" in English).
+  return L[c.phase] + '. ' + work.charAt(0).toUpperCase() + work.slice(1);
 }
 
 export { PENDING_LABEL, CONCEPT_LABEL, CTA_NAME_LIMIT, LINE_NAME_LIMIT, BLOCK_ITEM_LIMIT, NAME_MAX };

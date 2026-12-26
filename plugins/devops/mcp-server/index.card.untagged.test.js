@@ -91,6 +91,16 @@ describe("ship-successful without a ring tag (#1356)", () => {
     expect(heading).not.toMatch(/Released|Alpha|promote/);
   });
 
+  test("the ladder never puts the untagged version on alpha", async () => {
+    const p = input("de");
+    p.session_id = "test-untag-ladder";
+    p.delivery.ship.version = "1.4.0";
+    p.delivery.promote = { channels: { beta: "1.1.0" }, current: "alpha" };
+    const text = await cardText(p);
+    expect(text).toMatch(/^alpha — › beta \*\*v1\.1\.0\*\*/m);
+    expect(text).not.toMatch(/alpha \*\*v1\.4\.0/);
+  });
+
   test("a non-bump-none skip reason is shown as given", () => {
     const p = input("en");
     p.delivery.ship.tagSkipReason = "tag: null — shipped without a ring tag.";

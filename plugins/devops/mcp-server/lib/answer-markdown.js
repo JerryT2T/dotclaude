@@ -6,10 +6,10 @@
  *
  * `answerHtml` is a deliberately small markdown subset rendered SAFELY: the
  * whole input is HTML-escaped first, so raw HTML in the answer is shown as
- * text and never injected. Supported: `#`–`###` headings, `-`/`*`/`1.` lists,
+ * text and never injected. Supported: `#`–`######` headings, `---` rules, `> ` quotes, `-`/`*`/`1.` lists,
  * fenced code blocks, GFM pipe tables (header + `---` separator row, with
  * `:--` / `:-:` / `--:` alignment; #995), `inline code`, **bold**, *italic*,
- * and links whose target is http(s) (anything else stays plain text).
+ * and links whose target is http(s), also as a bare address (anything else stays plain text).
  * Paragraphs split on blank lines; single newlines become `<br>`.
  */
 
@@ -20,7 +20,7 @@ export const ANSWER_MAX = 20000;
 // rendered bold and large, lists without bullets, paragraphs without gaps).
 // Sizes and tokens follow the card body (14 px text, host tokens only).
 const S = {
-  box: "margin:0 0 12px;font-size:14px;font-weight:400;line-height:1.55;color:var(--text-primary)",
+  box: "margin:0 0 12px;font-size:14px;font-weight:400;line-height:1.55;color:var(--text-primary);overflow-wrap:anywhere",
   p: "margin:0 0 8px",
   list: "margin:0 0 8px;padding-left:20px",
   li: "margin:2px 0",
@@ -31,7 +31,9 @@ const S = {
     "background:color-mix(in srgb, var(--text-primary) 7%, transparent)",
   h: "margin:10px 0 6px;font-size:14px;font-weight:600",
   tableWrap: "margin:0 0 8px;overflow-x:auto",
-  table: "border-collapse:collapse;font-size:13px",
+  table: "border-collapse:collapse;font-size:13px;overflow-wrap:normal",
+  quote: "margin:0 0 8px;padding-left:10px;border-left:2px solid color-mix(in srgb, var(--text-primary) 25%, transparent)",
+  hr: "margin:10px 0;border:0;border-top:1px solid color-mix(in srgb, var(--text-primary) 25%, transparent)",
   th: "padding:4px 10px;font-weight:600;border-bottom:1px solid color-mix(in srgb, var(--text-primary) 25%, transparent)",
   td: "padding:4px 10px;border-bottom:1px solid color-mix(in srgb, var(--text-primary) 10%, transparent)",
 };
@@ -78,19 +80,25 @@ export function normalizeAnswer(v) {
   return t.length > ANSWER_MAX ? t.slice(0, ANSWER_MAX) + "…" : t;
 }
 
+// `[text](http…)`, or a bare http(s) address up to white space, an escaped quote or bracket, or a kept code span.
+const LINK = /\[([^\]]+)\]\((https?:\/\/(?:(?!@@dcKEEP)[^\s)])+)\)|https?:\/\/(?:(?!&(?:lt|gt|quot|#39);|@@dcKEEP)[^\s])+/g;
+
 /** Inline markdown on ALREADY-ESCAPED text. */
 function inline(escaped) {
-  const codes = [];
-  let s = escaped.replace(/`([^`]+)`/g, (_, c) => {
-    codes.push(c);
-    return `@@dcCODE${codes.length - 1}@@`;
-  });
+  const kept = [];
+  const keep = (html) => `@@dcKEEP${kept.push(html) - 1}@@`;
+  let s = escaped.replace(/`([^`]+)`/g, (_, c) => keep(`<code style="${S.code}">${c}</code>`));
   // Links: the target was escaped too, so `&quot;` etc. cannot break out of href.
-  s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, text, href) =>
-    `<a href="${href}" target="_blank" rel="noopener noreferrer">${text}</a>`);
+  // The tag is kept aside, so `*` in an address is never read as bold or italic.
+  const open = (href) => `<a href="${href}" target="_blank" rel="noopener noreferrer">`;
+  s = s.replace(LINK, (m, text, href) => {
+    if (href) return `${keep(open(href))}${text}</a>`;
+    const url = m.replace(/(?:[.,:!?)\]*]|(?<!&amp);)+$/, "");
+    return keep(`${open(url)}${url}</a>`) + m.slice(url.length);
+  });
   s = s.replace(/\*\*([^*]+)\*\*/g, `<strong style="${S.strong}">$1</strong>`);
   s = s.replace(/(^|[^*\w])\*([^*\s][^*]*)\*(?!\w)/g, "$1<em>$2</em>");
-  return s.replace(/@@dcCODE(\d+)@@/g, (m, i) => (codes[Number(i)] !== undefined ? `<code style="${S.code}">${codes[Number(i)]}</code>` : m));
+  return s.replace(/@@dcKEEP(\d+)@@/g, (m, i) => kept[Number(i)] ?? m);
 }
 
 /**
@@ -127,10 +135,10 @@ export function answerHtml(md) {
       out.push(`<pre style="${S.pre}"><code style="font-family:var(--font-mono, ui-monospace, monospace);font-size:12.5px">${body.join("\n")}</code></pre>`);
       continue;
     }
-    const h = /^(#{1,3})\s+(.*)$/.exec(line);
+    const h = /^(#{1,6})\s+(.*)$/.exec(line);
     if (h) {
       flushPara(); flushList();
-      const level = h[1].length + 3; // h4–h6: below the card's own title
+      const level = Math.min(h[1].length + 3, 6); // h4–h6: below the card's own title
       out.push(`<h${level} style="${S.h}">${inline(h[2])}</h${level}>`);
       continue;
     }
@@ -144,6 +152,19 @@ export function answerHtml(md) {
       for (; j < lines.length && lines[j].trim() && lines[j].includes("|"); j++) rows.push(lines[j]);
       out.push(tableHtml(line, lines[i + 1], rows));
       i = j - 1;
+      continue;
+    }
+    if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) {
+      flushPara(); flushList();
+      out.push(`<hr style="${S.hr}">`);
+      continue;
+    }
+    if (/^\s*&gt;/.test(line)) {
+      flushPara(); flushList();
+      const quote = [];
+      for (; i < lines.length && /^\s*&gt;/.test(lines[i]); i++) quote.push(lines[i].replace(/^\s*&gt;\s?/, ""));
+      i--;
+      out.push(`<blockquote style="${S.quote}">${quote.map(inline).join("<br>")}</blockquote>`);
       continue;
     }
     const ul = /^\s*[-*]\s+(.*)$/.exec(line);

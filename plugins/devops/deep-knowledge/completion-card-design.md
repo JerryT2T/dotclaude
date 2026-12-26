@@ -67,6 +67,10 @@ Gesamt [time bar | 45 %] noch 6 d 20 h   Fable [...] noch 6 d 20 h   🧠 1180 C
 - Wording by intent class: Feature → new behaviour · Fix → symptom gone, cause
   in a half-sentence · Analysis → finding + recommendation · Ship → what is
   live where.
+- User text is shown as written: `` `code` `` and `**bold**` are drawn in the widget
+  (result, heading, context, point lines), long words wrap. In the markdown
+  card `<tag>` outside code is escaped (`\<`), a cut-open backtick too, and a
+  line break becomes a space (`lib/card-markdown.js`).
 - **A deviation is line 1**, bright, prefixed `**Nicht erreicht:**` /
   `**Not achieved:**` (red tests, unbuilt part, cut scope, aborted reason).
   Never hidden in the evidence row, never parked as an open point. Every
@@ -173,6 +177,8 @@ alpha **v0.179.0** › beta v0.176.0 (−3) › stable v0.170.0 (−9 · 12 d)
 ```
 
 - `○` open, `✓` done, both grey. After `merge` an em-gap, then the base branch.
+- A **promote-only** card (`released`, no ship and no git step named) draws no
+  open track, only `Build …`: an all-pending line read as "not merged".
 - Ring projects add the **channel ladder** under the pipeline line: each
   channel with the version it serves. The highest version leads (lilac,
   weight 500); lagging channels follow quieter with their distance in yellow
@@ -409,7 +415,7 @@ Moved to [completion-card-widget.md](completion-card-widget.md): the Desktop car
    question, the full answer (markdown) goes into `render_completion_card`'s
    `answer` field. The renderer draws it ABOVE the card body: inside the
    Desktop widget as escaped HTML outside `#dc-card` (`lib/answer-markdown.js`:
-   raw HTML shows as text, links need http(s), GFM pipe tables render as
+   raw HTML shows as text, links need http(s) and may be bare addresses, GFM pipe tables render as
    tables — #995), and as markdown in front of
    the terminal card. Safety net: a turn that ends WITHOUT any card, whose
    user prompt reads as a question and whose last assistant output carries

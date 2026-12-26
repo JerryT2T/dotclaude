@@ -225,3 +225,44 @@ describe("side-session links (linked cards)", () => {
     expect(bad.sl).toBeUndefined();
   });
 });
+
+describe("user text on the drawn card", () => {
+  const draw = (m) => mountTemplate({ ...base, ...m }, "").window.document;
+
+  test("`code` and **bold** are drawn, never shown as raw marks", () => {
+    const doc = draw({
+      resultLines: ["Der `<select>`-Filter ist **neu**"], heading: "👉 Ship — `feat/übung` weiter?",
+      context: "› ⏳ `audit`", points: ["Öffne **Größe** & `a<b`", "**Alles in `x` fett**, `**roh**` nicht"],
+    });
+    expect(doc.querySelector(".card-result code").textContent).toBe("<select>");
+    expect(doc.querySelector(".card-result b").textContent).toBe("neu");
+    expect(doc.querySelector(".card-heading code").textContent).toBe("feat/übung");
+    expect(doc.querySelector(".card-context code").textContent).toBe("audit");
+    expect(doc.querySelector(".card-point b").textContent).toBe("Größe");
+    expect(doc.querySelector(".card-point code").textContent).toBe("a<b");
+    expect(doc.querySelectorAll(".card-point b")[1].innerHTML).toMatch(/^Alles in <code[^>]*>x<\/code> fett$/);
+    expect(doc.querySelectorAll(".card-point code")[2].textContent).toBe("**roh**");
+    expect(doc.querySelector("#dc-card").textContent.replace("**roh**", "")).not.toMatch(/`|\*\*/);
+  });
+
+  test("globs, lone marks and link targets stay as written", () => {
+    const doc = draw({ points: ["src/**/a/**/b und lib/** bleiben", "ein ` allein", "siehe https://e.org/a**b**c"] });
+    const pts = [...doc.querySelectorAll(".card-point")];
+    expect(pts[0].textContent).toContain("src/**/a/**/b und lib/** bleiben");
+    expect(pts[1].textContent).toContain("ein ` allein");
+    expect(pts[2].querySelector("a").getAttribute("href")).toBe("https://e.org/a**b**c");
+  });
+
+  test("a link inside code keeps its href, and markup in code stays text", () => {
+    const doc = draw({ points: ["`<img src=x onerror=alert(1)>` und `https://e.org/x`"] });
+    expect(doc.querySelector(".card-point img")).toBeNull();
+    expect(doc.querySelector(".card-point a").getAttribute("href")).toBe("https://e.org/x");
+  });
+
+  test("long words and narrow frames wrap instead of widening the page", () => {
+    const doc = draw({ builtAt: "14:05", title: "x".repeat(60), budget: { omitted: false, bars: [{ label: "5h", pct: 62, elapsedPct: 40, level: "white", watermark: "noch 3 h", tooltip: "t" }] } });
+    expect(doc.querySelector(".card-surface").getAttribute("style")).toContain("overflow-wrap:anywhere");
+    expect(doc.querySelector(".card-title").getAttribute("style")).toContain("min-width:0");
+    expect(doc.querySelector(".card-budget").getAttribute("style")).toContain("flex-wrap:wrap");
+  });
+});
