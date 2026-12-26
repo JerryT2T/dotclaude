@@ -123,6 +123,37 @@ describe("renderStatusLine — terminal line", () => {
   });
 });
 
+describe("buildSnapshot — scoped limits (Fable gate)", () => {
+  const prev = {
+    timestamp: new Date(NOW - 10 * 60_000).toISOString(),
+    session: { pct: 40, resetInMinutes: 200 },
+    weekly: { pct: 60, resetDay: null, resetTime: null, resetInMinutes: 3000 },
+    scoped: [{ name: "Fable", pct: 97, resetInMinutes: 3000 }],
+  };
+
+  test("scoped survives a render, countdown moved on", () => {
+    const snap = buildSnapshot(hostJson(42, 180, 61, 2990), prev, NOW);
+    expect(snap.scoped).toMatchObject([{ name: "Fable", pct: 97, resetInMinutes: 2990 }]);
+  });
+
+  test("countdown does not freeze under frequent renders", () => {
+    let snap = prev;
+    for (let t = NOW; t <= NOW + 10 * 60_000; t += 10_000) snap = buildSnapshot(hostJson(42, 180, 61, 2990), snap, t);
+    expect(snap.scoped[0].resetInMinutes).toBe(2980);
+  });
+
+  test("an entry whose reset passed is dropped", () => {
+    const snap = buildSnapshot(hostJson(42, 180, 1, 10000), prev, NOW + 3000 * 60_000);
+    expect(snap.scoped).toBeUndefined();
+  });
+
+  test("an entry without a reset goes with the week it was read in", () => {
+    const noReset = { ...prev, scoped: [{ name: "Fable", pct: 97, resetInMinutes: null }] };
+    expect(buildSnapshot(hostJson(42, 180, 61, 2990), noReset, NOW).scoped).toHaveLength(1);
+    expect(buildSnapshot(hostJson(42, 180, 1, 10000), noReset, NOW + 3000 * 60_000).scoped).toBeUndefined();
+  });
+});
+
 describe("buildSnapshot — carried weekly (host sends five_hour only)", () => {
   const fiveOnly = (atMs) => ({ rate_limits: { five_hour: { used_percentage: 10, resets_at: atMs / 1000 + 3600 } } });
   const prev = {

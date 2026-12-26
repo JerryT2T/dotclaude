@@ -104,6 +104,24 @@ function carriedWeekly(prev, nowMs) {
 }
 
 /**
+ * The scoped weekly limits (Fable) come from the scraper only, so every render
+ * carries them, each counted down to its own `resetAt`. An entry goes once its
+ * reset passed; one without a reset goes with the week it was read in.
+ */
+function carriedScoped(prev, nowMs) {
+  if (!prev || !Array.isArray(prev.scoped)) return [];
+  const weekAt = anchorOf(prev.weekly, prev.weeklyResetAt, prev.timestamp, nowMs);
+  return prev.scoped.flatMap((l) => {
+    if (!l) return [];
+    const resetAt = anchorOf(l, l.resetAt, prev.timestamp, nowMs);
+    const until = resetAt == null ? Number(l.weekResetAt) || weekAt : resetAt;
+    if (until != null && until <= nowMs) return [];
+    if (resetAt == null) return [until == null ? l : { ...l, weekResetAt: until }];
+    return [{ ...l, resetInMinutes: Math.round((resetAt - nowMs) / 60000), resetAt }];
+  });
+}
+
+/**
  * Build the usage-live.json snapshot from the host status JSON, merging with the
  * previous on-disk snapshot so an absent/invalid window never clobbers a good
  * value (#40094 / pre-first-API-response). Returns null when NEITHER window has
@@ -155,6 +173,8 @@ function buildSnapshot(statusJson, prev, nowMs, _tier) {
   // weeklySonnet is not exposed natively — preserve a prior value if present,
   // otherwise omit (matches the scraper emitting `undefined` when absent).
   if (prev && prev.weeklySonnet) snapshot.weeklySonnet = prev.weeklySonnet;
+  const scoped = carriedScoped(prev, nowMs);
+  if (scoped.length) snapshot.scoped = scoped;
   if (keptWeek && keptWeek.resetAt) snapshot.weeklyResetAt = keptWeek.resetAt;
   if (seen) snapshot.fiveHourSeen = true;
   if (carried && carried.resetAt) snapshot.sessionResetAt = carried.resetAt;
