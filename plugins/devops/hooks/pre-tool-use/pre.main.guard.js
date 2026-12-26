@@ -11,6 +11,11 @@
  *     git commit, git merge, git rebase, git cherry-pick,
  *     git push (any form except the remote deletes below), git reset --hard,
  *     git revert, git apply, git am
+ *   The forms that change nothing or only step back from a started operation
+ *   pass (lib/git-reach.js harmlessWrite): `git clean -n`, `git restore
+ *   --staged`, `git apply --check`, `git merge|rebase|cherry-pick|revert|am
+ *   --abort`, in exactly these shapes.
+ *
  *   Bypass conditions (any one of them → exit 0):
  *     - The directory the command acts on is not inside a git repo
  *     - HEAD is NOT main/master
@@ -59,11 +64,12 @@
 // A lib that fails to load (half-written during a plugin update, version skew)
 // makes this hook a silent no-op instead of a hook error on every Bash call
 // (AUD-028).
-let gitOut, gitRun, hasNoCommits, isFirstCommitOnly, insideSafe, sentinelActive, isLinkedWorktree, gitCommonDir, samePath, isFastForwardOfMain, branchFix, foreignFix, threadWorktreeFor, ownWorktreeDecided, BYPASS, isCloud, gitCommandRe, gitSegments, unattributedGitWrite, WORD_END, remoteDeleteTargets, shellOfTool;
+let gitOut, gitRun, hasNoCommits, isFirstCommitOnly, insideSafe, sentinelActive, isLinkedWorktree, gitCommonDir, samePath, isFastForwardOfMain, branchFix, foreignFix, threadWorktreeFor, ownWorktreeDecided, BYPASS, isCloud, gitCommandRe, gitSegments, unattributedGitWrite, WORD_END, remoteDeleteTargets, shellOfTool, harmlessWrite;
 try {
   require('../lib/plugin-guard');
   ({ gitCommandRe, gitSegments, unattributedGitWrite, isFastForwardOfMain, WORD_END, remoteDeleteTargets } = require('../lib/ship-guard-match'));
   ({ shellOfTool } = require('../lib/shell-scan'));
+  ({ harmlessWrite } = require('../lib/git-reach'));
   ({ gitOut, gitRun } = require('../lib/git-timeout'));
   ({ hasNoCommits, isFirstCommitOnly } = require('../lib/empty-repo'));
   ({ insideSafe } = require('../lib/thread-rights'));
@@ -198,7 +204,7 @@ process.stdin.on('end', () => {
   for (const seg of segments) {
     const dir = seg.dir || cwd;
     const push = matches(seg, [PUSH_PATTERN]);
-    const other = matches(seg, WRITE_PATTERNS);
+    const other = matches(seg, WRITE_PATTERNS) && !harmlessWrite(seg.argv);
     if (!other && !push) continue;
     // Post-ship cleanup: a pure fast-forward of main/master to its remote is no own work on main.
     if (isFastForwardOfMain(seg.argv, remoteOf(dir))) continue;
