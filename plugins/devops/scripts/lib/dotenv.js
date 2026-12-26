@@ -3,7 +3,8 @@
  * @module dotenv
  * @plugin devops
  * @description Key names of a dotenv text, shared by claude-ignore.js
- *   (`env-example` writes them into a committed file) and secret-inventory.js.
+ *   (`env-example` writes them into a committed file), secret-inventory.js and
+ *   hooks/lib/deploy-parity.js.
  *   A line inside a quoted multi-line value is data, never a key: a base64 line
  *   of a PEM key ends in "=" and looks like an assignment. When in doubt
  *   (unclosed quote, open PEM block) nothing further is reported.
