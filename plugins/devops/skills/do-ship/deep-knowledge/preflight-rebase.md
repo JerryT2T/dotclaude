@@ -84,6 +84,11 @@ returns `needs: "conflict"` / `"merge-decisions"` only when you must act.
    per file, e.g. `public/release-notes.json devops-generated` — only for a
    file a build or bump step rewrites in full, never for a hand-edited one.
 
+   `needs: "conflict"` with `detail.reason: "ignored-overwrite"` is no text
+   conflict: the base brings `detail.files`, which exist here as files git
+   ignores (`.env.local`). `git merge` would overwrite them silently, so move
+   or rename them first, never delete them, then call `ship_run` again.
+
    | Class | What happened | Who resolves |
    |---|---|---|
    | complementary / redundant / superseding | different elements or properties, or the same change | you, keep both intents |

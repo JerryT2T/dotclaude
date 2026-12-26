@@ -470,7 +470,7 @@ describe("syncLocalBranch", () => {
     const r = syncLocalBranch("main");
     expect(r).toEqual({ updated: true, method: "merge-ff", path: "/repo" });
     // The merge runs in the worktree that holds main, never with --force/--hard.
-    const merge = calls.find((c) => c.cmd.includes("merge --ff-only origin/main"));
+    const merge = calls.find((c) => c.cmd.includes("merge --no-overwrite-ignore --ff-only origin/main"));
     expect(merge).toBeTruthy();
     expect(merge.cwd).toBe("/repo");
     expect(calls.some((c) => /--force|--hard/.test(c.cmd))).toBe(false);
@@ -487,7 +487,7 @@ describe("syncLocalBranch", () => {
     });
     const r = syncLocalBranch("main", { cwd: "/repo" });
     expect(r).toEqual({ updated: true, method: "merge-ff", path: "/repo/main-wt" });
-    const merge = calls.find((c) => c.cmd.includes("merge --ff-only origin/main"));
+    const merge = calls.find((c) => c.cmd.includes("merge --no-overwrite-ignore --ff-only origin/main"));
     expect(merge.cwd).toBe("/repo/main-wt");
   });
 
@@ -496,7 +496,7 @@ describe("syncLocalBranch", () => {
       if (cmd.includes("rev-parse --verify refs/remotes/origin/main")) return "bbb\n";
       if (cmd.includes("rev-parse --verify refs/heads/main")) return "aaa\n";
       if (cmd.includes("worktree list --porcelain")) return wtListMainHere;
-      if (cmd.includes("merge --ff-only origin/main")) throw new Error("Not possible to fast-forward, aborting.");
+      if (cmd.includes("merge --no-overwrite-ignore --ff-only origin/main")) throw new Error("Not possible to fast-forward, aborting.");
       return "";
     });
     const r = syncLocalBranch("main");

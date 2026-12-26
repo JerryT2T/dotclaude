@@ -27,8 +27,8 @@ const { join } = require('path');
 const {
   writeTimeoutMs, gitRunner, firstErrorLine, headState, releaseKilledIndexLock, restoreIncomingTree,
 } = require('../hooks/lib/git-sync-recover');
-const { setAside, putBack, park, unpark, keepIgnored } = require('../hooks/lib/git-sync-park');
-const { ignoredOverlap } = require('../hooks/lib/git-ignored-overlap');
+const { setAside, putBack, park, unpark } = require('../hooks/lib/git-sync-park');
+const { guardIgnored } = require('../hooks/lib/git-ignored-overlap');
 const { parseUnmerged, hasMarkerConflict, resolveText } = require('../hooks/lib/git-sync-conflicts');
 
 let cwd = process.cwd();
@@ -440,24 +440,19 @@ function tryMerge(source, { ffOnly = false } = {}) {
   if (unreadable) return { source, skipped: `cannot tell whether uncommitted changes overlap the incoming merge: ${unreadable}` };
 
   // Ignored files are in none of those lists, and git overwrites them silently.
-  const ignored = ignoredOverlap({
-    run: gitRead, top: cwd, head: 'HEAD', source, dirty,
-    ignoreCase: git(['config', '--type=bool', '--get', 'core.ignorecase']) === 'true',
-  });
+  const ignored = guardIgnored({ run: gitRead, top: cwd, source, dirty });
   if (ignored.error) return { source, skipped: `cannot tell whether the merge would overwrite ignored files: ${ignored.error}` };
-  const settleIgnored = ignored.blocked.length ? null : keepIgnored(cwd, ignored.identical);
-  if (!settleIgnored) {
+  if (ignored.blocked) {
     return {
       source, commits: count, failed: true,
-      reason: `not merged: it would overwrite local file(s) that are ignored by git and exist nowhere else: ` +
-        `${listPaths(ignored.blocked.length ? ignored.blocked : ignored.identical)}. ` +
-        'Move or rename them (compare with `git show ' + source + ':<path>`), then merge again',
+      reason: `not merged: it would overwrite local file(s) that are ignored by git and exist nowhere else: ${listPaths(ignored.blocked)}. ` +
+        `Move or rename them (compare with \`git show ${source}:<path>\`), then merge again`,
     };
   }
 
   if (ffOnly && overlap.length) return { source, skipped: `uncommitted changes overlap the incoming merge: ${listPaths(overlap)}` };
   const result = mergeAroundWork(source, count, { ffOnly, overlap });
-  settleIgnored();
+  ignored.restore();
   return result;
 }
 

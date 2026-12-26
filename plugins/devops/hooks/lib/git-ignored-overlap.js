@@ -12,17 +12,21 @@
  *   .env.local or a local build result is nowhere else, so ask first.
  *
  *   Interface (CommonJS):
+ *     guardIgnored({ run, top, source, dirty })  for whoever merges
+ *       → { restore() } — go ahead, and call restore() when the merge is over,
+ *         landed or undone | { blocked: string[] } — do not merge | { error }
  *     ignoredOverlap({ run, top, head, source, dirty, ignoreCase, lstat? })
  *       → { blocked: string[], identical: string[] } | { error }
  *     `run` is a git-sync-recover gitRunner in `top`; `dirty` the paths that
  *     are staged, modified or untracked (git or the caller handles those);
  *     `identical` = on disk with exactly the incoming content. A merge that is
- *     undone deletes those again, so the caller keeps a copy.
+ *     undone deletes those again, so guardIgnored keeps a copy.
  */
 
 const fs = require('fs');
 const path = require('path');
 const { incomingPaths } = require('./git-sync-recover');
+const { keepIgnored } = require('./git-sync-park');
 
 const GITLINK = '160000';
 const list = r => r.out.split('\0').filter(Boolean);
@@ -91,4 +95,13 @@ function ignoredOverlap({ run, top, head, source, dirty, ignoreCase = false, lst
   return { blocked: [...blocked], identical };
 }
 
-module.exports = { ignoredOverlap };
+function guardIgnored({ run, top, source, dirty }) {
+  const ignoreCase = run(['config', '--type=bool', '--get', 'core.ignorecase']).out.trim() === 'true';
+  const { error, blocked, identical } = ignoredOverlap({ run, top, head: 'HEAD', source, dirty, ignoreCase });
+  if (error) return { error };
+  if (blocked.length) return { blocked };
+  const restore = keepIgnored(top, identical);
+  return restore ? { restore } : { blocked: identical };
+}
+
+module.exports = { ignoredOverlap, guardIgnored };

@@ -15,7 +15,8 @@
  *     side — the next build or bump writes this ship's part again; the
  *     decision ledger becomes the union of both sides. Any other conflict
  *     aborts the merge and answers { ok:false, reason, files } — never
- *     leaves a merge open.
+ *     leaves a merge open. A local file git ignores that the base brings with
+ *     other content stops it before the merge: reason "ignored-overwrite".
  *       → { ok:true, merged, upToDate?, method:'merge', pushed, intent, head, versionRebase?, regenerated? }
  *       | { ok:false, reason, files?, generatedFiles? }
  *   mergeVersionFiles({ upstream, cwd }) — the release.js auto-path: mergeOnto
@@ -42,6 +43,8 @@ const survival = () => require("../../../hooks/lib/survival.js");
 const ledger = () => require("../../../hooks/lib/merge-decisions.js");
 const generatedFiles = () => require("../../../hooks/lib/generated-files.js");
 const { splitHunks } = require("../../../hooks/lib/git-sync-conflicts.js");
+const { guardIgnored } = require("../../../hooks/lib/git-ignored-overlap.js");
+const { gitRunner } = require("../../../hooks/lib/git-sync-recover.js");
 
 /**
  * During a merge `<<<<<<<` is ours and `>>>>>>>` theirs; resolveVersionConflicts expects the base first.
@@ -86,6 +89,7 @@ function mergeLedgerFile(f, root, opts) {
 
 export function mergeOnto(base, cwd, { push = true, fetch = true, upstream = null } = {}) {
   const opts = { cwd };
+  let restoreIgnored = () => {};
   try {
     if (fetch) gitTry(["fetch", "origin", base], { cwd, timeout: NETWORK_TIMEOUT });
     const up = upstream || `origin/${base}`;
@@ -98,6 +102,16 @@ export function mergeOnto(base, cwd, { push = true, fetch = true, upstream = nul
     if (gitTry(["merge-base", "--is-ancestor", up, "HEAD"], opts) !== null) {
       return { ok: true, merged: false, upToDate: true, method: "merge", pushed: false, intent, head: orig };
     }
+
+    // git overwrites a local file it ignores without a word, and the abort below then deletes it.
+    const top = gitArgs(["rev-parse", "--show-toplevel"], opts);
+    const guard = guardIgnored({
+      run: gitRunner({ cwd: top, timeoutMs: 60_000 }), top, source: up,
+      dirty: new Set([...(state.untracked || []), ...(state.modified || [])]),
+    });
+    if (guard.error) return { ok: false, reason: `ignored-check-failed: ${guard.error}` };
+    if (guard.blocked) return { ok: false, reason: "ignored-overwrite", files: guard.blocked };
+    restoreIgnored = guard.restore;
 
     let ourVersion = null; let sourceFile = null; let kind = "none"; let upVersion = null; let mbVersion = null;
     try {
@@ -178,6 +192,8 @@ export function mergeOnto(base, cwd, { push = true, fetch = true, upstream = nul
   } catch (e) {
     gitTry(["merge", "--abort"], opts);
     return { ok: false, reason: `merge-error: ${e && e.message}` };
+  } finally {
+    restoreIgnored();
   }
 }
 

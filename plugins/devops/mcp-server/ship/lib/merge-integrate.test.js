@@ -157,6 +157,38 @@ describe("mergeOnto — files the ship rewrites itself", () => {
   });
 });
 
+describe("mergeOnto — local files git ignores", () => {
+  const read = (f) => fs.readFileSync(path.join(repo, f), "utf8");
+  const mainAdds = (files) => {
+    write({ ".git/info/exclude": ".env.local\nbuild/\n" });
+    g("checkout", "-q", "main"); write(files); g("add", "-A", "-f"); g("commit", "-qm", "feat: main adds"); publish();
+    g("checkout", "-q", "feat");
+  };
+
+  test("the base adds a file that lies here ignored: nothing merged, the file named and untouched", () => {
+    mainAdds({ ".env.local": "from main\n", "build/größe.txt": "from main\n" });
+    const own = commit("feat", { "b.js": "b();\n" }, "feat: b");
+    write({ ".env.local": "SECRET\n", "build/größe.txt": "mine\n" });
+    const r = mergeOnto("main", repo, { fetch: false });
+    expect(r).toMatchObject({ ok: false, reason: "ignored-overwrite" });
+    expect(r.files.sort()).toEqual([".env.local", "build/größe.txt"]);
+    expect(g("rev-parse", "HEAD")).toBe(own);
+    expect(read(".env.local")).toBe("SECRET\n");
+    expect(read("build/größe.txt")).toBe("mine\n");
+  });
+
+  test("identical content merges, and survives an aborted merge", () => {
+    mainAdds({ ".env.local": "same\n", "ui.css": ".b {\n  color: red;\n}\n" });
+    commit("feat", { "ui.css": ".b {\n  color: yellow;\n}\n" }, "feat: yellow");
+    write({ ".env.local": "same\n" });
+    expect(mergeOnto("main", repo, { fetch: false })).toMatchObject({ ok: false, reason: "code-conflict" });
+    expect(read(".env.local")).toBe("same\n");
+    commit("feat", { "ui.css": ".b {\n  color: red;\n}\n" }, "feat: red as well");
+    expect(mergeOnto("main", repo, { fetch: false })).toMatchObject({ ok: true, merged: true });
+    expect(read(".env.local")).toBe("same\n");
+  });
+});
+
 describe("mergeOnto — conflicted paths and hunks read exactly", () => {
   test("a generated file with a non-ASCII, glob-like name is recognised and resolved", () => {
     const f = "public/größe [a].json";
