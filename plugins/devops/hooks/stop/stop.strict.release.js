@@ -24,6 +24,7 @@ require('../lib/plugin-guard');
 const fs = require('fs');
 const path = require('path');
 const S = require('../lib/strict-state');
+const { projectRoot } = require('../lib/project-root');
 
 let inputData = '';
 process.stdin.setEncoding('utf8');
@@ -48,7 +49,8 @@ process.stdin.on('end', () => {
       process.exit(0);
     }
 
-    if (mode.boundTo && !fs.existsSync(path.join(cwd, mode.boundTo))) {
+    // At the work-tree root, as strict-state reads it: a turn may end in a subdirectory.
+    if (mode.boundTo && !fs.existsSync(path.join(projectRoot(cwd), mode.boundTo))) {
       S.deactivate(cwd);
       process.stderr.write(`[claude-strict] ${mode.reason} workflow ended — strict released.\n`);
     }
