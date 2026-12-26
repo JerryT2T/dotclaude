@@ -7,7 +7,7 @@
 import { z } from "zod";
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
-import { git, gitArgs, gitTry, isWorktree, getWorktreeBranches, detectDefaultBranch, NETWORK_TIMEOUT } from "../lib/git.js";
+import { git, gitArgs, gitTry, isWorktree, getWorktreeBranches, detectDefaultBranch, mergeRefusal, NETWORK_TIMEOUT } from "../lib/git.js";
 import { remoteBranchTip, dropTracking, landedIn } from "../lib/remote-branch.js";
 import { dirtySessionWorktrees } from "../lib/worktree.js";
 import { clearSentinel } from "../lib/sentinel.js";
@@ -311,13 +311,14 @@ export async function handler(params) {
   const current = branchBeforeCleanup;
   if (current !== base) {
     try {
-      gitArgs(["checkout", base], opts);
+      // Without the flag git replaces a local file it ignores (an .env.local) by the base's file of that name, unsaid.
+      gitArgs(["checkout", "--no-overwrite-ignore", base], opts);
       cleaned.push(`checkout:${base}`);
     } catch (e) {
       clearShipState(cwd);
       return {
         success: false,
-        error: `Failed to checkout ${base}: ${e.message}`,
+        error: `Failed to checkout ${base}: ${mergeRefusal(e)}. Branch '${branch}' was kept, nothing was deleted. Move the named file(s) away or commit them, then call ship_cleanup again.`,
         cleaned,
         warnings,
       };
@@ -331,11 +332,12 @@ export async function handler(params) {
   // See skills/do-ship/deep-knowledge/cleanup.md §2.
   if (!noRemote) {
     try {
-      gitArgs(["pull", "--ff-only", "origin", base], { ...opts, timeout: NETWORK_TIMEOUT });
+      gitArgs(["fetch", "origin", base], { ...opts, timeout: NETWORK_TIMEOUT });
+      gitArgs(["merge", "--no-overwrite-ignore", "--ff-only", `origin/${base}`], { ...opts, timeout: NETWORK_TIMEOUT });
       cleaned.push(`sync:${base}`);
     } catch (e) {
       warnings.push(
-        `Could not fast-forward local '${base}' to origin/${base}: ${e.message}. ` +
+        `Could not fast-forward local '${base}' to origin/${base}: ${mergeRefusal(e)}. ` +
           `Local '${base}' may be stale — run: git pull --ff-only origin ${base}`
       );
     }
@@ -410,7 +412,7 @@ export async function handler(params) {
   // Restore the original branch if we switched away from one that still exists
   if (branchBeforeCleanup && branchBeforeCleanup !== base && (branchBeforeCleanup !== branch || !proof.ok)) {
     try {
-      gitArgs(["checkout", branchBeforeCleanup], opts);
+      gitArgs(["checkout", "--no-overwrite-ignore", branchBeforeCleanup], opts);
       cleaned.push(`restored:${branchBeforeCleanup}`);
     } catch {
       warnings.push(`Could not restore original branch '${branchBeforeCleanup}' — staying on '${base}'`);

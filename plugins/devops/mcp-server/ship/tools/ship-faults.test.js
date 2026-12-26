@@ -183,6 +183,16 @@ describe("ship_run: odd files and a dead network", { timeout: 60_000 }, () => {
     expect(fs.readFileSync(path.join(cwd, "CHANGELOG.md"), "utf8")).not.toMatch(/[^\r]\n/);
   });
 
+  test("a local file git ignores survives the cleanup when the base brings one of that name", async () => {
+    fs.appendFileSync(path.join(cwd, ".git", "info", "exclude"), "local.cfg\n");
+    fs.writeFileSync(path.join(cwd, "local.cfg"), "only here\n");
+    fault(/^gh pr view .*mergeCommit/, { hook: () => serverCommit("local.cfg", "from the base\n") });
+    const r = await ship(cwd);
+    expect(r).toMatchObject({ ok: true, merged: "main", cleanup: { success: false } });
+    expect(fs.readFileSync(path.join(cwd, "local.cfg"), "utf8")).toBe("only here\n");
+    expect(r.warnings.join("\n")).toMatch(/local\.cfg.*Move the named file/);
+  });
+
   test("offline: says that nothing was merged and what to do, and goes on from there", async () => {
     const down = "fatal: unable to access 'https://github.com/o/r/': Could not resolve host: github.com";
     fault(/^git (fetch|push|ls-remote)/, { before: down, times: 99 });
