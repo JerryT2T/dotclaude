@@ -17,7 +17,7 @@ const { execFileSync, spawnSync } = require('child_process');
 
 const PLUGIN_ROOT = path.resolve(__dirname, '..', '..');
 /** Variables of the session that runs the tests: none may leak into the simulated one. */
-const LEAKS = /^(?:CLAUDE|CCR|DEVOPS_|DOTCLAUDE_|LC_|LANG|npm_)/;
+const LEAKS = /^(?:CI$|CLAUDE|CCR|DEVOPS_|DOTCLAUDE_|GITHUB_|LC_|LANG|npm_)/;
 
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, timeout: 30000 });
 
