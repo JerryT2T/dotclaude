@@ -164,3 +164,13 @@ describe.skipIf(process.platform === "win32")("with a fake claude on the PATH", 
     expect(fs.existsSync(path.join(home, "calls"))).toBe(false);
   });
 });
+
+describe("weekly: null", () => {
+  test("is no reading: it is measured again, and a summary names no percent", () => {
+    put({ timestamp: ago(1), session: { pct: 5, resetInMinutes: 100 }, weekly: null, plan: null });
+    const spawn = spawnOf({ stdout: event() });
+    expect(refresh({ spawn }).data.weekly.pct).toBe(54);
+    expect(spawn.calls).toHaveLength(1);
+    expect(U.summary({ ok: true, data: { timestamp: ago(0), session: null, weekly: null } })).toMatchObject({ weekPct: null });
+  });
+});

@@ -4,7 +4,7 @@
  * and a paused burn keeps the shutdown watcher waiting.
  */
 import { describe, test, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, rmSync, existsSync, readFileSync } from "node:fs";
+import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as pjoin } from "node:path";
 import ba from "./burn-activity.js";
@@ -348,4 +348,11 @@ describe("quotesKeepOn — a negated phrase is no wish to keep the PC on", () =>
     "%s → false", (q) => expect(ba.quotesKeepOn(q)).toBe(false));
   test.each(["PC anlassen", "lass den PC an", "nicht ausschalten, anlassen", "don't shut down", "keep the pc on", "2"])(
     "%s → true", (q) => expect(ba.quotesKeepOn(q)).toBe(true));
+});
+
+test("windowResetIso: weekly null leaves the 5h window reset", () => {
+  const f = pjoin(mkdtempSync(pjoin(tmpdir(), "burn-weekly-")), "usage-live.json");
+  writeFileSync(f, JSON.stringify({ timestamp: new Date(T0).toISOString(), session: { pct: 1, resetInMinutes: 60 }, weekly: null }));
+  expect(ba.windowResetIso(T0, f)).toBe(new Date(T0 + 60 * MIN).toISOString());
+  rmSync(f);
 });

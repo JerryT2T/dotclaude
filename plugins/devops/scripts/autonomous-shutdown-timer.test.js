@@ -186,3 +186,8 @@ describe("owner marker — several sessions share ONE Windows shutdown (H1)", ()
     }
   });
 });
+
+test("weekly null: the timer still follows the 5h window", () => {
+  const usage = { timestamp: new Date(0).toISOString(), session: { resetInMinutes: 120 }, weekly: null };
+  expect(computeShutdownDelaySeconds(usage, 0)).toMatchObject({ minutes: 120, source: "reset-window" });
+});

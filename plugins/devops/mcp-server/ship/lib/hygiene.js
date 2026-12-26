@@ -730,8 +730,12 @@ function worktreeContentReason(wtPath, mainPath = null, ownLinks = false) {
   if (entries.some((e) => !e.startsWith("!! "))) return "uncommitted-changes";
   const kept = [];
   for (const e of entries.map((x) => x.slice(3).replace(/\\/g, "/"))) {
-    // ownLinks (orphan scan only): a node_modules junction is the plugin-data link we created; removeWorktree unlinks it as a link first (#1283)
-    if (isLink(wtPath, e) && !(ownLinks && path.posix.basename(e.replace(/\/+$/, "")) === "node_modules")) return `holds a link: ${e}`;
+    // ownLinks (orphan scan only): a node_modules junction is the plugin-data link we created; removeWorktree unlinks it as a link first (#1283).
+    // Off Windows it is a plain symlink, which git lists without a trailing slash, so it never counts as a regenerable folder.
+    if (isLink(wtPath, e)) {
+      if (ownLinks && path.posix.basename(e.replace(/\/+$/, "")) === "node_modules") continue;
+      return `holds a link: ${e}`;
+    }
     if (isRegenerable(e) || isToolingState(e)) continue;
     if (e === ".claude/" || e.startsWith(".claude/")) {
       const own = ownClaudeFiles(wtPath, mainPath, e);
