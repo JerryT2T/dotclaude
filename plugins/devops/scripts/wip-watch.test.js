@@ -313,7 +313,7 @@ describe("enable / disable", () => {
 
   test("status reports config and last report", () => {
     const w = world();
-    const s = wip.status({ ...w.io, platform: "linux", run: () => ({ status: 1, stdout: "", stderr: "" }) });
+    const s = wip.status({ ...w.io, platform: "linux", run: () => ({ status: 1, stdout: "", stderr: "no crontab for u" }) });
     expect(s.enabled).toBe(true);
     expect(s.jobRegistered).toBe(false);
     expect(s.lastReport).toBeNull();

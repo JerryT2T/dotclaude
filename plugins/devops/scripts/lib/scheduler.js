@@ -15,7 +15,8 @@
  *   `conhost.exe --headless` so no console window flashes. Removal and lookup
  *   use schtasks.exe. Tasks live under the `\devops\` folder.
  *   Linux/macOS: one crontab line per job, tagged `# devops:<name>`, replaced
- *   in place; all other lines stay untouched.
+ *   in place; all other lines stay untouched. A crontab that cannot be read is
+ *   never written.
  *
  *   Every spawn is injectable (`io.run`) so the logic is testable without
  *   touching the machine's scheduler. Nothing here throws: results carry
@@ -124,8 +125,22 @@ function applyCron(text, name, line) {
 function defaultRun(cmd, args, opts = {}) {
   const r = spawnSync(cmd, args, {
     encoding: 'utf8', timeout: SPAWN_TIMEOUT, windowsHide: true, input: opts.input,
+    env: opts.env ? { ...process.env, ...opts.env } : process.env,
   });
   return { status: r.status, stdout: r.stdout || '', stderr: r.stderr || (r.error ? String(r.error.message) : '') };
+}
+
+/**
+ * The current crontab. Only the "no crontab for <user>" answer means empty; a
+ * timeout or any other failure must not be mistaken for it.
+ * @returns {{ok:true, text:string, none:boolean} | {ok:false, detail:string}}
+ */
+function readCrontab(run) {
+  const r = run('crontab', ['-l'], { env: { LC_ALL: 'C' } });
+  if (r.status === 0) return { ok: true, text: r.stdout || '', none: false };
+  const why = (r.stderr || r.stdout || '').trim();
+  if (r.status !== null && /no crontab for /i.test(why)) return { ok: true, text: '', none: true };
+  return { ok: false, detail: `crontab -l failed, crontab left unchanged: ${why || `exit ${r.status}`}` };
 }
 
 /**
@@ -147,8 +162,9 @@ function registerJob(job, io = {}) {
       return { ok: r.status === 0, method: 'task-scheduler', detail: r.status === 0 ? `${TASK_FOLDER}${job.name}` : (r.stderr || r.stdout).trim() };
     }
     const line = cronLine(job.name, job.schedule, job.command);
-    const cur = run('crontab', ['-l']);
-    const next = applyCron(cur.status === 0 ? cur.stdout : '', job.name, line);
+    const cur = readCrontab(run);
+    if (!cur.ok) return { ok: false, method: 'crontab', detail: cur.detail };
+    const next = applyCron(cur.text, job.name, line);
     const w = run('crontab', ['-'], { input: next });
     return { ok: w.status === 0, method: 'crontab', detail: w.status === 0 ? line : (w.stderr || w.stdout).trim() };
   } catch (e) {
@@ -172,12 +188,13 @@ function unregisterJob(name, io = {}) {
       const r = run('schtasks.exe', ['/Delete', '/TN', tn, '/F']);
       return { ok: r.status === 0, method: 'task-scheduler', detail: r.status === 0 ? `removed ${tn}` : (r.stderr || r.stdout).trim() };
     }
-    const cur = run('crontab', ['-l']);
-    if (cur.status !== 0) return { ok: true, method: 'crontab', detail: 'no crontab' };
-    if (!cur.stdout.split('\n').some((l) => l.trimEnd().endsWith(`# devops:${name}`))) {
+    const cur = readCrontab(run);
+    if (!cur.ok) return { ok: false, method: 'crontab', detail: cur.detail };
+    if (cur.none) return { ok: true, method: 'crontab', detail: 'no crontab' };
+    if (!cur.text.split('\n').some((l) => l.trimEnd().endsWith(`# devops:${name}`))) {
       return { ok: true, method: 'crontab', detail: 'not registered' };
     }
-    const next = applyCron(cur.stdout, name, null);
+    const next = applyCron(cur.text, name, null);
     const w = run('crontab', ['-'], { input: next });
     return { ok: w.status === 0, method: 'crontab', detail: w.status === 0 ? 'removed' : (w.stderr || w.stdout).trim() };
   } catch (e) {
@@ -192,9 +209,9 @@ function isRegistered(name, io = {}) {
   try {
     assertName(name);
     if (platform === 'win32') return run('schtasks.exe', ['/Query', '/TN', `${TASK_FOLDER}${name}`]).status === 0;
-    const cur = run('crontab', ['-l']);
-    if (cur.status !== 0) return false;
-    return cur.stdout.split('\n').some((l) => l.trimEnd().endsWith(`# devops:${name}`));
+    const cur = readCrontab(run);
+    if (!cur.ok) return null;
+    return cur.text.split('\n').some((l) => l.trimEnd().endsWith(`# devops:${name}`));
   } catch {
     return null;
   }
