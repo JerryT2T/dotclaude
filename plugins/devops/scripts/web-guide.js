@@ -991,7 +991,7 @@ function gitStatusOf(file, cwd, runner = execFileSync) {
  */
 function isInsideGitWorkTree(cwd, runner = execFileSync) {
   try {
-    runner('git', ['rev-parse', '--is-inside-work-tree'], { cwd, stdio: 'pipe', timeout: 5000 });
+    runner('git', ['rev-parse', '--is-inside-work-tree'], { cwd, stdio: 'pipe', timeout: 5000, windowsHide: true });
     return true;
   } catch (err) {
     if (err && err.code === 'ENOENT') return false; // no git here: nothing commits the file
@@ -1004,7 +1004,7 @@ function isInsideGitWorkTree(cwd, runner = execFileSync) {
 
 function gitReads(cwd) {
   try {
-    execFileSync('git', ['rev-parse', '--git-dir'], { cwd, stdio: 'pipe', timeout: 5000 });
+    execFileSync('git', ['rev-parse', '--git-dir'], { cwd, stdio: 'pipe', timeout: 5000, windowsHide: true });
     return true;
   } catch {
     return false;

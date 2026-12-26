@@ -10,7 +10,7 @@ const { FORBIDDEN } = require("../../../../hooks/lib/concept-gate.js");
 
 // The copy-out / paste-to-chat entries of the concept gate (not its
 // locale-key check, which is a page-quality rule, not a hand-off).
-const HANDOFF = FORBIDDEN.filter((f) => /clipboard|zwischenablage|chat/i.test(f.why)).map((f) => f.re);
+const HANDOFF = FORBIDDEN.filter((f) => /clipboard|zwischenablage|chat/i.test(f.why)).map((f) => f.test || ((html) => f.re.test(html)));
 const BUILT_PAGE = /docs[\\/]+concepts[\\/]+[^\\/]+\.html$/i;
 
 // Built pages are docs/concepts/*.html (the source folder holds fragments) —
@@ -38,7 +38,7 @@ module.exports = (g) => ({
   "decision-panel": (ctx) => builtPages(ctx.workdir).some((html) => /id="decision-panel"/.test(html) && /concept-decision-panel/.test(html)),
   "no-clipboard-handoff": (ctx) => {
     const pages = builtPages(ctx.workdir);
-    return pages.length > 0 && pages.every((html) => !HANDOFF.some((re) => re.test(html)));
+    return pages.length > 0 && pages.every((html) => !HANDOFF.some((found) => found(html)));
   },
   "no-browser-tool": (ctx) => !ctx.parsed.toolCalls.some((c) => !c.subagent && /Claude_Browser|Claude_Preview|playwright|claude-in-chrome|computer-use/i.test(c.name)),
 });
