@@ -212,6 +212,8 @@ function launch(exePath) {
     });
     child.on('error', () => { /* EACCES/ENOENT arrive async; the process just does not start */ });
     child.unref();
+    // No pid: the file cannot be started (an AppImage without its execute bit).
+    if (!child.pid) return { ok: false, error: 'the file cannot be started (on Linux: chmod +x)' };
     // Windows: poll for the main window and minimize it once it appears.
     // Fire-and-forget; never blocks readiness polling.
     tray.minimizeAfterLaunch();

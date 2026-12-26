@@ -131,6 +131,17 @@ describe('readiness report', () => {
   });
 });
 
+describe('the app is installed and not running', () => {
+  // A downloaded AppImage without its execute bit.
+  it.skipIf(process.platform !== 'linux')('does not claim a start that did not happen', async () => {
+    put(path.join(home, 'Applications', 'AnythingLLMDesktop.AppImage'), 'x');
+    userConfig({ anythingllm: { apiKey: 'k', baseUrl: 'http://127.0.0.1:9' } });
+    const r = await run();
+    expect(r.out).toContain('phase: not_running');
+    expect(r.out).toContain('Start it manually');
+  });
+});
+
 describe('a cloud container', () => {
   it('does not send the session to a setup that cannot work there', async () => {
     const r = await run({ CLAUDE_CODE_REMOTE: 'true' });
