@@ -81,6 +81,7 @@ const {
   cacheBroken,
   deferRebuild,
   getVersion,
+  isInstalled,
   missingMcpFiles,
   rebuildCache,
   targetIsLive,
@@ -127,6 +128,15 @@ function run(cmd, cwd) {
     return execSync(cmd, { windowsHide: true, cwd, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], timeout: 15000 }).trim();
   } catch {
     return '';
+  }
+}
+
+/** Do the clone's files match its HEAD? A failing git proves nothing: false. */
+function treeIntact(dir) {
+  try {
+    return execSync('git status --porcelain', { windowsHide: true, cwd: dir, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], timeout: 15000 }).trim() === '';
+  } catch {
+    return false;
   }
 }
 
@@ -325,16 +335,18 @@ for (const marketplace of fs.readdirSync(marketplacesDir)) {
   const hasStableTag = tagList.some((tag) => tag.startsWith('stable/'));
   let newHead = localHead;
 
-  if (!hasStableTag) {
+  if (!hasStableTag && fetchError) {
+    // A shallow clone starts without tags: after a failed fetch nobody knows whether
+    // the repo has channels, and a pull would put a stable machine on the alpha tip.
+  } else if (!hasStableTag) {
     // Legacy path (pre-channel repo state): branch-tip tracking.
     const pullResult = run('git pull --ff-only origin main 2>&1 || git pull --ff-only origin master 2>&1', mDir);
     newHead = run('git rev-parse HEAD', mDir);
 
-    // If pull failed because of a dirty tree, reset and retry. Never when the fetch
-    // already failed (offline, expired token, timeout): run() returns '' on ANY error,
-    // so that would wipe local changes for a network problem. Only a clean fetch plus
-    // a tree that really is dirty justifies the destructive repair.
-    if (localHead === newHead && !pullResult && !fetchError && run('git status --porcelain', mDir)) {
+    // If pull failed because of a dirty tree, reset and retry. run() returns '' on ANY
+    // error; only a clean fetch (this branch) plus a tree that really is dirty
+    // justifies the destructive repair, never a network problem.
+    if (localHead === newHead && !pullResult && run('git status --porcelain', mDir)) {
       run('git checkout -- .', mDir);
       run('git clean -fd', mDir);
       run('git pull --ff-only origin main 2>&1 || git pull --ff-only origin master 2>&1', mDir);
@@ -361,7 +373,12 @@ for (const marketplace of fs.readdirSync(marketplacesDir)) {
         report: (msg) => process.stderr.write(`[ss.plugin.update] ${marketplace}: ${msg}\n`),
       });
       newHead = pin.head || run('git rev-parse HEAD', mDir) || localHead;
-      if (!pin.ok) pinFailed = true;
+      if (!pin.ok) {
+        pinFailed = true;
+        // A checkout cut off halfway leaves files of two versions: never build that
+        // into the cache. The next session repairs the clone and pins again.
+        if (!treeIntact(mDir)) continue;
+      }
     } else if (FORCE && resolved) {
       // An explicit run that has nothing to move: name the tag it stayed on,
       // so "nothing happened" is distinguishable from "never ran".
@@ -377,6 +394,7 @@ for (const marketplace of fs.readdirSync(marketplacesDir)) {
     const after = getVersion(dir);
     if (!after) continue;
     if (fs.existsSync(path.join(dir, 'templates', 'output-style-quiet.md'))) styleSources.push(dir);
+    if (!isInstalled(`${name}@${marketplace}`, { registryFile, settingsFile: path.join(home, '.claude', 'settings.json') })) continue;
 
     const versionChanged = headChanged && after !== beforeVersions[name];
 
