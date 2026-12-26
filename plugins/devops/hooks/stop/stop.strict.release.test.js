@@ -89,3 +89,14 @@ test("never blocks the stop (no JSON decision on stdout)", () => {
   S.activate(cwd, { reason: "inline", branch: null });
   expect(runHook().stdout).toBe("");
 });
+
+test("a turn that ends in a subdirectory keeps the bound mode", () => {
+  fs.mkdirSync(path.join(cwd, ".git"));
+  const sub = path.join(cwd, "src");
+  fs.mkdirSync(sub);
+  fs.writeFileSync(path.join(cwd, ".claude", "concept-active.json"), "{}");
+  S.activate(cwd, { reason: "inline", branch: null });
+  runHook();
+  runHook({ cwd: sub });
+  expect(S.readMode(cwd)).toMatchObject({ reason: "concept" });
+});

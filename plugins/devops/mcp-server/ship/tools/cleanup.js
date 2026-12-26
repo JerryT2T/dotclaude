@@ -8,6 +8,7 @@ import { z } from "zod";
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 import { git, gitArgs, gitTry, isWorktree, getWorktreeBranches, detectDefaultBranch, NETWORK_TIMEOUT } from "../lib/git.js";
+import { remoteBranchTip, dropTracking, landedIn } from "../lib/remote-branch.js";
 import { dirtySessionWorktrees } from "../lib/worktree.js";
 import { clearSentinel } from "../lib/sentinel.js";
 import { clearLockoutMarker } from "../lib/lockout-marker.js";
@@ -16,6 +17,8 @@ import { leaveShipTurnFor } from "../lib/ship-turn.js";
 import { detectRepoMode, refusesGitWrites, probeTimeoutError } from "../lib/repo-mode.js";
 
 const require = createRequire(import.meta.url);
+const { guardIgnored } = require("../../../hooks/lib/git-ignored-overlap.js");
+const { gitRunner } = require("../../../hooks/lib/git-sync-recover.js");
 
 /**
  * A completed ship moves the session's knowledge anchor to the new base tip:
@@ -56,9 +59,9 @@ function clearShipState(cwd) {
  * `git status --porcelain` lines of the worktree (leading status column kept),
  * timeout-bounded; null when git fails - the caller then runs its own check.
  */
-export function porcelainLines(cwd) {
+export function porcelainLines(cwd, flags = []) {
   try {
-    const out = execFileSync("git", ["--no-optional-locks", "status", "--porcelain"], {
+    const out = execFileSync("git", ["--no-optional-locks", "status", "--porcelain", ...flags], {
       windowsHide: true, cwd, encoding: "utf8", timeout: 10_000, stdio: ["ignore", "pipe", "ignore"],
     });
     return out.split("\n").filter((l) => l.trim() !== "");
@@ -87,8 +90,9 @@ function addsNothing(head, base, opts) {
 export function syncKeptBranch(cwd, branch, base) {
   const opts = { cwd };
   if (gitTry(["rev-parse", "--abbrev-ref", "HEAD"], opts) !== branch) return { synced: false, reason: "not-on-branch" };
-  const dirty = porcelainLines(cwd);
-  if (dirty === null || dirty.length > 0) return { synced: false, reason: "dirty-tree" };
+  const { isRuntimeState } = require("../../../hooks/lib/runtime-ignores.js");
+  const dirty = porcelainLines(cwd, ["--untracked-files=all"]);
+  if (dirty === null || dirty.some((l) => !(l.startsWith("?? ") && isRuntimeState(l.slice(3))))) return { synced: false, reason: "dirty-tree" };
   // The upstream must be origin/<branch> itself — another upstream says nothing
   // about whether the ship's remote branch is gone.
   if (gitTry(["config", "--get", `branch.${branch}.remote`], opts) !== "origin" ||
@@ -101,9 +105,11 @@ export function syncKeptBranch(cwd, branch, base) {
   const pushedSha = gitTry(["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${branch}`], opts);
   if (pushedSha && pushedSha !== headSha) return { synced: false, reason: "unpushed-commits" };
   gitTry(["fetch", "--prune", "origin"], { cwd, timeout: NETWORK_TIMEOUT });
-  if (gitTry(["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${branch}`], opts)) {
-    return { synced: false, reason: "upstream-present" };
-  }
+  // Origin itself, not the tracking ref: a narrow refspec never prunes that one.
+  const remote = remoteBranchTip(branch, opts);
+  if (!remote.known) return { synced: false, reason: "upstream-unknown" };
+  if (remote.sha) return { synced: false, reason: "upstream-present" };
+  dropTracking(branch, opts);
   const baseSha = gitTry(["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${base}`], opts);
   if (!headSha || !baseSha) return { synced: false, reason: "unresolved-ref" };
   if (headSha === baseSha) return { synced: false, reason: "already-on-base" };
@@ -111,9 +117,18 @@ export function syncKeptBranch(cwd, branch, base) {
     // A cloud thread goes on working on this very branch. Another ship that landed next to this
     // one makes the trees differ; when merging the branch would add nothing, all of it landed.
     if (process.env.CLAUDE_CODE_REMOTE === "true" && addsNothing(headSha, baseSha, opts)) {
+      // `reset --keep` protects tracked changes only: a local file git ignores (an .env.local) is
+      // overwritten without a word when the base brings one of that name.
+      const top = gitTry(["rev-parse", "--show-toplevel"], opts);
+      if (!top) return { synced: false, reason: "ignored-check-failed: no top level" };
+      const guard = guardIgnored({
+        run: gitRunner({ cwd: top, timeoutMs: 60_000 }), top, source: baseSha, dirty: new Set(dirty.map((l) => l.slice(3))),
+      });
+      if (guard.error) return { synced: false, reason: `ignored-check-failed: ${guard.error}` };
+      if (guard.blocked) return { synced: false, reason: "ignored-overwrite", files: guard.blocked };
       try { gitArgs(["reset", "--keep", baseSha], opts); } catch (e) {
         return { synced: false, reason: `reset failed: ${String(e && e.message).split("\n")[0]}` };
-      }
+      } finally { guard.restore(); }
       gitTry(["branch", "--unset-upstream", branch], opts);
       return { synced: true, from: headSha, to: baseSha };
     }
@@ -126,6 +141,32 @@ export function syncKeptBranch(cwd, branch, base) {
   }
   gitTry(["branch", "--unset-upstream", branch], opts);
   return { synced: true, from: headSha, to: baseSha };
+}
+
+/**
+ * May `branch` go? Only when everything it holds, here and on origin, is proven to be in the
+ * base. A commit pushed after the merge exists nowhere else.
+ * @returns {{ ok: boolean, reason?: string, local: string|null, remote: string|null }}
+ */
+function deletionProof(branch, base, noRemote, opts) {
+  const local = gitTry(["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], opts) || null;
+  const baseRef = noRemote ? `refs/heads/${base}` : `refs/remotes/origin/${base}`;
+  let remote = null;
+  if (!noRemote) {
+    const net = { ...opts, timeout: NETWORK_TIMEOUT };
+    gitTry(["fetch", "origin", `+refs/heads/${base}:${baseRef}`], net);
+    const tip = remoteBranchTip(branch, opts);
+    if (!tip.known) return { ok: false, reason: `origin did not answer, so what its '${branch}' holds is unknown`, local, remote };
+    remote = tip.sha;
+    if (remote) gitTry(["fetch", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`], net);
+  }
+  const baseName = noRemote ? base : `origin/${base}`;
+  for (const [where, sha] of [["local", local], ["remote", remote]]) {
+    if (sha && !landedIn(sha, baseRef, opts)) {
+      return { ok: false, reason: `its ${where} tip ${sha.slice(0, 8)} is not proven to be in ${baseName}`, local, remote };
+    }
+  }
+  return { ok: true, local, remote };
 }
 
 export async function handler(params) {
@@ -206,6 +247,10 @@ export async function handler(params) {
       keepWarnings.push(`Keep-mode: '${branch}' moved to origin/${base} (merged, same tree) — no unpushed commits left`);
     } else if (branchSync.reason === "tree-differs") {
       keepWarnings.push(`Keep-mode: '${branch}' left as is — its tree differs from origin/${base}, so it holds work that did not land`);
+    } else if (branchSync.reason === "ignored-overwrite") {
+      keepWarnings.push(`Keep-mode: everything of '${branch}' landed, but it was not moved to origin/${base}: that would overwrite local files git ignores (${branchSync.files.slice(0, 5).join(", ")}). Move them away, then git reset --keep origin/${base}`);
+    } else if (/^ignored-check-failed/.test(branchSync.reason || "")) {
+      keepWarnings.push(`Keep-mode: '${branch}' was not moved to origin/${base}: could not check whether local files git ignores are in the way`);
     }
     return {
       success: true,
@@ -231,8 +276,19 @@ export async function handler(params) {
     };
   }
 
-  // Guard: refuse to delete a branch attached to an active worktree
-  const worktreeBranches = getWorktreeBranches(opts);
+  // Guard: the base and the default branch are never a ship's branch.
+  if (branch === base || branch === (detectDefaultBranch(opts) || "main")) {
+    clearShipState(cwd);
+    return { success: false, error: `'${branch}' is the base or default branch, not a shipped branch. Nothing was deleted.`, cleaned: [], warnings: [] };
+  }
+
+  // Guard: refuse to delete a branch attached to an active worktree. This checkout is the main
+  // working tree (guard above) and does not count: it moves to the base below.
+  const worktreeBranches = getWorktreeBranches(opts, { linkedOnly: true });
+  if (!worktreeBranches) {
+    clearShipState(cwd);
+    return { success: false, error: `The worktree list could not be read, so it is unknown whether '${branch}' is in use. Nothing was deleted.`, cleaned: [], warnings: [] };
+  }
   if (worktreeBranches.has(branch)) {
     clearShipState(cwd);
     return {
@@ -245,6 +301,11 @@ export async function handler(params) {
 
   // Record the branch we're on before any checkout, so we can restore it
   const branchBeforeCleanup = git("rev-parse --abbrev-ref HEAD", opts);
+
+  // No remote: ship_release merged into the local base itself, so there is no
+  // origin to sync from, compare against or delete a branch on.
+  const noRemote = repoMode === "git-no-remote";
+  const proof = deletionProof(branch, base, noRemote, opts);
 
   // Guard: verify we're on base branch
   const current = branchBeforeCleanup;
@@ -268,9 +329,6 @@ export async function handler(params) {
   // we are already on ${base} — otherwise a ship that ends on main leaves local
   // main stale ("ship succeeded but main not updated locally").
   // See skills/do-ship/deep-knowledge/cleanup.md §2.
-  // No remote: ship_release merged into the local base itself, so there is no
-  // origin to sync from, compare against or delete a branch on.
-  const noRemote = repoMode === "git-no-remote";
   if (!noRemote) {
     try {
       gitArgs(["pull", "--ff-only", "origin", base], { ...opts, timeout: NETWORK_TIMEOUT });
@@ -292,23 +350,35 @@ export async function handler(params) {
     }
   }
 
-  // Verify remote branch is gone (merge step should have deleted it)
-  const remoteBranch = noRemote ? null : gitTry(["ls-remote", "--heads", "origin", branch], { ...opts, timeout: NETWORK_TIMEOUT });
-  if (remoteBranch) {
-    try {
-      gitArgs(["push", "origin", "--delete", branch], { ...opts, timeout: NETWORK_TIMEOUT });
-      cleaned.push(`remote-branch:${branch}`);
-    } catch {
-      warnings.push(`Could not delete remote branch ${branch} — may already be deleted`);
+  if (!proof.ok) {
+    warnings.push(`Branch '${branch}' was kept: ${proof.reason}. Ship what is missing or delete the branch by hand.`);
+  } else {
+    // The merge step should have deleted the remote branch already. The lease pins the checked
+    // tip: a push that arrived since then makes the delete fail instead of losing that commit.
+    if (proof.remote) {
+      try {
+        gitArgs(["push", `--force-with-lease=refs/heads/${branch}:${proof.remote}`, "origin", "--delete", branch], { ...opts, timeout: NETWORK_TIMEOUT });
+        cleaned.push(`remote-branch:${branch}`);
+        dropTracking(branch, opts);
+      } catch (e) {
+        warnings.push(`Remote branch ${branch} was not deleted: ${String(e.stderr || e.message || e).trim().split("\n")[0]}`);
+      }
+    } else if (!noRemote) {
+      dropTracking(branch, opts);
     }
-  }
 
-  // Delete local branch
-  try {
-    gitArgs(["branch", "-D", branch], opts);
-    cleaned.push(`local-branch:${branch}`);
-  } catch {
-    warnings.push(`Local branch ${branch} not found or already deleted`);
+    if (!proof.local) {
+      warnings.push(`Local branch ${branch} not found or already deleted`);
+    } else if (gitTry(["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], opts) !== proof.local) {
+      warnings.push(`Local branch ${branch} moved during the cleanup and was kept`);
+    } else {
+      try {
+        gitArgs(["branch", "-D", branch], opts);
+        cleaned.push(`local-branch:${branch}`);
+      } catch (e) {
+        warnings.push(`Local branch ${branch} was not deleted: ${String(e.stderr || e.message || e).trim().split("\n")[0]}`);
+      }
+    }
   }
 
   // Prune
@@ -333,12 +403,12 @@ export async function handler(params) {
   // the worktree was left untouched — its changes are NOT on main.
   for (const wt of dirtySessionWorktrees(opts)) {
     warnings.push(
-      `WARNING: session worktree '${wt.path}' (branch '${wt.branch || "detached"}') still has ${wt.changes} uncommitted change(s) AFTER ship. These changes were NOT included in this ship — inspect the worktree and commit-or-discard before archiving the session.`
+      `WARNING: session worktree '${wt.path}' (branch '${wt.branch || "detached"}') ${wt.unreadable ? "could not be read (git status failed), so uncommitted changes are unknown" : `still has ${wt.changes} uncommitted change(s)`} AFTER ship. These changes were NOT included in this ship — inspect the worktree and commit-or-discard before archiving the session.`
     );
   }
 
-  // Restore the original branch if we switched away from a non-base branch
-  if (branchBeforeCleanup && branchBeforeCleanup !== base && branchBeforeCleanup !== branch) {
+  // Restore the original branch if we switched away from one that still exists
+  if (branchBeforeCleanup && branchBeforeCleanup !== base && (branchBeforeCleanup !== branch || !proof.ok)) {
     try {
       gitArgs(["checkout", branchBeforeCleanup], opts);
       cleaned.push(`restored:${branchBeforeCleanup}`);
@@ -354,6 +424,7 @@ export async function handler(params) {
     branchBeforeCleanup,
     cleaned,
     warnings,
+    ...(proof.ok ? {} : { branchKept: { branch, reason: proof.reason } }),
     porcelain: porcelainLines(cwd),
     ...lockFields,
   };

@@ -46,6 +46,11 @@ const rulesToApply = applyArg
       .filter(Boolean)
   : null;
 
+if (rulesToApply && require('../hooks/lib/environment').isCloud()) {
+  process.stderr.write(`${require('../hooks/lib/cloud-profile').lost('an allow rule in ~/.claude/settings.json')}\n`);
+  process.exit(1);
+}
+
 const PROJECTS_DIR = path.join(os.homedir(), '.claude', 'projects');
 const SETTINGS_FILE = path.join(os.homedir(), '.claude', 'settings.json');
 const CUTOFF = Date.now() - days * 24 * 60 * 60 * 1000;

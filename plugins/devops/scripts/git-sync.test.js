@@ -108,7 +108,7 @@ describe("uncommitted work", () => {
     expect(fs.readFileSync(tipFile, "utf8")).toBe("abc refs/heads/main");
   });
 
-  test("a conflicting overlap is reported (⚠) and the user's work stays safe in the wip commit", async () => {
+  test("a conflicting overlap is reported (⚠) and the user's work is uncommitted again", async () => {
     const { root, wt, other } = await makeWorld();
     await advanceOrigin(other, "base.txt", "base, edited on main\n", "main edits base.txt");
 
@@ -116,7 +116,8 @@ describe("uncommitted work", () => {
     const report = await runSync(wt, path.join(root, "result"));
 
     expect(report).toContain("⚠ origin/main → feature");
-    expect(await git(wt, ["log", "-1", "--format=%s"])).toBe("wip(sync): park work before merging origin/main");
+    expect(await git(wt, ["log", "--format=%s"])).not.toContain("wip(sync)");
+    expect(await git(wt, ["diff", "--name-only"])).toBe("base.txt");
     expect(read(wt, "base.txt")).toBe("base, edited in the worktree\n");
   });
 

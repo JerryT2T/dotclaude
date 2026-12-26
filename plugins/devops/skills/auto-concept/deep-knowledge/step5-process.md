@@ -74,7 +74,7 @@ judges the drift against the plan on the merged working tree.
    path}]` inline; a `design` template iteration instead carries a
    top-level `attachments` object keyed by slot (`general`, `design-{id}`,
    `{screenId}`, `view-{id}`, `anno-{id}`, `{decisionId}-note}` — see
-   `deep-knowledge/templates-design-wiring.md` § Decision schema (design branch) — walk
+   `deep-knowledge/templates-design-screens.md` § Decision schema (design branch) — walk
    every key and treat each entry the same as an inline one. Both shapes
    are already persisted by the bridge at
    `.claude/concepts/{date}-{slug}/attachments/<id>` (§ Bridge server §
@@ -106,7 +106,7 @@ close-out. When the user still says a submission was an accident:
 
 **Favourite and user pins (design rounds with ≥2 designs):** the payload
 always carries `favorite` (a design id or `null`) and `userPins[]`
-(`templates-design-wiring.md` § Decision schema). A favourite can only be
+(`templates-design-screens.md` § Decision schema). A favourite can only be
 set on a round marked `data-design-set="alternatives"`; on a `topics` or
 unmarked round `favorite` is always `null` — read the comments per topic
 instead, there is no starting point to pick.
@@ -212,7 +212,7 @@ to learn how far the dead run got.
 checkpoint is indistinguishable from a legacy stand-alone ship submission, and
 a resumed session that reads it as one verifies the PR, calls the job done and
 never runs part C — leaving the concept files, the durable store and
-`.claude/concept-active.json` behind as a phantom resume hint.
+the state file behind as a phantom resume hint.
 
 **And on the receiving end: verify, never trust.** When you resume a run that
 has checkpoints (`ss.concept.resume` hands you the mandate, or `GET /recovery`
@@ -231,7 +231,7 @@ never re-run a completed step. The checkpoint records what the previous run
    a variant or a note already settled; `decision-modes.md` § Rules):
    ```bash
    node "{plugin-root}/scripts/concept-drift.js" --capture \
-        --state "{session-cwd}/.claude/concept-active.json" --owner {owner} --sha <section's data-reality-head>
+        --state "{state}" --sha <section's data-reality-head>
    ```
    The commit to pin is the one that round was generated from, and the round
    carries it itself in `data-reality-head` — so this works from a resumed

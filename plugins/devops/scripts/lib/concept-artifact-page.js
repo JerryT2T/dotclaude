@@ -50,6 +50,9 @@
  * positions) belongs to the tab that wrote it. */
 var CA_SYNC_RE = /^(input|text|range|select):/;
 
+/* The round a key belongs to: `text:i3:…`, `input:i3:…` (§ State Persistence). */
+var ROUND_KEY = /^(?:input|text|range|select):i(\d+):/;
+
 function caIsText(k) { return k.indexOf('text:') === 0; }
 
 /**
@@ -361,7 +364,9 @@ function installConceptArtifact(win, opts) {
 
   // --- drafts --------------------------------------------------------------
   var slug = null;
+  var stateKey = '';   // the engine's own key: its slug is an ASCII form of the page name
   function storageKey() {
+    if (stateKey) return stateKey;
     if (slug != null) return 'concept-state-' + slug;
     try { return 'concept-state-' + win.location.pathname.split('/').pop().replace('.html', ''); } catch (e) { return ''; }
   }
@@ -396,6 +401,7 @@ function installConceptArtifact(win, opts) {
   }
   function postDraft(payload) {
     if (payload.slug != null) slug = String(payload.slug);
+    if (typeof payload.storage_key === 'string') stateKey = payload.storage_key;
     meta = { slug: payload.slug || '', page_version: payload.page_version || '', iteration: payload.iteration || '' };
     var st = payload.state || {};
     var cl = {};
@@ -405,6 +411,11 @@ function installConceptArtifact(win, opts) {
       if (!CA_SYNC_RE.test(k)) return;
       var v = st[k];
       if (same(v, lastState[k])) return;
+      // The first save of a round writes every choice, touched or not: one that
+      // still has its authored value is no opinion and beats nobody's answer.
+      // Nor is a choice the engine only moved to its round-1 key (old page).
+      if (lastState[k] === undefined && !caIsText(k)
+        && (isAuthored(k, v) || same(v, lastState[k.replace(/^(\w+):i1:/, '$1:')]))) return;
       if (caIsText(k) && v === '' && !cl[k]) return;   // not a deliberate clear: no opinion
       stamps[k] = now;
       if (cl[k]) clears[k] = now; else delete clears[k];
@@ -446,10 +457,9 @@ function installConceptArtifact(win, opts) {
       var q = function (sel) { return (live && live.querySelector(sel)) || doc.querySelector(sel); };
       var parts = k.split(':');
       var type = parts.shift();
+      if (ROUND_KEY.test(k)) parts.shift();
       var id = parts.join(':');
       if (type === 'text') {
-        var m = /^i([^:]+):([\s\S]*)$/.exec(id);
-        if (m) id = m[2];
         return q('[data-comment="' + cssq(id) + '"]') || q('textarea[id="' + cssq(id) + '"], input[id="' + cssq(id) + '"]')
           || q('input[type="hidden"][name="' + cssq(id) + '"]');
       }
@@ -460,6 +470,25 @@ function installConceptArtifact(win, opts) {
       }
       return q('[id="' + cssq(id) + '"], [name="' + cssq(id) + '"]');
     } catch (e) { return null; }
+  }
+  function isAuthored(k, v) {
+    var el = elementFor(k);
+    if (!el) return false;
+    if (k.indexOf('input:') === 0) return el.defaultChecked === v;
+    if (k.indexOf('range:') === 0) return el.defaultValue === v;
+    var o = Array.prototype.filter.call(el.options || [], function (x) { return x.defaultSelected; })[0] || (el.options || [])[0];
+    return !!o && o.value === v;
+  }
+  // The store keeps every round's drafts. A key of another round (`input:i1:…`
+  // while round 2 is live) must not touch this round's control of the same name;
+  // a round control's key without a number (older page) only counts in round 1.
+  function ofOtherRound(k) {
+    var live = liveRound();
+    var m = ROUND_KEY.exec(k);
+    if (m) return !!live && Number(m[1]) !== live;
+    if (caIsText(k) || live <= 1) return false;
+    var el = elementFor(k);
+    return !!(el && typeof el.closest === 'function' && el.closest('section[data-iteration]'));
   }
   var deferred = false;
   var SAFE_KEY = /^[^"'\\[\]\n\r<>`]{1,400}$/;
@@ -477,7 +506,7 @@ function installConceptArtifact(win, opts) {
       if (w.tab === LOAD) return;
       // Keys come from other viewers: the engine's restore builds selectors
       // from them unescaped, so a quote or bracket would break it for everyone.
-      if (!SAFE_KEY.test(k)) return;
+      if (!SAFE_KEY.test(k) || ofOtherRound(k)) return;
       if (!(w.s > Math.max(stamps[k] || 0, seen[k] || 0))) return;
       if (same(local[k], w.v)) { seen[k] = w.s; lastState[k] = w.v; return; }
       var el = elementFor(k);

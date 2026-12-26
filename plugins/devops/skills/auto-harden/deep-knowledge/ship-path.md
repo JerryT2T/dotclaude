@@ -8,7 +8,10 @@ What `scripts/ship-harden.js` implements for `--invoked-by=ship` (`SKILL.md`
    changed lines: `git -C <cwd> diff -U0 origin/<base>...HEAD -- <files>` plus
    the uncommitted diff of the same files (`<cwd>` = `--cwd`, else the
    session's cwd; the fixes of step 4 edit files under that same `<cwd>`). Deleted files and generated/vendor
-   paths drop out. Empty → return `{ applicable: false, reason: "empty diff" }`.
+   paths drop out. Empty → return `{ applicable: false, checked: true, reason: "empty diff" }`.
+   No `origin/<base>`, no merge base or a failing diff → `{ applicable: false,
+   checked: false, reason: "not checked: …" }`: no check ran, the secret check
+   (H3) included — never a pass.
 2. **Static, inline, bounded.** Read the hunks, grep the added lines — no
    agents, no browser, no network, no test run (the ship's `ship_build`
    runs the suite on the result in its Step 2). Budget ~60 s and ≤ 40 files;
@@ -18,8 +21,8 @@ What `scripts/ship-harden.js` implements for `--invoked-by=ship` (`SKILL.md`
 
    | id | Finding | Mechanical fix |
    |---|---|---|
-   | H1 | focused test left in: `.only(`, `fit(`, `fdescribe(` in a test file — it silently disables the rest of the suite | drop `.only` / the `f` |
-   | H2 | `debugger;` statement in source | delete the line |
+   | H1 | focused test left in: a bare `.only(`, `fit(`, `fdescribe(` call in a JS/TS test file (not after `.`, `$`, a word character or `function`) — it silently disables the rest of the suite | drop `.only` / the `f`, only when the call has a title string and the file has no own helper of that name; else report |
+   | H2 | `debugger;` statement in JS/TS source | delete the line, unless it is the body of an `if`/`else`/arrow, a semicolon-less neighbour could join, or it may be markup text |
    | H3 | secret-shaped literal (`(api[_-]?key\|secret\|token\|password)\s*[:=]\s*['"][^'"\s]{16,}`, a PEM header) | none — report FIRST |
    | H4 | empty catch without a comment (`catch {}`, `catch (e) {}`, `except: pass`) | none — the intent is unknown |
    | H5 | new skipped test (`.skip(`, `xit(`, `xdescribe(`, `@pytest.mark.skip`) | none |
@@ -27,11 +30,13 @@ What `scripts/ship-harden.js` implements for `--invoked-by=ship` (`SKILL.md`
    | H7 | new `TODO`/`FIXME`/`XXX`/`HACK` | none |
 
    A `mechanical` fix invents nothing: it only deletes what the finding names.
+   Strings, comments, regexes and multi-line templates are never touched, nor is
+   a file that is not valid UTF-8; line endings stay as they were.
 4. **Apply** the mechanical fixes — unless `$STRICT=1`, then apply none and
    report every finding (the ship's scope is what the user asked for; a
    drive-by line change is not).
 5. **Return** to the caller and stop:
-   `{ applicable, fixed: [{ id, file, line, change }], findings: [{ id, file, line, detail }], skipped: [...] }`.
+   `{ applicable, checked, fixed: [{ id, file, line, change }], findings: [{ id, file, line, detail }], skipped: [...] }`.
    No completion card, no AskUserQuestion, no session-title change, no
    commit — /do-ship owns the turn and lands the fixes with the ship.
 6. **Never blocks.** A finding is never a gate. The only red that stops a

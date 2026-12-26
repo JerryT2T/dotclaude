@@ -67,7 +67,8 @@ is not an end either — the limits are the job.
      with the prompt `BURN_RESUME: window reset`, a second one at
      `resumeCronRetry` with the same prompt (the first may fire into an
      account that is still limited), then `B state resume-cron
-     --for=<resumeAt> --job=<jobId>`. Report "pausiert bis `resumeAtLocal`"
+     --for=<resumeAt> --job=<jobId>`. Report "pausiert bis `resumeAtLocal`,
+     weil dann das volle 5h-Fenster zurückgesetzt wird"
      (`resumeCron: null`: "— mit »weiter« geht es danach weiter") and end
      the turn. A pause is never the end of the burn.
    - `finish` — leave the loop (step 5). `reason` says why: `week-target`

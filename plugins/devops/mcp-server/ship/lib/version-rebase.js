@@ -23,9 +23,12 @@
  */
 
 import { readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { gitArgs, gitTry, dirtyState } from "./git.js";
 import { readVersion, bumpVersion, updateVersionFiles, verifyVersionFiles } from "./version.js";
+
+const { splitHunks } = createRequire(import.meta.url)("../../../hooks/lib/git-sync-conflicts.js");
 
 /** Files a version bump and its CHANGELOG entry touch. */
 export const VERSION_FILE_RE = /(^|\/)(CHANGELOG\.md|README\.md|package\.json|package-lock\.json|plugin\.json|marketplace\.json)$/;
@@ -81,19 +84,13 @@ export function resolveVersionConflicts(content, file) {
   const lines = content.split(/\r?\n/);
   const out = [];
   const isChangelog = /(^|\/)CHANGELOG\.md$/.test(file);
-  let i = 0;
-  while (i < lines.length) {
-    if (!lines[i].startsWith("<<<<<<<")) { out.push(lines[i]); i++; continue; }
-    const up = []; const base = []; const ours = [];
-    let part = up;
-    i++;
-    for (; i < lines.length && !lines[i].startsWith(">>>>>>>"); i++) {
-      if (lines[i].startsWith("|||||||")) { part = base; continue; }
-      if (lines[i].startsWith("=======")) { part = ours; continue; }
-      part.push(lines[i]);
-    }
-    if (i >= lines.length) return null; // unterminated hunk
-    i++; // skip >>>>>>>
+  const parts = splitHunks(lines);
+  // No hunk at all: one side deleted the file, or git took it for binary. Not a version collision.
+  if (!parts || parts.every((p) => typeof p === "string")) return null;
+  for (const p of parts) {
+    if (typeof p === "string") { out.push(p); continue; }
+    const { ours: up, theirs: ours } = p; // first side = the base being rebased onto
+    const base = p.base || [];
     const upText = up.join(eol);
     const oursText = ours.join(eol);
     if (normVersions(upText) === normVersions(oursText) && onlyProjectVersionLinesDiffer(up, ours)) {
@@ -113,10 +110,13 @@ export function resolveVersionConflicts(content, file) {
   return resolved;
 }
 
-function unmergedFiles(opts) {
-  const raw = gitTry(["diff", "--name-only", "--diff-filter=U"], opts) || "";
-  return raw.split("\n").filter(Boolean);
+/** Conflicted paths, repo-root relative and verbatim: without -z git quotes a non-ASCII name. */
+export function unmergedFiles(opts) {
+  return (gitTry(["diff", "--name-only", "-z", "--diff-filter=U"], opts) || "").split("\0").filter(Boolean);
 }
+
+/** The pathspec of exactly this repo-root relative path, from any directory: no `[a]` glob. */
+export const exactly = (f) => `:(top,literal)${f}`;
 
 function versionAt(ref, file, opts) {
   const raw = gitTry(["show", `${ref}:./${file}`], opts);
@@ -177,7 +177,7 @@ export function rebaseVersionFiles({ upstream, cwd }) {
       const next = resolveVersionConflicts(readFileSync(abs, "utf8"), f);
       if (next === null) { restore(); return { ok: false, reason: "non-version-hunk", files: [f] }; }
       writeFileSync(abs, next);
-      gitArgs(["add", "--", `:/${f}`], opts);
+      gitArgs(["add", "--", exactly(f)], opts);
       resolved.add(f);
     }
     done = run(["rebase", "--continue"]);

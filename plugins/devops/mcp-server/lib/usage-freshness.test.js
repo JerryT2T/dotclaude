@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import {
   assessFreshness,
+  ageSnapshot,
   isLiveSnapshot,
   describeScrapeFailure,
   pickNewestVersionScript,
@@ -152,5 +153,14 @@ describe("swrEligible / ageSnapshot — the card never waits on a usage fetch", 
     expect(aged.weekly.resetInMinutes).toBe(2988);
     expect(s.session.resetInMinutes).toBe(120);
     expect(ageSnapshot(snap(200), NOW).session.resetInMinutes).toBe(0);
+  });
+});
+
+describe("weekly: null", () => {
+  const data = { timestamp: new Date(0).toISOString(), session: { pct: 10, resetInMinutes: 100 }, weekly: null };
+  test("is a live reading of the 5h window and stays null when aged", () => {
+    expect(isLiveSnapshot(data)).toBe(true);
+    expect(isLiveSnapshot({ ...data, session: null })).toBe(false);
+    expect(ageSnapshot(data, 60_000).weekly).toBeNull();
   });
 });

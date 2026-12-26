@@ -30,6 +30,8 @@ const path = require('path');
 const O = require('../hooks/lib/devops-optout');
 const { projectClaudeDir } = require('../hooks/lib/project-root');
 
+const { isCloud } = require('../hooks/lib/environment');
+const { lost } = require('../hooks/lib/cloud-profile');
 const KEY = 'devops@dotclaude';
 const DAY = 86400000;
 
@@ -134,10 +136,15 @@ function parseArgs(argv) {
 function main(argv) {
   const a = parseArgs(argv);
   if (!a) { process.stderr.write('usage: devops-optout.js off|on|status --scope session|project|global [--session <id>] [--cwd <dir>] [--json]\n'); return 2; }
+  const cloud = isCloud();
+  if (cloud && a.action !== 'status' && a.scope !== 'session') {
+    process.stderr.write(`${lost(`devops ${a.action} (${a.scope}); --scope session works here`)}\n`);
+    return 1;
+  }
   try {
     const r = run(a);
     const rel = r.file ? path.relative(a.cwd || process.cwd(), r.file) || r.file : '';
-    process.stdout.write((a.json ? JSON.stringify(r) : `devops ${r.state} (${r.scope})${rel ? ` · ${rel}` : ''}`) + '\n');
+    process.stdout.write((a.json ? JSON.stringify(r) : `devops ${r.state} (${r.scope})${rel ? ` · ${rel}` : ''}`) + (cloud && a.action === 'off' && !a.json ? ' · only until the container is replaced' : '') + '\n');
     return 0;
   } catch (e) {
     process.stderr.write(`${e.message}\n`);

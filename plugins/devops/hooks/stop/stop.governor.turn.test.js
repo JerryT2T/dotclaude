@@ -1,4 +1,4 @@
-import { describe, test, expect, beforeEach } from "vitest";
+import { describe, test, expect, vi, beforeEach, afterEach } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -9,11 +9,22 @@ const stop = require("./stop.governor.turn.js");
 const prompt = require("../user-prompt-submit/prompt.governor.resume.js");
 const T = require("../../scripts/governor/turn.js");
 const { paths } = require("../../scripts/governor/config.js");
+const adapters = require("../../scripts/governor/adapters");
 
 // #1386: the hooks record whether the turn runs.
 describe("governor turn flag", () => {
   let home;
   beforeEach(() => { home = fs.mkdtempSync(path.join(os.tmpdir(), "govturn-")); process.env.DOTCLAUDE_GOVERNOR_HOME = home; });
+  // The hooks are a no-op without an OS adapter (Windows only); the turn record itself is the same everywhere.
+  beforeEach(() => { vi.spyOn(adapters, "hasAdapter").mockReturnValue(true); });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  test("without an adapter the hooks write nothing", () => {
+    adapters.hasAdapter.mockReturnValue(false);
+    prompt.main({ session_id: "s1", cwd: home, prompt: "go" });
+    stop.main({ session_id: "s1" });
+    expect(T.readTurn(paths(home), "s1")).toBeNull();
+  });
 
   test("prompt marks running, stop marks idle with a timestamp, subagent stops are ignored", () => {
     const p = paths(home);

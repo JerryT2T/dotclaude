@@ -28,14 +28,14 @@ afterAll(cleanupWorlds);
 // was charged the whole group's wall clock (65-75 s measured) and timed out on
 // a loaded machine although each test alone takes a sixth of that.
 describe("conflict reporting", () => {
-  test("auto-resolves a whitespace-only conflict instead of asking for help", async () => {
+  test("auto-resolves a trailing-whitespace-only conflict instead of asking for help", async () => {
     const { root, wt, other } = await makeWorld();
-    // Same line touched on both sides, but the worktree only re-indented it —
-    // that is the "one side is whitespace-identical to base" trivial case.
+    // Same line touched on both sides, but the worktree only left trailing
+    // blanks on it — nothing of meaning is lost by taking main's rewrite.
     await advanceOrigin(other, "base.txt", "BASE\n", "main rewrites the line");
 
-    write(wt, "base.txt", "  base\n");
-    await commitAll(wt, "worktree only re-indents the line");
+    write(wt, "base.txt", "base  \t\n");
+    await commitAll(wt, "worktree only adds trailing whitespace");
 
     const report = await runSync(wt, path.join(root, "result"));
 
@@ -43,16 +43,35 @@ describe("conflict reporting", () => {
     expect(report).toContain("auto-resolved");
     expect(report).not.toContain("⚠");
     // main's content won, and the merge is committed — no markers left behind.
-    expect(read(wt, "base.txt")).toContain("BASE");
+    expect(read(wt, "base.txt")).toBe("BASE\n");
     expect(await git(wt, ["status", "--porcelain"])).toBe("");
+  });
+
+  test("an indentation change is meaning, not whitespace: ⚠, never thrown away", async () => {
+    const { root, wt, other } = await makeWorld();
+    const py = last => `def f(xs):\n    for x in xs:\n        g(x)\n${last}\n`;
+    await advanceOrigin(other, "f.py", py("        done(1)"), "main adds f.py");
+    await git(wt, ["pull", "--quiet", "origin", "main"]);
+    // The branch moves done() out of the loop, main edits the same line.
+    write(wt, "f.py", py("    done(1)"));
+    await commitAll(wt, "dedent done()");
+    await advanceOrigin(other, "f.py", py("        done(2)"), "main edits done()");
+    const before = await git(wt, ["rev-parse", "HEAD"]);
+
+    const report = await runSync(wt, path.join(root, "result"));
+
+    expect(report).toContain("⚠ origin/main → feature: 1 file(s) with ambiguous conflicts");
+    expect(report).toContain("f.py");
+    expect(await git(wt, ["rev-parse", "HEAD"])).toBe(before);
+    expect(read(wt, "f.py")).toBe(py("    done(1)"));
   });
 
   test("rolls the merge back when the auto-resolved commit cannot be made", async () => {
     const { root, wt, other } = await makeWorld();
     await advanceOrigin(other, "base.txt", "BASE\n", "main rewrites the line");
 
-    write(wt, "base.txt", "  base\n");
-    await commitAll(wt, "worktree only re-indents the line");
+    write(wt, "base.txt", "base  \n");
+    await commitAll(wt, "worktree only adds trailing whitespace");
 
     // Same whitespace conflict as above, but the commit at the end of the
     // auto-resolve path cannot be made: signing is demanded and the signing
@@ -79,7 +98,7 @@ describe("conflict reporting", () => {
     // gate does not read this worktree as busy and mute every future sync.
     expect(fs.existsSync(await git(wt, ["rev-parse", "--path-format=absolute", "--git-path", "MERGE_HEAD"]))).toBe(false);
     expect(await git(wt, ["status", "--porcelain"])).toBe("");
-    expect(read(wt, "base.txt")).toBe("  base\n");
+    expect(read(wt, "base.txt")).toBe("base  \n");
   });
 
   test("an ambiguous conflict is reported with its file list and aborted cleanly", async () => {

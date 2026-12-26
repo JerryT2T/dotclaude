@@ -186,6 +186,36 @@ describe('24 h review: atomic writer, sweep, cheap sampling', () => {
     expect(fs.readdirSync(p.turns)).toEqual(['new.json']);
     expect(fs.readdirSync(p.waiters)).toEqual(['new.json']);
   });
+  it('sweep removes what ended sessions left behind after 30 days, never the run logs', () => {
+    const now = Date.now();
+    const put = (rel, days) => {
+      const f = path.join(p.home, rel);
+      fs.mkdirSync(path.dirname(f), { recursive: true });
+      fs.writeFileSync(f, '1');
+      fs.utimesSync(f, new Date(now - days * 86400000), new Date(now - days * 86400000));
+    };
+    for (const d of ['explained', 'load-wait', 'resumed', 'reports']) { put(`${d}/old`, 31); put(`${d}/new`, 20); }
+    fs.mkdirSync(p.logs, { recursive: true });
+    for (const [n, days] of [['resume-a.log', 31], ['resume-b.log', 20], ['run-x.jsonl', 31]]) put(path.relative(p.home, path.join(p.logs, n)), days);
+    expect(St.sweep(p, now)).toMatchObject({ stale: 5, total: 5 });
+    expect(fs.readdirSync(path.join(p.home, 'explained'))).toEqual(['new']);
+    expect(fs.readdirSync(p.logs).sort()).toEqual(['resume-b.log', 'run-x.jsonl']);
+  });
+  it('a lock that is busy for a moment ends neither the heartbeat nor the watcher', () => {
+    expect(St.acquireLock(p, { pid: 11, version: '1.0.0', now: 1000, alive: () => true })).toMatchObject({ ok: true });
+    const busy = () => { throw Object.assign(new Error('busy'), { code: 'EBUSY' }); };
+    const nodeFs = require('fs');
+    for (const fn of ['renameSync', 'readFileSync']) {
+      const real = nodeFs[fn];
+      nodeFs[fn] = busy;
+      try { expect(St.heartbeat(p, 11, '1.0.0', 2000)).toBe(true); } finally { nodeFs[fn] = real; }
+    }
+    expect(St.heartbeat(p, 11, '1.0.0', 3000)).toBe(true);
+    expect(St.readJson(p.lock).heartbeat).toBe(3000);
+    expect(St.heartbeat(p, 12, '1.0.0', 4000)).toBe(false);
+    fs.unlinkSync(p.lock);
+    expect(St.heartbeat(p, 11, '1.0.0', 5000)).toBe(false);
+  });
   it('sweep drops expired one-shot passes and keeps fresh ones', () => {
     const now = Date.now();
     const own = (command) => ({ session: 'A', cwd: dir, command });

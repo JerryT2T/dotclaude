@@ -10,7 +10,7 @@
  *   session that stalled — the same relaunch the autonomous watchdog's
  *   `resume` action does; the `prompt.burn.resume` hook turns the prompt into
  *   the resume. Then it drops the trigger record and removes its own job.
- *   Nothing stalled → only the cleanup. Never throws; no model tokens.
+ *   Nothing stalled → only the cleanup. A launch that failed is tried again 10 minutes later, three times. Never throws; no model tokens.
  *
  *   Stalled = a registered session that has not finished, whose state file
  *   still exists, whose Claude session is not live, and whose last heartbeat
@@ -27,6 +27,8 @@ const { spawn } = require('child_process');
 const ba = require('./burn-activity.js');
 
 const STALL_MS = 10 * 60_000;
+const RETRY_MS = 7 * 60_000; // plus the fire buffer of armResumeOs: 10 minutes
+const RETRY_MAX = 3;
 const PROMPT = 'BURN_RESUME: the usage window has reset, continue the burn';
 
 /** Burn sessions that stopped beating and have unfinished work, one per project. */
@@ -77,17 +79,25 @@ function triggerMatches(trigger, name, now) {
 
 /**
  * @param {{file?:string, now?:number, exists?:Function, spawnFn?:Function, unregister?:Function, dryRun?:boolean, name?:string}} [o]
- * @returns {Promise<{ok:boolean, stalled:number, launched:string[], cleared:boolean, kept?:boolean}>}
+ * @returns {Promise<{ok:boolean, stalled:number, launched:string[], cleared:boolean, kept?:boolean, retryAt?:string}>}
  */
-async function run({ file = ba.activityFile(), now = Date.now(), exists, spawnFn, platform, unregister, dryRun = false, name: jobName = ba.resumeJobName(), resolve, alive, env } = {}) {
+async function run({ file = ba.activityFile(), now = Date.now(), exists, spawnFn, platform, unregister, dryRun = false, name: jobName = ba.resumeJobName(), resolve, alive, env, io, command } = {}) {
   const trigger = (ba.read(file) || {}).resumeTrigger;
   const matches = triggerMatches(trigger, jobName, now);
   const stalled = matches ? stalledSessions({ file, now, exists, alive }) : [];
   const launched = [];
   if (!dryRun) for (const s of stalled) if (await launch(s.project, { spawnFn, platform, resolve, env })) launched.push(s.project);
-  // Any stalled session that could not be relaunched keeps the record and the job: the next fire
-  // retries it (relaunched ones are live by then and are skipped).
-  if (launched.length < stalled.length) return { ok: true, stalled: stalled.length, launched, cleared: false, kept: !dryRun };
+  // The job is a one-shot: a stalled session that could not be relaunched needs a new fire time, at
+  // most RETRY_MAX times (relaunched ones are live by then and are skipped).
+  if (launched.length < stalled.length) {
+    if (dryRun) return { ok: true, stalled: stalled.length, launched, cleared: false, kept: false };
+    const retry = (trigger.retry || 0) + 1;
+    let armed = null;
+    if (retry <= RETRY_MAX) {
+      try { armed = ba.armResumeOs({ session: trigger.owner, at: new Date(now + RETRY_MS).toISOString(), now, file, name: jobName, io, command, retry }); } catch { /* not armed */ }
+    }
+    if (armed && armed.ok) return { ok: true, stalled: stalled.length, launched, cleared: false, kept: true, retryAt: armed.fireAt };
+  }
   let cleared = false;
   if (!dryRun) {
     if (matches) { try { cleared = ba.clearResume({ file, now }).cleared; } catch { /* nothing to clear */ } }
@@ -96,7 +106,7 @@ async function run({ file = ba.activityFile(), now = Date.now(), exists, spawnFn
   return { ok: true, stalled: stalled.length, launched, cleared };
 }
 
-module.exports = { STALL_MS, PROMPT, stalledSessions, launch, run };
+module.exports = { STALL_MS, RETRY_MAX, PROMPT, stalledSessions, launch, run };
 
 if (require.main === module) {
   try {

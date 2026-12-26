@@ -91,9 +91,16 @@ const MCP_TOKEN = 'mcp';
 // on nearly every ship (state file stuck at `watching`, surfaced as "watcher
 // process died" session after session). They all sit in the plugin's
 // `scripts/` directory, while MCP servers sit in `mcp-server/`, so a cache
-// path whose script lives under `scripts/` is exempt as a class.
+// path whose script lives under `scripts/` is exempt as a class. The same holds
+// for `hooks/` (deferred-worker.js, cache-rebuild-runner.js: killed mid-copy they
+// leave a half-written plugin) and for the ship's hygiene-worker.js.
 // Matched on the normalized (slashes + lowercase) command line.
-const PLUGIN_SCRIPT_RE = /\.claude\/plugins\/cache\/[^\s"']*?\/scripts\//;
+const PLUGIN_SCRIPT_RE = /\.claude\/plugins\/cache\/[^\s"']*?\/(?:(?:scripts|hooks)\/|mcp-server\/ship\/hygiene-worker\.js)/;
+
+// What starts an MCP server from the plugin cache. Anything else that carries a
+// cache path (an editor, a browser showing a file of it) is not a server, unless
+// its own binary lives in the cache.
+const RUNTIME_RE = /^(?:node|bunx?|deno|npx|npm|uvx?|py|pythonw?[\d.]*|cmd|powershell|pwsh|bash|sh|java|ruby|dotnet|docker)(?:\.exe)?$/;
 
 // A currently-live process is considered a "live Claude root" for census
 // purposes when its name is exactly one of these...
@@ -297,9 +304,16 @@ function isClaudeMcpServer(proc) {
   // Never classify a plugin background script (scripts/*) as a reapable MCP
   // server — they are detached on purpose and must outlive their spawner.
   if (PLUGIN_SCRIPT_RE.test(cmd)) return false;
-  if (cmd.includes(CACHE_PATH_FRAGMENT)) return true;
-  const hasNpxMarker = NPX_FRAGMENTS.some((frag) => cmd.includes(frag));
-  return hasNpxMarker && cmd.includes(MCP_TOKEN);
+  const cacheAt = cmd.indexOf(CACHE_PATH_FRAGMENT);
+  if (cacheAt !== -1) {
+    const name = String(proc.name || '').toLowerCase();
+    return !name || RUNTIME_RE.test(name) || cmd.includes(`/${name}`, cacheAt);
+  }
+  // Only what npx runs counts, not a user folder in front of the marker.
+  return NPX_FRAGMENTS.some((frag) => {
+    const at = cmd.indexOf(frag);
+    return at !== -1 && cmd.includes(MCP_TOKEN, at + frag.length);
+  });
 }
 
 // ---------------------------------------------------------------------------

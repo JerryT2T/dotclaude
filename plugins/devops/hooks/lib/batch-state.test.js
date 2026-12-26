@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import {
   activate, deactivate, isModeActive, expiryReason, readMode,
-  appendNote, readNotes, countNotes, clearNotes, archiveNotes,
+  appendNote, readNotes, countNotes, clearNotes, archiveNotes, shareNotes, restoreNotes,
   touchActivity, readActivity,
   isMachinePrompt, isExpandedCommand, hasAttachment, attachmentRefs, detectActivation,
   startsWithMarker, stripMarker, looksLikeQuestion, validateMarker,
@@ -44,6 +44,9 @@ describe("machine prompts are never collected", () => {
   test.each([
     ["autonomous-mode autostart", "AUTONOMOUS_AUTOSTART: resume Step 5 with task=…"],
     ["worktree resume nudge", "AUTONOMOUS_RESUME: weiter"],
+    ["burn start timeout", "BURN_AUTOSTART: no answer — start the burn with the defaults"],
+    ["burn window resume", "BURN_RESUME: token-window reset reached"],
+    ["burn hold retry", "BURN_TICK: look again"],
     ["backlog-mode autostart", "RUN_BACKLOG_AUTOSTART: presence timeout. phase=presence, queue=1,2,3"],
   ])("%s (silent-turn gap)", (_label, prompt) => {
     expect(isMachinePrompt(prompt)).toBe(true);
@@ -209,6 +212,13 @@ describe("custom markers typed via the 'Sonstiges' option", () => {
       expect(startsWithMarker(t, "go")).toBe(false);
     }
     expect(stripMarker("go, ohne B3", "go")).toBe("ohne B3");
+  });
+
+  test("`go` glued into another word is not the marker", () => {
+    for (const t of ["Go-Live Checkliste fehlt", "go/no-go Liste ergänzen", "go.mod ist kaputt", "Go's Fehlerbehandlung ansehen"]) {
+      expect(startsWithMarker(t, "go")).toBe(false);
+    }
+    for (const t of ["go - mach X", "go. Und zwar", "go…", "go -- ohne B3"]) expect(startsWithMarker(t, "go")).toBe(true);
   });
 
   test("loadConfig migrates every stored marker to go and persists it", () => {
@@ -604,6 +614,24 @@ describe("detectActivation — the prompt that turns the mode on", () => {
       "Sammelmodus an, erste Notiz: der Header ist rot, zweite: die Filter-API fehlt",
     );
     expect(nl).toMatchObject({ activating: true, viaCommand: false, carriesContent: true });
+  });
+
+  test.each([
+    "<command-name>/devops:do-batch</command-name><command-args>on der Header ist rot und die Filter-API fehlt</command-args>",
+    "/do-batch der Header ist rot und die Filter-API fehlt",
+    "/devops:do-batch on der Header ist rot und die Filter-API fehlt",
+    "/do-batch soll der Header rot sein?",
+  ])("every form of the command carries its notes: %s", (t) => {
+    const d = detectActivation(t);
+    expect(d).toMatchObject({ activating: true, viaCommand: true, carriesContent: true });
+    expect(d.payload).toMatch(/^(der|soll der) Header/);
+  });
+
+  test("text beside an exit is no first note", () => {
+    for (const t of ["/do-batch off und dann den Header fixen", "/do-batch help was macht der Modus", "/devops:do-batch status bitte ausführlich zeigen"]) {
+      expect(detectActivation(t)).toMatchObject({ viaCommand: true, carriesContent: false });
+    }
+    expect(detectActivation("wir sollten /do-batch dokumentieren, der Text fehlt").activating).toBe(false);
   });
 
   test("another slash command with a long payload is not an activation", () => {
@@ -1114,5 +1142,58 @@ describe("session scope (#841)", () => {
 
   test("explicit /do-batch go adopts even foreign notes", () => {
     expect(classify({ text: "/do-batch go", marker: "los", modeActive: false, foreign: true })).toBe("execute");
+  });
+});
+
+describe("cloud: the copy of the notes outlives a replaced container", () => {
+  let base, shared;
+  const container = (name) => {
+    const dir = path.join(base, name, "repo");
+    fs.mkdirSync(path.join(dir, ".git"), { recursive: true });
+    return dir;
+  };
+  beforeEach(() => {
+    base = fs.mkdtempSync(path.join(os.tmpdir(), "batch-shared-"));
+    shared = path.join(base, "shared");
+    fs.mkdirSync(shared);
+  });
+  afterEach(() => fs.rmSync(base, { recursive: true, force: true }));
+  const texts = (dir) => readNotes(dir).map((n) => n.text);
+
+  test("a new container gets its notes back instead of overwriting the copy", () => {
+    const first = container("c1");
+    appendNote(first, "eins");
+    shareNotes(first, shared, "thread-a");
+    const second = container("c2");
+    expect(restoreNotes(second, "thread-a", shared)).toBe(true);
+    appendNote(second, "zwei");
+    shareNotes(second, shared, "thread-a");
+    expect(texts(second)).toEqual(["eins", "zwei"]);
+    expect(restoreNotes(second, "thread-a", shared)).toBe(false); // never over a local file
+  });
+
+  test("two threads on one repo keep their own copy", () => {
+    const a = container("a");
+    const b = container("b");
+    appendNote(a, "von A");
+    appendNote(b, "von B");
+    const copyA = shareNotes(a, shared, "thread-a");
+    const copyB = shareNotes(b, shared, "thread-b");
+    expect(copyA).not.toBe(copyB);
+    expect(restoreNotes(container("a2"), "thread-a", shared)).toBe(true);
+    expect(texts(path.join(base, "a2", "repo"))).toEqual(["von A"]);
+  });
+
+  test("archiving removes this collection's copy only, so nothing is restored twice", () => {
+    const a = container("a");
+    const b = container("b");
+    appendNote(a, "von A", Date.parse("2026-01-01T10:00:00Z"));
+    appendNote(b, "von B", Date.parse("2026-01-01T11:00:00Z"));
+    const copyA = shareNotes(a, shared, "thread-a");
+    const copyB = shareNotes(b, shared, "thread-b");
+    process.env.CLAUDE_CODE_REMOTE = "true";
+    try { archiveNotes(a, undefined, shared); } finally { delete process.env.CLAUDE_CODE_REMOTE; }
+    expect(fs.existsSync(copyA)).toBe(false);
+    expect(fs.existsSync(copyB)).toBe(true);
   });
 });

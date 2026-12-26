@@ -1,7 +1,7 @@
 'use strict';
 /**
  * @module wait-loop-match
- * @version 0.1.0
+ * @version 0.2.0
  * @plugin devops
  * @description Pure matcher for pre.waitloop.guard. Finds POSIX `until` / `while`
  *   loops that wait on something with no bound, or spin with no sleep.
@@ -26,6 +26,7 @@
  */
 
 const { prepare } = require('./crawl-guard-match');
+const { scanShell, maskOf } = require('./shell-scan');
 
 const BYPASS = /\bDEVOPS_ALLOW_UNBOUNDED_LOOP=1\b/;
 const KEYWORD = /\b(?:while|until|for|select|do|done)\b/g;
@@ -43,25 +44,24 @@ const HEREDOC_UNDER_TIMEOUT = /(?:^|[\s;&|(])g?timeout\s[^\n;|&]*\b(?:ba|z|da|k)
 /**
  * Same-length copies of `src`: `raw` without comments, `mask` also with quoted
  * text replaced by `_` (the quote characters stay, so `bash -c '…'` is findable).
+ * An unquoted `$(…)` stays visible in both.
  */
 function maskShell(src) {
   const raw = src.split('');
   const mask = src.split('');
-  let quote = null;
-  for (let i = 0; i < src.length; i++) {
-    const ch = src[i];
-    if (quote) {
-      if (ch === '\\' && quote === '"' && i + 1 < src.length) { mask[i] = '_'; mask[++i] = '_'; continue; }
-      if (ch === quote) { quote = null; continue; }
-      mask[i] = '_';
-      continue;
+  const put = (unit) => {
+    const text = maskOf(unit);
+    for (let i = 0; i < text.length; i++) mask[unit.start + i] = text[i];
+    for (const q of unit.quotes) { mask[q.open] = src[q.open]; mask[q.close] = src[q.close]; }
+    for (const c of unit.comments) for (let i = c.start; i < c.end; i++) raw[i] = ' ';
+    for (const s of unit.subs) {
+      if (s.quoted) continue;
+      put(s);
+      if (s.start > 0) mask[s.start - 1] = src[s.start - 1];
+      if (s.end < src.length) mask[s.end] = src[s.end];
     }
-    if (ch === '\\') { i++; if (i < src.length) mask[i] = '_'; continue; }
-    if (ch === "'" || ch === '"') { quote = ch; continue; }
-    if (ch === '#' && (i === 0 || /[\s;&|(]/.test(src[i - 1]))) {
-      for (; i < src.length && src[i] !== '\n'; i++) { raw[i] = ' '; mask[i] = ' '; }
-    }
-  }
+  };
+  put(scanShell(src));
   return { raw: raw.join(''), mask: mask.join('') };
 }
 

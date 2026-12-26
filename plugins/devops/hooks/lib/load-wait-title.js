@@ -71,6 +71,7 @@ function view(hook) {
 }
 
 function instruction(lead, call, thread) {
+  if (!thread && require('./environment').isCloud()) return ''; // no sidebar, no session tools
   const where = thread
     ? `${call} — on the thread's title (only deferred → ToolSearch "select:${require('./project-thread').RENAME_TOOL}" first)`
     : `Desktop app only: ${call} (only deferred → ToolSearch "select:${SET_TOOL}" first)`;

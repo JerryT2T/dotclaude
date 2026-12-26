@@ -5,6 +5,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { readTemplates } from "./templates-source.js";
 
 // Integration proof for the draft store: everything the user has typed and
 // NOT yet submitted must survive the bridge dying, a client that posts a blank
@@ -70,6 +71,19 @@ async function boot(port, root, htmlRel) {
 }
 
 const SLUG = "2026-09-05-draft-durability";
+// File names a page may have, with the slug an older page sends for them:
+// location.pathname, percent-encoded by the browser.
+const ODD_NAMES = ["2026-12-26-übersicht", "2026-12-26-öbersicht", "2026-12-26 übersicht!", "über*'()~", "概念 👉", "_x", "x".repeat(130), "100%"]
+  .map((name) => ({ name, sent: new URL(`http://h/${encodeURIComponent(name)}`).pathname.slice(1) }));
+/** The engine's own _draftSlug(), run from the templates. */
+const pageSlug = (() => {
+  const md = readTemplates();
+  const at = md.indexOf("function _draftSlug(");
+  if (at < 0) return (n) => encodeURIComponent(n);
+  const src = md.slice(at, md.indexOf("\n}", at) + 2);
+  const fn = new Function(src + "; return _draftSlug;")();
+  return (n) => fn(encodeURIComponent(n));
+})();
 const results = {};
 let root, store, port, proc;
 
@@ -164,6 +178,19 @@ beforeAll(async () => {
   results.foreignOriginGet = await call(port, `/draft?slug=${SLUG}`, "GET",
     undefined, { Origin: "http://evil.test" });
   results.notADict = await call(port, "/draft", "POST", { slug: SLUG, state: "nope" });
+  // --- page names outside plain ASCII ---
+  results.odd = [];
+  for (const { name, sent } of ODD_NAMES) {
+    const post = await call(port, "/draft", "POST", { slug: sent, page_version: "v1", state: { "text:i1:x": name } });
+    const back = await call(port, `/draft?slug=${encodeURIComponent(sent)}`);
+    // What a page from the current engine sends for the same file.
+    const now = await call(port, `/draft?slug=${encodeURIComponent(pageSlug(name))}`);
+    results.odd.push({ name, status: post.status, slug: back.json.slug, text: back.json.recovered?.["text:i1:x"], page: pageSlug(name), pageText: now.json.recovered?.["text:i1:x"] });
+  }
+  results.evilOdd = [];
+  for (const slug of ["%2e%2e%2f%2e%2e%2fevil", "..%5C..%5Cevil", "a%00evil", "%2E%2E", "", "evil\n", 5]) {
+    results.evilOdd.push((await call(port, "/draft", "POST", { slug, state: { "text:i1:x": "nope" } })).status);
+  }
   results.unknownSlug = (await call(port, "/draft?slug=never-seen-this")).json;
 
   results.recovery = (await call(port, "/recovery")).json;
@@ -257,6 +284,19 @@ describe("draft store — unsent comments survive", () => {
 
   it("un-sticks a clear as soon as the user types there again", () => {
     expect(results.afterRetype.recovered["text:i1:general"]).toBe("doch wieder was");
+  });
+
+  it("keeps the notes of a page whose name is not plain ASCII, under one name on both sides", () => {
+    for (const o of results.odd) {
+      expect(o, o.name).toMatchObject({ status: 200, text: o.name, pageText: o.name });
+      expect(o.slug, o.name).toBe(o.page);
+      expect(o.slug).toMatch(/^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/);
+    }
+    expect(new Set(results.odd.map((o) => o.slug)).size).toBe(ODD_NAMES.length);
+  });
+
+  it("still refuses separators, control characters and dots-only names", () => {
+    expect(results.evilOdd).toEqual([400, 400, 400, 400, 400, 400, 400]);
   });
 
   it("refuses a slug that could escape the drafts directory", () => {

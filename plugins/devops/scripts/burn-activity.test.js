@@ -4,7 +4,7 @@
  * and a paused burn keeps the shutdown watcher waiting.
  */
 import { describe, test, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, rmSync, existsSync, readFileSync } from "node:fs";
+import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as pjoin } from "node:path";
 import ba from "./burn-activity.js";
@@ -341,4 +341,18 @@ describe("the OS resume trigger (#1401)", () => {
     const f2 = new Date(T0 + 10 * 3600000 + 4 * 3600000).toISOString();
     expect(ba.armResume({ session: "b", name: "burn-resume-b", fireAt: f2, now: T0 + 10 * 3600000, file, registered: reg(true) })).toMatchObject({ armed: true, owner: true, ownerSession: "b" });
   });
+});
+
+describe("quotesKeepOn — a negated phrase is no wish to keep the PC on", () => {
+  test.each(["PC nicht anlassen", "bitte nicht an lassen", "er soll nicht anbleiben", "don't keep the pc on", "do not leave it on"])(
+    "%s → false", (q) => expect(ba.quotesKeepOn(q)).toBe(false));
+  test.each(["PC anlassen", "lass den PC an", "nicht ausschalten, anlassen", "don't shut down", "keep the pc on", "2"])(
+    "%s → true", (q) => expect(ba.quotesKeepOn(q)).toBe(true));
+});
+
+test("windowResetIso: weekly null leaves the 5h window reset", () => {
+  const f = pjoin(mkdtempSync(pjoin(tmpdir(), "burn-weekly-")), "usage-live.json");
+  writeFileSync(f, JSON.stringify({ timestamp: new Date(T0).toISOString(), session: { pct: 1, resetInMinutes: 60 }, weekly: null }));
+  expect(ba.windowResetIso(T0, f)).toBe(new Date(T0 + 60 * MIN).toISOString());
+  rmSync(f);
 });

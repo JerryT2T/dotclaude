@@ -146,6 +146,38 @@ describe('scan', () => {
     expect(readJson().entries.every((e) => !e.goneSince)).toBe(true);
   });
 
+  it('keeps what a session records while the scan runs', () => {
+    makeRepo('shop');
+    const base = fakeRun({ remotes: { shop: 'https://github.com/acme/shop.git' } });
+    let once = false;
+    const run = (...a) => {
+      if (a[0] === 'gh' && !once) {
+        once = true;
+        inv.record({ project: 'blog', portal: 'Stripe', kind: 'issuer' }, { home, now: day(14) });
+      }
+      return base(...a);
+    };
+    inv.scan({ home, roots: [root], platform: 'linux', now: day(14), run });
+    expect(readJson().entries.map((e) => e.project)).toContain('blog');
+  });
+
+  it('two checkouts of one name: found in one is not gone', () => {
+    for (const r of ['a', 'b']) fs.mkdirSync(path.join(root, r, 'shop', '.git'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'a', 'shop', '.env'), `STRIPE_KEY=${FAKE_VALUE}\n`);
+    inv.scan({ home, roots: [path.join(root, 'a'), path.join(root, 'b')], platform: 'linux', now: day(14), run: fakeRun() });
+    expect(readJson().entries.map((e) => [e.portal, e.goneSince])).toEqual([['Stripe', undefined], ['Lokale env-Datei', undefined]]);
+  });
+
+  it('a broken file is kept aside, never written over', () => {
+    const broken = '{"version":1,"entries":[{"project":"alt"';
+    fs.writeFileSync(path.join(home, '.claude', inv.JSON_FILE), broken);
+    inv.record({ project: 'shop', portal: 'Vercel env' }, { home, now: day(14) });
+    expect(readJson().entries).toHaveLength(1);
+    const kept = fs.readdirSync(path.join(home, '.claude')).filter((f) => f.includes('.broken-'));
+    expect(kept).toHaveLength(1);
+    expect(fs.readFileSync(path.join(home, '.claude', kept[0]), 'utf8')).toBe(broken);
+  });
+
   it('refreshIfDue scans at most once per window', () => {
     const run = fakeRun();
     expect(inv.refreshIfDue({ home, roots: [root], run, platform: 'linux', now: day(14) }).ran).toBe(true);
@@ -169,4 +201,13 @@ describe('post.secrets.inventory', () => {
     expect(rows).toEqual(['shop|OpenAI Platform|issuer', 'shop|GitHub Actions secrets|store']);
     expect(JSON.stringify(readJson())).not.toContain('OPENAI_API_KEY');
   });
+});
+
+test("envNames: lines inside a quoted multi-line value are not names; empty values are skipped", () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "si-env-"));
+  try {
+    const f = path.join(d, ".env");
+    fs.writeFileSync(f, 'export KEY="-----BEGIN KEY-----\nMIIBODY=\n=\n-----END KEY-----"\nEMPTY=\nQ=""\nbad-name=1\nB=2\n');
+    expect(require("./secret-inventory.js").envNames(f)).toEqual(["KEY", "B"]);
+  } finally { fs.rmSync(d, { recursive: true, force: true }); }
 });

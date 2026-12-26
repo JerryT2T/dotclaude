@@ -30,6 +30,27 @@ claude.ai session) gets ONE maximized login window pulled to the foreground —
 machine-wide, never one per session, at most once per 4 h while ignored. A
 manual run (no flag) may reopen it after 30 min.
 
+## Cloud container
+
+In a claude.ai cloud container (`CLAUDE_CODE_REMOTE=true`) there is no status
+line and no Edge. `scripts/cloud-usage.js` makes one minimal call of the
+ordinary CLI and reads the `rate_limit_event` it prints; `get_usage`, the card
+and `refresh-usage-headless.js` go through it by themselves.
+
+- **By hand:** `node "{PLUGIN_ROOT}/scripts/cloud-usage.js"` (`--json`,
+  `--force`, `--max-age-min <n>`). Steps 1a to 1d below do not apply, and no
+  login is ever needed.
+- **Cost:** about 670 input and 4 output tokens on Haiku and 1 to 2 s per call
+  (measured 2026-12-26). A reading is reused for 5 minutes.
+- **What it knows:** the week, and the 5-hour window when the account has one.
+  Not the plan (`plan unknown`, thresholds of Max) and no Fable share.
+- **When it is read:** by `get_usage` and `task-queue.js` on demand; by session
+  start and prompts only detached in the background. The first `[budget]` line
+  of a new container therefore says "usage unknown"; a later prompt carries the
+  figure.
+- **A failed reading is unknown.** The last real reading stays, marked cached
+  with the reason; without one there is no number at all, never 0 %.
+
 ## Project overrides (former skill extension)
 
 A consumer extension written for the old skill —

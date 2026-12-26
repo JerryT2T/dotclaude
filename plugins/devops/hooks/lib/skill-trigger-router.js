@@ -1,6 +1,6 @@
 /**
  * @module skill-trigger-router
- * @version 0.7.0
+ * @version 0.8.0
  * @description Pure trigger-matching core for `prompt.skill.enforce`'s router
  *   half (PR 1 + PR 2 of the skill restructure —
  *   docs/superpowers/specs/2026-09-24-skill-restructure-design.md "Triggers —
@@ -97,6 +97,7 @@
 
 const { RENAMED, FOLDED, modeForPhrase } = require('./skill-names');
 const { gatedSkills } = require('./features');
+const { ASKING_CLAUSE, clauseAt, isRefused } = require('./prompt-clause');
 
 /** Skills owned by a dedicated UserPromptSubmit hook: `do-ship`
  *  (prompt.ship.detect), `do-batch` (prompt.batch.collect). Strict is no
@@ -180,6 +181,13 @@ const ROUTER_PHRASES = Object.freeze({
 const META_WORD_RE = /^(?:skill|hook|runner|guard|hint|trigger|router|extension|agent)(?:s|en)?$/;
 /** Tokens inspected on each side of a phrase for a meta word. */
 const META_WINDOW = 3;
+/** A UI label right beside the phrase: "der Button API key anlegen ist grau"
+ *  and "the create issue form" name a control of the user's own app. */
+const UI_BEFORE_RE = /(?:^|\s)(?:button|knopf|dialog|formular|menü|menu|seite|page|link|label|tab|modal|maske|feld|fenster)\s+$/;
+const UI_AFTER_RE = /^[\s-]+(?:button|knopf|dialog|formular|form|link|label|tab|modal|maske|feld|field|screen)(?![\p{L}])/u;
+/** A phrase that is a sentence of its own ("wir drehen uns im Kreis") cannot
+ *  be turned down; a "nicht" before it belongs to the sentence before. */
+const STATEMENT_RE = /^(?:wir|das|ich|this|it)\s|^festgefahren$/i;
 /** Meta words are ASCII, so splitting on whitespace and ASCII punctuation is
  *  enough — and avoids a lazily compiled `\p{L}` regex (~2 ms first call). */
 const TOKEN_SPLIT_RE = /[\s!-/:-@[-`{-~]+/;
@@ -405,21 +413,27 @@ function buildWordTriggerCorpus(skills) {
  * @param {string} message raw prompt
  * @param {{skill:string,phrase:string,matcher:object}[]} corpus
  * @returns {{skill:string, phrase:string, mode?:string, nearMeta?:true}[]}
- *   deduped by skill; `nearMeta` only when a meta word sits next to the match
+ *   deduped by skill; `nearMeta` only when the phrase is talked about: a meta
+ *   word or a UI label next to it, or a question clause around it
  */
 function matchWordTriggers(message, corpus) {
   if (typeof message !== 'string' || !message) return [];
-  const haystack = normalizeForMatch(stripCodeAndQuotes(message));
+  // Pasted log lines and blockquotes are nobody's request (lazy: issue-refs requires this module).
+  const haystack = normalizeForMatch(stripCodeAndQuotes(require('./issue-refs').maskPasted(message)));
   const seen = new Set();
   const out = [];
   for (const entry of corpus) {
     if (seen.has(entry.skill)) continue;
     const i = entry.matcher.find(haystack);
     if (i === -1) continue;
+    const { before, after } = clauseAt(haystack, i, i + entry.matcher.length);
+    // "kein concept", "nicht härten": the user turns the skill down.
+    if (!STATEMENT_RE.test(entry.phrase) && isRefused(before, after)) continue;
     seen.add(entry.skill);
     const hit = { skill: entry.skill, phrase: entry.phrase };
     if (entry.mode) hit.mode = entry.mode;
-    if (nearMetaWord(haystack, i, entry.matcher.length)) hit.nearMeta = true;
+    if (nearMetaWord(haystack, i, entry.matcher.length) || ASKING_CLAUSE.test(before)
+      || UI_BEFORE_RE.test(before) || UI_AFTER_RE.test(after)) hit.nearMeta = true;
     out.push(hit);
   }
   return out;

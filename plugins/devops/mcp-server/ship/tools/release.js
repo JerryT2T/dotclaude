@@ -6,6 +6,7 @@
 import { z } from "zod";
 import { execFileSync } from "node:child_process";
 import { gitArgs, gitTry, currentBranch, headShort, dirtyState, isWorktree, isRebasedOnto, fileOverlap, syncLocalBranch, treeOf, detectDefaultBranch, NETWORK_TIMEOUT } from "../lib/git.js";
+import { foreignTip, trackRemoteBranch } from "../lib/remote-branch.js";
 import { getRemoteTagRest, createPR, mergePR, findExistingPR, watchPRChecks, deleteRemoteBranch, markPRReady, DEFAULT_CHECKS_TIMEOUT_SEC } from "../lib/github.js";
 import { acquireLandingLock, LANDING_LOCK_TTL_MS, LANDING_LOCK_HEARTBEAT_MS } from "../lib/landing-lock.js";
 import { beatShipTurns } from "../lib/ship-turn.js";
@@ -423,7 +424,7 @@ export async function handler(params) {
         // the repo's .gitignore lacks the managed block. v0.281.1 committed it.
         const { isRuntimeState } = createRequire(import.meta.url)("../../../hooks/lib/runtime-ignores.js");
         const stagedUntracked = [];
-        const skippedRuntime = [];
+        const skippedRuntime = [...(state.runtime || [])];
         for (const file of state.untracked) {
           if (isRuntimeState(file)) { skippedRuntime.push(file); continue; }
           // `:/${file}` resolves against repo root regardless of cwd.
@@ -549,6 +550,17 @@ export async function handler(params) {
     }
     result.rebased = true;
 
+    // The base holds exactly this content already: somebody merged the PR by hand in the meantime.
+    // `git diff --quiet` answers "" only for equal trees; a difference or a failed read is null.
+    if (gitTry(["diff", "--quiet", `origin/${base}`, "HEAD"], opts) === "") {
+      result.success = false;
+      result.reason = "already-landed";
+      result.error =
+        `origin/${base} already has everything of ${branch}: its PR was merged outside this ship. No second PR was opened, nothing was merged or tagged here. ` +
+        `Check the ring tag of that merge, then clean up the branch.`;
+      return result;
+    }
+
     // Push. The force-with-lease only ever targets the feature `branch` —
     // NEVER `base` — so it structurally cannot clobber base commits. Use an
     // EXPLICIT lease pinned to the last-known remote sha (not the bare
@@ -565,17 +577,22 @@ export async function handler(params) {
     let remoteBranchSha = null;
     // #1202: a narrow-refspec clone (cloud sessions fetch only +refs/heads/main)
     // never tracks origin/<branch>, so the lease would be stale or missing.
-    // Fetch the branch ref explicitly first; a branch not on origin yet fails
-    // here and simply has no lease to pin.
-    try {
-      gitArgs(["fetch", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`], { cwd, timeout: NETWORK_TIMEOUT });
-    } catch {
-      /* not on origin yet */
-    }
+    // Fetch the branch ref explicitly first; a branch that is not on origin
+    // (new, or deleted after an earlier merge) has no lease to pin.
+    trackRemoteBranch(branch, { cwd });
     try {
       remoteBranchSha = gitArgs(["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${branch}`], opts) || null;
     } catch {
       remoteBranchSha = null;
+    }
+    const foreign = foreignTip(branch, `origin/${base}`, opts);
+    if (foreign) {
+      result.success = false;
+      result.reason = "branch-moved";
+      result.error =
+        `origin/${branch} holds commits this checkout never had (${foreign.slice(0, 8)}): another session or a person works on the same branch. ` +
+        `Nothing was pushed or merged. Take them in (git merge origin/${branch}), test, and ship again.`;
+      return result;
     }
     const leaseArg = remoteBranchSha
       ? `--force-with-lease=${branch}:${remoteBranchSha}`
@@ -897,8 +914,28 @@ export async function handler(params) {
     // elsewhere can have taken this version since the bump. A tag on a commit this branch does
     // not contain is such a ship; re-using the own last version (bump "none") is not.
     if (isCloudSession() && !intermediate && tag) {
-      const listed = gitTry(["ls-remote", "--tags", "origin", `alpha/${tag}`, `alpha/${tag}^{}`], { ...opts, timeout: NETWORK_TIMEOUT });
-      const taken = listed ? parseLsRemoteTagOutput(listed, `alpha/${tag}`) : null;
+      const listed = await retryUntil(
+        () => gitTry(["ls-remote", "--tags", "origin", `alpha/${tag}`, `alpha/${tag}^{}`], { ...opts, timeout: NETWORK_TIMEOUT }),
+        { attempts: tagVerifyAttempts, delayMs: tagRetryDelayMs },
+      );
+      let taken = listed.ok ? parseLsRemoteTagOutput(listed.value, `alpha/${tag}`) : null;
+      if (!listed.ok) {
+        // Unread is not free. GitHub's API is a second way to look; only when both fail the ship waits.
+        let unread = null;
+        try {
+          const found = getRemoteTagRest(`alpha/${tag}`, opts, { commit: true });
+          taken = found.exists ? found.commit : null;
+          if (found.exists && !taken) unread = "the commit of the tag could not be read";
+        } catch (e) {
+          unread = String(e.stderr || e.message || e).trim().slice(0, 200);
+        }
+        if (unread) {
+          result.success = false;
+          result.reason = "version-unchecked";
+          result.error = `Could not check whether alpha/${tag} is taken by a ship from another machine (${unread}). PR #${pr.number} left OPEN, NOT merged. Call ship_release again when GitHub answers.`;
+          return result;
+        }
+      }
       if (taken && !containsCommit(taken, "HEAD", opts)) {
         result.success = false;
         result.reason = "version-taken";
@@ -982,7 +1019,7 @@ export async function handler(params) {
     // Only the head goes: `base` (a parent feature branch in hierarchical
     // merges) is never touched. Failure is reported, never thrown (#442, #398).
     if (worktree) {
-      const del = deleteRemoteBranch(branch, { ...opts, timeout: NETWORK_TIMEOUT });
+      const del = deleteRemoteBranch(branch, { ...opts, timeout: NETWORK_TIMEOUT, expectSha: headSha });
       result.remoteBranchDeleted = del.ok;
       if (del.ok) {
         try {
@@ -991,9 +1028,10 @@ export async function handler(params) {
           /* the ref was never fetched — nothing to drop */
         }
       } else {
-        result.remoteBranchWarning =
-          `PR merged, but the remote branch origin/${branch} could not be deleted (${del.error}) — ` +
-          `the cleanup page removes it (say "branch cleanup").`;
+        result.remoteBranchWarning = del.moved
+          ? `PR merged, but ${del.error}. Those commits are not in ${base}: ship them or delete the branch.`
+          : `PR merged, but the remote branch origin/${branch} could not be deleted (${del.error}) — ` +
+            `the cleanup page removes it (say "branch cleanup").`;
       }
     }
 
@@ -1228,12 +1266,13 @@ export async function handler(params) {
       }
     } else {
       result.error = msg;
+      if (e.code === "merged-elsewhere") result.reason = e.code;
     }
   } finally {
     try { lock?.release(); } catch { /* lock cleanup never fails the ship */ }
     // A PR that did not merge stays open (incl. a draft opened early by
     // preflight): the caller must say so instead of implying nothing was created.
-    if (!result.success && !result.merged && result.pr) {
+    if (!result.success && !result.merged && result.pr && result.reason !== "merged-elsewhere") {
       result.prLeftOpen = { number: result.pr.number, url: result.pr.url };
     }
   }

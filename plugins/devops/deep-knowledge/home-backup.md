@@ -22,6 +22,14 @@ A daily OS-scheduler job (Task Scheduler on Windows, crontab elsewhere; 12:30, c
 
 `~/.claude/.git` is the staging engine for every target; only `github` has a remote.
 
+## Git repos inside `~/.claude` (a cloned skill, `git init` in a folder)
+
+A folder with its own `.git` (directory with a `HEAD`, or a `.git` file) is left out as a whole — its contents are **not** backed up. Before `git add`, `scripts/lib/nested-repos.js` finds these folders (only where the allowlist would reach) and excludes them by pathspec, so the run still succeeds and sets `lastSuccessAt`.
+
+Every run names each one in `home-backup-report.txt` / `.json` (kind `warning`, field `excluded`), the log, the output of `run` and `status`: path, origin URL without credentials (to clone it again) and what exists only there (no commit yet, unpushed commits, uncommitted changes, stashes). No origin → the folder exists on this machine only. A folder that was backed up before it became a repo keeps that older copy in the backup, unchanged. The desktop notification comes once, when the set of folders or their origins changes.
+
+The report itself is not part of the backup: before moving to a new machine, note the listed origins or copy those folders by hand.
+
 ## Retention — daily window + weekly anchors
 
 Kept: the newest state plus older versions, at most one per day, from `homeBackup.keepDays` (default **14**) different days, plus the **first state of each of the last `homeBackup.keepWeeks`** (default **4**, `0` = off) ISO weeks (weekly anchors). One pure function (`scripts/lib/backup-retention.js`) decides for every target. Older versions are deleted automatically, **only after the new state was delivered** — a failed delivery never prunes anything:
@@ -115,12 +123,13 @@ Read `~/.claude/home-backup-report.txt` (kind `partial`: the listed files were s
 
 The scans are pattern rules: they catch keys, tokens and structured personal data, not free-text private details (names, addresses in prose) — say so when the user relies on them. Never add an allow entry on your own and never to "get the backup through". Binary files and files over 2 MB show up as rule `unscannable` and block until allowlisted. Rule ids: `private-key`, `api-key-sk`, `github-token`, `slack-token`, `aws-access-key`, `google-api-key`, `jwt`, `credential-assignment`, `email`, `phone`, `iban`, `credit-card`, `unscannable`.
 
-A failed push, folder write, rclone sync or command also writes the report (kind `error`) and notifies; the commit stays local and the next run delivers it. A successful run deletes a stale report.
+A failed push, folder write, rclone sync or command also writes the report (kind `error`) and notifies; the commit stays local and the next run delivers it. A successful run deletes a stale report (a `warning` for retention or left-out repos is written anew).
 
 ## Restore (new machine)
 
 1. Install Claude Code and `git` + `gh`; run it once if it created a fresh `~/.claude`, then move that directory away (e.g. `mv ~/.claude ~/.claude.fresh`).
 2. `github`: `git clone https://github.com/<owner>/claude-home ~/.claude` (an older day: `git checkout <sha>` from `git log`). `folder` / `rclone`: copy the content of the wanted `YYYY-MM-DD` folder to `~/.claude`.
-3. Reinstall plugins from the restored marketplaces: `claude plugin update` (restored settings list them; caches are not in the backup).
-4. `/login` in Claude Code. Credentials are never in the backup.
-5. Run `setup` with the same target again to re-register the daily job on the new machine. Cloud routines: recreate them from `routine-snapshots/cloud/*.json` (`RemoteTrigger create` with the stored `body`).
+3. Clone the left-out repos back into their folders (§ Git repos inside `~/.claude`).
+4. Reinstall plugins from the restored marketplaces: `claude plugin update` (restored settings list them; caches are not in the backup).
+5. `/login` in Claude Code. Credentials are never in the backup.
+6. Run `setup` with the same target again to re-register the daily job on the new machine. Cloud routines: recreate them from `routine-snapshots/cloud/*.json` (`RemoteTrigger create` with the stored `body`).

@@ -124,6 +124,18 @@ describe("orphan-scan", () => {
     expect(r.partial).toMatchObject({ reposScanned: 1, reposTotal: 2, unchecked: ["/r/x"], unitsScanned: 3, unitsTotal: 5 });
   });
 
+  test("a broken repo is named as broken, not as a spent time budget", async () => {
+    const scan = async (repo) => {
+      if (repo === "/r/x") throw new Error("broken");
+      if (repo === "/r/y") return null;
+      return { entry: { path: repo, atRisk: [], units: { total: 5, scanned: 5 } } };
+    };
+    const r = await scanAll(["/r/a", "/r/x", "/r/y"], { clock: () => 0, scan });
+    expect(r.partial).toMatchObject({ unchecked: ["/r/x", "/r/y"], failed: ["/r/x", "/r/y"] });
+    expect(r.partial.reason).not.toContain("time budget");
+    expect(r.partial.reason).toContain("2 repo(s) could not be scanned");
+  });
+
   test("per-worktree budget: a slow (deep) folder is listed incomplete, never swept, others are still walked", () => {
     const root = mkRoot();
     const base = path.join(root, "repo", ".claude", "worktrees");
@@ -154,9 +166,14 @@ describe("orphan-scan", () => {
     const root = mkRoot();
     const r = repoIn(root, "app");
     git(r, "worktree", "add", "-q", "-b", "sib", path.join(root, "app-sib"), "main");
-    git(r, "checkout", "-q", "-b", "feat/linux");
-    const { entry } = await scanOne(r, opts);
+    commitOn(r, "feat/linux", "linux.txt", "x\n");
+    git(r, "checkout", "-q", "main");
+    git(r, "merge", "-q", "--no-ff", "-m", "merge", "feat/linux");
+    git(r, "update-ref", "refs/remotes/origin/main", "main");
+    git(r, "checkout", "-q", "feat/linux");
+    const { entry } = await scanOne(r, { ...opts, fetchOpen: () => ({ names: new Set(), shas: new Set(), bases: new Set() }) });
     expect(entry.mainOnLanded).toBe("feat/linux");
+    expect(entry.mainOnLandedHead).toBe(git(r, "rev-parse", "HEAD"));
     expect(entry.landedOutside).toBe(1);
     expect(entry.landedLeftovers).toBe(0);
   });

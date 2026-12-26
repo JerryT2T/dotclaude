@@ -178,21 +178,44 @@ function parseWorktrees(text) {
   return list;
 }
 
-/** Last activity (ms) of a dirty worktree: newest mtime of its dirty paths, else HEAD's commit time. */
+/**
+ * mtime of `rel`; for a deleted file that of the nearest folder still there
+ * (removing an entry moves it). null when neither can be read.
+ */
+function touchedAt(wtPath, rel) {
+  for (let p = rel; ; p = path.posix.dirname(p)) {
+    try { return fs.statSync(path.join(wtPath, p)).mtimeMs; } catch (e) {
+      if ((e.code !== 'ENOENT' && e.code !== 'ENOTDIR') || p === '.') return null;
+    }
+  }
+}
+
+/**
+ * Last activity of a dirty worktree: `at` (ms) is the newest mtime of its dirty
+ * files (a deleted one counts with the folder it left), else HEAD's commit time.
+ * `-uall` because a folder's mtime does not move
+ * when a file in it is edited. `partial` = not every change could be dated (git
+ * failed, more than MAX_STATS entries, or a nested repo git does not list):
+ * the worktree may be younger than `at`, so it must never be called stale.
+ */
 function lastActivity(wtPath, headTimeMs) {
-  const st = git(wtPath, ['status', '--porcelain', '-z']);
+  const st = git(wtPath, ['status', '--porcelain', '-z', '-uall']);
   const parts = st.out.split('\0').filter(Boolean);
   let newest = 0;
   let n = 0;
-  for (let i = 0; i < parts.length && n < MAX_STATS; i++) {
+  let partial = !st.ok;
+  for (let i = 0; i < parts.length; i++, n++) {
+    if (n === MAX_STATS) { partial = true; break; }
     const e = parts[i];
     const x = e[0];
     const rel = e.slice(3);
     if (x === 'R' || x === 'C') i++; // next entry is the rename source
-    n++;
-    try { newest = Math.max(newest, fs.statSync(path.join(wtPath, rel)).mtimeMs); } catch { /* deleted */ }
+    if (rel.endsWith('/')) partial = true;
+    const mtime = touchedAt(wtPath, rel);
+    if (mtime === null) partial = true;
+    else newest = Math.max(newest, mtime);
   }
-  return newest || headTimeMs;
+  return { at: newest || headTimeMs, partial };
 }
 
 /* --------------------------------------------------------------- repo scan */
@@ -248,16 +271,19 @@ function scanRepo(repo, io, opts) {
     }
     if (!st.out.trim()) continue;
     const headTime = Number(git(w.path, ['log', '-1', '--format=%ct', 'HEAD']).out.trim()) * 1000 || now;
-    const ageDays = Math.max(0, (now - lastActivity(w.path, headTime)) / DAY_MS);
+    const activity = lastActivity(w.path, headTime);
+    const ageDays = Math.max(0, (now - activity.at) / DAY_MS);
     if (ageDays < ACTIVE_GRACE_DAYS) continue; // likely a running session
     const c = counts('HEAD');
     const stale = ageDays > discardDays;
     push({
       kind: 'worktree-dirty', worktree: wtPath, branch: w.branch ? w.branch.replace(/^refs\/heads\//, '') : undefined,
       ...c, ageDays: Math.round(ageDays * 10) / 10, landed: false,
-      suggestion: stale
-        ? { action: 'discard', reason: `uncommitted changes untouched for ${Math.floor(ageDays / 7)} weeks` }
-        : { action: 'commit', reason: 'uncommitted changes — commit and secure them' },
+      suggestion: !stale
+        ? { action: 'commit', reason: 'uncommitted changes — commit and secure them' }
+        : activity.partial
+          ? { action: 'review', reason: 'not every change could be dated — check by hand' }
+          : { action: 'discard', reason: `uncommitted changes untouched for ${Math.floor(ageDays / 7)} weeks` },
       tip: w.head || '',
     });
   }
@@ -513,6 +539,10 @@ function main(argv = process.argv.slice(2), io = {}) {
       if (!report.repos.length) say('nothing found');
     }
     return 0;
+  }
+  if ((cmd === 'enable' || cmd === 'disable') && require('../hooks/lib/environment').isCloud()) {
+    process.stderr.write(`${require('../hooks/lib/cloud-profile').lost('the weekly WIP check')}\n`);
+    return 1;
   }
   if (cmd === 'enable') {
     const r = enable(io, { roots: flag(argv, '--roots'), day: flag(argv, '--day') });

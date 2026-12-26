@@ -51,10 +51,14 @@ Two numbers, derived once at `init` and stored as `state.target`:
   the caps stay), a few minutes after the reset, then records it. A second
   session reuses the owner. At fire time `scripts/burn-resume.js` relaunches
   `claude -p "BURN_RESUME: …"` in the project of every burn session that
-  stopped beating (no-op when none), drops the record and removes the job. The week
+  stopped beating (no-op when none), drops the record and removes the job; a
+  failed relaunch is tried again every 10 minutes, three times. The week
   then keeps only the pace need (`target.keepToLimitPct`, no fixed 5 %); a
   week that resets at the horizon always keeps just the 1 % floor (#1400).
 - **The week's keep** (`keepPct`): what the burn leaves untouched.
+  - The user named a weekly target (`--week-target=N`) → exactly 100 − N, also
+    for a run to the limit; wins over the rules below and `--reserve`, and
+    ends with that week.
   - The user said "alles" (`hardness: all`), or the week resets before the
     burn ends → nothing but the reading's own 1 %.
   - Otherwise: the person's own pace this week (earlier burns taken out —
@@ -66,7 +70,9 @@ Two numbers, derived once at `init` and stored as `state.target`:
 - **The horizon** (`horizonAt`): when the burn ends by itself. PC stays on →
   none, it runs until the week is at its keep. PC goes off → the last
   5-hour window that resets within 11 hours (no window: 8 hours). `--horizon`
-  (`reset`, or hours) overrides; never later than the weekly reset.
+  (`reset`, or hours) overrides; never later than the weekly reset. A time
+  shown to the user carries its reason (`horizonWhy`, in `brief` also
+  `horizonHours`) in the same sentence.
 
 `init` prints the one `startLine` that names all of it; the user can
 overrule it with a word ("alles leer", "PC bleibt an", "bis zum Reset").
@@ -149,6 +155,8 @@ the agent starts). Order:
    a paused run. Drained → `wait` until the lanes are empty, then `finish`.
 2. **Horizon** passed → drain (`horizon`): the time the burn was given is
    over, the PC goes off.
+   A window pause that would end at or after it finishes the run the same way
+   (not for a week-reset horizon: queued work goes on after the reset).
 3. **Usage unreadable** (scraper down, cache served, stale) → `hold` twice
    (each call retries the refresh). From the third on: **blind mode** — one
    lane, at most half of what was spendable at the last reading, every
@@ -163,7 +171,7 @@ the agent starts). Order:
    mode. Caution lives here and only here: going to the limit needs a number.
    A `hold` or a `wait` for a round with nothing in flight carries a
    one-shot `retryCron` — nothing else would call the gate again.
-4. **Week reset** since the start → drain (`week-reset`): the budget being
+4. **Week reset** since the start, burn on → drain (`week-reset`): the budget being
    burned is gone — checked with or without a usage reading.
 5. **Week at its keep** → drain (`week-target`).
 6. **Lanes** — re-sized to reach the target at every call, from the window

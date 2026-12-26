@@ -106,3 +106,32 @@ describe('http client URL handling', () => {
     } finally { srv.close(); }
   });
 });
+
+describe('config files and layers as they occur', () => {
+  it('reads a user config saved with a BOM and keeps its settings on a key change', () => {
+    const file = path.join(dir, 'bom.json');
+    fs.writeFileSync(file, '\ufeff' + JSON.stringify({ anythingllm: { apiKey: 'k', workspaceSlug: 'mine' } }));
+    expect(C.resolveConfig({ cwd: dir, userConfigPath: file }).anythingllm.apiKey).toBe('k');
+    C.saveApiKey('k2', { path: file });
+    expect(C.resolveConfig({ cwd: dir, userConfigPath: file }).anythingllm).toMatchObject({ apiKey: 'k2', workspaceSlug: 'mine' });
+  });
+
+  it('finds the project layer from the MCP server, whose cwd is the plugin folder', () => {
+    layers({ anythingllm: { workspaceSlug: 'proj-ws' } });
+    const before = process.env.CLAUDE_PROJECT_DIR;
+    process.env.CLAUDE_PROJECT_DIR = path.join(dir, 'proj');
+    try {
+      expect(C.resolveConfig({ userConfigPath: path.join(dir, 'none.json') }).anythingllm.workspaceSlug).toBe('proj-ws');
+    } finally {
+      if (before === undefined) delete process.env.CLAUDE_PROJECT_DIR; else process.env.CLAUDE_PROJECT_DIR = before;
+    }
+  });
+
+  it.each([
+    ['claude-code', 'Claude Code', 'Claude Code'],
+    ['my-ws', 'Claude Code', 'my-ws'],
+    ['My WS', 'Claude Code', null],
+  ])('creates %s under a name that leads to that slug', (slug, name, want) => {
+    expect(C.workspaceNameFor(slug, name)).toBe(want);
+  });
+});

@@ -75,7 +75,7 @@ function latestVisible(tagNames, pin) {
 function readChannelPin(pluginsDir, marketplace) {
   try {
     const raw = fs.readFileSync(path.join(pluginsDir, '.channels.json'), 'utf8');
-    const pin = JSON.parse(raw)[marketplace];
+    const pin = JSON.parse(raw.replace(/^\uFEFF/, ''))[marketplace]; // PowerShell writes a BOM
     return CHANNELS.includes(pin) ? pin : 'stable';
   } catch {
     return 'stable';

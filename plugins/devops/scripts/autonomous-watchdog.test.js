@@ -130,6 +130,16 @@ describe("buildRecoveryScript — mode-specific recovery", () => {
     expect(handover).toBeLessThan(s.indexOf("shutdown.exe"));
   });
 
+  test("shutdown mode never powers off under the hands of somebody who came back", () => {
+    const s = buildRecoveryScript({ ...base, action: "shutdown", sessionId: "s-1" });
+    const asked = s.indexOf("bedtime-shutdown.js' person");
+    const branch = s.indexOf("elseif ($hereExit -eq 3)");
+    expect(asked).toBeGreaterThan(-1);
+    expect(branch).toBeGreaterThan(asked);
+    expect(s.indexOf("bedtime-shutdown.js' start --exclude 's-1'", branch)).toBeGreaterThan(branch);
+    expect(s.indexOf("bedtime-shutdown.js' start --exclude 's-1'", branch)).toBeLessThan(s.indexOf("shutdown.exe"));
+  });
+
   test("the watched run itself never holds the forced power-off back", () => {
     const s = buildRecoveryScript({ ...base, action: "shutdown", sessionId: "5ff58f19-4714-42d6-978d-ac429127f093" });
     expect(s).toContain("sessions-active.js' check --self '5ff58f19-4714-42d6-978d-ac429127f093'");
@@ -143,7 +153,7 @@ describe("buildRecoveryScript — mode-specific recovery", () => {
 
   test("notify mode writes a visible stalled marker and never powers off", () => {
     const s = buildRecoveryScript({ ...base, action: "notify" });
-    expect(s).toContain("Set-Content -Path 'C:\\proj\\AUTONOMOUS-STALLED.txt'");
+    expect(s).toContain("Set-Content -LiteralPath 'C:\\proj\\AUTONOMOUS-STALLED.txt'");
     expect(s).not.toContain("shutdown.exe");
   });
 
@@ -167,13 +177,13 @@ describe("buildRecoveryScript — mode-specific recovery", () => {
   test("resume mode notifies AND arms a guarded one-shot claude relaunch", () => {
     const s = buildRecoveryScript(resumeOpts);
     // Still surfaces the visible stalled marker (a hang is never invisible).
-    expect(s).toContain("Set-Content -Path 'C:\\proj\\AUTONOMOUS-STALLED.txt'");
+    expect(s).toContain("Set-Content -LiteralPath 'C:\\proj\\AUTONOMOUS-STALLED.txt'");
     // Never powers the machine off.
     expect(s).not.toContain("shutdown.exe");
     // Relaunch is gated by a one-per-run recovery flag — no fork-bomb on
     // repeated fires of the same task.
     expect(s).toContain("$recoveryFlag = 'C:\\proj\\AUTONOMOUS-RECOVERY.flag'");
-    expect(s).toContain("if (Test-Path $recoveryFlag)");
+    expect(s).toContain("if (Test-Path -LiteralPath $recoveryFlag)");
     // Relaunches claude with the resume prompt in the project working dir.
     expect(s).toContain("Get-Command claude");
     expect(s).toContain("Start-Process -FilePath $claude.Source");
@@ -223,6 +233,16 @@ describe("pickSentinel — parallel-session resolution (2026-07-05 incident)", (
     expect(pickSentinel([B, A], tijedeaWt).match).toBe(A); // order-independent
     // Session B flags from its project root → must get B.
     expect(pickSentinel([A, B], hllOverlay).match).toBe(B);
+  });
+
+  test("single sentinel of ANOTHER session in an unrelated cwd → no match", () => {
+    const foreign = { ...B, data: { ...B.data, sessionId: "sess-b" } };
+    expect(pickSentinel([foreign], tijedeaWt, "sess-a").match).toBeNull();
+    // own session (cwd drifted), the project dir itself, or an id unknown on either side still resolve
+    expect(pickSentinel([foreign], tijedeaWt, "sess-b").match).toBe(foreign);
+    expect(pickSentinel([foreign], hllOverlay, "sess-a").match).toBe(foreign);
+    expect(pickSentinel([foreign], tijedeaWt, "").match).toBe(foreign);
+    expect(pickSentinel([B], tijedeaWt, "sess-a").match).toBe(B);
   });
 
   test("cwd in a SUBDIRECTORY of the project still resolves that project", () => {

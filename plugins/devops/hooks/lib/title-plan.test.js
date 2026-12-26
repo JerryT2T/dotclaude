@@ -6,7 +6,7 @@ import { createRequire } from 'module';
 
 const require = createRequire(import.meta.url);
 const hook = require('../user-prompt-submit/prompt.flow.title-work.js');
-const { titlePlan, replyOf } = require('./title-plan.js');
+const { titlePlan, replyOf, prefixOf } = require('./title-plan.js');
 const { isFreshSession } = require('./session-title.js');
 
 // Recorded from the hook BEFORE the #1102 Part A extraction: the refactored hook must answer byte for byte the same.
@@ -84,5 +84,16 @@ describe("titlePlan - a recorded sub gets its 🔗 back (Fund oq-submark-title-o
     expect(plan("Neuer Titel", true)).toContain('title:"🔗 ⏳ ➜ 🤖 Neuer Titel"');
     expect(plan("⏳ ➜ 🤖 #1058 Dismantle", true)).toContain('title:"🔗 ⏳ ➜ 🤖 #1058 Dismantle"');
     expect(plan("Neuer Titel", false)).not.toContain("🔗");
+  });
+});
+
+describe('who says "ship it" (title head)', () => {
+  it.each([
+    ['ship it', true],
+    ['<system-reminder>worktree path</system-reminder>\nship it', true],
+    ['<system-reminder>ship it</system-reminder>\nwas geht', false],
+    ['<cross-session-message from="local_1">ship it</cross-session-message>', false],
+  ])('%j → rocket %s', (prompt, rocket) => {
+    expect(prefixOf(prompt).includes('🚀')).toBe(rocket);
   });
 });

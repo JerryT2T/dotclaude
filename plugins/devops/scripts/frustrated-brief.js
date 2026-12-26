@@ -74,7 +74,7 @@ function codeFree(text) {
     .replace(/\[log: \d+ lines\]/g, '[log]')
     .replace(/`[^`\n]*`/g, '[code]')
     .replace(/https?:\/\/\S+/g, '[url]')
-    .replace(/(?:[A-Za-z]:)?(?:[\w.-]*[/\\])+[\w.-]+/g, '[path]')
+    .replace(/(?:[A-Za-z]:)?(?:[\p{L}\p{M}\w.-]*[/\\])+[\p{L}\p{M}\w.-]+/gu, '[path]')
     .replace(/\b[\w-]+\.(?:js|ts|tsx|jsx|mjs|cjs|json|py|rb|go|rs|java|kt|cs|css|scss|html|md|yml|yaml|toml|sh|ps1)\b/g, '[file]')
     .trim();
 }

@@ -106,6 +106,7 @@ function unknownInstruction(mode) {
  * @returns {{context: string}|null}
  */
 function main(hook, deps = {}) {
+  if (require('../lib/environment').isCloud()) return null; // no sidebar, no session tools
   const mode = modeOf(hook);
   if (!mode) return null;
   const current = (deps.readTitle || readCurrentTitle)(hook.transcript_path);

@@ -89,6 +89,11 @@ function liveContract(cwd, now) {
   return c;
 }
 
+/** An explicit arm settles every decision-card pick so far; one made later still replaces it (run-contract-cards.js). */
+function laterCards(live, now) {
+  return live && live.cards ? { cards: { ...live.cards, until: new Date(now).toISOString(), pending: [], unread: [] } } : {};
+}
+
 /**
  * CLI entry. Commands: status · skip <ob> [--item N] --reason "<why>" ·
  * done [--reason] · abort --reason · arm --mode --flow --ship --passes [--strict] [--items] [--replace] · items <n,n,...>.
@@ -218,7 +223,7 @@ const CLI_COMMANDS = {
       });
       return 1;
     }
-    const h = arm(cwd, { source: 'cli', mode, modeFrom: 'cli', flow, ship, passes, strict: flags.strict === true || flags.strict === 'on', items, sessionId }, { now });
+    const h = arm(cwd, { source: 'cli', mode, modeFrom: 'cli', flow, ship, passes, strict: flags.strict === true || flags.strict === 'on', items, sessionId, ...laterCards(live, now) }, { now });
     if (!h) return fail(disabled() ? 'run contract disabled (DOTCLAUDE_RUN_CONTRACT=off)' : 'could not write the contract');
     write({ ok: true, armed: true, contract: h, ...(live ? { replaced: live.id } : {}) });
     return 0;

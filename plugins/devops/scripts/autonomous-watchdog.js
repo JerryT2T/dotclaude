@@ -72,6 +72,7 @@ const { spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const { psEscape } = require('./lib/ps-quote');
 
 const TASK_PREFIX = 'ClaudeAutonomousWatchdog';
 // Legacy single-file sentinel (pre parallel-session fix). Still read so a run
@@ -98,6 +99,10 @@ function fail(msg) {
 function ok(extra) {
   process.stdout.write(JSON.stringify({ ok: true, ...extra }) + '\n');
   process.exit(0);
+}
+
+function currentSessionId() {
+  return process.env.CLAUDE_CODE_SESSION_ID || process.env.CLAUDE_SESSION_ID || '';
 }
 
 function sentinelFileFor(taskName) {
@@ -151,7 +156,9 @@ function listSentinels() {
  * hll-overlay run as done).
  *
  * Pure function (no fs) so it is unit-testable:
- *   1. Single sentinel → that one (single-session fast path, cwd-drift safe).
+ *   1. Single sentinel → that one (single-session fast path, cwd-drift safe),
+ *      unless it names another session and the cwd is outside its project —
+ *      a session without a watchdog of its own must not take that one.
  *   2. Multiple → candidates whose flagPath directory equals the cwd or is an
  *      ancestor of it (Step 8 runs from the project/worktree root the flag
  *      belongs to); the deepest such directory wins.
@@ -161,11 +168,15 @@ function listSentinels() {
  *
  * @param {Array<{file:string, data:object}>} sentinels
  * @param {string} cwd
+ * @param {string} [sessionId] the calling session, '' when unknown
  * @returns {{match: {file:string, data:object}|null, candidates: Array}}
  */
-function pickSentinel(sentinels, cwd) {
+function pickSentinel(sentinels, cwd, sessionId = currentSessionId()) {
   if (!sentinels.length) return { match: null, candidates: [] };
-  if (sentinels.length === 1) return { match: sentinels[0], candidates: sentinels };
+  const owner = sentinels[0].data?.sessionId;
+  if (sentinels.length === 1 && !(owner && sessionId && owner !== sessionId)) {
+    return { match: sentinels[0], candidates: sentinels };
+  }
   const norm = (p) => path.resolve(p).toLowerCase().replace(/[\\/]+$/, '');
   const cwdN = norm(cwd);
   const scored = sentinels
@@ -280,9 +291,9 @@ function shimSafePrompt(prompt) {
 function buildRecoveryScript({
   action, hours, flagPath, stalledPath, recoveryFlagPath, workingDir, resumePrompt, taskName, sessionId,
 }) {
-  const flagPs = flagPath.replace(/'/g, "''");
-  const stalledPs = String(stalledPath || '').replace(/'/g, "''");
-  const taskPs = String(taskName || '').replace(/'/g, "''");
+  const flagPs = psEscape(flagPath);
+  const stalledPs = psEscape(stalledPath || '');
+  const taskPs = psEscape(taskName || '');
 
   // Shared visible stalled marker — notify AND resume both surface it, so a hang
   // is never invisible even when a relaunch is impossible.
@@ -294,7 +305,7 @@ function buildRecoveryScript({
     "",
     "Stalled at: $ts"
   )
-  Set-Content -Path '${stalledPs}' -Value $msg -Encoding UTF8`;
+  Set-Content -LiteralPath '${stalledPs}' -Value $msg -Encoding UTF8`;
 
   // Recovery action when the flag is missing — differs by mode.
   let recoveryPs;
@@ -302,8 +313,8 @@ function buildRecoveryScript({
     // The task goes first: nothing after shutdown.exe is sure to run.
     // Busy guard: a user job from shutdown.busyProcesses / busy lock keeps the PC
     // on. Exit 3 = busy; any other result (incl. check failure) fails open.
-    const nodePs = process.execPath.replace(/'/g, "''");
-    const busyPs = path.join(__dirname, 'autonomous-busy-check.js').replace(/'/g, "''");
+    const nodePs = psEscape(process.execPath);
+    const busyPs = psEscape(path.join(__dirname, 'autonomous-busy-check.js'));
     // Session guard: the run this task watches is wedged, but ANOTHER session may
     // be working (sessions-active.js, exit 3). Then the power-off is handed to the
     // bedtime watcher, which waits for it instead of cutting it off. A wedged run
@@ -311,41 +322,48 @@ function buildRecoveryScript({
     // keep writing (a retry loop, a stuck subagent), which would hold the forced
     // power-off back for good. Its session id, known when the task is registered,
     // is left out of the check and of the watcher that takes over.
+    // Person guard: whoever came back and stopped the fail-safe timer by hand still
+    // has this task armed; the forced /t 0 would switch the PC off under their hands.
     const sid = /^[\w-]{1,80}$/.test(String(sessionId || '')) ? String(sessionId) : '';
     const checkArgs = sid ? `check --self '${sid}'` : 'check --all';
     const startArgs = sid ? `start --exclude '${sid}'` : 'start';
-    const sessionsPs = path.join(__dirname, 'sessions-active.js').replace(/'/g, "''");
-    const bedtimePs = path.join(__dirname, 'bedtime-shutdown.js').replace(/'/g, "''");
+    const sessionsPs = psEscape(path.join(__dirname, 'sessions-active.js'));
+    const bedtimePs = psEscape(path.join(__dirname, 'bedtime-shutdown.js'));
     recoveryPs = `  Add-Content -Path $logPath -Value "[$ts] flag MISSING at $flag — forcing shutdown"
   Remove-WatchdogTask
   $busyOut = ''
   try { $busyOut = (& '${nodePs}' '${busyPs}' check) -join ' '; $busyExit = $LASTEXITCODE } catch { $busyExit = 1 }
   $sessOut = ''
   try { $sessOut = (& '${nodePs}' '${sessionsPs}' ${checkArgs}) -join ' '; $sessExit = $LASTEXITCODE } catch { $sessExit = 1 }
+  $hereOut = ''
+  try { $hereOut = (& '${nodePs}' '${bedtimePs}' person) -join ' '; $hereExit = $LASTEXITCODE } catch { $hereExit = 1 }
   if ($busyExit -eq 3) {
     Add-Content -Path $logPath -Value "[$ts] PC bleibt an: busy job still running — shutdown skipped ($busyOut)"
   } elseif ($sessExit -eq 3) {
     Add-Content -Path $logPath -Value "[$ts] another session still works — power-off handed to the bedtime watcher ($sessOut)"
     try { & '${nodePs}' '${bedtimePs}' ${startArgs} | Out-Null } catch { Add-Content -Path $logPath -Value "[$ts] bedtime watcher could not be started: $_" }
+  } elseif ($hereExit -eq 3) {
+    Add-Content -Path $logPath -Value "[$ts] somebody is at the PC — power-off handed to the bedtime watcher ($hereOut)"
+    try { & '${nodePs}' '${bedtimePs}' ${startArgs} | Out-Null } catch { Add-Content -Path $logPath -Value "[$ts] bedtime watcher could not be started: $_" }
   } else {
     & "$env:SystemRoot\\System32\\shutdown.exe" /s /t 0 /c "Claude autonomous watchdog: session unresponsive after ${hours}h, forcing shutdown"
   }`;
   } else if (action === 'resume') {
-    const recoveryFlagPs = String(recoveryFlagPath || '').replace(/'/g, "''");
-    const dirPs = String(workingDir || '').replace(/'/g, "''");
+    const recoveryFlagPs = psEscape(recoveryFlagPath || '');
+    const dirPs = psEscape(workingDir || '');
     // Start-Process joins an -ArgumentList array with spaces and adds no quotes,
     // so the prompt must be ONE pre-quoted argument string (Windows argv rules).
-    const promptPs = quoteWinArg(shimSafePrompt(resumePrompt || '')).replace(/'/g, "''");
+    const promptPs = psEscape(quoteWinArg(shimSafePrompt(resumePrompt || '')));
     // notify first (always visible), then a ONE-SHOT relaunch guarded by a
     // recovery flag so a repeatedly-firing task can never fork-bomb `claude`.
     // No `claude` on PATH → notify-only, no error.
     recoveryPs = `  Add-Content -Path $logPath -Value "[$ts] flag MISSING at $flag — resume mode"
 ${notifyMarker(' A one-shot resume was attempted (see watchdog log).')}
   $recoveryFlag = '${recoveryFlagPs}'
-  if (Test-Path $recoveryFlag) {
+  if (Test-Path -LiteralPath $recoveryFlag) {
     Add-Content -Path $logPath -Value "[$ts] recovery already attempted — notify-only, not relaunching"
   } else {
-    Set-Content -Path $recoveryFlag -Value $ts -Encoding UTF8
+    Set-Content -LiteralPath $recoveryFlag -Value $ts -Encoding UTF8
     $claude = Get-Command claude -ErrorAction SilentlyContinue
     if ($claude) {
       try {
@@ -374,7 +392,7 @@ function Remove-WatchdogTask {
   if (-not $taskName) { return }
   try { & "$env:SystemRoot\\System32\\schtasks.exe" /Delete /TN $taskName /F *> $null } catch {}
 }
-if (Test-Path $flag) {
+if (Test-Path -LiteralPath $flag) {
   Add-Content -Path $logPath -Value "[$ts] flag present at $flag — no action"
 } else {
 ${recoveryPs}
@@ -489,8 +507,8 @@ function runReap(args) {
  * @returns {string} PowerShell script to run via `powershell.exe -Command`.
  */
 function buildRegisterPsCommand({ taskName, scriptPath, fireAt }) {
-  const tnPs = String(taskName).replace(/'/g, "''");
-  const spPs = String(scriptPath).replace(/'/g, "''");
+  const tnPs = psEscape(taskName);
+  const spPs = psEscape(scriptPath);
   const year = fireAt.getFullYear();
   const month = fireAt.getMonth() + 1; // getMonth() is 0-based
   const day = fireAt.getDate();
@@ -563,7 +581,7 @@ function runRegister(args) {
     '﻿' + buildRecoveryScript({
       action, hours, flagPath, stalledPath, recoveryFlagPath, workingDir, resumePrompt, taskName,
       // The run that registers this task is the one it watches.
-      sessionId: process.env.CLAUDE_CODE_SESSION_ID || process.env.CLAUDE_SESSION_ID || '',
+      sessionId: currentSessionId(),
     }), 'utf8');
 
   // Register via the PowerShell ScheduledTasks module rather than `schtasks /SD /ST`:
@@ -590,6 +608,7 @@ function runRegister(args) {
     fireAt: fireAt.toISOString(),
     hours,
     action,
+    sessionId: currentSessionId(),
     ...(action === 'resume' ? { resumePrompt } : {}),
   }, null, 2));
 
@@ -612,8 +631,8 @@ function runFlag(args) {
         fail('No flag-path supplied and no sentinel found ' +
           '(call register first, or pass an explicit path).');
       }
-      fail('Multiple watchdog sentinels exist (parallel autonomous sessions) ' +
-        'and none matches the current directory unambiguously — pass the flag ' +
+      fail('No watchdog sentinel matches this session and directory ' +
+        'unambiguously (other or parallel autonomous sessions) — pass the flag ' +
         'path explicitly. Candidates: ' +
         candidates.map((c) => c.data.flagPath).join(' | '));
     }
@@ -633,8 +652,8 @@ function resolveSentinelOrFail(sentinels, what) {
   const { match, candidates } = pickSentinel(sentinels, process.cwd());
   if (match) return match;
   if (!candidates.length) return null;
-  fail(`Multiple watchdog sentinels exist (parallel autonomous sessions) and ` +
-    `none matches the current directory unambiguously — pass the ${what} ` +
+  fail(`No watchdog sentinel matches this session and directory ` +
+    `unambiguously (other or parallel autonomous sessions) — pass the ${what} ` +
     `explicitly. Candidates: ` +
     candidates.map((c) => `${c.data.taskName} → ${c.data.flagPath}`).join(' | '));
 }
@@ -718,6 +737,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  listSentinels,
   quoteWinArg,
   shimSafePrompt,
   buildRegisterPsCommand,

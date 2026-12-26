@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook post.flow.completion
- * @version 0.36.0
+ * @version 0.37.0
  * @event PostToolUse
  * @plugin devops
  * @description Keeps the completion-card contract in Claude's context: on the
@@ -932,7 +932,7 @@ function cardWidgetReply(hook) {
   if (ORCHESTRATOR_HOLDS.has(end.hold)) return contextOf([ORCHESTRATOR_HOLD_LINE]);
   const late = lateBatchNotes(hook);
   if (late) return contextOf(lateBatchNoteLines(late));
-  if (end.end && archiveGate.releaseArchive(hook)) return contextOf(archiveLines());
+  if (end.end && !require('../lib/environment').isCloud() && archiveGate.releaseArchive(hook)) return contextOf(archiveLines());
   // No mod band: the card's actions follow as one question (lib/card-question.js).
   const question = guardedRequire('../lib/card-question').takeOwed(hook.session_id);
   if (question) return contextOf(guardedRequire('../lib/card-question').askLines(question));
@@ -1130,7 +1130,8 @@ function backgroundLaunchLines(hook) {
       'while the concept page is open, cards carry `concept: { phase }` instead.',
     ];
   }
-  if (launched) {
+  // A cloud thread: the launch is on the checklist (pre.agent.announce), a note per agent adds nothing.
+  if (launched && !(launched.kind === 'agent' && require('../lib/environment').isCloudThread(hook))) {
     return [
       `[pending] ${LAUNCH_NOUN[launched.kind] || 'Background task'} started: ${launched.name} — ` +
       'if it still runs when you finish, the card must carry the `pending` field.',
@@ -1167,6 +1168,10 @@ function editMilestoneLines(hook, isCodeEdit, editCount) {
       '',
       '[test-autonomy] First code edit this session.',
       'Before any test action: follow deep-knowledge/test-plan.md to pin $TEST_PROFILE.',
+      ...(require('../lib/environment').isCloud() ? [
+        'Cloud container: UI checks run headless with scripts/ui-check.js <url|file> (picture, console,',
+        'network errors). There is no browser pane, Edge or computer-use here.',
+      ] : [
       'Then follow the profile tool_chain — do NOT default to computer-use.',
       'For web/renderer changes on localhost / file:// the PRIMARY browser tool is the',
       'built-in pane (mcp__Claude_Browser__*); Claude-in-Chrome (Edge) is for logged-in',
@@ -1176,6 +1181,7 @@ function editMilestoneLines(hook, isCodeEdit, editCount) {
       'clean DOM does not prove the absence of runtime errors.',
       'Ask user ONLY at the must-ask triggers listed in $TEST_PROFILE.must_ask_triggers',
       '(see deep-knowledge/test-autonomy.md for the canonical list — 3 triggers total).',
+      ]),
     );
   }
 
@@ -1186,22 +1192,25 @@ function editMilestoneLines(hook, isCodeEdit, editCount) {
       '',
       `SHIP: ${editCount} code edits this session. Recommend /do-ship when task is done.`,
     );
-    // Desktop-takeover question — only inject if profile lists packaged_electron_final_test as must-ask
-    const lang = getLocale(hook.session_id);
-    lines.push(
-      '',
-      `[desktop-testing] ${SHIP_NUDGE_EDITS} code edits reached.`,
-      'BEFORE asking user for desktop takeover, check $TEST_PROFILE.must_ask_triggers:',
-      '  - If "packaged_electron_final_test" is listed AND the change touched main-process code → ask',
-      '  - Otherwise → skip the question entirely, use snapshot/screenshot via the browser tool ($BROWSER_TOOL) instead',
-      'If asking, use the existing AskUserQuestion template below:',
-      `  Header: "${t('header', lang, DESKTOP_TEST_DICT)}"`,
-      `  Question: "${t('question', lang, DESKTOP_TEST_DICT)}"`,
-      `  Warning in question: "${t('warning', lang, DESKTOP_TEST_DICT)}"`,
-      `  Options: "${t('optYes', lang, DESKTOP_TEST_DICT)}" / "${t('optNo', lang, DESKTOP_TEST_DICT)}"`,
-      '  If yes → computer-use visual tests (see deep-knowledge/desktop-testing.md)',
-      '  If no → manual userTest steps in completion card',
-    );
+    // No desktop to take over in a cloud container.
+    if (!require('../lib/environment').isCloud()) {
+      // Desktop-takeover question — only inject if profile lists packaged_electron_final_test as must-ask
+      const lang = getLocale(hook.session_id);
+      lines.push(
+        '',
+        `[desktop-testing] ${SHIP_NUDGE_EDITS} code edits reached.`,
+        'BEFORE asking user for desktop takeover, check $TEST_PROFILE.must_ask_triggers:',
+        '  - If "packaged_electron_final_test" is listed AND the change touched main-process code → ask',
+        '  - Otherwise → skip the question entirely, use snapshot/screenshot via the browser tool ($BROWSER_TOOL) instead',
+        'If asking, use the existing AskUserQuestion template below:',
+        `  Header: "${t('header', lang, DESKTOP_TEST_DICT)}"`,
+        `  Question: "${t('question', lang, DESKTOP_TEST_DICT)}"`,
+        `  Warning in question: "${t('warning', lang, DESKTOP_TEST_DICT)}"`,
+        `  Options: "${t('optYes', lang, DESKTOP_TEST_DICT)}" / "${t('optNo', lang, DESKTOP_TEST_DICT)}"`,
+        '  If yes → computer-use visual tests (see deep-knowledge/desktop-testing.md)',
+        '  If no → manual userTest steps in completion card',
+      );
+    }
   }
   return lines;
 }
@@ -1209,7 +1218,7 @@ function editMilestoneLines(hook, isCodeEdit, editCount) {
 /**
  * --- 3. Issue status check — with the card contract, once per turn ---
  * Appends the issue-status instruction to `lines` in place, only on the call
- * that carries the card contract.
+ * that carries the card contract; the full rules once per session, then one line.
  *
  * Exact read: the list drives GitHub writes (board status, issue comments),
  * so only THIS session's list may reach the contract. The glob fallback
@@ -1239,6 +1248,14 @@ function appendIssueStatusInstruction(hook, lines, cardContract) {
 
   if (Array.isArray(trackedIssues) && trackedIssues.length > 0) {
     const issueList = trackedIssues.map(n => `#${n}`).join(', ');
+    // The rules stay in context (a compaction drops the marker, ss.knowledge.index):
+    // later turns get the current list only.
+    const turnState = guardedRequire('../lib/turn-state');
+    if (turnState.get(hook.session_id, 'issueStatusSent') !== null) {
+      lines.push('', `[issue-status] Tracked issues this session: ${issueList} — same check as before, before the card.`);
+      return;
+    }
+    try { turnState.set(hook.session_id, 'issueStatusSent', '1'); } catch { /* best effort — the rules come once more */ }
     lines.push(
       '',
       `[issue-status] Tracked issues this session: ${issueList}`,

@@ -58,7 +58,7 @@ export function pruneMergedSubBranches({ branch, defaultBranch, head }, opts = {
     const live = gitTry(["ls-remote", "origin", `refs/heads/${name}`], netOpts);
     if (!live || live.split(/\s+/)[0] !== sha) { res.kept.push({ name, reason: live ? "moved" : "unverified" }); continue; }
     if (dryRun) { res.deleted.push({ name, where: "remote" }); continue; }
-    const del = deleteRemote(name, netOpts);
+    const del = deleteRemote(name, { ...netOpts, expectSha: sha });
     if (!del.ok) { res.kept.push({ name, reason: "delete-failed" }); continue; }
     gitTry(["update-ref", "-d", `refs/remotes/origin/${name}`], opts);
     res.deleted.push({ name, where: "remote" });

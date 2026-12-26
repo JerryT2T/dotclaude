@@ -33,7 +33,8 @@ MCP servers are never throttled. Concept:
    over). A session expires when its claude pid is gone. On start the watcher
    sweeps `~/.claude/governor`: `*.tmp` leftovers, foreground records and
    dead sessions older than 1 h, queue entries past their 24 h expiry
-   (younger ones may still be waited on). The atomic writer itself removes its
+   (younger ones may still be waited on), and what ended sessions left
+   (`explained/`, `load-wait/`, `resumed/`, `reports/`, resume logs) after 30 days. The atomic writer itself removes its
    tmp file on any failed write/rename (rename retried briefly on
    EPERM/EACCES/EBUSY); only a killed process can leave one, for the sweep.
 2. **Every tick** (3 s busy, 20 s idle; GPU query only while busy) the helper

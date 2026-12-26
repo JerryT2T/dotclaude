@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook pre.merge.guard
- * @version 0.2.0
+ * @version 0.3.0
  * @event PreToolUse
  * @plugin devops
  * @matcher Bash|PowerShell|Write
@@ -27,6 +27,8 @@
  *   pnpm-lock.yaml, bun.lockb; any directory) or `.claude/project-map.md` —
  *   generated files that are regenerated after the merge. Any other path, a
  *   glob, `.`, no path or another option keeps the block.
+ *   Exempt: `git merge -s ours <commit>` that drops nothing, i.e. the squash
+ *   merge of the own branch (`isContainedMerge`).
  *   Supersedes the --ours/--theirs ban that pre.main.guard applied on main only.
  *
  *   Bypass (only when the user explicitly asks for a whole-side pick):
@@ -68,9 +70,9 @@ function sidePatterns() {
 }
 
 /** True when `cmd` (Bash/PowerShell) takes a whole side. */
-function takesWholeSide(cmd) {
+function takesWholeSide(cmd, opts) {
   const { matchesGitCommand } = require('../lib/ship-guard-match');
-  return matchesGitCommand(cmd, sidePatterns());
+  return matchesGitCommand(cmd, sidePatterns(), opts);
 }
 
 /** Generated files that are regenerated after a merge, never hand-merged: lockfiles and the project map. */
@@ -108,9 +110,9 @@ function isGeneratedSidePick(segment) {
  * files (`git checkout --theirs package-lock.json`): they are regenerated, not
  * merged. Every other segment stays for the whole-side check.
  */
-function withoutGeneratedPicks(cmd) {
+function withoutGeneratedPicks(cmd, opts) {
   const { maskQuotedToken } = require('../lib/ship-guard-match');
-  const masked = maskQuotedToken(cmd);
+  const masked = maskQuotedToken(cmd, opts);
   if (masked.length !== cmd.length) return cmd;
   let out = '';
   let start = 0;
@@ -126,6 +128,73 @@ function withoutGeneratedPicks(cmd) {
   }
   take(cmd.length);
   return out;
+}
+
+/** The one head of a `git merge -s ours` with nothing but harmless options, or null. */
+function oursMergeHead(args) {
+  if (args[0] !== 'git' || args[1] !== 'merge') return null;
+  let ours = false;
+  const heads = [];
+  for (let i = 2; i < args.length; i++) {
+    const a = args[i];
+    if (a === '-s' || a === '--strategy') { if (args[++i] !== 'ours') return null; ours = true; }
+    else if (a === '-sours' || a === '--strategy=ours') ours = true;
+    else if (a === '-m') i++;
+    else if (/^(?:-q|--quiet|--no-edit|--no-ff|--message=[\s\S]*)$/.test(a)) continue;
+    else if (/^[\w][\w./-]*$/.test(a)) heads.push(a);
+    else return null;
+  }
+  return ours && heads.length === 1 ? heads[0] : null;
+}
+
+/**
+ * Where a `git merge -s ours <head>` stands that runs first in `cmd` (only `cd`
+ * and plain assignments before it, so the refs are the ones seen here), or null.
+ */
+function leadingOursMerge(cmd, cwd, { shell } = {}) {
+  let result = null;
+  let done = shell === 'powershell';
+  let dir = cwd;
+  require('../lib/shell-inner').eachCommand(cmd, shell, (c) => {
+    if (done) return;
+    const plain = !c.level && !c.parent && !c.subs.length && !c.heredocs.length && /^(?:[;\n]*|&&\n*)$/.test(c.before);
+    if (plain && !c.args.length && c.env.every((w) => /^(?!GIT_)\w+=/.test(w))) return;
+    if (plain && c.at === 0 && c.args[0] === 'cd' && c.args.length === 2 && /^[\w./][\w./@+-]*$/.test(c.args[1])) {
+      dir = path.resolve(dir, c.args[1]);
+      return;
+    }
+    done = true;
+    const head = plain && c.at === 0 ? oursMergeHead(c.args) : null;
+    if (head) result = { head, dir, start: c.a, end: c.b };
+  });
+  return result;
+}
+
+/**
+ * True when `-s ours` with `head` drops nothing: a commit the own line made
+ * since it left `head` (first parents only) had exactly the files of `head`.
+ * That is the squash merge of the own branch. All of `head` was in HEAD then,
+ * and what changed since was changed on the own line. An OLDER equal state does
+ * not count: `head` may be the other side's revert back to it. Any git error or
+ * unread answer → false.
+ */
+function isContainedMerge({ head, dir }) {
+  const { gitOut } = require('../lib/git-timeout');
+  const tree = String(gitOut(dir, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${head}^{tree}`]) || '').trim();
+  if (!/^[0-9a-f]{40,64}$/.test(tree)) return false;
+  const own = gitOut(dir, ['log', '--first-parent', '--format=%T', 'HEAD', `^${head}`, '--']);
+  return typeof own === 'string' && own.split('\n').some((t) => t.trim() === tree);
+}
+
+/** `cmd` with a leading `git merge -s ours` blanked that drops nothing. */
+function withoutContainedMerge(cmd, cwd, opts) {
+  try {
+    const merge = leadingOursMerge(cmd, cwd, opts);
+    if (!merge || !isContainedMerge(merge)) return cmd;
+    return cmd.slice(0, merge.start) + ' '.repeat(merge.end - merge.start) + cmd.slice(merge.end);
+  } catch {
+    return cmd;
+  }
 }
 
 /** True when `file` has unmerged index entries in the repo containing `cwd`. */
@@ -147,10 +216,10 @@ function isUnmerged(file, cwd) {
  * fine), unless the ledger decided it. Returns the block message or null.
  * Fails open: no default branch, no anchor, any git error → null.
  */
-function pushLosesUpstream(cmd, cwd) {
+function pushLosesUpstream(cmd, cwd, opts) {
   try {
     const { matchesGitCommand, gitCommandRe } = require('../lib/ship-guard-match');
-    if (!matchesGitCommand(cmd, [gitCommandRe(String.raw`push\b`)])) return null;
+    if (!matchesGitCommand(cmd, [gitCommandRe(String.raw`push\b`)], opts)) return null;
     if (/(?:^|[\s;&|])DEVOPS_ALLOW_UPSTREAM_LOSS=1\b/.test(cmd) || process.env.DEVOPS_ALLOW_UPSTREAM_LOSS === '1') return null;
     const { gitOut } = require('../lib/git-timeout');
     const branch = String(gitOut(cwd, ['symbolic-ref', '--quiet', '--short', 'HEAD']) || '').trim();
@@ -187,11 +256,16 @@ function main(hook) {
   if (tool !== 'Bash' && tool !== 'PowerShell') return null;
   const cmd = typeof input.command === 'string' ? input.command : '';
   if (!cmd) return null;
-  const lost = pushLosesUpstream(cmd, hook.cwd || process.cwd());
+  const opts = { shell: require('../lib/shell-scan').shellOfTool(tool) };
+  const lost = pushLosesUpstream(cmd, hook.cwd || process.cwd(), opts);
   if (lost) return { block: `[pre.merge.guard] ${lost}` };
   if (!/\b(?:ours|theirs|union)\b|-X|-s\b/.test(cmd)) return null;
   if (process.env.DEVOPS_ALLOW_SIDE_PICK === '1' || /(?:^|[\s;&|])DEVOPS_ALLOW_SIDE_PICK=1\b/.test(cmd)) return null;
-  return takesWholeSide(withoutGeneratedPicks(cmd)) ? { block: `[pre.merge.guard] ${MESSAGE_CMD}` } : null;
+  const block = { block: `[pre.merge.guard] ${MESSAGE_CMD}` };
+  const rest = withoutGeneratedPicks(cmd, opts);
+  if (!takesWholeSide(rest, opts)) return null;
+  // git is asked only for a command that would be blocked
+  return takesWholeSide(withoutContainedMerge(rest, hook.cwd || process.cwd(), opts), opts) ? block : null;
 }
 
 if (require.main === module) {

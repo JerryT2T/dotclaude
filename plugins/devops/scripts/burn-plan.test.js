@@ -10,8 +10,9 @@
  *   reserve and a blind gate · K3 the 5-hour window was not modelled ·
  *   M2/M3 depth spent on review passes and filler.
  */
-import { describe, test, expect } from "vitest";
+import { describe, test, expect, beforeAll, afterAll } from "vitest";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import bp from "./burn-plan.js";
@@ -33,6 +34,7 @@ function raw({ weeklyUsed = 70, weeklyResetMin = 30 * 60, sessionUsed = 10, sess
   };
 }
 const usage = (o = {}, maxAge = 10) => bp.normalizeUsage(raw(o), NOW, maxAge);
+const noWindowUsage = (o) => bp.normalizeUsage({ ...raw(o), session: undefined, plan: "Ultra" }, NOW, 10);
 const task = (id, size = "M", priority = "P2", extra = {}) => ({ id, task: id, size, priority, ...extra });
 
 function stateFor(plan, queue, u, extra = {}) {
@@ -366,6 +368,140 @@ describe("targets — how much of the week stays, and when the burn ends by itse
     expect(all).toMatch(/bis 99 % \(du hast „alles“ gesagt\)/);
     expect(all).not.toMatch(/hebt das auf/);
     expect(all).toMatch(/der PC bleibt an\.$/);
+  });
+});
+
+describe("every end time the burn shows names its reason (#1429)", () => {
+  const off = (u) => bp.deriveTarget({ usage: u, nowMs: NOW, pc: "off" });
+  const line = (u, t = off(u)) => bp.startLine({ ok: true }, t, u);
+
+  test("start line without a 5-hour window: a fixed night length, maybe before the week target", () => {
+    expect(line(noWindowUsage())).toMatch(/Ende spätestens [^·]*\(feste 8 Stunden ab jetzt, weil der Plan kein 5h-Fenster hat und der PC ausgehen soll – auch wenn das Wochenziel dann noch nicht erreicht ist\)/);
+  });
+
+  test("start line: the other reasons", () => {
+    expect(line(usage())).toMatch(/Ende spätestens [^·]*\(letzter 5h-Reset dieser Nacht\)/);
+    expect(line(noWindowUsage({ weeklyResetMin: 180 }))).toMatch(/Ende spätestens [^·]*\(dann wird die Woche zurückgesetzt\)/);
+    const asked = bp.deriveTarget({ usage: noWindowUsage(), nowMs: NOW, horizon: 4 });
+    expect(line(noWindowUsage(), asked)).toMatch(/Ende spätestens [^·]*\(so lange, wie du gesagt hast\)/);
+  });
+
+  test("the report says why the burn's time was up", () => {
+    const r = { endReason: "horizon", week: {}, window: {}, groups: [], open: {}, target: { horizonWhy: "night" } };
+    expect(bp.formatReport(r)).toMatch(/Zeitfenster des Burns ist um \(feste 8 Stunden, weil der Plan kein 5h-Fenster hat\)/);
+  });
+});
+
+describe("the question and the run take the same flags (#1429)", () => {
+  const u = usage({ weeklyUsed: 40, weeklyResetMin: 68 * 60 });
+  let dir;
+  beforeAll(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "burn-flags-"));
+    fs.writeFileSync(path.join(dir, "usage.json"), JSON.stringify(raw({ weeklyUsed: 40, weeklyResetMin: 68 * 60 })));
+  });
+  afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const cli = (args) => JSON.parse(execFileSync(process.execPath, [SCRIPT, ...args, "--no-refresh", `--state=${path.join(dir, "BURN-STATE.json")}`], {
+    encoding: "utf8",
+    timeout: 30_000,
+    env: { ...process.env, DEVOPS_BURN_USAGE_FILE: path.join(dir, "usage.json"), DEVOPS_BURN_CALIBRATION: path.join(dir, "cal.json"), DEVOPS_BURN_LEDGER: path.join(dir, "ledger.json"), DEVOPS_BURN_SOLO: "1", DEVOPS_BURN_NOW: String(NOW) },
+  }));
+
+  test.each([
+    [["--horizon=4"]],
+    [["--horizon=reset"]],
+    [["--reserve=45"]],
+    [["--week-target=95"]],
+    [["--week-target=60", "--horizon=4"]],
+  ])("brief and plan agree on end time and percentage with %j", (flags) => {
+    const brief = cli(["brief", ...flags]);
+    for (const [pc, shown] of [["off", brief.ifPcOff], ["on", brief.ifPcOn]]) {
+      const { target } = cli(["plan", "--queue=[]", `--pc=${pc}`, ...flags]);
+      expect(shown).toMatchObject({ keepPct: target.keepPct, keepWhy: target.keepWhy, horizonAt: target.horizonAt, horizonWhy: target.horizonWhy });
+    }
+  });
+
+  test("a week target wins over a derived keep, higher or lower, also past --reserve's range", () => {
+    for (const [goal, keep] of [[95, 5], [60, 40], [40, 60], [100, bp.WEEK_FLOOR_PCT]]) {
+      const t = bp.deriveTarget({ usage: u, nowMs: NOW, weekTarget: goal });
+      expect(t).toMatchObject({ keepPct: keep, keepToLimitPct: keep, keepWhy: "target", weekTargetPct: goal });
+    }
+    expect(cli(["plan", "--queue=[]", "--week-target=95", "--reserve=30", "--hardness=all"]).target).toMatchObject({ keepPct: 5, keepWhy: "target" });
+    expect(() => cli(["brief", "--week-target=120"])).toThrow();
+  });
+
+  test("a run to the limit keeps a fixed --reserve, whether or not it raised the derived keep", () => {
+    for (const reserve of [45, 10]) {
+      const { target } = cli(["plan", "--queue=[]", `--reserve=${reserve}`]);
+      expect(target.keepToLimitPct).toBeGreaterThanOrEqual(reserve);
+      expect(target.reserveAskedPct).toBe(reserve);
+    }
+    const target = cli(["plan", "--queue=[]", "--reserve=45"]).target;
+    const state = { status: "running", burn: { active: true }, events: [], queue: [], inFlight: [], done: [], lanes: 1, profile: "standard", plan: {}, target };
+    const at55 = usage({ weeklyUsed: 55, weeklyResetMin: 68 * 60 });
+    expect(bp.gate(state, at55, NOW, null, { env: { osResume: true } })).toMatchObject({ decision: "finish", reason: "week-target" });
+  });
+
+  test("a reserve below the derived keep survives a retarget", () => {
+    const { target } = cli(["plan", "--queue=[]", "--reserve=10"]);
+    const state = { status: "running", burn: { active: true }, plan: {}, events: [], target };
+    const moved = bp.retarget(state, { pc: "off", usage: u, nowMs: NOW }).target;
+    expect(moved.keepToLimitPct).toBeGreaterThanOrEqual(10);
+    expect(moved.reserveAskedPct).toBe(10);
+  });
+
+  test("the week target survives a retarget, not a new week", () => {
+    const state = { status: "running", burn: { active: true }, plan: {}, events: [], target: bp.deriveTarget({ usage: u, nowMs: NOW, weekTarget: 95 }) };
+    expect(bp.retarget(state, { pc: "off", usage: u, nowMs: NOW }).target).toMatchObject({ keepPct: 5, weekTargetPct: 95 });
+    const stale = { ...state, target: { ...state.target, stale: true } };
+    expect(bp.retarget(stale, { pc: "off", usage: u, nowMs: NOW }).target.weekTargetPct).toBeUndefined();
+  });
+
+  test("the start line calls it the person's own target", () => {
+    const line = bp.startLine({ ok: true }, bp.deriveTarget({ usage: u, nowMs: NOW, weekTarget: 90 }), u);
+    expect(line).toMatch(/bis 90 % \(dein Wochenziel\)/);
+    expect(line).not.toMatch(/hebt das auf/);
+  });
+
+  test("an unreadable usage is not a missing 5-hour window", () => {
+    const bad = { ok: false, reason: "stale" };
+    expect(bp.deriveHorizon({ usage: bad, nowMs: NOW, pc: "off" })).toEqual({ horizonAt: new Date(NOW + bp.NIGHT_HOURS * 3600000).toISOString(), why: "usage-unknown" });
+    expect(bp.buildBrief({ usage: bad, joined: null, thread: false, now: NOW, discuss: false }).ifPcOff).toMatchObject({ horizonWhy: "usage-unknown", horizonHours: bp.NIGHT_HOURS });
+  });
+});
+
+describe("what the question and the start line show is what the gate does (#1429)", () => {
+  const u = usage({ weeklyUsed: 40, weeklyResetMin: 68 * 60 });
+  const running = (target, queue) => ({ status: "running", burn: { active: true }, events: [], queue, inFlight: [], done: [], lanes: 1, profile: "standard", plan: {}, target });
+  const full = () => usage({ weeklyUsed: 40, weeklyResetMin: 68 * 60, sessionUsed: 99, sessionResetMin: 30 });
+
+  test("no pause past the shown end: the run finishes instead", () => {
+    const target = { ...bp.deriveTarget({ usage: u, nowMs: NOW, pc: "off" }), horizonAt: new Date(NOW + 30 * 60000).toISOString() };
+    expect(bp.gate(running(target, [task("a", "L")]), full(), NOW, null)).toMatchObject({ decision: "finish", reason: "horizon" });
+    const later = { ...target, horizonAt: new Date(NOW + 6 * 3600000).toISOString() };
+    expect(bp.gate(running(later, [task("a", "L")]), full(), NOW, null)).toMatchObject({ decision: "pause" });
+    // a week reset inside the pause still resumes: the queued work goes on without the burn
+    const week = { ...target, horizonWhy: "week-reset" };
+    expect(bp.gate(running(week, [task("a", "L")]), full(), NOW, null)).toMatchObject({ decision: "pause" });
+  });
+
+  test("the start line names the run to the limit when it goes further", () => {
+    const t = bp.deriveTarget({ usage: usage({ weeklyUsed: 20, weeklyResetMin: 20 * 60 }), nowMs: NOW, pc: "off" });
+    expect(t.keepToLimitPct).toBeLessThan(t.keepPct);
+    const limit = String(Math.round((100 - t.keepToLimitPct) * 10) / 10);
+    expect(bp.startLine({ ok: true }, t, u)).toContain(`ohne andere Session und mit Neustart über das Betriebssystem bis ${limit} %`);
+    const exact = bp.deriveTarget({ usage: u, nowMs: NOW, weekTarget: 90 });
+    expect(bp.startLine({ ok: true }, exact, u)).not.toContain("Betriebssystem");
+  });
+
+  test("without an end time the week reset is named as the other end", () => {
+    expect(bp.startLine({ ok: true }, bp.deriveTarget({ usage: u, nowMs: NOW }), u)).toContain("läuft, bis das Wochenziel erreicht ist oder die Woche zurückgesetzt wird");
+  });
+
+  test("brief hands over how far a run to the limit goes", () => {
+    const b = bp.buildBrief({ usage: u, joined: null, thread: false, now: NOW, discuss: false });
+    for (const [pc, shown] of [["off", b.ifPcOff], ["on", b.ifPcOn]]) {
+      expect(shown.keepToLimitPct).toBe(bp.deriveTarget({ usage: u, nowMs: NOW, pc }).keepToLimitPct);
+    }
   });
 });
 
@@ -1592,6 +1728,13 @@ describe("brief — everything the one question needs, and the start when nobody
     expect(b.ifPcOff).toMatchObject({ keepPct: bp.WEEK_FLOOR_PCT, keepWhy: "all" });
   });
 
+  test("every clock time comes with why it is one and how long it is (#1429)", () => {
+    const b = brief({ usage: noWindowUsage({ weeklyUsed: 40 }) });
+    expect(b.ifPcOff).toMatchObject({ horizonWhy: "night", horizonHours: bp.NIGHT_HOURS });
+    expect(b.ifPcOn).toMatchObject({ horizonWhy: "pc-on", horizonHours: null });
+    expect(brief().ifPcOff).toMatchObject({ horizonWhy: "windows", horizonHours: 8.3 });
+  });
+
   test("a thread is never asked; 'talk first' moves the autostart ten minutes out", () => {
     expect(brief({ thread: true }).askPc).toBe(false);
     expect(brief({ discuss: true }).autostart.cron).toBe(bp.toCronExpression(NOW + bp.DISCUSS_MIN * 60000));
@@ -1839,5 +1982,80 @@ describe("third review — a run that was ended stays ended, a run that can go o
     // without a refill there is nothing to wait for: the week's target is reached
     const plain = stateFor(bp.derivePlan({ usage: u0, queue: q }), q, u0);
     expect(bp.gate(plain, tight, NOW, null)).toMatchObject({ decision: "finish", reason: "week-target" });
+  });
+});
+
+test("normalizeUsage: weekly null is no reading, never an unused week", () => {
+  expect(bp.normalizeUsage({ ...raw(), weekly: null }, NOW, 10)).toEqual({ ok: false, reason: "no-data" });
+});
+
+describe("2026-12-26 audit — wrong stops, no stops and wrong estimates on the PC", () => {
+  const u0 = usage({ weeklyUsed: 40, weeklyResetMin: 30 * 60, sessionUsed: 20, sessionResetMin: 120 });
+  const q = [task("p0", "M", "P0"), task("i1")];
+  const p = bp.derivePlan({ usage: u0, queue: q, plan: "Max 20x" });
+  const blind = { ok: false, reason: "no-data" };
+
+  test("a sample after a resume counts only the work since that resume", () => {
+    let s = stateFor(p, [task("old", "L"), task("new", "L")], u0);
+    s = bp.landTask(bp.claimTask(s, "old", NOW), "old", {}, NOW + 60 * 60000);
+    const at = NOW + 5 * 3600000;
+    s = bp.applyResume(bp.pauseState(s, { reason: "window" }, NOW + 61 * 60000), { trigger: "auto", choice: "continue", usage: usage({ weeklyUsed: 50 }), nowMs: at }).state;
+    s = bp.landTask(bp.claimTask(s, "new", at), "new", {}, at + 60 * 60000);
+    const depth = bp.PROFILES[s.done[1].profile].depthFactor;
+    const sample = bp.calibrationSamples(s, 46, at + 60 * 60000);
+    expect(sample.unitCostPct).toBeCloseTo(4 / (5 * depth), 5);
+    expect(sample.laneHourlyPct).toBeCloseTo(4 / depth, 5);
+  });
+
+  test("hours the person asked for do not start again when the PC answer changes", () => {
+    const target = bp.deriveTarget({ usage: u0, nowMs: NOW, pc: "on", horizon: 3 });
+    const s = stateFor(p, q, u0, { target });
+    const moved = bp.retarget(s, { pc: "off", usage: usage({ weeklyUsed: 50 }), nowMs: NOW + 2 * 3600000 });
+    expect(moved.target).toMatchObject({ pc: "off", horizonAt: target.horizonAt, horizonWhy: "asked", horizonAsked: 3 });
+  });
+
+  test("a plan without a 5-hour window never pauses for one when the first gate is blind", () => {
+    const u = noWindowUsage({ weeklyUsed: 20, weeklyResetMin: 30 * 60 });
+    const many = Array.from({ length: 12 }, (_, i) => task(`t${i}`, "L", "P1"));
+    let s = stateFor(bp.derivePlan({ usage: u, queue: many }), many, u);
+    let g;
+    for (let i = 0; i < 40; i++) {
+      g = bp.gate(s, blind, NOW + i * 60000, null);
+      s = g.state;
+      if (g.decision === "spawn") s = bp.landTask(s, g.task.id, {}, NOW + i * 60000);
+      if (!["hold", "spawn"].includes(g.decision)) break;
+    }
+    expect(g.decision).not.toBe("pause");
+  });
+
+  test("a run whose burn is off goes on after the weekly reset", () => {
+    const later = NOW + 31 * 3600000;
+    const u = bp.normalizeUsage({ ...raw({ weeklyUsed: 2, weeklyResetMin: 167 * 60 }), timestamp: new Date(later).toISOString() }, later, 2);
+    const off = bp.burnOff(stateFor(p, q, u0), "user", NOW);
+    const g = bp.gate(off, u, later, null);
+    expect(g.decision).toBe("spawn");
+    expect(Date.parse(g.state.weekResetAt)).toBeGreaterThan(later);
+    // the same when the resume after the reset could not read the usage
+    const r = bp.applyResume(bp.pauseState(stateFor(p, q, u0), { reason: "window" }, NOW), { trigger: "auto", choice: "continue", usage: blind, nowMs: later });
+    expect(r).toMatchObject({ applied: "off", why: "week-reset" });
+    expect(bp.gate(r.state, u, later, null).decision).toBe("spawn");
+    expect(bp.gate(r.state, blind, later, null).decision).toBe("hold");
+  });
+
+  test("a run that crossed the weekly reset leaves no spend in the new week's ledger", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "burn-ledger-"));
+    const at = (f) => path.join(dir, f);
+    const env = { ...process.env, DEVOPS_BURN_USAGE_FILE: at("usage.json"), DEVOPS_BURN_CALIBRATION: at("cal.json"), DEVOPS_BURN_LEDGER: at("ledger.json"), DEVOPS_BURN_SOLO: "1", DEVOPS_BURN_NOW: String(NOW) };
+    fs.writeFileSync(at("usage.json"), JSON.stringify(raw({ weeklyUsed: 50, weeklyResetMin: 100 * 60 })));
+    const finish = (target) => {
+      const s = { ...stateFor(p, q, u0, { target }), weekResetAt: new Date(NOW + 100 * 3600000).toISOString() };
+      fs.writeFileSync(at("BURN-STATE.json"), JSON.stringify(s));
+      execFileSync(process.execPath, [SCRIPT, "state", "finish", "--no-refresh", `--state=${at("BURN-STATE.json")}`], { env, timeout: 30_000 });
+      return fs.existsSync(at("ledger.json"));
+    };
+    const target = bp.deriveTarget({ usage: u0, nowMs: NOW });
+    expect(finish({ ...target, stale: true })).toBe(false);
+    expect(finish(target)).toBe(true);
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 });

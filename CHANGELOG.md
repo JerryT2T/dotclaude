@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.462.0] — 2026-12-26
+
+### Added
+- Cloud threads: hand-over, task queue and collect mode reach you on the phone; channel, delegation and language are carried in the repo; the weekly usage is read without a PC.
+- Concept: several concept pages can be open at once, each with its own state, bridge and watchers.
+- Burn: a cloud burn refills its queue, wakes up again and stops at the weekly percentage you named. Every end time carries its reason (#1429).
+- When you come back while a shutdown is armed, the session names it and how to cancel it.
+
+### Changed
+- Hooks add about 29 % less text to a session on the PC and 10 % less in a cloud thread; standing rules are sent once instead of on every prompt.
+- Pushing to main from another branch and `git switch main && git commit` are now blocked like a direct commit on main.
+- Update, ship and batch notices on Windows are normal toasts instead of tray balloons.
+
+### Fixed
+- Git sync no longer overwrites newer saves, staged changes or files that git ignores, and reports conflicts without markers as conflicts.
+- Autosave: one odd path no longer drops the whole save, and ignored files stay out of it.
+- Ship: branches are deleted only with proof that they landed, other sessions' commits are never overwritten, every merge is pinned to the tested commit, and an unreadable check counts as unknown instead of green.
+- Guards read shell commands the way the shell does: fewer false blocks on here-docs, comments and temp folders, and no gap for quoted or piped spellings.
+- "nicht shippen", questions, logs and pasted text no longer start a ship, an app start or a skill.
+- Concept: choices no longer leak into the next round, drafts of pages with umlauts are stored, and pages load in about a second instead of twenty.
+- Completion card: no untrue test, push or release state, whole PR numbers on buttons, and long links wrap on a phone.
+- Burn, autonomous runs and shutdown: no power-off under a present user, no lost resume after a failed relaunch, correct cost figures across pauses and the weekly reset.
+- Updates never install a half checked-out version or prune the old one too early.
+- Umlauts, spaces and `#` or `%` in paths work across cards, scans, batch and the usage governor.
+
 ## [0.461.0] — 2026-12-26
 
 ### Added

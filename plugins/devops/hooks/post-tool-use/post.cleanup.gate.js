@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
  * @hook post.cleanup.gate
- * @version 0.2.0
+ * @version 0.3.0
  * @event PostToolUse
  * @plugin devops
- * @matcher Skill|AskUserQuestion|mcp__hearthbot__post_message
+ * @matcher Skill|AskUserQuestion|mcp__hearthbot__post_message|mcp__hearthbot__request_decision
  * @description Arms and feeds the /auto-cleanup deletion gate
  *   (lib/cleanup-gate.js). A loaded auto-cleanup skill arms the gate for this
  *   session and drops every earlier confirmation; an ANSWERED AskUserQuestion
@@ -13,7 +13,7 @@
  *   approvals. An AskUserQuestion that errors or is denied fires no
  *   PostToolUse, so it records nothing: no answer stays a no.
  *   In a Claude Projects thread a hearthbot post_message carrying a Dry-Run
- *   list becomes the pending question; prompt.cleanup.gate records the
+ *   list, or a request_decision card asking it, becomes the pending question; prompt.cleanup.gate records the
  *   person's answer. pre.cleanup.gate reads the state.
  */
 
@@ -31,6 +31,13 @@ function main(hook) {
     const state = gate.readState(sessionId);
     if (!state) return null;
     gate.recordThreadPost(state, hook.tool_input && hook.tool_input.text);
+    gate.writeState(sessionId, state);
+    return null;
+  }
+  if (/(^|__)hearthbot__request_decision$/.test(name)) {
+    const state = gate.readState(sessionId);
+    if (!state) return null;
+    gate.recordDecisionCard(state, hook.tool_input, hook.tool_response);
     gate.writeState(sessionId, state);
     return null;
   }

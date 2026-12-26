@@ -146,7 +146,7 @@ describe("gen-project-map --check", () => {
       expect(() => readFileSync(join(root, ".claude", "project-map.md"), "utf8")).toThrow();
       execFileSync(process.execPath, [SCRIPT, root], { stdio: ["ignore", "pipe", "pipe"] });
       expect(run()).toBe(0);
-      writeFileSync(join(root, ".claude", "project-map.md"), "stale\n");
+      writeFileSync(join(root, ".claude", "project-map.md"), "<!-- AUTO-GENERATED -->\nstale\n");
       expect(run()).toBe(1);
     } finally {
       rmSync(base, { recursive: true, force: true });
@@ -176,5 +176,31 @@ describe("gen-project-map --out", () => {
     } finally {
       rmSync(base, { recursive: true, force: true });
     }
+  });
+});
+
+describe("gen-project-map content", () => {
+  const roots = [];
+  const repo = () => { const r = mkdtempSync(join(tmpdir(), "gen-map-")); roots.push(r); makeRepo(r); return r; };
+  const run = (...args) => execFileSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  afterAll(() => { for (const r of roots) rmSync(r, { recursive: true, force: true }); });
+
+  it("folders with umlauts keep their name and place", () => {
+    const root = repo();
+    mkdirSync(join(root, "src", "Größe"), { recursive: true });
+    writeFileSync(join(root, "src", "Größe", "a.ts"), "x\n");
+    git(root, "add", "-A");
+    run(root);
+    const map = readFileSync(join(root, ".claude", "project-map.md"), "utf8");
+    expect(map).toContain("\nsrc/  (1) — Source code\n  Größe/  (1)\n");
+  });
+
+  it("a hand-written map is left alone", () => {
+    const root = repo();
+    mkdirSync(join(root, ".claude"));
+    const file = join(root, ".claude", "project-map.md");
+    writeFileSync(file, "# Our map\n\nWritten by a person.\n");
+    run(root);
+    expect(readFileSync(file, "utf8")).toBe("# Our map\n\nWritten by a person.\n");
   });
 });

@@ -549,8 +549,11 @@ describe("Kompass tree — behaviour (reference JS on jsdom)", () => {
     const p = page([R(1, { live: true, selected: true, entries: 13, kinds: 5 })]);
     p.window.buildSectionNav();
     const [variants, context] = p.document.querySelectorAll("details.nav-group");
-    const flush = () => new Promise((r) => setTimeout(r, 0));   // toggle events are queued tasks
-    await flush();
+    // toggle events are queued tasks: wait for what they lead to, not for one tick.
+    // The build's own toggle must be through first, or it closes the group the user opens next.
+    const contextOpened = new Promise((r) => context.addEventListener("toggle", r, { once: true }));
+    const until = async (ok) => { for (let i = 0; i < 200 && !ok(); i++) await new Promise((r) => setTimeout(r, 5)); };
+    await contextOpened;
     // jsdom's spy picks the LAST entry (every rect is 0 → all above the
     // reading line), which lives in "context".
     expect(context.open).toBe(true);
@@ -558,7 +561,7 @@ describe("Kompass tree — behaviour (reference JS on jsdom)", () => {
 
     // user opens the other group → accordion closes the first
     variants.open = true;
-    await flush();
+    await until(() => variants.open && !context.open);
     expect(variants.open).toBe(true);
     expect(context.open).toBe(false);
 
@@ -566,7 +569,7 @@ describe("Kompass tree — behaviour (reference JS on jsdom)", () => {
     // action) → the spy may not reopen it for 4 s
     variants.querySelector("summary").dispatchEvent(new p.window.MouseEvent("click", { bubbles: true }));
     variants.open = false;
-    await flush();
+    await until(() => p.window.__getNavClosedAt().has(variants));
     const item = variants.querySelector(".section-nav-item");
     p.window.openNavGroupFor(item);
     expect(variants.open, "closed on purpose → stays closed").toBe(false);
@@ -574,7 +577,7 @@ describe("Kompass tree — behaviour (reference JS on jsdom)", () => {
     p.window.__getNavClosedAt().set(variants, Date.now() - 5000);
     p.window.openNavGroupFor(item);
     expect(variants.open).toBe(true);
-    await flush();
+    await until(() => !context.open);
     expect(context.open, "the accordion closed the other one").toBe(false);
   });
 

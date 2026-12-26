@@ -12,9 +12,10 @@
 # Version source: VERSION_FILE, a JSON file with a top-level "version".
 #
 # GITHUB_TOKEN note: a tag created with GITHUB_TOKEN does NOT trigger other
-# workflows (`on: push: tags`, release.yml). If a downstream workflow must run
-# on the tag, give this job a PAT or GitHub App token in the checkout step and
-# the push, or call that workflow from here via workflow_call / workflow_dispatch.
+# workflows (`on: push: tags`, release.yml), but it may start one that has
+# `workflow_dispatch`. A workflow of the tagged commit that starts on this tag is
+# therefore started here on the tag. Without `workflow_dispatch` this run fails
+# before it sets the tag: the version would be out without its build.
 name: Tag on version
 
 on:
@@ -24,6 +25,7 @@ on:
 
 permissions:
   contents: write
+  actions: write # start the workflows that wait for the tag
 
 env:
   TAG_PREFIX: "alpha/"
@@ -52,7 +54,66 @@ jobs:
       - name: Create tag when missing
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
+          die() { echo "::error::$1" >&2; exit 1; }
+          # Workflows that start on one of the tags: "<file> <tag> <manual start> <about releases>".
+          starters() {
+            node - "$SHA" "origin/${BRANCH}" "$@" <<'JS'
+          const { execFileSync } = require("node:child_process");
+          const git = (...args) => execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+          // Copy of tagTrigger in the devops plugin (mcp-server/ship/lib/tag-triggers.js).
+          function tagTrigger(text, tag) {
+            const lines = text.split(/\r?\n/).map((l) => l.replace(/(^|\s)#.*$/, "").trimEnd()).filter(Boolean);
+            const from = lines.findIndex((l) => /^["']?on["']?\s*:/.test(l));
+            const rest = from < 0 ? [] : lines.slice(from + 1);
+            const next = rest.findIndex((l) => !/^[\s-]/.test(l));
+            const on = [lines[from] || "", ...(next < 0 ? rest : rest.slice(0, next))];
+            const manual = /\bworkflow_dispatch\b/.test(on.join("\n"));
+            const release = /release/i.test(text);
+            const indent = (l) => l.length - l.trimStart().length;
+            const at = on.findIndex((l) => /(^|[\s{,[-])["']?push["']?\s*(:|,|\]|\}|$)/.test(l.replace(/^["']?on["']?\s*:/, "")));
+            if (at < 0) return { starts: false, manual, release };
+            const deeper = on.slice(at + 1).findIndex((l) => indent(l) <= indent(on[at]));
+            const body = [on[at].replace(/^.*?push["']?\s*:?/, ""), ...(at === 0 ? [] : on.slice(at + 1, deeper < 0 ? undefined : at + 1 + deeper))].join("\n");
+            const filter = /(^|[\s{,])["']?tags["']?\s*:\s*/.exec(body);
+            if (!filter) {
+              const branchesOnly = /branches(-ignore)?["']?\s*:/.test(body) && !/tags-ignore/.test(body);
+              return { starts: !branchesOnly && /refs\/tags|ref_type/.test(text), manual, release };
+            }
+            const list = body.slice(filter.index + filter[0].length);
+            const item = /^[\s,]*(-\s+)?(?:'([^']*)'|"([^"]*)"|([^\s,\]'"]+))/;
+            const flow = list.startsWith("[");
+            const patterns = [];
+            for (let left = flow ? list.slice(1) : list, m; (m = item.exec(left)); left = left.slice(m[0].length)) {
+              if (!flow && !m[1] && (patterns.length || /\n/.test(m[0]))) break;
+              patterns.push(m[2] ?? m[3] ?? m[4]);
+              if (!flow && !m[1]) break;
+            }
+            const matches = (glob) => new RegExp(`^${glob.replace(/[.()|^$\\{}]/g, "\\$&").replace(/\*+/g, (s) => (s.length > 1 ? ".*" : "[^/]*"))}$`).test(tag);
+            let starts = false;
+            for (const p of patterns) {
+              if (p.startsWith("!") ? matches(p.slice(1)) : matches(p)) starts = !p.startsWith("!");
+            }
+            return { starts, manual, release };
+          }
+          const [sha, branch, ...tags] = process.argv.slice(2);
+          const dir = ".github/workflows/";
+          const list = (ref) => git("ls-tree", "--name-only", ref, dir).split("\n").filter((f) => /\.ya?ml$/i.test(f));
+          const onBranch = new Set(list(branch));
+          for (const path of list(sha)) {
+            const text = git("show", `${sha}:${path}`);
+            for (const tag of tags) {
+              const t = tagTrigger(text, tag);
+              // GitHub starts a workflow by hand only when the default branch has the trigger as well.
+              const manual = t.manual && onBranch.has(path) && tagTrigger(git("show", `${branch}:${path}`), tag).manual;
+              if (t.starts) console.log(path.slice(dir.length), tag, manual, t.release);
+            }
+          }
+          JS
+          }
+
           if ! printf '%s\n' "$TAG_PREFIX" | grep -Eq '^([a-z]+/)?$'; then
             echo "::error::TAG_PREFIX must be empty or one lowercase word and a slash"
             exit 1
@@ -65,17 +126,38 @@ jobs:
           STATUS=0
           git ls-remote --exit-code --tags origin "refs/tags/${TAG}" >/dev/null 2>&1 || STATUS=$?
           if [ "$STATUS" -eq 0 ]; then
-            echo "Tag ${TAG} already exists - nothing to do."
-            exit 0
-          fi
-          if [ "$STATUS" -ne 2 ]; then
+            # A repeated or manual run catches up on a start that failed; any other has nothing to do.
+            if [ "${GITHUB_RUN_ATTEMPT:-1}" = 1 ] && [ "${GITHUB_EVENT_NAME:-}" != "workflow_dispatch" ]; then
+              echo "Tag ${TAG} already exists - nothing to do."
+              exit 0
+            fi
+          elif [ "$STATUS" -ne 2 ]; then
             echo "::error::Could not check the remote for ${TAG} (ls-remote exit ${STATUS})"
             exit 1
           fi
           # Tag the commit that set the version, not whatever main is now.
           COMMIT="$(git log -1 --first-parent -m --format=%H -G'"version"' -- "$VERSION_FILE")"
           COMMIT="${COMMIT:-$GITHUB_SHA}"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -a "${TAG}" "${COMMIT}" -m "{\"version\":\"${VERSION}\",\"channel\":\"${CHANNEL}\"}"
-          git push origin "refs/tags/${TAG}"
+          if [ "$STATUS" -eq 0 ]; then
+            COMMIT="$(git ls-remote --tags origin "refs/tags/${TAG}" "refs/tags/${TAG}^{}" | awk 'NF { sha = $1 } END { print sha }')"
+          fi
+          SHA="$COMMIT"
+          BRANCH="$GITHUB_REF_NAME"
+          STARTERS="$(starters "$TAG")" || die "Could not read the workflows of ${SHA}"
+          while read -r file tag manual _; do
+            [ -z "$file" ] || [ "$manual" = "true" ] || die "${file} starts on ${tag}, but GitHub does not start it for a tag set here. Add workflow_dispatch to it, or push the tag from a computer. No tag was set"
+          done <<< "$STARTERS"
+          if [ "$STATUS" -eq 2 ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "${TAG}" "${COMMIT}" -m "{\"version\":\"${VERSION}\",\"channel\":\"${CHANNEL}\"}"
+            git push origin "refs/tags/${TAG}"
+          fi
+          while read -r file tag _; do
+            [ -n "$file" ] || continue
+            # A failed or cancelled run built nothing: only a running or a successful one counts.
+            runs="$(gh run list --workflow "$file" --branch "$tag" --limit 50 --json status,conclusion --jq 'map(select(.status != "completed" or .conclusion == "success")) | length')" || die "Could not read the runs of ${file}; run this again"
+            if [ "$runs" != "0" ]; then echo "${file} runs or ran on ${tag}."; continue; fi
+            gh workflow run "$file" --ref "$tag" || die "${file} could not be started on ${tag}; run this again"
+            echo "Started ${file} on ${tag}."
+          done <<< "$STARTERS"

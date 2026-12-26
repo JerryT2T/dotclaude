@@ -299,6 +299,16 @@ describe("section nav state for mode decisions", () => {
     w.updateSectionNavState();
     expect(state().className).toBe("section-nav-state state-issue");
   });
+  test("reads the round on screen when an earlier round holds the same decision id", () => {
+    const { w, doc } = page(LITE);
+    w.eval(fn("updateSectionNavState"));
+    const round = (n, attr, v) => `<section data-iteration="${n}" ${attr}><form id="f${n}"></form><section id="sso">
+      <input type="radio" name="eval-sso" value="${v}" form="f${n}" checked></section></section>`;
+    doc.body.innerHTML = round(1, "hidden", "discard") + round(2, "data-active", "include")
+      + '<nav id="section-nav"><a class="section-nav-item" data-variant data-section-id="sso"><span class="section-nav-state"></span></a></nav>';
+    w.updateSectionNavState();
+    expect(doc.querySelector(".section-nav-state").className).toBe("section-nav-state state-include");
+  });
 });
 
 describe("palette and stage CSS", () => {

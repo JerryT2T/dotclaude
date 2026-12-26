@@ -214,6 +214,31 @@ describe("secret-file guard (audit 2026-10-20)", () => {
     expect(() => agent.runTool(proj, "read_file", { path: "innocent.txt" })).toThrow(/off limits/);
   });
 
+  const NAMES = ["prod.env", "secrets.env", "secrets.yaml", "client_secret_1.json", "service-account-prod.json"];
+  test("env, secrets, OAuth and service-account files are never listed, read or searched", () => {
+    for (const n of NAMES) fs.writeFileSync(path.join(proj, n), "K=answer-secret\n");
+    fs.writeFileSync(path.join(proj, ".env.example"), "K=placeholder-value\n");
+    for (const n of NAMES) {
+      expect(() => agent.runTool(proj, "read_file", { path: n })).toThrow(/off limits/);
+      expect(() => agent.runTool(proj, "grep", { pattern: "answer", path: n })).toThrow(/off limits/);
+    }
+    const list = agent.runTool(proj, "list_files", { path: "." });
+    for (const n of NAMES) expect(list).not.toContain(n);
+    expect(agent.runTool(proj, "grep", { pattern: "answer-secret" })).toBe("(no matches)");
+    expect(agent.runTool(proj, "read_file", { path: ".env.example" })).toContain("placeholder-value");
+    expect(agent.runTool(proj, "grep", { pattern: "placeholder-value" })).toContain(".env.example:1");
+  });
+
+  test("a symlinked directory does not open a secrets folder", () => {
+    fs.mkdirSync(path.join(proj, ".secrets"), { recursive: true });
+    fs.writeFileSync(path.join(proj, ".secrets", "portal"), "answer-secret\n");
+    try { fs.symlinkSync(path.join(proj, ".secrets"), path.join(proj, "docs-link"), "dir"); } catch { return; /* no symlink right */ }
+    for (const call of [["read_file", { path: "docs-link/portal" }], ["list_files", { path: "docs-link" }], ["grep", { pattern: "answer", path: "docs-link" }], ["grep", { pattern: "answer", path: ".secrets" }]]) {
+      expect(() => agent.runTool(proj, ...call)).toThrow(/off limits/);
+    }
+    expect(agent.runTool(proj, "grep", { pattern: "answer-secret" })).toBe("(no matches)");
+  });
+
   test("ordinary paths and the root itself still work", () => {
     expect(agent.runTool(proj, "list_files", { path: "." })).toContain("src/");
     expect(agent.runTool(proj, "read_file", { path: "src/a.js" })).toContain("answer");

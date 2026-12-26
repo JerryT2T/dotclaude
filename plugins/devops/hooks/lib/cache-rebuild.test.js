@@ -184,6 +184,40 @@ describe("rebuildCache", () => {
   });
 });
 
+describe("rebuildCache keeps the installed version until the new one stands", () => {
+  let old;
+  const entry = (extra) => ({ scope: "user", installPath: old, version: "1.0.0", ...extra });
+  const install = (entries) => fs.writeFileSync(registryFile, JSON.stringify({ plugins: { "devops@acme": entries } }));
+  const entries = () => JSON.parse(fs.readFileSync(registryFile, "utf8")).plugins["devops@acme"];
+
+  beforeEach(() => {
+    old = path.join(cacheDir, "acme", "devops", "1.0.0");
+    makeSource(old, "1.0.0");
+  });
+
+  test("a copy that fails leaves the registered version in place", () => {
+    install([entry()]);
+    const broken = path.join(root, "broken");
+    fs.mkdirSync(broken);
+    expect(lib.rebuildCache(rebuildOpts({ pluginDir: broken })).ok).toBe(false);
+    expect(fs.existsSync(entries()[0].installPath)).toBe(true);
+  });
+
+  test("an unreadable registry prunes nothing: nobody knows which version is installed", () => {
+    fs.writeFileSync(registryFile, "{ half a fi");
+    lib.rebuildCache(rebuildOpts());
+    expect(fs.existsSync(old)).toBe(true);
+  });
+
+  test("every scope of the plugin follows, no entry is left on a pruned dir", () => {
+    install([entry(), entry({ scope: "project", projectPath: "/p" })]);
+    expect(lib.rebuildCache(rebuildOpts()).ok).toBe(true);
+    expect(entries().map((e) => [e.scope, e.version, fs.existsSync(e.installPath)])).toEqual([["user", "1.2.3", true], ["project", "1.2.3", true]]);
+    expect(entries()[1].projectPath).toBe("/p");
+    expect(fs.existsSync(old)).toBe(false);
+  });
+});
+
 describe("targetIsLive", () => {
   test("an unclaimed version dir is not live", () => {
     expect(lib.targetIsLive(rebuildOpts())).toBe(false);

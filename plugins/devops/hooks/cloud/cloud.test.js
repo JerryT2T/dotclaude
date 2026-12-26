@@ -163,6 +163,21 @@ describe("cloud: collect mode in a thread", () => {
   });
 });
 
+describe("cloud: the week in the budget line", () => {
+  const w = world();
+  const store = (pct) => fs.writeFileSync(path.join(w.home, ".claude", "usage-live.json"), JSON.stringify({ timestamp: new Date().toISOString(), session: null, weekly: { pct, resetInMinutes: 4000 }, plan: null, source: "cli" }));
+  test("said once the reading is there, again at the next ten percent", () => {
+    fs.mkdirSync(path.join(w.home, ".claude"), { recursive: true });
+    expect(w.prompt(wake("ok")).context).not.toContain("[budget]");
+    store(54);
+    expect(w.prompt(wake("ok")).context).toContain("[budget] plan unknown · week 54% → free");
+    store(55);
+    expect(w.prompt(wake("ok")).context).not.toContain("[budget]");
+    store(61);
+    expect(w.prompt(wake("ok")).context).toContain("week 61%");
+  });
+});
+
 describe("on the person's computer nothing of this exists", () => {
   const w = world({ remote: false });
   test("no cloud block, no timer rule, a note is blocked as before", () => {

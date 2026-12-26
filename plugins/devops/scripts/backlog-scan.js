@@ -80,15 +80,16 @@ function readReport(file) {
   }
 }
 
-/** Replaces the entry of `entry.path`, atomically (tmp + rename). */
+/** Replaces the entry of `entry.path`, atomically and under a lock: sessions of several repos scan at once. */
 function writeEntry(file, entry) {
-  const r = readReport(file);
-  r.repos = r.repos.filter((x) => x && norm(x.path) !== norm(entry.path));
-  r.repos.push(entry);
+  const { withStateLock, writeJsonAtomic } = require('./burn-plan.js');
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(r, null, 2));
-  fs.renameSync(tmp, file);
+  withStateLock(file, () => {
+    const r = readReport(file);
+    r.repos = r.repos.filter((x) => x && norm(x.path) !== norm(entry.path));
+    r.repos.push(entry);
+    writeJsonAtomic(file, r);
+  });
 }
 
 function main(argv) {

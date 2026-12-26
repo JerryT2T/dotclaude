@@ -52,6 +52,16 @@ as file-only (that was the 2026-09-18 failure: a real repo got a skipped
 `success: true` and the ship silently never ran). A second timeout → BLOCK
 (`ship-blocked`, "git unresponsive — machine under load").
 
+## Somebody else was faster
+
+`success: false`, nothing merged by this ship. `reason` says what to do (`ship_run`: `release-failed` with the same `detail.reason`):
+
+- `version-taken` → the version belongs to another machine's ship: bump past it, commit, ship again.
+- `version-unchecked` → neither git nor GitHub said whether it is taken. Call again later; never read it as free.
+- `branch-moved` → another session pushed to the same branch. Merge `origin/<branch>` in, test, ship again; never force.
+- `merged-elsewhere` → a person merged the PR before the last commits arrived. Merge the base in and ship again, it gets a new PR.
+- `already-landed` → the base holds everything already. Check the ring tag of that merge, then clean up; there is nothing to ship.
+
 ## titleClamped
 
 **If `titleClamped` is set**: the PR title exceeded the 70-char budget and was cut on a word boundary — the ship proceeded, it is not an error. The field carries `{ original, applied, max }`. Aim for a shorter title next time; surface it only if the clamped subject reads badly.

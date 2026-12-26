@@ -143,7 +143,8 @@ function resolveCommand(cmd, deps = {}) {
   const exe = hits.find((h) => /\.exe$/i.test(h));
   if (exe) return { file: exe, shell: false };
   const shim = hits.find((h) => /\.(cmd|bat)$/i.test(h));
-  return shim ? { file: shim, shell: true } : null;
+  // The shell gets one string: C:\Users\Max Muster\…\claude.cmd needs its quotes.
+  return shim ? { file: /^[\w:\\.-]+$/.test(shim) ? shim : `"${shim}"`, shell: true } : null;
 }
 
 /**

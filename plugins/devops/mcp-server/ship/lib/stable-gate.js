@@ -8,6 +8,8 @@
  *   Criteria: bugs · quiet · mcp · suite · latency. Each returns
  *   { id, ok, detail } (detail: one short German line). A reader that throws or
  *   returns nothing FAILS its criterion — an unreadable signal is never "green".
+ *   The same in a cloud session (`cloud`) for what only the owner's PC can tell:
+ *   stale blocks and hook times of a container say nothing about it.
  */
 
 import { execFileSync } from "node:child_process";
@@ -15,6 +17,7 @@ import { createRequire } from "node:module";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { isCloudSession } from "./tag-handoff.js";
 
 const { ghCommand } = createRequire(import.meta.url)("../../../scripts/lib/gh.js");
 
@@ -35,6 +38,7 @@ export const SUITE_CHECK = "suite";
 const BUG_LABELS = ["type:bug", "bug"];
 
 const fail = (id, detail) => ({ id, ok: false, detail });
+const notHere = (id, what) => fail(id, `hier nicht messbar: ${what} kennt nur der PC, dieser Cloud-Container sagt darüber nichts — gilt als nicht erfüllt; am PC promoten oder ausdrücklich freigeben`);
 const pass = (id, detail) => ({ id, ok: true, detail });
 const guard = (id, fn) => {
   try {
@@ -76,11 +80,12 @@ export function checkQuiet({ issues, now }) {
  * the candidate existed run its code. Limit: sessions of other machines are not
  * visible; the commit time stands in for "plugin version >= candidate".
  */
-export function checkMcp({ issues, staleHits, candidateTimeMs, now }) {
+export function checkMcp({ issues, staleHits, candidateTimeMs, now, cloud }) {
   return guard("mcp", () => {
     const open = issues({ state: "open", search: `"MCP server" stale in:title,body` })
       .filter((i) => /stale/i.test(`${i.title || ""} ${i.body || ""}`) && /mcp/i.test(`${i.title || ""} ${i.body || ""}`));
     if (open.length) return fail("mcp", `offene MCP-stale-Issues: ${nums(open)}`);
+    if (cloud) return notHere("mcp", `Tool-Aufrufe mit "${STALE_MARKER}"`);
     const since = Math.max(now - QUIET_HOURS * HOUR, candidateTimeMs || 0);
     const hits = staleHits(since);
     return hits > 0
@@ -121,8 +126,9 @@ export function checkSuite({ checkRuns, prHead, sha }) {
 }
 
 /** latency: median of hook dispatch (PreToolUse and PostToolUse) over the last 3 UTC days < 0.5 s. */
-export function checkLatency({ rollup, percentile, now }) {
+export function checkLatency({ rollup, percentile, now, cloud }) {
   return guard("latency", () => {
+    if (cloud) return notHere("latency", "die Hook-Zeiten");
     const days = rollup().days || {};
     const wanted = new Set();
     for (let i = 0; i < LATENCY_DAYS; i++) wanted.add(new Date(now - i * 24 * HOUR).toISOString().slice(0, 10));
@@ -188,7 +194,7 @@ export function defaultDeps({ cwd, sha, now = Date.now() }) {
   const staleHits = (sinceMs) => countStaleHits(join(homedir(), ".claude", "projects"), sinceMs);
   let candidateTimeMs = 0;
   try { candidateTimeMs = Number(execFileSync("git", ["show", "-s", "--format=%ct", sha], { windowsHide: true, cwd, encoding: "utf8" }).trim()) * 1000 || 0; } catch { /* unknown: 72 h window only */ }
-  return { issues, checkRuns, prHead, rollup, percentile: tel.percentile, staleHits, candidateTimeMs, sha, now };
+  return { issues, checkRuns, prHead, rollup, percentile: tel.percentile, staleHits, candidateTimeMs, sha, now, cloud: isCloudSession() };
 }
 
 /** True for a transcript line that records a tool call pre.mcp.health really blocked, at or after sinceMs. */

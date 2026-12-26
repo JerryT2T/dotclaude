@@ -31,7 +31,7 @@ timeout fired and the user is AFK. Step 1a arms this cron **before the first
 question**, and every presence question re-arms it, so the timeout covers the
 whole Präsenz phase — not just the final confirmation. Do NOT re-ask anything.
 Parse `phase`, `queue`, `milestones`, `shutdown`, `autoResume`, `burnMode`,
-`ship`, `passes`, `strict`, `branch`.
+`ship`, `passes`, `strict`, `lane` (missing → `batch`), `branch`.
 
 **The cron fired, so the session was idle.** A scheduled prompt reaches only
 an idle session: it cannot arrive while an `AskUserQuestion` is open or a
@@ -141,7 +141,7 @@ CronCreate({ recurring: false, cron: "<now+3min>",
   queue=<all trusted open milestone issue numbers; or all trusted open loose
   issue numbers when there are no milestones>, milestones=<all open titles>,
   shutdown=<presence default below>, autoResume=no, burnMode=no, ship=<router $SHIP>,
-  passes=<router $PASSES>, strict=<on|off>, branch=<current-branch>." })
+  passes=<router $PASSES>, strict=<on|off>, lane=<batch|per-item>, branch=<current-branch>." })
 ```
 
 **`shutdown` in this cron follows the do-run router's Q2 answer** (already
@@ -181,7 +181,7 @@ timeout is real only where a turn has ended:
 
 1. **Fetch open milestones + their open-issue counts:**
    ```bash
-   gh api "repos/{owner}/{repo}/milestones?state=open" \
+   gh api "repos/{owner}/{repo}/milestones?state=open&per_page=100" --paginate \
      --jq '.[] | {title, number, open_issues, description}'
    ```
    **do-run router:** steps 1–2 run as part of the router's follow-up
@@ -203,7 +203,7 @@ timeout is real only where a turn has ended:
      `Issues 2`, `Issues 3` … The run contract records only these exact headers.
    - **Second step — only if** trusted open issues **without any milestone** exist →
      a separate multi-select over those loose issues
-     (`gh issue list --state open --json number,title,labels,author,milestone` →
+     (`gh issue list --state open --limit 1000 --json number,title,labels,author,milestone` →
      filter `milestone == null` + trust gate). Skip this step when every trusted
      open issue already belongs to a milestone.
    - **No milestones with trusted open issues** → skip the milestone step; go
@@ -215,15 +215,17 @@ timeout is real only where a turn has ended:
    fetch above returns only counts — now list the actual issues. For each
    selected milestone, pull its open issues wholesale and drop untrusted authors:
    ```bash
-   gh issue list --milestone "<title>" --state open \
+   gh issue list --milestone "<title>" --state open --limit 1000 \
      --json number,title,labels,body,author
    ```
    Add the loose issues chosen in the second step. **Drop every issue that is
    already in progress elsewhere** (another session or a Claude Projects thread
-   works it): fetch with `--json number,title,labels,assignees,projectItems`
+   works it): fetch with `--limit 1000 --json number,title,labels,assignees,projectItems`
    and pipe through
    `node "{PLUGIN_ROOT}/skills/do-run/modes/backlog/in-progress.js" --me <gh login>`
    (board status "In Progress", an in-progress label or a foreign assignee).
+   Its `error` (exit 1) means the list never arrived, not an empty backlog: a
+   token without the `read:project` scope → fetch again without `projectItems`.
    Name the skipped ones in `BACKLOG-LOG.md` and the closing report; run the
    same filter again right before each issue of the Step 4 loop. From all of them build a
    flat, ordered **work queue**, plus a per-milestone tracking set (which issue
@@ -363,7 +365,7 @@ referencing its deep-knowledge — do NOT duplicate that prose here.
      /do-run backlog Step 4 loop with: queue=<issue numbers>,
      milestones=<titles>, shutdown=<y/n>, autoResume=<y/n>, burnMode=<y/n>,
      ship=<auto|manual>, passes=harden,polish, strict=<on|off>,
-     branch=<branch>." })
+     lane=<batch|per-item>, branch=<branch>." })
    ```
    On re-entry the Step 0.1 `phase=gate` branch resumes the Step 4 loop (skips
    Steps 1–3).

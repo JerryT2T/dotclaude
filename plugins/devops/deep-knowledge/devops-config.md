@@ -22,6 +22,10 @@ Resolution per key: project > global > default. "Hier", "in diesem Projekt" →
 When the words do not say which, ask with `AskUserQuestion` ("Nur dieses
 Projekt" / "Alle Projekte") — never pick silently.
 
+In a cloud container (`CLAUDE_CODE_REMOTE=true`) both files are lost with it: only
+`threadLocation.default --global` is stored (the repo's `.claude/devops-cloud.json`, commit it), every
+other write is refused. Say so; the person sets it on the computer.
+
 ## Commands
 
 ```bash
@@ -144,6 +148,13 @@ cleanup" / "branches aufräumen" — the auto-cleanup skill).
 "Konzept-Runden ohne Sub-Agent" → `concept.roundAgent false`. The page's look
 (tokens, fonts, CSP) is no setting: it lives in a `head.html` (per concept, or
 per project at `.claude/skills/auto-concept/head.html`).
+
+### `cloud` — sessions without the local plugin
+
+| Key | Default | Meaning |
+|---|---|---|
+| `rulesFile` | `true` | Keep the managed `.claude/rules/devops.md` (branch, commit, ship and result rules for sessions without the plugin) in a repo (`scripts/cloud-rules.js`). |
+| `autoUpdate` | `true` | Global only. When the claude.ai copy of devops lags behind the installed plugin, the session starts the cloud update itself, once per version; `false` = it only tells you. |
 
 ### `browser` — where pages for the user open (global only)
 

@@ -1,6 +1,6 @@
 /**
  * @module thread-rights
- * @version 0.1.0
+ * @version 0.2.0
  * @description Which shell commands a COLLEAGUE turn may not run (Claude
  *   Projects, d-trust "alpha", line A4): a coordinator note or another
  *   thread's message may order work and an alpha ship, never a force-push, a
@@ -11,59 +11,35 @@
  *   `destructiveReason(command, cwd)` is the pure half: the reason a command
  *   is destructive, or null. pre.thread.rights applies it for a colleague
  *   origin only. The check is syntactic and conservative: a path it cannot
- *   resolve (a variable, `~`) outside the temp folders counts as outside.
+ *   resolve (a variable, `~`) outside the temp folders counts as outside; a
+ *   variable set once to a literal path in the same command is resolved
+ *   (lib/shell-vars.js). A relative path counts from the `cd` before it.
  *   Out of scope by design: `git reset --hard`, `git clean`, a plain push.
  *
  *   Also a promote to beta / stable: a push of a channel tag (`beta/vX.Y.Z`,
  *   `stable/vX.Y.Z`, bare `vX.Y.Z` = stable alias, as in mcp-server/ship/lib/channels.js),
- *   a tag created and pushed in one command, a start of promote-tag.yml, `gh release create`. An alpha ship
+ *   a tag created and pushed in one command, `gh release create`, and a workflow start
+ *   (`gh workflow run`, `gh api` / curl / Invoke-RestMethod to `…/dispatches`, the GitHub
+ *   MCP tool) that names promote-tag.yml, a numeric or unreadable id, or `to=beta|stable`. An alpha ship
  *   (plain branch push, PR, merge, alpha tag) passes. The MCP tool ship_promote is
  *   denied by pre.thread.rights itself (`isPromoteTool`).
  *
- *   Wrapped commands are scanned too: parentheses, `env` / `sudo` / `command` /
- *   `xargs` / `nohup` prefixes, a path or backslash before the name (`/bin/rm`,
- *   `\rm`), and the quoted inner command of `bash -c`, `sh -c`, `cmd /c`,
- *   `pwsh -c`, `powershell -Command`.
+ *   The command is read by lib/shell-inner.js, as in pre.main.guard: every
+ *   simple command counts, also behind `env` / `sudo` / `xargs` / `timeout`, a
+ *   path or backslash (`/bin/rm`, `\rm`), a shell keyword (`then`, `do`), in
+ *   `$(…)` or backticks (also in quotes and in an unquoted here-doc), in
+ *   `bash -c`, `cmd /c`, `pwsh -c` and in a here-doc fed to a shell. Comments,
+ *   quoted text and other here-doc bodies (a commit message) are text.
  */
 
+const { eachCommand, headName, gitVerbIndex } = require('./shell-inner');
+const { certainVars, fillIn } = require('./shell-vars');
 const os = require('os');
 const path = require('path');
 
-/** Split a command line into segments at `;`, `&&`, `||`, `|`, `&`, parentheses and newlines (outside quotes). */
-function segments(command) {
-  const out = [];
-  let cur = '';
-  let quote = '';
-  const s = String(command || '');
-  for (let i = 0; i < s.length; i++) {
-    const ch = s[i];
-    if (quote) {
-      if (ch === quote) quote = '';
-      cur += ch;
-      continue;
-    }
-    if (ch === '"' || ch === "'") { quote = ch; cur += ch; continue; }
-    if (ch === ';' || ch === '\n' || ch === '|' || ch === '&' || ch === '(' || ch === ')') {
-      if (cur.trim()) out.push(cur.trim());
-      cur = '';
-      continue;
-    }
-    cur += ch;
-  }
-  if (cur.trim()) out.push(cur.trim());
-  return out;
-}
-
-/** Whitespace tokens with their quotes removed. */
-function tokens(segment) {
-  const out = [];
-  const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
-  let m;
-  while ((m = re.exec(segment))) out.push(m[1] !== undefined ? m[1] : m[2] !== undefined ? m[2] : m[3]);
-  return out;
-}
-
-const norm = (p) => path.resolve(p).replace(/\\/g, '/').toLowerCase();
+const DRIVE = /^[a-z]:[\\/]/i;
+// a drive path stays one on a POSIX host too, it is no file name below the cwd
+const norm = (p) => (DRIVE.test(p) ? path.win32 : path).resolve(p).replace(/\\/g, '/').toLowerCase();
 
 /** The scratch and temp roots a recursive delete may touch, lower-cased with forward slashes. */
 function safeRoots() {
@@ -74,11 +50,23 @@ function safeRoots() {
   return [...roots];
 }
 
+/**
+ * What the shell expands before `rm` sees it can lead out of the folder it is
+ * written in: braces (`/tmp/{a,../x}`) and a glob that matches `..` (`/tmp/.*`).
+ * `.[!.]*` and `.??*` cannot.
+ */
+const LEADS_OUT = /[{}]|(^|[\\/])\.(?:\*|\?(?!\?)|\[(?![!^]\.))/;
+
+/** Braces over plain names (`{a,b.txt}`): every result stays in the folder they are written in. */
+const NAME_LIST = /\{[\w@+-][\w.@+-]*(?:,[\w@+-][\w.@+-]*)+\}/g;
+
 /** True when `target` lies inside a scratch / temp folder (the session scratchpad lives under the temp root). */
 function insideSafe(target, cwd) {
+  target = (target || '').replace(NAME_LIST, 'x');
+  if (LEADS_OUT.test(target)) return false;
   if (!target || /[$%`]|^~/.test(target) || /(^|[\\/])\.\.([\\/]|$)/.test(target)) return false;
   if (/^\/(?:var\/)?tmp\/[^/]/.test(target)) return true; // a POSIX shell on Windows: /tmp is the temp folder
-  const abs = norm(path.isAbsolute(target) || /^[a-z]:[\\/]/i.test(target) ? target : path.join(cwd || process.cwd(), target));
+  const abs = norm(path.isAbsolute(target) || DRIVE.test(target) ? target : path.join(cwd || process.cwd(), target));
   return safeRoots().some((r) => abs.length > r.length && abs.startsWith(r + '/'));
 }
 
@@ -154,40 +142,15 @@ function findReason(t, cwd) {
   return roots.every((p) => insideSafe(p, cwd)) ? null : 'a find delete outside the scratch and temp folders';
 }
 
-const WRAPPERS = new Set(['sudo', 'command', 'env', 'xargs', 'nohup', 'time', 'exec', 'builtin', 'doas']);
-const { SHELLS, MAX_DEPTH, headName, innerCommand } = require('./shell-inner');
-
-/** Strip env assignments and wrapper commands (with their flags), return the token list for one segment. */
-function commandTokens(segment) {
-  const t = tokens(segment);
-  for (;;) {
-    if (!t.length) break;
-    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(t[0])) { t.shift(); continue; }
-    const name = headName(t[0]);
-    if (!WRAPPERS.has(name)) break;
-    t.shift();
-    while (t.length && /^-/.test(t[0])) {
-      const f = t.shift();
-      if ((name === 'sudo' || name === 'doas') && /^-[ugCT]$/.test(f)) t.shift();
-      if (name === 'env' && /^-[uSC]$/.test(f)) t.shift();
-    }
-    while (name === 'env' && t.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(t[0])) t.shift();
-  }
-  if (t.length) t[0] = headName(t[0]);
-  // `git -C dir …` / `git -c k=v …`: drop the global options so the verb is t[1]
-  if (t.length && headName(t[0]) === 'git') {
-    let i = 1;
-    let alias = false;
-    while (i < t.length && /^-/.test(t[i])) {
-      if (t[i] === '-c' && /^alias\./i.test(t[i + 1] || '')) alias = true;
-      if (/^-calias\./i.test(t[i]) || /^--config-env=alias\./i.test(t[i])) alias = true;
-      i += (t[i] === '-C' || t[i] === '-c' || t[i] === '--git-dir' || t[i] === '--work-tree') ? 2 : 1;
-    }
-    const out = ['git', ...t.slice(i)];
-    if (alias) out.alias = true;
-    return out;
-  }
-  return t;
+/** The words of a command with its bare name first; git's global options are dropped, so the verb is t[1]. */
+function commandTokens(args) {
+  const name = headName(args[0]);
+  if (name !== 'git') return [name, ...args.slice(1)];
+  const verb = gitVerbIndex(args);
+  const out = ['git', ...args.slice(verb)];
+  // `-c alias.x=…` can hide any verb
+  out.alias = args.slice(1, verb).some((a, i, opts) => /^(?:-c|--config-env=)alias\./i.test(a) || (/^(?:-c|--config-env)$/.test(a) && /^alias\./i.test(opts[i + 1] || '')));
+  return out;
 }
 
 function gitReason(t) {
@@ -204,38 +167,108 @@ function gitReason(t) {
   return null;
 }
 
-function ghReason(t) {
+/** The start of workflow `id` with `inputs` (any text): a promote, or not readable enough to rule one out? */
+function workflowReason(id, inputs) {
+  if (/promote[-_ ]tag/i.test(id)) return PROMOTE_REASON;
+  if (/(?:^|[^\w-])to["'\]]*\s*[=:]\s*["']?(?:beta|stable)\b/i.test(inputs)) return PROMOTE_REASON;
+  if (/^\d+$/.test(id)) return 'a workflow start by number (it may be the promote: name the workflow file)';
+  return /[$`]/.test(id) ? 'a workflow start whose name cannot be read (it may be the promote)' : null;
+}
+
+/** An HTTP call to `…/actions/workflows/<id>/dispatches`, by gh api, curl, wget or PowerShell. */
+function dispatchReason(args) {
+  for (const a of args) {
+    const m = /workflows\/([^/?\s]+)\/dispatches/i.exec(a);
+    if (m) return workflowReason(decodeId(m[1]), args.join('\n'));
+  }
+  return null;
+}
+
+function decodeId(id) {
+  try { return decodeURIComponent(id); } catch { return id; }
+}
+
+const HTTP_CLIENTS = new Set(['curl', 'wget', 'invoke-restmethod', 'irm', 'invoke-webrequest', 'iwr']);
+
+/** gh's words without the repository flags, which may stand anywhere: the group is [1], the verb [2]. */
+function ghWords(t) {
+  const out = [];
+  for (let i = 0; i < t.length; i++) {
+    if (/^(?:-R|--repo|--hostname)$/.test(t[i])) i++;
+    else if (!/^(?:-R.|--repo=|--hostname=)/.test(t[i])) out.push(t[i]);
+  }
+  return out;
+}
+
+function workflowRunReason(args) {
+  let id = '';
+  for (let i = 0; i < args.length && !id; i++) {
+    if (/^(?:-f|-F|--field|--raw-field|-r|--ref)$/.test(args[i])) i++;
+    else if (!args[i].startsWith('-')) id = args[i];
+  }
+  return workflowReason(id, args.join('\n'));
+}
+
+function ghReason(words) {
+  const t = ghWords(words);
   // promote-tag.yml sets the channel tags in CI: starting it is the promote
-  if (t[1] === 'workflow' && t[2] === 'run' && t.slice(3).some((a) => /promote-tag|^Promote tag$/i.test(a))) return PROMOTE_REASON;
+  if (t[1] === 'workflow' && t[2] === 'run') return workflowRunReason(t.slice(3));
   if (t[1] === 'repo' && t[2] === 'delete') return 'a repository delete';
   if (t[1] === 'release' && t[2] === 'delete') return 'a release delete';
   if (t[1] === 'release' && t[2] === 'create') return 'a release (gh release create)';
   if (t[1] === 'api') {
     const rest = t.slice(2);
     for (let i = 0; i < rest.length; i++) {
-      if (/^(?:-X|--method)$/i.test(rest[i]) && /^DELETE$/i.test(rest[i + 1] || '')) return 'a GitHub API delete';
-      if (/^(?:-X|--method=?)DELETE$/i.test(rest[i]) || /^--method=DELETE$/i.test(rest[i])) return 'a GitHub API delete';
+      if (/^(?:-[a-zA-Z]*X|--method)$/i.test(rest[i]) && /^DELETE$/i.test(rest[i + 1] || '')) return 'a GitHub API delete';
+      if (/^(?:-[a-zA-Z]*X=?|--method=?)DELETE$/i.test(rest[i])) return 'a GitHub API delete';
     }
-    if (rest.some((a) => /workflows\/promote-tag(?:\.ya?ml)?\/dispatches/i.test(a))) return PROMOTE_REASON;
+    const dispatch = dispatchReason(rest);
+    if (dispatch) return dispatch;
     if (rest.some((a) => /refs\/tags\/(?:beta|stable)\/v\d/.test(a))) return PROMOTE_REASON;
   }
   return null;
+}
+
+const DELETES = new Set(['rm', 'remove-item', 'ri', 'rd', 'rmdir', 'del', 'erase', 'find']);
+const MOVES = new Set(['cd', 'chdir', 'pushd', 'popd', 'set-location', 'sl', 'push-location', 'pop-location']);
+/** A folder that is never safe: where the command went cannot be read, or is outside. */
+const ELSEWHERE = '/elsewhere';
+
+/**
+ * The folder relative targets count from after a `cd`: `dir` as long as it
+ * stays inside the temp folders. A `cd` can fail, so one into a temp folder
+ * never makes an outside `dir` safe.
+ */
+function dirAfter(args, dir) {
+  const to = args.length > 1 ? args[args.length - 1] : '';
+  if (!to || /^[-+]/.test(to)) return ELSEWHERE;
+  return insideSafe(`${to}/x`, dir) ? dir : ELSEWHERE;
 }
 
 /**
  * The reason `command` is destructive (or promotes a release channel), or null.
  * @param {string} command
  * @param {string} [cwd] the session's working directory (relative delete targets)
- * @param {number} [depth] recursion into quoted inner commands
+ * @param {{shell?: string}} [opts] the shell the command is for ('bash' | 'powershell')
  * @returns {string|null}
  */
-function destructiveReason(command, cwd, depth = 0) {
+function destructiveReason(command, cwd, { shell } = {}) {
+  let found = null;
   let createsChannelTag = false;
   let pushes = false;
-  for (const seg of segments(command)) {
-    const t = commandTokens(seg);
-    if (!t.length) continue;
-    const head = headName(t[0]);
+  let vars = null;
+  const filled = (words, { level, a }) => {
+    if (shell === 'powershell' || level || !words.some((w) => w.includes('$'))) return words;
+    vars = vars || certainVars(command);
+    return words.map((w) => fillIn(w, vars, a));
+  };
+  eachCommand(command, shell, (c, state) => {
+    if (found || !c.args.length) return;
+    let t = commandTokens(c.args);
+    const head = t[0];
+    if (DELETES.has(head) || MOVES.has(head)) t = filled(t, c);
+    if (MOVES.has(head)) state.dir = dirAfter(t, state.dir);
+    const dir = state.dir;
     let reason = null;
     if (head === 'git') {
       reason = gitReason(t);
@@ -243,20 +276,20 @@ function destructiveReason(command, cwd, depth = 0) {
       if (t[1] === 'tag' && t.slice(2).some((a) => CHANNEL_TAG.test(a) && /(?:beta|stable)\//.test(a))) createsChannelTag = true;
     } else if (head === 'gh') {
       reason = ghReason(t);
+    } else if (HTTP_CLIENTS.has(head)) {
+      reason = dispatchReason(t);
     } else if (head === 'rm') {
-      reason = rmReason(t, cwd);
+      reason = rmReason(t, dir);
     } else if (head === 'remove-item' || head === 'ri') {
-      reason = removeItemReason(t, cwd);
+      reason = removeItemReason(t, dir);
     } else if (head === 'rd' || head === 'rmdir' || head === 'del' || head === 'erase') {
-      reason = cmdDeleteReason(t, cwd);
+      reason = cmdDeleteReason(t, dir);
     } else if (head === 'find') {
-      reason = findReason(t, cwd);
-    } else if (SHELLS.has(head) && depth < MAX_DEPTH) {
-      const inner = innerCommand(t, head);
-      if (inner) reason = destructiveReason(inner, cwd, depth + 1);
+      reason = findReason(t, dir);
     }
-    if (reason) return reason;
-  }
+    if (reason) found = reason;
+  }, cwd || process.cwd());
+  if (found) return found;
   if (createsChannelTag && pushes) return PROMOTE_REASON;
   return null;
 }
@@ -266,4 +299,19 @@ function isPromoteTool(toolName) {
   return typeof toolName === 'string' && /(?:^|__)ship_promote$/.test(toolName);
 }
 
-module.exports = { destructiveReason, isPromoteTool, segments, tokens, insideSafe };
+/** GitHub MCP tools that start a workflow (`actions_run_trigger` now, `run_workflow` in older servers). */
+const RUN_WORKFLOW_TOOL = /^mcp__.*__(?:run_workflow|actions_run_trigger)$/;
+
+/**
+ * The reason a GitHub MCP call starts (or may start) the promote workflow, or null.
+ * @param {string} toolName
+ * @param {object} input
+ */
+function workflowToolReason(toolName, input) {
+  if (typeof toolName !== 'string' || !RUN_WORKFLOW_TOOL.test(toolName)) return null;
+  const { method, workflow_id: id, inputs } = input || {};
+  if (method && method !== 'run_workflow') return null; // re-run, cancel, delete logs
+  return workflowReason(String(id === undefined ? '$' : id), typeof inputs === 'string' ? inputs : JSON.stringify(inputs || {}));
+}
+
+module.exports = { destructiveReason, isPromoteTool, workflowToolReason, insideSafe };

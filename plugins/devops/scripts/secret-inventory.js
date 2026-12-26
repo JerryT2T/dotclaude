@@ -39,6 +39,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { parseDotenv } = require('./lib/dotenv');
 
 const JSON_FILE = 'key-portals.json';
 const MD_FILE = 'key-portals.md';
@@ -148,10 +149,17 @@ const dayOf = (d) => d.toISOString().slice(0, 10);
 const keyOf = (e) => `${e.project}\u0000${e.portal}\u0000${e.kind}`;
 
 function load(io) {
-  try {
-    const data = JSON.parse(fs.readFileSync(fileOf(io, JSON_FILE), 'utf8'));
-    if (data && Array.isArray(data.entries)) return data;
-  } catch { /* first run */ }
+  const file = fileOf(io, JSON_FILE);
+  let text = null;
+  try { text = fs.readFileSync(file, 'utf8'); } catch { /* first run */ }
+  if (text !== null) {
+    try {
+      const data = JSON.parse(text.replace(/^\uFEFF/, ''));
+      if (data && Array.isArray(data.entries)) return data;
+    } catch { /* unreadable: kept below */ }
+    // The history cannot be scanned again: keep the broken file, never write over it.
+    try { fs.renameSync(file, `${file}.broken-${io.now().getTime()}`); } catch { /* best effort */ }
+  }
   return { version: 1, lastScanAt: null, entries: [] };
 }
 
@@ -179,6 +187,19 @@ function renderMd(data) {
   return `${lines.join('\n')}\n`;
 }
 
+/** Temp file + rename: a run that is cut off leaves the old file, not half of the new one. */
+function writeWhole(file, text) {
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, text);
+  try {
+    fs.renameSync(tmp, file);
+  } catch {
+    // Windows: a reader holds the target open
+    fs.writeFileSync(file, text);
+    fs.rmSync(tmp, { force: true });
+  }
+}
+
 function save(io, data) {
   sortEntries(data.entries);
   fs.mkdirSync(claudeDir(io), { recursive: true });
@@ -186,8 +207,8 @@ function save(io, data) {
   const file = fileOf(io, JSON_FILE);
   let cur = null;
   try { cur = fs.readFileSync(file, 'utf8'); } catch { /* new */ }
-  if (cur !== json) fs.writeFileSync(file, json);
-  fs.writeFileSync(fileOf(io, MD_FILE), renderMd(data));
+  if (cur !== json) writeWhole(file, json);
+  writeWhole(fileOf(io, MD_FILE), renderMd(data));
 }
 
 function cleanText(v, n = 80) {
@@ -255,12 +276,7 @@ function parseJsonNames(text) {
 function envNames(file) {
   let text;
   try { text = fs.readFileSync(file, 'utf8'); } catch { return []; }
-  const names = [];
-  for (const line of text.split(/\r?\n/)) {
-    const m = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_.-]*)\s*=\s*(.*)$/.exec(line);
-    if (m && m[2].trim() !== '' && m[2].trim() !== '""' && m[2].trim() !== "''") names.push(m[1]);
-  }
-  return names;
+  return parseDotenv(text).entries.filter((e) => !['', '""', "''"].includes(e.raw.trim())).map((e) => e.name);
 }
 
 function listDir(dir) {
@@ -404,25 +420,39 @@ function applyScan(data, result, projectsCovered, today) {
   }
 }
 
+/** Two folders of one name are one project here: gone means gone from both. */
+function mergeScans(a, b) {
+  return {
+    findings: [...a.findings, ...b.findings], checked: new Set([...a.checked].filter((p) => b.checked.has(p))),
+    complete: a.complete && b.complete, issuers: true,
+  };
+}
+
 /** Full refresh. */
 function scan(opts = {}) {
   const io = makeIo(opts);
-  const data = load(io);
   const today = dayOf(io.now());
   const repos = discover(io, resolveRoots(io, opts.roots));
   const names = [];
+  const results = new Map();
   for (const dir of repos) {
     const project = path.basename(dir);
     names.push(project);
     try {
-      applyScan(data, scanProject(io, dir, project), [project], today);
+      const r = scanProject(io, dir, project);
+      results.set(project, results.has(project) ? mergeScans(results.get(project), r) : r);
     } catch { /* one broken project never stops the scan */ }
   }
-  try { applyScan(data, scanClaudeHome(io), [CLAUDE_HOME], today); } catch { /* ignore */ }
-  try {
-    const win = scanWinCred(io, names);
-    if (win) applyScan(data, { ...win, findings: win.findings, checked: win.checked }, win.projects, today);
-  } catch { /* ignore */ }
+  let claude = null;
+  let win = null;
+  try { claude = scanClaudeHome(io); } catch { /* ignore */ }
+  try { win = scanWinCred(io, names); } catch { /* ignore */ }
+  // Read only now: the queries above take minutes, and what a session recorded
+  // meanwhile would be written over.
+  const data = load(io);
+  for (const [project, r] of results) applyScan(data, r, [project], today);
+  if (claude) applyScan(data, claude, [CLAUDE_HOME], today);
+  if (win) applyScan(data, win, win.projects, today);
   data.lastScanAt = io.now().toISOString();
   save(io, data);
   return { code: 0, data, repos: repos.length };

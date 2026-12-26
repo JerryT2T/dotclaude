@@ -131,6 +131,35 @@ describe("findForbidden", () => {
     expect(hits.join(" ")).toMatch(/clipboard|Zwischenablage|Chat/i);
   });
 
+  test.each([
+    "Soll der Code in die Zwischenablage gelegt werden?",
+    "Players paste a link into the team chat.",
+    "Players copy the link and paste it into the chat.",
+    "Der Spieler kann den Link in den Chat einfügen.",
+    "Paste a screenshot into the chat window of the game.",
+    "Die App kann <b>copy to clipboard</b> schon heute, navigator.clipboard braucht HTTPS.",
+  ])("ordinary prose is no submit UI: %s", (text) => {
+    expect(findForbidden(VALID.replace("</body>", `<p>${text}</p></body>`))).toEqual([]);
+  });
+
+  test("a mock's own copy button is no submit UI", () => {
+    expect(findForbidden(VALID + "<button>Link kopieren</button><button>Code in die Zwischenablage</button>")).toEqual([]);
+  });
+
+  test.each([
+    "<button>📋 Entscheidungen kopieren</button>",
+    "<a class='btn'>Copy decisions JSON</a>",
+    "<button>In den Chat einfügen</button>",
+    "<p>Kopier das und füg es mir in den Chat ein:</p>",
+    "<p>Fertig? Dann füge die Entscheidungen in den Chat ein.</p>",
+    "<p>To submit, copy the JSON and paste it into the chat.</p>",
+    "<p>Please <b>paste this</b> back to Claude.</p>",
+    "<script>document.execCommand('copy')</script>",
+    "<script>out.textContent = 'Now paste it into the chat.';</script>",
+  ])("copy-this-to-Claude UI is caught: %s", (html) => {
+    expect(findForbidden(VALID + html)).toHaveLength(1);
+  });
+
   test("catches navigator.clipboard even without German UI text", () => {
     expect(findForbidden("<button onclick='navigator.clipboard.writeText(x)'>copy</button>").length)
       .toBeGreaterThan(0);

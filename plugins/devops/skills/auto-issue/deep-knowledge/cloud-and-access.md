@@ -13,6 +13,12 @@ Either fails (`GitHub access to this repository is not enabled for this session`
 
 ## 2. Blocked write: one script, same turn
 
+**In a Claude Projects thread** no script (the person may only have a phone): post the issue titles and
+bodies now, and ask on a `mcp__hearthbot__request_decision` card to grant the Claude GitHub App access to
+`{o}/{r}` (path above). File them after the yes.
+
+Outside a thread:
+
 The turn that hits the block (or the preflight failure) delivers, once, with no repeated explanation:
 
 - one ready-to-run script for the user's OS (Windows: `.ps1`; Linux/macOS: bash; unknown: ask nothing, use the OS of the user's machine named in the session, else `.ps1` on win32) holding every issue to file;
@@ -29,6 +35,8 @@ In a cloud session every GraphQL call fails (`GitHub GraphQL is not available fr
 |---|---|
 | `gh issue create --title T --body-file F --label L` | `gh api repos/{o}/{r}/issues -f title=T -F body=@F -f 'labels[]=L'  # via auto-issue` |
 | `gh issue edit N --body-file F` | `gh api -X PATCH repos/{o}/{r}/issues/N -F body=@F  # via auto-issue` |
+| `gh issue edit N --add-label L` | `gh api repos/{o}/{r}/issues/N/labels -f 'labels[]=L'  # via auto-issue`. Never `labels[]` in a PATCH of the issue: that replaces every label it has |
+| `--milestone 'Name'` (create or edit) | `-F milestone=<number>` on the create or PATCH call; the number: `gh api 'repos/{o}/{r}/milestones?state=all&per_page=100' --jq 'map([.number, .title])'` |
 | `gh issue view`, `gh issue list`, `gh label list`, `gh pr list`, `gh pr view`, `gh repo view` | `node "{PLUGIN_ROOT}/scripts/gh-rest.js" issue view N --json ...`: the same arguments and JSON as gh. Exit 1 means unknown, never "nothing found" |
 
 Create returns `html_url`: Step 4 verifies that URL's repo as usual. Outside cloud sessions keep `gh issue`.

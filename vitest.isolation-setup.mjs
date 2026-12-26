@@ -40,6 +40,8 @@ for (const k of ["TEMP", "TMP", "TMPDIR"]) process.env[k] = root;
 process.env.SECRET_INVENTORY_HOME = path.join(root, "inventory-home");
 // title-pending.js keeps titles of headless runs: never into (or from) the real ~/.claude.
 process.env.DEVOPS_TITLE_PENDING_DIR = path.join(root, "title-pending");
+// Run inside a Claude Project the suite left its fixtures in the real shared folder: an absent one per file.
+process.env.DEVOPS_PROJECT_FILES = path.join(root, "project-files");
 for (const k of ["CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_HOST_SESSION_ID", "CODEX_COMPANION_SESSION_ID"]) delete process.env[k];
 // Run from a cloud container, the suite still tests the computer: a suite that means the cloud sets the variable itself.
 delete process.env.CLAUDE_CODE_REMOTE;

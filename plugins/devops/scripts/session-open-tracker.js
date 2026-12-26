@@ -51,6 +51,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const child_process = require("node:child_process");
+const { pathToFileURL } = require("node:url");
 
 const STORE_VERSION = 1;
 const TTL_MS = 24 * 60 * 60 * 1000;
@@ -357,14 +358,9 @@ function openInBrowser(absPath) {
   }
 }
 
-/** Convert a native absolute path to a browser-safe file:// URL. */
+/** A file:// URL for a native path: `#`, `%` and spaces encoded, else the browser cuts the path there. */
 function toFileUrl(absPath) {
-  const abs = path.resolve(absPath);
-  if (process.platform === "win32") {
-    // file:///C:/Users/... — three slashes, native separator -> forward slash.
-    return "file:///" + abs.replace(/\\/g, "/");
-  }
-  return "file://" + abs;
+  return pathToFileURL(path.resolve(absPath)).href;
 }
 
 // ---------------------------------------------------------------------------

@@ -88,8 +88,10 @@ selections, read-only comments).
   common way people re-read what they already said, and it used to come home
   to an empty feedback dock. Three properties make it safe, and all three are
   gate entries (49–53, `validation-gate.md`):
-  1. typed keys are namespaced per round (`text:i3:d1-s1`), so the shared
-     dock cannot show — or persist — one round's notes under another's;
+  1. keys are namespaced per round (typed text `text:i3:d1-s1`, choices
+     `input:i3:…`, `range:i3:…`, `select:i3:…`), so a round never opens with
+     the answers of the one before it and the shared dock cannot show — or
+     persist — one round's notes under another's;
   2. a frozen round is never persisted (`persistable()` excludes it, and the
      dock while `body.viewing-frozen`), so browsing history cannot overwrite
      the live round;
@@ -307,7 +309,7 @@ HTML. The rules:
 - **A frozen mapping without `submitted`** — or with a `submitted` whose
   `cells` lacks any matrix key of the spec — shows the `map.frozen_missing`
   banner (`div.map-error[role=alert]`) over the proposal and fails the
-  deterministic gate (validation-gate.md § Mappings, M9). Silently
+  deterministic gate (validation-gate-phase2.md § Mappings, M9). Silently
   presenting the proposal as the user's decision is the one outcome this
   construct must never produce.
 - **State inputs never leak between rounds.** The `.map-state` inputs

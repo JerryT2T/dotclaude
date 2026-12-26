@@ -51,6 +51,42 @@ describe("renderDowngradeNote", () => {
   });
 });
 
+describe("the note names only what is missing", () => {
+  const note = (lang, state) => renderDowngradeNote(lang, correctShipVariant("ship-successful", state).reason);
+  it("merged without a push", () => {
+    expect(note("de", { merged: "main", pushed: false })).toContain("im Aufruf ist `state.pushed` nicht gesetzt");
+    expect(note("en", { merged: "main" })).toContain("does not set `state.pushed`");
+    expect(note("de", { merged: "main" })).not.toContain('merged:');
+  });
+  it("pushed without a merge", () => {
+    expect(note("de", { pushed: true })).toContain("im Aufruf ist `state.merged` nicht gesetzt");
+    expect(note("de", { pushed: true })).not.toContain("pushed: true");
+  });
+  it("neither", () => {
+    expect(note("en", {})).toBe(DOWNGRADE_NOTE.en);
+  });
+});
+
+describe("released", () => {
+  it("passes without a state (promote-only) and with a push", () => {
+    for (const s of [undefined, {}, { pushed: true }, { pushed: true, merged: "main" }]) {
+      expect(correctShipVariant("released", s)).toEqual({ variant: "released", downgraded: false, reason: null });
+    }
+  });
+  it.each([
+    [{ pushed: false }, "ready", "state.pushed: false"],
+    [{ pushed: false, merged: "main" }, "ready", "state.pushed: false"],
+    [{ mode: "file-only" }, "ready-files", "kein Git-Repo"],
+    [{ mode: "git-foreign-root", pushed: true }, "ship-blocked", "Nichts wurde released"],
+    [{ mode: "git-no-remote" }, "ready", "kein Remote"],
+    [{ mode: "git-no-remote", merged: "main" }, "ship-successful", "kein Kanal bewegt"],
+  ])("a state that contradicts it is corrected: %j", (state, variant, note) => {
+    const r = correctShipVariant("released", state);
+    expect(r).toMatchObject({ variant, downgraded: true });
+    expect(renderDowngradeNote("de", r.reason)).toContain(note);
+  });
+});
+
 describe("file-only projects", () => {
   test("ship-successful in file-only mode routes to ready-files, not ready", () => {
     // pushed+merged are unreachable without a remote, so the generic downgrade

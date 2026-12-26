@@ -82,7 +82,7 @@ ignored.**
 **LOCAL (the managed block):** `.claude/settings.local.json`,
 `.claude/launch.json` (per machine — share a `.claude/launch.example.json`),
 `.claude/worktrees/`, Claude Code's session state and every runtime file the
-plugin writes (`token-config.json`, `concept-active.json`, `concepts/`,
+plugin writes (`token-config.json`, `concept-active*.json`, `concepts/`,
 `batch*`, `.ship-*`, `session-*`, `scheduled_tasks*`, `run-contract*`,
 `runs/`, `cache/`, …). Never hand-write these lines — the block carries them:
 

@@ -204,7 +204,7 @@ Every ship runs two static, diff-only passes on exactly what it lands (`--invoke
 
 **Composed ships (`--cwd=<path>`):** pass the SAME `--cwd=<path>` to both passes, and compute the diff with `git -C <path>`. Both skills scope the diff AND their fixes to that checkout; a mechanical polish fix you apply yourself edits the file under `<path>` too.
 
-Findings: harden `fixed` items and polish findings with `mechanical: true` → commit with this ship, under `changes`; every other finding → a `userFinalTest` item; one `tests` line per pass, e.g. `{ method: "Harden (Ship)", result: "1 Fix · 2 Hinweise" }`.
+Findings: harden `fixed` items and polish findings with `mechanical: true` → commit with this ship, under `changes`; every other finding → a `userFinalTest` item; one `tests` line per pass, e.g. `{ method: "Harden (Ship)", result: "1 Fix · 2 Hinweise" }`. Harden `checked: false` is no pass: result `nicht geprüft: <reason>` plus a `userFinalTest` item.
 
 - **Never blocks.** If Step 2's `ship_build` goes red on a line a pass fixed, revert that fix, re-run the gate, and report the finding instead; a red build the passes did not cause is the normal `ship-blocked`. **Priority:** a more recent project convention from the mined PRs (1d) beats a standing rule.
 - **Strict mode** (`node "{PLUGIN_ROOT}/hooks/lib/strict-state.js" status` → `active: true`, or the `[claude-strict contract]` in context): the passes still run with `--strict` added, and nothing is applied: every finding, mechanical or not, becomes a `userFinalTest` item.

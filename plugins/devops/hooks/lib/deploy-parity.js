@@ -44,6 +44,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn, execFileSync } = require('child_process');
+const { parseDotenv } = require('../../scripts/lib/dotenv');
 
 const DEFAULT_TIMEOUT_SEC = 600;
 const OUTPUT_TAIL = 3000;
@@ -430,12 +431,7 @@ function buildEnv(env, passEnv = [], extra = {}) {
 
 /** Variable NAMES declared in a dotenv text (values are never read out). */
 function dotenvNames(text) {
-  const names = [];
-  for (const line of String(text || '').split(/\r?\n/)) {
-    const m = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/.exec(line);
-    if (m) names.push(m[1]);
-  }
-  return names;
+  return parseDotenv(text || '').entries.map((e) => e.name);
 }
 
 /**

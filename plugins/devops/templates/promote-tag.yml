@@ -12,9 +12,11 @@
 # Tag scheme: alpha/vX.Y.Z -> beta/vX.Y.Z -> stable/vX.Y.Z plus the bare vX.Y.Z.
 #
 # GITHUB_TOKEN note: a tag created with GITHUB_TOKEN does NOT trigger other
-# workflows (`on: push: tags`). The GitHub Release of a stable version is
-# therefore created here. A build or deploy that starts on the tag needs a PAT or
-# GitHub App token in the checkout step instead.
+# workflows (`on: push: tags`), but it may start one that has `workflow_dispatch`.
+# A workflow of the tagged commit that starts on one of the tags is therefore
+# started here on the tag. Without `workflow_dispatch` this run fails before it sets
+# a tag: the version would be out without its build. The GitHub Release of a stable
+# version is created here only when no such release workflow does it.
 name: Promote tag
 
 on:
@@ -37,6 +39,7 @@ on:
 
 permissions:
   contents: write
+  actions: write # start the workflows that wait for the tag
 
 concurrency:
   group: promote-tag
@@ -85,31 +88,115 @@ jobs:
           # newer A B: A is a higher version than B
           newer() { [ -n "$1" ] && [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]; }
 
+          # Workflows that start on one of the tags: "<file> <tag> <manual start> <about releases>".
+          starters() {
+            node - "$SHA" "origin/${BRANCH}" "$@" <<'JS'
+          const { execFileSync } = require("node:child_process");
+          const git = (...args) => execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+          // Copy of tagTrigger in the devops plugin (mcp-server/ship/lib/tag-triggers.js).
+          function tagTrigger(text, tag) {
+            const lines = text.split(/\r?\n/).map((l) => l.replace(/(^|\s)#.*$/, "").trimEnd()).filter(Boolean);
+            const from = lines.findIndex((l) => /^["']?on["']?\s*:/.test(l));
+            const rest = from < 0 ? [] : lines.slice(from + 1);
+            const next = rest.findIndex((l) => !/^[\s-]/.test(l));
+            const on = [lines[from] || "", ...(next < 0 ? rest : rest.slice(0, next))];
+            const manual = /\bworkflow_dispatch\b/.test(on.join("\n"));
+            const release = /release/i.test(text);
+            const indent = (l) => l.length - l.trimStart().length;
+            const at = on.findIndex((l) => /(^|[\s{,[-])["']?push["']?\s*(:|,|\]|\}|$)/.test(l.replace(/^["']?on["']?\s*:/, "")));
+            if (at < 0) return { starts: false, manual, release };
+            const deeper = on.slice(at + 1).findIndex((l) => indent(l) <= indent(on[at]));
+            const body = [on[at].replace(/^.*?push["']?\s*:?/, ""), ...(at === 0 ? [] : on.slice(at + 1, deeper < 0 ? undefined : at + 1 + deeper))].join("\n");
+            const filter = /(^|[\s{,])["']?tags["']?\s*:\s*/.exec(body);
+            if (!filter) {
+              const branchesOnly = /branches(-ignore)?["']?\s*:/.test(body) && !/tags-ignore/.test(body);
+              return { starts: !branchesOnly && /refs\/tags|ref_type/.test(text), manual, release };
+            }
+            const list = body.slice(filter.index + filter[0].length);
+            const item = /^[\s,]*(-\s+)?(?:'([^']*)'|"([^"]*)"|([^\s,\]'"]+))/;
+            const flow = list.startsWith("[");
+            const patterns = [];
+            for (let left = flow ? list.slice(1) : list, m; (m = item.exec(left)); left = left.slice(m[0].length)) {
+              if (!flow && !m[1] && (patterns.length || /\n/.test(m[0]))) break;
+              patterns.push(m[2] ?? m[3] ?? m[4]);
+              if (!flow && !m[1]) break;
+            }
+            const matches = (glob) => new RegExp(`^${glob.replace(/[.()|^$\\{}]/g, "\\$&").replace(/\*+/g, (s) => (s.length > 1 ? ".*" : "[^/]*"))}$`).test(tag);
+            let starts = false;
+            for (const p of patterns) {
+              if (p.startsWith("!") ? matches(p.slice(1)) : matches(p)) starts = !p.startsWith("!");
+            }
+            return { starts, manual, release };
+          }
+          const [sha, branch, ...tags] = process.argv.slice(2);
+          const dir = ".github/workflows/";
+          const list = (ref) => git("ls-tree", "--name-only", ref, dir).split("\n").filter((f) => /\.ya?ml$/i.test(f));
+          const onBranch = new Set(list(branch));
+          for (const path of list(sha)) {
+            const text = git("show", `${sha}:${path}`);
+            for (const tag of tags) {
+              const t = tagTrigger(text, tag);
+              // GitHub starts a workflow by hand only when the default branch has the trigger as well.
+              const manual = t.manual && onBranch.has(path) && tagTrigger(git("show", `${branch}:${path}`), tag).manual;
+              if (t.starts) console.log(path.slice(dir.length), tag, manual, t.release);
+            }
+          }
+          JS
+          }
+
           SHA="$(commit_of "${FROM}/v${VERSION}")"
           [ -n "$SHA" ] || die "Source tag ${FROM}/v${VERSION} does not exist"
           git merge-base --is-ancestor "$SHA" "origin/${BRANCH}" || die "${SHA} is not on ${BRANCH}"
           LATEST="$(latest_on "$TO")"
           if newer "$LATEST" "$VERSION"; then die "${TO} is already at v${LATEST}"; fi
 
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          ensure_tag() {
-            local have
-            have="$(commit_of "$1")"
-            if [ "$have" = "$SHA" ]; then echo "Tag $1 already exists."; return; fi
-            [ -z "$have" ] || die "Tag $1 already exists on ${have}; published tags are immutable"
-            git tag -a "$1" "$SHA" -m "{\"from\":\"$2\",\"to\":\"$3\",\"version\":\"${VERSION}\"}"
-            git push origin "refs/tags/$1:refs/tags/$1"
-          }
-
+          # Everything is checked before the first tag is set: a run that dies half way leaves a
+          # version on beta and stable without its bare tag.
           # alpha to stable takes beta along, unless beta already has a newer version.
+          PLAN=("${TO}/v${VERSION} ${FROM} ${TO}")
           if [ "${FROM}:${TO}" = "alpha:stable" ]; then
             BETA="$(latest_on beta)"
-            newer "$BETA" "$VERSION" || ensure_tag "beta/v${VERSION}" alpha beta
+            newer "$BETA" "$VERSION" || PLAN=("beta/v${VERSION} alpha beta" "${PLAN[@]}")
           fi
-          ensure_tag "${TO}/v${VERSION}" "$FROM" "$TO"
+          [ "$TO" != "stable" ] || PLAN+=("v${VERSION} stable bare")
+
+          MISSING=()
+          TAGS=()
+          for step in "${PLAN[@]}"; do
+            tag="${step%% *}"
+            TAGS+=("$tag")
+            have="$(commit_of "$tag")"
+            if [ "$have" = "$SHA" ]; then echo "Tag $tag already exists."; continue; fi
+            [ -z "$have" ] || die "Tag $tag already exists on ${have}; published tags are immutable. No tag was set"
+            MISSING+=("$step")
+          done
+
+          STARTERS="$(starters "${TAGS[@]}")" || die "Could not read the workflows of ${SHA}"
+          while read -r file tag manual _; do
+            [ -z "$file" ] || [ "$manual" = "true" ] || die "${file} starts on ${tag}, but GitHub does not start it for a tag set here. Add workflow_dispatch to it and ship again, or push the tags from a computer. No tag was set"
+          done <<< "$STARTERS"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for step in ${MISSING[@]+"${MISSING[@]}"}; do
+            read -r tag from to <<< "$step"
+            git tag -a "$tag" "$SHA" -m "{\"from\":\"${from}\",\"to\":\"${to}\",\"version\":\"${VERSION}\"}"
+            git push origin "refs/tags/${tag}:refs/tags/${tag}"
+          done
+
+          RELEASED_BY=""
+          while read -r file tag _ release; do
+            [ -n "$file" ] || continue
+            if [ "$tag:$release" = "v${VERSION}:true" ]; then RELEASED_BY="$file"; fi
+            # A failed or cancelled run built nothing: only a running or a successful one counts.
+            runs="$(gh run list --workflow "$file" --branch "$tag" --limit 50 --json status,conclusion --jq 'map(select(.status != "completed" or .conclusion == "success")) | length')" || die "Could not read the runs of ${file}; run this again"
+            if [ "$runs" != "0" ]; then echo "${file} runs or ran on ${tag}."; continue; fi
+            gh workflow run "$file" --ref "$tag" || die "${file} could not be started on ${tag}; run this again"
+            echo "Started ${file} on ${tag}."
+          done <<< "$STARTERS"
+
           [ "$TO" = "stable" ] || exit 0
-          ensure_tag "v${VERSION}" stable bare
+          if [ -n "$RELEASED_BY" ]; then echo "::notice::${RELEASED_BY} publishes the release v${VERSION}."; exit 0; fi
 
           if gh release view "v${VERSION}" >/dev/null 2>&1; then echo "Release v${VERSION} already exists."; exit 0; fi
           NOTES="$(mktemp)"

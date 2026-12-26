@@ -67,7 +67,8 @@
 
 require('../lib/plugin-guard');
 
-const { execSync, execFileSync } = require('child_process');
+const { execSync } = require('child_process');
+const { notifyDetached } = require('../../scripts/lib/desktop-notify'); // now: the update may replace this folder
 const fs = require('fs');
 const path = require('path');
 const { t } = require('../lib/locale');
@@ -81,6 +82,7 @@ const {
   cacheBroken,
   deferRebuild,
   getVersion,
+  isInstalled,
   missingMcpFiles,
   rebuildCache,
   targetIsLive,
@@ -130,44 +132,14 @@ function run(cmd, cwd) {
   }
 }
 
-/**
- * Fire an OS-level notification (tray / toast / notification center).
- * Non-blocking on Windows (spawns detached), sync elsewhere.
- * Fails silently — never blocks or crashes the hook.
- */
-function notifyDesktop(title, body) {
+/** Do the clone's files match its HEAD? A failing git proves nothing: false. */
+function treeIntact(dir) {
   try {
-    if (process.platform === 'win32') {
-      const { spawn } = require('child_process');
-      const script = [
-        'Add-Type -AssemblyName System.Windows.Forms',
-        '$n = New-Object System.Windows.Forms.NotifyIcon',
-        '$n.Icon = [System.Drawing.SystemIcons]::Information',
-        '$n.BalloonTipIcon = [System.Windows.Forms.ToolTipIcon]::Info',
-        `$n.BalloonTipTitle = '${title.replace(/'/g, "''")}'`,
-        `$n.BalloonTipText = '${body.replace(/'/g, "''")}'`,
-        '$n.Visible = $true',
-        '$n.ShowBalloonTip(10000)',
-        'Start-Sleep -Seconds 10',
-        '$n.Dispose()',
-      ].join('; ');
-      const child = spawn('powershell', ['-NoProfile', '-Command', script], {
-        detached: true, stdio: 'ignore', windowsHide: true,
-      });
-      child.unref();
-    } else if (process.platform === 'darwin') {
-      // argv arrays, no shell: version/plugin names reach `body` from a marketplace.
-      execFileSync('osascript', ['-e', 'on run argv', '-e', 'display notification (item 1 of argv) with title (item 2 of argv)', '-e', 'end run', body, title], { windowsHide: true,
-        timeout: 5000, stdio: 'ignore',
-      });
-    } else {
-      execFileSync('notify-send', [title, body], { windowsHide: true, timeout: 5000, stdio: 'ignore' });
-    }
+    return execSync('git status --porcelain', { windowsHide: true, cwd: dir, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], timeout: 15000 }).trim() === '';
   } catch {
-    // Notification failed — non-fatal
+    return false;
   }
 }
-
 
 /**
  * Drop a lingering MCP-stale sentinel from a previous session. Must run on
@@ -325,16 +297,18 @@ for (const marketplace of fs.readdirSync(marketplacesDir)) {
   const hasStableTag = tagList.some((tag) => tag.startsWith('stable/'));
   let newHead = localHead;
 
-  if (!hasStableTag) {
+  if (!hasStableTag && fetchError) {
+    // A shallow clone starts without tags: after a failed fetch nobody knows whether
+    // the repo has channels, and a pull would put a stable machine on the alpha tip.
+  } else if (!hasStableTag) {
     // Legacy path (pre-channel repo state): branch-tip tracking.
     const pullResult = run('git pull --ff-only origin main 2>&1 || git pull --ff-only origin master 2>&1', mDir);
     newHead = run('git rev-parse HEAD', mDir);
 
-    // If pull failed because of a dirty tree, reset and retry. Never when the fetch
-    // already failed (offline, expired token, timeout): run() returns '' on ANY error,
-    // so that would wipe local changes for a network problem. Only a clean fetch plus
-    // a tree that really is dirty justifies the destructive repair.
-    if (localHead === newHead && !pullResult && !fetchError && run('git status --porcelain', mDir)) {
+    // If pull failed because of a dirty tree, reset and retry. run() returns '' on ANY
+    // error; only a clean fetch (this branch) plus a tree that really is dirty
+    // justifies the destructive repair, never a network problem.
+    if (localHead === newHead && !pullResult && run('git status --porcelain', mDir)) {
       run('git checkout -- .', mDir);
       run('git clean -fd', mDir);
       run('git pull --ff-only origin main 2>&1 || git pull --ff-only origin master 2>&1', mDir);
@@ -361,7 +335,12 @@ for (const marketplace of fs.readdirSync(marketplacesDir)) {
         report: (msg) => process.stderr.write(`[ss.plugin.update] ${marketplace}: ${msg}\n`),
       });
       newHead = pin.head || run('git rev-parse HEAD', mDir) || localHead;
-      if (!pin.ok) pinFailed = true;
+      if (!pin.ok) {
+        pinFailed = true;
+        // A checkout cut off halfway leaves files of two versions: never build that
+        // into the cache. The next session repairs the clone and pins again.
+        if (!treeIntact(mDir)) continue;
+      }
     } else if (FORCE && resolved) {
       // An explicit run that has nothing to move: name the tag it stayed on,
       // so "nothing happened" is distinguishable from "never ran".
@@ -377,6 +356,7 @@ for (const marketplace of fs.readdirSync(marketplacesDir)) {
     const after = getVersion(dir);
     if (!after) continue;
     if (fs.existsSync(path.join(dir, 'templates', 'output-style-quiet.md'))) styleSources.push(dir);
+    if (!isInstalled(`${name}@${marketplace}`, { registryFile, settingsFile: path.join(home, '.claude', 'settings.json') })) continue;
 
     const versionChanged = headChanged && after !== beforeVersions[name];
 
@@ -568,7 +548,7 @@ if (upgrades.length > 0) {
   lines.push(t('dk_reread', lang, DICT));
   lines.push(t('show_asis', lang, DICT));
   lines.push('');
-  notifyDesktop('Claude Plugin Updated', `${names} — restart Claude to activate.`);
+  notifyDetached({ title: 'Claude Plugin Updated', body: `${names} — restart Claude to activate.` });
 }
 
 process.stdout.write(lines.join('\n'));
