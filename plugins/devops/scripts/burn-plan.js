@@ -431,10 +431,14 @@ function rederiveTarget(state, { pc, usage, nowMs }) {
     : (state.plan && state.plan.remainingAtStart);
   const own = !t.stale && typeof first === 'number' ? Math.max(0, first - usage.weeklyRemaining) : 0;
   const prior = t.stale ? 0 : (t.priorBurnPct || 0);
+  // Hours the person asked for run from the start: a target derived again keeps their end.
+  const endMs = Date.parse(t.horizonAt);
+  const keepEnd = !t.stale && t.horizonWhy === 'asked' && endMs > nowMs;
   // Last week's goal says nothing about a new week.
-  const next = deriveTarget({ usage, nowMs, pc: pc || t.pc, hardness: t.hardness, horizon: t.horizonAsked, weekTarget: t.stale ? undefined : t.weekTargetPct, burnSpentPct: prior + own });
+  const next = deriveTarget({ usage, nowMs, pc: pc || t.pc, hardness: t.hardness, horizon: keepEnd ? (endMs - nowMs) / 3600000 : t.horizonAsked, weekTarget: t.stale ? undefined : t.weekTargetPct, burnSpentPct: prior + own });
   // A state from before `reserveAskedPct` knows its reserve only where it raised the keep.
   applyReserve(next, t.reserveAskedPct !== undefined ? t.reserveAskedPct : (t.keepWhy === 'reserve' ? t.keepPct : undefined));
+  if (keepEnd) next.horizonAsked = t.horizonAsked;
   next.priorBurnPct = prior;
   if (t.pcFixed) next.pcFixed = true;
   return next;

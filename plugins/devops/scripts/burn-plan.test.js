@@ -2006,4 +2006,11 @@ describe("2026-12-26 audit — wrong stops, no stops and wrong estimates on the 
     expect(sample.unitCostPct).toBeCloseTo(4 / (5 * depth), 5);
     expect(sample.laneHourlyPct).toBeCloseTo(4 / depth, 5);
   });
+
+  test("hours the person asked for do not start again when the PC answer changes", () => {
+    const target = bp.deriveTarget({ usage: u0, nowMs: NOW, pc: "on", horizon: 3 });
+    const s = stateFor(p, q, u0, { target });
+    const moved = bp.retarget(s, { pc: "off", usage: usage({ weeklyUsed: 50 }), nowMs: NOW + 2 * 3600000 });
+    expect(moved.target).toMatchObject({ pc: "off", horizonAt: target.horizonAt, horizonWhy: "asked", horizonAsked: 3 });
+  });
 });
