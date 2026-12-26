@@ -102,3 +102,27 @@ describe("full-suite lock of a call that never ran", () => {
   });
 });
 
+describe("Read estimate", () => {
+  const read = (tool_input) => dispatch("PreToolUse", { session_id: "r", tool_name: "Read", tool_input }, { args: ["--fast"] });
+  const big = (lines, width = 100) => {
+    const file = path.join(repo, `big-${lines}.log`);
+    fs.writeFileSync(file, `${"x".repeat(width - 1)}\n`.repeat(lines));
+    return file;
+  };
+
+  test("offset near the end of a large file passes", { timeout: 60_000 }, () => {
+    expect(read({ file_path: big(5000), offset: 4950 }).code).toBe(0);
+  });
+  test("offset near the start of a large file is still blocked", { timeout: 60_000 }, () => {
+    expect(read({ file_path: big(5000), offset: 10 }).code).toBe(2);
+  });
+  test("a huge file is estimated from a sample: end passes, start blocks", { timeout: 60_000 }, () => {
+    const file = big(60_000);
+    expect(read({ file_path: file, offset: 59_950 }).code).toBe(0);
+    expect(read({ file_path: file, offset: 2 }).code).toBe(2);
+  });
+  test("limit on a late offset counts only the lines that are left", { timeout: 60_000 }, () => {
+    expect(read({ file_path: big(5000), offset: 4950, limit: 4000 }).code).toBe(0);
+  });
+});
+

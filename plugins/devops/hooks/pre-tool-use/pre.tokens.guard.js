@@ -1,13 +1,17 @@
 #!/usr/bin/env node
 /**
  * @hook pre.tokens.guard
- * @version 0.19.0
+ * @version 0.20.0
  * @event PreToolUse
  * @plugin devops
  * @description Block Read/Bash operations that would consume a
  *   significant percentage of the ~200K context window. Threshold scales
  *   with the user's Claude plan (pro/max_5/max_20). Uses a flag-file
  *   mechanism: first call blocks with warning, retry allows through.
+ *
+ *   A ranged text Read is priced by the lines it can return: `limit`, else one
+ *   default page, never more than what is left after `offset`. Line counts of
+ *   files above 1 MB are estimated from their head and tail, never read whole.
  *
  *   A Read of an image (png/jpg/jpeg/gif/webp — the Read tool's image types)
  *   is priced by its pixels from the file header (`hooks/lib/image-tokens`),
@@ -134,6 +138,30 @@ function logSaving(op, estTokens, extra) {
 const CONFIRM_TTL_MS = 30 * 60 * 1000;
 /** The most a Grep (250 lines × ~30) or Glob (100 paths × ~20) call can put into the context, in tokens. */
 const SEARCH_CAP_TOKENS = { Grep: 7500, Glob: 2000 };
+
+/** What one Read call returns without `limit`: at most this many lines and tokens. */
+const READ_PAGE_LINES = 2000;
+const READ_PAGE_TOKENS = 25000;
+/** Up to this size lines are counted; above it they are estimated from two samples. */
+const COUNT_LINES_BYTES = 1024 * 1024;
+const SAMPLE_BYTES = 64 * 1024;
+
+/** Lines of a text file of `size` bytes, without reading a huge one whole. */
+function lineCount(file, size) {
+  if (size <= COUNT_LINES_BYTES) return fs.readFileSync(file, 'utf8').split('\n').length;
+  const fd = fs.openSync(file, 'r');
+  try {
+    const buf = Buffer.alloc(SAMPLE_BYTES);
+    let bytes = 0;
+    let newlines = 0;
+    for (const at of [0, size - SAMPLE_BYTES]) {
+      const n = fs.readSync(fd, buf, 0, SAMPLE_BYTES, at);
+      bytes += n;
+      for (let i = buf.indexOf(10); i !== -1 && i < n; i = buf.indexOf(10, i + 1)) newlines++;
+    }
+    return Math.max(1, Math.round((size * newlines) / bytes));
+  } finally { fs.closeSync(fd); }
+}
 
 /** Pre-0.9 behaviour: any expensive path mentioned anywhere counts. */
 function substringMatch(cmd, expensiveFiles) {
@@ -333,11 +361,14 @@ process.stdin.on('end', () => {
       let imageEst = null;
       try { imageEst = imageCost ? imageCost.readImageTokens(absPath) : null; } catch { imageEst = null; }
       let est = imageEst != null ? imageEst : Math.ceil(stat.size * (cfg.tokensPerByte || 0.25));
-      if (imageEst == null && toolInput.limit && toolInput.limit > 0) {
+      const paged = !/\.(pdf|ipynb)$/i.test(absPath) && toolInput.offset > 1;
+      if (imageEst == null && (toolInput.limit > 0 || paged)) {
         try {
-          const content = fs.readFileSync(absPath, 'utf8');
-          const totalLines = content.split('\n').length;
-          if (totalLines > 0) est = Math.ceil(est * Math.min(toolInput.limit / totalLines, 1));
+          const total = lineCount(absPath, stat.size);
+          let span = toolInput.limit > 0 ? Number(toolInput.limit) : READ_PAGE_LINES;
+          if (paged) span = Math.min(span, Math.max(1, total - toolInput.offset + 1));
+          if (total > 0) est = Math.ceil(est * Math.min(span / total, 1));
+          if (paged) est = Math.min(est, READ_PAGE_TOKENS);
         } catch {}
       }
       // A big text file read whole (no limit, no offset) is blocked whatever the
