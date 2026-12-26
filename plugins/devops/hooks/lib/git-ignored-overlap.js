@@ -15,7 +15,7 @@
  *     guardIgnored({ run, top, source, dirty })  for whoever merges
  *       → { restore() } — go ahead, and call restore() when the merge is over,
  *         landed or undone | { blocked: string[] } — do not merge | { error }
- *     ignoredOverlap({ run, top, head, source, dirty, ignoreCase, lstat? })
+ *     ignoredOverlap({ run, top, head, source, dirty, lstat? })
  *       → { blocked: string[], identical: string[] } | { error }
  *     `run` is a git-sync-recover gitRunner in `top`; `dirty` the paths that
  *     are staged, modified or untracked (git or the caller handles those);
@@ -31,22 +31,29 @@ const { keepIgnored } = require('./git-sync-park');
 const GITLINK = '160000';
 const list = r => r.out.split('\0').filter(Boolean);
 
-function ignoredOverlap({ run, top, head, source, dirty, ignoreCase = false, lstat = fs.lstatSync }) {
+function ignoredOverlap({ run, top, head, source, dirty, lstat = fs.lstatSync }) {
   const incoming = incomingPaths(run, head, source);
   if (!incoming) return { error: 'incoming diff unreadable' };
-  const at = file => { try { return lstat(path.join(top, file)); } catch { return null; } };
+  const at = file => { try { return lstat(path.join(top, file), { bigint: true }); } catch { return null; } };
 
   const blocked = new Set();
   const same = [];
   const ancestors = new Map(); // path → 'dir' | 'absent' | 'file'
   let unreadable = false;
 
-  // On a case-insensitive disk `Readme` finds the tracked `readme` the merge
-  // renames; that one is git's business, not a local file in the way.
+  // On a case-insensitive disk `README` finds the tracked `readme` the merge
+  // renames; that one is git's business, not a local file in the way. The disk
+  // is asked (same file behind both names), not core.ignorecase: that is
+  // written at clone time and wrong in a checkout made elsewhere (WSL).
   const isTracked = file => {
-    const r = run(['ls-files', '-z', '--', `:(top,literal${ignoreCase ? ',icase' : ''})${file}`]);
-    if (!r.ok) unreadable = true;
-    return !r.ok || r.out !== '';
+    const r = run(['ls-files', '-z', '--', `:(top,literal,icase)${file}`]);
+    if (!r.ok) { unreadable = true; return true; }
+    const st = at(file);
+    return list(r).some(tracked => {
+      if (tracked === file || tracked.startsWith(`${file}/`)) return true;
+      const other = at(tracked);
+      return Boolean(st && other) && other.ino === st.ino && other.dev === st.dev;
+    });
   };
   /** What sits where the merge needs a folder: the first non-folder on the way down. */
   const fileInTheWay = file => {
@@ -96,8 +103,7 @@ function ignoredOverlap({ run, top, head, source, dirty, ignoreCase = false, lst
 }
 
 function guardIgnored({ run, top, source, dirty }) {
-  const ignoreCase = run(['config', '--type=bool', '--get', 'core.ignorecase']).out.trim() === 'true';
-  const { error, blocked, identical } = ignoredOverlap({ run, top, head: 'HEAD', source, dirty, ignoreCase });
+  const { error, blocked, identical } = ignoredOverlap({ run, top, head: 'HEAD', source, dirty });
   if (error) return { error };
   if (blocked.length) return { blocked };
   const restore = keepIgnored(top, identical);

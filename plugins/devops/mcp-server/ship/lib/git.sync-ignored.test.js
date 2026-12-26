@@ -11,7 +11,7 @@ let root;
 let clone;
 const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.autocrlf=false", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 const put = (file, text) => { fs.mkdirSync(path.dirname(path.join(clone, file)), { recursive: true }); fs.writeFileSync(path.join(clone, file), text); };
-const read = (file) => fs.readFileSync(path.join(clone, file), "utf8");
+const read = (file) => fs.readFileSync(path.join(clone, file), "utf8").replace(/\r\n/g, "\n"); // autocrlf
 
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "sync-ignored-"));

@@ -20,14 +20,14 @@ const put = (file, text) => {
   fs.writeFileSync(path.join(top, file), text);
 };
 /** What a case-insensitive disk answers, on any disk. */
-const foldedLstat = abs => {
+const foldedLstat = (abs, opts) => {
   let at = top;
   for (const part of path.relative(top, abs).split(path.sep)) {
     const hit = fs.readdirSync(at).find(n => n.toLowerCase() === part.toLowerCase());
     if (!hit) throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
     at = path.join(at, hit);
   }
-  return fs.lstatSync(at);
+  return fs.lstatSync(at, opts);
 };
 const check = (o = {}) => ignoredOverlap({
   run: gitRunner({ cwd: top, timeoutMs: 60_000, env: ENV }), top, head: "HEAD", source: "main", dirty: new Set(), ...o,
@@ -36,6 +36,7 @@ const check = (o = {}) => ignoredOverlap({
 beforeAll(() => {
   top = fs.mkdtempSync(path.join(os.tmpdir(), "git-ignored-"));
   git("init", "--quiet", "--initial-branch=main");
+  git("config", "core.autocrlf", "true"); // the default of Git for Windows
   put("readme.md", "r\n");
   put("page/index.txt", "p\n");
   put(".gitignore", "*.local\n*.log\n");
@@ -61,8 +62,7 @@ describe("ignoredOverlap", { timeout: 60_000 }, () => {
 
   test("case-insensitive disk: an ignored file in other case blocks, the tracked file being renamed does not", () => {
     put("config.LOCAL", "mine\n");
-    const folded = { ignoreCase: true, lstat: foldedLstat };
-    const r = check(folded);
+    const r = check({ lstat: foldedLstat });
     // hash-object needs a real insensitive disk to open the other spelling; either way it is not "identical".
     expect(r).toEqual({ blocked: ["Config.local"], identical: [] });
     fs.unlinkSync(path.join(top, "config.LOCAL"));
@@ -78,6 +78,12 @@ describe("ignoredOverlap", { timeout: 60_000 }, () => {
     put("Config.local", "from main\n");
     expect(check()).toEqual({ blocked: [], identical: ["Config.local"] });
     expect(check({ dirty: new Set(["Config.local"]) })).toEqual({ blocked: [], identical: [] });
+    fs.unlinkSync(path.join(top, "Config.local"));
+  });
+
+  test("CRLF here, LF in the blob: the same content under autocrlf", () => {
+    put("Config.local", "from main\r\n");
+    expect(check()).toEqual({ blocked: [], identical: ["Config.local"] });
     fs.unlinkSync(path.join(top, "Config.local"));
   });
 
