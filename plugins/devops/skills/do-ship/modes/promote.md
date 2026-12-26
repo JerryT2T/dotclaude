@@ -125,6 +125,12 @@ distinguishes the two.
 One state a re-run cannot clear: a **local** tag left at the wrong commit. The
 error names it and the remedy (`git tag -d <tag>`) — delete it, then re-run.
 
+**Cloud session:** same call. The tool starts `promote-tag.yml` in the repo and
+waits for its tags (`tagCreatedBy: "ci"`), because the session itself cannot push
+them. On `promoteHandoff` put its `setupOffer` (when present) on the card first
+and its `commands` second; without a `setupOffer` check the workflow run, then
+repeat the call. Never start the workflow by hand: that skips the gates.
+
 **Stable gate (to = `stable` only, plugin-source repo; beta is unaffected).**
 `ship_promote` checks five measurable criteria on the candidate SHA before it
 tags anything (`mcp-server/ship/lib/stable-gate.js`):

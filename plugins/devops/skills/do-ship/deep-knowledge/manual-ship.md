@@ -88,14 +88,20 @@ never worked around by a merge commit or a lightweight tag.
 - **7. Squash merge** — `gh api -X PUT repos/{owner}/{repo}/pulls/<N>/merge -f merge_method=squash`;
   `"merged": true` and `sha` in the answer, then `git fetch origin <base>` and
   `git rev-parse origin/<base>`. A refusal (checks, review rule) stops the ship; report it.
-- **8. Ring tag — the owner does it.** The proxy rejects a tag push, so do not
-  try it and do not retry. Give the owner the block of
-  `release-flow.md` § owner hand-off. It is written out here, merge sha filled
-  in, because a cloud thread without the plugin has no such file on disk:
+- **8. Ring tag — CI sets it.** The proxy rejects a tag push, so do not try it.
+  With `.github/workflows/tag-on-version.yml` in the repo the merge itself sets
+  the tag: look with `git ls-remote --tags origin alpha/vX.Y.Z` every ~15 s for
+  up to two minutes. Still missing: start it once with
+  `gh api -X POST repos/{owner}/{repo}/actions/workflows/tag-on-version.yml/dispatches -f ref=<base>`
+  and look again. Found = done, the owner has nothing to do.
+  Only without that workflow (or when its run failed) the owner sets the tag:
+  written out here from `release-flow.md` § owner hand-off (#566), because a
+  cloud thread without the plugin has no such file on disk:
   `git fetch origin <base>` · `git tag -a alpha/vX.Y.Z <merge-sha> -m '{"channel":"alpha","version":"X.Y.Z"}'` ·
   `git push origin alpha/vX.Y.Z` · `git ls-remote --tags origin alpha/vX.Y.Z`,
   run in a clone on their own computer. The card says it: *vX.Y.Z is merged on
-  `<base>`, the tag is pending the owner's commands*, and lists them.
+  `<base>`, the tag is pending the owner's commands*, lists them, and offers to
+  add the workflow.
 - **9. Cleanup** — `gh api -X DELETE repos/{owner}/{repo}/git/refs/heads/<branch>`;
   a refusal is a note on the card (the repository's "delete head branches
   after merge" setting or the cleanup page removes it), not a failure.

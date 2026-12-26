@@ -51,6 +51,38 @@ export function isPermanentPushError(err, env = process.env) {
   return isCloudSession(env) && /unexpected disconnect|the remote end hung up/i.test(text);
 }
 
+/** Offered while the repo lacks the CI workflows; the workflow's first run also sets the tag that is missing now. */
+const SETUP_OFFER = {
+  text: "Tag-Workflow einrichten — einmalig; GitHub setzt dann den fehlenden Tag und alle künftigen (kein Owner-Schritt mehr)",
+  reply: "Tag-Workflow einrichten", template: "templates/tag-on-version.yml", target: ".github/workflows/tag-on-version.yml",
+};
+
+/**
+ * The hand-off of a cloud promotion that CI could not finish: the commands for
+ * the tags still missing, in the order ship_promote creates them.
+ *
+ * @param {{ steps: {tag: string, payload: object}[], sha: string, workflowMissing?: boolean, error?: string }} p
+ */
+export function promoteHandoff({ steps, sha, workflowMissing, error }) {
+  return {
+    tags: steps.map((s) => s.tag),
+    target: sha,
+    runWhere: "in a local clone of the repository (Desktop app or terminal)",
+    reason: workflowMissing
+      ? "Cloud sessions cannot push tags, and this repository has no .github/workflows/promote-tag.yml on its default branch that could do it."
+      : ".github/workflows/promote-tag.yml did not create the tags in time — check its run on the Actions tab, then promote again.",
+    ...(error && { error: String(error).slice(0, 200) }),
+    ...(workflowMissing && { setupOffer: SETUP_OFFER }),
+    commands: [
+      "git fetch origin --tags",
+      ...steps.flatMap(({ tag, payload }) => [
+        `git tag -a ${tag} ${sha} -m '${JSON.stringify(payload)}'`,
+        `git push origin refs/tags/${tag}`,
+      ]),
+    ],
+  };
+}
+
 /**
  * The copy-ready block that creates `channelTag` by hand. `sha` is the merge
  * commit; without it the owner resolves it from `origin/<base>` after the
@@ -79,7 +111,7 @@ export function tagHandoff({ channelTag, channel, version, sha, base, permanent,
     // #1212: the cloud cannot push the tag, but the repo's own CI can. Without
     // templates/tag-on-version.yml the card offers to set it up so the next ship
     // needs no owner step; with it, the tag simply never showed up in time.
-    ...(inCloud && workflowMissing && { setupOffer: { text: "Tag-Workflow einrichten — künftig legt CI den Tag an (kein Owner-Schritt mehr)", reply: "Tag-Workflow einrichten", template: "templates/tag-on-version.yml", target: ".github/workflows/tag-on-version.yml" } }),
+    ...(inCloud && workflowMissing && { setupOffer: SETUP_OFFER }),
     ...(workflowWaited && { workflowNote: ".github/workflows/tag-on-version.yml exists but the tag did not appear within the poll budget — check the workflow run (Actions tab) before tagging by hand." }),
     commands: [
       `git fetch origin ${base}`,
