@@ -75,6 +75,20 @@ describe("commands named in skills, agents and deep-knowledge", () => {
     expect(unknown).toEqual([]);
   });
 
+  test("a numbered § of another doc is one of its numbered headings", () => {
+    const missing = [];
+    let checked = 0;
+    for (const { rel, body } of DOCS)
+      for (const [, ref, n] of body.matchAll(/\{plugin[-_]root\}\/([\w./-]+\.md)`?\)?\s*§\s?(\d+)\b/gi)) {
+        const file = path.join(ROOT, ref);
+        if (!fs.existsSync(file)) continue;
+        checked++;
+        if (!new RegExp(`^#{2,4} ${n}[. ]`, "m").test(fs.readFileSync(file, "utf8"))) missing.push(`${rel}: ${ref} § ${n}`);
+      }
+    expect(checked).toBeGreaterThan(5);
+    expect(missing).toEqual([]);
+  });
+
   test("a default stated for a ship limit is the one in the code", () => {
     const num = (file, name) => Number(
       new RegExp(`${name} = ([\\d_]+)`).exec(fs.readFileSync(path.join(ROOT, file), "utf8"))[1].replace(/_/g, ""));
@@ -88,6 +102,11 @@ describe("commands named in skills, agents and deep-knowledge", () => {
       expect(said.length, String(re)).toBeGreaterThan(0);
       expect(said.filter(([, v]) => v !== real), `code: ${real}`).toEqual([]);
     }
+  });
+
+  test("no doc runs Codex through /codex:rescue, which has no time limit", () => {
+    const bad = DOCS.filter(({ body }) => /\*\*Automatically (?:run|invoke)\*\*\s+`\/codex:rescue`|\*\*Skill:\*\* `\/codex:rescue`/.test(body));
+    expect(bad.map(d => d.rel)).toEqual([]);
   });
 
   test("every devops-config key is documented", () => {
