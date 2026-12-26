@@ -25,6 +25,7 @@ import {
   findIdenticalFirstScreens,
   findDifferingAlternativePages,
   findSubpageOnlyRounds,
+  findBlankDesignRounds,
   findStageIssues,
   findDesignAuthoringWarnings,
 } from "./concept-gate.js";
@@ -1164,6 +1165,25 @@ describe("design-round differentiation (validation-gate.md V7 / V8 / P34)", () =
     expect(findIdenticalFirstScreens(round([design("d1", [home]), design("d2", [other])]))).toEqual([]);
     const empty = screen("Home", "");
     expect(findIdenticalFirstScreens(round([design("d1", [empty]), design("d2", [empty])]))).toEqual([]);
+  });
+
+  test("a live design round that opens empty blocks; one the engine can show does not", () => {
+    const live = (ds) => round(ds).replace('data-iteration="1"', 'data-iteration="1" data-active');
+    const kinds = (h) => findBlankDesignRounds(h).map((x) => x.kind);
+    const home = [screen("Home", body())];
+    const pair = (a, b) => live([design("d1", home, a), design("d2", home, b)]);
+    expect(kinds(pair(" hidden", " hidden"))).toEqual(["design-round-blank"]);
+    expect(kinds(pair("", ""))).toEqual(["design-round-blank"]);
+    expect(kinds(live([]))).toEqual(["design-round-blank"]);
+    expect(kinds(live([design("d1", home, " hidden")]))).toEqual(["design-round-blank"]);
+    expect(kinds(live([design("d1", home)]))).toEqual([]);
+    expect(kinds(pair(' data-design-active="true"', " hidden"))).toEqual([]);
+    expect(kinds(round([design("d1", home), design("d2", home)]))).toEqual([]);          // a frozen round is not rewritten
+    const r = evaluate("docs/concepts/c.html", pair("", ""));
+    expect(r.ok).toBe(false);
+    const reason = buildBlockReason("docs/concepts/c.html", [], [], r.structural.filter((x) => x.kind === "design-round-blank"), [], []);
+    expect(reason).toMatch(/opens empty/);
+    expect(reason).not.toMatch(/<style>/);
   });
 
   const hubs = (id) => screen("Hub", body());
