@@ -402,6 +402,11 @@ branches and worktrees. A Write that replaces a whole file that is currently
 conflicted (unmerged index entry) is blocked: resolve hunk by hunk, keep both
 intents.
 
+One `-s ours` passes on its own: `git merge -s ours <commit>` when a commit the
+branch made since it left `<commit>` had exactly the files of `<commit>` — main
+holds the squash merge of this branch and nothing else. It must run first in
+its command (only `cd` before it): a fetch in front could move the ref.
+
 **Direct work on the default branch** never passes a ship, so `pre.merge.guard`
 runs the survival check on every `git push` from the default branch: a change
 other people landed on `origin/<default>` since the knowledge anchor that is
