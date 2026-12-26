@@ -83,6 +83,13 @@ describe("mergePR — success path", () => {
     expect(mergePR(42, "main", undefined, noSleep)).toEqual({ sha: "bbbbbbb", verified: true, fullSha: oid });
   });
 
+  test("pins the merge to the tested head", () => {
+    routeExec({ "gh pr merge": "", "gh pr view": "MERGED", "git fetch origin": "", "git rev-parse --short": "abc\n" });
+    mergePR(42, "main", undefined, { ...noSleep, headSha: "c".repeat(40) });
+    const args = execFileSync.mock.calls[0][1];
+    expect(args[args.indexOf("--match-head-commit") + 1]).toBe("c".repeat(40));
+  });
+
   test("includes --delete-branch by default", () => {
     routeExec({ "gh pr merge": "", "gh pr view": "MERGED", "git fetch origin": "", "git rev-parse --short": "abc\n" });
     mergePR(42, "main", undefined, noSleep);
@@ -630,9 +637,9 @@ describe("readPRForLand / landEligibility (#955)", () => {
   const pr = (over = {}) => ({ author: "app/dependabot", isDraft: false, mergeable: "MERGEABLE", state: "OPEN", statusCheckRollup: green, ...over });
 
   test("reads and normalises the gh JSON", () => {
-    execFileSync.mockReturnValue(JSON.stringify({ author: { login: "app/dependabot" }, isDraft: false, mergeable: "MERGEABLE", statusCheckRollup: green, headRefName: "dependabot/npm/x", baseRefName: "main", state: "OPEN" }));
+    execFileSync.mockReturnValue(JSON.stringify({ author: { login: "app/dependabot" }, isDraft: false, mergeable: "MERGEABLE", statusCheckRollup: green, headRefName: "dependabot/npm/x", headRefOid: "abc", baseRefName: "main", state: "OPEN" }));
     const r = readPRForLand(37, { cwd: "/r" });
-    expect(r).toMatchObject({ author: "app/dependabot", headRefName: "dependabot/npm/x", baseRefName: "main" });
+    expect(r).toMatchObject({ author: "app/dependabot", headRefName: "dependabot/npm/x", headSha: "abc", baseRefName: "main" });
     expect(execFileSync.mock.calls[0][1]).toEqual(expect.arrayContaining(["pr", "view", "37", "--json"]));
   });
 

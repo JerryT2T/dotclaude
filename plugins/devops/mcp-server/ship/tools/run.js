@@ -289,7 +289,7 @@ async function landDependabotPr(params, deps) {
   const verdict = landEligibility(pr);
   if (!verdict.ok) return refuse(verdict.reason);
   let merged;
-  try { merged = deps.github.merge(landPr, pr.baseRefName, { cwd }, { strategy: "squash", skipDeleteBranch: true }); } catch (e) {
+  try { merged = deps.github.merge(landPr, pr.baseRefName, { cwd }, { strategy: "squash", skipDeleteBranch: true, headSha: pr.headSha }); } catch (e) {
     return { ok: false, stage: "land", needs: "tool-error", detail: { pr: landPr, error: e.message }, resume: {}, partial: { ok: false, stage: "land", stagesRun: [], stagesSkipped: [], warnings: [] } };
   }
   const warnings = merged.warning ? [merged.warning] : [];

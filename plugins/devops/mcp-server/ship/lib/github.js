@@ -350,7 +350,7 @@ function pollPRState(prNumber, opts, { attempts = 3, sleep = sleepSync } = {}) {
 
 /**
  * Read the fields the land-a-bot-PR gate needs (#955).
- * @returns {{ author: string, isDraft: boolean, mergeable: string, statusCheckRollup: object[], headRefName: string, baseRefName: string, state: string }}
+ * @returns {{ author: string, isDraft: boolean, mergeable: string, statusCheckRollup: object[], headRefName: string, headSha: string|null, baseRefName: string, state: string }}
  */
 export function readPRForLand(prNumber, opts) {
   if (restMode()) {
@@ -362,11 +362,12 @@ export function readPRForLand(prNumber, opts) {
       mergeable: mergeableWord(pr?.mergeable),
       statusCheckRollup: rollup,
       headRefName: pr?.head?.ref || "",
+      headSha: pr?.head?.sha || null,
       baseRefName: pr?.base?.ref || "main",
       state: stateWord(pr),
     };
   }
-  const raw = gh(["pr", "view", String(prNumber), "--json", "author,isDraft,mergeable,statusCheckRollup,headRefName,baseRefName,state"], opts);
+  const raw = gh(["pr", "view", String(prNumber), "--json", "author,isDraft,mergeable,statusCheckRollup,headRefName,headRefOid,baseRefName,state"], opts);
   const j = JSON.parse(raw);
   return {
     author: j.author?.login || "",
@@ -374,6 +375,7 @@ export function readPRForLand(prNumber, opts) {
     mergeable: j.mergeable || "UNKNOWN",
     statusCheckRollup: Array.isArray(j.statusCheckRollup) ? j.statusCheckRollup : [],
     headRefName: j.headRefName || "",
+    headSha: j.headRefOid || null,
     baseRefName: j.baseRefName || "main",
     state: j.state || "",
   };
@@ -463,6 +465,8 @@ function mergePRWith(prNumber, base, opts, flags) {
   const strategy = flags.strategy || "squash";
   const sleep = typeof flags.sleep === "function" ? flags.sleep : sleepSync;
   const args = ["pr", "merge", String(prNumber), `--${strategy}`, "--admin"];
+  // `--admin` skips GitHub's own up-to-date rule: pin the head that was tested here.
+  if (flags.headSha) args.push("--match-head-commit", flags.headSha);
   if (!flags.skipDeleteBranch) args.push("--delete-branch");
 
   let mergeCmdError = null;
