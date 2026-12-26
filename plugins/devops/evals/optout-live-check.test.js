@@ -53,6 +53,24 @@ describe("optout-live-check", () => {
     expect(r.reason).toMatch(/control project has no/);
   });
 
+  test("cloud: a nested claude loads no plugin, so the synced copy is named; a leak still fails", () => {
+    for (const leak of [false, true]) {
+      const f = fixture({ controlMarker: false });
+      const copy = path.join(f.home, ".claude", "plugins", "synced", "acc", "devops");
+      fs.mkdirSync(path.join(copy, ".claude-plugin"), { recursive: true });
+      fs.writeFileSync(path.join(copy, ".claude-plugin", "plugin.json"), "{}");
+      const named = fixture({ leak });
+      const spawn = (bin, args, o) => (args.includes("--plugin-dir") ? named : f).spawn(bin, args, o);
+      // both stand-ins write into the one home the check reads
+      fs.rmSync(path.join(named.home, ".claude", "projects"), { recursive: true });
+      fs.symlinkSync(path.join(f.home, ".claude", "projects"), path.join(named.home, ".claude", "projects"), "junction");
+      const env = { CLAUDE_CODE_REMOTE: "true" };
+      expect(runCheck({}, { ...f.deps, spawn, env }).status).toBe(leak ? "fail" : "pass");
+      expect(named.calls[0].args).toContain(copy);
+      expect(runCheck({}, { ...f.deps, spawn }).status).toBe("fail"); // not in the cloud: unchanged
+    }
+  });
+
   test("inconclusive: claude exits non-zero", () => {
     const f = fixture({ status: 1 });
     expect(runCheck({}, f.deps).status).toBe("inconclusive");

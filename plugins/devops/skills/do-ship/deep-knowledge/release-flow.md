@@ -90,6 +90,17 @@ push: found -> `tagVerified: true`, `tagCreatedBy: "ci"`, no `tagHandoff`. Never
 found -> `tagHandoff` with a `workflowNote`. No workflow -> `tagHandoff` with a
 `setupOffer` (reply "Tag-Workflow einrichten").
 
+### Cloud session: CI promotes too
+
+`ship_promote` runs its gates and guards as always. In a cloud session it then
+starts `.github/workflows/promote-tag.yml` (`workflow_dispatch`, which the proxy
+allows) instead of pushing, and waits for the tags (`workflowPollAttempts` x
+`workflowPollDelayMs`) -> `tagCreatedBy: "ci"`. The workflow re-tags the same
+commit and, for stable, creates the GitHub Release. No workflow on the default
+branch, or no tags in time -> `success: false` with `missing` and a
+`promoteHandoff` (`commands`, `reason`, `setupOffer`). A local session pushes
+the tags itself, as before.
+
 ### Reply "Tag-Workflow einrichten"
 
 No new MCP tool; run the script from the repo root:
@@ -99,11 +110,14 @@ No new MCP tool; run the script from the repo root:
 It writes the template to `.github/workflows/tag-on-version.yml` with the
 literal tag prefix (`alpha/` when the repo has `alpha/vX.Y.Z` tags, else none)
 the default branch of origin and the repo's JSON version file (`.claude-plugin/plugin.json`, else
-`package.json`), and prints JSON. Exit 1 with `ok: false` and a `reason` means
-nothing was written: an existing tag-on-version workflow is never overwritten, and
+`package.json`), and prints JSON. Exit 1 means nothing was
+written, `reason` and `promote.reason` say why: an existing tag-on-version workflow is never overwritten, and
 a repo without a JSON version file is refused. Report the reason, do not improvise.
 
-On `ok: true` land the file like any change: a `chore/tag-workflow` branch, one
+A repo with ring tags: it also writes `.github/workflows/promote-tag.yml`; `written` lists the new files. Once merged, the first run also sets the tag
+of the current version when it is missing.
+
+When `written` is not empty, land the files like any change: a `chore/tag-workflow` branch, one
 commit, a PR through the normal ship flow. Never push it to main. If the branch
 push is refused, save its stderr to a file and run
 `node {PLUGIN_ROOT}/mcp-server/ship/lib/tag-workflow-scaffold-cli.mjs --classify-push <stderr-file> --branch <branch>`:
@@ -111,7 +125,7 @@ push is refused, save its stderr to a file and run
 `commands` (`gh auth refresh -h github.com -s workflow`, then the push) for the
 owner. A tag made with `GITHUB_TOKEN` does not trigger other workflows (the
 template documents the PAT route).
-dotclaude's own ring flow does not use it.
+dotclaude itself runs both workflows.
 
 ## GitHub Release — at PROMOTION, not at ship
 

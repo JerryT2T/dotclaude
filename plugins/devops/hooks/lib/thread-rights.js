@@ -16,7 +16,7 @@
  *
  *   Also a promote to beta / stable: a push of a channel tag (`beta/vX.Y.Z`,
  *   `stable/vX.Y.Z`, bare `vX.Y.Z` = stable alias, as in mcp-server/ship/lib/channels.js),
- *   a tag created and pushed in one command, `gh release create`. An alpha ship
+ *   a tag created and pushed in one command, a start of promote-tag.yml, `gh release create`. An alpha ship
  *   (plain branch push, PR, merge, alpha tag) passes. The MCP tool ship_promote is
  *   denied by pre.thread.rights itself (`isPromoteTool`).
  *
@@ -205,6 +205,8 @@ function gitReason(t) {
 }
 
 function ghReason(t) {
+  // promote-tag.yml sets the channel tags in CI: starting it is the promote
+  if (t[1] === 'workflow' && t[2] === 'run' && t.slice(3).some((a) => /promote-tag|^Promote tag$/i.test(a))) return PROMOTE_REASON;
   if (t[1] === 'repo' && t[2] === 'delete') return 'a repository delete';
   if (t[1] === 'release' && t[2] === 'delete') return 'a release delete';
   if (t[1] === 'release' && t[2] === 'create') return 'a release (gh release create)';
@@ -214,6 +216,7 @@ function ghReason(t) {
       if (/^(?:-X|--method)$/i.test(rest[i]) && /^DELETE$/i.test(rest[i + 1] || '')) return 'a GitHub API delete';
       if (/^(?:-X|--method=?)DELETE$/i.test(rest[i]) || /^--method=DELETE$/i.test(rest[i])) return 'a GitHub API delete';
     }
+    if (rest.some((a) => /workflows\/promote-tag(?:\.ya?ml)?\/dispatches/i.test(a))) return PROMOTE_REASON;
     if (rest.some((a) => /refs\/tags\/(?:beta|stable)\/v\d/.test(a))) return PROMOTE_REASON;
   }
   return null;

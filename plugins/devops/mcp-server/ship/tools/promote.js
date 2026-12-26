@@ -13,7 +13,8 @@ import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { git, gitStrict, detectDefaultBranch, NETWORK_TIMEOUT } from "../lib/git.js";
-import { createRelease, releaseExists } from "../lib/github.js";
+import { createRelease, dispatchWorkflow, releaseExists } from "../lib/github.js";
+import { isCloudSession, promoteHandoff } from "../lib/tag-handoff.js";
 import { parseChannelTag, compareVersions } from "../lib/channels.js";
 import { parseLsRemoteTagOutput } from "../lib/remote-tags.js";
 import { retryUntil } from "../lib/retry.js";
@@ -39,6 +40,8 @@ export const schema = z.object({
   tagVerifyAttempts: z.number().int().min(1).max(20).default(4).describe("How often to re-query the remote per push attempt before declaring a pushed tag missing"),
   tagRetryDelayMs: z.number().int().min(0).max(60_000).default(1_000).describe("Base delay for the tag push/verify backoff (exponential, ×3 per attempt)"),
   tagBudgetMs: z.number().int().min(0).max(600_000).default(120_000).describe("Wall-clock cap for ALL tag push/verify retries in this call. 0 disables the cap. Bounds the nested loops so a promotion cannot hang for minutes on an unreachable remote"),
+  workflowPollAttempts: z.number().int().min(1).max(60).default(18).describe("Cloud session: how often to look for the tags promote-tag.yml creates"),
+  workflowPollDelayMs: z.number().int().min(0).max(60_000).default(10_000).describe("Delay between those looks"),
   force_stable_gate: z.boolean().default(false).describe("Promote to stable although the stable gate failed. ONLY with the user's own words; requires `reason`"),
   reason: z.string().min(5).optional().describe("Why the stable gate is overridden (the user's words) — required with force_stable_gate"),
   cwd: z.string().describe("Working directory of the target repo (required — must be passed by the caller)"),
@@ -304,6 +307,50 @@ async function ensureTag(tag, sha, payload, opts, retry) {
   return { ok: false, error: `${why} after ${bound}${suffix}` };
 }
 
+const PROMOTE_WORKFLOW = "promote-tag.yml";
+
+/**
+ * Cloud session: its GitHub proxy refuses every tag push but lets it start a
+ * workflow, so the repo's promote-tag.yml re-tags the commit and this waits for
+ * the tags. All gates and guards of the handler ran before; the workflow repeats
+ * the ones it can check itself. Returns null when no tag is missing.
+ */
+async function promoteInCi({ plan, sha, base, version, from, to, attempts, delayMs }, opts) {
+  const open = () => plan.map((step) => ({ step, probe: probeTag(step.tag, sha, opts) })).filter((x) => x.probe.state !== "present");
+  let missing = open();
+  const stop = (error, handoff) => ({
+    ok: false, error, missing: missing.map((x) => x.step.tag),
+    ...(handoff && { promoteHandoff: promoteHandoff({ steps: missing.map((x) => x.step), sha, ...handoff }) }),
+  });
+  const blocked = () => {
+    const c = missing.find((x) => x.probe.state === "conflict");
+    return c ? stop(immutabilityError(c.step.tag, c.probe.sha, sha)) : null;
+  };
+  if (!missing.length) return null;
+  if (blocked()) return blocked();
+  const unread = missing.find((x) => x.probe.state === "unreachable");
+  if (unread) return stop(`cannot reach remote — refusing to promote (${unread.probe.error})`);
+
+  try {
+    gitStrict(`cat-file -e "origin/${base}:.github/workflows/${PROMOTE_WORKFLOW}"`, opts);
+  } catch {
+    return stop(`a cloud session cannot push tags and ${PROMOTE_WORKFLOW} is not on ${base}`, { workflowMissing: true });
+  }
+  try {
+    dispatchWorkflow(PROMOTE_WORKFLOW, { ref: base, inputs: { version, from, to } }, opts);
+  } catch (e) {
+    const error = String(e.stderr || e.message || e).trim();
+    return stop(`${PROMOTE_WORKFLOW} could not be started: ${error.slice(0, 200)}`, { error });
+  }
+  for (let i = 0; i < attempts; i++) {
+    if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
+    missing = open();
+    if (!missing.length) return { ok: true };
+    if (blocked()) return blocked();
+  }
+  return stop(`${PROMOTE_WORKFLOW} was started, but ${missing.map((x) => x.step.tag).join(", ")} did not appear in time`, {});
+}
+
 export async function handler(params) {
   const { version, from, to, releaseNotes, releasePollAttempts, releasePollDelayMs } = params;
   const cwd = params.cwd;
@@ -373,10 +420,12 @@ export async function handler(params) {
     }
 
     // 3. Ancestry guard: only commits reachable from origin/main are promotable.
+    let base = "main";
     try {
       // The repo's real default branch (a master-default repo ships as a final
       // tagged ship too, see ship_release) — never a hard-coded "main".
       const def = detectDefaultBranch(opts) || "main";
+      base = def;
       gitStrict(`fetch origin "${def}"`, { ...opts, timeout: NETWORK_TIMEOUT });
       gitStrict(`merge-base --is-ancestor ${sha} "origin/${def}"`, opts);
     } catch {
@@ -408,6 +457,21 @@ export async function handler(params) {
     const pushed = [];
     const failed = [];
     let anyCreated = false;
+    if (isCloudSession()) {
+      const ci = await promoteInCi({
+        plan, sha, base, version, from, to,
+        attempts: params.workflowPollAttempts ?? 18, delayMs: params.workflowPollDelayMs ?? 10_000,
+      }, opts);
+      if (ci && !ci.ok) {
+        const { ok: _ok, ...rest } = ci;
+        return { ...result, success: false, pushed: plan.map((s) => s.tag).filter((t) => !ci.missing.includes(t)), ...rest };
+      }
+      if (ci) {
+        anyCreated = true;
+        result.tagCreatedBy = "ci";
+      }
+    }
+    // After a CI promotion every tag is there already, so this only confirms them.
     for (const step of plan) {
       const r = await ensureTag(step.tag, sha, step.payload, opts, retry);
       if (r.ok) {

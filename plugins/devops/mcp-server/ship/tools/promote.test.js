@@ -1,4 +1,4 @@
-import { describe, test, expect, vi, beforeEach } from "vitest";
+import { describe, test, expect, vi, beforeEach, afterAll } from "vitest";
 
 // Same zod-stub pattern as release.test.js — the handler never invokes the
 // schema, only the MCP registration does.
@@ -21,6 +21,7 @@ vi.mock("../lib/git.js", () => ({
 vi.mock("../lib/github.js", () => ({
   createRelease: vi.fn(() => undefined),
   releaseExists: vi.fn(() => true),
+  dispatchWorkflow: vi.fn(() => undefined),
 }));
 
 import { handler, optoutGateError, parseLsRemoteTagOutput, parseLsRemoteChannelTags } from "./promote.js";
@@ -159,7 +160,11 @@ function mockRemote(tags, { annotated = true, pushFails = null, pushLandsAnyway 
   });
 }
 
+const REMOTE_FLAG = process.env.CLAUDE_CODE_REMOTE;
+afterAll(() => { if (REMOTE_FLAG !== undefined) process.env.CLAUDE_CODE_REMOTE = REMOTE_FLAG; });
+
 beforeEach(() => {
+  delete process.env.CLAUDE_CODE_REMOTE; // the local path, also when the suite runs in a cloud container
   vi.clearAllMocks();
   ghLib.releaseExists.mockReturnValue(true);
 });
@@ -742,5 +747,77 @@ describe("stable gate in ship_promote", () => {
     const r = await handler(params({ from: "alpha", to: "beta", stableGate: gate }));
     expect(r.success).toBe(true);
     expect(gate).not.toHaveBeenCalled();
+  });
+});
+
+describe("ship_promote — cloud session promotes through promote-tag.yml", () => {
+  const cloud = (o = {}) => params({ workflowPollAttempts: 2, workflowPollDelayMs: 0, ...o });
+  const tagPushes = () => gitLib.gitStrict.mock.calls.filter(([c]) => c.startsWith("push "));
+  /** The workflow's effect: the tags appear on the remote. */
+  const ciCreates = (before, created) => ghLib.dispatchWorkflow.mockImplementation(() => mockRemote({ ...before, ...Object.fromEntries(created.map((t) => [t, SHA])) }));
+  beforeEach(() => { process.env.CLAUDE_CODE_REMOTE = "true"; ghLib.dispatchWorkflow.mockReset(); });
+
+  test("beta: starts the workflow on the default branch, waits for the tag, pushes nothing", async () => {
+    const before = { "alpha/v0.113.0": SHA };
+    mockRemote(before); ciCreates(before, ["beta/v0.113.0"]);
+    const r = await handler(cloud());
+    expect(r).toMatchObject({ success: true, pushed: ["beta/v0.113.0"], tagCreatedBy: "ci" });
+    expect(r.alreadyPromoted).toBeUndefined();
+    expect(ghLib.dispatchWorkflow).toHaveBeenCalledWith("promote-tag.yml", { ref: "main", inputs: { version: "0.113.0", from: "alpha", to: "beta" } }, expect.anything());
+    expect(tagPushes()).toHaveLength(0);
+  });
+
+  test("alpha to stable: one start, beta, stable and bare tag", async () => {
+    const before = { "alpha/v0.113.0": SHA };
+    const all = ["beta/v0.113.0", "stable/v0.113.0", "v0.113.0"];
+    mockRemote(before); ciCreates(before, all);
+    const r = await handler(cloud({ to: "stable" }));
+    expect(r).toMatchObject({ success: true, pushed: all, release: true });
+    expect(ghLib.dispatchWorkflow).toHaveBeenCalledTimes(1);
+  });
+
+  test("everything there already: no start", async () => {
+    mockRemote({ "alpha/v0.113.0": SHA, "beta/v0.113.0": SHA });
+    expect(await handler(cloud())).toMatchObject({ success: true, alreadyPromoted: true });
+    expect(ghLib.dispatchWorkflow).not.toHaveBeenCalled();
+  });
+
+  test("a refused gate or guard never starts the workflow", async () => {
+    mockRemote({ "alpha/v0.113.0": SHA, "beta/v0.114.0": "f".repeat(40) });
+    expect((await handler(cloud())).error).toMatch(/monotonicity/);
+    mockRemote({ "alpha/v0.113.0": SHA });
+    expect((await handler(cloud({ to: "stable", stableGate: () => ({ ok: false, criteria: [] }) }))).error).toMatch(/stable-gate/);
+    mockRemote({ "alpha/v0.113.0": SHA, "v0.113.0": "f".repeat(40) });
+    expect((await handler(cloud({ to: "stable" }))).error).toMatch(/immutable/);
+    expect(ghLib.dispatchWorkflow).not.toHaveBeenCalled();
+  });
+
+  test("repo without the workflow: setup offer and the exact commands", async () => {
+    mockRemote({ "alpha/v0.113.0": SHA });
+    const strict = gitLib.gitStrict.getMockImplementation();
+    gitLib.gitStrict.mockImplementation((c, ...a) => { if (c.startsWith("cat-file")) throw new Error("missing"); return strict(c, ...a); });
+    const r = await handler(cloud({ to: "stable" }));
+    expect(r).toMatchObject({ success: false, pushed: [], missing: ["beta/v0.113.0", "stable/v0.113.0", "v0.113.0"] });
+    expect(r.promoteHandoff.setupOffer.reply).toBe("Tag-Workflow einrichten");
+    expect(r.promoteHandoff.commands).toContain(`git tag -a beta/v0.113.0 ${SHA} -m '{"from":"alpha","to":"beta","version":"0.113.0"}'`);
+    expect(r.promoteHandoff.commands).toContain("git push origin refs/tags/v0.113.0");
+    expect(ghLib.dispatchWorkflow).not.toHaveBeenCalled();
+  });
+
+  test("tags that never appear, and a refused start, are reported as missing", async () => {
+    mockRemote({ "alpha/v0.113.0": SHA });
+    const late = await handler(cloud());
+    expect(late).toMatchObject({ success: false, missing: ["beta/v0.113.0"] });
+    expect(late.promoteHandoff.reason).toMatch(/Actions tab/);
+    ghLib.dispatchWorkflow.mockImplementation(() => { throw new Error("HTTP 403"); });
+    expect((await handler(cloud())).error).toMatch(/could not be started: HTTP 403/);
+  });
+
+  test("a local session never starts the workflow", async () => {
+    delete process.env.CLAUDE_CODE_REMOTE;
+    mockRemote({ "alpha/v0.113.0": SHA });
+    expect((await handler(cloud())).success).toBe(true);
+    expect(ghLib.dispatchWorkflow).not.toHaveBeenCalled();
+    expect(tagPushes()).toHaveLength(1);
   });
 });

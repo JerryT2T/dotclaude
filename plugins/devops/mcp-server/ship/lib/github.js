@@ -807,11 +807,24 @@ export function getRemoteTagRest(tag, opts = {}) {
 }
 
 /**
+ * Start a workflow_dispatch workflow. A cloud session may do this although its
+ * proxy refuses tag pushes, so CI can write the tag instead (promote-tag.yml).
+ * Throws when GitHub refuses (404: the file is not on the default branch).
+ */
+export function dispatchWorkflow(file, { ref, inputs = {} }, opts) {
+  ghApi("POST", `repos/{owner}/{repo}/actions/workflows/${encodeURIComponent(file)}/dispatches`, { ref, inputs }, opts);
+}
+
+/**
  * Create a GitHub release for a tag.
  * Notes are passed via stdin to avoid shell escaping issues.
  */
 export function createRelease({ tag, title, notes, prerelease = false }, opts) {
   const cwd = opts?.cwd || process.cwd();
+  if (restMode()) {
+    ghApi("POST", "repos/{owner}/{repo}/releases", { tag_name: tag, name: title, body: notes, prerelease }, opts);
+    return;
+  }
   const args = ["release", "create", tag, "--title", title, "--notes-file", "-"];
   if (prerelease) args.push("--prerelease");
   execFileSync("gh", args, { windowsHide: true,
@@ -831,6 +844,7 @@ export function createRelease({ tag, title, notes, prerelease = false }, opts) {
 export function releaseExists(tag, opts) {
   const cwd = opts?.cwd || process.cwd();
   try {
+    if (restMode()) return !!ghApi("GET", `repos/{owner}/{repo}/releases/tags/${encodeURIComponent(tag)}`, undefined, opts);
     execFileSync("gh", ["release", "view", tag], { windowsHide: true,
       cwd,
       encoding: "utf8",
