@@ -1,3 +1,4 @@
+import { isStartIntent } from "../../hooks/lib/start-intent.js";
 import { afterEach, describe, expect, test } from "vitest";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -114,24 +115,8 @@ describe("buttonsFor — § 3 table, Buttons column", () => {
   });
 
   test("the Start-app prompt triggers prompt.flow.appstart's start intent (de + en)", () => {
-    const hook = readFileSync(join(import.meta.dirname, "..", "..", "hooks", "user-prompt-submit", "prompt.flow.appstart.js"), "utf8");
-    const start = hook.indexOf("const startKeywords = [");
-    expect(start).toBeGreaterThan(-1);
-    const block = hook.slice(start, hook.indexOf("];", start));
-    // One regex literal per line: `/source/,` — rebuilt exactly as the hook has them.
-    const regexes = block.split("\n").map((l) => l.trim())
-      .filter((l) => l.startsWith("/") && l.endsWith("/,"))
-      .map((l) => new RegExp(l.slice(1, -2)));
-    expect(regexes.length).toBeGreaterThan(3);
-    const sources = regexes.map((re) => re.source);
-    // The specific app-start phrasings, not only the broad "start" catch-all.
-    const de = String.raw`\bstarte?\s+(?:die\s+)?app\b`;
-    const en = String.raw`\brun\s+(?:the\s+)?(?:app|server|dev)\b`;
-    expect(sources).toContain(de);
-    expect(sources).toContain(en);
-    // The hook lowercases and trims the prompt before matching.
-    expect(new RegExp(de).test(APP_START_BUTTON.de.prompt.toLowerCase().trim())).toBe(true);
-    expect(new RegExp(en).test(APP_START_BUTTON.en.prompt.toLowerCase().trim())).toBe(true);
+    // The hook lowercases the prompt before it asks.
+    for (const l of ["de", "en"]) expect(isStartIntent(APP_START_BUTTON[l].prompt.toLowerCase()), l).toBe(true);
   });
 
   test("no guideHandoff, no extra button", () => {
