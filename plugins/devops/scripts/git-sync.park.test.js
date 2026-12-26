@@ -95,26 +95,25 @@ describe("parked work after a merge that did not land", () => {
     const { root, wt, other } = await makeWorld();
     await advanceOrigin(other, "base.txt", "edited on main\n", "main edits base.txt");
     write(wt, "base.txt", "work in progress\n");
-    // A merge driver stands in for whatever writes into the worktree while the
-    // merge runs: this tracked file then differs from the parked commit.
-    const touch = path.join(wt, "untouched.txt").replace(/\\/g, "/");
-    await git(wt, ["config", "merge.meddle.driver", `echo meddled > "${touch}"; exit 1`]);
+    // A merge driver stands in for whoever commits while the merge runs
+    // (plumbing: the merge holds the index lock).
+    await git(wt, ["config", "merge.meddle.driver", 'git update-ref HEAD "$(git commit-tree -m meanwhile -p HEAD "HEAD^{tree}")"; exit 1']);
     const info = await git(wt, ["rev-parse", "--path-format=absolute", "--git-path", "info/attributes"]);
     fs.mkdirSync(path.dirname(info), { recursive: true });
     fs.writeFileSync(info, "base.txt merge=meddle\n");
 
     const report = await runSync(wt, path.join(root, "result"));
 
-    const head = await git(wt, ["rev-parse", "HEAD"]);
-    expect(await git(wt, ["log", "-1", "--format=%s"])).toContain("wip(sync)");
-    expect(report).toContain("⚠");
-    expect(report).toContain(`stays parked in local commit ${head.slice(0, 7)}`);
-    expect(await git(wt, ["show", "HEAD:base.txt"])).toBe("work in progress");
+    expect(await git(wt, ["log", "-1", "--format=%s"])).toBe("meanwhile");
+    expect(await git(wt, ["log", "-1", "--format=%s", "HEAD^"])).toContain("wip(sync)");
+    const wip = await git(wt, ["rev-parse", "HEAD^"]);
+    expect(report).toContain(`stays parked in local commit ${wip.slice(0, 7)} (HEAD moved meanwhile)`);
+    expect(await git(wt, ["show", `${wip}:base.txt`])).toBe("work in progress");
   });
 });
 
 describe("what gets parked", () => {
-  test("only tracked changes and the overlapping untracked file — never .env.local", async () => {
+  test("only the overlapping files, tracked or not — never .env.local", async () => {
     const { root, wt, other } = await makeWorld();
     const lines = (a, b) => `${a}\n${"m\n".repeat(10)}${b}\n`;
     await advanceOrigin(other, "lines.txt", lines("1", "2"), "main adds lines.txt");

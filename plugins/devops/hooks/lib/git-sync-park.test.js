@@ -17,9 +17,9 @@ const free = { isBusy: () => false };
 let top;
 const git = (...args) => execFileSync("git", args, { cwd: top, encoding: "utf8", env: ENV, windowsHide: true }).trimEnd();
 const put = (file, text) => fs.writeFileSync(path.join(top, file), text);
-const parkNow = (overlap = ["a.txt"], untracked = []) => park({
+const parkNow = (overlap = ["a.txt"]) => park({
   run: gitRunner({ cwd: top, timeoutMs: 60_000, env: ENV }),
-  top, gitDir: path.join(top, ".git"), noHooks: [], source: "origin/main", overlap, untracked,
+  top, gitDir: path.join(top, ".git"), noHooks: [], source: "origin/main", overlap,
 });
 
 beforeEach(() => {
@@ -84,7 +84,7 @@ describe("round trip", { timeout: 60_000 }, () => {
     put("[ab].txt", "mine\n");
     put("größe.txt", "mine\n");
     put(".env.local", "TOKEN=x\n");
-    const p = parkNow(["[ab].txt", "größe.txt"], ["[ab].txt", "größe.txt"]);
+    const p = parkNow(["[ab].txt", "größe.txt"]);
     expect(p.ok).toBe(true);
     expect(git("-c", "core.quotepath=false", "show", "--name-only", "--format=", "HEAD").split("\n").sort()).toEqual(["[ab].txt", "größe.txt"].sort());
     expect(unpark(p, free)).toEqual({ ok: true });
@@ -95,7 +95,7 @@ describe("round trip", { timeout: 60_000 }, () => {
   test.skipIf(process.platform === "win32")("a private file stays private", () => {
     put("key", "mine\n");
     fs.chmodSync(path.join(top, "key"), 0o600);
-    const p = parkNow(["key"], ["key"]);
+    const p = parkNow(["key"]);
     fs.unlinkSync(path.join(top, "key"));
     git("checkout", "--", "key"); // what an aborted merge does to it
     expect(unpark(p, free)).toEqual({ ok: true });

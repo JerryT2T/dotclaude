@@ -27,7 +27,7 @@ const { join } = require('path');
 const {
   writeTimeoutMs, gitRunner, firstErrorLine, headState, releaseKilledIndexLock, restoreIncomingTree,
 } = require('../hooks/lib/git-sync-recover');
-const { park, unpark } = require('../hooks/lib/git-sync-park');
+const { setAside, putBack, park, unpark } = require('../hooks/lib/git-sync-park');
 const { parseUnmerged, hasMarkerConflict, resolveText } = require('../hooks/lib/git-sync-conflicts');
 
 let cwd = process.cwd();
@@ -300,7 +300,7 @@ function resolveFile(file, source) {
 
 /**
  * Uncommitted paths that the incoming merge would also touch, as
- * { overlap, untracked } — `untracked` is the part git does not know yet — or
+ * { overlap }, or
  * { unreadable: reason }.
  *
  * A background merge must never fight the user's work in progress. git refuses
@@ -335,7 +335,7 @@ function dirtyOverlap(source) {
   if (probes.some(p => !p.ok)) return { unreadable: 'worktree state unreadable' };
 
   const dirty = new Set(probes.flatMap(p => paths(p.out)));
-  if (!dirty.size) return { overlap: [], untracked: [] };
+  if (!dirty.size) return { overlap: [] };
 
   // --no-renames so a rename lists BOTH paths: with rename detection on, git
   // prints only the destination, and a dirty copy of the *old* path would slip
@@ -344,9 +344,7 @@ function dirtyOverlap(source) {
   // merge there would be a surprise, so treating it as "not now" is right.
   const incoming = gitRead(['diff', '--name-only', '-z', '--no-renames', `HEAD...${source}`]);
   if (!incoming.ok) return { unreadable: 'incoming diff unreadable' };
-  const overlap = paths(incoming.out).filter(f => dirty.has(f));
-  const unknown = new Set(paths(probes[2].out));
-  return { overlap, untracked: overlap.filter(f => unknown.has(f)) };
+  return { overlap: paths(incoming.out).filter(f => dirty.has(f)) };
 }
 
 function seconds(ms) {
@@ -437,35 +435,66 @@ function tryMerge(source, { ffOnly = false } = {}) {
   // sessions (the dirty tree never gets clean while the user works), so the
   // work is PARKED in a local WIP commit and the merge runs. On the default
   // branch (fast-forward only) a WIP commit would make main diverge: skip there.
-  const { overlap, untracked, unreadable } = dirtyOverlap(source);
+  const { overlap, unreadable } = dirtyOverlap(source);
   if (unreadable) return { source, skipped: `cannot tell whether uncommitted changes overlap the incoming merge: ${unreadable}` };
-  if (!overlap.length) return mergeSource(source, count, { ffOnly });
-  const why = `uncommitted changes overlap the incoming merge: ${listPaths(overlap)}`;
-  if (ffOnly) return { source, skipped: why };
+
+  if (ffOnly && overlap.length) return { source, skipped: `uncommitted changes overlap the incoming merge: ${listPaths(overlap)}` };
+  return mergeAroundWork(source, count, { ffOnly, overlap });
+}
+
+/**
+ * The merge with the uncommitted work out of its way: what overlaps is parked
+ * in a commit, what is staged beside it is set aside (hooks/lib/git-sync-park.js).
+ */
+function mergeAroundWork(source, count, { ffOnly, overlap }) {
+  const landed = r => !r.skipped && !r.failed && !r.conflict;
+  // A fast-forward leaves staged changes alone by itself.
+  if (ffOnly) return mergeSource(source, count, { ffOnly });
   const blocked = notNow();
   if (blocked) return { source, skipped: blocked };
-  const parked = park({ run: gitWrite, top: cwd, gitDir, noHooks: NO_HOOKS, source, overlap, untracked });
+
+  // A refusal that left the index changed is news, not a quiet skip.
+  const refused = r => (r.staged ? { source, commits: count, failed: true, reason: r.reason } : { source, skipped: r.reason });
+  const opts = { run: gitWrite, top: cwd, gitDir, noHooks: NO_HOOKS };
+  const aside = setAside({ ...opts, branch });
+  if (!aside.ok) return refused(aside);
+  const restage = o => {
+    const { lost, older, ref } = putBack(aside, { ...o, isBusy: repoBusy });
+    return {
+      lost: lost.length ? `could not stage ${listPaths(lost)} again; the staged state is kept in ${ref}: \`git show ${ref}:<path>\`` : '',
+      older: older.length ? `an older staged version of ${listPaths(older)} is kept in ${ref}` : '',
+    };
+  };
+
+  const parked = overlap.length ? park({ ...opts, source, overlap }) : { ok: true, empty: true };
   if (!parked.ok) {
-    // `staged`: the index is not as it was. That is news, not a quiet skip.
-    return parked.staged
-      ? { source, commits: count, failed: true, reason: `${why} (${parked.reason})` }
-      : { source, skipped: `${why} (${parked.reason})` };
+    const { lost } = restage({ landed: false });
+    return refused({
+      staged: parked.staged || Boolean(lost),
+      reason: `uncommitted changes overlap the incoming merge: ${listPaths(overlap)} (${parked.reason})${lost ? ` — ${lost}` : ''}`,
+    });
   }
 
   const result = mergeSource(source, count, { ffOnly });
-  if (!result.skipped && !result.failed && !result.conflict) return { ...result, parked: true };
+  if (landed(result)) {
+    const { lost, older } = restage({ landed: true, parked: parked.blobs });
+    return { ...result, parked: !parked.empty, stagedLost: lost, stagedOlder: older };
+  }
 
   // The merge did not land, so the commit made for it has no reason to stay.
   const back = unpark(parked, { isBusy: repoBusy });
-  if (back.ok) {
-    writeIntentSnapshot(); // it pointed at the commit just taken back
-    return { ...result, workNote: 'your uncommitted work is back as it was' };
+  if (back.ok && !parked.empty) writeIntentSnapshot(); // it pointed at the commit just taken back
+  const { lost, older } = restage({ landed: false, parked: back.ok ? null : parked.blobs });
+  const trouble = [
+    back.ok ? '' : `your uncommitted work stays parked in local commit ${parked.commit.slice(0, 7)} (${back.reason})`, lost, older,
+  ].filter(Boolean).join('; ');
+  if (trouble) {
+    // A skip is silent in background mode; work that is not where it was is not.
+    return result.skipped
+      ? { source, commits: count, failed: true, reason: result.skipped, workNote: trouble }
+      : { ...result, workNote: trouble };
   }
-  const workNote = `your uncommitted work stays parked in local commit ${parked.commit.slice(0, 7)} (${back.reason})`;
-  // A skip is silent in background mode; a commit left on the branch is not.
-  return result.skipped
-    ? { source, commits: count, failed: true, reason: result.skipped, workNote }
-    : { ...result, workNote };
+  return parked.empty ? result : { ...result, workNote: 'your uncommitted work is back as it was' };
 }
 
 /** Why the index must not be written right now, or null. */
@@ -699,7 +728,9 @@ for (const parent of sources) {
   } else {
     const parkNote = result.parked ? ' (uncommitted work parked in a local wip(sync) commit)' : '';
     const resolvedNote = result.autoResolved ? `, ${result.autoResolved} conflict(s) auto-resolved` : '';
-    messages.push(`✓ ${parent} → ${branch}: ${result.commits} commit(s)${resolvedNote}${parkNote}`);
+    const olderNote = result.stagedOlder ? ` (${result.stagedOlder})` : '';
+    messages.push(`✓ ${parent} → ${branch}: ${result.commits} commit(s)${resolvedNote}${parkNote}${olderNote}`);
+    if (result.stagedLost) messages.push(`✗ ${parent} → ${branch}: merged, but ${result.stagedLost}`);
   }
 }
 

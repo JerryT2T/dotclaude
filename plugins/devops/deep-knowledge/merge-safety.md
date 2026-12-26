@@ -372,9 +372,11 @@ branch current while the user works:
   merge only when the remote tip differs from the last synced tip, with a
   short floor (about 2 minutes) against bursts — no fixed 30-minute throttle.
 - **Overlap with uncommitted work:** a local `wip(sync): …` commit (never
-  pushed) is created and the merge runs, instead of skipping. It holds the
-  tracked changes and the untracked files the merge would write itself; other
-  untracked files (`.env.local`, scratch) stay out of it. When the merge
+  pushed) is created and the merge runs, instead of skipping. It holds
+  only the files the merge would write itself. Everything else stays as it is,
+  staged or not: staged entries are set aside for the merge (git refuses to
+  merge over them) and staged again after it, landed or not; what cannot be
+  staged again is named with its `refs/devops/staged/…` ref. When the merge
   conflicts or fails, HEAD, index (staged vs. unstaged) and files go back to
   what they were and the report says so. When that is not safe (HEAD, index or
   worktree changed meanwhile), the commit stays and the report names it
