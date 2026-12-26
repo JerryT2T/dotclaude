@@ -120,7 +120,6 @@ require('../lib/plugin-guard');
 const fs = require('fs');
 const { runOnce, releaseOnce } = require('../lib/run-once');
 const { isSilent, isScheduledTask, isMachineTurn } = require('./prompt.flow.silent-turn');
-const { isShipIntent, isDeferredShip } = require('../lib/ship-intent');
 
 /** An interrupted ship this prompt resumes, or null — never fatal. */
 function resumesShip(prompt, cwd) {
@@ -146,7 +145,6 @@ const thread = require('../lib/project-thread');
 
 /** The prefix for this prompt; the ship to resume is read off disk here, the rule is in lib/title-plan.js. */
 function prefixFor(prompt, cwd) {
-  if (isShipIntent(prompt) && !isDeferredShip(prompt)) return SHIPPING_PREFIX;
   return prefixOf(prompt, resumesShip(prompt, cwd));
 }
 

@@ -555,3 +555,26 @@ describe("routeMessage — feature gate (features.json)", () => {
     expect(out.map((e) => e.skill)).toContain("auto-polish");
   });
 });
+
+describe("a phrase that is turned down or only talked about forces no skill", () => {
+  const skill = (p) => routeMessage(p, REAL_SKILLS).filter((e) => !e.nearMeta).map((e) => e.skill);
+
+  test.each([
+    "kein concept bitte, einfach bauen", "bitte nicht als concept", "nicht den backlog abarbeiten", "nicht härten",
+    "branches aufräumen brauchst du nicht", "keine branches aufräumen", "ohne feinschliff bitte", "lerne das nicht",
+    "do not create a concept", "no need to run agents", "no full audit please",
+    "der button api key anlegen ist grau", "die seite api key anlegen lädt nicht", "fix the create issue form",
+    "was macht devops update eigentlich", "aus dem chat:\n> branches aufräumen\nwas meint er",
+    "2026-12-01T10:00:04Z branch cleanup skipped\nwas heißt das",
+  ])("%j", (p) => {
+    expect(skill(p)).toEqual([]);
+  });
+
+  test.each([
+    ["kannst du das härten?", "auto-harden"], ["das klappt nicht wir drehen uns im kreis", "do-run"],
+    ["kein problem, dann branches aufräumen", "auto-cleanup"], ["führe mich durch die seite von stripe", "auto-guide"],
+    ["nicht lange reden, backlog abarbeiten", "do-run"],
+  ])("still routes: %j", (p, name) => {
+    expect(skill(p)).toEqual([name]);
+  });
+});

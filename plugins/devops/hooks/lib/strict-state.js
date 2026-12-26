@@ -344,10 +344,10 @@ const WORD_SWITCH_RE = /^\s*(?:strict|strikt)(?:[\s-]*(?:mode|modus))?\s+(on|an|
  *  `strict: true …` / `strict: false …` is config talk, not a task. */
 const WORD_TASK_RE = /^\s*(?:strict|strikt)\s*:\s*(?!(?:true|false)\b)(\S[\s\S]*)$/i;
 /** Literal-scope phrases that arm an inline mode wherever they stand in the
- *  user's prose (outside code and quotes). Former claude-strict triggers. */
+ *  user's prose (outside code and quotes; "nicht nur das ändern" asks for more). Former claude-strict triggers. */
 const LITERAL_SCOPE_PHRASES = Object.freeze(['genau so und nicht mehr', 'nur das ändern', 'nichts anderes anfassen']);
 const LITERAL_SCOPE_RE = new RegExp(
-  `(?<![\\p{L}\\p{N}])(?:${LITERAL_SCOPE_PHRASES.join('|')})(?![\\p{L}\\p{N}])`, 'iu');
+  `(?<![\\p{L}\\p{N}])(?<!(?:nicht|kein)\\s)(?:${LITERAL_SCOPE_PHRASES.join('|')})(?![\\p{L}\\p{N}])`, 'iu');
 
 /** Prompt with fenced code, inline code and quoted strings removed. */
 function proseOnly(text) {

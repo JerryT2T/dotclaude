@@ -697,3 +697,32 @@ describe("a card item that waits for a missing credential (#1371)", () => {
     expect(unguidedCredentialItem({ open: [offer] })).toBeNull();
   });
 });
+
+// Replies that blocked the stop although the user had nothing to do on a website.
+describe("detectWebHandoff — a report is no hand-off", () => {
+  test.each([
+    "1. Öffne https://shop.vercel.app\n2. Klick auf Login\n3. Prüfe den Text",
+    "1. Open https://shop.netlify.app on your phone\n2. Click Start",
+    "Supabase liefert die Daten → der Server prüft sie → die Seite zeigt sie.",
+    "Vercel → Build → Deploy läuft jetzt in 40 Sekunden statt 90.",
+    "Du musst bei Supabase keinen API-Key anlegen, der alte gilt noch.",
+    "You do not need to create a Vercel token.",
+    "Die Firebase-Regeln erstellen jetzt pro Nutzer einen Token.",
+    "The tests create a Supabase account per run.",
+    "Der neue Dialog kann Accounts anlegen, die Daten liegen in Supabase.",
+    "Wenn du willst, kann ich bei Stripe den Webhook anlegen.",
+  ])("%j", (text) => {
+    expect(detectWebHandoff(text)).toBeNull();
+  });
+
+  test.each([
+    ["Du musst den Token in Vercel anlegen.", "Vercel"],
+    ["Den API-Key in Stripe anlegen und mir schicken.", "Stripe"],
+    ["Falls du noch kein Konto hast, leg bei Supabase eins an und kopier den API-Key.", "Supabase"],
+    ["1. Öffne https://vercel.com/account/tokens\n2. Klick auf Create", "Vercel"],
+    ["Geh in Vercel → Settings → Domains.", "Vercel"],
+    ["1. Öffne https://console.cloud.google.com/apis\n2. Trag https://shop.vercel.app/callback ein", "console.cloud.google.com"],
+  ])("still a hand-off: %j", (text, service) => {
+    expect(detectWebHandoff(text)).toEqual({ service });
+  });
+});

@@ -232,6 +232,11 @@ describe("detectMention", () => {
   });
 });
 
+test("\"nicht nur das ändern\" asks for more, never for strict", () => {
+  expect(S.detectCommand("nicht nur das ändern sondern auch die tests").mentioned).toBe(false);
+  expect(S.detectCommand("bitte nur das ändern").mentioned).toBe(true);
+});
+
 describe("detectCommand — every user-facing switch (strict is no skill since PR 3)", () => {
   test.each([
     ["strict on", "on"], ["Strikt an", "on"], ["strict mode on", "on"], ["strikt modus an!", "on"], ["strict ein", "on"],

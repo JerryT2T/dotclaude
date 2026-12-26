@@ -1,6 +1,6 @@
 /**
  * @module ship-intent
- * @version 0.4.1
+ * @version 0.5.0
  * @description The one ship-intent classifier for user prompts. Shared by
  *   `prompt.ship.detect` (which turns the intent into a Skill('devops:do-ship')
  *   instruction) and `prompt.flow.title-work` (which marks the sidebar with
@@ -27,6 +27,10 @@
  *   only adjacent to the promotion phrase ("promote stable 0.170.2",
  *   "0.170.2 auf stable") and makes the run promotion-only.
  */
+
+const { maskNonProse } = require('./issue-refs');
+const { ownWords } = require('./prompt-text');
+const { NEGATION_TOKEN, NEGATION_WINDOW, words, clauseAt, isRefused } = require('./prompt-clause');
 
 /** A slash invocation of the do-ship skill — `/do-ship`, `/devops:do-ship` or the
  *  pre-PR-2 `/ship`, with or without arguments. Matched on the raw prompt
@@ -62,6 +66,59 @@ const SHIP_KEYWORDS = Object.freeze([
   /\bpr\s+erstellen\b/,
 ]);
 
+/** Right before the keyword these make it a noun: "der letzte ship", "beim
+ *  shippen", "the ship". */
+const NOUN_BEFORE = /(?:^|\s)(?:(?:der|dem|des|ein|eine[nmr]?|nen|kein|mein|dein|unser|jede[rmn]?|diese[rmsn]?|beim|zum|vom|am|im|mit|nach|vor|seit|the|an?|my|our|your|every|each|last|letzte[rnms]?|button|dialog|befehl|command)|(?:der|den|dem|die|das|the|an?|my|our)\s+(?:last|new|old|next|first|current|letzte[nrms]?|neue[nrms]?|nächste[nrms]?|erste[nrms]?|alte[nrms]?))\s+$/;
+/** Right after the keyword these make it the subject or a compound: "das
+ *  shippen dauert", "ship hook", "the ship is". */
+const NOUN_AFTER = /^[\s-]+(?:skill|hook|script|skript|workflow|command|befehl|button|dialog|modal|card|karte|page|seite|detail|details|model|modell|name|names|list|liste|type|typ|detection|detect|intent|step|schritt|pipeline|prozess|process|log|logs|title|titel|status|agent|gate|guard|check|notes|date|dauert|dauerte|ging|geht|klappt|klappte|lassen|hat|hatte|ist|war|wird|läuft|lief|fehlt|hängt|schlägt|bricht|is|was|has|failed|fails)(?![\p{L}])/u;
+/** "das ship im hangar" is a noun, "mach das ship" and "das ship bitte" are not. */
+const DAS_SHIP = /(?:^|\s)das\s+$/;
+/** Put off to later: "shippen erst morgen", "ship it tomorrow". */
+const LATER_AFTER = /^(?:\s+[\p{L}]+){0,3}\s+(?:morgen|später|tomorrow|later)(?![\p{L}])/u;
+/** "fertig" orders a ship only as the whole message ("fertig!", "ok, bin
+ *  fertig") — "mach das menü fertig", "bin gleich fertig" are ordinary talk. */
+const DONE_ONLY = /^(?:(?:ok|okay|so|gut|passt|super|alles|das|ist|ich|bin|wir|sind|jetzt)[,.!]?\s+)*fertig[\s.!]*$/;
+/** "release" is a noun far more often than an order: only a clause that ends
+ *  on it, led by nothing but fillers or "und/dann" or a making verb. */
+const RELEASE_ORDER = /(?:^\s*(?:(?:ok|okay|ja|yes|jetzt|now|bitte|please|dann|then|und|and|just|einfach)\s+)*|\s(?:und|and|then|dann)\s+(?:dann\s+|then\s+)?|(?:^|\s)(?:mach|mache|make|cut|do|create|erstell|erstelle)\s+(?:(?:bitte|mal|jetzt|nen|nen|ein|einen|n|den|das|a|the|new|neuen|neues)\s+)*)release(?:\s+(?:it|this|das|es|now|jetzt|bitte|please|mal|v?\d[\w.-]*|und\s.*|and\s.*|to\s.*|auf\s.*|nach\s.*))*\s*$/;
+/** "der server soll die bilder ausliefern" tells what something else does. */
+const SOMEONE_ELSE = /\b(?:soll|sollen|sollte|sollten|muss|müssen|wird|werden|kann|können)\b/;
+
+/**
+ * Does the prompt ORDER a ship, or only talk about one? Every keyword hit is
+ * judged in its own clause; the last hit that is an order or a refusal decides
+ * ("das kann rein, aber noch nicht shippen" → no; "noch nicht shippen, erst
+ * den Bug fixen, dann ship" → yes). A wrong yes merges unasked and a wrong no
+ * costs a word, so a doubt resolves to no.
+ * @param {string} lower lower-cased prompt, code, quotes and pasted lines masked
+ */
+function ordersShip(lower) {
+  if (DONE_ONLY.test(lower.trim())) return true;
+  let last = null;
+  for (const re of SHIP_KEYWORDS) {
+    for (const m of lower.matchAll(new RegExp(re.source, 'g'))) {
+      const word = m[0];
+      if (word === 'fertig') continue;
+      const end = m.index + word.length;
+      // A file, path or identifier ("./ship.js", "ship-flow") is no word.
+      if (/[\w/\\.-]$/.test(lower.slice(0, m.index)) && !/(?:^|\s)do-$/.test(lower.slice(0, m.index))) continue;
+      if (/^(?:[\\/]|[.-][\p{L}\p{N}_])/u.test(lower.slice(end))) continue;
+      const { before, after, asked } = clauseAt(lower, m.index, end);
+      if (asked) continue;
+      const refused = isRefused(before, after) || LATER_AFTER.test(after);
+      let order = !refused;
+      if (order && word === 'release') order = RELEASE_ORDER.test(before + word + after);
+      else if (order && /^(?:ausliefern|raushauen)$/.test(word)) order = !SOMEONE_ELSE.test(before);
+      else if (order && word === 'ship' && DAS_SHIP.test(before) && /^\s+(?!(?:it|es|bitte|jetzt|mal|und|and|now|please)\b)/.test(after)) order = false;
+      else if (order) order = !NOUN_AFTER.test(after) && (/^\s+(?:it|es)\b/.test(after) || !NOUN_BEFORE.test(before));
+      if (!order && !refused) continue;
+      if (!last || m.index > last.at) last = { at: m.index, order };
+    }
+  }
+  return !!last && last.order;
+}
+
 /** Ring channels, least to most stable. */
 const CHANNELS = Object.freeze(['alpha', 'beta', 'stable']);
 
@@ -93,18 +150,9 @@ function isQuestion(trimmed) {
   return /[?？]\s*$/.test(trimmed);
 }
 
-/** A negation word (de + en). "bloß nicht" / "lieber nicht" carry "nicht". */
-const NEGATION_TOKEN = /^(?:nicht|kein|keine|keinen|keinem|keiner|keines|ohne|nie|niemals|nein|not|no|never|without|nope|dont|don[’']t|doesn[’']t|didn[’']t|shouldn[’']t|mustn[’']t|won[’']t|can[’']t)$/;
-/** How many words before a channel mention may carry its negation. */
-const NEGATION_WINDOW = 4;
 /** A negation right after the channel mention: "auf stable heben — lieber
  *  nicht", "ship to stable, not yet", "promote stable, doch nicht". */
 const TRAILING_NEGATION = /^[\s,—–-]*(?:(?:lieber|doch|besser|bitte|noch|aber|but|oh|well|ach|hmm|—|–|-)\s+)*(?:nicht|not|no|nein|never|nie|nope)\b(?!\s+(?:(?:auf|nach|to|into|in)\s+)?(?:alpha|beta|stable)\b)/;
-
-/** Words of `s`, punctuation stripped from their edges. */
-function words(s) {
-  return s.split(/\s+/).map((w) => w.replace(/^[^\p{L}\p{N}’']+|[^\p{L}\p{N}’']+$/gu, '')).filter(Boolean);
-}
 
 /**
  * Is the channel mention at [start, end) negated? A negation in the last
@@ -184,7 +232,8 @@ function stripCode(text) {
  */
 function classify(prompt) {
   const none = { ship: false, promote: false, channel: null };
-  const raw = String(prompt || '');
+  // Harness reminders and pasted blocks are not the user's order.
+  const raw = ownWords(String(prompt || ''));
   const trimmed = raw.trim();
   if (!trimmed) return none;
   const lower = trimmed.toLowerCase();
@@ -214,7 +263,7 @@ function classify(prompt) {
     return { ship: true, promote: true, channel: channelFromArgs(promoteSlash[2]) };
   }
 
-  const keywordShip = SHIP_KEYWORDS.some((re) => re.test(lower));
+  const keywordShip = ordersShip(maskNonProse(trimmed).toLowerCase());
   const channel = keywordShip
     ? highestChannel(lower, VERB_CHANNEL_RE, CHANNEL_VERB_RE, PREP_CHANNEL_RE)
     : highestChannel(lower, VERB_CHANNEL_RE, CHANNEL_VERB_RE);
@@ -302,7 +351,7 @@ function isShipIntent(prompt) {
  * ship" with nothing before it are not deferred.
  */
 const DEFERRED_SHIP_RE = /\S.*?(?:,|\s)\s*(?:und\s+|and\s+)?(?:dann|danach|anschlie(?:ß|ss)end|then|afterwards)\s+(?:erneut\s+|nochmal\s+)?(?:ship|shippen)(?:\s+(?:it|again|es))?\s*[.!]*\s*$/i;
-const BARE_THEN_SHIP_RE = /^\s*(?:und\s+|and\s+)?(?:dann|danach|then)\s/i;
+const BARE_THEN_SHIP_RE = /^\s*(?:(?:ok|okay|ja|yes|gut|passt|super|alles\s+(?:klar|gut)|kein\s+problem|no\s+problem)[,.!]?\s+)*(?:und\s+|and\s+)?(?:dann|danach|then)\s/i;
 
 /**
  * True when the prompt asks to ship only AFTER other work it names.
@@ -311,7 +360,7 @@ const BARE_THEN_SHIP_RE = /^\s*(?:und\s+|and\s+)?(?:dann|danach|then)\s/i;
  * @returns {boolean}
  */
 function isDeferredShip(prompt) {
-  const raw = String(prompt || '');
+  const raw = ownWords(String(prompt || ''));
   if (!isShipIntent(raw) || parseShipRequest(raw).promote) return false;
   if (BARE_THEN_SHIP_RE.test(raw)) return false;
   return DEFERRED_SHIP_RE.test(raw.trim());
