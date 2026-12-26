@@ -91,3 +91,12 @@ describe('a stuck app', () => {
     expect(r.ms).toBeLessThan(25_000);
   });
 });
+
+describe('a missing workspace', () => {
+  it('is created under the configured slug, not as another "Claude Code"', async () => {
+    const a = await app({ ...UP, 'GET /api/v1/workspaces': { workspaces: [{ slug: 'claude-code' }] }, 'POST /api/v1/workspace/new': { workspace: {} } });
+    userConfig({ anythingllm: { apiKey: 'k', baseUrl: a.url, workspaceSlug: 'my-ws' } });
+    expect((await run()).out).toContain('phase: configuring');
+    expect(a.seen.filter((s) => s.key.startsWith('POST')).map((s) => JSON.parse(s.body))).toEqual([{ name: 'my-ws' }]);
+  });
+});

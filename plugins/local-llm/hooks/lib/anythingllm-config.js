@@ -5,7 +5,7 @@
  * @description Config resolution for the local-llm plugin.
  *   Layer order (later overrides earlier):
  *     1. plugin defaults  — plugins/local-llm/scripts/config.json
- *     2. project config   — <cwd>/.claude/local-llm/config.json
+ *     2. project config   — <project>/.claude/local-llm/config.json
  *     3. user config      — ~/.claude/local-llm/config.json
  *
  *   The API key is ONLY read from the user layer. Project-level API keys
@@ -34,14 +34,17 @@ const PLUGIN_ROOT = process.env.CLAUDE_PLUGIN_ROOT || path.resolve(__dirname, '.
 const USER_CONFIG_DIR = path.join(os.homedir(), '.claude', 'local-llm');
 const USER_CONFIG_PATH = path.join(USER_CONFIG_DIR, 'config.json');
 
+/** File text without the BOM Notepad and PowerShell 5 write (JSON.parse rejects it). */
+const readText = (p) => fs.readFileSync(p, 'utf8').replace(/^\ufeff/, '');
+
 function readJson(p) {
-  try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return {}; }
+  try { return JSON.parse(readText(p)); } catch { return {}; }
 }
 
 /** Like readJson, but a file that exists and does not parse throws instead of reading as empty. */
 function readJsonStrict(p) {
   let raw;
-  try { raw = fs.readFileSync(p, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return {}; throw e; }
+  try { raw = readText(p); } catch (e) { if (e.code === 'ENOENT') return {}; throw e; }
   if (!raw.trim()) return {};
   try {
     const v = JSON.parse(raw);
@@ -81,12 +84,14 @@ function defaultWarn(msg) {
 }
 
 /**
+ * The project layer comes from CLAUDE_PROJECT_DIR: the MCP server's own cwd is
+ * the plugin folder (.mcp.json), so cwd alone never found it there.
  * @param {{cwd?:string, userConfigPath?:string, onWarn?:(msg:string)=>void}} [opts] test seams
  */
 function resolveConfig(opts = {}) {
   const warn = typeof opts.onWarn === 'function' ? opts.onWarn : defaultWarn;
   const defaults = readJson(path.join(PLUGIN_ROOT, 'scripts', 'config.json'));
-  const projectFile = path.join(opts.cwd || process.cwd(), '.claude', 'local-llm', 'config.json');
+  const projectFile = path.join(opts.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd(), '.claude', 'local-llm', 'config.json');
   const project = readJson(projectFile);
   const user = readJson(opts.userConfigPath || USER_CONFIG_PATH);
 
@@ -131,8 +136,21 @@ function hasApiKey(config) {
   return typeof key === 'string' && key.trim().length > 0;
 }
 
+/**
+ * The name to create a missing workspace under. AnythingLLM derives the slug
+ * from the name and appends a random number when it is taken, so a name that
+ * does not lead to the configured slug adds one more workspace every session.
+ * @returns {string|null} null when no name leads to this slug
+ */
+function workspaceNameFor(slug, name) {
+  const slugOf = (n) => String(n || '').trim().toLowerCase().replace(/[^a-z0-9\s-]/g, '').replace(/[\s-]+/g, '-');
+  if (slugOf(name) === slug) return name;
+  return slugOf(slug) === slug && slug ? slug : null;
+}
+
 module.exports = {
   resolveConfig,
+  workspaceNameFor,
   isLoopbackUrl,
   saveApiKey,
   hasApiKey,

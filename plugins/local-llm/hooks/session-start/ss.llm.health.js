@@ -47,7 +47,7 @@ const path = require('node:path');
 const http = require('../lib/anythingllm-http');
 const lifecycle = require('../lib/anythingllm-lifecycle');
 const tierCache = require('../lib/anythingllm-tier-cache');
-const { resolveConfig, hasApiKey, USER_CONFIG_PATH, PLUGIN_ROOT } = require('../lib/anythingllm-config');
+const { resolveConfig, hasApiKey, workspaceNameFor, USER_CONFIG_PATH, PLUGIN_ROOT } = require('../lib/anythingllm-config');
 
 const CONFIG = resolveConfig();
 const BASE_URL = CONFIG.anythingllm?.baseUrl || 'http://localhost:3001';
@@ -241,7 +241,15 @@ function spawnBenchmark(model) {
       return;
     }
 
-    http.createWorkspace(BASE_URL, API_KEY, WORKSPACE_NAME).catch(() => { /* fire and forget */ });
+    const name = workspaceNameFor(WORKSPACE_SLUG, WORKSPACE_NAME);
+    if (!name) {
+      emit('configuring', disabledHint(
+        `Workspace "${WORKSPACE_SLUG}" is missing and no workspace can get that slug (lowercase letters, digits, hyphens). ` +
+        `Set anythingllm.workspaceSlug to the slug of an existing workspace.`
+      ));
+      return;
+    }
+    http.createWorkspace(BASE_URL, API_KEY, name).catch(() => { /* fire and forget */ });
     emit('configuring', disabledHint(
       `AnythingLLM is reachable but workspace "${WORKSPACE_SLUG}" is missing. ` +
       `Creation started in the background — available on next SessionStart.`

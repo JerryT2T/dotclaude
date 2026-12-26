@@ -22,7 +22,7 @@ const path = require('node:path');
 const LIB = path.resolve(__dirname, '..', 'hooks', 'lib');
 const http = require(path.join(LIB, 'anythingllm-http.js'));
 const lifecycle = require(path.join(LIB, 'anythingllm-lifecycle.js'));
-const { resolveConfig, saveApiKey, USER_CONFIG_PATH } = require(path.join(LIB, 'anythingllm-config.js'));
+const { resolveConfig, saveApiKey, workspaceNameFor, USER_CONFIG_PATH } = require(path.join(LIB, 'anythingllm-config.js'));
 
 function readStdin() {
   try { return require('node:fs').readFileSync(0, 'utf8'); } catch { return ''; }
@@ -98,7 +98,8 @@ function readStdin() {
     if (exists) {
       workspaceReady = true;
     } else {
-      const created = await http.createWorkspace(baseUrl, apiKey, workspaceName);
+      const name = workspaceNameFor(workspaceSlug, workspaceName);
+      const created = name ? await http.createWorkspace(baseUrl, apiKey, name) : { ok: false };
       workspaceReady = created.ok;
     }
   }
