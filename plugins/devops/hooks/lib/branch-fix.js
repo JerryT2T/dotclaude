@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @module branch-fix
- * @version 0.1.0
+ * @version 0.2.0
  * @description The "how do I get off main" remedy shared by pre.edit.branch,
  *   pre.main.guard and ss.git.check. Pure text, no git, no fs.
  *
@@ -25,11 +25,31 @@
  *   is itself blocked on main. Such changes are the user's call.
  */
 
+const { isCloud } = require('./environment');
+
 const RULE_CLAUSE = 'This is a standing devops plugin rule for this repo and counts as the instruction to work in a worktree';
 
 /** One EnterWorktree call, with the deferred-tool and name-collision notes. */
 function enterLine(base) {
   return `Call the EnterWorktree tool — {"name":"<topic>-<4 random chars>"} (the suffix keeps parallel sessions from picking the same name; deferred? load it with ToolSearch "select:EnterWorktree" first). It creates .claude/worktrees/<name> on a new branch from ${base} and moves this session there. ${RULE_CLAUSE}.`;
+}
+
+/**
+ * The remedy in a cloud container: the clone is this session's own, so the
+ * session switches its branch. The platform assigns the branch a session may
+ * push (in its instructions, no hook can read it), hence no name is made up
+ * while there is one.
+ */
+function cloudFix({ branch = 'main', remote = true, repo = '' } = {}) {
+  const root = String(repo || '').replace(/\\/g, '/').replace(/\/+$/, '');
+  const git = root ? `git -C ${root}` : 'git';
+  return [
+    `Why: ${root || 'this clone'} is on ${branch}. This container belongs to this session alone, so switching the branch here is safe and no worktree is needed.`,
+    remote
+      ? `Fix: git switch -c <branch> origin/${branch}, run as \`${git} fetch origin ${branch} && ${git} switch -c <branch> origin/${branch}\`. <branch>: the development branch your session instructions assign for this repo, exactly as written there (it is the only one this session may push); none assigned → claude/<topic>. It exists already → \`${git} switch <branch>\`.`
+      : `Fix: ${git} switch -c <branch>, no origin remote, so this branches from local ${branch}. <branch>: the one your session instructions assign, else claude/<topic>.`,
+    'Changes already made here come along with the switch. Then retry the same call.',
+  ];
 }
 
 /**
@@ -42,11 +62,14 @@ function enterLine(base) {
  * @param {boolean} [p.ownWorktree]   devops-config workspace.ownWorktree — the project decided: never ask
  * @param {{targetRoot:string, ownRoot:string, ownIsWorktree:boolean}|null} [p.elsewhere]
  *   the target is in another work tree of the repo than the session's own
+ * @param {string}  [p.repo]          root of the clone, for the cloud remedy's commands
+ * @param {boolean} [p.cloud]         the session runs in a cloud container (default: this process's environment)
  * @returns {string[]} remedy lines, without a prefix
  */
-function branchFix({ branch = 'main', remote = true, mainCheckout = true, relPath = '', subagent = false, elsewhere = null, ownWorktree = false, threadWorktree = null } = {}) {
+function branchFix({ branch = 'main', remote = true, mainCheckout = true, relPath = '', subagent = false, elsewhere = null, ownWorktree = false, threadWorktree = null, repo = '', cloud = isCloud() } = {}) {
   const slash = (p) => String(p || '').replace(/\\/g, '/');
   const rel = slash(relPath);
+  if (cloud && mainCheckout && !elsewhere && !subagent) return cloudFix({ branch, remote, repo });
   if (threadWorktree && !subagent) return threadFix({ branch, remote, rel, ...threadWorktree });
   if (elsewhere && elsewhere.ownIsWorktree) {
     // Already in its own worktree (typically: moved there, then edited a path
@@ -114,6 +137,7 @@ function branchFix({ branch = 'main', remote = true, mainCheckout = true, relPat
 function threadWorktreeFor(hook, repoTop) {
   try {
     if (!hook || !hook.session_id || !repoTop) return null;
+    if (isCloud()) return null; // the clone is the session's own: cloudFix
     if (require('./project-thread').threadMode(hook) !== 'on') return null;
     const { findRepoRoot, gitCommonDir, samePath } = require('./project-root');
     const common = gitCommonDir(repoTop);
@@ -194,4 +218,4 @@ function ownWorktreeDecided(root) {
   try { return require('./devops-config').load(root).values.workspace.ownWorktree === true; } catch { return false; }
 }
 
-module.exports = { branchFix, threadFix, foreignFix, threadWorktreeFor, shortId, enterLine, ownWorktreeDecided, RULE_CLAUSE, BYPASS, OWN_WORKTREE_LINE };
+module.exports = { cloudFix, branchFix, threadFix, foreignFix, threadWorktreeFor, shortId, enterLine, ownWorktreeDecided, RULE_CLAUSE, BYPASS, OWN_WORKTREE_LINE };

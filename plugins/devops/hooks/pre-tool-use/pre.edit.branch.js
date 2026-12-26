@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook pre.edit.branch
- * @version 0.3.0
+ * @version 0.4.0
  * @event PreToolUse
  * @plugin devops
  * @matcher Edit|Write|NotebookEdit
@@ -25,6 +25,10 @@
  *   tree of the same repository is checked against that tree's branch; a
  *   target in a different repository stays out of scope.
  *
+ *   In a cloud container (lib/environment.js) the target's own clone is
+ *   always guarded: the session starts above it, so "outside this
+ *   repository" would let every edit on main pass.
+ *
  *   The remedy depends on where the block happens (lib/branch-fix.js): in
  *   the repo's MAIN checkout — possibly shared by several sessions — the
  *   session moves into its own worktree instead of switching the shared
@@ -43,7 +47,7 @@ const path = require('path');
 // A lib that fails to load (half-written during a plugin update, version skew)
 // makes this hook a silent no-op instead of a hook error on every edit
 // (AUD-028).
-let gitOut, hasNoCommits, sentinelActive, isLinkedWorktree, findRepoRoot, gitCommonDir, samePath, branchFix, threadWorktreeFor, ownWorktreeDecided, BYPASS;
+let gitOut, hasNoCommits, sentinelActive, isLinkedWorktree, findRepoRoot, gitCommonDir, samePath, branchFix, threadWorktreeFor, ownWorktreeDecided, BYPASS, isCloud, insideSafe;
 try {
   require('../lib/plugin-guard');
   ({ gitOut } = require('../lib/git-timeout'));
@@ -51,6 +55,8 @@ try {
   ({ isActive: sentinelActive } = require('../lib/ship-sentinel'));
   ({ isLinkedWorktree, findRepoRoot, gitCommonDir, samePath } = require('../lib/project-root'));
   ({ branchFix, threadWorktreeFor, ownWorktreeDecided, BYPASS } = require('../lib/branch-fix'));
+  ({ isCloud } = require('../lib/environment'));
+  ({ insideSafe } = require('../lib/thread-rights'));
 } catch (err) {
   // Silent to the user and the model (exit 0), but not traceless: the line
   // lands in the hook log, so a persistent load error can be found (AUD-068).
@@ -172,10 +178,15 @@ process.stdin.on('end', () => {
     // target's own repo guarded; every other session keeps "out of scope".
     const foreign = foreignRepoOf(target);
     threadWorktree = foreign ? threadWorktreeFor(hook, foreign.root) : null;
-    if (!threadWorktree) process.exit(0);
+    // In a cloud container every clone belongs to this session, whatever folder it
+    // started in and whatever channel is pinned.
+    const cloudClone = foreign && isCloud();
+    if (!threadWorktree && !cloudClone) process.exit(0);
     hit = { root: foreign.root, cwdRoot: null, real: foreign.real };
   }
   const repoRoot = hit.root;
+  // A throwaway repo in the session's scratchpad is nobody's main (as pre.main.guard).
+  if (isCloud() && /[\\/]scratchpad(?:[\\/]|$)/i.test(repoRoot) && insideSafe(repoRoot, cwd)) process.exit(0);
 
   if (sentinelActive(repoRoot)) process.exit(0);
 
@@ -193,6 +204,7 @@ process.stdin.on('end', () => {
   const fix = branchFix({
     branch,
     remote,
+    repo: repoRoot,
     mainCheckout,
     relPath: path.relative(repoRoot, hit.real),
     subagent: Boolean(hook.agent_id),
