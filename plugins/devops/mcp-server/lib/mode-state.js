@@ -18,7 +18,7 @@
  * Pure reads, all failures swallowed: a card must never die on a missing or
  * half-written state file.
  */
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -685,7 +685,10 @@ export function conceptUrl(cwd, concept) {
   // A `concept` field is the caller asserting the page is open: resolve the
   // link whatever the age of the open (#563). Only the fallback without one
   // has to tell a live concept from a corpse.
-  const state = readConceptState(cwd, { skipStale: Boolean(concept) });
+  // Several concepts may be open: the one on the url's port is the one meant.
+  let port = 0;
+  try { port = Number(new URL(explicit).port) || 0; } catch { /* no explicit url */ }
+  const state = readConceptState(cwd, { skipStale: Boolean(concept), port });
   const stateUrl = state
     ? `http://localhost:${state.port}/${String(state.html_path).replace(/\\/g, "/").replace(/^\.?\//, "")}`
     : "";
@@ -731,7 +734,7 @@ export function artifactUrl(cwd) {
 }
 
 /**
- * The project's `concept-active.json`, or null when there is none — or when
+ * The project's open concept, or null when there is none — or when
  * the file could never be a live concept. The card must apply the SAME
  * validity rules as `ss.concept.resume` (schema via its `isValidHtmlPath`,
  * abandonment via its `isStale`): a state file the resume hook refuses to
@@ -750,14 +753,29 @@ export function artifactUrl(cwd) {
  * A missing page or a dead bridge (`bridgeLive`, #712) reads as none too —
  * whatever the caller asserts, so a `concept` field cannot resurrect it.
  *
+ * With several open concepts (hooks/lib/concept-state.js) the first live one
+ * counts: the one on `port`, then this session's own, then the newest.
+ *
  * @param {string|undefined} cwd
- * @param {{ skipStale?: boolean }} [opts]
+ * @param {{ skipStale?: boolean, port?: number }} [opts]
  * @returns {{ port: number, html_path: string }|null}
  */
-export function readConceptState(cwd, { skipStale = false } = {}) {
+export function readConceptState(cwd, { skipStale = false, port = 0 } = {}) {
   if (!cwd) return null;
   try {
-    const state = JSON.parse(readFileSync(join(cwd, ".claude", "concept-active.json"), "utf8"));
+    const open = hookRequire("lib", "concept-state.js").list(cwd);
+    open.sort((a, b) => Number(b.state.port === port) - Number(a.state.port === port));
+    for (const { state } of open) {
+      const live = liveConcept(cwd, state, skipStale);
+      if (live) return live;
+    }
+  } catch { /* unreadable: no concept */ }
+  return null;
+}
+
+/** `readConceptState` for one state. */
+function liveConcept(cwd, state, skipStale) {
+  try {
     if (!state || typeof state !== "object") return null;
     const port = Number(state.port);
     if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
@@ -853,7 +871,8 @@ export const WIN32_NO_ENTRY_GRACE_MS = 10 * 60_000;
 function win32NoEntryExpired(cwd, state, deps) {
   const stamps = [Date.parse(state.started_at), Date.parse(deps.lastActivityAt)];
   try {
-    stamps.push(statSync(join(cwd, ".claude", "concept-active.json")).mtimeMs);
+    const own = hookRequire("lib", "concept-state.js").list(cwd).find((e) => e.state.html_path === state.html_path);
+    if (own) stamps.push(own.mtimeMs);
   } catch { /* no state file on disk (direct call) */ }
   const last = Math.max(...stamps.filter(Number.isFinite));
   if (!Number.isFinite(last)) return false; // no age known: the page alone decides

@@ -2,7 +2,9 @@
 
 Continues [bridge-server.md](bridge-server.md) (timestamp convention, steps 1 to 3).
 
-4. **Persist active-concept state.** Write `.claude/concept-active.json` in
+4. **Persist active-concept state.** `concept-open.js prepare` writes
+   `.claude/concept-active.<page>.json` — one file per open concept, named after
+   the page and printed as `state` (every `{state}` / `$STATE` in these docs) — in
    the **session cwd** — the worktree when this session runs in one, the
    project root otherwise — with the metadata the SessionStart resume hook
    (`ss.concept.resume`) needs to recover this concept after a Claude
@@ -78,17 +80,25 @@ Continues [bridge-server.md](bridge-server.md) (timestamp convention, steps 1 to
    reconnects on its own once the heartbeat is back; the reviewer never has
    to reload or wait for someone to notice the red indicator.
 
-   Path: ALWAYS `<session-cwd>/.claude/concept-active.json` — the cwd this
+   Path: ALWAYS directly in `<session-cwd>/.claude/` — the cwd this
    Claude session runs in, i.e. the worktree for a worktree session (NOT the
-   primary checkout's root, NOT under `docs/`). `ss.concept.resume` reads
-   exactly `process.cwd()/.claude/concept-active.json`, and two sessions in
-   sibling worktrees of one repo must not share a file: when they did, B's
-   write made A's tick read "my concept ended", POST `/shutdown` and tell
-   Claude to `rm` the file — B's page went "nicht verbunden" every 15 min
-   (#417). The server may still be rooted anywhere; `--html` and
+   primary checkout's root, NOT under `docs/`): the watchers take the project
+   root as the file's grandparent.
+
+   **Several concepts may be open at once**, in one directory and in different
+   worktrees. Each has its own port, state file, bridge and watchers;
+   `ss.concept.resume` handles each on its own, and leaves one alone whose
+   waker belongs to another running Claude process (`owner_pid` in the beat
+   file `concept-waker-<port>.json`). Never edit these files by hand to close or
+   pause: `concept-open.js release|pause --state "$STATE" --owner "$OWNER"`
+   touches exactly one concept (#417). `.claude/concept-active.json` (without a
+   page name) is only a copy of the newest concept, for a session that still
+   runs an older plugin copy; it is still read when such a session wrote it.
+   Every reader goes through `hooks/lib/concept-state.js`.
+   What nobody can resume is cleaned up at session start: page gone, close-out
+   finished (`finalize:done`), or no activity for 24 h. The server may still be rooted anywhere; `--html` and
    `html_path` are relative to this cwd. Create `.claude/` if needed; do
-   not commit the file (add `concept-active.json` to `.gitignore` if not
-   already covered by `.claude/`).
+   not commit these files (the plugin's ignore block covers them).
 
 4b. **The durable store — nothing to launch, but know it exists (#284).**
    The server creates `.claude/concepts/<html-basename>/` on startup, derived
@@ -144,7 +154,7 @@ Continues [bridge-server.md](bridge-server.md) (timestamp convention, steps 1 to
    `_version`.
 
    **Restart on the same port, always.** The store is keyed to the concept,
-   not the port, but the open tab and `concept-active.json` both point at the
+   not the port, but the open tab and the state file both point at the
    old port. A new port orphans them and makes fresh watchers exit
    `PORT_CHANGED`.
 
@@ -393,9 +403,8 @@ Continues [bridge-server.md](bridge-server.md) (timestamp convention, steps 1 to
    if [ "$post" -le "$pre" ]; then
      echo "Bridge server on port $PORT did not advance claude_ts ($pre -> $post) — aborting."
      kill $SERVER_PID 2>/dev/null
-     # Only YOUR state file (#417): a sibling session may have written its own
-     # since — compare the owner token before deleting.
-     node -e "const f='.claude/concept-active.json',fs=require('fs');try{const s=JSON.parse(fs.readFileSync(f,'utf8'));if(!s.owner||s.owner===process.argv[1])fs.unlinkSync(f)}catch{}" "$OWNER"
+       # Only YOUR concept (#417): other open concepts and another owner's file stay.
+     node {PLUGIN_ROOT}/scripts/concept-open.js release --state "$STATE" --owner "$OWNER"
      # Tell the user; DO NOT proceed to step 6 (opening the browser would
      # land on a dead or stale bridge).
      exit 1
@@ -471,9 +480,8 @@ Continues [bridge-server.md](bridge-server.md) (timestamp convention, steps 1 to
    # its PID reused by an unrelated program. The server replies 200 then
    # calls os._exit(0); the listening socket is released within ~100 ms.
    curl -s -X POST http://localhost:$PORT/shutdown > /dev/null 2>&1 || true
-   # Only YOUR state file (#417): a sibling session may have written its own
-   # since — compare the owner token before deleting.
-   node -e "const f='.claude/concept-active.json',fs=require('fs');try{const s=JSON.parse(fs.readFileSync(f,'utf8'));if(!s.owner||s.owner===process.argv[1])fs.unlinkSync(f)}catch{}" "$OWNER"
+   # Only YOUR concept (#417): other open concepts and another owner's file stay.
+   node {PLUGIN_ROOT}/scripts/concept-open.js release --state "$STATE" --owner "$OWNER"
    ```
    If the state file names a legacy `cron_id`, `CronDelete` it too. The state file
    MUST be removed when the concept session is intentionally ended,

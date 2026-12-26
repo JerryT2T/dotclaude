@@ -42,6 +42,7 @@ require('../lib/plugin-guard');
 const fs = require('fs');
 const path = require('path');
 const { runHook } = require('../lib/hook-input');
+const conceptState = require('../lib/concept-state');
 const { sessionFile, writeSessionFile } = require('../lib/session-id');
 const { readCurrentTitle, stripPrefixes, CONCEPT_PREFIX, CONCEPT_WORKING_PREFIX } = require('../lib/session-title');
 
@@ -62,7 +63,11 @@ function readJson(file) {
  * @returns {string|null}
  */
 function activeStore(cwd) {
-  const active = readJson(path.join(cwd, '.claude', 'concept-active.json'));
+  return storeOf(cwd, (conceptState.list(cwd)[0] || {}).state);
+}
+
+/** The durable store of one state, or null. */
+function storeOf(cwd, active) {
   if (!active || typeof active.html_path !== 'string' || !active.html_path) return null;
   const base = path.basename(active.html_path).replace(/\.html$/i, '');
   if (!base) return null;
@@ -70,7 +75,7 @@ function activeStore(cwd) {
 }
 
 /**
- * The concept state path (`<root>/.claude/concept-active.json`) a Bash
+ * The concept state path (`<root>/.claude/concept-active.<page>.json`) a Bash
  * command launches a concept watcher for, or null.
  *
  * @param {object} hook PostToolUse payload
@@ -81,21 +86,25 @@ function launchedStatePath(hook) {
   if (!hook.tool_input || typeof hook.tool_input.command !== 'string') return null;
   const m = STATE_ARG.exec(hook.tool_input.command);
   const p = m && (m[1] || m[2] || m[3]);
-  return p && /concept-active\.json$/i.test(p) ? p : null;
+  return p && conceptState.isStateFile(p) ? p : null;
 }
 
 /**
- * The project root of the concept this session runs outside its cwd, from
- * the pointer its launch command left, or null.
+ * The store of the concept this session runs: the one its launch command
+ * pointed at (two concepts may be open here, or it runs outside the cwd), else
+ * the cwd's own.
  *
+ * @param {string} cwd
  * @param {string} pointer pointer file
  * @returns {string|null}
  */
-function pointedRoot(pointer) {
-  let state;
-  try { state = fs.readFileSync(pointer, 'utf8').trim(); } catch { return null; }
-  if (!state) return null;
-  return path.dirname(path.dirname(state));
+function sessionStore(cwd, pointer) {
+  let p = '';
+  try { p = fs.readFileSync(pointer, 'utf8').trim(); } catch { /* launched nothing */ }
+  const root = p && conceptState.rootOf(p);
+  // The shared path names whichever concept is newest, so it only says where to look.
+  const own = p && !conceptState.isLegacy(p) ? storeOf(root, conceptState.read(p)) : null;
+  return own || activeStore(cwd) || (root && path.resolve(root) !== path.resolve(cwd) ? activeStore(root) : null);
 }
 
 /**
@@ -130,11 +139,7 @@ function main(hook, deps = {}) {
   const pointer = deps.pointer || sessionFile(POINTER, hook && hook.session_id);
   const launched = launchedStatePath(hook);
   if (launched) try { writeSessionFile(pointer, launched); } catch { /* advisory */ }
-  let store = activeStore(cwd);
-  if (!store) {
-    const root = pointedRoot(pointer);
-    if (root && path.resolve(root) !== path.resolve(cwd)) store = activeStore(root);
-  }
+  const store = sessionStore(cwd, pointer);
   if (!store) return null;
   const version = waitingVersion(readJson(path.join(store, 'state.json')));
   if (version === null) return null;
@@ -168,9 +173,7 @@ function idle(hook) {
   if (hook && typeof hook.tool_name === 'string' && hook.tool_name.startsWith('mcp__ccd_')) return true;
   if (launchedStatePath(hook)) return false;
   const cwd = (hook && hook.cwd) || process.cwd();
-  if (activeStore(cwd)) return false;
-  const root = pointedRoot(sessionFile(POINTER, hook && hook.session_id));
-  return !(root && path.resolve(root) !== path.resolve(cwd) && activeStore(root));
+  return !sessionStore(cwd, sessionFile(POINTER, hook && hook.session_id));
 }
 
 if (require.main === module) runHook(main, { event: 'PostToolUse' });

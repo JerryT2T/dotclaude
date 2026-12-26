@@ -50,6 +50,8 @@ const CLAUDE_CODE_STATE = Object.freeze([
   '.claude/*.log',
   '.claude/token-config.json',
   '.claude/concept-active.json',
+  // One state file per open concept (hooks/lib/concept-state.js).
+  '.claude/concept-active.*.json',
   // The pickup waker's beat file (scripts/concept-watch.js beatPath).
   '.claude/concept-waker-*.json',
   // The resume offer the devops band shows after a restart (ss.concept.resume, #1239).

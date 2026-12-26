@@ -27,8 +27,6 @@
 
 require('../lib/plugin-guard');
 
-const fs = require('fs');
-const path = require('path');
 const { parseHookInput } = require('../lib/hook-input');
 const { parseOpenUrlPrompt, openInDefaultBrowser, probeUrl } = require('../lib/open-url');
 const { blockPrompt } = require('../lib/block-prompt');
@@ -45,21 +43,20 @@ function renderAck(lang) {
 }
 
 /**
- * The concept page `url` belongs to, when the session's
- * `.claude/concept-active.json` names its port and path.
+ * The concept page `url` belongs to, when one of the
+ * open concepts of `cwd` has its port and path.
  * @param {string} url
  * @param {string} cwd
  * @returns {{ port: number, html_path: string } | null}
  */
 function matchConcept(url, cwd) {
-  let state;
-  try {
-    state = JSON.parse(fs.readFileSync(path.join(cwd, '.claude', 'concept-active.json'), 'utf8'));
-  } catch { return null; }
   const u = new URL(url);
-  const html = String(state.html_path || '').replace(/\\/g, '/').replace(/^\/+/, '');
-  if (!html || Number(u.port) !== Number(state.port)) return null;
-  return decodeURIComponent(u.pathname).replace(/^\/+/, '') === html ? state : null;
+  const page = decodeURIComponent(u.pathname).replace(/^\/+/, '');
+  const hit = require('../lib/concept-state').list(cwd).find(({ state }) => {
+    const html = String(state.html_path || '').replace(/\\/g, '/').replace(/^\/+/, '');
+    return html && Number(u.port) === Number(state.port) && page === html;
+  });
+  return hit ? hit.state : null;
 }
 
 /**

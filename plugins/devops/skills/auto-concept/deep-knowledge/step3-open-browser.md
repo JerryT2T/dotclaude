@@ -176,9 +176,9 @@ Start the bridge server (`scripts/concept-server.py`) on a port chosen via the
 cross-session registry (`node scripts/concept-port-registry.js pick "<project-root>"`
 — skips ports owned by another live concept session; see bridge-server.md
 § port selection), do NOT arm a polling cron (the pulser backs up the waker), write
-`.claude/concept-active.json` — in the **session cwd**, with a fresh `owner`
-token (`deep-knowledge/bridge-server-state.md` § step 4; two sessions in sibling
-worktrees must never share one file, #417) — so a future SessionStart can
+the concept's own state file `.claude/concept-active.<page>.json` (`{state}`, printed by
+`prepare` as `state`) — in the **session cwd**, with a fresh `owner`
+token (`deep-knowledge/bridge-server-state.md` § step 4; one file per open concept) — so a future SessionStart can
 rediscover this concept, **send the first heartbeat AND verify it round-trips with a
 non-zero `claude_ts`** (see `deep-knowledge/bridge-server-state.md` § Step 5 —
 the read-back is mandatory; a naked POST leaves a dead-bridge failure
@@ -214,7 +214,7 @@ whole concept and never yield a result; they are the waiting itself.
 card's `pending` field. See § Completion cards while the concept is open.
 
 Pass the state file's **absolute** path via `--state`. The watchers used to
-test a relative `.claude/concept-active.json` against their own cwd, which is
+test a relative state path against their own cwd, which is
 not always the project root the state file lives in — both then exited
 `STATE_GONE` on their first iteration, which looks exactly like the bug they
 prevent. They also tolerate the state file not existing yet (60 s grace), so
@@ -224,7 +224,7 @@ launching them here, before step 4 writes it, is safe.
 
 ```bash
 node "{plugin-root}/scripts/concept-drift.js" --capture \
-     --state "{session-cwd}/.claude/concept-active.json" --owner {owner}
+     --state "{state}" --owner {owner}
 ```
 
 It records the default branch's current remote tip into the state file, which is
@@ -317,7 +317,8 @@ step 7: there the `url` is the artifact's).
 Every turn that ends with the concept still open — right after opening the
 page, after each processing round, after a stale wake — renders its completion
 card with the `concept` field **and `cwd` set to the session cwd** (where
-`.claude/concept-active.json` lives). That
+the `.claude/concept-active.*.json` state files live; with several open concepts pass
+`concept.url` too, so the card links THIS page). That
 replaces the CTA of whatever variant the turn earned (and outranks `pending`)
 with the one statement that is true:
 
@@ -344,7 +345,7 @@ The bridge server, keepalive pulser and pickup waker are **not** content work:
 never list them there. A card that names them is the bug this field fixes.
 
 With `cwd` set, the card reads `port` + `html_path` from
-`.claude/concept-active.json` and prints the page's URL
+the concept's state file and prints the page's URL
 (`> 🧭 http://localhost:{port}/docs/concepts/{date}-{slug}.html`) directly
 above that CTA — the way back to the tab for a user who lost it. Nothing else
 to pass: the link is the one the page is already open at. Without `cwd` the

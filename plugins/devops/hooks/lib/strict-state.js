@@ -35,6 +35,7 @@ const fs   = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { projectRoot, projectClaudeDir } = require('./project-root');
+const conceptState = require('./concept-state');
 
 const MODE_FILE = 'strict-mode.json';
 
@@ -191,12 +192,25 @@ function armInline(cwd, opts = {}) {
  * like a closed concept instead of lingering until the 24 h expiry.
  */
 function bindingLive(file) {
+  // Several concepts may be open (concept-state.js): one unpaused page holds the mode.
+  if (path.basename(file) === conceptState.LEGACY) {
+    const root = conceptState.rootOf(file);
+    const open = conceptState.list(root);
+    if (open.length) return open.some((e) => !e.state.paused_at);
+    return conceptState.any(root); // mid-write: existence is the signal
+  }
   if (!fs.existsSync(file)) return false;
   try {
     const state = JSON.parse(fs.readFileSync(file, 'utf8'));
     if (state && typeof state.paused_at === 'string' && state.paused_at) return false;
   } catch { /* not JSON (a flag file) or mid-write — existence is the signal */ }
   return true;
+}
+
+/** Does the workflow a mode is bound to still have a state file? */
+function bindingExists(cwd, boundTo) {
+  const file = path.join(cwd, boundTo);
+  return path.basename(file) === conceptState.LEGACY ? conceptState.any(conceptState.rootOf(file)) : fs.existsSync(file);
 }
 
 /** First workflow binding whose state file holds its mode in `cwd`, or null. */
@@ -458,7 +472,7 @@ if (require.main === module) {
 module.exports = {
   MODE_FILE, BINDINGS, INLINE_EXPIRY_HOURS, BOUND_EXPIRY_HOURS,
   CONTRACT_OPEN, CONTRACT_CLOSE, CONTRACT_BLOCK,
-  modePath, readMode, deactivate, activate, armInline, bind, findBinding,
+  modePath, readMode, deactivate, activate, armInline, bind, findBinding, bindingExists,
   currentBranch, mainWorktree, evaluate, isActive, resolveInherited,
   branchNoticed, markBranchNoticed,
   detectMention, MENTION_RE, detectCommand, LITERAL_SCOPE_PHRASES,

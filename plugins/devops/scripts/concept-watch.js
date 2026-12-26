@@ -92,6 +92,7 @@
 const fs = require('fs');
 const path = require('path');
 const http = require('http');
+const conceptState = require('../hooks/lib/concept-state');
 
 const DEFAULTS = {
   interval: 20,      // seconds — under the page's 90s HEARTBEAT_STALE_MS
@@ -203,7 +204,7 @@ function validate(opts) {
   if (!Number.isInteger(opts.port) || opts.port < 1 || opts.port > 65535) return 'port must be 1-65535';
   // Enforced, not merely described: a relative path resolved against the task's
   // cwd is the exact defect this argument exists to prevent.
-  if (!opts.state || !path.isAbsolute(opts.state)) return 'state must be the ABSOLUTE path to concept-active.json';
+  if (!opts.state || !path.isAbsolute(opts.state)) return "state must be the ABSOLUTE path to the concept's state file (`state` of concept-open.js prepare)";
   if (!(opts.interval > 0) || !(opts.grace >= 0) || !(opts.tolerate > 0) || !(opts.timeout > 0)) {
     return 'interval/grace/tolerate/timeout must be positive numbers';
   }
@@ -254,6 +255,8 @@ const DUPLICATE_AFTER = 3;
  * @returns {'ok'|'gone'|'port-changed'|'html-gone'}
  */
 function checkState(statePath, port, exists, owner = '') {
+  // Started with the shared path and a second concept took that file over: judge our own file.
+  statePath = conceptState.resolve(statePath, { port, owner });
   let raw;
   try {
     raw = fs.readFileSync(statePath, 'utf8');
@@ -314,14 +317,9 @@ function isForeignBridge(serverHtml, statePath, stateHtml) {
   return normHtml(serverHtml) !== normHtml(path.resolve(root, stateHtml));
 }
 
-/** The state file as an object, or null while it is missing / half-written. */
-function readState(statePath) {
-  try {
-    const parsed = JSON.parse(fs.readFileSync(statePath, 'utf8'));
-    return parsed && typeof parsed === 'object' ? parsed : null;
-  } catch {
-    return null;
-  }
+/** The caller's state as an object, or null while it is missing / half-written. */
+function readState(statePath, who) {
+  return conceptState.read(conceptState.resolve(statePath, who));
 }
 
 /**
@@ -435,7 +433,7 @@ async function run(opts, deps = {}) {
   // that concept's page, and read as ours it made our own live bridge look
   // foreign, so the watchers left and a submission reached nobody.
   const ownState = () => {
-    const st = io.readState(opts.state);
+    const st = io.readState(opts.state, { port: opts.port, owner: opts.owner });
     const other = st && opts.owner && typeof st.owner === 'string' && st.owner && st.owner !== opts.owner && st.port !== opts.port;
     return other ? null : st;
   };
@@ -505,7 +503,7 @@ async function run(opts, deps = {}) {
   // the launch outran its setup, and re-launching is exactly right. Collapsing
   // the two would tell Claude to stand down on a live concept.
   const deadline = opts.grace * 1000;
-  for (let waited = 0; !io.exists(opts.state); waited += intervalMs) {
+  for (let waited = 0; !io.exists(conceptState.resolve(opts.state, { port: opts.port, owner: opts.owner })); waited += intervalMs) {
     if (waited >= deadline) return emit('STATE_NEVER_APPEARED');
     await io.sleep(Math.min(intervalMs, deadline - waited));
   }
@@ -556,7 +554,7 @@ async function run(opts, deps = {}) {
   // a re-arm so a fresh waker does not erase the pulser's "already woken").
   const prevBeat = watch ? io.readBeat(opts.state, opts.port) : null;
   let wokeVersion = prevBeat && Number.isInteger(prevBeat.woke_version) ? prevBeat.woke_version : null;
-  const beat = () => io.writeBeat(opts.state, opts.port, { id: myId, ts: io.now(), woke_version: wokeVersion });
+  const beat = () => io.writeBeat(opts.state, opts.port, { id: myId, ts: io.now(), woke_version: wokeVersion, ...(opts.ownerPid > 0 ? { owner_pid: opts.ownerPid } : {}) });
   // Pulser side: consecutive polls that saw an unattended submission.
   let orphanRuns = 0;
   for (;;) {
