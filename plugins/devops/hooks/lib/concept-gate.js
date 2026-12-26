@@ -233,20 +233,46 @@ function findFinalReportIssues(html) {
   return issues;
 }
 
-// Clipboard / paste-into-chat submit anti-patterns. A valid live-bridge
-// concept page never copies anything to the clipboard, so any match here is
-// the exact regression the user reported.
-//
-// The clipboard pattern matches the copy-out API and the copy-out UI wording
-// only — NOT the bare word. The templates' own attachment engine legitimately
-// reads `ev.clipboardData` for Ctrl/Cmd+V file paste (templates.md
-// § Attachments), and a bare /clipboard/ blocked every page generated verbatim
-// from the reference (#330).
+// Clipboard / paste-into-chat submit anti-patterns: UI that asks the user to
+// carry the decisions to Claude by hand. Counted are the copying CODE, the
+// LABEL of such a control and the INSTRUCTION to the reader, never the bare
+// words: a concept about an app may well discuss its clipboard or its chat
+// ("Players paste a link into the team chat"), and the templates' own
+// attachment engine reads `ev.clipboardData` for file paste (#330).
+const COPY_CODE = /navigator\.clipboard|\.writeText\(|clipboard\.(?:write|read)(?:Text)?\(|execCommand\(\s*['"`]copy['"`]/i;
+const COPY_WORD = /\b(?:copy|paste|kopier\w*|einf(?:ü|ue)gen|zwischenablage|clipboard)\b/i;
+const FOR_CLAUDE = /entscheidung|decision|json|feedback|claude|\b(?:in den|(?:into|in|to)(?: the| this)?) chat\b/i;
+const LEAD = String.raw`^[^\p{L}]*(?:(?:please|now|then|just|simply|and|or|bitte|dann|jetzt|nun|einfach|danach|anschließend|und|oder)\s+)*`;
+const TO_CLAUDE = [
+  new RegExp(LEAD + String.raw`(?:copy|paste)\s+(?:it|this|that|them|these|everything|all|your|the\s+(?:json|text|block|decisions?|results?|output|markdown|prompt|answers?|feedback|following))(?!\p{L}).{0,80}?(?<!\p{L})(?:to|in|into)\s+(?:(?:the|this|our|your)\s+)?(?:claude|chat|conversation)(?!\p{L})`, 'iu'),
+  new RegExp(LEAD + String.raw`(?:kopier(?:e|en)?|füg(?:e|en)?)\s+(?:sie\s+)?(?:bitte\s+)?(?:es|dies\p{L}*|alles|deine?|ihre?|das(?=\s+(?:json|ergebnis|markdown|hier|in|und))|den\s+(?:text|block|prompt)|die\s+(?:entscheidung|antwort|auswahl)\p{L}*)(?!\p{L}).{0,80}?(?<!\p{L})(?:in|an)\s+(?:(?:den|diesen|unseren|das)\s+)?(?:claude|chat)`, 'iu'),
+];
+
+/** Scripts and inline handlers of a page: where copying code can run. */
+function pageCode(html) {
+  const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(m => m[1]);
+  const handlers = [...html.matchAll(/\son[a-z]+\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)].map(m => m[1] || m[2] || '');
+  return [...scripts, ...handlers].join('\n');
+}
+
+/** Labels of the page's buttons and links that offer to copy something for Claude. */
+function hasCopyLabel(html) {
+  const labels = [...html.matchAll(/<(button|a|summary)\b[^>]*>([\s\S]*?)<\/\1>/gi)].map(m => m[2].replace(/<[^>]*>/g, ' '));
+  for (const m of html.matchAll(/<input\b[^>]*\svalue=["']([^"']*)["']/gi)) labels.push(m[1]);
+  return labels.some(l => COPY_WORD.test(l) && FOR_CLAUDE.test(l));
+}
+
+/** A sentence that tells the reader to put the page's result into the chat. */
+function hasCopyInstruction(html) {
+  const text = html.replace(/<!--[\s\S]*?-->|<style\b[\s\S]*?<\/style>/gi, '\n')
+    .replace(/<\/?(?:b|strong|em|i|u|code|kbd|span|mark|a)\b[^>]*>/gi, '').replace(/<[^>]*>/g, '\n');
+  return text.split(/[.!?:;,\n"'`„“”]+|\s[–—]\s/).some(part => TO_CLAUDE.some(re => re.test(part)));
+}
+
 const FORBIDDEN = [
-  { re: /navigator\.clipboard|clipboard\.(write|read)(Text)?\(|copy (to|into) (the )?clipboard/i, why: 'clipboard copy (navigator.clipboard / clipboard.writeText / "copy to clipboard")' },
-  { re: /zwischenablage/i, why: '"Zwischenablage kopieren" copy UI' },
-  { re: /in den chat (ein|einf)/i, why: '"in den Chat einfügen" paste instruction' },
-  { re: /paste[^.\n]{0,24}chat/i, why: '"paste … into chat" instruction' },
+  { test: html => COPY_CODE.test(pageCode(html)), why: 'clipboard copy code (navigator.clipboard / writeText / execCommand("copy"))' },
+  { test: hasCopyLabel, why: 'a "copy the decisions / JSON for Claude" button (clipboard, "Zwischenablage")' },
+  { test: hasCopyInstruction, why: '"paste it into the chat" / "in den Chat einfügen" instruction to the reader' },
   // An unresolved locale key reaches the user as raw text
   // ("panel.submit_not_durable") exactly when a submit fails.
   { re: /showSubmitWarning\(\s*['"][a-z_]+\.[a-z_.]+['"]\s*\)/, why: 'unresolved locale key passed to showSubmitWarning — resolve it from the UI locale table' },
@@ -438,7 +464,7 @@ function findMissing(html) {
 /** Forbidden anti-patterns present in the html. */
 function findForbidden(html) {
   const body = html || '';
-  return FORBIDDEN.filter(f => f.re.test(body));
+  return FORBIDDEN.filter(f => (f.test ? f.test(body) : f.re.test(body)));
 }
 
 /**
