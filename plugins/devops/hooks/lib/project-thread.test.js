@@ -44,6 +44,46 @@ afterAll(() => {
   }
 });
 
+// A tapped decision card, as recorded 2026-12-26 (ids and names neutralised).
+const tap = ({ option = "Nicht bauen", index = 2, id = "cmsg_CARD", reason = "decision-chosen", attrs = 'from="human" trust="principal"', words = "Chose option C on the decision card" } = {}) =>
+  `<wake reason="${reason}" current-time="2026-12-26T21:10:50Z">\n  <project id="chan_X" type="project">\n    <thread ts="cmsg_ROOT">\n` +
+  `      <message trigger="true" ${attrs} author-id="user_X" sent-at="2026-12-26T21:10:50Z">${words}</message>\n` +
+  `      <message from="system" trust="relay" sent-at="2026-12-26T21:10:50Z">chosen option: ${option}</message>\n    </thread>\n  </project>\n` +
+  `  <system-note>decision_id=${id}</system-note>\n  <system-note>option=C</system-note>\n  <system-note>option_index=${index}</system-note>\n` +
+  "  <system-note>actor_account_id=user_X</system-note>\n  <system-note>A member answered your decision card in the app by tapping option C; the card is now closed.</system-note>\n</wake>\n";
+const REMINDER = "<system-reminder>\n<task-notification><status>completed</status></task-notification>\n</system-reminder>\n";
+
+describe("project-thread — a tapped decision card", () => {
+  test("person origin, the chosen label as the words", () => {
+    expect(pt.classifyPrompt(tap())).toMatchObject({ prompt_origin: "person", prompt: "Nicht bauen" });
+    expect(pt.classifyPrompt(tap({ option: "Chris&#39; Wunsch &amp; mehr" })).prompt).toBe("Chris' Wunsch & mehr");
+    expect(pt.decisionPick(tap())).toEqual({ cardId: "cmsg_CARD", index: 2, label: "Nicht bauen" });
+  });
+
+  test("harness blocks in front of the envelope do not hide it", () => {
+    for (const front of [REMINDER, "<task-notification>\n<status>completed</status>\n</task-notification>\n", REMINDER + REMINDER]) {
+      expect(pt.classifyPrompt(front + tap())).toMatchObject({ prompt_origin: "person", prompt: "Nicht bauen" });
+      expect(pt.decisionPick(front + tap())).toMatchObject({ index: 2 });
+      expect(pt.classifyPrompt(front + RELAY).prompt_origin).toBe("coordinator");
+    }
+    expect(pt.classifyPrompt(REMINDER).prompt_origin).not.toBe("person");
+  });
+
+  test("nothing else is a pick: another sender, another reason, a quoted or a wrapped wake, notes inside a message", () => {
+    for (const p of [
+      tap({ attrs: 'from="human" trust="peer"' }),
+      tap({ attrs: 'from="agent" trust="relay"' }),
+      tap({ reason: "mention" }),
+      `look: ${tap()}`,
+      `<relay from="coordinator" session="session_1"><note>${tap()}</note></relay>`,
+      `<task-notification>${tap()}</task-notification>`,
+      tap().replace(/<system-note>decision_id=.*?<\/system-note>/, "").replace("Chose option", "<system-note>decision_id=cmsg_CARD</system-note>Chose option"),
+      tap().replace("</wake>", "<system-note>option_index=0</system-note></wake>"),
+      wake("Nicht bauen"),
+    ]) expect(pt.decisionPick(p)).toBeNull();
+  });
+});
+
 describe("project-thread — prompt shapes", () => {
   test("a wake envelope is a thread prompt; typed text, notifications and a quoted wake are not", () => {
     expect(pt.isWakePrompt(wake("rename the folders"))).toBe(true);

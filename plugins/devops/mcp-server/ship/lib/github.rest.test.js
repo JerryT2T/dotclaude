@@ -6,7 +6,7 @@ vi.mock("node:child_process", () => ({
 }));
 
 import { execFileSync } from "node:child_process";
-import { createPR, mergePR, findExistingPR, watchPRChecks, markPRReady, getRemoteTagRest, useRestTransport, resetGhTransport } from "./github.js";
+import { compareCommits, releaseExists, createPR, mergePR, findExistingPR, watchPRChecks, markPRReady, getRemoteTagRest, useRestTransport, resetGhTransport } from "./github.js";
 import { isPermanentPushError, tagHandoff } from "./tag-handoff.js";
 
 const PROXY_REFUSAL = Object.assign(new Error("gh failed"), { stderr: "GraphQL: request rejected by the GitHub proxy" });
@@ -197,6 +197,41 @@ describe("watchPRChecks over REST", () => {
     expect(watchPRChecks(5, {}, opts())).toMatchObject({ status: "failed", error: expect.stringContaining("lint") });
   });
 
+  const pagesOf = (list, key, total) => (ep) => {
+    const page = Number(/[?&]page=(\d+)/.exec(ep)?.[1] || 1);
+    const size = Number(/per_page=(\d+)/.exec(ep)?.[1] || 30);
+    return { ...(total && { total_count: list.length }), [key]: list.slice((page - 1) * size, page * size) };
+  };
+  const paged = (runs, statuses, total = true) => route({
+    "gh api": (args) => {
+      const ep = args.find((a) => a.startsWith("repos/"));
+      if (/check-runs/.test(ep)) return pagesOf(runs, "check_runs", total)(ep);
+      if (/\/status/.test(ep)) return pagesOf(statuses, "statuses", total)(ep);
+      return { head: { sha: "1".repeat(40) } };
+    },
+  });
+  const green = (n) => Array.from({ length: n }, (_, i) => ({ id: i, name: `c${i}`, status: "completed", conclusion: "success" }));
+  const ok = (n) => Array.from({ length: n }, (_, i) => ({ id: i, context: `s${i}`, state: "success" }));
+
+  test.each([true, false])("a red check behind the first page fails the wait (total_count sent: %s)", (total) => {
+    paged([...green(100), { id: 100, name: "last", status: "completed", conclusion: "failure" }], [], total);
+    expect(watchPRChecks(5, {}, opts())).toMatchObject({ status: "failed", error: expect.stringContaining("last") });
+    paged(green(1), [...ok(120), { id: 999, context: "deploy", state: "failure" }], total);
+    expect(watchPRChecks(5, {}, opts())).toMatchObject({ status: "failed", error: expect.stringContaining("deploy") });
+  });
+
+  test("a second page that fails, or a list shorter than GitHub's count, is unknown and never passed", () => {
+    const first = { total_count: 101, check_runs: green(100) };
+    for (const second of [Object.assign(new Error("x"), { stderr: "gh: Forbidden (HTTP 403)" }), { total_count: 101, check_runs: [] }, {}]) {
+      route({ "gh api": (args) => {
+        const ep = args.find((a) => a.startsWith("repos/"));
+        if (/check-runs/.test(ep)) return /[?&]page=1$/.test(ep) ? first : second;
+        return /\/status/.test(ep) ? { statuses: [] } : { head: { sha: "1".repeat(40) } };
+      } });
+      expect(watchPRChecks(5, {}, opts()).status).toBe("probe-error");
+    }
+  });
+
   test("a failing commit status counts too", () => {
     api(() => [], [{ context: "deploy", state: "failure" }]);
     expect(watchPRChecks(5, {}, opts()).status).toBe("failed");
@@ -236,6 +271,26 @@ describe("the tag the proxy refuses goes to the owner hand-off", () => {
     expect(h.runWhere).toMatch(/local clone/);
     expect(h.commands).toContain("git push origin alpha/v1.2.3");
     expect(tagHandoff({ channelTag: "alpha/v1.2.3", channel: "alpha", version: "1.2.3", base: "main", permanent: true, cloud: false }).runWhere).toBeUndefined();
+  });
+});
+
+describe("releaseExists and compareCommits", () => {
+  const fail = (stderr) => Object.assign(new Error("gh failed"), { stderr });
+  test.each(["", "true"])("only GitHub's own answer means there is no release (cloud: '%s')", (cloud) => {
+    vi.stubEnv("CLAUDE_CODE_REMOTE", cloud);
+    route({ "gh": fail(cloud ? "gh: Not Found (HTTP 404)" : "release not found") });
+    expect(releaseExists("v1.0.0")).toBe(false);
+    route({ "gh": fail("error connecting to api.github.com") });
+    expect(() => releaseExists("v1.0.0")).toThrow();
+    route({ "gh": { id: 1 } });
+    expect(releaseExists("v1.0.0")).toBe(true);
+  });
+
+  test("a comparison without a status throws", () => {
+    route({ "gh api": { status: "ahead" } });
+    expect(compareCommits("abc", "main")).toBe("ahead");
+    route({ "gh api": {} });
+    expect(() => compareCommits("abc", "main")).toThrow();
   });
 });
 

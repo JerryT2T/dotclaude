@@ -55,6 +55,7 @@ function repo(over = {}) {
     if (a === `config --get branch.${BRANCH}.remote`) return s.remote;
     if (a === `config --get branch.${BRANCH}.merge`) return s.upstream;
     if (a.startsWith("fetch")) { fetched = true; return ""; }
+    if (a === `ls-remote origin refs/heads/${BRANCH}`) return s.remoteBranch ? `${s.remoteBranch}\trefs/heads/${BRANCH}` : "";
     if (a === `rev-parse --verify --quiet refs/remotes/origin/${BRANCH}`) return fetched ? s.remoteBranch : s.pushed;
     if (a === "rev-parse HEAD") return s.head;
     if (a === "rev-parse --verify --quiet refs/remotes/origin/main") return s.base;

@@ -100,6 +100,10 @@ function ok(extra) {
   process.exit(0);
 }
 
+function currentSessionId() {
+  return process.env.CLAUDE_CODE_SESSION_ID || process.env.CLAUDE_SESSION_ID || '';
+}
+
 function sentinelFileFor(taskName) {
   return path.join(os.tmpdir(), `${SENTINEL_PREFIX}${taskName}${SENTINEL_SUFFIX}`);
 }
@@ -151,7 +155,9 @@ function listSentinels() {
  * hll-overlay run as done).
  *
  * Pure function (no fs) so it is unit-testable:
- *   1. Single sentinel → that one (single-session fast path, cwd-drift safe).
+ *   1. Single sentinel → that one (single-session fast path, cwd-drift safe),
+ *      unless it names another session and the cwd is outside its project —
+ *      a session without a watchdog of its own must not take that one.
  *   2. Multiple → candidates whose flagPath directory equals the cwd or is an
  *      ancestor of it (Step 8 runs from the project/worktree root the flag
  *      belongs to); the deepest such directory wins.
@@ -161,11 +167,15 @@ function listSentinels() {
  *
  * @param {Array<{file:string, data:object}>} sentinels
  * @param {string} cwd
+ * @param {string} [sessionId] the calling session, '' when unknown
  * @returns {{match: {file:string, data:object}|null, candidates: Array}}
  */
-function pickSentinel(sentinels, cwd) {
+function pickSentinel(sentinels, cwd, sessionId = currentSessionId()) {
   if (!sentinels.length) return { match: null, candidates: [] };
-  if (sentinels.length === 1) return { match: sentinels[0], candidates: sentinels };
+  const owner = sentinels[0].data?.sessionId;
+  if (sentinels.length === 1 && !(owner && sessionId && owner !== sessionId)) {
+    return { match: sentinels[0], candidates: sentinels };
+  }
   const norm = (p) => path.resolve(p).toLowerCase().replace(/[\\/]+$/, '');
   const cwdN = norm(cwd);
   const scored = sentinels
@@ -563,7 +573,7 @@ function runRegister(args) {
     '﻿' + buildRecoveryScript({
       action, hours, flagPath, stalledPath, recoveryFlagPath, workingDir, resumePrompt, taskName,
       // The run that registers this task is the one it watches.
-      sessionId: process.env.CLAUDE_CODE_SESSION_ID || process.env.CLAUDE_SESSION_ID || '',
+      sessionId: currentSessionId(),
     }), 'utf8');
 
   // Register via the PowerShell ScheduledTasks module rather than `schtasks /SD /ST`:
@@ -590,6 +600,7 @@ function runRegister(args) {
     fireAt: fireAt.toISOString(),
     hours,
     action,
+    sessionId: currentSessionId(),
     ...(action === 'resume' ? { resumePrompt } : {}),
   }, null, 2));
 
@@ -612,8 +623,8 @@ function runFlag(args) {
         fail('No flag-path supplied and no sentinel found ' +
           '(call register first, or pass an explicit path).');
       }
-      fail('Multiple watchdog sentinels exist (parallel autonomous sessions) ' +
-        'and none matches the current directory unambiguously — pass the flag ' +
+      fail('No watchdog sentinel matches this session and directory ' +
+        'unambiguously (other or parallel autonomous sessions) — pass the flag ' +
         'path explicitly. Candidates: ' +
         candidates.map((c) => c.data.flagPath).join(' | '));
     }
@@ -633,8 +644,8 @@ function resolveSentinelOrFail(sentinels, what) {
   const { match, candidates } = pickSentinel(sentinels, process.cwd());
   if (match) return match;
   if (!candidates.length) return null;
-  fail(`Multiple watchdog sentinels exist (parallel autonomous sessions) and ` +
-    `none matches the current directory unambiguously — pass the ${what} ` +
+  fail(`No watchdog sentinel matches this session and directory ` +
+    `unambiguously (other or parallel autonomous sessions) — pass the ${what} ` +
     `explicitly. Candidates: ` +
     candidates.map((c) => `${c.data.taskName} → ${c.data.flagPath}`).join(' | '));
 }

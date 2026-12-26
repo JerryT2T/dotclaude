@@ -20,6 +20,10 @@
  *   history (github: force-with-lease push) or deleted as dated folders — only
  *   AFTER the new state was delivered, and in folders only with our marker file.
  *
+ *   A git repo nested in ~/.claude (a cloned skill) is left out as a whole and
+ *   reported with its origin URL and local-only work (lib/nested-repos.js);
+ *   the run still counts as successful.
+ *
  *   Safety model, strictest first: (1) the generated .gitignore is
  *   deny-by-default; (2) a code-level denylist unstages secret-looking paths
  *   even if the .gitignore was edited; (3) symlinks/junctions are never
@@ -58,6 +62,7 @@ const config = require('../hooks/lib/devops-config');
 const scheduler = require('./lib/scheduler');
 const desktopNotify = require('./lib/desktop-notify');
 const backupScan = require('./lib/backup-scan');
+const nestedRepos = require('./lib/nested-repos');
 
 const JOB_NAME = 'home-backup';
 const JOB_TIME = '12:30';
@@ -222,15 +227,18 @@ function hitsFingerprint(hits) {
   return crypto.createHash('sha256').update(keys.join('\n')).digest('hex');
 }
 
-function writeReport(ctx, kind, message, hits = [], fingerprint = null) {
-  const report = { generatedAt: ctx.now().toISOString(), kind, message, hits, ...(fingerprint && { fingerprint }) };
+function writeReport(ctx, kind, message, hits = [], fingerprint = null, excluded = []) {
+  const report = { generatedAt: ctx.now().toISOString(), kind, message, hits, ...(fingerprint && { fingerprint }), ...(excluded.length && { excluded }) };
   const txt = [
     `Home-Backup ${{ blocked: 'blockiert', partial: 'teilweise gesichert', warning: 'Warnung' }[kind] || 'fehlgeschlagen'}: ${message}`,
     '',
-    ...hits.map((h) => `${h.file}${h.line ? `:${h.line}` : ''}  ${h.rule}`),
-    '',
-    'Werte werden nie gespeichert. Entfernen/schwärzen oder bewusst in ~/.claude/.backupallow erlauben.',
-    '',
+    ...(hits.length ? [
+      ...hits.map((h) => `${h.file}${h.line ? `:${h.line}` : ''}  ${h.rule}`),
+      '',
+      'Werte werden nie gespeichert. Entfernen/schwärzen oder bewusst in ~/.claude/.backupallow erlauben.',
+      '',
+    ] : []),
+    ...(excluded.length ? [...excluded.map(nestedRepos.describeLine), ''] : []),
   ].join('\n');
   fs.mkdirSync(claudeDir(ctx), { recursive: true });
   fs.writeFileSync(inClaude(ctx, REPORT_JSON), `${JSON.stringify(report, null, 2)}\n`);
@@ -277,9 +285,24 @@ function unstage(ctx, files) {
   if (left.length) throw new Error(`${left.length} blocked file(s) are still staged after git reset`);
 }
 
-/** `git add -A`, then drop denylisted and symlinked paths; returns the final staged entries. */
-function stage(ctx) {
-  const add = git(ctx, ['add', '-A']);
+function lsFiles(ctx, args) {
+  const r = git(ctx, ['ls-files', '-z', ...args]);
+  if (r.status !== 0) throw new Error(`git ls-files failed: ${oneLine(r.stderr)}`);
+  return r.stdout.split('\0').filter(Boolean);
+}
+
+/** Files git sees (tracked + untracked, ignore rules applied) and the nested repos among them. */
+function survey(ctx) {
+  const listed = [...new Set(lsFiles(ctx, ['--cached', '--others', '--exclude-standard']))];
+  const nested = nestedRepos.findNestedRepos(claudeDir(ctx), listed, lsFiles(ctx, ['--cached']));
+  const outside = (f) => !f.endsWith('/') && !nested.some((n) => f === n.path || f.startsWith(`${n.path}/`));
+  return { files: listed.filter(outside), nested };
+}
+
+/** `git add -A` without `nested` folders, then drop denylisted and symlinked paths; returns the final staged entries. */
+function stage(ctx, nested) {
+  const exclude = nested.map((n) => `:(exclude,literal)${n.path}`);
+  const add = git(ctx, ['add', '-A', ...(exclude.length ? ['--', '.', ...exclude] : [])]);
   if (add.status !== 0) throw new Error(`git add failed: ${oneLine(add.stderr)}`);
   let entries = stagedEntries(ctx);
   const refused = entries
@@ -340,9 +363,7 @@ function scanBlobs(blobs, allow) {
 
 /** Files a dry run would consider: tracked + untracked, ignore rules and denylist applied. */
 function candidateFiles(ctx) {
-  const r = git(ctx, ['ls-files', '-z', '--cached', '--others', '--exclude-standard']);
-  if (r.status !== 0) throw new Error(`git ls-files failed: ${oneLine(r.stderr)}`);
-  return [...new Set(r.stdout.split('\0').filter(Boolean))]
+  return survey(ctx).files
     .filter((f) => !isDenied(f) && !pathHasSymlink(ctx, f) && fs.existsSync(path.join(claudeDir(ctx), f)));
 }
 
@@ -628,6 +649,16 @@ function notifyFindings(ctx, seen, fingerprint, body) {
   ctx.notify({ title: 'Home-Backup', body: `${body} — siehe ~/.claude/${REPORT_TXT}` });
 }
 
+/** One toast when the set of left-out repos (or their origins) changes — not daily. */
+function notifyExcluded(ctx, excluded) {
+  const fingerprint = excluded.length
+    ? crypto.createHash('sha256').update(excluded.map((e) => `${e.path}\n${e.origin}`).join('\n')).digest('hex')
+    : null;
+  if (fingerprint === (readState(ctx).excludedFingerprint || null)) return;
+  writeState(ctx, { excludedFingerprint: fingerprint });
+  if (fingerprint) ctx.notify({ title: 'Home-Backup', body: `${excluded.length} Ordner mit eigenem Git-Repo nicht gesichert — siehe ~/.claude/${REPORT_TXT}` });
+}
+
 /** Refresh our own generated .gitignore when the allowlist grew; a hand-made one stays untouched. */
 function syncGitignore(ctx) {
   const file = inClaude(ctx, '.gitignore');
@@ -643,8 +674,11 @@ function runOnce(ctx, s) {
   syncGitignore(ctx);
 
   let entries;
+  let excluded;
   try {
-    entries = stage(ctx);
+    const { nested } = survey(ctx);
+    entries = stage(ctx, nested);
+    excluded = nested.map((n) => nestedRepos.describeRepo(ctx.run, claudeDir(ctx), n));
   } catch (e) {
     git(ctx, ['reset', '-q']);
     return fail(ctx, 'stage', e.message);
@@ -668,7 +702,7 @@ function runOnce(ctx, s) {
       if (!rest.length) {
         git(ctx, ['reset', '-q']);
         const fingerprint = hitsFingerprint(hits);
-        writeReport(ctx, 'blocked', `${hits.length} Funde`, hits, fingerprint);
+        writeReport(ctx, 'blocked', `${hits.length} Funde`, hits, fingerprint, excluded);
         appendLog(ctx, 'blocked', `${hits.length} hits`);
         notifyFindings(ctx, seen, fingerprint, `Home-Backup blockiert: ${hits.length} Funde`);
         return { code: 1, status: 'blocked', hits, lines: [`home-backup: blocked, ${hits.length} hits — see ~/.claude/${REPORT_TXT}`] };
@@ -704,27 +738,35 @@ function runOnce(ctx, s) {
 
   clearReport(ctx);
   writeState(ctx, { lastBackupAt: ctx.now().toISOString() });
-  const warnNote = warnings.length ? ` warnings: ${warnings.join(' | ')}` : '';
+  notifyExcluded(ctx, excluded);
+  const excludedNote = excluded.length ? `${excluded.length} Ordner mit eigenem Git-Repo nicht gesichert` : '';
+  const excludedLines = excluded.map((e) => `home-backup: ${nestedRepos.describeLine(e)}`);
+  const warnNote = [
+    warnings.length ? ` warnings: ${warnings.join(' | ')}` : '',
+    excluded.length ? ` excluded repos: ${excluded.map((e) => e.path).join(', ')}` : '',
+  ].join('');
   if (partial) {
     const fingerprint = hitsFingerprint(partial);
     const skippedFiles = new Set(partial.map((h) => h.file)).size;
-    writeReport(ctx, 'partial', `${skippedFiles} Dateien übersprungen (${partial.length} Funde), der Rest ist gesichert${warnNote}`, partial, fingerprint);
+    writeReport(ctx, 'partial', `${skippedFiles} Dateien übersprungen (${partial.length} Funde), der Rest ist gesichert${warnNote}`, partial, fingerprint, excluded);
     appendLog(ctx, 'partial', `${entries.length} files → ${target}, ${skippedFiles} skipped${warnNote}`);
     notifyFindings(ctx, seen, fingerprint, `Home-Backup teilweise: ${skippedFiles} Dateien übersprungen (${partial.length} Funde)`);
     return {
       code: 0, status: 'partial', files: entries.length, hits: partial,
-      lines: [`home-backup: partial, ${skippedFiles} files skipped (${partial.length} hits) — see ~/.claude/${REPORT_TXT}`],
+      lines: [`home-backup: partial, ${skippedFiles} files skipped (${partial.length} hits) — see ~/.claude/${REPORT_TXT}`, ...excludedLines],
     };
   }
   writeState(ctx, { lastSuccessAt: ctx.now().toISOString() });
-  if (warnings.length) writeReport(ctx, 'warning', warnings.join(' | '));
+  if (warnings.length || excluded.length) {
+    writeReport(ctx, 'warning', [excludedNote, ...warnings].filter(Boolean).join(' | '), [], null, excluded);
+  }
   if (entries.length) {
     const status = target === 'github' ? 'pushed' : 'delivered';
     appendLog(ctx, status, `${entries.length} files → ${target}${warnNote}`);
-    return { code: 0, status, files: entries.length, warnings, lines: [] };
+    return { code: 0, status, files: entries.length, warnings, lines: excludedLines };
   }
   appendLog(ctx, delivered ? 'pushed-pending' : 'unchanged', warnNote.trim());
-  return { code: 0, status: 'unchanged', warnings, lines: [] };
+  return { code: 0, status: 'unchanged', warnings, lines: excludedLines };
 }
 
 /** Exclusive run: a run started while another one works only asks it for one more pass. */
@@ -956,7 +998,7 @@ function status(opts = {}) {
   const registered = scheduler.isRegistered(JOB_NAME, schedulerIo(ctx));
   const last = lastLogLine(ctx);
   const report = fs.existsSync(inClaude(ctx, REPORT_TXT));
-  const hits = (readJsonSafe(inClaude(ctx, REPORT_JSON)) || {}).hits;
+  const { hits, excluded } = readJsonSafe(inClaude(ctx, REPORT_JSON)) || {};
   const found = Array.isArray(hits) ? hits : [];
   const skipped = new Set(found.map((h) => h.file)).size;
   const lines = [
@@ -969,6 +1011,7 @@ function status(opts = {}) {
     `last run: ${last || '(none)'}`,
     ...(report ? [`open report: ~/.claude/${REPORT_TXT}`] : []),
     ...(skipped ? [`left out: ${skipped} files (${found.length} hits)`, ...found.map((h) => `  ${h.file}${h.line ? `:${h.line}` : ''} (${h.rule})`)] : []),
+    ...(Array.isArray(excluded) ? excluded.map((e) => `  ${nestedRepos.describeLine(e)}`) : []),
   ];
   return { code: 0, status: 'ok', settings: s, registered, last, lines };
 }
@@ -1005,6 +1048,10 @@ function main(argv = process.argv.slice(2)) {
       '',
     ].join('\n'));
     return 2;
+  }
+  if ((command === 'setup' || command === 'disable') && require('../hooks/lib/environment').isCloud()) {
+    process.stderr.write(`${require('../hooks/lib/cloud-profile').lost('the backup job')}\n`);
+    return 1;
   }
   let result;
   try {

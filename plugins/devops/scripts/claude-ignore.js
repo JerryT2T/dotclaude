@@ -23,6 +23,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const ri = require('../hooks/lib/runtime-ignores');
+const { parseDotenv } = require('./lib/dotenv');
 
 function gitPaths(repo) {
   const out = execFileSync('git', ['rev-parse', '--show-toplevel', '--git-common-dir'], { windowsHide: true,
@@ -108,12 +109,7 @@ function findSecretFiles(root, maxDepth = 4) {
 
 /** KEY names of a dotenv text, in order, deduplicated. */
 function dotenvKeys(text) {
-  const keys = [];
-  for (const line of String(text).replace(/\r\n/g, '\n').split('\n')) {
-    const m = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_.-]*)\s*=/.exec(line);
-    if (m && !keys.includes(m[1])) keys.push(m[1]);
-  }
-  return keys;
+  return [...new Set(parseDotenv(text).entries.map((e) => e.name))];
 }
 
 /** The JSON value with every leaf blanked — structure and key names only. */
@@ -139,7 +135,9 @@ function writeEnvExamples(repo) {
     if (f.kind === 'dotenv') {
       const dir = path.dirname(f.file);
       if (!byDir.has(dir)) byDir.set(dir, []);
-      for (const k of dotenvKeys(read(f.file) || '')) if (!byDir.get(dir).includes(k)) byDir.get(dir).push(k);
+      const { entries, unclosed } = parseDotenv(read(f.file) || '');
+      for (const { name } of entries) if (!byDir.get(dir).includes(name)) byDir.get(dir).push(name);
+      if (unclosed) skipped.push({ file: f.file, reason: 'unclosed quote or PEM block — later keys left out' });
     } else if (f.kind === 'json') {
       const target = f.file.replace(/\.local\.json$/, '.example.json');
       if (fs.existsSync(target)) { skipped.push({ file: target, reason: 'exists' }); continue; }

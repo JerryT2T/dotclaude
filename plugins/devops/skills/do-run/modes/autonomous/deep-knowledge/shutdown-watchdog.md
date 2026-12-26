@@ -352,15 +352,16 @@ stands down. The watchdog only writes `AUTONOMOUS-STALLED.txt` when Step 7/8 was
 
 Command (only when writing the flag) — **run it from the project root and omit
 the path** so the script resolves this session's own sentinel (single sentinel →
-used directly; multiple parallel sessions → the one whose flag directory
-contains the cwd):
+used directly, unless another session registered it and the cwd lies outside its
+project; multiple parallel sessions → the one whose flag directory contains the
+cwd):
 
 ```bash
 node "{PLUGIN_ROOT}/scripts/autonomous-watchdog.js" flag
 ```
 
-If it fails with "Multiple watchdog sentinels exist … none matches the current
-directory unambiguously", do NOT guess — pass this run's flag path explicitly
+If it fails with "No watchdog sentinel matches this session and directory
+unambiguously", do NOT guess — pass this run's flag path explicitly
 (`flag "$FLAG_PATH"` from Step 4d). The hard failure is intentional: writing the
 flag into a sibling session's project would silently mute that session's
 watchdog.

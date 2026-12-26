@@ -76,6 +76,7 @@ const MACHINE_PATTERNS = [
   /^\s*AUTONOMOUS_AUTOSTART\s*:/i,
   /^\s*AUTONOMOUS_RESUME\s*:/i,
   /^\s*RUN_BACKLOG_AUTOSTART\s*:/i,
+  /^\s*QUEUE_RESUME\s*:/i, // the wake-up of a cloud run (scripts/task-queue.js)
   // Copies of prompt.flow.silent-turn's SCHEDULED_TASK_PATTERN and
   // MACHINE_TURN_PATTERN (parity test in batch-state.test.js). Without them a
   // background agent's completion notice was collected as a note — blocked,

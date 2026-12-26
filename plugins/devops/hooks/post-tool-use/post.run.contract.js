@@ -43,10 +43,12 @@
 require('../lib/plugin-guard');
 
 function announcement(h, RC) {
-  const from = h.source === 'machine' ? 'a machine prompt (autostart)' : 'the click-through defaults — the do-run answers were not found';
+  const from = h.source === 'machine' ? 'a machine prompt (autostart)' : `the click-through defaults — ${h.cards && [...(h.cards.pending || []), ...(h.cards.unread || [])].length ? 'not every do-run decision card has a readable answer' : 'the do-run answers were not found'}`;
+  const cards = h.source === 'fallback' && h.cards ? require('../lib/run-contract-cards').cardNote(h.cards, RC.rearmHint()) : '';
   return [
     `[run-contract] A run contract was armed from ${from}: ${RC.chosenLine(h)}.`,
     'Its gates now refuse edits, commits, ship_release and final cards that walk past an open obligation.',
+    ...(cards ? [cards] : []),
     `Wrong choice? Re-arm: ${RC.rearmHint()}`,
     `Not a run at all: node "${RC.LIB_PATH}" done`,
   ].join('\n');

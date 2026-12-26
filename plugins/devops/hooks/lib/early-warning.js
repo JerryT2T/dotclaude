@@ -8,6 +8,12 @@
  *   available, otherwise the remote heads — and compares changed hunks with
  *   this worktree's own, so a clash is known long before the ship.
  *
+ *   On each side only what the branch itself changed counts: measured from its
+ *   own merge base with the base branch (never what it got from there), after
+ *   the fork between the two, and only while it still differs from the base.
+ *   Both sides are expressed in the line numbers of the current base tip. A
+ *   branch whose content already landed is silent.
+ *
  *   NO pushes, ever. Read-only apart from fetching the candidate heads into
  *   their remote-tracking refs. Silent without a remote or gh; a probe that
  *   cannot run yields nothing. Never blocks.
@@ -22,6 +28,7 @@
  *     scan(cwd, { run?, ghJson?, fetch? }) -> string[]        warning lines (pure of state files)
  *     regionsOverlap(ownRanges, theirRanges) -> [[from,to]]
  *     parseRanges(unifiedZeroDiff) -> { [file]: [[from,to]] } old-side line ranges
+ *     toNewSide(range, hunks) -> [from,to]                   carry a range across a diff
  *     maybeStart(cwd, { tmpdir?, spawn?, now?, force? }) -> boolean
  *     takeWarning(cwd, { tmpdir? }) -> string | null
  *
@@ -36,11 +43,13 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const { keyFor } = require('./git-sync-bg');
 const { ghCommand } = require('../../scripts/lib/gh');
+const { contentInBase } = require('../../scripts/lib/content-landed');
 
 const FLOOR_MS = 30 * 60 * 1000;
 const PREFIX = 'dotclaude-devops-early-warning';
 const MAX_CANDIDATES = 15;
 const MAX_LINES = 3;
+const MAX_BASE_COMMITS = 30;
 
 const throttleFile = (cwd, tmpdir = os.tmpdir()) => path.join(tmpdir, `${PREFIX}-throttle-${keyFor(cwd)}`);
 const resultFile = (cwd, tmpdir = os.tmpdir()) => path.join(tmpdir, `${PREFIX}-result-${keyFor(cwd)}`);
@@ -59,22 +68,44 @@ function defaultRun(cwd) {
   };
 }
 
-/** Old-side line ranges per file from a `git diff -U0` text. An insertion counts as a one-line range at its anchor. */
-function parseRanges(diff) {
+/** A -U0 side as a line range; an empty side is the point between two lines. */
+const span = (start, len) => (len === 0 ? [start, start + 1] : [start, start + len - 1]);
+
+/** Hunks per file of a `git diff -U0` text. */
+function parseHunks(diff) {
   const out = {};
   let file = null;
   for (const line of String(diff || '').split(/\r?\n/)) {
     const f = /^\+\+\+ b\/(.+)$/.exec(line);
     if (f) { file = f[1]; continue; }
     if (line.startsWith('+++ /dev/null')) { file = null; continue; }
-    const h = /^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@/.exec(line);
+    const h = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
     if (h && file) {
-      const start = Number(h[1]);
-      const len = h[2] === undefined ? 1 : Number(h[2]);
-      (out[file] = out[file] || []).push(len === 0 ? [start, start + 1] : [start, start + len - 1]);
+      (out[file] = out[file] || []).push({
+        a: Number(h[1]), al: h[2] === undefined ? 1 : Number(h[2]),
+        b: Number(h[3]), bl: h[4] === undefined ? 1 : Number(h[4]),
+      });
     }
   }
   return out;
+}
+
+/** Old-side line ranges per file from a `git diff -U0` text. An insertion counts as a one-line range at its anchor. */
+function parseRanges(diff) {
+  return Object.fromEntries(Object.entries(parseHunks(diff)).map(([f, hs]) => [f, hs.map((h) => span(h.a, h.al))]));
+}
+
+/** An old-side range of a diff in the new side's line numbers. */
+function toNewSide([from, to], hunks) {
+  const at = (line) => {
+    let shift = 0;
+    for (const h of hunks || []) {
+      if (h.al > 0 && line >= h.a && line < h.a + h.al) return span(h.b, h.bl);
+      if (h.al > 0 ? h.a + h.al <= line : h.a < line) shift += h.bl - h.al;
+    }
+    return [line + shift, line + shift];
+  };
+  return [at(from)[0], at(to)[1]];
 }
 
 /** The parts of two range lists that intersect (touching an insertion point counts). */
@@ -111,6 +142,46 @@ function candidates(run, ghJson, branch) {
     .slice(0, MAX_CANDIDATES).map((head) => ({ head, pr: null, author: null }));
 }
 
+const diffHunks = (git, from, to) => parseHunks(git(['diff', '-U0', '--no-color', '--no-renames', from, to]).out);
+
+/**
+ * What `tip` itself changed and has not landed, as ranges in `baseRef`'s line
+ * numbers. `fork` is where the two compared branches part: what they already
+ * share (a stacked branch) is not a clash.
+ */
+function ownRegions(git, tip, baseRef, fork) {
+  const mb = git(['merge-base', tip, baseRef]).out.trim();
+  if (!mb) return {};
+  const own = diffHunks(git, mb, tip);
+  const sinceFork = diffHunks(git, fork, tip);
+  const moved = diffHunks(git, mb, baseRef);
+  const unlanded = diffHunks(git, baseRef, tip);
+  const out = {};
+  for (const [file, hunks] of Object.entries(own)) {
+    const after = (sinceFork[file] || []).map((h) => span(h.b, h.bl));
+    const differs = (unlanded[file] || []).map((h) => span(h.a, h.al));
+    const ranges = hunks
+      .filter((h) => regionsOverlap([span(h.b, h.bl)], after).length)
+      .map((h) => toNewSide(span(h.a, h.al), moved[file]))
+      .filter((r) => regionsOverlap([r], differs).length);
+    if (ranges.length) out[file] = ranges;
+  }
+  return out;
+}
+
+/**
+ * Whether the content of `tip` reached the base: at its tip, or at a commit on
+ * the way there (main may have edited the same lines since the squash).
+ */
+function hasLanded(cwd, git, tip, baseRef) {
+  if (contentInBase(cwd, tip, baseRef).landed) return true;
+  const mb = git(['merge-base', tip, baseRef]).out.trim();
+  if (!mb) return false;
+  return git(['rev-list', '--first-parent', `--max-count=${MAX_BASE_COMMITS}`, `${mb}..${baseRef}`]).out
+    .split(/\s+/).filter(Boolean)
+    .some((c) => contentInBase(cwd, tip, c).landed);
+}
+
 /**
  * @param {string} cwd
  * @param {{run?: Function, ghJson?: boolean, fetch?: boolean}} [opts]
@@ -129,6 +200,9 @@ function scan(cwd, opts = {}) {
     if (!base || base === branch) return [];
 
     const list = candidates(run, opts.ghJson !== false, branch).filter((c) => c.head !== base);
+    const baseRef = `refs/remotes/origin/${base}`;
+    if (list.length && opts.fetch !== false) git(['fetch', 'origin', `+refs/heads/${base}:${baseRef}`, '--quiet'], 30000);
+    if (!git(['rev-parse', '--verify', '--quiet', baseRef]).out.trim()) return [];
     const lines = [];
     for (const c of list) {
       const ref = `refs/remotes/origin/${c.head}`;
@@ -137,13 +211,13 @@ function scan(cwd, opts = {}) {
       const mb = git(['merge-base', 'HEAD', ref]);
       if (!mb.ok || !mb.out.trim()) continue;
       const fork = mb.out.trim();
-      const own = parseRanges(git(['diff', '-U0', '--no-color', '--no-renames', fork, 'HEAD']).out);
-      const theirs = parseRanges(git(['diff', '-U0', '--no-color', '--no-renames', fork, ref]).out);
-      const shared = Object.keys(own).filter((f) => theirs[f]);
-      const clashes = shared
+      const own = ownRegions(git, 'HEAD', baseRef, fork);
+      if (!Object.keys(own).length) continue;
+      const theirs = ownRegions(git, ref, baseRef, fork);
+      const clashes = Object.keys(own).filter((f) => theirs[f])
         .map((f) => ({ file: f, hits: regionsOverlap(own[f], theirs[f]) }))
         .filter((s) => s.hits.length);
-      if (!clashes.length) continue;
+      if (!clashes.length || hasLanded(cwd, git, ref, baseRef)) continue;
       const mt = git(['merge-tree', '--write-tree', '--no-messages', 'HEAD', ref]);
       const conflicts = mt.ok === false && mt.status === 1;
       const who = c.pr ? `PR #${c.pr}${c.author ? ` (${c.author})` : ''}` : `branch ${c.head}`;
@@ -211,4 +285,4 @@ if (require.main === module && process.argv.includes('--scan')) {
   process.exit(0);
 }
 
-module.exports = { FLOOR_MS, scan, parseRanges, regionsOverlap, maybeStart, takeWarning, throttleFile, resultFile, seenFile };
+module.exports = { FLOOR_MS, scan, parseRanges, toNewSide, regionsOverlap, maybeStart, takeWarning, throttleFile, resultFile, seenFile };

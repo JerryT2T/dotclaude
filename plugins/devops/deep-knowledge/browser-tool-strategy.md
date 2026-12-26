@@ -53,7 +53,9 @@ Playwright. Fall through silently — no "extension not connected" message.
 
 Set `$BROWSER_TOOL` to `pane`, `chrome-mcp` or `playwright` (the value `preview`
 from older skills means `pane`). None responds → show the block below and abort
-the browser part of the task. **Never** fall back to computer-use for a page
+the browser part of the task. **Cloud container** (`CLAUDE_CODE_REMOTE=true`) is the exception: none of
+the three is needed, run `node "{PLUGIN_ROOT}/scripts/ui-check.js" <url|file>` and report it as checked
+headless. **Never** fall back to computer-use for a page
 that has a DOM: browsers are read-only tier in computer-use.
 
 ```

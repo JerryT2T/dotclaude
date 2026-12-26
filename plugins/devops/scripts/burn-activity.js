@@ -92,7 +92,9 @@ const SOURCE_RANK = { default: 0, watcher: 1, preset: 2, answer: 3 };
  * user had armed minutes before (2026-12-12): an answer now has to show them.
  */
 const KEEP_ON_RE = /an\s?lassen|lass\s+(ihn|es|den\s+(pc|rechner|computer))\s+an\b|anbleiben|bleibt\s+an|nicht\s+aus(machen|schalten)\b|nicht\s+(herunter|runter)\s?fahren|keep\s+(it|the\s+(pc|computer|machine))\s+on|leave\s+(it|the\s+(pc|computer|machine))\s+on|don'?t\s+shut|no\s+shutdown|^\s*(2|option\s*2|🟢.*)\s*[.!]?\s*$/i;
-const quotesKeepOn = (quote) => typeof quote === 'string' && KEEP_ON_RE.test(quote);
+// "PC nicht anlassen" contains "anlassen": negated keep-on phrases are cut out before the match.
+const NEGATED_KEEP_ON_RE = /\b(nicht|nie(mals)?)\s+(mehr\s+)?(an\s?lassen|anbleiben|an\s+bleiben)|\b(don'?t|do\s+not|never)\s+(keep|leave)\s+(it|the\s+(pc|computer|machine))\s+on/gi;
+const quotesKeepOn = (quote) => typeof quote === 'string' && KEEP_ON_RE.test(quote.replace(NEGATED_KEEP_ON_RE, ' '));
 
 const activityFile = (env = process.env) => env.DEVOPS_BURN_ACTIVITY || path.join(os.homedir(), '.claude', 'burn-activity.json');
 

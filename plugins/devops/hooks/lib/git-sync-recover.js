@@ -76,6 +76,9 @@ function gitRunner({ cwd, timeoutMs, env }) {
         encoding: 'utf8',
         timeout: timeoutMs,
         input: o.input,
+        // Node's 1 MB default is a path list of some 10,000 files; past it the
+        // call "fails" and a big merge would be skipped for good.
+        maxBuffer: 256 * 1024 * 1024,
         stdio: ['pipe', 'pipe', 'pipe'],
         windowsHide: true,
       });

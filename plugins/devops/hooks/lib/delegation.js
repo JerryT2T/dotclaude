@@ -55,6 +55,8 @@ function readDelegation({ cwd = process.cwd(), home = os.homedir(), env = proces
   const fromEnv = (env.DOTCLAUDE_DELEGATION || env.EVAL_DOTCLAUDE_DELEGATION || '').trim().toLowerCase();
   if (MODES.includes(fromEnv)) return { mode: fromEnv, source: 'env', scope: null };
 
+  // A hook payload's cwd may be anything.
+  if (typeof cwd !== 'string' || !cwd) cwd = process.cwd();
   const p = readRecord(path.join(cwd, REL));
   if (p.mode) return { mode: p.mode, source: 'project', scope: 'project' };
   if (p.invalid) return { mode: 'ask', source: 'invalid', scope: 'project' };

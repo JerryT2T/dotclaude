@@ -34,6 +34,7 @@ const http = require(join(LIB_ROOT, "anythingllm-http.js"));
 const lifecycle = require(join(LIB_ROOT, "anythingllm-lifecycle.js"));
 const tierCache = require(join(LIB_ROOT, "anythingllm-tier-cache.js"));
 const governor = require(join(LIB_ROOT, "governor-gate.js"));
+const { sanitizeOutput } = require(join(LIB_ROOT, "sanitize-output.js"));
 const { resolveConfig, hasApiKey, USER_CONFIG_PATH } = require(join(LIB_ROOT, "anythingllm-config.js"));
 
 const CONFIG = resolveConfig();
@@ -42,34 +43,6 @@ const WORKSPACE_SLUG = CONFIG.anythingllm?.workspaceSlug || "claude-code";
 const API_KEY = CONFIG.anythingllm?.apiKey || "";
 const TEMPERATURE_DEFAULT = CONFIG.generation?.temperature ?? 0.2;
 const MAX_TOKENS_DEFAULT = CONFIG.generation?.maxTokens ?? 4096;
-
-// ---------------------------------------------------------------------------
-// Output sanitization
-// ---------------------------------------------------------------------------
-
-// Strip a single outer markdown fence ```lang ... ``` if present. Local
-// models often ignore "no markdown" instructions and wrap their output, so
-// callers consistently get a fenced block. We unwrap exactly one outer pair
-// and leave inner fences (multi-block answers) untouched.
-function stripOuterFence(text) {
-  if (typeof text !== "string") return text;
-  const trimmed = text.trim();
-  const match = trimmed.match(/^```[a-zA-Z0-9_+\-.#]*\n([\s\S]*?)\n```$/);
-  return match ? match[1] : trimmed;
-}
-
-// Reasoning models (qwen3, deepseek-r1, etc.) inline a <think>…</think> or
-// <thinking>…</thinking> block before the actual answer. The OpenAI-compat
-// endpoint does NOT split it into a separate field — it lands in `content`.
-// Strip ALL such blocks (not just the first) and return only the answer.
-function stripThinkingBlock(text) {
-  if (typeof text !== "string") return text;
-  return text.replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, "").trim();
-}
-
-function sanitizeOutput(text) {
-  return stripOuterFence(stripThinkingBlock(text));
-}
 
 // ---------------------------------------------------------------------------
 // Status
@@ -302,6 +275,22 @@ server.registerTool(
       };
     }
 
+    const output = sanitizeOutput(result.content);
+    if (output.error) {
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            error: true,
+            phase: "bad_output",
+            tokensUsed: result.tokensUsed,
+            finishReason: result.finishReason,
+            hint: `${output.error}. Write the code directly or narrow the task.`,
+          }),
+        }],
+      };
+    }
+
     // Savings log for the plugin audit: output Claude did not have to write
     // (estimate, ~3.5 chars/token). Fail-silent.
     try {
@@ -312,7 +301,7 @@ server.registerTool(
       content: [{
         type: "text",
         text: JSON.stringify({
-          code: sanitizeOutput(result.content),
+          code: output.code,
           tokensUsed: result.tokensUsed,
           finishReason: result.finishReason,
           workspace: WORKSPACE_SLUG,

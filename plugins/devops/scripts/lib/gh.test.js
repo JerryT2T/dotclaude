@@ -99,6 +99,31 @@ process.stdout.write(JSON.stringify(hit));\n`);
     expect(rest("issue", "list", "--limit", "500", "--json", "number").status).toBe(1);
   });
 
+  test("pr checks reads every page of runs and statuses; a page that fails is unknown", () => {
+    const sha = "h1";
+    const run = (n, conclusion = "success") => ({ id: n, name: `c${n}`, status: "completed", conclusion });
+    const st = (n, state = "success") => ({ id: n, context: `s${n}`, state });
+    const list = (n, f) => Array.from({ length: n }, (_, i) => f(i));
+    const pr = { ...issue(7), head: { ref: "b", sha }, base: { ref: "main", sha: "b" } };
+    const all = {
+      [`${R}/pulls/7`]: pr,
+      [`${R}/commits/${sha}/check-runs?per_page=100&page=1`]: { total_count: 101, check_runs: list(100, run) },
+      [`${R}/commits/${sha}/check-runs?per_page=100&page=2`]: { total_count: 101, check_runs: [run(100, "failure")] },
+      [`${R}/commits/${sha}/status?per_page=100&page=1`]: { total_count: 101, statuses: list(100, st) },
+      [`${R}/commits/${sha}/status?per_page=100&page=2`]: { total_count: 101, statuses: [st(100, "failure")] },
+    };
+    answers(all);
+    const red = JSON.parse(rest("pr", "checks", "7", "--json", "name,bucket").stdout).filter((c) => c.bucket === "fail").map((c) => c.name);
+    expect(red).toEqual(["c100", "s100"]);
+    for (const kind of ["check-runs", "status"]) {
+      const { [`${R}/commits/${sha}/${kind}?per_page=100&page=2`]: _gone, ...rest1 } = all;
+      answers(rest1);
+      expect(rest("pr", "checks", "7", "--json", "name,bucket").status).toBe(1);
+    }
+    answers({ ...all, [`${R}/commits/${sha}/status?per_page=100&page=2`]: { total_count: 101, statuses: [] } });
+    expect(rest("pr", "checks", "7", "--json", "name,bucket").status).toBe(1);
+  });
+
   test("a field REST cannot tell is null and named", () => {
     answers({ [`${R}/issues/7`]: issue(7) });
     const r = rest("issue", "view", "7", "--json", "number,projectItems");

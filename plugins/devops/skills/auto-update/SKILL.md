@@ -34,7 +34,7 @@ HOOK_SCRIPT = ${PLUGIN_ROOT}/hooks/session-start/ss.plugin.update.js
 **The person asked: first action is to start the `auto-guide` skill** (#1233), goal "sync the dotclaude
 marketplace on claude.ai", start URL `https://claude.ai/customize`. Never try the
 built-in browser or Claude in Chrome on claude.ai yourself first, and never send
-the clicks as chat text. Where the session runs decides how:
+the clicks as chat text (only exception: the cloud case below without a computer). Where the session runs decides how:
 
 - **On the person's computer** (also a local thread): start `auto-guide` here. Claude
   in Chrome cannot open Customize, so it runs with a companion panel
@@ -43,8 +43,9 @@ the clicks as chat text. Where the session runs decides how:
   In a project thread start a session on their computer (`start_remote_control`
   when offered, else ask the coordinator for a "Work locally" thread) with the
   prompt "Cloud updaten", and say in one line that the guide opens on the computer.
-  Without such a route: one line in the person's language, "Say the same in a
-  session on your computer, the guide opens there."
+  Without such a route (the person is on a phone, no computer on): reply with the clicks in
+  their language: claude.ai → Customize → Plugins → Manage marketplaces → dotclaude →
+  "Check for updates".
 
 The steps the guide walks: Customize → Plugins → Manage marketplaces → dotclaude
 "…" → switch "Sync automatically" (automatische Synchronisierung) off and on again →

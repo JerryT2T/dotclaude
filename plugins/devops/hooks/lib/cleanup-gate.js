@@ -21,6 +21,7 @@
  *       (`Dry-Run…` = the manifest confirm, `Unmerged…` = one branch).
  *     - pre.cleanup.gate refuses every Bash/PowerShell delete — `git branch
  *       -d/-D/--delete`, `git push --delete` / `:ref` / `--prune` / `--mirror`,
+ *       `gh api -X DELETE …/git/refs/…`,
  *       `git update-ref -d refs/heads/…`, `git worktree remove`, a recursive
  *       directory delete of a worktree (`cmd /c rmdir /s /q`, `rm -rf`,
  *       `Remove-Item -Recurse` — clean tree only, #829) — whose target
@@ -301,7 +302,9 @@ function recordAnswers(state, questions, answers, nowMs = Date.now()) {
 // branch / worktree; an optional "Unmerged" section lists the unlanded branch
 // names in backticks), and the person's NEXT own thread message answers it.
 // Only a wake whose trigger message is from="human" trust="principal" counts;
-// a relay, a peer or another Claude never does. A yes ("Ja" / "Yes" first)
+// a relay, a peer or another Claude never does. On a decision card the question
+// itself starts with "Dry-Run" and names everything; only a tap on that card
+// (its message id, `project-thread.js` decisionPick) answers it. A yes ("Ja" / "Yes" first)
 // approves exactly that post; any other answer drops the pending post.
 
 const THREAD_DRY_LINE_RE = /^[\s#>*_-]*dry[\s-]?run\b/im;
@@ -331,6 +334,36 @@ function recordThreadPost(state, text, nowMs = Date.now()) {
   return state;
 }
 
+/**
+ * A Dry-Run question on a decision card (`request_decision`): pending under the card's own
+ * message id, so only a tap on exactly this card can answer it (mutates and returns state).
+ */
+function recordDecisionCard(state, input, response, nowMs = Date.now()) {
+  const question = input && typeof input.question === 'string' ? input.question : '';
+  if (!state || !/^[\s#>*_-]*dry[\s-]?run\b/i.test(question) || !Array.isArray(input.options)) return state;
+  const m = /\\*"message_id\\*"\s*:\s*\\*"(cmsg_[\w-]+)/.exec(typeof response === 'string' ? response : JSON.stringify(response || ''));
+  if (!m) return state;
+  const options = input.options.map(o => (typeof o === 'string' ? { label: o } : { label: o && o.label, consequence: o && o.consequence }));
+  state.cardPending = { at: nowMs, id: m[1], question, options, unmerged: unmergedNamesOf(question) };
+  state.armedAt = nowMs; // answered hours later, like a posted list
+  return state;
+}
+
+/** Fold a tap on the pending Dry-Run card into the state: its Ja/Yes option approves the question, anything else revokes. */
+function confirmDecisionCard(state, pick, nowMs) {
+  const card = state.cardPending;
+  delete state.cardPending;
+  const o = card.options[pick.index];
+  // Index and label must name the same option.
+  if (!o || !clean(o.label) || clean(o.label) !== clean(pick.label) || !YES_LABEL_RE.test(clean(o.label))) {
+    state.dryRun = [];
+    return state;
+  }
+  state.dryRun.push({ at: nowMs, scope: [card.question, o.label, o.consequence].filter(p => typeof p === 'string').join('\n') });
+  for (const name of card.unmerged || []) state.unmerged.push({ at: nowMs, scope: name, exact: true });
+  return state;
+}
+
 /** The person's own thread message of a wake prompt, or null (relay, peer, no wake). */
 function principalMessage(prompt) {
   const s = String(prompt || '');
@@ -339,9 +372,12 @@ function principalMessage(prompt) {
   return m ? m[1].trim() : null;
 }
 
-/** Fold the person's answer to the pending thread post into the state (mutates and returns it). */
+/** Fold the person's answer to the pending Dry-Run card or thread post into the state (mutates and returns it). */
 function confirmThreadPrompt(state, prompt, nowMs = Date.now()) {
-  if (!state || !state.threadPending) return state;
+  if (!state) return state;
+  const pick = state.cardPending ? require('./project-thread').decisionPick(prompt) : null;
+  if (pick && pick.cardId === state.cardPending.id) return confirmDecisionCard(state, pick, nowMs);
+  if (!state.threadPending) return state;
   const msg = principalMessage(prompt);
   if (msg === null) return state;
   const pending = state.threadPending;
@@ -384,6 +420,9 @@ function segments(command) {
     if (c === '&') { pushSeg(false); continue; } // cmd's `a & b`, bash background, PowerShell call operator
     if (c === '|' && s[i + 1] === '|') { i++; pushSeg(false); continue; }
     if (c === '|') { if (s[i + 1] === '&') i++; pushSeg(true); continue; } // `|&` pipes stderr too
+    // gh api's own placeholders stay part of the endpoint token
+    const holder = c === '{' && /^\{(?:owner|repo|branch)\}/.exec(s.slice(i));
+    if (holder) { tok += holder[0]; has = true; i += holder[0].length - 1; continue; }
     if (c === '{' || c === '}') { pushTok(); continue; }
     if (/\s/.test(c)) { pushTok(); continue; }
     if (c === '>' || c === '<') {
@@ -471,7 +510,7 @@ const PREFIX_VALUE_OPTS = {
   sudo: /^-[ughpCDrtUT]$/, doas: /^-[uC]$/, env: /^-[uCS]$/, time: /^-[fo]$/, exec: /^-a$/, nice: /^-n$/,
 };
 const SHELL_WRAP_RE = /^(cmd|bash|sh|zsh|dash|ksh|powershell|pwsh)$/i;
-const RUNS_SOMETHING_RE = /^(git|cmd|bash|sh|zsh|dash|ksh|powershell|pwsh|rm|rmdir|rd|remove-item|ri|del|erase)$/i;
+const RUNS_SOMETHING_RE = /^(git|gh|cmd|bash|sh|zsh|dash|ksh|powershell|pwsh|rm|rmdir|rd|remove-item|ri|del|erase)$/i;
 const PS_COMMAND_RE = /^-c(o(m(m(a(n(d)?)?)?)?)?)?$|^--command$/i;
 const PS_ENCODED_RE = /^-e(n(c(o(d(e(d(c(o(m(m(a(n(d)?)?)?)?)?)?)?)?)?)?)?)?)?$|^-ec$/i;
 const PS_FILE_RE = /^-f(i(l(e)?)?)?$/i;
@@ -574,12 +613,45 @@ function unwrap(tokens, depth = 0, piped = false) {
 }
 
 /**
+ * `gh api -X DELETE repos/{o}/{r}/git/refs/heads/<b>` — the remote delete a cloud
+ * session uses, its git proxy refusing `git push --delete`. Judged like that
+ * push against `origin`; `slug` is checked against origin's URL in decide().
+ * gh's own `{owner}/{repo}` placeholders mean the current repo (slug null).
+ */
+function ghDeletesInTokens(tokens) {
+  const i = tokens.findIndex(t => /(^|[\\/])gh(\.exe)?$/i.test(t));
+  if (i === -1 || tokens[i + 1] !== 'api') return null;
+  const rest = tokens.slice(i + 2);
+  const isDelete = rest.some((a, k) => /^(?:-[a-zA-Z]*X=?|--method=)DELETE$/i.test(a)
+    || (/^(?:-[a-zA-Z]*X|--method)$/i.test(a) && /^DELETE$/i.test(rest[k + 1] || '')));
+  if (!isDelete) return null;
+  for (const a of rest) {
+    const m = /(?:^|\/)repos\/([^/]+\/[^/]+)\/git\/refs\/(.+)$/.exec(a);
+    if (!m) continue;
+    const slug = m[1] === '{owner}/{repo}' ? null : m[1];
+    const target = m[2].replace(/^heads\//, '');
+    if (!literal(target) || (slug !== null && !literal(slug))) return { unresolved: `"${a}" is not a literal ref` };
+    return [{ dir: null, kind: 'remote', remote: 'origin', target: m[2].startsWith('heads/') ? target : `refs/${m[2]}`, slug }];
+  }
+  if (rest.some(a => /[$`]/.test(a))) return { unresolved: 'a gh api DELETE whose endpoint is not literal' };
+  return null;
+}
+
+/** Does `origin` of this repo point at `owner/repo`? Unknown is no. */
+function originIs(git, slug) {
+  const url = git(['remote', 'get-url', 'origin']);
+  return Boolean(url) && new RegExp(`[/:]${escapeRe(slug)}(\\.git)?/?$`, 'i').test(url.trim());
+}
+
+/**
  * The deletions one segment's tokens perform.
  * @returns {{dir: string|null, kind: 'branch'|'remote'|'worktree'|'dir', target: string, remote?: string}[]|{unresolved: string}|null}
  */
 function deletesInTokens(tokens) {
   const native = dirDeletesInTokens(tokens);
   if (native) return native;
+  const api = ghDeletesInTokens(tokens);
+  if (api) return api;
   let i = tokens.findIndex(t => /(^|[\\/])git(\.exe)?$/i.test(t));
   if (i === -1) return null;
   const viaXargs = tokens.slice(0, i).some(t => /(^|[\\/])xargs(\.exe)?$/i.test(t));
@@ -900,6 +972,11 @@ function decide({ command, cwd, state, gitFor, mergedHeads, budgetMs = CHAIN_BUD
     return { block: [head, `The gate cannot verify what this deletes: ${unresolved[0]}.`,
       'Name every branch / worktree literally, one delete per name.', NO_ANSWER_RULE].join('\n') };
   }
+  const elsewhere = parsed.deletes.find(d => d.slug && !originIs(gitFor(d.dir), d.slug));
+  if (elsewhere) {
+    return { block: [head, `Delete refused: ${elsewhere.slug} is not the origin of ${elsewhere.dir}, so ${elsewhere.target} cannot be checked.`,
+      'Run it from that repository\'s checkout.', NO_ANSWER_RULE].join('\n') };
+  }
   const deletes = [];
   for (const d of parsed.deletes) {
     if (d.kind !== 'dir') { deletes.push(d); continue; }
@@ -947,7 +1024,7 @@ module.exports = {
   statePath, readState, writeState, arm, isCleanupSkill,
   recordPageTips, confirmFromPage, livePageConfirms,
   isYesAnswer, questionScope, recordAnswers,
-  recordThreadPost, confirmThreadPrompt, principalMessage, unmergedNamesOf,
+  recordThreadPost, recordDecisionCard, confirmThreadPrompt, principalMessage, unmergedNamesOf,
   segments, fromMsys, parseDeletes, defaultBase, hasLanded,
   provenLanded, isAutonomous, namesBranch, namesWorktree, decide,
 };

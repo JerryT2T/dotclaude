@@ -159,8 +159,8 @@ function ghReason(t) {
   if (t[1] === 'api') {
     const rest = t.slice(2);
     for (let i = 0; i < rest.length; i++) {
-      if (/^(?:-X|--method)$/i.test(rest[i]) && /^DELETE$/i.test(rest[i + 1] || '')) return 'a GitHub API delete';
-      if (/^(?:-X|--method=?)DELETE$/i.test(rest[i]) || /^--method=DELETE$/i.test(rest[i])) return 'a GitHub API delete';
+      if (/^(?:-[a-zA-Z]*X|--method)$/i.test(rest[i]) && /^DELETE$/i.test(rest[i + 1] || '')) return 'a GitHub API delete';
+      if (/^(?:-[a-zA-Z]*X=?|--method=?)DELETE$/i.test(rest[i])) return 'a GitHub API delete';
     }
     if (rest.some((a) => /workflows\/promote-tag(?:\.ya?ml)?\/dispatches/i.test(a))) return PROMOTE_REASON;
     if (rest.some((a) => /refs\/tags\/(?:beta|stable)\/v\d/.test(a))) return PROMOTE_REASON;

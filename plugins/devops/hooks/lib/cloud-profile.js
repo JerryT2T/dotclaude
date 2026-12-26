@@ -66,4 +66,9 @@ function render(values) {
   return `${JSON.stringify(clean(values), null, 2)}\n`;
 }
 
-module.exports = { REL_PATH, KEYS, clean, readFile, readProfile, render };
+/** The one refusal of a settings script in a cloud container. */
+function lost(what) {
+  return `cloud container: ${what} would be lost with the container, nothing saved — set it on your computer`;
+}
+
+module.exports = { REL_PATH, KEYS, clean, readFile, readProfile, render, lost };

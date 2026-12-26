@@ -11,6 +11,9 @@
  *       `-X`/`--method` POST|PATCH|PUT|DELETE, or — without an explicit
  *       method — any `-f`/`-F`/`--field`/`--raw-field`/`--input` (gh then
  *       sends a POST). `-X GET` with fields is a read.
+ *   Not an issue write: POST/DELETE on `…/issues/N/assignees` alone. It is how
+ *   a pull request is assigned (PRs share the issues endpoint) and touches
+ *   neither title, body nor labels.
  *
  *   The command is read by lib/shell-scan.js (as ship-guard-match, #198):
  *   quoted text, comments and here-doc bodies are no commands, so `gh issue
@@ -42,6 +45,16 @@ const API_RE = ghApiRe(['issue', 'create', 'edit', 'api']);
 const API_ISSUE_PATH_RE =
   /(?:^|\s)\/?repos\/[^\s/]+\/[^\s/]+\/issues(?:\/\d+(?:\/(?:labels|assignees)(?:\/[^\s/?]+)?)?)?(?:\?\S*)?(?=\s|$)/i;
 
+const ASSIGNEES_PATH_RE = /\/issues\/\d+\/assignees(?:\?\S*)?$/i;
+const METHOD_FLAG_RE = /(?:^|\s)(?:-X|--method)[\s=]*([A-Za-z]+)/g;
+
+/** Every issue path of the segment is the assignees list, every method POST or DELETE. */
+function isAssignOnly(args) {
+  const paths = args.match(new RegExp(API_ISSUE_PATH_RE.source, 'gi')) || [];
+  return paths.length > 0 && paths.every((p) => ASSIGNEES_PATH_RE.test(p)) &&
+    [...args.matchAll(METHOD_FLAG_RE)].every((m) => /^(?:POST|DELETE)$/i.test(m[1]));
+}
+
 /** The marker auto-issue appends to every issue write it performs. The
  *  pre-PR-2 skill wrote `# via setup-issue`; both stay valid so an old
  *  extension or a cached skill body still passes. */
@@ -67,7 +80,7 @@ function isMarked(command, masks) {
 
 /** Is this `gh api` line (quotes removed, no comment) an issue write? */
 function isApiIssueWrite(args) {
-  return API_ISSUE_PATH_RE.test(args) && isApiWrite(args);
+  return API_ISSUE_PATH_RE.test(args) && isApiWrite(args) && !isAssignOnly(args);
 }
 
 /**

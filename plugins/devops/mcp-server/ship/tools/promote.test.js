@@ -210,12 +210,14 @@ describe("ship_promote — guards", () => {
   test("ancestry guard failure refuses", async () => {
     mockRemote({ "alpha/v0.113.0": SHA });
     gitLib.gitStrict.mockImplementation((cmd) => {
-      if (cmd.startsWith("merge-base --is-ancestor")) throw new Error("not an ancestor");
+      if (cmd.startsWith("merge-base --is-ancestor")) throw Object.assign(new Error("not an ancestor"), { status: 1 });
       return "";
     });
+    const reads = gitLib.git.getMockImplementation();
+    gitLib.git.mockImplementation((cmd, o) => (cmd === "rev-parse --is-shallow-repository" ? "false" : reads(cmd, o)));
     const r = await handler(params());
     expect(r.success).toBe(false);
-    expect(r.error).toMatch(/ancestor/);
+    expect(r.error).toMatch(/is not an ancestor/);
   });
 
   test("ancestry guard checks the repo's default branch, not a hard-coded main (master repos)", async () => {
@@ -224,7 +226,7 @@ describe("ship_promote — guards", () => {
     const r = await handler(params());
     expect(r.success).toBe(true);
     const cmds = gitLib.gitStrict.mock.calls.map((c) => c[0]);
-    expect(cmds).toContain('fetch origin "master"');
+    expect(cmds).toContain('fetch origin "+refs/heads/master:refs/remotes/origin/master"');
     expect(cmds.some((c) => c.startsWith("merge-base --is-ancestor") && c.endsWith('"origin/master"'))).toBe(true);
     expect(cmds.join(" ")).not.toMatch(/origin\/main/);
     gitLib.detectDefaultBranch.mockReturnValue("main");
@@ -364,6 +366,14 @@ describe("ship_promote — tagging", () => {
     expect(r.success).toBe(true);
     const creates = tagCreateCalls().map((c) => c[1][2]);
     expect(creates).toEqual(["v0.113.0"]); // stable/ exists remotely → only bare created
+  });
+
+  test("stable: GitHub does not say whether the release exists → none is created, and the result says so", async () => {
+    mockRemote({ "beta/v0.113.0": SHA });
+    ghLib.releaseExists.mockImplementation(() => { throw new Error("HTTP 502"); });
+    const r = await handler(params({ from: "beta", to: "stable" }));
+    expect(ghLib.createRelease).not.toHaveBeenCalled();
+    expect(r).toMatchObject({ success: true, release: null, releaseError: expect.stringMatching(/did not say.*502/) });
   });
 
   test("stable: release absent after poll → createRelease fallback", async () => {

@@ -2,7 +2,7 @@
 
 A hook records the answers to `do-run`'s questions and refuses the tool call that would walk past one of them — a skipped `auto-agents` classification, a dropped pass, a ship that bypasses `devops:do-ship` — so a chosen run is no longer only a prose promise. Design spec: `docs/superpowers/specs/2026-09-24-run-contract-design.md`.
 
-`hooks/lib/run-contract.js` is a thin facade: state/lock/quarantine/compaction lives in `run-contract-store.js`, answer parsing in `run-contract-answers.js`, obligations/gates in `run-contract-obligations.js`, the CLI in `run-contract-cli.js`. Shared: `run-contract-qa.js` (the qa measurement the gate and the CLI both call) and `lib/git-timeout.js` (`GIT_TIMEOUT_MS` = 5000 per git call, `gitBudget()` / `TOTAL_GIT_BUDGET_MS` = 15000 for a gate's whole chain of git calls).
+`hooks/lib/run-contract.js` is a thin facade: state/lock/quarantine/compaction lives in `run-contract-store.js`, answer parsing in `run-contract-answers.js`, obligations/gates in `run-contract-obligations.js`, the CLI in `run-contract-cli.js`. Thread answers: `run-contract-cards.js`, `run-contract-thread.js`. Shared: `run-contract-qa.js` (the qa measurement the gate and the CLI both call) and `lib/git-timeout.js` (`GIT_TIMEOUT_MS` = 5000 per git call, `gitBudget()` / `TOTAL_GIT_BUDGET_MS` = 15000 for a gate's whole chain of git calls).
 
 ## Why
 
@@ -87,9 +87,30 @@ When a `do-batch` merge fires, `prompt.batch.collect.js` shows its merge context
 
 After every `AskUserQuestion`, `hooks/post-tool-use/post.ask.answers.js` checks for an answer token that equals an "Other" placeholder (the one list, `run-contract.js` `OTHER_PLACEHOLDERS`: `Something else`, `Other`, `Etwas anderes`, `Sonstiges`, `andere`, …) with no typed text — that combination means the user wanted something the options did not offer, not that they picked nothing. It injects a context note telling the model to ask what, in one more question, before acting on that answer.
 
-## In a thread — the router asks as a reply
+## In a thread — the router asks on cards or as a reply
 
-In a Claude Projects thread there is no AskUserQuestion card: `pre.ask.title` refuses the call and tells the model to post the router questions as ONE numbered `mcp__hearthbot__post_message` reply (`1. Was? — …` with options `a) …`, `b) …`) and to put `👉 ➜ ❓ Question ┃` on the thread title (`rename_thread`). The person's next message is the answer (`1a 2b`, `1: a, 2: c`, a letter per number, free text). `pre.run.contract` arms from that exchange (`lib/run-contract-thread.js`, same shape as the card path, source `router`, never `fallback`); only a message of the person counts, a coordinator note never answers the router. Partial re-asks merge like on the card path. A Desktop session is unchanged.
+In a Claude Projects thread there is no AskUserQuestion card: `pre.ask.title` refuses the call. The router's questions go out in one of two forms, and `pre.run.contract` arms from both, merged in the order the person answered (source `router`). Only a message of the person counts (origin rules of `lib/project-thread.js`); a coordinator note never answers the router. A Desktop session is unchanged.
+
+**Decision cards** (`request_decision`, one per question, `lib/run-contract-cards.js`). A card has no header chip, so its router question is told from the meaning of its options: every option must fit one router header and two must differ. The SKILL.md labels fit the 40-byte limit as they are (without `(Recommended)`, which is the card's `recommended` index); shorter or English ones work too. The audit follow-up F1 (`Ergebnis`) is read the same way; milestones and issues are not, backlog mode records its queue with `items`.
+
+Two things answer a card:
+
+- **a tap**: the platform's `decision-chosen` wake (recorded 2026-12-26), a trigger message `from="human" trust="principal"` plus the notes `decision_id=<the card's message id>` and `option_index=<0-based>` (`project-thread.js` `decisionPick`; every prompt hook sees the turn as origin `person` with the chosen label as its words). Index and label must name the same option.
+- **an answer in words**, only when it is unmistakable: it names the card (id or question) and exactly one of its labels, with no negation, no question mark and at most 12 further words, or it holds nothing but labels, each of which only one card has.
+
+Answers accumulate: the contract keeps `cards: {since, until, pending, unread}`, and every gated call of the parent session reads what was answered since `until`.
+
+| State at a gated call | Contract | Said to the model |
+|---|---|---|
+| every router card read | `source: router` | nothing |
+| a card still open | the defaults for that field, `source: fallback` | "Assumed, not chosen by the person: …" |
+| an answer that names the card but cannot be read, or a wake that names it without a message of the person | as above | the question, "does NOT hold it", the `arm … --replace` line |
+| a pick after arming | that field replaced, `source: router` once nothing is open | the new contract line |
+| `arm --replace` by the model | settles every pick so far; a later one still replaces it | — |
+
+**A numbered reply** (`lib/run-contract-thread.js`) when no card tool and no coordinator route works: ONE `mcp__hearthbot__post_message` (`1. Was? — …` with options `a) …`, `b) …`) plus `👉 ➜ ❓ Question ┃` on the thread title (`rename_thread`). The person's next message is the answer (`1a 2b`, `1: a, 2: c`, a letter per number, free text). Partial re-asks merge like on the card path.
+
+Picks the coordinator collected on its own cards and relays are a retelling: the contract stays on the announced defaults until the model runs the `arm` line.
 
 ## Outside a run — the 6-file nudge
 

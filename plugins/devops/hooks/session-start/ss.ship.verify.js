@@ -35,6 +35,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('node:child_process');
+const { isPassing, summarize } = require('../../scripts/lib/ci-verdict');
 
 // The watcher is spawned detached (`Start-Process -WindowStyle Hidden` /
 // `nohup`); a machine shutdown or a killed session ends it without running its
@@ -88,7 +89,7 @@ function isAbandoned(data, now = Date.now()) {
 }
 
 /**
- * The workflow run belonging to this merge, restricted to the watcher's own
+ * The workflow runs belonging to this merge, restricted to the watcher's own
  * window. A run created after the deadline is a LATER event on the same commit
  * — in this repo the Release workflow fires on the bare `vX.Y.Z` tag that
  * `/do-ship promote` adds to the already-merged commit days afterwards — and must not
@@ -96,21 +97,24 @@ function isAbandoned(data, now = Date.now()) {
  *
  * @param {Array|null} runs `gh run list --json ...` output
  * @param {{ mergeSha: string, deadlineMs: number|null }} opts
- * @returns {object|null}
+ * @returns {object[]}
  */
-function findRun(runs, { mergeSha, deadlineMs }) {
-  if (!Array.isArray(runs) || !mergeSha) return null;
-  return (
-    runs.find((r) => {
-      if (!r?.headSha) return false;
-      if (r.headSha !== mergeSha && !r.headSha.startsWith(mergeSha)) return false;
-      if (deadlineMs !== null && r.createdAt) {
-        const created = Date.parse(r.createdAt);
-        if (Number.isFinite(created) && created > deadlineMs) return false;
-      }
-      return true;
-    }) || null
-  );
+function findRuns(runs, { mergeSha, deadlineMs }) {
+  if (!Array.isArray(runs) || !mergeSha) return [];
+  return runs.filter((r) => {
+    if (!r?.headSha) return false;
+    if (r.headSha !== mergeSha && !r.headSha.startsWith(mergeSha)) return false;
+    if (deadlineMs !== null && r.createdAt) {
+      const created = Date.parse(r.createdAt);
+      if (Number.isFinite(created) && created > deadlineMs) return false;
+    }
+    return true;
+  });
+}
+
+/** First of findRuns, or null. */
+function findRun(runs, opts) {
+  return findRuns(runs, opts)[0] || null;
 }
 
 /**
@@ -130,20 +134,19 @@ function findRun(runs, { mergeSha, deadlineMs }) {
 function reconcile(data, lookup, now = Date.now()) {
   const ts = new Date(now).toISOString();
   const next = { ...data, status: 'complete', finishedAt: ts, abandonedAt: ts };
-  const run = findRun(lookup?.runs, { mergeSha: data.mergeSha, deadlineMs: resolveDeadlineMs(data) });
+  const runs = findRuns(lookup?.runs, { mergeSha: data.mergeSha, deadlineMs: resolveDeadlineMs(data) });
 
-  if (run) {
-    const finished = run.status === 'completed';
-    const passed = finished && run.conclusion === 'success';
-    next.ci = {
-      status: finished ? (passed ? 'success' : 'failed') : 'watching',
-      runId: run.databaseId ?? null,
-      runUrl: run.url ?? null,
-      workflowName: run.workflowName ?? null,
-      conclusion: run.conclusion ?? null,
-    };
-    next.overall = finished ? (passed ? 'success' : 'failed') : 'inconclusive';
-    next.resolution = finished ? (passed ? 'ci-passed' : 'ci-failed') : 'ci-unfinished';
+  if (runs.length) {
+    next.ci = summarize(runs.map((r) => ({
+      runId: r.databaseId ?? null,
+      runUrl: r.url ?? null,
+      workflowName: r.workflowName ?? null,
+      conclusion: r.conclusion || null,
+      status: r.status !== 'completed' ? 'watching' : isPassing(r.conclusion) ? 'success' : 'failed',
+    })));
+    const s = next.ci.status;
+    next.overall = s === 'watching' ? 'inconclusive' : s;
+    next.resolution = s === 'watching' ? 'ci-unfinished' : s === 'success' ? 'ci-passed' : 'ci-failed';
   } else if (Array.isArray(lookup?.runs) && lookup.authoritative) {
     next.ci = {
       status: 'no-run',
@@ -310,6 +313,7 @@ module.exports = {
   resolveStateDir,
   isAbandoned,
   findRun,
+  findRuns,
   reconcile,
   renderReport,
   renderInflight,

@@ -163,13 +163,14 @@ describe("ship_cleanup — branch names never reach a shell (AUD-C014)", () => {
     git.mockImplementation((cmd) => {
       if (cmd.includes("rev-parse --abbrev-ref HEAD")) return "main";
       if (cmd.includes("ls-remote")) return `abc	refs/heads/${evil}`;
+      if (cmd.includes("rev-parse --verify")) return "abc";
       return "";
     });
     const result = await handler({ branch: evil, base: "main", cwd: CWD, keep: false });
     expect(result.success).toBe(true);
     expect(gitArgs).toHaveBeenCalledWith(["branch", "-D", evil], expect.anything());
-    expect(gitArgs).toHaveBeenCalledWith(["push", "origin", "--delete", evil], expect.anything());
-    expect(gitTry).toHaveBeenCalledWith(["ls-remote", "--heads", "origin", evil], expect.anything());
+    expect(gitArgs).toHaveBeenCalledWith(["push", `--force-with-lease=refs/heads/${evil}:abc`, "origin", "--delete", evil], expect.anything());
+    expect(gitTry).toHaveBeenCalledWith(["ls-remote", "origin", `refs/heads/${evil}`], expect.anything());
     // no shell-string git call carries the branch name
     expect(git.mock.calls.filter((c) => !gitTry.mock.calls.some((t) => t[0].join(" ") === c[0]))
       .some((c) => String(c[0]).includes(evil))).toBe(false);

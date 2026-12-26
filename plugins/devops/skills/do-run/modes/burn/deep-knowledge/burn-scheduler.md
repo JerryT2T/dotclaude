@@ -55,6 +55,9 @@ Two numbers, derived once at `init` and stored as `state.target`:
   then keeps only the pace need (`target.keepToLimitPct`, no fixed 5 %); a
   week that resets at the horizon always keeps just the 1 % floor (#1400).
 - **The week's keep** (`keepPct`): what the burn leaves untouched.
+  - The user named a weekly target (`--week-target=N`) → exactly 100 − N, also
+    for a run to the limit; wins over the rules below and `--reserve`, and
+    ends with that week.
   - The user said "alles" (`hardness: all`), or the week resets before the
     burn ends → nothing but the reading's own 1 %.
   - Otherwise: the person's own pace this week (earlier burns taken out —
@@ -151,6 +154,8 @@ the agent starts). Order:
    a paused run. Drained → `wait` until the lanes are empty, then `finish`.
 2. **Horizon** passed → drain (`horizon`): the time the burn was given is
    over, the PC goes off.
+   A window pause that would end at or after it finishes the run the same way
+   (not for a week-reset horizon: queued work goes on after the reset).
 3. **Usage unreadable** (scraper down, cache served, stale) → `hold` twice
    (each call retries the refresh). From the third on: **blind mode** — one
    lane, at most half of what was spendable at the last reading, every

@@ -341,7 +341,7 @@
         "hooks": [
           { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/post-tool-use/post.cleanup.gate.js\"", "timeout": 10 }
         ],
-        "matcher": "Skill|AskUserQuestion|mcp__hearthbot__post_message"
+        "matcher": "Skill|AskUserQuestion|mcp__hearthbot__post_message|mcp__hearthbot__request_decision"
       },
       {
         "hooks": [

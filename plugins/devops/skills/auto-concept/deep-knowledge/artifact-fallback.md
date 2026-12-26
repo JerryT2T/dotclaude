@@ -169,7 +169,11 @@ in this order of preference:
 - **The person says so** ("fertig", "lies die Entscheidungen", any message
   that continues the concept) → § Read back. The post with the link says once:
   "tell me here when you have decided".
-- **A watcher while the session lives.** No Claude Project thread can be woken
+- **Cloud container** (`CLAUDE_CODE_REMOTE=true`): the watcher agent and the cron below die with
+  the container — start neither (skip `watch`, also the one `digest` prints). Call `send_later`
+  (30 minutes, prompt opening `Read-back check`, re-armed after a check without a submission); refused →
+  the hand-off post says "tell me here when you have decided" and promises no read-back.
+- **A watcher while the session lives** (not in the cloud). No Claude Project thread can be woken
   by the page, neither a local nor a cloud one (`watch` answers `not_armed` /
   `no_address` in a project cloud thread, 2026-12-14, #1285), so after posting
   the link the session starts its own wake:
@@ -230,8 +234,9 @@ owner's wish to decide remotely is given; the hand-off tier is not needed.
   `node "{PLUGIN_ROOT}/scripts/concept-open.js" open-url --url <artifact url>`
   opens it in Edge. Cloud thread (`CLAUDE_CODE_REMOTE=true`): no local browser,
   the command answers `opened:false`; the link is all there is — say so in the
-  post. A cloud thread's record lives in its container: a later thread finds
-  the artifact by the link in the thread or `list_project_artifacts`.
+  post. In a container `record` / `mark` / `close` keep a copy of the record in the
+  project files (else `docs/concepts/<slug>.artifact.json`: commit and push it); the same session or
+  work branch gets it back by itself, any other thread uses the link or `list_project_artifacts`.
 - **Several people on one page.** Everyone the artifact is shared with at
   Contributor or above, project members included, answers on the same page.
   Each page load writes only its own draft document and each submit its own

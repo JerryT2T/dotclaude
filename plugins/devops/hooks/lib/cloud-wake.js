@@ -116,6 +116,6 @@ function claimWake(sessionId, id) {
 }
 
 module.exports = {
-  MAX_PROCESS_WAIT_MIN, NO_WAKE, minutesUntil, processWait, judge, wakeIdOf, claimWake,
+  MAX_PROCESS_WAIT_MIN, NO_WAKE, newWakeId, minutesUntil, processWait, judge, wakeIdOf, claimWake,
   sendLaterRefused, markSendLaterRefused,
 };

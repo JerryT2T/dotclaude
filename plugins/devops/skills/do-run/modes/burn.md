@@ -44,24 +44,48 @@ The do-run `[skill-overrides]` block covers this mode, including the pre-PR-2 `r
 
 Extension-overridable knobs: `LANE_CAP` (`--lane-cap=N`) and a fixed week
 reserve (`--reserve=N`, replaces the derived keep when it is higher), passed
-to `burn-plan.js plan` / `init`.
+to `burn-plan.js brief` / `plan` / `init`.
 
 ## Cloud (`CLAUDE_CODE_REMOTE=true`)
 
-No usage figures, no PC and no cron that lasts exist there: `burn-plan.js` has
-nothing to steer by, and Steps 0.3 to 2 do not apply. The run is a list with a
-fixed end instead:
+The job is the same, the limits. There is no PC, no lane plan and no cron that
+lasts, so `burn-plan.js` and Steps 0.3 to 3 do not apply. The run is a list
+with a hard end that fills itself up again. `Q` below is
+`node "{PLUGIN_ROOT}/scripts/task-queue.js"`; it reads the week through
+`scripts/cloud-usage.js` and decides about targets, rounds and the end.
 
-1. Collect the tasks as in Step 2 (the prompt first, then the backlog).
-2. `node "{PLUGIN_ROOT}/scripts/task-queue.js" init --max <n> --hours <h> "<task>" …`.
-   The person named no size → 6 tasks, 4 hours, said in the start line.
-3. `next` → do the task it returns, commit, push the branch,
-   `done <id> --result "<one line>" --commit <sha>` (or `fail`), `next` again.
-   A `resumed: true` task was cut off: read its pushed commits first.
-4. `next` returns `stop` → the report, with the reason it gives. Landing
-   follows the rules of the run, as on the computer.
-
-No budget percentage in any line of the report: nothing measured it.
+1. **Tasks:** split the prompt as in Step 2. No backlog is collected up front.
+2. **List:** `Q init --max 50 --hours <h> --refill --until-week <percent|auto> "<task>" …`.
+   - No time named → `--hours 8`. It is a hard end, as `--max` is.
+   - No percent named → `auto`: what the person needs until the weekly reset
+     stays. "bis 90 %" → `90`. "alles leer" and the like → `100`.
+   - A `note` in the answer (the week is already past that point): the given
+     tasks are done, nothing is added.
+3. **Wake-up:** `Q wake`. `arm: true` → one call of the `tool` it names, at the
+   time it names, with its `prompt` word for word (it carries the `wakeId`).
+   Never a second one beside it. Refused, or no such tool → `Q wake --refused`.
+4. **Start line** from `Q status`: tasks, end time, `usage` as it stands, the
+   weekly target, and `wake`. With `none` there, say it plainly: a replaced
+   container stops the run until the person writes.
+5. **Each round:** `Q next`.
+   - `task` → do it, commit, push the branch, `Q done <id> --result "<one
+     line>" --commit <sha>` (or `fail`), `Q next` again. `resumed: true` was cut
+     off: read its pushed commits first.
+   - `refill` → one round at its `source` by
+     `{PLUGIN_ROOT}/skills/auto-agents/deep-knowledge/burn-refill.md` (brief,
+     floor, last call; the agent returns the array, `B state` does not exist
+     here). `Q add "<task>" …`, or `Q add --none` when nothing cleared the
+     floor. Proposals go into the report. Then `Q next`.
+   - A progress line carries `usage`. An unknown week is said as unknown and
+     does not stop the run: tasks and end time hold.
+   - `wake` says "not armed" → step 3 again. A `QUEUE_RESUME:` prompt means the
+     same: `Q status`, step 3, `Q next`. With the run over it only reports,
+     when that was not done yet.
+   - `stop` → step 6.
+6. **Report:** the reason `stop` gives, the results, and the week at the start
+   and at the end from `usage`. The points cover the whole account, other
+   sessions included: never call them the cost of this run. Landing follows the
+   rules of the run, as on the computer.
 
 ## Step 0.3 — Autostart (`BURN_AUTOSTART:`)
 
@@ -154,13 +178,16 @@ asked: not how hard, not which sources, not the plan.
    | the PC named in so many words: "PC danach aus", "fahr den PC runter", "shutdown" · "PC anlassen", "PC bleibt an" | `burn-activity.js pc --set=<off\|on> --source=answer --quote="<their words, verbatim>"` — the user's explicit word: it replaces an earlier answer of this evening, and "anlassen" stops a waiting shutdown watcher. A wish about the budget ("mach die 100 % voll", "alles leer") says nothing about the PC: it is no PC answer at all. An "on" whose quote does not name the PC comes back `downgraded` to a preset and stops nothing |
    | a phrase that only implies it: a bedtime phrase ("ich gehe ins Bett", "gute Nacht") · "ich bin gleich wieder da" | `burn-activity.js pc --set=<off\|on> --source=preset` — never replaces an explicit word, never stops a watcher |
    | "alles leer", "komplett aufbrauchen", "bis 100 %", "Woche leer machen", "nichts übrig lassen" | `burn-activity.js hardness --set=all --source=preset` — the week goes down to its last percent |
-   | "bis zum Reset", "für N Stunden" | `--horizon=reset` / `--horizon=<N>` for `init` in Step 2 |
+   | "bis zum Reset", "für N Stunden" | `--horizon=reset` / `--horizon=<N>` for `brief` and `init` |
+   | a weekly target: "Woche auf 90 %", "bis 90 %" (N = share of the week used) | `--week-target=90` for `brief` and `init` — exact, higher or lower than the derived keep and any `--reserve` |
 
    Without a hardness phrase the burn takes what would **expire**: the week
    keeps what the user needs at their own pace until its reset — decided,
    not asked. The start line (Step 2) names the number and the phrase that
    lifts it.
-2. `burn-plan.js brief` → `askPc`, `pc`, `pcPending`, `peers`, `ifPcOff`,
+2. `burn-plan.js brief [--horizon=<reset|N>] [--reserve=N] [--week-target=N]`
+   (the same flags `init` gets, so the question shows what the run does;
+   `--discuss` calls too) → `askPc`, `pc`, `pcPending`, `peers`, `ifPcOff`,
    `ifPcOn`, `autostart`, `thread`.
    - `thread: true` (a Claude Project thread) → no question at all, and no
      flag for it: the run takes the PC decision of this evening when a burn
@@ -179,6 +206,9 @@ asked: not how hard, not which sources, not the plan.
      *what gets built* and that ten minutes with the user would settle
      better than a guess. A detail the burn can decide is not a fork.
 
+   Both `burnablePct` are 0 → the week is already at its keep: no question,
+   Step 2 (`init` answers `no-budget`).
+
    Nothing open → Step 2, at once.
 4. **Ask in text, never as a dialog.** An open `AskUserQuestion` keeps the
    turn open, and a cron fires only into an idle session: a dialog nobody
@@ -190,7 +220,7 @@ asked: not how hard, not which sources, not the plan.
    ```
    **PC danach?** Gilt heute für alle Burn-Sessions auf diesem PC.
    1 · 🔴 PC ausmachen (Standard) — der Burn füllt die 5h-Fenster dieser Nacht bis {ifPcOff.horizonLocal} und bringt die Woche auf {100 − ifPcOff.keepPct} %; dann fährt der PC herunter, sobald keine Session mehr arbeitet.
-   2 · 🟢 PC anlassen — der Burn läuft weiter, bis die Woche bei {100 − ifPcOn.keepPct} % steht.
+   2 · 🟢 PC anlassen — der Burn läuft weiter, bis die Woche bei {100 − ifPcOn.keepPct} % steht oder zurückgesetzt wird.
 
    **Start?** <die Weiche in einem Satz>          [only with a real fork]
    a · Sofort autonom (Standard) — ich entscheide das selbst und nenne die Entscheidung im Report.
@@ -198,6 +228,10 @@ asked: not how hard, not which sources, not the plan.
 
    Ohne Antwort starte ich um {autostart.fireAtLocal} mit dem Standard.
    ```
+
+   Where an option's `keepToLimitPct` is below its `keepPct`, append to it:
+   "(ohne andere arbeitende Session und mit Neustart über das Betriebssystem
+   bis {100 − …keepToLimitPct} %)".
 
    **A clock time never stands without its reason** — read
    `ifPcOff.horizonWhy`, never guess it from the time.
@@ -209,8 +243,10 @@ asked: not how hard, not which sources, not the plan.
    1 · 🔴 PC ausmachen (Standard) — der Burn arbeitet bis {ifPcOff.horizonLocal}: feste {ifPcOff.horizonHours} Stunden ab Start, weil der Plan kein 5h-Fenster hat, und nur bei „PC ausmachen“. Er bringt die Woche bis dahin Richtung {100 − ifPcOff.keepPct} %; dann fährt der PC herunter, sobald keine Session mehr arbeitet.
    ```
 
-   - `usage.unknown` (also reported as `night`): the reason is "weil die
-     Nutzung gerade nicht lesbar ist", not the missing window.
+   - `ifPcOff.horizonWhy: "usage-unknown"`: the reason is "weil die Nutzung
+     gerade nicht lesbar ist", not a missing window.
+   - `ifPcOff.horizonWhy: "asked"`: both options end at
+     `{…horizonLocal}`, "weil du {N} Stunden gesagt hast".
    - `ifPcOff.horizonWhy: "week-reset"` (with or without a window): option 1
      reads "… bis {ifPcOff.horizonLocal}, weil dann die Woche zurückgesetzt
      wird".
@@ -278,7 +314,7 @@ asked: not how hard, not which sources, not the plan.
 
    ```bash
    burn-plan.js init --queue=@<queue.json> --slug=<slug> --integration-branch=burn/<slug> \
-     [--horizon=<reset|N>] [--resume-auto=off]
+     [--horizon=<reset|N>] [--reserve=N] [--week-target=N] [--resume-auto=off]
    ```
 
    (`burn-plan.js plan --queue=@<queue.json>` prints the same plan without

@@ -108,7 +108,8 @@ Mirrors `/auto-polish` § Rules-only path.
 script directly, so a ship never loads this skill for it. Invoked here with
 `--invoked-by=ship`, run the same script with the same arguments, return its
 JSON to the caller and stop:
-`{ applicable, fixed: [{ id, file, line, change }], findings: [{ id, file, line, detail }], skipped: [...] }`.
+`{ applicable, checked, fixed: [{ id, file, line, change }], findings: [{ id, file, line, detail }], skipped: [...] }`.
+`checked: false` = nothing was checked, secrets included: report it, never a pass.
 No completion card, no AskUserQuestion, no session-title change, no commit —
 /do-ship owns the turn and lands the fixes with the ship. Under `$STRICT=1`
 the script applies nothing and reports every finding. **Never blocks.** A

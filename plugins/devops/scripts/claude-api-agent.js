@@ -31,6 +31,9 @@
 
 const fs = require('fs');
 const path = require('path');
+// Secret-shaped files are never listed, read or searched: a key must not
+// reach the request body, whatever the root or an injected instruction says.
+const { isSecretFile } = require('../hooks/lib/secret-files');
 const safe = require('./claude-api-safe');
 
 const { RC } = safe;
@@ -73,9 +76,6 @@ const MAX_READ_BYTES = 200 * 1024;
 const MAX_LIST = 400;
 const MAX_GREP_HITS = 200;
 const SKIP_DIRS = new Set(['.git', 'node_modules', 'dist', 'build', 'coverage', '.next', '.claude/worktrees']);
-// Secret-shaped files are never listed, read or searched: a key must not
-// reach the request body, whatever the root or an injected instruction says.
-const SECRET_FILE = /^(\.env(\..*)?|devops-api\.env|.*\.(pem|key|p12|pfx)|id_(rsa|dsa|ecdsa|ed25519).*|\.npmrc|\.netrc|\.pypirc|\.git-credentials|.*\.tfvars|credentials(\.json)?)$/i;
 const MAX_PATTERN = 300;
 const GREP_BUDGET_MS = 20000;
 
@@ -161,7 +161,8 @@ function inside(root, rel) {
   const typed = path.basename(abs);
   // Colons are legal in POSIX names (docs/12:00-notes.md); only NTFS reads one as ADS.
   if ((process.platform === 'win32' && /:/.test(typed)) || (typed !== '.' && typed !== '..' && /[. ]$/.test(typed))) throw new Error(`unsupported path form: ${rel}`);
-  if (SECRET_FILE.test(typed) || SECRET_FILE.test(path.basename(real))) throw new Error(`secret-shaped file is off limits: ${rel}`);
+  // The whole path, typed and real: `.secrets/x` through a linked folder too.
+  if (isSecretFile(r) || isSecretFile(rr)) throw new Error(`secret-shaped file is off limits: ${rel}`);
   return abs;
 }
 
@@ -187,7 +188,7 @@ function walk(root, startAbs, filter, cap) {
     for (const e of entries) {
       const abs = path.join(dir, e.name);
       const rel = path.relative(root, abs).replace(/\\/g, '/');
-      if (skipped(rel) || (!e.isDirectory() && SECRET_FILE.test(e.name))) continue;
+      if (skipped(rel) || (!e.isDirectory() && isSecretFile(rel))) continue;
       if (e.isDirectory()) stack.push(abs);
       else if (e.isFile() && matchesFilter(rel, filter)) {
         out.push(rel);
@@ -446,7 +447,7 @@ async function run(argv, {
   }
 }
 
-module.exports = { SECRET_FILE, walk, MODEL_BY_TAG, CONTEXT_CAP_TOKENS, PREFIX_BOUND_THINKING, CONTEXT_KEEP_TOOL_USES, CLEARED_NOTE, RC, CLIENT_TOOLS, PRICES, webTools, costOf, runTool, parseArgs, run };
+module.exports = { walk, MODEL_BY_TAG, CONTEXT_CAP_TOKENS, PREFIX_BOUND_THINKING, CONTEXT_KEEP_TOOL_USES, CLEARED_NOTE, RC, CLIENT_TOOLS, PRICES, webTools, costOf, runTool, parseArgs, run };
 
 if (require.main === module) {
   run(process.argv.slice(2)).then((rc) => { process.exitCode = rc; });

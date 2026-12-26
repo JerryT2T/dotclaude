@@ -128,6 +128,21 @@ describe.skipIf(process.platform === "win32")("two cloud containers ship at the 
     expect(fs.existsSync(path.join(dir, "merges.jsonl"))).toBe(false);
   });
 
+  test("a clone that tracks only main ships its branch again after the merge deleted it on origin", async () => {
+    const a = container("a");
+    git(a, "config", "remote.origin.fetch", "+refs/heads/main:refs/remotes/origin/main");
+    expect((await ship(a)).success).toBe(true);
+    // as an earlier version, or a delete on GitHub's side, leaves it behind
+    git(a, "update-ref", "refs/remotes/origin/claude/a", "claude/a");
+    git(a, "fetch", "-q", "origin");
+    git(a, "reset", "-q", "--hard", "origin/main");
+    write(a, "again.js", "// again\n");
+    setVersion(a, "1.2.0");
+    git(a, "add", "-A"); git(a, "commit", "-qm", "feat: again");
+    expect(await ship(a)).toMatchObject({ success: true, merged: "main", tag: "alpha/v1.2.0" });
+    expect(() => git(a, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/claude/a")).toThrow();
+  });
+
   test("a merge GitHub refuses because the head moved leaves the PR open", async () => {
     const a = container("a");
     vi.stubEnv("FAKE_LATE_PUSH", "1");

@@ -172,6 +172,11 @@ describe("parsers", () => {
   test("dotenvNames returns names only", () => {
     expect(P.dotenvNames("# c\nexport A_KEY=1\nB=\n bad line\n")).toEqual(["A_KEY", "B"]);
   });
+  test("dotenvNames never reads a line of a multi-line value as a name", () => {
+    const pem = 'export KEY_A="-----BEGIN KEY-----\nMIIEvQ_body=\n-----END KEY-----"\nB=1\n';
+    expect(P.dotenvNames(pem)).toEqual(["KEY_A", "B"]);
+    expect(P.dotenvNames("A='open\nLEAK_ME=\n")).toEqual(["A"]);
+  });
   test("toolOf skips leading env assignments", () => {
     expect(P.toolOf("NODE_ENV=production pnpm run build")).toBe("pnpm");
     expect(P.toolOf("\"docker\" build .")).toBe("docker");

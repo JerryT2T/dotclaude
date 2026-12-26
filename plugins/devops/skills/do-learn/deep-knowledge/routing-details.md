@@ -311,6 +311,10 @@ Resolve the target's remote: `git -C "{target_project}" remote get-url origin`.
 
 ## E — Global or unscoped
 
+**Cloud container** (`CLAUDE_CODE_REMOTE=true`): a `~/.claude/` write is lost with the container, so
+option 1 is not offered. Offer: a rule in this repo (re-route to B or C), the rule's text to paste into
+Project settings > Memory, or cancel.
+
 Ask before writing anything under `~/.claude/`:
 
 > "Diese Regel betrifft globale Claude-Anweisungen (nicht projektspezifisch).
