@@ -116,7 +116,8 @@ const SYNC_READ_TIMEOUT_MS = 5_000;
 const SYNC_FETCH_TIMEOUT_MS = 12_000;
 
 /**
- * Inline the full note text up to this size.
+ * Inline the full note text up to this size. Claude Code replaces hook output over 10,000
+ * characters (all UserPromptSubmit hooks joined) with a 2 KB preview, so stay below it.
  *
  * Beyond it the notes are NOT dropped in favour of a bare file pointer — that
  * was how a long queue lost items: the turn was told to read a file, read part
@@ -823,6 +824,9 @@ function fireMerge({ cwd, text, marker, modeActive, sessionId, transcriptPath, r
   B.deactivate(cwd);
 }
 
+/** The thread's id that a replaced container keeps. */
+const cloudSession = (hook) => process.env.CLAUDE_CODE_REMOTE_SESSION_ID || hook.session_id || '';
+
 /**
  * Answer a stored prompt. On the computer the prompt is blocked, the panel shows `message`.
  * In a cloud thread a blocked prompt and its panel reach nobody: the turn runs instead and
@@ -842,7 +846,7 @@ function answerStored(hook, message, cwd, { stored = true } = {}) {
     process.exit(0);
   }
   let copy = '';
-  try { copy = B.shareNotes(cwd); } catch { /* the container's own file stays */ }
+  try { copy = B.shareNotes(cwd, undefined, cloudSession(hook)); } catch { /* the container's own file stays */ }
   process.stdout.write([
     '[do-batch] Collect mode: this prompt is a NOTE and already stored. Do NOT act on it: no plan, no research, no edits. No other devops hint of this prompt applies.',
     'Confirm it in the thread: mcp__hearthbot__react with 📥 on the message, then mcp__hearthbot__no_reply_needed. Only when the text below answers a question of the person, post it with mcp__hearthbot__post_message instead:',
@@ -870,6 +874,10 @@ process.stdin.on('end', () => {
   // Reading only `user_message` would yield '' here and destroy every prompt.
   const text = hook.prompt || hook.user_message || hook.message || '';
   const cwd  = hook.cwd || process.cwd();
+
+  try {
+    if (require('../lib/environment').isCloud() && !B.isMachinePrompt(text)) B.restoreNotes(cwd, cloudSession(hook));
+  } catch { /* the shared copy stays where it is */ }
 
   let modeActive;
   let marker;

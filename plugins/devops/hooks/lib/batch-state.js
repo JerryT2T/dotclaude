@@ -377,22 +377,52 @@ function readNotes(cwd) {
 }
 
 /** The project folder every thread of a Claude Project shares; it outlives the container. */
-const SHARED_DIR = '/mnt/project-files';
+const SHARED_DIR = process.env.DEVOPS_BATCH_SHARED_DIR || '/mnt/project-files';
 
-const sharedNotesPath = (cwd, shared = SHARED_DIR) =>
-  path.join(shared, 'devops', `batch-${path.basename(path.dirname(claudeDir(cwd)))}.md`);
+const repoName = (cwd) => path.basename(path.dirname(claudeDir(cwd)));
+
+/** One copy per thread: two threads on a repo would overwrite each other's. */
+const sharedNotesPath = (cwd, shared = SHARED_DIR, sessionId = '') => {
+  const id = String(sessionId || '').replace(/[^\w-]/g, '');
+  return path.join(shared, 'devops', `batch-${repoName(cwd)}${id ? `.${id}` : ''}.md`);
+};
 
 /**
- * Copy the notes out of a cloud container, one file per repo.
+ * Copy the notes out of a cloud container, one file per repo and thread.
  * @returns {string} the copy's path, '' when there is no shared folder or no notes
  */
-function shareNotes(cwd, shared = SHARED_DIR) {
+function shareNotes(cwd, shared = SHARED_DIR, sessionId = '') {
   const file = notesPath(cwd);
   if (!fs.existsSync(file) || !fs.existsSync(shared)) return '';
-  const dest = sharedNotesPath(cwd, shared);
+  const dest = sharedNotesPath(cwd, shared, sessionId);
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   fs.copyFileSync(file, dest);
   return dest;
+}
+
+/**
+ * A replaced container starts without the notes. Bring this thread's copy back before anything
+ * is appended, or the next copy would overwrite it. A local file always wins.
+ * @returns {boolean} true when the notes were restored
+ */
+function restoreNotes(cwd, sessionId, shared = SHARED_DIR) {
+  if (!sessionId || fs.existsSync(notesPath(cwd))) return false;
+  const copy = sharedNotesPath(cwd, shared, sessionId);
+  if (!fs.existsSync(copy)) return false;
+  fs.mkdirSync(claudeDir(cwd), { recursive: true });
+  fs.copyFileSync(copy, notesPath(cwd), fs.constants.COPYFILE_EXCL);
+  return true;
+}
+
+/** Remove the shared copies whose notes are all in the archived collection. */
+function dropSharedCopies(cwd, archived, shared) {
+  const record = fs.readFileSync(archived, 'utf8');
+  const dir = path.join(shared, 'devops');
+  for (const name of fs.readdirSync(dir)) {
+    if (!name.startsWith(`batch-${repoName(cwd)}.`) || !name.endsWith('.md')) continue;
+    const stamps = fs.readFileSync(path.join(dir, name), 'utf8').match(/<!--\s*\d{4}-\d{2}-\d{2}T[^\s>]*/g) || [];
+    if (stamps.every((s) => record.includes(s))) fs.unlinkSync(path.join(dir, name));
+  }
 }
 
 function countNotes(cwd) { return readNotes(cwd).length; }
@@ -402,14 +432,14 @@ function clearNotes(cwd) {
 }
 
 /** Archive the notes next to the file so a merge never destroys the original. */
-function archiveNotes(cwd, stampSource) {
+function archiveNotes(cwd, stampSource, shared = SHARED_DIR) {
   const file = notesPath(cwd);
   if (!fs.existsSync(file)) return null;
   const stamp = (stampSource ? new Date(stampSource) : new Date())
     .toISOString().replace(/[:.]/g, '-');
   const dest = path.join(claudeDir(cwd), `batch-${stamp}.md`);
   fs.renameSync(file, dest);
-  if (process.env.CLAUDE_CODE_REMOTE === 'true') try { fs.unlinkSync(sharedNotesPath(cwd)); } catch { /* no copy outside this container */ }
+  if (process.env.CLAUDE_CODE_REMOTE === 'true') try { dropSharedCopies(cwd, dest, shared); } catch { /* no copy outside this container */ }
   // Image copies of long-finished collections go now (#490) — never those of
   // the collection just archived, which the hand-off still points at.
   try { pruneAssets(cwd); } catch { /* housekeeping only */ }
@@ -1330,7 +1360,7 @@ function willBeCollected(hookInput) {
 }
 
 module.exports = {
-  shareNotes,
+  shareNotes, restoreNotes,
   DEFAULTS,
   HARNESS_RESERVED_PREFIXES,
   MACHINE_PATTERNS,

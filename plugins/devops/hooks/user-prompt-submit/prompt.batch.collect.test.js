@@ -25,7 +25,8 @@ function runHook(payload, env) {
     input: JSON.stringify({ cwd, ...payload }),
     cwd,
     encoding: "utf8",
-    env: { ...process.env, ...(env || {}) },
+    // Never the real shared project folder of a cloud session running the tests.
+    env: { ...process.env, DEVOPS_BATCH_SHARED_DIR: path.join(cwd, "shared"), ...(env || {}) },
   });
   return panelView(res);
 }
@@ -1074,5 +1075,17 @@ describe("the merge context reaches the model whole", () => {
     const ctx = buildMergeContext(notes(30), "x".repeat(20_000), "/tmp/p/.claude/batch.md", { sync: { ran: true, output: "" }, title: null });
     expect(ctx.length).toBeLessThan(10_000);
     expect(ctx).toContain("steht vollständig im Prompt");
+  });
+});
+
+describe("cloud thread in a replaced container", () => {
+  test("`go` finds the notes of the thread's shared copy", () => {
+    const shared = path.join(cwd, "shared", "devops");
+    fs.mkdirSync(shared, { recursive: true });
+    fs.writeFileSync(path.join(shared, `batch-${path.basename(cwd)}.cse_1.md`), "<!-- 2026-08-16T10:00:00.000Z -->\nder Dialog ist zu schmal\n");
+    const r = runHook({ session_id: "s-new", prompt: "go" },
+      { ...fakeHome({}), CLAUDE_CODE_REMOTE: "true", CLAUDE_CODE_REMOTE_SESSION_ID: "cse_1", DEVOPS_BATCH_NO_SYNC: "1" });
+    expect(r.stdout).toContain("1 Notiz(en) gesammelt");
+    expect(r.stdout).toContain("der Dialog ist zu schmal");
   });
 });
