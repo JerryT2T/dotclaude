@@ -77,6 +77,11 @@ describe("render_completion_card — a gate result reads as what it says", () =>
     expect(await cardText({ variant: "ship-blocked", tests })).toContain("e2e tests: 2 failed");
   });
 
+  test("prose next to a red run is no finding to fix", () => {
+    const tests = [{ method: "Handtest", result: "Overlay sichtbar" }, ...npm("2 failed")];
+    expect(mod.buildDecisionBlock({ variant: "ready", summary: "x", tests }, "de", "ready-red", {}, { mode: "git" }).points).toEqual(["npm test: 2 failed"]);
+  });
+
   test("prose next to a green run changes nothing; alone on disk-only work it asks nothing", async () => {
     const text = await cardText({ tests: [{ method: "Handtest", result: "Overlay sichtbar" }, ...npm("340 grün")] });
     expect(text).toContain("✓ 340 Tests grün");
