@@ -395,6 +395,19 @@ describe('commandSegments & classifyCommand', () => {
     expect(P.commandKind('ffmpeg -i a.mp4 b.mkv')).toBe('ffmpeg');
     expect(P.classifyCommand('ffmpeg -i a.mp4 b.mkv').resources).toContain('gpu');
   });
+  it('sees the build or test behind the flags of npx, npm and python -m', () => {
+    expect(P.commandKind('npx --yes vitest run')).toBe('vitest');
+    expect(P.commandKind('npx -y -p playwright@1.50 playwright test')).toBe('playwright');
+    expect(P.commandKind('npm --prefix plugins/devops test')).toBe('npm test');
+    expect(P.commandKind('npm -w api run test:unit')).toBe('npm test');
+    expect(P.commandKind('npm run -s build')).toBe('npm build');
+    expect(P.commandKind('pnpm -w build')).toBe('pnpm build');
+    expect(P.commandKind('pnpm --filter web build')).toBe('pnpm build');
+    expect(P.commandKind('python -m pytest -q')).toBe('pytest');
+    for (const c of ['npm --prefix test start', 'npm run -s lint', 'npm --prefix build', 'npx --yes serve', 'npx', 'python -m http.server']) {
+      expect([c, P.commandKind(c)]).toEqual([c, null]);
+    }
+  });
   it('git, gh and info flags are never heavy (D1 false positives)', () => {
     for (const c of ['git status', 'git log', 'gh pr list', 'ffmpeg -version', 'ffmpeg --help', 'node --version', 'go version', 'cargo --help', 'ls -la']) {
       expect(P.commandKind(c)).toBe(null);

@@ -72,6 +72,7 @@ const { spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const { psEscape } = require('./lib/ps-quote');
 
 const TASK_PREFIX = 'ClaudeAutonomousWatchdog';
 // Legacy single-file sentinel (pre parallel-session fix). Still read so a run
@@ -290,9 +291,9 @@ function shimSafePrompt(prompt) {
 function buildRecoveryScript({
   action, hours, flagPath, stalledPath, recoveryFlagPath, workingDir, resumePrompt, taskName, sessionId,
 }) {
-  const flagPs = flagPath.replace(/'/g, "''");
-  const stalledPs = String(stalledPath || '').replace(/'/g, "''");
-  const taskPs = String(taskName || '').replace(/'/g, "''");
+  const flagPs = psEscape(flagPath);
+  const stalledPs = psEscape(stalledPath || '');
+  const taskPs = psEscape(taskName || '');
 
   // Shared visible stalled marker — notify AND resume both surface it, so a hang
   // is never invisible even when a relaunch is impossible.
@@ -304,7 +305,7 @@ function buildRecoveryScript({
     "",
     "Stalled at: $ts"
   )
-  Set-Content -Path '${stalledPs}' -Value $msg -Encoding UTF8`;
+  Set-Content -LiteralPath '${stalledPs}' -Value $msg -Encoding UTF8`;
 
   // Recovery action when the flag is missing — differs by mode.
   let recoveryPs;
@@ -312,8 +313,8 @@ function buildRecoveryScript({
     // The task goes first: nothing after shutdown.exe is sure to run.
     // Busy guard: a user job from shutdown.busyProcesses / busy lock keeps the PC
     // on. Exit 3 = busy; any other result (incl. check failure) fails open.
-    const nodePs = process.execPath.replace(/'/g, "''");
-    const busyPs = path.join(__dirname, 'autonomous-busy-check.js').replace(/'/g, "''");
+    const nodePs = psEscape(process.execPath);
+    const busyPs = psEscape(path.join(__dirname, 'autonomous-busy-check.js'));
     // Session guard: the run this task watches is wedged, but ANOTHER session may
     // be working (sessions-active.js, exit 3). Then the power-off is handed to the
     // bedtime watcher, which waits for it instead of cutting it off. A wedged run
@@ -326,8 +327,8 @@ function buildRecoveryScript({
     const sid = /^[\w-]{1,80}$/.test(String(sessionId || '')) ? String(sessionId) : '';
     const checkArgs = sid ? `check --self '${sid}'` : 'check --all';
     const startArgs = sid ? `start --exclude '${sid}'` : 'start';
-    const sessionsPs = path.join(__dirname, 'sessions-active.js').replace(/'/g, "''");
-    const bedtimePs = path.join(__dirname, 'bedtime-shutdown.js').replace(/'/g, "''");
+    const sessionsPs = psEscape(path.join(__dirname, 'sessions-active.js'));
+    const bedtimePs = psEscape(path.join(__dirname, 'bedtime-shutdown.js'));
     recoveryPs = `  Add-Content -Path $logPath -Value "[$ts] flag MISSING at $flag — forcing shutdown"
   Remove-WatchdogTask
   $busyOut = ''
@@ -348,21 +349,21 @@ function buildRecoveryScript({
     & "$env:SystemRoot\\System32\\shutdown.exe" /s /t 0 /c "Claude autonomous watchdog: session unresponsive after ${hours}h, forcing shutdown"
   }`;
   } else if (action === 'resume') {
-    const recoveryFlagPs = String(recoveryFlagPath || '').replace(/'/g, "''");
-    const dirPs = String(workingDir || '').replace(/'/g, "''");
+    const recoveryFlagPs = psEscape(recoveryFlagPath || '');
+    const dirPs = psEscape(workingDir || '');
     // Start-Process joins an -ArgumentList array with spaces and adds no quotes,
     // so the prompt must be ONE pre-quoted argument string (Windows argv rules).
-    const promptPs = quoteWinArg(shimSafePrompt(resumePrompt || '')).replace(/'/g, "''");
+    const promptPs = psEscape(quoteWinArg(shimSafePrompt(resumePrompt || '')));
     // notify first (always visible), then a ONE-SHOT relaunch guarded by a
     // recovery flag so a repeatedly-firing task can never fork-bomb `claude`.
     // No `claude` on PATH → notify-only, no error.
     recoveryPs = `  Add-Content -Path $logPath -Value "[$ts] flag MISSING at $flag — resume mode"
 ${notifyMarker(' A one-shot resume was attempted (see watchdog log).')}
   $recoveryFlag = '${recoveryFlagPs}'
-  if (Test-Path $recoveryFlag) {
+  if (Test-Path -LiteralPath $recoveryFlag) {
     Add-Content -Path $logPath -Value "[$ts] recovery already attempted — notify-only, not relaunching"
   } else {
-    Set-Content -Path $recoveryFlag -Value $ts -Encoding UTF8
+    Set-Content -LiteralPath $recoveryFlag -Value $ts -Encoding UTF8
     $claude = Get-Command claude -ErrorAction SilentlyContinue
     if ($claude) {
       try {
@@ -391,7 +392,7 @@ function Remove-WatchdogTask {
   if (-not $taskName) { return }
   try { & "$env:SystemRoot\\System32\\schtasks.exe" /Delete /TN $taskName /F *> $null } catch {}
 }
-if (Test-Path $flag) {
+if (Test-Path -LiteralPath $flag) {
   Add-Content -Path $logPath -Value "[$ts] flag present at $flag — no action"
 } else {
 ${recoveryPs}
@@ -506,8 +507,8 @@ function runReap(args) {
  * @returns {string} PowerShell script to run via `powershell.exe -Command`.
  */
 function buildRegisterPsCommand({ taskName, scriptPath, fireAt }) {
-  const tnPs = String(taskName).replace(/'/g, "''");
-  const spPs = String(scriptPath).replace(/'/g, "''");
+  const tnPs = psEscape(taskName);
+  const spPs = psEscape(scriptPath);
   const year = fireAt.getFullYear();
   const month = fireAt.getMonth() + 1; // getMonth() is 0-based
   const day = fireAt.getDate();

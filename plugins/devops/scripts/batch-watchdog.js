@@ -31,8 +31,9 @@
  */
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
-const { spawn, spawnSync } = require('child_process');
+const { spawn } = require('child_process');
 
 const B = require(path.join(__dirname, '..', 'hooks', 'lib', 'batch-state.js'));
 
@@ -77,29 +78,9 @@ function clearLock(cwd) {
 
 // ── toast ──────────────────────────────────────────────────────────────────
 
-/**
- * Windows balloon tip via NotifyIcon — same approach as post-merge-watcher.js.
- * Best-effort by design: a failed notification must never take the loop down.
- */
+/** Windows only, best effort by design: a failed notification must never take the loop down. */
 function notifyToast(title, message) {
-  if (process.platform !== 'win32') return false;
-  const safe = s => String(s).replace(/'/g, "''");
-  const ps =
-    'Add-Type -AssemblyName System.Windows.Forms; ' +
-    '$n = New-Object System.Windows.Forms.NotifyIcon; ' +
-    '$n.Icon = [System.Drawing.SystemIcons]::Information; ' +
-    '$n.Visible = $true; ' +
-    `$n.ShowBalloonTip(8000, '${safe(title)}', '${safe(message)}', 'Info'); ` +
-    'Start-Sleep -Seconds 9; ' +
-    '$n.Dispose()';
-  try {
-    spawnSync('powershell', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', ps], {
-      timeout: 15_000, stdio: 'ignore', detached: true, windowsHide: true,
-    });
-    return true;
-  } catch {
-    return false;
-  }
+  return process.platform === 'win32' && require('./lib/desktop-notify').notify({ title, body: message });
 }
 
 // ── decision ───────────────────────────────────────────────────────────────
@@ -194,8 +175,9 @@ function start(cwd) {
   if (existing) clearLock(cwd);                       // stale lock from a crash
 
   try {
-    const child = spawn(process.execPath, [__filename, RUN_FLAG, cwd], {
-      cwd, detached: true, stdio: 'ignore', windowsHide: true,
+    // Runs up to two hours: not in the project, whose folder Windows could then not remove.
+    const child = spawn(process.execPath, [__filename, RUN_FLAG, path.resolve(cwd)], {
+      cwd: os.homedir(), detached: true, stdio: 'ignore', windowsHide: true,
     });
     child.unref();
     if (child.pid) writeLock(cwd, child.pid);

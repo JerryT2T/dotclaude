@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook substop.agent.wip
- * @version 0.2.0
+ * @version 0.3.0
  * @event SubagentStop
  * @plugin devops
  * @description A finished agent that ran in an isolated worktree
@@ -84,9 +84,11 @@ async function main(hook) {
   const agent = String(hook.agent_type || hook.agent_id || 'agent').replace(/[\r\n]+/g, ' ').slice(0, 60);
   const id = String(hook.agent_id || path.basename(wt).replace(/^agent-/, '')).replace(/[^\w-]/g, '');
   const res = await wipCommit(wt, `wip(agent): uncommitted result of ${agent}`, { detached: `branch:wip/agent-${id}` });
-  if (!res.committed) return null;
+  const inner = (res.skipped || []).filter((s) => s.why === 'submodule' || s.why === 'nested repo').map((s) => s.path);
+  const innerText = inner.length ? ` Changes inside ${inner.join(', ')} (a repo of its own) are NOT saved: commit them there.` : '';
+  if (!res.committed) return innerText ? { context: `[devops] Agent ${agent} left uncommitted work in worktree ${wt}.${innerText}` } : null;
   const short = (res.sha || '').slice(0, 8);
-  const left = res.skipped && res.skipped.length ? ` ${res.skipped.length} file(s) left out (secrets/build output/large) — still in the worktree.` : '';
+  const left = res.skipped && res.skipped.length ? ` ${res.skipped.length} file(s) left out (secrets/build output/large) — still in the worktree.${innerText}` : '';
   return {
     context: `[devops] Agent ${agent} left uncommitted work; saved as WIP commit ${short} on branch ${res.branch} in worktree ${wt}. `
       + `Integrate that branch (merge/cherry-pick) before reporting done — it is not in your branch yet.${left}${res.indexSynced === false ? ' The worktree index could not be realigned with the new commit — run `git reset` there before using it.' : ''}`,

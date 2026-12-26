@@ -758,6 +758,9 @@ function pressedText(res, state) {
 // Commands (PreToolUse)
 // ---------------------------------------------------------------------------
 
+const NPX = new Set(['npx', 'bunx', 'pnpx']);
+const NPM_VALUE_FLAGS = new Set(['--prefix', '-c', '--dir', '--cwd', '--workspace', '--filter', '-f']);
+
 /** Leading-command token lists of each `;` `&&` `||` `|` `&` / newline segment; quotes and heredoc bodies removed. */
 function commandSegments(cmd) {
   let s = String(cmd || '');
@@ -766,7 +769,10 @@ function commandSegments(cmd) {
   const out = [];
   for (const seg of s.split(/\|\||&&|[;|&\n]/)) {
     const t = seg.replace(/^[\s({]+|\$\(/g, ' ').trim().split(/\s+/).filter(Boolean);
-    while (t.length && (/^[A-Za-z_]\w*=/.test(t[0]) || ['time', 'exec', 'command', 'env', 'sudo', 'npx', 'bunx', 'pnpx'].includes(t[0].toLowerCase()))) t.shift();
+    while (t.length && (/^[A-Za-z_]\w*=/.test(t[0]) || ['time', 'exec', 'command', 'env', 'sudo'].includes(t[0].toLowerCase()) || NPX.has(t[0].toLowerCase()))) {
+      // The flags of npx itself (`npx --yes vitest`) stand before the program it runs.
+      if (NPX.has(t.shift().toLowerCase())) while (t.length && t[0].startsWith('-')) if (/^(-p|--package)$/.test(t.shift())) t.shift();
+    }
     if (t.length) out.push(t);
   }
   return out;
@@ -791,7 +797,13 @@ function heavySegment(t) {
   const info = t.slice(1).some((x) => INFO_FLAGS.has(x.toLowerCase()) || (x === '-v' && V_IS_VERSION.has(prog)));
   if (info) return null;
   if (['npm', 'pnpm', 'yarn', 'bun'].includes(prog)) {
-    const sub = a1 === 'run' ? a2 : a1;
+    const words = []; // without flags and their values: npm --prefix sub run -s test
+    for (let i = 1; i < t.length && words.length < 2; i++) {
+      const f = t[i].toLowerCase();
+      if (!f.startsWith('-')) words.push(f);
+      else if (NPM_VALUE_FLAGS.has(f) || (f === '-w' && prog === 'npm')) i++; // pnpm -w takes no value
+    }
+    const sub = (words[0] === 'run' ? words[1] : words[0]) || '';
     const base = sub.split(':')[0]; // npm run test:unit / build:prod
     return SCRIPT_SUBS.includes(base) ? { kind: `${prog} ${base}` } : null;
   }
@@ -804,6 +816,7 @@ function heavySegment(t) {
   if (prog === 'docker-compose' && ['up', 'build'].includes(a1)) return { kind: 'docker', heavy: true };
   if (['ffmpeg', 'blender', 'handbrakecli', 'whisper', 'llama-cli'].includes(prog) && t.length > 1) return { kind: prog, gpu: true, heavy: true };
   if (prog === 'ollama' && ['run', 'pull', 'create'].includes(a1)) return { kind: 'ollama', gpu: true, heavy: true };
+  if (/^(python3?|py)$/.test(prog) && a1 === '-m' && a2 === 'pytest') return { kind: 'pytest' };
   if (/^(python3?|py)$/.test(prog) && /(train|finetune|fine_tune|render|generate|benchmark)/i.test(t[1] || '')) return { kind: 'python generator', gpu: true, heavy: true };
   return null;
 }

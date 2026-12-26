@@ -26,6 +26,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { psQuote } = require('./ps-quote');
 
 const DAYS = Object.freeze(['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']);
 const PS_DAYS = Object.freeze({ sun: 'Sunday', mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday' });
@@ -54,11 +55,6 @@ function normalizeSchedule(schedule) {
 
 function assertName(name) {
   if (typeof name !== 'string' || !/^[a-z0-9][a-z0-9-]{0,40}$/.test(name)) throw new Error(`invalid job name ${name}`);
-}
-
-/** Single-quote for PowerShell. */
-function psQuote(s) {
-  return `'${String(s).replace(/'/g, "''")}'`;
 }
 
 /** Double-quote one argument for a Windows command line (CreateProcess rules). */

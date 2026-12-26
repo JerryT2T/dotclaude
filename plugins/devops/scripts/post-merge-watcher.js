@@ -38,7 +38,8 @@
 
 const { spawnSync, execFileSync } = require("node:child_process");
 const { mkdirSync, writeFileSync, readFileSync, existsSync } = require("node:fs");
-const { join, dirname } = require("node:path");
+const { homedir } = require("node:os");
+const { join, dirname, resolve } = require("node:path");
 const { isPassing, summarize } = require("./lib/ci-verdict");
 
 const POLL_INITIAL_RUN_DETECT_MS = 5_000;
@@ -311,7 +312,7 @@ async function probeHttp({ url, expectedStatus, selector, expected, version }) {
   }
 }
 
-async function runVerify({ config, version }) {
+async function runVerify({ config, version, cwd }) {
   if (!config) return null;
   const result = {
     status: "running",
@@ -341,7 +342,7 @@ async function runVerify({ config, version }) {
       result.lastError = probe.error;
     } else {
       const cmd = String(config.command || "");
-      const res = spawnSync(cmd, { shell: true, encoding: "utf8", timeout: 30_000, windowsHide: true });
+      const res = spawnSync(cmd, { cwd, shell: true, encoding: "utf8", timeout: 30_000, windowsHide: true });
       if (res.status === 0) {
         result.status = "success";
         return result;
@@ -356,24 +357,7 @@ async function runVerify({ config, version }) {
 }
 
 function notifyToast(title, message) {
-  if (process.platform !== "win32") return;
-  const safe = (s) => String(s).replace(/'/g, "''");
-  const ps =
-    `Add-Type -AssemblyName System.Windows.Forms; ` +
-    `$n = New-Object System.Windows.Forms.NotifyIcon; ` +
-    `$n.Icon = [System.Drawing.SystemIcons]::Information; ` +
-    `$n.Visible = $true; ` +
-    `$n.ShowBalloonTip(8000, '${safe(title)}', '${safe(message)}', 'Info'); ` +
-    `Start-Sleep -Seconds 9; ` +
-    `$n.Dispose()`;
-  try {
-    spawnSync("powershell", ["-NoProfile", "-WindowStyle", "Hidden", "-Command", ps], {
-      timeout: 15_000,
-      stdio: "ignore",
-      detached: true,
-      windowsHide: true,
-    });
-  } catch { /* best-effort */ }
+  if (process.platform === "win32") require("./lib/desktop-notify").notify({ title, body: message });
 }
 
 // Module-scope handle to the in-flight state so the top-level fatal handler
@@ -421,23 +405,28 @@ if (require.main === module) {
 
 async function main() {
   const args = parseArgs(process.argv);
-  const cwd = args.cwd;
+  const shipDir = args.cwd;
   const base = args.base;
   const mergeSha = args["merge-sha"];
 
-  if (!cwd || !base || !mergeSha) {
+  if (!shipDir || !base || !mergeSha) {
     console.error("Usage: post-merge-watcher.js --cwd <path> --base <branch> --merge-sha <sha> [--pr N] [--max-wait sec] [--verify-config path] [--version vX.Y.Z]");
     process.exit(2);
   }
 
   const pr = args.pr ? Number(args.pr) : null;
   const maxWaitSec = args["max-wait"] ? Number(args["max-wait"]) : DEFAULT_MAX_WAIT_SEC;
-  const stateDir = resolveStateDir({ stateDir: args["state-dir"], cwd });
+  const stateDir = resolve(resolveStateDir({ stateDir: args["state-dir"], cwd: shipDir }));
+  // The ship removes its worktree while this runs: ask gh and git from the main repo, which stays.
+  const cwd = resolve(resolveMainRepoRoot(shipDir));
   const verifyConfigPath = resolveVerifyConfigPath(args["verify-config"] || null);
   const version = args.version || null;
 
   const stateFile = join(stateDir, `${mergeSha}.json`);
   const verifyConfig = parseVerifyConfig(verifyConfigPath);
+  const startDir = process.cwd();
+  // Windows does not remove a folder a process works in.
+  try { process.chdir(homedir()); } catch { /* stay */ }
 
   // Publish the watcher's own outside-limit so a reader can decide whether a
   // still-"watching" file means "working" or "died"; without it the reader is
@@ -510,7 +499,7 @@ async function main() {
   if (verifyConfig) {
     state.verify = { status: "running", mode: verifyConfig.mode, target: verifyConfig.url || verifyConfig.command };
     writeState(stateFile, state);
-    const verifyResult = await runVerify({ config: verifyConfig, version });
+    const verifyResult = await runVerify({ config: verifyConfig, version, cwd: existsSync(startDir) ? startDir : cwd });
     state.verify = verifyResult;
     if (verifyResult.status !== "success") {
       state.overall = "failed";

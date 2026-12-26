@@ -1,6 +1,6 @@
 /**
  * @module wip-commit
- * @version 0.4.0
+ * @version 0.5.0
  * @description Save uncommitted work of a worktree without touching the
  *   user's index or working tree: the snapshot is built in a TEMPORARY index
  *   (read-tree HEAD, add --pathspec-from-file, write-tree, commit-tree), so no
@@ -95,15 +95,15 @@ function isSecretPath(rel) {
   return !ENV_EXAMPLE.test(rel) && WIDE_SECRET.test(rel);
 }
 
-/** First 4 KB of the file look like a credential. */
-function sniffSecret(file) {
+/** Why the file must stay out: its first 4 KB look like a credential, or it cannot be read (one such file fails the whole `git add`). */
+function sniff(file) {
   let fd = null;
   try {
     fd = fs.openSync(file, 'r');
     const buf = Buffer.alloc(4096);
     const n = fs.readSync(fd, buf, 0, buf.length, 0);
-    return SECRET_CONTENT.test(buf.toString('latin1', 0, n));
-  } catch { return false; } finally {
+    return SECRET_CONTENT.test(buf.toString('latin1', 0, n)) ? 'secret' : null;
+  } catch { return 'unreadable'; } finally {
     if (fd !== null) { try { fs.closeSync(fd); } catch { /* none */ } }
   }
 }
@@ -116,10 +116,13 @@ async function savablePaths(wt, { timeout } = {}) {
   const hyg = await loadHygiene();
   const paths = [];
   const skipped = [];
+  let added = null; // files staged as new: once deleted again there is nothing left to save
+  const stagedNew = (rel) => (added ||= new Set((git(['diff', '--cached', '--no-renames', '--diff-filter=A', '--name-only', '-z'], wt, { timeout }) || '').split('\0'))).has(rel);
   for (const p of dirtyPaths(wt, timeout)) {
     const rel = p.replace(/\\/g, '/');
     let why = null;
-    if (throughLink(wt, rel)) why = 'link';
+    if (rel.endsWith('/')) why = 'nested repo'; // git status names a directory only for a repo inside the repo
+    else if (throughLink(wt, rel)) why = 'link';
     else if (isSecretPath(rel)) why = 'secret';
     else if (rel.split('/').slice(0, -1).some((s) => BUILD_DIRS.has(s)) || TOOLING_ROOT.test(rel)) why = 'build/tooling';
     else if (hyg && (hyg.isToolingState(rel) || hyg.isRegenerable(rel))) why = 'build/tooling';
@@ -127,8 +130,10 @@ async function savablePaths(wt, { timeout } = {}) {
       try {
         const st = fs.lstatSync(path.join(wt, rel));
         if (st.isFile() && st.size > MAX_FILE_BYTES) why = 'large';
-        else if (st.isFile() && st.size > 0 && sniffSecret(path.join(wt, rel))) why = 'secret';
-      } catch { /* deleted file: keep */ }
+        else if (st.isFile() && st.size > 0) why = sniff(path.join(wt, rel));
+        // a submodule: its new commit is saved below, what is uncommitted inside it cannot be
+        else if (st.isDirectory() && fs.existsSync(path.join(wt, rel, '.git')) && git(['status', '--porcelain'], path.join(wt, rel), { timeout })) skipped.push({ path: rel, why: 'submodule' });
+      } catch { if (stagedNew(rel)) continue; /* any other deleted file: keep */ }
     }
     if (why) skipped.push({ path: rel, why });
     else paths.push(p);
@@ -145,7 +150,7 @@ function snapshotCommit(wt, paths, message, parents = ['HEAD'], timeout) {
   const env = { GIT_INDEX_FILE: idx, GIT_LITERAL_PATHSPECS: '1' };
   try {
     if (git(['read-tree', 'HEAD'], wt, { env, timeout }) === null) return null;
-    if (paths.length && git(['add', '-A', '--pathspec-from-file=-', '--pathspec-file-nul'], wt,
+    if (paths.length && git(['-c', 'core.safecrlf=false', 'add', '-A', '-f', '--pathspec-from-file=-', '--pathspec-file-nul'], wt,
       { env, input: `${paths.join('\0')}\0`, timeout }) === null) return null;
     const tree = git(['write-tree'], wt, { env, timeout });
     if (!tree) return null;
@@ -181,6 +186,8 @@ async function wipCommit(wt, message, { detached } = {}) {
     const old = git(['rev-parse', 'HEAD'], wt);
     const sha = snapshotCommit(wt, paths, message);
     if (!sha) return { committed: false, reason: 'commit-failed', branch };
+    // only line endings or the inside of a submodule changed: an empty commit would claim a save
+    if (git(['rev-parse', `${sha}^{tree}`], wt) === git(['rev-parse', 'HEAD^{tree}'], wt)) return { committed: false, reason: 'unchanged', branch, skipped };
     if (git(['update-ref', '-m', 'wip', `refs/heads/${branch}`, sha, old], wt) === null) {
       return { committed: false, reason: 'update-ref-failed', branch };
     }
