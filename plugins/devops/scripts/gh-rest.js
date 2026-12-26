@@ -67,14 +67,23 @@ function api(endpoint, { method = 'GET', body } = {}) {
   return out ? JSON.parse(out) : null;
 }
 
-/** Pages until `limit` kept entries; `--paginate` can stop silently behind the proxy. */
-function pages(endpoint, { limit, keep = () => true, items = (r) => r, stop = () => false }) {
+/**
+ * Pages until `limit` kept entries; `--paginate` can stop silently behind the proxy.
+ * With `counted` GitHub's own total_count says when the list is complete; a shorter one throws.
+ */
+function pages(endpoint, { limit, keep = () => true, items = (r) => r, stop = () => false, counted = false }) {
   const out = [];
   const sep = endpoint.includes('?') ? '&' : '?';
   for (let page = 1; out.length < limit; page++) {
-    const batch = items(api(`${endpoint}${sep}per_page=100&page=${page}`));
+    const answer = api(`${endpoint}${sep}per_page=100&page=${page}`);
+    const batch = items(answer);
     if (!Array.isArray(batch)) throw new Error(`unexpected answer from ${endpoint}`);
     out.push(...batch.filter(keep));
+    if (counted && Number.isInteger(answer.total_count)) {
+      if (out.length >= answer.total_count) break;
+      if (!batch.length) throw new Error(`${endpoint} gave ${out.length} of ${answer.total_count}`);
+      continue;
+    }
     if (batch.length < 100 || stop(batch)) break;
   }
   return out.slice(0, limit);
@@ -131,12 +140,12 @@ const CHECK = { name: (x) => x.name, state: (x) => x.state, bucket: (x) => x.buc
 /** Check runs and commit statuses of a commit, as `gh pr checks` words them. */
 function checks(sha, c) {
   const RUN = { success: 'pass', neutral: 'pass', skipped: 'skipping', cancelled: 'cancel' };
-  const runs = pages(`${c.repo}/commits/${sha}/check-runs`, { limit: 1000, items: (r) => r && r.check_runs }).map((r) => ({
+  const runs = pages(`${c.repo}/commits/${sha}/check-runs`, { limit: Infinity, counted: true, items: (r) => r && r.check_runs }).map((r) => ({
     name: r.name, workflow: (r.app && r.app.name) || '', link: r.html_url || '',
     state: String(r.status === 'completed' ? r.conclusion || '' : r.status).toUpperCase(), bucket: r.status === 'completed' ? RUN[r.conclusion] || 'fail' : 'pending',
   }));
-  const st = api(`${c.repo}/commits/${sha}/status`);
-  return runs.concat(((st && st.statuses) || []).map((s) => ({
+  const statuses = pages(`${c.repo}/commits/${sha}/status`, { limit: Infinity, counted: true, items: (r) => r && r.statuses });
+  return runs.concat(statuses.map((s) => ({
     name: s.context, workflow: '', link: s.target_url || '', state: s.state.toUpperCase(), bucket: { success: 'pass', pending: 'pending' }[s.state] || 'fail',
   })));
 }

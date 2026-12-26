@@ -197,6 +197,41 @@ describe("watchPRChecks over REST", () => {
     expect(watchPRChecks(5, {}, opts())).toMatchObject({ status: "failed", error: expect.stringContaining("lint") });
   });
 
+  const pagesOf = (list, key, total) => (ep) => {
+    const page = Number(/[?&]page=(\d+)/.exec(ep)?.[1] || 1);
+    const size = Number(/per_page=(\d+)/.exec(ep)?.[1] || 30);
+    return { ...(total && { total_count: list.length }), [key]: list.slice((page - 1) * size, page * size) };
+  };
+  const paged = (runs, statuses, total = true) => route({
+    "gh api": (args) => {
+      const ep = args.find((a) => a.startsWith("repos/"));
+      if (/check-runs/.test(ep)) return pagesOf(runs, "check_runs", total)(ep);
+      if (/\/status/.test(ep)) return pagesOf(statuses, "statuses", total)(ep);
+      return { head: { sha: "1".repeat(40) } };
+    },
+  });
+  const green = (n) => Array.from({ length: n }, (_, i) => ({ id: i, name: `c${i}`, status: "completed", conclusion: "success" }));
+  const ok = (n) => Array.from({ length: n }, (_, i) => ({ id: i, context: `s${i}`, state: "success" }));
+
+  test.each([true, false])("a red check behind the first page fails the wait (total_count sent: %s)", (total) => {
+    paged([...green(100), { id: 100, name: "last", status: "completed", conclusion: "failure" }], [], total);
+    expect(watchPRChecks(5, {}, opts())).toMatchObject({ status: "failed", error: expect.stringContaining("last") });
+    paged(green(1), [...ok(120), { id: 999, context: "deploy", state: "failure" }], total);
+    expect(watchPRChecks(5, {}, opts())).toMatchObject({ status: "failed", error: expect.stringContaining("deploy") });
+  });
+
+  test("a second page that fails, or a list shorter than GitHub's count, is unknown and never passed", () => {
+    const first = { total_count: 101, check_runs: green(100) };
+    for (const second of [Object.assign(new Error("x"), { stderr: "gh: Forbidden (HTTP 403)" }), { total_count: 101, check_runs: [] }, {}]) {
+      route({ "gh api": (args) => {
+        const ep = args.find((a) => a.startsWith("repos/"));
+        if (/check-runs/.test(ep)) return /[?&]page=1$/.test(ep) ? first : second;
+        return /\/status/.test(ep) ? { statuses: [] } : { head: { sha: "1".repeat(40) } };
+      } });
+      expect(watchPRChecks(5, {}, opts()).status).toBe("probe-error");
+    }
+  });
+
   test("a failing commit status counts too", () => {
     api(() => [], [{ context: "deploy", state: "failure" }]);
     expect(watchPRChecks(5, {}, opts()).status).toBe("failed");

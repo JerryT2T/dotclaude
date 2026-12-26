@@ -129,15 +129,38 @@ function restPR(prNumber, opts) {
 }
 
 /**
+ * Every page of a counted REST list. `gh --paginate` can stop silently behind the cloud proxy,
+ * so the pages are asked for one by one and compared with GitHub's own count. A page that
+ * fails or a list that stays short throws: unknown, never "that was all".
+ */
+function restList(endpoint, key, opts) {
+  const found = new Map();
+  for (let page = 1; ; page++) {
+    const r = ghApi("GET", `${endpoint}?per_page=100&page=${page}`, undefined, opts);
+    const batch = r?.[key];
+    if (!Array.isArray(batch)) throw new Error(`incomplete answer: ${endpoint} page ${page} has no ${key}`);
+    // Keyed by id: an entry added between two pages shifts the list and repeats one.
+    batch.forEach((x, i) => found.set(x.id ?? `${page}:${i}`, x));
+    const total = Number.isInteger(r.total_count) ? r.total_count : null;
+    if (total !== null && found.size >= total) break;
+    if (total === null ? batch.length < 100 : !batch.length) {
+      if (total !== null) throw new Error(`incomplete answer: ${endpoint} gave ${found.size} of ${total}`);
+      break;
+    }
+  }
+  return [...found.values()];
+}
+
+/**
  * The PR's checks over REST in the shape of `gh pr checks --json bucket,state,name,workflow,link`:
  * check runs and commit statuses of the PR head.
  */
 function restChecks(prNumber, opts) {
   const pr = restPR(prNumber, opts);
   const sha = pr?.head?.sha;
-  if (!sha) return [];
-  const runs = ghApi("GET", `repos/{owner}/{repo}/commits/${sha}/check-runs?per_page=100`, undefined, opts)?.check_runs || [];
-  const statuses = ghApi("GET", `repos/{owner}/{repo}/commits/${sha}/status`, undefined, opts)?.statuses || [];
+  if (!sha) throw new Error(`incomplete answer: PR #${prNumber} names no head commit`);
+  const runs = restList(`repos/{owner}/{repo}/commits/${sha}/check-runs`, "check_runs", opts);
+  const statuses = restList(`repos/{owner}/{repo}/commits/${sha}/status`, "statuses", opts);
   const RUN_BUCKET = { success: "pass", neutral: "pass", skipped: "skipping", failure: "fail", timed_out: "fail", action_required: "fail", startup_failure: "fail", stale: "fail", cancelled: "cancel" };
   const STATUS_BUCKET = { success: "pass", failure: "fail", error: "fail", pending: "pending" };
   const out = runs.map((r) => ({
@@ -608,7 +631,7 @@ const FIRST_PROBE_TRIES = 4;
  * with checks still pending (5 ship calls in two weeks); the wait now rides these out.
  */
 export function isTransientProbeError(message) {
-  return /\b(50[0234])\b|bad gateway|gateway time-?out|service unavailable|timed? ?out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|ENOTFOUND|socket hang up|connection (reset|closed|refused)|TLS handshake|unexpected EOF|rate limit/i
+  return /\b(50[0234])\b|bad gateway|gateway time-?out|service unavailable|timed? ?out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|ENOTFOUND|socket hang up|connection (reset|closed|refused)|TLS handshake|unexpected EOF|rate limit|incomplete answer/i
     .test(String(message || ""));
 }
 
@@ -685,7 +708,7 @@ export function watchPRChecks(prNumber, opts, {
     try {
       checks = JSON.parse(raw);
     } catch {
-      checks = [];
+      return { kind: "probe-error", error: "gh pr checks probe failed: incomplete answer (no JSON)" };
     }
     if (!checks || checks.length === 0) return { kind: "no-checks", checks: [] };
     return { kind: "checks", checks };

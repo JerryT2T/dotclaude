@@ -253,6 +253,11 @@ describe("findExistingPR", () => {
 });
 
 describe("watchPRChecks", () => {
+  test("an answer that is no JSON is unknown, not \"no checks\"", () => {
+    execFileSync.mockReturnValue("<html>");
+    expect(watchPRChecks(42, undefined, { noChecksGraceMs: 0, sleep: () => {} }).status).toBe("probe-error");
+  });
+
   test("returns no-checks when gh reports no checks configured", () => {
     execFileSync.mockImplementation(() => {
       const err = new Error("no checks");
@@ -779,7 +784,7 @@ describe("REST path when GraphQL is blocked (#1202)", () => {
     routeApi({
       "GET pulls/5$": { head: { sha: "c".repeat(40) } },
       "GET check-runs": () => JSON.stringify({ check_runs: [{ name: "test", status: round++ === 0 ? "in_progress" : "completed", conclusion: "success", app: { name: "GitHub Actions" } }] }),
-      "GET /status$": { statuses: [] },
+      "GET /status\\?": { statuses: [] },
     });
     let t = 0;
     const r = watchPRChecks(5, {}, { timeoutSec: 600, intervalSec: 1, noChecksGraceMs: 0, sleep: (ms) => { t += ms; }, now: () => t });
@@ -789,13 +794,13 @@ describe("REST path when GraphQL is blocked (#1202)", () => {
     routeApi({
       "GET pulls/5$": { head: { sha: "c".repeat(40) } },
       "GET check-runs": { check_runs: [{ name: "lint", status: "completed", conclusion: "failure" }, { name: "e2e", status: "queued" }] },
-      "GET /status$": { statuses: [{ context: "vercel", state: "success" }] },
+      "GET /status\\?": { statuses: [{ context: "vercel", state: "success" }] },
     });
     const f = watchPRChecks(5, {}, { noChecksGraceMs: 0, sleep: () => {}, now: () => 0 });
     expect(f.status).toBe("failed");
     expect(f.failed.map((c) => c.name)).toEqual(["lint"]);
 
-    routeApi({ "GET pulls/5$": { head: { sha: "c".repeat(40) } }, "GET check-runs": { check_runs: [] }, "GET /status$": { statuses: [] } });
+    routeApi({ "GET pulls/5$": { head: { sha: "c".repeat(40) } }, "GET check-runs": { check_runs: [] }, "GET /status\\?": { statuses: [] } });
     expect(watchPRChecks(5, {}, { noChecksGraceMs: 0, sleep: () => {}, now: () => 0 }).status).toBe("no-checks");
   });
 
