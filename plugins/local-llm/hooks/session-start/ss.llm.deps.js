@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook ss.llm.deps
- * @version 0.1.0
+ * @version 0.2.0
  * @event SessionStart
  * @plugin local-llm
  * @description Install MCP server dependencies into CLAUDE_PLUGIN_DATA.
@@ -9,7 +9,7 @@
  */
 
 import { execSync } from "node:child_process";
-import { readFileSync, writeFileSync, symlinkSync, mkdirSync, existsSync, unlinkSync, lstatSync, rmSync, statSync } from "node:fs";
+import { readFileSync, writeFileSync, symlinkSync, mkdirSync, existsSync, unlinkSync, lstatSync, rmSync, statSync, renameSync, linkSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -49,8 +49,37 @@ function installingElsewhere() {
   }
 }
 
+/**
+ * Take the marker before anything is deleted: only one of two sessions starting together gets it.
+ * @returns {"fresh"|"takeover"|null} "takeover": an earlier install was cut off; null: another session has it
+ */
+function claimInstall() {
+  const create = () => {
+    try { writeFileSync(INSTALLING, String(process.pid), { flag: "wx" }); return true; } catch (err) {
+      if (err.code === "EEXIST") return false;
+      throw err;
+    }
+  };
+  if (create()) return "fresh";
+  let stale;
+  try { stale = readFileSync(INSTALLING, "utf8"); } catch { return create() ? "takeover" : null; }
+  if (installingElsewhere()) return null;
+  // Move the dead marker aside; if another session took over meanwhile, what moved is its marker: put it back.
+  const aside = `${INSTALLING}.${process.pid}`;
+  try { renameSync(INSTALLING, aside); } catch { return null; }
+  let moved = "";
+  try { moved = readFileSync(aside, "utf8"); } catch { /* unreadable: not ours to judge */ }
+  if (moved !== stale) {
+    try { linkSync(aside, INSTALLING); } catch { /* a third one has it */ }
+    rmSync(aside, { force: true });
+    return null;
+  }
+  rmSync(aside, { force: true });
+  return create() ? "takeover" : null;
+}
+
 function needsInstall() {
-  if (existsSync(INSTALLING) || !existsSync(CACHED_PKG) || !hasDeps(DATA_MODULES)) return true;
+  if (!existsSync(CACHED_PKG) || !hasDeps(DATA_MODULES)) return true;
   try {
     const source = readFileSync(SOURCE_PKG, "utf8");
     const cached = readFileSync(CACHED_PKG, "utf8");
@@ -60,26 +89,30 @@ function needsInstall() {
   }
 }
 
-if (needsInstall() && installingElsewhere()) {
-  console.error("[local-llm] MCP dependencies are being installed by another session.");
-} else if (needsInstall()) {
-  console.error("[local-llm] Installing MCP dependencies...");
+if (existsSync(INSTALLING) || needsInstall()) {
   try {
     mkdirSync(PLUGIN_DATA, { recursive: true });
-    // npm trusts node_modules/.package-lock.json and reports "up to date" over a broken folder.
-    if (existsSync(INSTALLING) || !hasDeps(DATA_MODULES)) rmSync(DATA_MODULES, { recursive: true, force: true });
-    writeFileSync(INSTALLING, String(process.pid));
-    writeFileSync(CACHED_PKG, readFileSync(SOURCE_PKG, "utf8"));
+    const claim = claimInstall();
+    if (!claim) {
+      console.error("[local-llm] MCP dependencies are being installed by another session.");
+    } else if (claim === "takeover" || needsInstall()) {
+      console.error("[local-llm] Installing MCP dependencies...");
+      // npm trusts node_modules/.package-lock.json and reports "up to date" over a broken folder.
+      if (claim === "takeover" || !hasDeps(DATA_MODULES)) rmSync(DATA_MODULES, { recursive: true, force: true });
+      writeFileSync(CACHED_PKG, readFileSync(SOURCE_PKG, "utf8"));
 
-    execSync("npm install --omit=dev --no-fund --no-audit", {
-      cwd: PLUGIN_DATA,
-      timeout: 60000,
-      stdio: ["pipe", "pipe", "pipe"],
-      windowsHide: true,
-    });
+      execSync("npm install --omit=dev --no-fund --no-audit", {
+        cwd: PLUGIN_DATA,
+        timeout: 60000,
+        stdio: ["pipe", "pipe", "pipe"],
+        windowsHide: true,
+      });
 
-    try { unlinkSync(INSTALLING); } catch {}
-    console.error("[local-llm] MCP dependencies installed.");
+      try { unlinkSync(INSTALLING); } catch {}
+      console.error("[local-llm] MCP dependencies installed.");
+    } else {
+      try { unlinkSync(INSTALLING); } catch {} // another session finished between the check and the claim
+    }
   } catch (err) {
     console.error("[local-llm] Failed to install MCP dependencies:", err.message);
     try { unlinkSync(CACHED_PKG); } catch {}
