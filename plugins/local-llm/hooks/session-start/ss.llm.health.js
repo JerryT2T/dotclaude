@@ -234,10 +234,6 @@ function spawnBenchmark(model) {
 
     const exists = ws.workspaces.some((w) => w.slug === WORKSPACE_SLUG);
     if (exists) {
-      // Process is up and workspace exists. AnythingLLM may still have its
-      // window restored from a previous session — opportunistically minimize.
-      lifecycle.minimizeIfVisible();
-
       const activeModel = await readWorkspaceModel();
       const cache = tierCache.readCache();
 
