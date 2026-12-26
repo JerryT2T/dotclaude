@@ -200,3 +200,8 @@ describe("computeResumeDelayMinutes — an exhausted week decides", () => {
     expect(r).toMatchObject({ source: "fallback-5h", delayMinutes: 300 });
   });
 });
+
+test("weekly null: no weekly wait, the 5h window decides", () => {
+  const usage = { timestamp: new Date(0).toISOString(), session: { pct: 100, resetInMinutes: 60 }, weekly: null };
+  expect(computeResumeDelayMinutes(usage, 0).source).not.toBe("reset-week");
+});

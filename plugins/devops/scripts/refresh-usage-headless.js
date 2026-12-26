@@ -850,13 +850,9 @@ function formatWeeklyDuration(totalMinutes) {
   return h > 0 ? `${d}d ${h}h` : `${d}d`;
 }
 
-function printUsageSummary() {
-  let data;
-  try { data = JSON.parse(fs.readFileSync(USAGE_LIVE_PATH, 'utf8')); }
-  catch { return; }
-
+function formatUsageSummary(data) {
   const pct5h = data.session?.pct || 0;
-  const pctWeekly = data.weekly?.pct || 0;
+  const pctWeekly = data.weekly?.pct ?? null; // null: unknown, never 0 %
   const pctSonnet = data.weeklySonnet?.pct ?? null;
 
   const reset5hStr = data.session?.resetInMinutes
@@ -872,18 +868,29 @@ function printUsageSummary() {
   let status;
   if (pct5h >= 80) status = 'SLOW DOWN \u2014 5h limit near';
   else if (pctWeekly >= 70) status = 'CONSERVE \u2014 weekly >70%';
+  else if (pctWeekly === null) status = 'Week usage unknown';
   else status = 'Budget healthy';
 
   const isCached = data._cached === true;
   const cacheLabel = isCached ? `CACHED ${data._ageMinutes}m ago` : 'LIVE just now';
 
   const line = '\u2500'.repeat(40);
-  console.log(line);
-  console.log(`\uD83D\uDCCA USAGE [${cacheLabel}]`);
-  console.log(`5h: ${Math.round(pct5h)}% \u2014 ${reset5hStr}`);
-  console.log(`Weekly: ${Math.round(pctWeekly)}%${sonnetPart}${weeklyResetStr}`);
-  console.log(`Status: ${status}`);
-  console.log(line);
+  return [
+    line,
+    `\uD83D\uDCCA USAGE [${cacheLabel}]`,
+    `5h: ${Math.round(pct5h)}% \u2014 ${reset5hStr}`,
+    pctWeekly === null ? 'Weekly: unknown' : `Weekly: ${Math.round(pctWeekly)}%${sonnetPart}${weeklyResetStr}`,
+    `Status: ${status}`,
+    line,
+  ];
+}
+
+function printUsageSummary() {
+  let data;
+  try { data = JSON.parse(fs.readFileSync(USAGE_LIVE_PATH, 'utf8')); }
+  catch { return; }
+
+  console.log(formatUsageSummary(data).join('\n'));
 }
 
 /** Check if cached usage-live.json exists and has data. Returns age in minutes or -1. */
@@ -1168,6 +1175,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  formatUsageSummary,
   parseUsageText,
   mapApiUsage,
   writeJsonAtomic,

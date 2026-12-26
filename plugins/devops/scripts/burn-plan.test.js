@@ -1984,3 +1984,7 @@ describe("third review — a run that was ended stays ended, a run that can go o
     expect(bp.gate(plain, tight, NOW, null)).toMatchObject({ decision: "finish", reason: "week-target" });
   });
 });
+
+test("normalizeUsage: weekly null is no reading, never an unused week", () => {
+  expect(bp.normalizeUsage({ ...raw(), weekly: null }, NOW, 10)).toEqual({ ok: false, reason: "no-data" });
+});

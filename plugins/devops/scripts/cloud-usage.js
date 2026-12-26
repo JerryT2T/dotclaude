@@ -190,7 +190,7 @@ function refresh({ home = os.homedir(), env = process.env, maxAgeMs = REUSE_MS, 
 
 /** What a run states about the account: the week in percent, or why it is unknown. */
 function summary(r, now = Date.now()) {
-  if (!r.ok) return { weekPct: null, reason: r.reason || 'no reading' };
+  if (!r.ok || !r.data.weekly) return { weekPct: null, reason: r.reason || 'no reading' };
   const at = Date.parse(r.data.timestamp);
   const { weekly, session, fiveHourSeen } = r.data;
   return {

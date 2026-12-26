@@ -418,6 +418,8 @@ function renderUsageMeter(usageData, delta5h, deltaWk) {
   // Order is always Wk -> Fb -> 5h.
   const fw = fiveHourView(usageData);
   if (fw.applies) lines.push(renderUsageLine('5h', fw.pct, elapsedOf(fw.resetInMinutes, WINDOW_5H_MIN), delta5h, fw.resetInMinutes));
+  // Week unknown (`weekly: null`) and no other window: say so instead of an empty meter.
+  if (!lines.length) lines.push('\u26a0 Usage data unavailable');
 
   // Staleness is surfaced here too \u2014 get_usage consumers previously saw stale
   // numbers with no hint in either the JSON or this meter string.
@@ -476,7 +478,8 @@ function renderUsageMeterForCard(usageData, delta5h, deltaWk, healthLine) {
   if (fw.applies) bars.push(renderUsageLine('5h', fw.pct, elapsedOf(fw.resetInMinutes, WINDOW_5H_MIN), delta5h, fw.resetInMinutes));
 
   // Trailing pad columns would show up as stray whitespace inside the fence.
-  const blocks = [fence(bars.map(l => l.replace(/\s+$/, '')).join('\n'))];
+  // No bar at all means the week is unknown (`weekly: null`) and nothing else applies.
+  const blocks = [bars.length ? fence(bars.map(l => l.replace(/\s+$/, '')).join('\n')) : blockquote('\u26a0 Usage data unavailable')];
 
   // Health line sits above the bars, dimmed as subinfo.
   if (healthLine) blocks.unshift(blockquote(healthLine));

@@ -523,3 +523,17 @@ describe("defer to the reset — the fill triggers, the reset time picks the def
     expect(deferInfo({ tier: "ultra", fivePct: null, resetInMinutes: 20 })).toBeNull();
   });
 });
+
+describe("weekly: null (the status line dropped an expired week)", () => {
+  const snapshot = { timestamp: iso(NOW - 60_000), plan: "Max 5x", weekly: null };
+  test("the week is unknown, never 0 %", () => {
+    const b = read(home({}), { snapshot: { ...snapshot, session: { pct: 85, resetInMinutes: 100 } } });
+    expect(b).toMatchObject({ weeklyPct: null, weeklyResetInMinutes: null, fablePct: null, binding: "5h" });
+    expect(budgetLine(b)).toContain("week ?");
+    expect(budgetLine(b)).not.toMatch(/week 0%/);
+  });
+  test("with no 5h window either, usage is unknown and it asks", () => {
+    const b = read(home({}), { snapshot: { ...snapshot, session: null } });
+    expect(b).toMatchObject({ weeklyPct: null, fivePct: null, cls: "ask-before-parallel" });
+  });
+});
