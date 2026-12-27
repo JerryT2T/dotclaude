@@ -24,12 +24,12 @@ async function ship(cwd, over = {}) {
   const built = [];
   const tools = {
     ship_preflight: [any, preflight],
-    ship_build: [any, async () => { built.push(git(cwd, "rev-parse", "HEAD^{tree}")); return { success: true, steps: [{ step: "test", success: true }], testScope: "full", fullSuiteVia: "local" }; }],
+    ship_build: [any, over.buildTool || (async () => { built.push(git(cwd, "rev-parse", "HEAD^{tree}")); return { success: true, steps: [{ step: "test", success: true }], testScope: "full", fullSuiteVia: "local" }; })],
     ship_version_bump: [any, over.bumpTool || bump],
     ship_release: [any, (p) => release({ landingLockWaitSec: 1, tagVerifyAttempts: 2, tagRetryDelayMs: 0, ...p })],
     ship_cleanup: [any, over.cleanupTool || cleanup],
   };
-  delete over.bumpTool; delete over.cleanupTool;
+  delete over.buildTool; delete over.bumpTool; delete over.cleanupTool;
   const r = await run({
     cwd, title: "feat: work", body: "x", bump: "minor", changelogEntry: "### Added\n- work", queued: true, skipChecks: true, build: {}, lang: "en",
     commitMessage: null, acceptGaps: false, earlyPush: false, outOfBandGlobs: null, versionFiles: [], ...over,
@@ -230,6 +230,46 @@ describe("ship_run: resuming an interrupted ship", { timeout: 60_000 }, () => {
     const r = await ship(cwd, { title: "feat: more", changelogEntry: "- more" });
     expect(r).toMatchObject({ ok: true, version: "1.2.0", tag: "alpha/v1.2.0" });
     expect(git(bare(), "show", "main:CHANGELOG.md").match(/^## \[[^\]]+/gm)).toEqual(["## [1.2.0", "## [1.1.1", "## [1.1.0", "## [1.0.0"]);
+  });
+});
+
+describe("ship_run: dead right after its tag was pushed, then new commits", { timeout: 60_000 }, () => {
+  let first;
+  const die = async () => {
+    fault(/^git push .*alpha\//, { kill: true });
+    await ship(cwd);
+    first = git(bare(), "rev-parse", "main");
+    expect(tagCommit("alpha/v1.1.0")).toBe(first);
+    commit(cwd, "new.js", "// new\n", "feat: new");
+  };
+  const shipped = (r) => {
+    expect(r).toMatchObject({ ok: true, merged: "main", version: "1.2.0", tag: "alpha/v1.2.0", tagVerified: true });
+    expect(tagCommit("alpha/v1.1.0")).toBe(first);
+    expect(tagCommit("alpha/v1.2.0")).toBe(git(bare(), "rev-parse", "main"));
+    expect(git(bare(), "show", "main:CHANGELOG.md").match(/^## \[[^\]]+/gm)).toEqual(["## [1.2.0", "## [1.1.0", "## [1.0.0"]);
+    expect(r.built).toHaveLength(1);
+  };
+
+  test("the same params again: the first ship is reported as landed, the new commits need a bump of their own", async () => {
+    await die();
+    const r = await ship(cwd);
+    expect(r).toMatchObject({ ok: false, needs: "bump-required", built: [], detail: { earlierShip: { pr: { number: 1 }, merged: "main", mergeSha: first.slice(0, 8), tag: "alpha/v1.1.0" } } });
+    expect(git(bare(), "rev-parse", "main")).toBe(first);
+    shipped(await ship(cwd, { title: "feat: new", changelogEntry: "- new" }));
+  });
+
+  test("params of the new work: it is shipped at once, as a ship of its own", async () => {
+    await die();
+    const r = await ship(cwd, { title: "feat: new", changelogEntry: "- new" });
+    shipped(r);
+    expect(r.earlierShip).toMatchObject({ mergeSha: first.slice(0, 8), tag: "alpha/v1.1.0" });
+  });
+
+  test("the tags cannot be read at the start: refused before the merge, never a second v1.1.0", async () => {
+    await die();
+    fault(/^git ls-remote .*--tags/, { before: "fatal: unable to access" });
+    expect(await ship(cwd)).toMatchObject({ ok: false, needs: "release-failed", detail: { reason: "version-taken" } });
+    expect(git(bare(), "rev-parse", "main")).toBe(first);
   });
 });
 

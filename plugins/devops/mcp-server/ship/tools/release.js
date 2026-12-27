@@ -1275,7 +1275,10 @@ export async function handler(params) {
     // A cloud container shares neither landing lock nor ship turn with other machines: a ship
     // elsewhere can have taken this version since the bump. A tag on a commit this branch does
     // not contain is such a ship; re-using the own last version (bump "none") is not.
-    if (isCloudSession() && !intermediate && tag) {
+    // Anywhere: a ship that bumped and still has the base's version adds work to one that may be released.
+    const bumpKept = !intermediate && tag && ["patch", "minor", "major"].includes(shipBump(params))
+      && `v${baseVersionOf(cwd, base, readVersion(cwd, params.versionFiles || []).file)}` === tag;
+    if ((isCloudSession() || bumpKept) && !intermediate && tag) {
       const listed = await retryUntil(
         () => gitTry(["ls-remote", "--tags", "origin", `alpha/${tag}`, `alpha/${tag}^{}`], { ...opts, timeout: NETWORK_TIMEOUT }),
         { attempts: tagVerifyAttempts, delayMs: tagRetryDelayMs },
@@ -1294,14 +1297,14 @@ export async function handler(params) {
         if (unread) {
           result.success = false;
           result.reason = "version-unchecked";
-          result.error = `Could not check whether alpha/${tag} is taken by a ship from another machine (${unread}). PR #${pr.number} left OPEN, NOT merged. Call ship_release again when GitHub answers.`;
+          result.error = `Could not check whether alpha/${tag} is taken by another ship (${unread}). PR #${pr.number} left OPEN, NOT merged. Call ship_release again when GitHub answers.`;
           return result;
         }
       }
-      if (taken && !containsCommit(taken, "HEAD", opts)) {
+      if (taken && (bumpKept || !containsCommit(taken, "HEAD", opts))) {
         result.success = false;
         result.reason = "version-taken";
-        result.error = `alpha/${tag} already names ${taken.slice(0, 8)}, a ship from another machine. PR #${pr.number} left OPEN, NOT merged. ` +
+        result.error = `alpha/${tag} already names ${taken.slice(0, 8)}, ${bumpKept ? `a ship that is in ${base} already` : "a ship from another machine"}. PR #${pr.number} left OPEN, NOT merged. ` +
           `Bump past ${tag} (ship_version_bump), commit, push and ship again.`;
         return result;
       }

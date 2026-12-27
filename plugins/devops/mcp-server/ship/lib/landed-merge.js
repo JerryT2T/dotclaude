@@ -4,6 +4,7 @@
 import { gitTry, NETWORK_TIMEOUT } from "./git.js";
 import { landedIn } from "./remote-branch.js";
 import { findMergedPR } from "./github.js";
+import { parseLsRemoteTagOutput } from "./remote-tags.js";
 
 /**
  * The PR that merged exactly this HEAD, or null. git says first whether the base holds it (cheap, no network),
@@ -29,4 +30,22 @@ export function landedEarlier({ branch, base, opts }) {
 export function fetchLandedEarlier(cwd, { branch, base }) {
   if (gitTry(["fetch", "origin", base], { cwd, timeout: NETWORK_TIMEOUT }) === null) return { unknown: `git fetch origin ${base} failed` };
   return landedEarlier({ branch, base, opts: { cwd } });
+}
+
+/**
+ * The released ship this branch went on after: `alpha/v<version>` names a commit of the base (as fetched) that
+ * merged an earlier commit of HEAD. Null when there is none, or when nobody can tell (ship_release looks again).
+ */
+export function releasedEarlier(cwd, { branch, base, version }) {
+  const opts = { cwd };
+  const tag = `alpha/v${version}`;
+  const out = gitTry(["ls-remote", "--tags", "origin", tag, `${tag}^{}`], { cwd, timeout: NETWORK_TIMEOUT });
+  const at = out && parseLsRemoteTagOutput(out, tag);
+  if (!at || gitTry(["merge-base", "--is-ancestor", at, `origin/${base}`], opts) === null) return null;
+  const own = gitTry(["rev-list", "--max-count=50", "HEAD", `^origin/${base}`], opts) || "";
+  const headSha = own.split("\n").find((c) => c && landedIn(c, at, opts));
+  if (!headSha) return null;
+  let pr = null;
+  try { pr = findMergedPR({ base, head: branch, headSha }, opts); } catch { /* the tag is proof enough, the number stays unknown */ }
+  return { pr: pr && { number: pr.number, url: pr.url }, merged: base, mergeSha: at.slice(0, 8), tag, tagVerified: true };
 }

@@ -37,7 +37,7 @@ import { join } from "node:path";
 import { isCloudSession } from "../lib/tag-handoff.js";
 import { baseVersionOf, semverAbove } from "../lib/base-version.js";
 import { gitTry, dirtyState } from "../lib/git.js";
-import { fetchLandedEarlier } from "../lib/landed-merge.js";
+import { fetchLandedEarlier, releasedEarlier } from "../lib/landed-merge.js";
 import { eolOf } from "../lib/eol.js";
 import { readVersion, bumpVersion, verifyVersionFiles, updateVersionFiles } from "../lib/version.js";
 import { versionFilesSchema } from "./version-bump.js";
@@ -193,6 +193,14 @@ export function insertChangelogEntry(text, version, entry, now = Date.now()) {
   return [...lines.slice(0, idx), `${block.replace(/\n/g, eol)}${eol}${lines[idx]}`, ...lines.slice(idx + 1)].join("\n");
 }
 
+/** No entry, or one CHANGELOG.md has already: these params were written for an earlier ship. */
+function isReleasedEntry(cwd, entry) {
+  const flat = (t) => String(t || "").replace(/\r/g, "").trim();
+  if (!flat(entry)) return true;
+  const file = join(gitTry(["rev-parse", "--show-toplevel"], { cwd }) || cwd, "CHANGELOG.md");
+  return existsSync(file) && flat(readFileSync(file, "utf8")).includes(flat(entry));
+}
+
 /** Bump targets (everything verifyVersionFiles checks except the editorial CHANGELOG/README) that do not carry `vNew`. */
 export function bumpTargetDrift(cwd, vNew, versionFiles = []) {
   try {
@@ -285,6 +293,7 @@ function defaultDeps() {
     now: () => Date.now(),
     landedBump,
     landed: fetchLandedEarlier,
+    released: releasedEarlier,
     github: { readPR: readPRForLand, merge: mergePR, deleteBranch: deleteRemoteBranch },
     repoMode: detectRepoMode,
   };
@@ -497,6 +506,22 @@ async function runStages(params, deps, held) {
         { hint: "call ship_run again with the same params once GitHub answers: a merge that landed is finished, never repeated" });
     }
     const done = merged || !!earlier;
+    // Released, and the branch went on since: the newer commits are a ship of their own, never a second v<vNew>.
+    const gone = !done && run.releasing && pre && pre.mode === "git" && steps.bump && steps.bump.vNew
+      ? deps.released(cwd, { branch: pre.branch, base: pre.base, version: steps.bump.vNew }) : null;
+    if (gone) {
+      out.earlierShip = gone;
+      out.warnings.push(`the earlier ship IS merged into ${gone.merged} (${gone.mergeSha}, ${gone.tag}); the commits made since are a new ship`);
+      for (const k of Object.keys(steps)) delete steps[k];
+      for (const k of Object.keys(run)) delete run[k];
+      pre = null;
+      cp = { ...cp, steps, run, startedAt: deps.now() };
+      deps.checkpoint.write(cwd, cp);
+      if (!params.bump || isReleasedEntry(cwd, params.changelogEntry)) {
+        stage = "bump";
+        return needs("bump-required", { earlierShip: gone, hint: "decide the bump of the newer commits (versioning.md § When to bump) and pass their own title, body, bump and changelogEntry; the ones passed belong to the merged ship" });
+      }
+    }
     // A recorded bump counts only while the branch still carries it — in EVERY
     // bump target (plugin.json files, marketplace.json, package.json), not just
     // the one readVersion names. A conflict rebase that dropped the release
