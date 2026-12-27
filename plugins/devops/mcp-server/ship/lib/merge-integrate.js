@@ -36,6 +36,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gitArgs, gitTry, dirtyState, NETWORK_TIMEOUT } from "./git.js";
 import { landedIn } from "./remote-branch.js";
+import { eolOf } from "./eol.js";
 import { resolveVersionConflicts, unmergedFiles, exactly, VERSION_FILE_RE, bumpKind } from "./version-rebase.js";
 import { readVersion, bumpVersion, updateVersionFiles, verifyVersionFiles } from "./version.js";
 
@@ -52,7 +53,7 @@ const { gitRunner } = require("../../../hooks/lib/git-sync-recover.js");
  * Null when a hunk cannot be told apart (a `=======` underline in its text): then nobody may resolve it by rule.
  */
 export function swapConflictSides(content) {
-  const eol = content.includes("\r\n") ? "\r\n" : "\n";
+  const eol = eolOf(content);
   const parts = splitHunks(content.split(/\r?\n/));
   return parts && parts.flatMap((p) => (typeof p === "string" ? [p]
     : [p.open, ...p.theirs, ...(p.base ? ["|||||||", ...p.base] : []), "=======", ...p.ours, p.close])).join(eol);

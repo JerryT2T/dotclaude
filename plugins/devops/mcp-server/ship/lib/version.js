@@ -3,6 +3,7 @@
  * @description Version file detection, reading, bumping, and verification.
  */
 
+import { eolOf } from "./eol.js";
 import { readFileSync, writeFileSync, readdirSync } from "node:fs";
 import { join, resolve, relative, isAbsolute } from "node:path";
 import { resolveGitRoot } from "./resolve-root.js";
@@ -14,7 +15,7 @@ const parseJson = (text) => JSON.parse(text.replace(/^\uFEFF/, ""));
 function jsonLike(raw, obj) {
   const indent = /^\uFEFF?\s*[{[]\r?\n([ \t]+)\S/.exec(raw)?.[1] || 2;
   const text = JSON.stringify(obj, null, indent) + "\n";
-  return (raw.startsWith("\uFEFF") ? "\uFEFF" : "") + (/\r\n/.test(raw) ? text.replace(/\n/g, "\r\n") : text);
+  return (raw.startsWith("\uFEFF") ? "\uFEFF" : "") + text.replace(/\n/g, eolOf(raw));
 }
 
 /**

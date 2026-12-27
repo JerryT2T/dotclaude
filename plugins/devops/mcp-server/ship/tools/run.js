@@ -37,6 +37,7 @@ import { join } from "node:path";
 import { isCloudSession } from "../lib/tag-handoff.js";
 import { baseVersionOf, semverAbove } from "../lib/base-version.js";
 import { gitTry } from "../lib/git.js";
+import { eolOf } from "../lib/eol.js";
 import { readVersion, bumpVersion, verifyVersionFiles, updateVersionFiles } from "../lib/version.js";
 import { versionFilesSchema } from "./version-bump.js";
 import { recordTiming, summarizeShip, shipDurationTest } from "../lib/ship-timings.js";
@@ -174,21 +175,21 @@ export function insertChangelogEntry(text, version, entry, now = Date.now()) {
   const esc = version.replace(/\./g, "\\.");
   if (new RegExp(`^##\\s.*\\bv?${esc}\\b`, "m").test(src)) return null;
   const body = String(entry || "").replace(/^\s*##\s[^\n]*\n+/, "").trim().replace(/\r\n/g, "\n");
-  const eol = src.includes("\r\n") ? "\r\n" : "\n";
-  const lines = src.split(/\r?\n/);
+  const eol = eolOf(src);
+  const lines = src.split("\n"); // a line keeps its own ending
   const idx = lines.findIndex((l) => /^##\s.*\d+\.\d+\.\d+/.test(l));
   let heading = `## [${version}] — ${today(now)}`;
   if (idx !== -1) {
-    heading = lines[idx]
+    heading = lines[idx].replace(/\r$/, "")
       .replace(/\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?/, version)
       .replace(/\d{4}-\d{2}-\d{2}/, today(now));
   }
   const block = `${heading}\n\n${body}\n`;
   if (idx === -1) {
-    const pre = src.trim() ? src.replace(/\s*$/, "\n\n") : "# Changelog\n\n";
-    return `${pre}${block}`.replace(/\r?\n/g, eol);
+    const pre = src.trim() ? src.replace(/\s*$/, eol + eol) : `# Changelog${eol}${eol}`;
+    return pre + block.replace(/\n/g, eol);
   }
-  return [...lines.slice(0, idx), ...block.split("\n"), ...lines.slice(idx)].join(eol);
+  return [...lines.slice(0, idx), `${block.replace(/\n/g, eol)}${eol}${lines[idx]}`, ...lines.slice(idx + 1)].join("\n");
 }
 
 /** Bump targets (everything verifyVersionFiles checks except the editorial CHANGELOG/README) that do not carry `vNew`. */

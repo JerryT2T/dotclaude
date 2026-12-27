@@ -169,6 +169,7 @@ describe("ship_run: resuming an interrupted ship", { timeout: 60_000 }, () => {
     expect(r.built).toHaveLength(1);
     expect(r.built[0]).toBe(git(bare(), "rev-parse", "main^{tree}"));
   });
+
 });
 
 describe("ship_run: odd files and a dead network", { timeout: 60_000 }, () => {
@@ -181,6 +182,17 @@ describe("ship_run: odd files and a dead network", { timeout: 60_000 }, () => {
     expect(await ship(cwd)).toMatchObject({ ok: true, version: "1.1.0", tag: "alpha/v1.1.0" });
     expect(fs.readFileSync(path.join(cwd, "package.json"), "utf8")).toBe('\uFEFF{\r\n    "name": "a",\r\n    "version": "1.1.0"\r\n}\r\n');
     expect(fs.readFileSync(path.join(cwd, "CHANGELOG.md"), "utf8")).not.toMatch(/[^\r]\n/);
+  });
+
+  test("one stray CRLF line does not turn the whole file", async () => {
+    teardown();
+    cwd = setup({ files: {
+      "package.json": '{\n  "name": "a",\r\n  "version": "1.0.0"\n}\n',
+      "CHANGELOG.md": "# Changelog\n\n## [1.0.0] — 2026-01-01\n\n- first\r\n- second\n",
+    } });
+    expect(await ship(cwd)).toMatchObject({ ok: true, version: "1.1.0" });
+    expect(fs.readFileSync(path.join(cwd, "CHANGELOG.md"), "utf8").match(/.*\r\n/g)).toEqual(["- first\r\n"]);
+    expect(fs.readFileSync(path.join(cwd, "package.json"), "utf8")).not.toMatch(/\r/);
   });
 
   test("a local file git ignores survives the cleanup when the base brings one of that name", async () => {

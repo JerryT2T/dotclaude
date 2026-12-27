@@ -22,6 +22,7 @@
  *   commits, so the caller must build and test it again before merging.
  */
 
+import { eolOf } from "./eol.js";
 import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -80,7 +81,7 @@ const isEntryBlock = (s) => /^\s*## \[/.test(s);
  */
 export function resolveVersionConflicts(content, file) {
   // Keep the file's own line endings (core.autocrlf checks out CRLF on Windows).
-  const eol = content.includes("\r\n") ? "\r\n" : "\n";
+  const eol = eolOf(content);
   const lines = content.split(/\r?\n/);
   const out = [];
   const isChangelog = /(^|\/)CHANGELOG\.md$/.test(file);
