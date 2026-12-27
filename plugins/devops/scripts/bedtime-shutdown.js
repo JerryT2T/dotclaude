@@ -35,6 +35,7 @@
  *                           --exclude leaves a session out — the wedged run a watchdog hands over for.
  *   status                  the current state (`armed` true/false)
  *   cancel                  stop the watcher and abort a shutdown it placed
+ *   person                  is somebody at the PC? { here, idleSec }, exit 3 = input within AWAY_MS (the autonomous watchdog asks)
  *   run                     the watcher loop itself (spawned by start)
  * Windows only; elsewhere start answers { ok: false, skipped: true }.
  */
@@ -42,12 +43,14 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
+const { psQuote } = require('./lib/ps-quote');
 
 const POLL_MS = 30_000;
 const QUIET_MS = 4 * 60_000;
 const AWAY_MS = 5 * 60_000;
 const CAP_MIN = 600;
 const SHUTDOWN_DELAY_SEC = 60;
+const EXIT_HERE = 3;
 const BUSY_RECHECK_MS = 5 * 60_000;
 /** A waiting state older than this has no watcher behind it any more. */
 const STALE_MS = 3 * 60_000;
@@ -228,11 +231,10 @@ function quoteWinArg(arg) {
  * `$.process.run`, a scheduled task that just ran). `detached: true` alone does not leave a job.
  */
 function cimLaunchScript(commandLine, cwd) {
-  const q = s => String(s).replace(/'/g, "''");
   return [
     "$ErrorActionPreference = 'Stop'",
     '$si = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 }',
-    `$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '${q(commandLine)}'; CurrentDirectory = '${q(cwd)}'; ProcessStartupInformation = $si }`,
+    `$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = ${psQuote(commandLine)}; CurrentDirectory = ${psQuote(cwd)}; ProcessStartupInformation = $si }`,
     'if ($r.ReturnValue -ne 0) { exit 3 }',
     '[Console]::Out.Write($r.ProcessId)',
   ].join('\n');
@@ -401,6 +403,11 @@ function cancel() {
   return { ok: true, armed: false, cancelled: wasArmed || abort, phase: 'cancelled' };
 }
 
+/** Is somebody at the PC right now? An idle time that cannot be read counts as away, as in step(). */
+function person(idleSec = userIdleSeconds()) {
+  return { ok: true, here: idleSec !== null && idleSec * 1000 < AWAY_MS, idleSec };
+}
+
 async function main(argv) {
   const cmd = argv[0];
   try {
@@ -408,9 +415,14 @@ async function main(argv) {
       await run({ capMin: argNum(argv, '--cap-min', CAP_MIN), exclude: excludeFrom(argv) });
       return 0;
     }
+    if (cmd === 'person') {
+      const p = person();
+      process.stdout.write(`${JSON.stringify(p)}\n`);
+      return p.here ? EXIT_HERE : 0;
+    }
     const res = cmd === 'start' ? start(argv) : cmd === 'status' ? status() : cmd === 'cancel' ? cancel() : null;
     if (!res) {
-      process.stderr.write('usage: bedtime-shutdown.js start [--cap-min N] [--exclude <id>] | status | cancel\n');
+      process.stderr.write('usage: bedtime-shutdown.js start [--cap-min N] [--exclude <id>] | status | person | cancel\n');
       return 1;
     }
     process.stdout.write(`${JSON.stringify(res)}\n`);
@@ -423,4 +435,4 @@ async function main(argv) {
 
 if (require.main === module) main(process.argv.slice(2)).then(c => process.exit(c));
 
-module.exports = { step, run, isArmed, abortWanted, excludeFrom, cimLaunchScript, launchViaCim, userIdleSeconds, quoteWinArg, readState, writeState, statePath, extendPath, readExtend, extendCap, start, status, cancel, QUIET_MS, AWAY_MS, STALE_MS, CAP_MIN, POLL_MS, LIVE_PHASES };
+module.exports = { step, run, isArmed, abortWanted, excludeFrom, cimLaunchScript, launchViaCim, userIdleSeconds, quoteWinArg, readState, writeState, statePath, extendPath, readExtend, extendCap, start, status, person, cancel, QUIET_MS, AWAY_MS, STALE_MS, CAP_MIN, POLL_MS, LIVE_PHASES };

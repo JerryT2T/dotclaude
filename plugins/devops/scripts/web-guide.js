@@ -983,18 +983,55 @@ function gitStatusOf(file, cwd, runner = execFileSync) {
  * here" make `ls-files`/`check-ignore` fail with a defined exit status. This
  * distinguishes them so `store` only refuses to write outside a git repo
  * when there IS a repo to gitignore the file in.
+ * A git that fails for another reason (a foreign owner in a container, a
+ * timeout) proves nothing: then a `.git` above `cwd` decides.
  * @param {string} cwd
  * @param {Function} [runner] injectable execFileSync-alike, for tests
  * @returns {boolean}
  */
 function isInsideGitWorkTree(cwd, runner = execFileSync) {
   try {
-    runner('git', ['rev-parse', '--is-inside-work-tree'], { cwd, stdio: 'pipe', timeout: 5000 });
+    runner('git', ['rev-parse', '--is-inside-work-tree'], { cwd, stdio: 'pipe', timeout: 5000, windowsHide: true });
+    return true;
+  } catch (err) {
+    if (err && err.code === 'ENOENT') return false; // no git here: nothing commits the file
+    for (let dir = path.resolve(cwd); ; dir = path.dirname(dir)) {
+      if (fs.existsSync(path.join(dir, '.git', 'HEAD')) || isGitFile(path.join(dir, '.git'))) return true;
+      if (path.dirname(dir) === dir) return false;
+    }
+  }
+}
+
+function gitReads(cwd) {
+  try {
+    execFileSync('git', ['rev-parse', '--git-dir'], { cwd, stdio: 'pipe', timeout: 5000, windowsHide: true });
     return true;
   } catch {
     return false;
   }
 }
+
+/** A worktree's or submodule's `.git` is a file that names the git dir. */
+function isGitFile(file) {
+  try {
+    return fs.statSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** `file` with the symlinks of its nearest existing folder resolved. */
+function realTarget(file) {
+  let dir = path.dirname(file);
+  while (!fs.existsSync(dir) && path.dirname(dir) !== dir) dir = path.dirname(dir);
+  try {
+    return path.join(fs.realpathSync(dir), path.relative(dir, file));
+  } catch {
+    return file;
+  }
+}
+
+const isOutside = (rel) => rel.startsWith('..') || path.isAbsolute(rel);
 
 function store(argv) {
   const { file, key, b64, user, portal } = parseStoreArgs(argv);
@@ -1047,9 +1084,15 @@ function store(argv) {
     cwd = process.env.WEB_GUIDE_USER_DIR || path.join(os.homedir(), '.claude');
     fs.mkdirSync(cwd, { recursive: true });
   }
-  const absFile = path.resolve(cwd, file);
-  const rel = path.relative(cwd, absFile);
-  if (rel.startsWith('..') || path.isAbsolute(rel)) {
+  let absFile = path.resolve(cwd, file);
+  let rel = path.relative(cwd, absFile);
+  if (isOutside(rel)) {
+    // process.cwd() is resolved, a typed path need not be: a project reached
+    // through a symlink or junction names its own file by the other spelling.
+    absFile = realTarget(absFile);
+    rel = path.relative(realTarget(path.join(cwd, 'x')).slice(0, -2), absFile);
+  }
+  if (isOutside(rel)) {
     process.stderr.write('file must be inside the current working directory\n');
     process.exitCode = 1;
     return;
@@ -1075,7 +1118,8 @@ function store(argv) {
   // has nothing to check against, so keep writing (unchanged behavior).
   if ((gitStatus === 'untracked' || gitStatus === 'unknown') && isInsideGitWorkTree(cwd)) {
     process.stderr.write(
-      `${rel} is not gitignored — add it to .gitignore first (e.g. \`echo ${rel} >> .gitignore\`), then store again\n`
+      gitReads(cwd) ? `${rel} is not gitignored — add it to .gitignore first (e.g. \`echo ${rel} >> .gitignore\`), then store again\n`
+        : `git cannot read the repository around ${rel}, so nobody knows whether it is ignored. See \`git status\` there, then store again\n`
     );
     process.exitCode = 1;
     return;

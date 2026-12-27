@@ -101,7 +101,7 @@ if (needsInstall()) {
     // directory exists, so a truncated install would survive `npm install`.
     if (existsSync(DATA_MODULES) && !hasAllDeps(DATA_MODULES)) {
       if (!safeRemoveDir(DATA_MODULES, { files: true }).removed) {
-        console.error("[dotclaude] Could not remove the broken node_modules — not installing over it.");
+        console.error("[dotclaude] Could not remove the broken node_modules - not installing over it.");
         releaseLock();
         releaseOnce("ss-mcp-deps", null);
         process.exit(0);

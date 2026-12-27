@@ -317,3 +317,22 @@ describe("info/exclude fallback block", () => {
     }
   });
 });
+
+describe("two plugin versions on one repo", () => {
+  const ri = require("./runtime-ignores.js");
+  const newer = ri.renderBlock().replace(ri.BLOCK_END, `**/.claude/from-a-later-release.json\n${ri.BLOCK_END}`);
+
+  test("a block that knows every entry of ours and more was written by a newer plugin and stays", () => {
+    const text = `node_modules/\n\n${newer}\n`;
+    expect(ri.applyBlock(text)).toBe(text);
+    expect(ri.migrateGitignore(text).text).toBe(text);
+    expect(ri.check({ gitignore: text, exclude: "" }).issues).toEqual([]);
+  });
+
+  test("a block that lacks one of our entries is rewritten, foreign lines in it included", () => {
+    const text = `${newer.replace("**/.claude/runs/\n", "")}\n`;
+    expect(ri.applyBlock(text)).toBe(`${ri.renderBlock()}\n`);
+    const versioned = `${ri.renderBlock().replace(ri.BLOCK_END, `**/.claude/skills/\n${ri.BLOCK_END}`)}\n`;
+    expect(ri.applyBlock(versioned)).toBe(`${ri.renderBlock()}\n`);
+  });
+});

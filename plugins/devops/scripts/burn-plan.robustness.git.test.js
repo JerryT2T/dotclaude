@@ -134,7 +134,7 @@ describe("AUD-C005 — the salvage commit never carries a secret", () => {
       ".ENV", "u/ID_RSA", "u/SERVER.PEM", "u/CREDENTIALS.JSON", "u/Secrets.yaml", "u/Tls.Key", "u/.Env.Production",
       ".aws/credentials", ".git-credentials", ".netrc", ".npmrc", ".pypirc", "id_dsa", "id_ecdsa",
       "k/keystore.jks", "k/release.keystore", "k/putty.ppk", "infra/prod.tfvars", "gcp/my-service-account-key.json",
-      "token.txt", "c.p12", "c.pfx",
+      "token.txt", "c.p12", "c.pfx", "oauth/client_secret_1.json", "gcp/service_account.json",
     ];
     for (const f of secrets) put(wt, f, `SECRET ${f}\n`);
     put(wt, "work.js", "work\n");

@@ -20,15 +20,20 @@ class Helper {
       const exe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
       const p = spawn(exe, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', this.script], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
       this.proc = p;
+      this.buf = ''; // half a line of a killed predecessor would swallow the ready line
+      this.timeouts = 0;
       const timer = setTimeout(() => { reject(new Error('helper not ready')); try { p.kill(); } catch {} }, readyMs);
-      this.pending.set(0, { resolve: (d) => { clearTimeout(timer); this.pid = d && d.pid; resolve(d); }, reject });
+      this.pending.set(0, { resolve: (d) => { clearTimeout(timer); this.pid = d && d.pid; resolve(d); }, reject: (e) => { clearTimeout(timer); reject(e); } });
       p.stdout.setEncoding('utf8');
       p.stdout.on('data', (d) => this.onData(d));
-      p.on('exit', () => {
+      const gone = (why) => {
+        if (this.proc !== p) return;
         this.proc = null;
-        for (const [, w] of this.pending) w.reject(new Error('helper exited'));
+        for (const [, w] of this.pending) w.reject(new Error(why));
         this.pending.clear();
-      });
+      };
+      p.on('exit', () => gone('helper exited'));
+      p.on('error', (e) => gone(`helper not started: ${e.message}`)); // unhandled, it would end the watcher
       p.stdin.on('error', () => {});
     });
   }

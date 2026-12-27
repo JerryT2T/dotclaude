@@ -100,6 +100,13 @@ function generate(dir, { check = false } = {}) {
     return false;
   }
 
+  // ship_build also runs this on a project's own deep-knowledge/: an index
+  // somebody wrote by hand is theirs, not ours to replace.
+  if (existing?.trim() && !/AUTO-GENERATED/.test(existing.slice(0, 300))) {
+    console.error("[gen-dk-index] INDEX.md is hand-written (no AUTO-GENERATED line) — left alone");
+    return false;
+  }
+
   if (check) {
     console.error("[gen-dk-index] INDEX.md is stale or missing");
     process.exit(1);

@@ -98,6 +98,9 @@ describe("parseDeletes — every delete form, with the directory git runs in", (
     ["git push --delete origin feat/a feat/b", "remote", ["feat/a", "feat/b"]],
     ["git push origin :feat/a", "remote", ["feat/a"]],
     ["git update-ref -d refs/heads/feat/a", "branch", ["feat/a"]],
+    ["gh api -X DELETE repos/o/r/git/refs/heads/feat/a", "remote", ["feat/a"]],
+    ["gh api --method=DELETE /repos/{owner}/{repo}/git/refs/heads/feat/a", "remote", ["feat/a"]],
+    ["GH_TOKEN=x gh api repos/o/r/git/refs/heads/feat/a -XDELETE", "remote", ["feat/a"]],
     ["git worktree remove --force .claude/worktrees/x", "worktree", [".claude/worktrees/x"]],
   ])("%s", (cmd, kind, targets) => {
     const { deletes, unresolved } = one(cmd);
@@ -136,6 +139,8 @@ describe("parseDeletes — every delete form, with the directory git runs in", (
     ["git worktree prune"],
     ['echo "git branch -D feat/a"'],
     ["git update-ref -d refs/tags/v1"],
+    ["gh api repos/o/r/git/refs/heads/feat/a"],
+    ["gh api -X DELETE repos/o/r/issues/comments/1"],
   ])("no delete: %s", (cmd) => {
     expect(one(cmd)).toEqual({ deletes: [], unresolved: [] });
   });
@@ -269,6 +274,26 @@ describe("hasLanded / decide against a real repo", () => {
 
   test("Abbrechen → refused", () => {
     expect(decide("git branch -D feat/unmerged", armed(dryRun(["- feat/unmerged"], "Abbrechen"))).block).toBeTruthy();
+  });
+
+  // Parsing and verdict only: nothing here runs gh.
+  test("the cloud's gh api delete is judged like git push --delete", () => {
+    const repo = w.repo;
+    git(repo, "remote", "set-url", "origin", "https://github.com/o/r.git");
+    const run = (branch, state, slug = "o/r") =>
+      gate.decide({ command: `gh api -X DELETE repos/${slug}/git/refs/heads/${branch}`, cwd: repo, state, gitFor });
+    try {
+      for (const branch of ["feat/unmerged", "feat/ambig"]) {
+        expect(run(branch, armed())?.block).toMatch(/no Dry-Run-Confirm/);
+        expect(run(branch, armed(dryRun([branch])))?.block).toMatch(/unmerged work/);
+        expect(run(branch, armed(dryRun([branch]), unmergedYes(branch)))).toBeNull();
+      }
+      expect(run("feat/merged", armed(dryRun(["feat/merged"])))).toBeNull();
+      expect(run("feat/merged", armed(dryRun(["feat/merged"])), "other/repo")?.block).toMatch(/not the origin/);
+      expect(run("$b", armed())?.block).toMatch(/cannot verify/);
+    } finally {
+      git(repo, "remote", "set-url", "origin", path.join(w.dir, "origin.git"));
+    }
   });
 
   test("confirmed Dry-Run naming a landed branch → allowed, local and remote", () => {

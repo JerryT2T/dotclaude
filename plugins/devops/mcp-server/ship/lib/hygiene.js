@@ -131,7 +131,7 @@ const TOOLING_ROOT_ENTRY = new RegExp("^(?:AUTONOMOUS-(?:LOG\\.md|REPORT\\.html|
 const CLAUDE_RUNTIME = [
   /^\.claude\/\.ship-(?:watcher\/|in-progress$|lockout$|queue$)/,
   /^\.claude\/batch-(?:activity|mode\.json|watchdog\.lock|handoff\.json)$/,
-  /^\.claude\/(?:strict-mode|concept-active|session-opened-files|token-config|auto-guide-active|devops-config)\.json$/,
+  /^\.claude\/(?:strict-mode|concept-active(?:\.[\w-]+)?|session-opened-files|token-config|auto-guide-active|devops-config)\.json$/,
   /^\.claude\/run-contract\./,
   /^\.claude\/(?:project-map\.md|scheduled_tasks\.lock|settings\.local\.json)$/,
   /^\.claude\/(?:\.cache|devops-livebrief|devops-concept|handoffs|skill-usage)\//,
@@ -730,8 +730,12 @@ function worktreeContentReason(wtPath, mainPath = null, ownLinks = false) {
   if (entries.some((e) => !e.startsWith("!! "))) return "uncommitted-changes";
   const kept = [];
   for (const e of entries.map((x) => x.slice(3).replace(/\\/g, "/"))) {
-    // ownLinks (orphan scan only): a node_modules junction is the plugin-data link we created; removeWorktree unlinks it as a link first (#1283)
-    if (isLink(wtPath, e) && !(ownLinks && path.posix.basename(e.replace(/\/+$/, "")) === "node_modules")) return `holds a link: ${e}`;
+    // ownLinks (orphan scan only): a node_modules junction is the plugin-data link we created; removeWorktree unlinks it as a link first (#1283).
+    // Off Windows it is a plain symlink, which git lists without a trailing slash, so it never counts as a regenerable folder.
+    if (isLink(wtPath, e)) {
+      if (ownLinks && path.posix.basename(e.replace(/\/+$/, "")) === "node_modules") continue;
+      return `holds a link: ${e}`;
+    }
     if (isRegenerable(e) || isToolingState(e)) continue;
     if (e === ".claude/" || e.startsWith(".claude/")) {
       const own = ownClaudeFiles(wtPath, mainPath, e);
@@ -1033,6 +1037,18 @@ function idleDaysOf(u, ctx) {
 }
 
 /**
+ * Is a landed main-checkout branch really done? Its commit is in the base also when the branch was
+ * just created there, and a branch with an open PR is still in use. Without the list of open PRs
+ * nobody can tell, so nothing is claimed.
+ */
+function carriedWork(u, ctx, merged, open) {
+  if (!open || open.names.has(u.branch) || open.shas.has(u.head)) return false;
+  if (merged && merged.bySha.has(u.head)) return true;
+  const mainline = gitOut(["rev-list", "--first-parent", ctx.baseRef], ctx.cwd);
+  return mainline !== null && !mainline.split("\n").includes(u.head);
+}
+
+/**
  * Classify every leftover once, read-only: removable (landed and safe to go),
  * keep (with the reason) and atRisk. At risk = (a) not landed (state
  * unlanded/partial), no open PR, no live session — and not deliberately
@@ -1079,7 +1095,7 @@ export function classifyUnits(scan, io) {
     // nothing else knows about this work.
     if (u.kind === "main-checkout") {
       const landing = landingState(u.head, u.branch, ctx);
-      if (landing.state === "landed") mainOnLanded.push(u);
+      if (landing.state === "landed") { if (carriedWork(u, ctx, merged, open)) mainOnLanded.push(u); }
       else if (mainCheckoutIdle(u, ctx, merged, open)) {
         atRisk.push({
           kind: u.kind, branch: u.branch, path: u.path, head: u.head,

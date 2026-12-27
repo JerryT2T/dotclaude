@@ -203,8 +203,11 @@ describe("the limits are the job — a short prompt no longer ends the burn", ()
   test("short-prompt-pc-off: the night's windows are filled, the burn ends with the last one", () => {
     const o = neu("short-prompt-pc-off");
     expect(o.endReason).toBe("horizon");
-    expect(o.windowPeaks).toHaveLength(2);
-    for (const peak of o.windowPeaks) expect(peak).toBeGreaterThanOrEqual(95);
+    // The first reset is waited for; the second window ends at the horizon, so
+    // once it is full the run finishes instead of pausing past its end (#1429).
+    expect(o.windowPeaks).toHaveLength(1);
+    expect(o.windowPeaks[0]).toBeGreaterThanOrEqual(95);
+    expect(o.pauses).toBe(1);
     expect(o.hardStops).toBe(0);
   });
 

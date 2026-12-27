@@ -27,26 +27,14 @@ const path = require('node:path');
 const LIB = path.resolve(__dirname, '..', 'hooks', 'lib');
 const http = require(path.join(LIB, 'anythingllm-http.js'));
 const tierCache = require(path.join(LIB, 'anythingllm-tier-cache.js'));
+const governor = require(path.join(LIB, 'governor-gate.js'));
+const { sanitizeOutput } = require(path.join(LIB, 'sanitize-output.js'));
 const { resolveConfig, hasApiKey } = require(path.join(LIB, 'anythingllm-config.js'));
 
 const CONFIG = resolveConfig();
 const BASE_URL = CONFIG.anythingllm?.baseUrl || 'http://localhost:3001';
 const WORKSPACE_SLUG = CONFIG.anythingllm?.workspaceSlug || 'claude-code';
 const API_KEY = CONFIG.anythingllm?.apiKey || '';
-
-// Same sanitization the MCP server uses — local models tend to wrap output
-// in fences and inline <think> blocks regardless of the system prompt.
-function stripOuterFence(text) {
-  if (typeof text !== 'string') return text;
-  const trimmed = text.trim();
-  const m = trimmed.match(/^```[a-zA-Z0-9_+\-.#]*\n([\s\S]*?)\n```$/);
-  return m ? m[1] : trimmed;
-}
-function stripThinking(text) {
-  if (typeof text !== 'string') return text;
-  return text.replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, '').trim();
-}
-function clean(text) { return stripOuterFence(stripThinking(text)); }
 
 // Text after the opening brace of the function body (the first `{` that
 // follows the parameter list's closing `)`). Falls back to the whole output.
@@ -163,7 +151,7 @@ async function runOneTest(test) {
   if (!res.ok) {
     return { name: test.name, passed: false, score: 0, latencyMs, requestFailed: true, error: res.error || res.errorType || 'request_failed' };
   }
-  const output = clean(res.content);
+  const output = sanitizeOutput(res.content).code || '';
   // Structurally broken output (unbalanced braces/parens) → score 0.
   // No amount of regex hits should rescue obvious garbage.
   if (!looksWellFormed(output)) {
@@ -209,8 +197,15 @@ async function main() {
 
   const results = [];
   for (const t of TESTS) {
+    // Loads the model into VRAM like local_generate does, so the same gate holds; the next session retries.
+    const gate = governor.check();
+    if (gate.defer) {
+      process.stderr.write(`[benchmark] deferred by the load governor (${gate.reason})\n`);
+      tierCache.clearRunning();
+      process.exit(0);
+    }
     process.stderr.write(`[benchmark] ${t.name}…\n`);
-    const r = await runOneTest(t);
+    const r = await governor.during(() => runOneTest(t));
     results.push(r);
   }
 

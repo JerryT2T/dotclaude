@@ -74,8 +74,10 @@ function icon(type) {
   return ICON[t.toLowerCase()] || ICON[t.split(':').pop().toLowerCase()] || '🤖';
 }
 
+/** One table cell: one line, `|` escaped, and `<tag>` outside `code` kept visible (a chat renderer drops it). */
 function cell(s) {
-  return String(s || '—').replace(/\|/g, '\\|');
+  return String(s || '—').replace(/\s*[\r\n]+\s*/g, ' ').replace(/\|/g, '\\|')
+    .split(/(`[^`]+`)/).map((p, i) => (i % 2 ? p : p.replace(/(?<!\\)<(?=[a-z/!?])/gi, '\\<'))).join('');
 }
 
 /** Localise the English markers `resolve()` produces for inherited values. */

@@ -462,6 +462,13 @@ describe("prompt.knowledge.dispatch — relevance (#997)", () => {
       .not.toContain("plugin-behavior.md");
   });
 
+  test("a word that only starts like a topic, and pasted output, match nothing", () => {
+    for (const p of ["claude mach das direkt fertig bitte", "claude, dir fehlt ein import", "die design checkbox geht nicht",
+      "wann ist der test vorbei", "der style des guides passt nicht", "2026-12-01T10:00:04Z branch cleanup skipped\nwas ist da los"]) {
+      expect(run(p), p).not.toMatch(/deep-knowledge\/[a-z-]+\.md/);
+    }
+  });
+
   test("a big doc on a match is a one-line pointer naming the phrase, not its text", () => {
     const ctx = run("also check the browser tools quickly while you are at it");
     expect(ctx).toMatch(/\[deep-knowledge pointer\] deep-knowledge\/browser-tool-strategy\.md \(~[\d.]+k tokens\) matched "browser tool"/);

@@ -146,6 +146,11 @@ export function mergeResolved(...lists) {
   return [...byId.values()];
 }
 
+/** A manual `git merge` would destroy the very files the integration just stopped for. */
+const ignoredHint = (rb, base) => (rb.reason === "ignored-overwrite"
+  ? `do NOT merge by hand yet: origin/${base} brings files that exist here ignored by git, and git merge overwrites them without a word. ` +
+    `Move or rename the local files in detail.files (compare with git show origin/${base}:<path>; they may be the user's only copy, so never delete them), then call ship_run again`
+  : null);
 const RESOLVE_HINT = "per lost hunk: verdict unseen-lost/moved → restore the upstream change into the branch (commit); " +
   "same-aspect-candidate/overlap-candidate → classify (merge-safety.md): orthogonal → restore; same element + same property, or rule-vs-exception → " +
   "the user decides (visual → concept page, logic → question; BLOCK/park under lockout). Then call ship_run again with mergeDecisions.resolved.";
@@ -289,11 +294,11 @@ async function landDependabotPr(params, deps) {
   const verdict = landEligibility(pr);
   if (!verdict.ok) return refuse(verdict.reason);
   let merged;
-  try { merged = deps.github.merge(landPr, pr.baseRefName, { cwd }, { strategy: "squash", skipDeleteBranch: true }); } catch (e) {
+  try { merged = deps.github.merge(landPr, pr.baseRefName, { cwd }, { strategy: "squash", skipDeleteBranch: true, headSha: pr.headSha }); } catch (e) {
     return { ok: false, stage: "land", needs: "tool-error", detail: { pr: landPr, error: e.message }, resume: {}, partial: { ok: false, stage: "land", stagesRun: [], stagesSkipped: [], warnings: [] } };
   }
   const warnings = merged.warning ? [merged.warning] : [];
-  const del = pr.headRefName ? deps.github.deleteBranch(pr.headRefName, { cwd }) : { ok: false, error: "no head ref" };
+  const del = pr.headRefName ? deps.github.deleteBranch(pr.headRefName, { cwd, expectSha: pr.headSha }) : { ok: false, error: "no head ref" };
   if (!del.ok) warnings.push(`remote branch ${pr.headRefName} not deleted: ${del.error || "unknown"}`);
   return { ok: true, stage: "land", landed: { pr: landPr, base: pr.baseRefName, branch: pr.headRefName, mergeSha: merged.sha, verified: merged.verified }, stagesRun: [], stagesSkipped: [], warnings };
 }
@@ -521,7 +526,7 @@ async function runStages(params, deps, held) {
           const rb = deps.rebase(r.base, cwd);
           if (!rb.ok) {
             return needs("conflict", { base: r.base, files: rb.files || [], reason: rb.reason, method: "merge", ...(rb.generatedFiles ? { generatedFiles: rb.generatedFiles } : {}) },
-              { hint: `git merge origin/${r.base}, resolve hunk by hunk keeping both intents (merge-safety.md; never --ours/--theirs${rb.generatedFiles ? `, except the generatedFiles: those take the base's side, git checkout --theirs -- <file>` : ""}), commit, push, then call ship_run again` });
+              { hint: ignoredHint(rb, r.base) || `git merge origin/${r.base}, resolve hunk by hunk keeping both intents (merge-safety.md; never --ours/--theirs${rb.generatedFiles ? `, except the generatedFiles: those take the base's side, git checkout --theirs -- <file>` : ""}), commit, push, then call ship_run again` });
           }
           out.rebased = { rounds: round + 1, ...rb };
           continue;
@@ -687,7 +692,8 @@ async function runStages(params, deps, held) {
         if (rel.rebaseRequired) {
           if (!rel.autoRebased) {
             const rb = deps.rebase(pre.base, cwd);
-            if (!rb.ok) return needs("conflict", { base: pre.base, files: rb.files || [], reason: rb.reason, method: "merge", ...(rb.generatedFiles ? { generatedFiles: rb.generatedFiles } : {}), prLeftOpen: rel.prLeftOpen || null });
+            if (!rb.ok) return needs("conflict", { base: pre.base, files: rb.files || [], reason: rb.reason, method: "merge", ...(rb.generatedFiles ? { generatedFiles: rb.generatedFiles } : {}), prLeftOpen: rel.prLeftOpen || null },
+              ignoredHint(rb, pre.base) ? { hint: ignoredHint(rb, pre.base) } : undefined);
             out.rebased = { ...(out.rebased || {}), afterRelease: rb };
           }
           if (pre.mode === "git") {
@@ -726,6 +732,7 @@ async function runStages(params, deps, held) {
       const c = await call("ship_cleanup", { branch: pre.branch, base: pre.base, keep: !!keep });
       out.cleanup = c;
       out.porcelain = c.porcelain || [];
+      if (c.branchKept) out.warnings.push(`branch ${c.branchKept.branch} was kept: ${c.branchKept.reason}`);
     }
     out.kept = !!keep;
 

@@ -16,7 +16,7 @@
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
-import { worktreePathForBranch } from "./git.js";
+import { worktreePathForBranch, mergeRefusal } from "./git.js";
 
 const TIMEOUT = 15_000;
 /** The fast-forward rewrites a whole checkout and may run hooks. */
@@ -101,15 +101,15 @@ export function localMerge({ branch, base, strategy = "squash", message, cwd }) 
       );
     }
     try {
-      run(["merge", "--ff-only", target], wt, undefined, MERGE_TIMEOUT);
+      run(["merge", "--no-overwrite-ignore", "--ff-only", target], wt, undefined, MERGE_TIMEOUT);
     } catch (e) {
       // The ref may have moved before git failed (timeout, a post-merge hook):
       // the landing is whatever the ref says, never what the exit code says.
       if (tryRun(["rev-parse", `refs/heads/${base}`], cwd) !== target) {
         throw new LocalMergeError(
           "base-blocked",
-          `Could not fast-forward '${base}' in ${wt}: ${firstLine(e)} — ` +
-            `usually an untracked file there that the branch adds. Move it aside, then retry.`,
+          `Could not fast-forward '${base}' in ${wt}: ${mergeRefusal(e)} — ` +
+            `usually an untracked or ignored file there that the branch adds. Move it aside, then retry.`,
         );
       }
     }

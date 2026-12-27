@@ -23,6 +23,11 @@
  *     conceptInfraHinted   post.flow.completion — concept bridge hint sent
  *     interruptTitle       stop.flow.guard F5 — Interrupted rename asked
  *     notificationCardSig  stop.flow.guard § 5.5 — last notification card
+ *     titleRulesSent       prompt.flow.title-work — standing title rules in context
+ *     issueStatusSent      post.flow.completion — issue-status rules in context
+ *     workspaceRuleSent    ss.git.check — workspace rule text in context
+ *     cloudRulesSent       ss.cloud.rules — cloud block in context
+ *     orphanNudgeShown     ss.orphan.nudge — shown in this session
  *     answerReemit         stop.flow.guard #757 — answer re-emit asked
  *
  *   Never throws on read (missing / corrupt file → `{}`); `set` / `del`

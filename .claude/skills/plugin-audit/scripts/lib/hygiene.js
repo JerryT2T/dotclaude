@@ -180,7 +180,9 @@ function leftovers(root, now) {
   const trees = [main];
   try { for (const d of fs.readdirSync(path.join(main, '.claude/worktrees'))) trees.push(path.join(main, '.claude/worktrees', d)); } catch { /* none */ }
   for (const t of trees) {
-    for (const n of ['concept-active.json', '.ship-checkpoint', '.ship-in-progress']) {
+    let states = [];
+    try { states = fs.readdirSync(path.join(t, '.claude')).filter((n) => /^concept-active(?:\.[\w-]+)?\.json$/.test(n)); } catch { /* no .claude */ }
+    for (const n of [...states, '.ship-checkpoint', '.ship-in-progress']) {
       const p = path.join(t, '.claude', n);
       try { const age = (now - fs.statSync(p).mtimeMs) / DAY; if (age > 1) findings.push({ msg: `${path.relative(main, p) || p} is ${age.toFixed(1)} days old (stale state)`, file: path.relative(main, p) }); } catch { /* absent */ }
     }

@@ -63,6 +63,7 @@ and skip Steps 2–5:
 | `RUN_BACKLOG_AUTOSTART:` | `modes/backlog.md` Step 0.1 |
 | `BURN_RESUME:` | `modes/burn.md` Step 0.6 (the `prompt.burn.resume` hook names the policy) |
 | `BURN_AUTOSTART:` | `modes/burn.md` Step 0.3 |
+| `QUEUE_RESUME:` | `modes/burn.md` § Cloud, step 5 |
 | `BURN_TICK:` | `modes/burn.md` Step 0.7 (the hook's `[burn-tick]` or `[burn-resume]` block names the call) |
 
 The same holds while an AFK lockout is active

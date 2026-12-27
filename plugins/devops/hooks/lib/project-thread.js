@@ -67,15 +67,30 @@ const TAIL_BYTES = 8 * 1024 * 1024;
 const SCAN_BYTES = 256 * 1024 * 1024;
 const SCAN_CHUNK_BYTES = 4 * 1024 * 1024;
 
+/** A block the harness puts in front of an envelope in the same user turn. */
+const HARNESS_BLOCK = /^\s*<(system-reminder|task-notification)\b[^>]*>/;
+const ENVELOPE_OPEN = /^\s*(?:@"[^"\n]*"\s*)*<(?:wake|relay|coordinator-relay|project_claude_message)\b/;
+
+/** The prompt without harness blocks in front of its envelope; unchanged when no envelope follows them. */
+function afterHarness(prompt) {
+  let rest = prompt;
+  for (let m = HARNESS_BLOCK.exec(rest); m; m = HARNESS_BLOCK.exec(rest)) {
+    const end = rest.indexOf(`</${m[1]}>`, m[0].length);
+    if (end < 0) return prompt;
+    rest = rest.slice(end + m[1].length + 3);
+  }
+  return ENVELOPE_OPEN.test(rest) ? rest : prompt;
+}
+
 /** The uploads in front of an envelope, '' when there are none. */
 function attachmentsOf(prompt) {
-  const m = ATTACHMENTS.exec(prompt);
+  const m = ATTACHMENTS.exec(afterHarness(prompt));
   return m ? m[0].trim() : '';
 }
 
-/** The prompt without uploads in front of its envelope (any other prompt: unchanged). */
+/** The prompt without harness blocks and uploads in front of its envelope (any other prompt: unchanged). */
 function envelopeOf(prompt) {
-  return typeof prompt === 'string' ? prompt.replace(ATTACHMENTS, '') : '';
+  return typeof prompt === 'string' ? afterHarness(prompt).replace(ATTACHMENTS, '') : '';
 }
 
 function isWakePrompt(prompt) {
@@ -107,7 +122,7 @@ function isHearthbotTool(toolName) {
 }
 
 function decodeEntities(text) {
-  return text.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+  return text.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&(?:apos|#39);/g, "'").replace(/&amp;/g, '&');
 }
 
 /**
@@ -136,7 +151,8 @@ function personWords(prompt) {
  *                  a thread; equal to `prompt` for typed and machine prompts).
  *   prompt_origin  who spoke:
  *                    `person`       the person's own message in a thread
- *                                   (`<message trigger="true" from="human" trust="principal">`)
+ *                                   (`<message trigger="true" from="human" trust="principal">`);
+ *                                   a tap on a decision card: the chosen label (`decisionPick`)
  *                    `coordinator`  a coordinator note (`<relay from="coordinator">`,
  *                                   `<project_claude_message>`, `<coordinator-relay>`)
  *                    `thread`       any other thread sender: another thread's note, a
@@ -196,6 +212,30 @@ function relayWords(body) {
   return decodeEntities(text).replace(/[ \t]+\n/g, '\n').trim();
 }
 
+/**
+ * A tap on a decision card (`request_decision`), or null. The platform writes it as the
+ * person's own message (recorded 2026-12-26): reason `decision-chosen`, a trigger message
+ * from="human" trust="principal", the label in a system message, and the card's message id
+ * and 0-based option index as system notes. Notes count only outside messages and relays,
+ * and each exactly once. `label` is '' when the wake carries none.
+ * @returns {{cardId: string, index: number, label: string}|null}
+ */
+function decisionPick(prompt) {
+  // A second wake in the turn means one of them is quoted text: no pick rather than a forged one.
+  if (!isWholeWake(prompt) || prompt.match(/<wake\b/g).length !== 1) return null;
+  const raw = envelopeOf(prompt);
+  if (!/^\s*<wake\b[^>]*\sreason="decision-chosen"/.test(raw) || RELAY_BLOCK.test(raw)) return null;
+  const t = findTrigger(raw);
+  if (!t || tagAttr(t[1], 'from') !== 'human' || tagAttr(t[1], 'trust') !== 'principal') return null;
+  const frame = raw.replace(/<message\b[^>]*>[\s\S]*?<\/message>/g, ' ');
+  const note = (re) => { const all = [...frame.matchAll(re)]; return all.length === 1 ? all[0][1] : null; };
+  const cardId = note(/<system-note>\s*decision_id=(cmsg_[\w-]+)\s*<\/system-note>/g);
+  const index = note(/<system-note>\s*option_index=(\d{1,3})\s*<\/system-note>/g);
+  if (cardId === null || index === null) return null;
+  const said = /<message\b(?=[^>]*\sfrom="system")(?![^>]*\strigger=)[^>]*>\s*chosen option:\s*([\s\S]*?)<\/message>/.exec(raw);
+  return { cardId, index: Number(index), label: said ? decodeEntities(said[1]).trim() : '' };
+}
+
 const CITED_USER = /<cited\b[^>]*\sauthor="user"[^>]*>([\s\S]*?)<\/cited>/g;
 
 /**
@@ -239,6 +279,8 @@ function classifyPrompt(prompt) {
   try {
     // A typed prompt that opens with a quoted wake and goes on in the user's own words stays typed.
     if (isWholeWake(raw)) {
+      const pick = decisionPick(raw);
+      if (pick && pick.label) return out('person', pick.label);
       const t = findTrigger(raw);
       if (t) {
         const from = tagAttr(t[1], 'from');
@@ -676,6 +718,7 @@ module.exports = {
   turnOrigin,
   turnRights,
   citedPersonWords,
+  decisionPick,
   isWholeWake,
   isWholeRelay,
   isHearthbotTool,

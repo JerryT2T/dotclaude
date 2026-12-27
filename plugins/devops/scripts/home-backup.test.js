@@ -409,7 +409,7 @@ describe('targets', () => {
     let cron = null;
     const run = (cmd, args, o = {}) => {
       if (cmd === 'crontab') {
-        if (args[0] === '-l') return cron === null ? { status: 1, stdout: '', stderr: '' } : { status: 0, stdout: cron, stderr: '' };
+        if (args[0] === '-l') return cron === null ? { status: 1, stdout: '', stderr: 'no crontab for u' } : { status: 0, stdout: cron, stderr: '' };
         cron = o.input;
         return { status: 0, stdout: '', stderr: '' };
       }
@@ -470,7 +470,7 @@ describe('setup, disable, status', () => {
       if (args[0] === 'repo' && args[1] === 'create') { ghRepoExists = true; return { status: 0, stdout: '', stderr: '' }; }
     }
     if (cmd === 'crontab') {
-      if (args[0] === '-l') return cron === null ? { status: 1, stdout: '', stderr: '' } : { status: 0, stdout: cron, stderr: '' };
+      if (args[0] === '-l') return cron === null ? { status: 1, stdout: '', stderr: 'no crontab for u' } : { status: 0, stdout: cron, stderr: '' };
       cron = o.input;
       return { status: 0, stdout: '', stderr: '' };
     }
@@ -869,4 +869,100 @@ describe('partial runs and reminders', () => {
     const st = JSON.parse(fs.readFileSync(path.join(claude, hb.STATE_FILE), 'utf8'));
     expect(st.lastSuccessAt).toBe('2026-10-19T12:30:00.000Z');
   });
+});
+
+describe('nested git repos', () => {
+  const gitIn = (dir, ...args) => {
+    const r = sh('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], dir);
+    if (r.status !== 0) throw new Error(r.stderr);
+  };
+  const nestedRepo = (rel, { commit = true, origin = null } = {}) => {
+    const dir = path.join(claude, rel);
+    write(`${rel}/SKILL.md`, 'skill\n');
+    gitIn(dir, 'init', '-q', '-b', 'main');
+    if (origin) gitIn(dir, 'remote', 'add', 'origin', origin);
+    if (commit) {
+      gitIn(dir, 'add', '-A');
+      gitIn(dir, 'commit', '-q', '-m', 'init');
+    }
+    return dir;
+  };
+  const report = () => JSON.parse(fs.readFileSync(path.join(claude, hb.REPORT_JSON), 'utf8'));
+  const state = () => JSON.parse(fs.readFileSync(path.join(claude, hb.STATE_FILE), 'utf8'));
+  const reportTxt = () => fs.readFileSync(path.join(claude, hb.REPORT_TXT), 'utf8');
+
+  it('a repo without a commit does not break the backup', () => {
+    prepareHome();
+    write('CLAUDE.md', 'rules\n');
+    write('skills/mine/SKILL.md', 'mine\n');
+    nestedRepo('skills/empty', { commit: false });
+    const res = hb.runBackup(opts());
+    expect(res).toMatchObject({ code: 0, status: 'pushed' });
+    expect(remoteFiles()).toEqual(expect.arrayContaining(['CLAUDE.md', 'skills/mine/SKILL.md']));
+    expect(remoteFiles().some((f) => f.startsWith('skills/empty'))).toBe(false);
+    expect(state().lastSuccessAt).toBeTruthy();
+    expect(report()).toMatchObject({ kind: 'warning', excluded: [{ path: 'skills/empty', origin: null }] });
+    expect(reportTxt()).toContain('skills/empty');
+    expect(reportTxt()).toContain('noch kein Commit');
+    expect(res.lines.join('\n')).toContain('skills/empty');
+  });
+
+  it('a cloned skill is left out as a whole, reported with its origin without credentials and its local work', () => {
+    prepareHome();
+    write('CLAUDE.md', 'rules\n');
+    const dir = nestedRepo('skills/cloned skill [x]', { origin: 'https://user:s3cretpass@github.com/acme/skill.git?token=abc' });
+    fs.writeFileSync(path.join(dir, 'SKILL.md'), 'changed\n');
+    fs.writeFileSync(path.join(dir, 'new.md'), 'new\n');
+    const res = hb.runBackup(opts());
+    expect(res).toMatchObject({ code: 0, status: 'pushed' });
+    expect(remoteFiles().some((f) => f.startsWith('skills/'))).toBe(false);
+    expect(report().excluded).toEqual([expect.objectContaining({ path: 'skills/cloned skill [x]', origin: 'https://github.com/acme/skill.git' })]);
+    expect(reportTxt()).toMatch(/1 ungepushte.*2 uncommittete/);
+    const all = reportTxt() + JSON.stringify(report()) + fs.readFileSync(path.join(claude, hb.LOG_FILE), 'utf8') + res.lines.join('');
+    expect(all).not.toMatch(/s3cretpass|token=abc/);
+    expect(hb.status(opts({ run: () => ({ status: 1, stdout: '', stderr: '' }) })).lines.join('\n')).toContain('skills/cloned skill [x]');
+    // same set the next day: still successful, reported, but not notified again
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(hb.runBackup(opts({ now: day(20) }))).toMatchObject({ code: 0, status: 'unchanged' });
+    expect(state().lastSuccessAt).toBe(day(20)().toISOString());
+    expect(report().excluded).toHaveLength(1);
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  it('a folder that became a repo later keeps its older copy and is reported; scan works too', () => {
+    prepareHome();
+    write('skills/mine/SKILL.md', 'v1\n');
+    hb.runBackup(opts());
+    nestedRepo('skills/mine');
+    write('skills/mine/SKILL.md', 'v2\n');
+    write('skills/other/SKILL.md', 'o\n');
+    nestedRepo('skills/other');
+    expect(hb.scanDryRun(opts())).toMatchObject({ code: 0, status: 'clean' });
+    const res = hb.runBackup(opts({ now: day(20) }));
+    expect(res.code).toBe(0);
+    expect(sh('git', ['--git-dir', bare, 'show', 'main:skills/mine/SKILL.md'], tmp).stdout).toBe('v1\n');
+    expect(report().excluded.map((e) => e.path)).toEqual(['skills/mine', 'skills/other']);
+    expect(reportTxt()).toContain('ältere Kopie');
+  });
+
+  it('repos in ignored folders are not reported, and an empty .git folder is backed up as before', () => {
+    prepareHome();
+    write('CLAUDE.md', 'rules\n');
+    nestedRepo('plugins/x');
+    nestedRepo('skills/synced/y', { commit: false });
+    write('skills/plain/SKILL.md', 'p\n');
+    fs.mkdirSync(path.join(claude, 'skills/plain/.git'));
+    expect(hb.runBackup(opts())).toMatchObject({ code: 0, status: 'pushed' });
+    expect(remoteFiles()).toContain('skills/plain/SKILL.md');
+    expect(fs.existsSync(path.join(claude, hb.REPORT_JSON))).toBe(false);
+  });
+});
+
+it('strips credentials from every remote URL form', () => {
+  const { stripCredentials } = require('./lib/nested-repos.js');
+  expect(stripCredentials('https://ghp_abc@github.com/a/b.git')).toBe('https://github.com/a/b.git');
+  expect(stripCredentials('ssh://git:pw@host:22/a/b.git')).toBe('ssh://git@host:22/a/b.git');
+  expect(stripCredentials('git@github.com:a/b.git')).toBe('git@github.com:a/b.git');
+  expect(stripCredentials('u:pw@host:a/b')).toBe('host:a/b');
+  expect(stripCredentials('https://u:pa/ss@host/a')).not.toContain('pa/ss');
 });

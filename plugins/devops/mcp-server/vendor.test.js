@@ -14,6 +14,16 @@ test("the bundled packages are the ones package.json asks for", () => {
   expect(json("vendor", "source.json").dependencies).toEqual(json("package.json").dependencies);
 });
 
+test("source.json names the exact versions that were bundled", () => {
+  const { bundled } = json("vendor", "source.json");
+  const notices = fs.readFileSync(path.join(MCP, "vendor", "NOTICES.txt"), "utf8").replaceAll("\r\n", "\n");
+  const noticed = Object.fromEntries([...notices.matchAll(/^(@?[a-z][\w./-]*) (\d+\.\d+\.\d+\S*) \([^)]+\)$/gm)].map((m) => [m[1], m[2]]));
+  expect(bundled).toEqual(noticed);
+  for (const pkg of Object.keys(json("package.json").dependencies)) {
+    expect(bundled[pkg]).toBe(json("vendor", "modules", pkg, "package.json").version);
+  }
+});
+
 test("on the person's computer nothing is linked", () => {
   const modules = path.join(MCP, "node_modules"); // a checkout may have its own
   const before = fs.existsSync(modules);
@@ -31,7 +41,7 @@ describe("a fresh cloud container", () => {
       fs.cpSync(path.join(MCP, "..", d), path.join(plugin, d), { recursive: true, filter });
     }
   });
-  afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
+  afterAll(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
   test("the tools answer without npm, registry or plugin data", async () => {
     // PATH holds nothing: an attempt to install could only fail.
@@ -64,6 +74,11 @@ describe("a fresh cloud container", () => {
       // Generous for a loaded machine; measured 0.3 to 0.6 s in a container.
       expect(ms).toBeLessThan(8000);
       console.error(`[vendor] initialize answered after ${ms} ms`);
-    } finally { child.kill(); }
+    } finally {
+      // Windows locks the folder a live process runs in: the clean-up waits for its end.
+      const ended = child.exitCode !== null || child.signalCode !== null ? null : new Promise((r) => child.once("close", r));
+      child.kill();
+      await ended;
+    }
   }, 30_000);
 });

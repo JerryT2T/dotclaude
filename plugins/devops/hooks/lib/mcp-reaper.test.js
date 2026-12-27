@@ -122,6 +122,31 @@ describe("isClaudeMcpServer", () => {
     }
   });
 
+  // Detached helpers outside scripts/: killed mid-copy, a plugin update stays half-installed.
+  test.each([
+    "hooks\\lib\\deferred-worker.js",
+    "hooks\\lib\\cache-rebuild-runner.js",
+    "hooks\\lib\\session-autosave-worker.js",
+    "hooks\\session-start\\ss.plugin.update.js",
+    "mcp-server\\ship\\hygiene-worker.js",
+  ])("leaves the plugin's detached helper %s alone once its spawner is gone", (rel) => {
+    const command = `"C:\\Program Files\\nodejs\\node.exe" C:\\Users\\jerry\\.claude\\plugins\\cache\\dotclaude\\devops\\0.170.0\\${rel} "{}"`;
+    const procs = [LIVE_CLAUDE_ROOT, { pid: 81, ppid: 999999, name: "node.exe", command }];
+    expect(findReapable(procs, { selfPid: 12345, isAlive: (pid) => pid === 1, platform: "win32", ownSignature: "" })).toEqual([]);
+  });
+
+  test("an editor or browser that shows a file of the plugin cache is not a server; a binary living there is", () => {
+    const file = "C:\\Users\\jerry\\.claude\\plugins\\cache\\dotclaude\\devops\\0.170.0\\skills\\do-ship\\SKILL.md";
+    expect(isClaudeMcpServer({ name: "Code.exe", command: `"C:\\Program Files\\VS Code\\Code.exe" ${file}` })).toBe(false);
+    expect(isClaudeMcpServer({ name: "msedge.exe", command: `"C:\\Program Files (x86)\\Edge\\msedge.exe" file:///${file}` })).toBe(false);
+    expect(isClaudeMcpServer({ name: "my-server.exe", command: "C:\\Users\\Max M\\.claude\\plugins\\cache\\acme\\tool\\1.0.0\\bin\\my-server.exe --stdio" })).toBe(true);
+  });
+
+  test("the mcp token counts only in what npx runs, not in the user folder before it", () => {
+    expect(isClaudeMcpServer({ command: "node C:/Users/mcphee/AppData/Local/npm-cache/_npx/a1b2/node_modules/vite/bin/vite.js" })).toBe(false);
+    expect(isClaudeMcpServer({ command: "node C:/Users/mcphee/AppData/Local/npm-cache/_npx/a1b2/node_modules/@playwright/mcp/cli.js" })).toBe(true);
+  });
+
   test("still matches an MCP server whose arguments merely mention a scripts/ path", () => {
     expect(isClaudeMcpServer({ command: CACHE_CMD_MCP_WITH_SCRIPTS_ARG })).toBe(true);
   });

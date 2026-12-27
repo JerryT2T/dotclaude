@@ -166,6 +166,15 @@ describe("dirtyState", () => {
     expect(state.error).toMatch(/ETIMEDOUT/);
   });
 
+  test("untracked runtime state of the plugin is listed apart and is no dirt; a tracked change to it is", () => {
+    execSync.mockReturnValue("?? .claude/.ship-in-progress\0?? .claude/skills/new.md\0");
+    expect(dirtyState()).toMatchObject({ dirty: true, untracked: [".claude/skills/new.md"], runtime: [".claude/.ship-in-progress"] });
+    execSync.mockReturnValue("?? .claude/.ship-checkpoint.json\0");
+    expect(dirtyState()).toMatchObject({ dirty: false, runtime: [".claude/.ship-checkpoint.json"] });
+    execSync.mockReturnValue(" M .claude/.ship-checkpoint.json\0");
+    expect(dirtyState().dirty).toBe(true);
+  });
+
   test("modified and untracked files (-z format)", () => {
     // -z: NUL-terminated, first entry unstaged modification, second untracked.
     execSync.mockReturnValue(" M src/index.js\0?? new-file.txt\0");
@@ -229,11 +238,11 @@ describe("commitsAhead", () => {
     expect(commitsAhead("main")).toBe(5);
   });
 
-  test("returns 0 on failure", () => {
+  test("a failed count is null, never 0 (0 reads as nothing to ship)", () => {
     route(() => {
       throw new Error("fatal");
     });
-    expect(commitsAhead("main")).toBe(0);
+    expect(commitsAhead("main")).toBeNull();
   });
 });
 
@@ -461,7 +470,7 @@ describe("syncLocalBranch", () => {
     const r = syncLocalBranch("main");
     expect(r).toEqual({ updated: true, method: "merge-ff", path: "/repo" });
     // The merge runs in the worktree that holds main, never with --force/--hard.
-    const merge = calls.find((c) => c.cmd.includes("merge --ff-only origin/main"));
+    const merge = calls.find((c) => c.cmd.includes("merge --no-overwrite-ignore --ff-only origin/main"));
     expect(merge).toBeTruthy();
     expect(merge.cwd).toBe("/repo");
     expect(calls.some((c) => /--force|--hard/.test(c.cmd))).toBe(false);
@@ -478,7 +487,7 @@ describe("syncLocalBranch", () => {
     });
     const r = syncLocalBranch("main", { cwd: "/repo" });
     expect(r).toEqual({ updated: true, method: "merge-ff", path: "/repo/main-wt" });
-    const merge = calls.find((c) => c.cmd.includes("merge --ff-only origin/main"));
+    const merge = calls.find((c) => c.cmd.includes("merge --no-overwrite-ignore --ff-only origin/main"));
     expect(merge.cwd).toBe("/repo/main-wt");
   });
 
@@ -487,7 +496,7 @@ describe("syncLocalBranch", () => {
       if (cmd.includes("rev-parse --verify refs/remotes/origin/main")) return "bbb\n";
       if (cmd.includes("rev-parse --verify refs/heads/main")) return "aaa\n";
       if (cmd.includes("worktree list --porcelain")) return wtListMainHere;
-      if (cmd.includes("merge --ff-only origin/main")) throw new Error("Not possible to fast-forward, aborting.");
+      if (cmd.includes("merge --no-overwrite-ignore --ff-only origin/main")) throw new Error("Not possible to fast-forward, aborting.");
       return "";
     });
     const r = syncLocalBranch("main");

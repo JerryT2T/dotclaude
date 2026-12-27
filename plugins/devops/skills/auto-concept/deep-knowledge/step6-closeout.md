@@ -36,9 +36,8 @@ merged release). A failed `close` is fixed and re-run, never skipped: a skipped 
 leaves the tab on "Wird abgearbeitet". Only then remove your state file (#417):
 
 ```bash
-# Only YOUR state file (#417): a sibling session may have written its own
-# since — compare the owner token before deleting.
-node -e "const f='.claude/concept-active.json',fs=require('fs');try{const s=JSON.parse(fs.readFileSync(f,'utf8'));if(!s.owner||s.owner===process.argv[1])fs.unlinkSync(f)}catch{}" "$OWNER"
+# Only YOUR concept (#417): other open concepts and another owner's file stay.
+node {PLUGIN_ROOT}/scripts/concept-open.js release --state "$STATE" --owner "$OWNER"
 ```
 
 **Then stop the watchers — before any card.** `TaskStop` the pulser, the
@@ -68,8 +67,9 @@ Then `CronDelete <cron_id>` if the state file names a legacy one. `/shutdown` re
 on Windows the PID could already be reused by an unrelated process, and
 swallowing `kill` errors hid that case. The HTTP endpoint targets the live
 server by port and is a no-op when the server is already dead. Removing
-`concept-active.json` is mandatory — if the file lingers, the next
-SessionStart's `ss.concept.resume` hook will surface a phantom resume hint
+the state file (`release`) is mandatory. A session that dies before it leaves a
+state `ss.concept.resume` clears at the next start (the journal ends with
+`finalize:done`); without that record it surfaces a phantom resume hint
 pointing at a server that no longer exists. Even if `/shutdown` fails (server
 already gone, port unbound), the watchdog terminates any surviving instance
 once the heartbeats stop — but that is the safety net for a crashed session,

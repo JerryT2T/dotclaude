@@ -79,7 +79,7 @@ const TOPIC_MAP = [
   {
     file: 'agent-conventions.md',
     specificity: 2,
-    patterns: [/\bagent.*naming/i, /\bagent.*convention/i, /\bagent.*format/i],
+    patterns: [/\bagent.*naming/i, /\bagent.*convention/i, /\bagents?\b.*\bformat(?:s|e|ting)?\b/i],
   },
   {
     file: 'browser-tool-strategy.md',
@@ -89,13 +89,13 @@ const TOPIC_MAP = [
   {
     file: 'claude-directory-structure.md',
     specificity: 2,
-    patterns: [/\b\.claude.*structure/i, /\bdirectory.*convention/i, /\bclaude.*dir/i],
+    patterns: [/\b\.claude.*structure/i, /\bdirectory.*convention/i, /\bclaude.*director(?:y|ies)/i, /\bclaude[-_]dir\b/i],
   },
   {
     file: 'code-defaults.md',
     specificity: 2,
     full: true,
-    patterns: [/\bcode.*default/i, /\bcoding.*convention/i, /\bstyle.*guide/i],
+    patterns: [/\bcode.*default/i, /\bcoding.*convention/i, /\bstyle.?guides?\b/i],
   },
   {
     file: 'ui-defaults.md',
@@ -104,7 +104,7 @@ const TOPIC_MAP = [
     // Only an explicit ask for the UI rules injects the 29 KB body. A bare UI
     // word (tooltip, shortcut, dropdown …) also fires in prompts about a git
     // shortcut or a CLI dropdown — it gets a pointer line instead (P6).
-    patterns: [/\bui.*(?:default|rule|convention|regel)/i, /\bdesign.*(?:rule|regel|check)/i, /\bkeyboard.*(?:nav|access|shortcut)/i],
+    patterns: [/\bui.*(?:default|rule|convention|regel)/i, /\bdesign.*(?:rule|regel|check(?!box))/i, /\bkeyboard.*(?:nav|access|shortcut)/i],
     // A weak match plus an ask to build it ("add a dropdown", "füge einen Tooltip hinzu") is UI work: body, not pointer.
     implementIntent: IMPLEMENT_INTENT_RE,
     weakPatterns: [/\btooltip/i, /\bdropdown/i, /\bhotkey/i, /\bshortcut/i, /\btastenk/i, /\bscroll.?bar/i],
@@ -146,12 +146,12 @@ const TOPIC_MAP = [
   {
     file: 'codex-integration.md',
     specificity: 1,
-    patterns: [/\bcodex/i, /\bgpt.?5/i],
+    patterns: [/\bcodex\b/i, /\bgpt.?5/i],
   },
   {
     file: 'decision-format.md',
     specificity: 2,
-    patterns: [/\bdecision.*format/i, /\boption.*present/i, /\bentscheidung.*format/i],
+    patterns: [/\bdecision.*format/i, /\boption.*present(?!ation)/i, /\bentscheidung.*format/i],
   },
   {
     file: 'desktop-testing.md',
@@ -171,7 +171,7 @@ const TOPIC_MAP = [
   {
     file: 'git-hygiene.md',
     specificity: 2,
-    patterns: [/\bgit.*hygien/i, /\bbranch.*clean/i, /\bcommit.*convention/i],
+    patterns: [/\bgit.?hygien/i, /\bbranch.*clean(?!er)/i, /\bcommit.*convention/i],
   },
   {
     file: 'plugin-behavior.md',
@@ -187,7 +187,7 @@ const TOPIC_MAP = [
     file: 'test-strategy.md',
     specificity: 2,
     full: true,
-    patterns: [/\btest.*strateg/i, /\bwann.*test/i, /\btest.*ausf[uü]hr(?:en|ung|bar)/i],
+    patterns: [/\btest.*strateg/i, /\bwann.*testen\b/i, /\btest.*ausf[uü]hr(?:en|ung|bar)/i],
   },
   {
     file: 'tool-selection.md',
@@ -349,6 +349,8 @@ process.stdin.on('end', () => {
   // locale, no DK dispatch, for months (audit 2026-09-19).
   const rawMessage = require('../lib/prompt-text').rawPrompt(hook);
   const userMessage = require('../lib/prompt-text').ownWords(rawMessage).toLowerCase();
+  // Code fences and pasted log lines name no topic.
+  const topicText = require('../lib/issue-refs').maskPasted(require('../lib/prompt-text').ownWords(rawMessage)).toLowerCase();
   if (!userMessage || userMessage.length < 5) process.exit(0);
 
   const sessionId = hook.session_id || 'unknown';
@@ -378,7 +380,7 @@ process.stdin.on('end', () => {
   // Find matching topics, sort by specificity (higher = more relevant)
   const matched = nonUser ? [] : TOPIC_MAP
     .filter(t => !docGated(t.file))
-    .filter(t => t.patterns.some(re => re.test(userMessage)) || (t.weakPatterns || []).some(re => re.test(userMessage)))
+    .filter(t => t.patterns.some(re => re.test(topicText)) || (t.weakPatterns || []).some(re => re.test(topicText)))
     .sort((a, b) => b.specificity - a.specificity);
 
   // Session-scoped dedup via session-id lib (atomic writes, fallback on mismatch)
@@ -393,8 +395,8 @@ process.stdin.on('end', () => {
   // Filter out already-injected, apply count cap
   // A weak-only match (no strong pattern) is a pointer, tracked under its own
   // key so a later strong match still gets the body.
-  const isWeak = (t) => !t.patterns.some(re => re.test(userMessage))
-    && !(t.implementIntent && t.implementIntent.test(userMessage));
+  const isWeak = (t) => !t.patterns.some(re => re.test(topicText))
+    && !(t.implementIntent && t.implementIntent.test(topicText));
   const markKey = (t) => (isWeak(t) ? `${t.file}#pointer` : t.file);
   const candidates = matched.filter(t => !injected.has(markKey(t)) && !(isWeak(t) && injected.has(t.file)));
 
@@ -412,7 +414,7 @@ process.stdin.on('end', () => {
     const bytes = Buffer.byteLength(content, 'utf8');
     if ((!topic.full && bytes > POINTER_OVER_BYTES) || isWeak(topic)) {
       // The matched phrase lets the model judge whether the read is worth it.
-      const hit = [...topic.patterns, ...(topic.weakPatterns || [])].map((re) => re.exec(userMessage)).find(Boolean);
+      const hit = [...topic.patterns, ...(topic.weakPatterns || [])].map((re) => re.exec(topicText)).find(Boolean);
       const phrase = hit ? hit[0].trim().slice(0, 60) : '';
       const tokens = Math.round(bytes / 400) / 10;
       docPointers.push(`[deep-knowledge pointer] deep-knowledge/${topic.file} (~${tokens}k tokens) matched "${phrase}" — read ${path.join(dkDir, topic.file).replace(/\\/g, '/')} only if the prompt is about that topic.`);

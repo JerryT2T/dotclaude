@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  checkBugs, checkQuiet, checkMcp, checkSuite, checkLatency, evaluateStableGate, formatGate, countStaleHits,
+  checkBugs, checkQuiet, checkMcp, checkSuite, checkLatency, evaluateStableGate, formatGate, countStaleHits, defaultDeps,
 } from "./stable-gate.js";
 
 const NOW = Date.parse("2026-11-28T12:00:00Z");
@@ -150,6 +150,26 @@ describe("latency", () => {
     const old = () => ({ days: { "2026-11-01": { "dispatch:PreToolUse|PreToolUse|Bash": { ms: [9, 0, 0, 0] } } } });
     expect(checkLatency({ now: NOW, percentile, rollup: old }).ok).toBe(false);
   });
+});
+
+test("cloud session: what only the PC knows is not passed, and says so", () => {
+  const fast = { now: NOW, cloud: true, issues: () => [], staleHits: () => 0, percentile: () => 100,
+    rollup: () => ({ days: { "2026-11-27": { "dispatch:PreToolUse|a": { ms: [9] }, "dispatch:PostToolUse|a": { ms: [9] } } } }) };
+  for (const check of [checkMcp, checkLatency]) {
+    expect(check({ ...fast, cloud: false }).ok).toBe(true);
+    expect(check(fast)).toMatchObject({ ok: false, detail: expect.stringMatching(/hier nicht messbar.*am PC promoten oder ausdrücklich freigeben/) });
+  }
+  // an open issue is readable from anywhere and stays the reason
+  expect(checkMcp({ ...fast, issues: () => [{ number: 7, title: "MCP server stale" }] }).detail).toContain("#7");
+  const before = process.env.CLAUDE_CODE_REMOTE;
+  try {
+    for (const v of ["true", ""]) {
+      process.env.CLAUDE_CODE_REMOTE = v;
+      expect(defaultDeps({ cwd: tmpdir(), sha: "a".repeat(40) }).cloud).toBe(v === "true");
+    }
+  } finally {
+    if (before === undefined) delete process.env.CLAUDE_CODE_REMOTE; else process.env.CLAUDE_CODE_REMOTE = before;
+  }
 });
 
 test("evaluateStableGate aggregates and formats", () => {

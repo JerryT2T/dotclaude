@@ -504,3 +504,12 @@ describe("slimScraperProfile — one-time prune that keeps the login", () => {
     expect(slimScraperProfile({ profileDir: join(tmpdir(), "slim-missing-" + Date.now()) })).toBe("absent");
   });
 });
+
+describe("usage summary with weekly: null", () => {
+  test("says unknown, never 0 % or healthy", () => {
+    const { formatUsageSummary } = require("./refresh-usage-headless.js");
+    const text = formatUsageSummary({ session: { pct: 5, resetInMinutes: 100 }, weekly: null }).join("\n");
+    expect(text).toContain("Weekly: unknown");
+    expect(text).not.toMatch(/Weekly: 0%|Budget healthy/);
+  });
+});

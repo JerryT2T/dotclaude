@@ -76,6 +76,8 @@ const MACHINE_PATTERNS = [
   /^\s*AUTONOMOUS_AUTOSTART\s*:/i,
   /^\s*AUTONOMOUS_RESUME\s*:/i,
   /^\s*RUN_BACKLOG_AUTOSTART\s*:/i,
+  /^\s*BURN_(?:AUTOSTART|RESUME|TICK)\s*:/i, // the crons of a burn (modes/burn.md)
+  /^\s*QUEUE_RESUME\s*:/i, // the wake-up of a cloud run (scripts/task-queue.js)
   // Copies of prompt.flow.silent-turn's SCHEDULED_TASK_PATTERN and
   // MACHINE_TURN_PATTERN (parity test in batch-state.test.js). Without them a
   // background agent's completion notice was collected as a note — blocked,
@@ -376,22 +378,52 @@ function readNotes(cwd) {
 }
 
 /** The project folder every thread of a Claude Project shares; it outlives the container. */
-const SHARED_DIR = '/mnt/project-files';
+const SHARED_DIR = process.env.DEVOPS_BATCH_SHARED_DIR || process.env.DEVOPS_PROJECT_FILES || '/mnt/project-files';
 
-const sharedNotesPath = (cwd, shared = SHARED_DIR) =>
-  path.join(shared, 'devops', `batch-${path.basename(path.dirname(claudeDir(cwd)))}.md`);
+const repoName = (cwd) => path.basename(path.dirname(claudeDir(cwd)));
+
+/** One copy per thread: two threads on a repo would overwrite each other's. */
+const sharedNotesPath = (cwd, shared = SHARED_DIR, sessionId = '') => {
+  const id = String(sessionId || '').replace(/[^\w-]/g, '');
+  return path.join(shared, 'devops', `batch-${repoName(cwd)}${id ? `.${id}` : ''}.md`);
+};
 
 /**
- * Copy the notes out of a cloud container, one file per repo.
+ * Copy the notes out of a cloud container, one file per repo and thread.
  * @returns {string} the copy's path, '' when there is no shared folder or no notes
  */
-function shareNotes(cwd, shared = SHARED_DIR) {
+function shareNotes(cwd, shared = SHARED_DIR, sessionId = '') {
   const file = notesPath(cwd);
   if (!fs.existsSync(file) || !fs.existsSync(shared)) return '';
-  const dest = sharedNotesPath(cwd, shared);
+  const dest = sharedNotesPath(cwd, shared, sessionId);
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   fs.copyFileSync(file, dest);
   return dest;
+}
+
+/**
+ * A replaced container starts without the notes. Bring this thread's copy back before anything
+ * is appended, or the next copy would overwrite it. A local file always wins.
+ * @returns {boolean} true when the notes were restored
+ */
+function restoreNotes(cwd, sessionId, shared = SHARED_DIR) {
+  if (!sessionId || fs.existsSync(notesPath(cwd))) return false;
+  const copy = sharedNotesPath(cwd, shared, sessionId);
+  if (!fs.existsSync(copy)) return false;
+  fs.mkdirSync(claudeDir(cwd), { recursive: true });
+  fs.copyFileSync(copy, notesPath(cwd), fs.constants.COPYFILE_EXCL);
+  return true;
+}
+
+/** Remove the shared copies whose notes are all in the archived collection. */
+function dropSharedCopies(cwd, archived, shared) {
+  const record = fs.readFileSync(archived, 'utf8');
+  const dir = path.join(shared, 'devops');
+  for (const name of fs.readdirSync(dir)) {
+    if (!name.startsWith(`batch-${repoName(cwd)}.`) || !name.endsWith('.md')) continue;
+    const stamps = fs.readFileSync(path.join(dir, name), 'utf8').match(/<!--\s*\d{4}-\d{2}-\d{2}T[^\s>]*/g) || [];
+    if (stamps.every((s) => record.includes(s))) fs.unlinkSync(path.join(dir, name));
+  }
 }
 
 function countNotes(cwd) { return readNotes(cwd).length; }
@@ -401,14 +433,14 @@ function clearNotes(cwd) {
 }
 
 /** Archive the notes next to the file so a merge never destroys the original. */
-function archiveNotes(cwd, stampSource) {
+function archiveNotes(cwd, stampSource, shared = SHARED_DIR) {
   const file = notesPath(cwd);
   if (!fs.existsSync(file)) return null;
   const stamp = (stampSource ? new Date(stampSource) : new Date())
     .toISOString().replace(/[:.]/g, '-');
   const dest = path.join(claudeDir(cwd), `batch-${stamp}.md`);
   fs.renameSync(file, dest);
-  if (process.env.CLAUDE_CODE_REMOTE === 'true') try { fs.unlinkSync(sharedNotesPath(cwd)); } catch { /* no copy outside this container */ }
+  if (process.env.CLAUDE_CODE_REMOTE === 'true') try { dropSharedCopies(cwd, dest, shared); } catch { /* no copy outside this container */ }
   // Image copies of long-finished collections go now (#490) — never those of
   // the collection just archived, which the hand-off still points at.
   try { pruneAssets(cwd); } catch { /* housekeeping only */ }
@@ -928,7 +960,7 @@ function validateMarker(raw) {
  *
  * The default marker `go` fires whenever "go" is the FIRST WORD of the prompt,
  * in any language and whatever follows: `go`, `go!`, `go, ohne B3`, `go mach X`,
- * `Go ahead`. Not "google ..." or "gopher" (word boundary).
+ * `Go ahead`. Not "google ...", "gopher", "Go-Live" or "go.mod" (word boundary).
  */
 const MARKER_TAIL = /[:;,.!?]+$/;
 
@@ -939,7 +971,8 @@ function markerMatch(text, marker) {
   const stem = v.marker.replace(MARKER_TAIL, '').trimEnd() || v.marker;
   const escaped = stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+');
   const wordEnd = /[\p{L}\p{N}_]$/u.test(stem);
-  const boundary = wordEnd ? '(?![\\p{L}\\p{N}_])' : '';
+  // "Go-Live", "go/no-go", "go.mod" are other words, not the marker.
+  const boundary = wordEnd ? '(?![\\p{L}\\p{N}_]|[-/.\'’][\\p{L}\\p{N}])' : '';
   const tail = wordEnd || stem !== v.marker ? '(?:\\s*[:;,.!?]+)?' : '';
   const m = new RegExp(`^\\s*${escaped}${boundary}${tail}`, 'iu').exec(text);
   return m;
@@ -1201,15 +1234,15 @@ function detectActivation(text) {
   if (isMachinePrompt(s)) return none;
 
   let residue;
-  let viaCommand = false;
-  const cmd = /<command-name>\s*\/?([\w.-]+)\s*<\/command-name>/i.exec(s);
-  if (cmd) {
-    // An expanded slash command is unambiguous: either it IS /do-batch, or
-    // it is some other command and none of this applies.
-    if (!/(?:do|claude)-batch/i.test(cmd[1])) return none;
-    viaCommand = true;
-    const args = /<command-args>([\s\S]*?)<\/command-args>/i.exec(s);
-    residue = args ? args[1] : '';
+  // The command itself, in every form the runtimes hand over (expanded, raw,
+  // `/devops:do-batch`): the same reading `classify` uses.
+  const inv = parseBatchCommand(s);
+  // Any other expanded slash command: none of this applies.
+  if (!inv && /<command-name>/i.test(s)) return none;
+  const viaCommand = Boolean(inv);
+  if (inv) {
+    // Text beside an exit (`off`, `go`, `status`, `help`) is no first note.
+    residue = ['bare', 'on', 'content'].includes(inv.route) ? inv.residue : '';
   } else {
     const hit = ACTIVATION_PATTERNS.map(rx => rx.exec(s)).find(Boolean);
     if (!hit) return none;
@@ -1231,7 +1264,8 @@ function detectActivation(text) {
   // carrying notes. Short + interrogative is the reliable shape of that; a long
   // one still trips the guard, which is harmless — the guard says to ignore it
   // when the prompt is not actually activating.
-  const asking = looksLikeQuestion(s) && payload.length < 40;
+  // Text handed to the command is a note, also when it asks something.
+  const asking = !viaCommand && looksLikeQuestion(s) && payload.length < 40;
   return {
     activating: true,
     viaCommand,
@@ -1327,7 +1361,7 @@ function willBeCollected(hookInput) {
 }
 
 module.exports = {
-  shareNotes,
+  shareNotes, restoreNotes,
   DEFAULTS,
   HARNESS_RESERVED_PREFIXES,
   MACHINE_PATTERNS,

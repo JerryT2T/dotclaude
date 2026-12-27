@@ -16,11 +16,12 @@ const fs = require('fs');
 const path = require('path');
 const tel = require('../hooks/lib/hook-telemetry');
 
-function pendingText(file) {
+/** Raw records not in the rollup yet; a fold file listed in `folded` is counted there and only waits for its cleanup. */
+function pendingText(file, folded) {
   const dir = path.dirname(file);
   const base = path.basename(file);
   const names = [base];
-  try { names.push(...fs.readdirSync(dir).filter((n) => n.startsWith(`${base}.fold-`))); } catch { /* no dir */ }
+  try { names.push(...fs.readdirSync(dir).filter((n) => n.startsWith(`${base}.fold-`) && !folded.includes(n))); } catch { /* no dir */ }
   let text = '';
   for (const n of names) { try { text += `${fs.readFileSync(path.join(dir, n), 'utf8')}\n`; } catch { /* missing */ } }
   return text;
@@ -29,7 +30,7 @@ function pendingText(file) {
 /** @returns {Array<{hook,runs,blocks,errors,timeouts,chars,tokens,p50,p95,detail?}>} sorted by tokens desc */
 function buildReport(file, { days = 30, now = Date.now() } = {}) {
   const roll = tel.loadRollup(file);
-  tel.mergeDays(roll.days, tel.aggregateText(pendingText(file), {}));
+  tel.mergeDays(roll.days, tel.aggregateText(pendingText(file, roll.folded), {}));
   const from = new Date(now - days * 86400000).toISOString().slice(0, 10);
   const byHook = new Map();
   for (const [day, keys] of Object.entries(roll.days)) {

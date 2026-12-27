@@ -177,3 +177,51 @@ describe("the scheduler doc matches the implementation", () => {
     for (const name of Object.keys(sim.SCENARIOS)) expect(scheduler, name).toContain(name);
   });
 });
+
+// #1429: without a 5-hour window the PC question showed a bare clock time
+// that read like a limit of the burn.
+describe("burn Step 1 names why option 1 ends at a clock time (#1429)", () => {
+  const step1 = burn.slice(burn.indexOf("## Step 1 —"), burn.indexOf("## Step 2 —"));
+  const after = step1.slice(step1.indexOf("Without a 5-hour window"));
+  const option1 = (after.match(/^\s*1 · 🔴 PC ausmachen.*$/m) || [""])[0].trim();
+  const target = (after.match(/^\s*Bei „PC ausmachen“.*$/m) || [""])[0].trim();
+  const values = {
+    "{ifPcOff.horizonLocal}": "04:47",
+    "{ifPcOff.horizonHours}": "8",
+    "{100 − ifPcOff.keepPct}": "90",
+    "{100 − ifPcOn.keepPct}": "92",
+    "{Ziel}": "90",
+  };
+  const render = (s) => Object.entries(values).reduce((out, [k, v]) => out.split(k).join(v), s);
+
+  test("hasWindow false with a weekly target: reason, PC-off only, may stop before the target", () => {
+    const shown = render(`${option1} ${target}`);
+    expect(shown).toContain("bis 04:47: feste 8 Stunden ab Start, weil der Plan kein 5h-Fenster hat");
+    expect(shown).toContain("nur bei „PC ausmachen“");
+    expect(shown).toContain("bevor dein Wochenziel von 90 % erreicht ist");
+    expect(shown).toContain("„PC anlassen“ hat keine Uhrzeit");
+    expect(shown).not.toMatch(/[{}]/);
+  });
+
+  test("the reason follows horizonWhy, not a guess", () => {
+    expect(after).toContain('`ifPcOff.horizonWhy: "night"`');
+    expect(after).toContain('`ifPcOff.horizonWhy: "week-reset"`');
+    expect(after).toContain('`ifPcOff.horizonWhy: "usage-unknown"`');
+    expect(after).toContain('`ifPcOff.horizonWhy: "asked"`');
+  });
+
+  test("a weekly target and the other flags reach both the question and the run", () => {
+    const row = step1.split("\n").find((l) => l.includes("\"Woche auf 90 %\"")) || "";
+    expect(row).toContain("\"bis 90 %\"");
+    expect(row).toContain("`--week-target=90`");
+    expect(step1).toContain("burn-plan.js brief [--horizon=<reset|N>] [--reserve=N] [--week-target=N]");
+    const step2 = burn.slice(burn.indexOf("## Step 2 —"), burn.indexOf("## Step 3 —"));
+    expect(step2).toContain("[--horizon=<reset|N>] [--reserve=N] [--week-target=N]");
+  });
+
+  test("the question states no percentage or end the gate will not keep", () => {
+    expect(step1).toContain("`keepToLimitPct` is below its `keepPct`");
+    expect(step1).toContain("oder zurückgesetzt wird");
+    expect(step1).toContain("Both `burnablePct` are 0");
+  });
+});

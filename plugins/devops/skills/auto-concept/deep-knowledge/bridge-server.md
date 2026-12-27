@@ -110,7 +110,7 @@ AND provides HTTP endpoints for heartbeat and decision exchange.
    `http.server.ThreadingHTTPServer` (not the single-threaded `HTTPServer`).
    A single-threaded server lets one held connection block every poll
    (HTTP 000 while LISTENING). If you ever fork the script, keep it threaded.
-   `$PORT` is written to `.claude/concept-active.json` in step 6 so the
+   `$PORT` is written to the concept's state file in step 4 so the
    SessionStart resume hook can find this server again after a Claude restart.
 
    **Loopback-only bind, origin gate on every data-bearing endpoint, no CORS
@@ -194,7 +194,7 @@ AND provides HTTP endpoints for heartbeat and decision exchange.
 
    ```
    legacy prompt of the retired */15 cron, <<EOF
-   Silently run via Bash: node "{plugin-root}/scripts/concept-tick.js" --port {port} --state "{session-cwd}/.claude/concept-active.json" --owner {owner} — this services the concept bridge on port {port}. No output → produce NO output (silent tick). Any output IS your instruction for this tick: follow it exactly.
+   Silently run via Bash: node "{plugin-root}/scripts/concept-tick.js" --port {port} --state "{state}" --owner {owner} — this services the concept bridge on port {port}. No output → produce NO output (silent tick). Any output IS your instruction for this tick: follow it exactly.
    EOF
    ```
 
@@ -210,7 +210,7 @@ AND provides HTTP endpoints for heartbeat and decision exchange.
      cron.
 
    **`--state` must be ABSOLUTE**, for the same reason it is absolute for the
-   watchers below: a relative `.claude/concept-active.json` is resolved against
+   watchers below: a relative state path is resolved against
    the cron task's cwd, which is not always the project root the state file
    lives in.
 
@@ -366,7 +366,7 @@ AND provides HTTP endpoints for heartbeat and decision exchange.
    once at concept open; runs for the whole session so `claude_ts` stays warm
    even across a long `implement`. Exits only when the concept is truly gone:
    ```bash
-   node "$(ls -d ~/.claude/plugins/cache/dotclaude/devops/*/scripts/concept-watch.js 2>/dev/null | sort -V | tail -1)" --mode pulse --port {port} --state "{session-cwd}/.claude/concept-active.json" --owner {owner}
+   node "$(ls -d ~/.claude/plugins/cache/dotclaude/devops/*/scripts/concept-watch.js 2>/dev/null | sort -V | tail -1)" --mode pulse --port {port} --state "{state}" --owner {owner}
    ```
 
    **(2) Pickup waker — wakes Claude the instant a submission lands.** Its
@@ -374,7 +374,7 @@ AND provides HTTP endpoints for heartbeat and decision exchange.
    the next cron tick. Re-launched after each processing round. It does NOT
    pulse the heartbeat (that is the pulser's job) — it only watches `/pending`:
    ```bash
-   node "$(ls -d ~/.claude/plugins/cache/dotclaude/devops/*/scripts/concept-watch.js 2>/dev/null | sort -V | tail -1)" --mode watch --port {port} --state "{session-cwd}/.claude/concept-active.json" --owner {owner}
+   node "$(ls -d ~/.claude/plugins/cache/dotclaude/devops/*/scripts/concept-watch.js 2>/dev/null | sort -V | tail -1)" --mode watch --port {port} --state "{state}" --owner {owner}
    ```
 
    **Verify both actually started.** Their failure is otherwise silent. Read each task's output once after

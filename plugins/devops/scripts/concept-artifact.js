@@ -55,6 +55,9 @@ const path = require('path');
 const page = require('./lib/concept-artifact-page');
 const { patchCsp } = require('./lib/concept-csp');
 const W = require('./lib/concept-watcher');
+const { isCloud } = require('../hooks/lib/environment');
+const { CLOUD_WAKE } = require('../hooks/lib/concept-armed');
+const { rootKey, savePointer, restoreRecords } = require('../hooks/lib/concept-pointer');
 
 const START = '<!-- concept-artifact:wrapper:start -->';
 const END = '<!-- concept-artifact:wrapper:end -->';
@@ -154,6 +157,7 @@ function recordPath(pagePath, root) {
 }
 
 function readRecord(pagePath, root) {
+  restoreRecords(root || process.cwd()); // cloud: a replaced container lost it
   try { return JSON.parse(fs.readFileSync(recordPath(pagePath, root), 'utf8')); } catch { return null; }
 }
 
@@ -163,6 +167,7 @@ function writeRecord(pagePath, root, rec) {
   const tmp = `${f}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(rec, null, 2));
   fs.renameSync(tmp, f);
+  savePointer(root || process.cwd(), rec);
   return f;
 }
 
@@ -180,12 +185,6 @@ const URL_RE = /^https:\/\/claude\.ai\/(code\/)?artifact\/[A-Za-z0-9-]{6,}\/?$/;
 /** A pickup claim older than this belongs to a session that died mid-pickup. */
 const CLAIM_TTL_MS = 10 * 60 * 1000;
 const SESSION_RE = /^[A-Za-z0-9._:-]{1,80}$/;
-
-/** One spelling per folder: absolute, forward slashes, case-folded on Windows. */
-function rootKey(root) {
-  const abs = path.resolve(root || process.cwd()).replace(/\\/g, '/').replace(/\/+$/, '');
-  return process.platform === 'win32' ? abs.toLowerCase() : abs;
-}
 
 function lockPath(pagePath, root) {
   return path.join(path.dirname(recordPath(pagePath, root)), 'pickup.lock');
@@ -275,9 +274,10 @@ function record(opts) {
     plugin_version: pluginVersion(),
   };
   const hint = protocolHint(prev);
+  const file = writeRecord(opts.page, opts.root, rec);
   return {
     ok: true,
-    file: writeRecord(opts.page, opts.root, rec),
+    file,
     record: rec,
     ...(hint ? { protocolHint: hint } : {}),
     // A redeploy is the next round; the waiting page switches on _processed_at
@@ -285,8 +285,18 @@ function record(opts) {
     ...(prev.url ? { release: 'This redeploy is the next round: digest a fresh submissions listing, mark --ids <markIds>, then send ops.unacked as one ArtifactData batch, so every waiting view switches to the new round.' } : {}),
     // Nothing else wakes the session on a submit. Named here because this is
     // the last step every publisher runs.
-    next: 'MANDATORY before the turn ends: run `concept-artifact.js watch --page <page>` and start what it hands out, the concept-watcher agent (haiku, looks every 4 min) and the backstop CronCreate (artifact-fallback.md § Wake), no stop while the page is open; and tell the person once to say here when they have decided.',
+    next: isCloud() ? cloudNext(opts.root, rec)
+      : 'MANDATORY before the turn ends: run `concept-artifact.js watch --page <page>` and start what it hands out, the concept-watcher agent (haiku, looks every 4 min) and the backstop CronCreate (artifact-fallback.md § Wake), no stop while the page is open; and tell the person once to say here when they have decided.',
   };
+}
+
+/** What `record` asks for in a cloud container: keep the pointer, wake without a cron. */
+function cloudNext(root, rec) {
+  const kept = savePointer(root || process.cwd(), rec);
+  const keep = kept && kept.kind === 'branch'
+    ? `Commit and push ${path.relative(root || process.cwd(), kept.file).replace(/\\/g, '/')} with the page, else this record dies with the container. `
+    : '';
+  return `${keep}In a ${CLOUD_WAKE}`;
 }
 
 /** The hint when the record was written under another protocol or plugin version (#1241). */
@@ -550,6 +560,7 @@ function watch(opts, now = Date.now()) {
   if (!rec || !URL_RE.test(String(rec.url || ''))) return { ok: false, reason: 'no record with an artifact url: run record first' };
   if (rec.open !== true) return { ok: false, reason: 'this concept is closed' };
   if (foreignOwner(rec, opts.root)) return { ok: false, foreign: true, reason: 'this concept belongs to another project folder' };
+  if (isCloud()) return { ok: false, cloud: true, reason: CLOUD_WAKE };
   const page = rec.page || opts.page;
   const root = path.resolve(opts.root || process.cwd());
   if (!W.isShellSafe(page, root, __filename)) {
@@ -638,7 +649,7 @@ function run(opts) {
 }
 
 module.exports = {
-  wrap, stripWrapper, wrapperBlock, wrapperJs, protocolHint, pluginVersion, PROTOCOL, run, parseArgs, parseDocs, digestDocs, slugOf, recordPath, readRecord,
+  wrap, stripWrapper, wrapperBlock, wrapperJs, protocolHint, pluginVersion, PROTOCOL, run, parseArgs, parseDocs, digestDocs, record, mark, close, digest, slugOf, recordPath, readRecord,
   claim, release, rootKey, lockPath, CLAIM_TTL_MS, watch, unwatch, watchDir,
   START, END, WRAPPER_JS, CAPABILITIES, URL_RE,
 };

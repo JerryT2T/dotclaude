@@ -10,7 +10,7 @@ texts carry only the call-time rules. The reasoning behind them lives here.
   (#642), never the answer.
 - **`cwd`**: without it `getRepoUrl` falls back to the MCP server's own cwd
   (the plugin dir), so PR/commit/branch links are dead. It also lets the card
-  read `.claude/concept-active.json` (open concept page URL) and
+  read `.claude/concept-active.*.json` (open concept page URL; several open → `concept.url` picks) and
   `.claude/batch-mode.json` (armed /do-batch collection, BATCH CTA).
 - **`state.mode`**: unknown keys are stripped, so omitting it made the
   file-only render path unreachable.

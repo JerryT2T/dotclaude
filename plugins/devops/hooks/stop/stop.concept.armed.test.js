@@ -55,6 +55,15 @@ describe("stop.concept.armed", () => {
     expect(s.run().decision).toBe("block");
   });
 
+  test("in a cloud container it asks for send_later, not for a cron or an agent", () => {
+    process.env.CLAUDE_CODE_REMOTE = "true";
+    try {
+      const { reason } = stop(project(), ["Bash"]).run();
+      expect(reason).toContain("send_later");
+      expect(reason).not.toMatch(/CronCreate|concept-watcher/);
+    } finally { delete process.env.CLAUDE_CODE_REMOTE; }
+  });
+
   test("a turn that armed the check settles it", () => {
     const dir = project();
     for (const tool of ["CronCreate", "ScheduleWakeup", "mcp__hearthbot__send_later"]) {

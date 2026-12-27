@@ -61,12 +61,14 @@ import { createRequire } from "node:module";
 import { register as registerHeartbeat } from "./lib/heartbeat.js";
 import { ensureDeps } from "./lib/ensure-deps.js";
 import { detectRepoMode } from "./ship/lib/repo-mode.js";
+import { classifyResult } from "./lib/test-verdict.js";
 import { correctShipVariant, renderDowngradeNote } from "./lib/variant-guard.js";
 import { dropForeignOpenItems, foreignTokensFor } from "./lib/foreign-branches.js";
 import { backlogHint } from "./lib/backlog-hint.js";
 import { dropNextStepOpenItems, dropSelfManagedNotices, refuseInScopeFindings } from "./lib/open-admission.js";
 import { hasPending, pendingWhat, renderPendingLine, hasConcept, normalizePending, normalizeConcept, CONCEPT_LABEL } from "./lib/pending.js";
 import { clampText, clampEllipsis } from "./lib/soft-limits.js";
+import { mdHardBreaks, mdText } from "./lib/card-markdown.js";
 import { summarizeShip, shipDurationTest } from "./ship/lib/ship-timings.js";
 import { CARD_VARIANTS, coerceCardInput, validateCardInput, formatIssues, unknownCardKeys } from "./lib/card-input.js";
 import { batchGuide, conceptCloseoutOnly, conceptUrl, readBatch, readRunContractLine, sameProjectRoot, titlePrefixFor, titleInstruction, demandedTitle, currentSessionTitle, isLinkedSub, burnPhaseOf, burnTitlePrefix, titleStateForKey, hasMandatoryStep, onlyTasksPending, isLocalDone, TITLE_SCHEME, projectThreadMode, currentThreadTitle, threadTitleInstruction, coordinatorSession, coordinatorStatusInstruction } from "./lib/mode-state.js";
@@ -225,7 +227,11 @@ const USAGE_BASELINE_PATH = join(homedir(), '.claude', 'usage-baseline.json');
 // The native statusLine writer (scripts/statusline-usage.js) keeps
 // usage-live.json minute-fresh from the host's rate_limits JSON. If the file is
 // at most this old, serve it directly and skip the Edge scrape entirely.
-const WARM_MAX_AGE_MS = 60_000;
+// In a claude.ai cloud container a reading is one small model call
+// (scripts/cloud-usage.js, which refresh-usage-headless.js hands over to):
+// it is served for as long as that script itself would reuse it.
+const IN_CLOUD = process.env.CLAUDE_CODE_REMOTE === 'true';
+const WARM_MAX_AGE_MS = IN_CLOUD ? 5 * 60_000 : 60_000;
 
 // ---------------------------------------------------------------------------
 // Usage-meter renderer (canonical source — authoritative implementation)
@@ -414,6 +420,8 @@ function renderUsageMeter(usageData, delta5h, deltaWk) {
   // Order is always Wk -> Fb -> 5h.
   const fw = fiveHourView(usageData);
   if (fw.applies) lines.push(renderUsageLine('5h', fw.pct, elapsedOf(fw.resetInMinutes, WINDOW_5H_MIN), delta5h, fw.resetInMinutes));
+  // Week unknown (`weekly: null`) and no other window: say so instead of an empty meter.
+  if (!lines.length) lines.push('\u26a0 Usage data unavailable');
 
   // Staleness is surfaced here too \u2014 get_usage consumers previously saw stale
   // numbers with no hint in either the JSON or this meter string.
@@ -472,7 +480,8 @@ function renderUsageMeterForCard(usageData, delta5h, deltaWk, healthLine) {
   if (fw.applies) bars.push(renderUsageLine('5h', fw.pct, elapsedOf(fw.resetInMinutes, WINDOW_5H_MIN), delta5h, fw.resetInMinutes));
 
   // Trailing pad columns would show up as stray whitespace inside the fence.
-  const blocks = [fence(bars.map(l => l.replace(/\s+$/, '')).join('\n'))];
+  // No bar at all means the week is unknown (`weekly: null`) and nothing else applies.
+  const blocks = [bars.length ? fence(bars.map(l => l.replace(/\s+$/, '')).join('\n')) : blockquote('\u26a0 Usage data unavailable')];
 
   // Health line sits above the bars, dimmed as subinfo.
   if (healthLine) blocks.unshift(blockquote(healthLine));
@@ -725,7 +734,7 @@ function renderTitle(summary) {
   // blockquote \u2014 it must pop, not dim.
   // Clamp here, not only in the schema transform: the CLI fallback and the
   // renderer must agree, and a 100-character headline is a paragraph.
-  return '### **\u2728\u2728\u2728 ' + clampText(String(summary), SUMMARY_MAX).value + ' \u2728\u2728\u2728**';
+  return '### **\u2728\u2728\u2728 ' + mdText(clampText(String(summary), SUMMARY_MAX).value) + ' \u2728\u2728\u2728**';
 }
 
 // ---------------------------------------------------------------------------
@@ -762,10 +771,10 @@ function deviations(input, lang) {
   }
   const L = DEVIATION_LABEL[lang] || DEVIATION_LABEL.de;
   const tests = Array.isArray(input.tests) ? input.tests : [];
-  const badTest = tests.find(t => t && glyphForResult(t.result) === '✗');
+  const badTest = tests.find(t => t && glyphForGate(t) === '✗');
   if (badTest) {
     // The tests lane reads as "2 Tests rot (npm test)"; any other gate keeps its own words.
-    if (classifyGate(badTest) === 'test') return [{ label: L, text: testsPostText(badTest.result, '✗', lang) + (badTest.method ? ' (' + badTest.method + ')' : '') }];
+    if (classifyGate(badTest) === 'test') return [{ label: L, text: testsPostText({ t: badTest, ...classifyResult(badTest.result) }, lang) + (badTest.method ? ' (' + badTest.method + ')' : '') }];
     return [{ label: L, text: (badTest.method ? badTest.method + ': ' : '') + badTest.result }];
   }
   if (input.variant === 'aborted' && input.cta && input.cta.reason) return [{ label: L, text: input.cta.reason }];
@@ -820,88 +829,47 @@ function buildResultLines(input, lang, { clamp = true } = {}) {
 // they carry a finding.
 // ---------------------------------------------------------------------------
 
-/** "0 rot" / "0 failed" / "0 Lint-Fehler" / "0 TS errors": a zero count, an optional short qualifier, a verdict word. */
-const ZERO_RED_RE = /\b0\s*(?:\p{L}+[-\s]+)?(?:rot|red|fail\w*|fehler|errors?)\b/giu;
-
-/** A result text without its zero red counts — those name a green count, never a red one. */
-function withoutZeroRed(text) {
-  return String(text || '').replace(ZERO_RED_RE, '');
+/**
+ * ✓ met · ✗ failed · ◐ partly or not run — one gate's glyph, from the one
+ * classifier (lib/test-verdict.js). An unreadable result in the test lane is
+ * ◐, never ✓; in the other lanes it is prose about what was seen ("Overlay
+ * sichtbar"), which names no failure.
+ */
+function glyphForGate(t) {
+  const { verdict } = classifyResult(t.result);
+  if (verdict === 'fail') return '✗';
+  if (verdict === 'partial' || verdict === 'not-run') return '◐';
+  return verdict === 'pass' || classifyGate(t) !== 'test' ? '✓' : '◐';
 }
 
-/** The first non-zero red count a result names ("120 passed, 0 failed, 2 errors" → "2"), else null. */
-function redCountOf(text) {
-  const m = /(\d+)\s*(rot|red|fail\w*|fehler|errors?)/i.exec(withoutZeroRed(text));
-  return m ? m[1] : null;
+/** The gate to name first: a red one, then any other deviation, else undefined. */
+function worstGate(gates) {
+  return gates.find(t => glyphForGate(t) === '✗') || gates.find(t => glyphForGate(t) === '◐');
 }
 
-/** ✓ met · ✗ failed · ◐ partial — classified from freeform result text. */
-function glyphForResult(result) {
-  const r = String(result || '').toLowerCase();
-  // "0 rot" / "0 failed" is a green result that merely names the count.
-  const zeroed = withoutZeroRed(r);
-  // A verdict word next to a count is the verdict: "3 rot" fails, while
-  // "7663 grün · 1 Flake (auch auf main rot) behoben" stays green — a failure
-  // word elsewhere in the prose never overrides the counted verdict.
-  if (/\b[1-9][\d.]*\s*(tests?\s+)?(rot|red|fail\w*|fehler|errors?|fehlgeschlagen)\b/.test(zeroed)) return '✗';
-  // "4560/4561" is passed/total: the ratio is the verdict, like a counted one.
-  const ratio = passRatio(r);
-  if (ratio && ratio.failed > 0) return '✗';
-  const countedGreen = !!ratio || /\b[1-9][\d.]*\s*(tests?\s+)?(grün|green|passed|pass|bestanden|ok)(?![\p{L}\d])/u.test(r);
-  if (!countedGreen && /\b(rot|red|fail\w*|fehler|errors?|fehlgeschlagen|konflikt\w*|conflict\w*|blockiert|blocked)\b/.test(zeroed)) return '✗';
-  // Skipped tests are detail for the tooltip, never a deviation on their own.
-  if (/nicht live|not live|teilweise|partial|warnung|warning/.test(r)) return '◐';
-  return '✓';
-}
+const TEST_LANE_ORDER = ['fail', 'partial', 'not-run', 'pass', 'unknown'];
 
 /**
- * A "passed/total" ratio in a freeform result ("4560/4561 — 1 flake" →
- * { passed: 4560, total: 4561, failed: 1 }), or null. Thousands dots
- * ("7.286/7.286") are dropped; passed > total is no ratio. Skipped tests
- * named in the result ("8680/8683 (3 skipped)") are no failures: the gap
- * they explain is subtracted from `failed`.
+ * The test lane as one verdict: its entries, the one that decides, and that
+ * one's verdict. An unreadable entry counts only when no other says anything.
+ * null without a test entry.
  */
-function passRatio(text) {
-  const t = String(text || '');
-  const m = /(?<![\d.])(\d[\d.]*)\s*\/\s*(\d[\d.]*)(?![\d.]*\d)/.exec(t);
-  if (!m) return null;
-  const passed = Number(m[1].replace(/\./g, ''));
-  const total = Number(m[2].replace(/\./g, ''));
-  if (!total || passed > total) return null;
-  const sk = /(\d[\d.]*)\s*(skipped|skip|übersprungen|todo)\b/i.exec(t);
-  const skipped = sk ? Number(sk[1].replace(/\./g, '')) : 0;
-  return { passed, total, failed: Math.max(0, total - passed - skipped) };
+function testLane(input) {
+  const tests = Array.isArray(input.tests) ? input.tests : [];
+  const entries = tests.filter(t => t && classifyGate(t) === 'test').map(t => ({ t, ...classifyResult(t.result) }));
+  if (!entries.length) return null;
+  const rank = (e) => TEST_LANE_ORDER.indexOf(e.verdict);
+  const top = entries.reduce((best, e) => (rank(e) < rank(best) ? e : best));
+  return { entries, top, verdict: top.verdict };
 }
 
-/** First integer in a freeform result ("3464 grün · 3 skipped" → 3464). */
-function firstCount(text) {
-  const m = /\d[\d.]*/.exec(String(text || ''));
-  return m ? m[0] : '';
-}
-
-/**
- * The test count of a freeform result: the number standing next to "Tests"
- * ("248 Dateien · 7286 Tests grün" → 7286 — the first integer there is the
- * FILE count), else the first integer ("3464 grün · 3 skipped" → 3464).
- */
-function testCount(text) {
-  const r = String(text || '');
-  const m = /(\d[\d.]*)\s*tests?\b/i.exec(r) || /\btests?\s*:?\s*(\d[\d.]*)/i.exec(r);
-  return m ? m[1] : firstCount(r);
-}
-
-/** "3464 Tests grün" / "2 Tests rot" — number + noun + state (§ 2.3). */
-function testsPostText(result, glyph, lang) {
-  const r = String(result || '');
-  const ratio = passRatio(r);
-  const n = ratio ? String(ratio.passed) : testCount(r);
-  if (!n) return r;
-  const noun = (k) => (lang === 'en' ? 'test' : 'Test') + (String(k) === '1' ? '' : 's');
-  if (glyph === '✗') {
-    const red = redCountOf(r);
-    const k = red ? red : ratio && ratio.failed ? String(ratio.failed) : n;
-    return k + ' ' + noun(k) + (lang === 'en' ? ' red' : ' rot');
-  }
-  return n + ' ' + noun(n) + (lang === 'en' ? ' green' : ' grün');
+/** "3464 Tests grün" / "2 Tests rot" (§ 2.3); the caller's own words when there is no such count. */
+function testsPostText(entry, lang) {
+  const { verdict, passed, failed } = entry;
+  const line = (n, state) => n + ' ' + (lang === 'en' ? 'test' : 'Test') + (n === 1 ? '' : 's') + ' ' + state;
+  if (verdict === 'fail' && failed) return line(failed, lang === 'en' ? 'red' : 'rot');
+  if (verdict === 'pass' && passed) return line(passed, lang === 'en' ? 'green' : 'grün');
+  return String(entry.t.result || '') || (lang === 'en' ? 'no test result' : 'kein Testergebnis');
 }
 
 /** Which evidence lane a `tests[]` entry belongs to, from its `method`. */
@@ -952,13 +920,12 @@ function requirementsPost(validation, lang) {
 }
 
 function testsPost(tests, lang) {
-  const main = tests.filter(t => classifyGate(t) === 'test');
-  if (!main.length) return null;
-  const worst = main.find(t => glyphForResult(t.result) !== '✓') || main[0];
-  const glyph = glyphForResult(worst.result);
+  const lane = testLane({ tests });
+  if (!lane) return null;
+  const glyph = glyphForGate(lane.top.t);
   // The raw method/result stays available for the widget tooltip.
-  const tooltip = main.map(t => (t.method ? t.method + ' → ' : '') + t.result).join(' · ');
-  return { glyph, text: testsPostText(worst.result, glyph, lang), dim: glyph === '✓', tooltip };
+  const tooltip = lane.entries.map(({ t }) => (t.method ? t.method + ' → ' : '') + t.result).join(' · ');
+  return { glyph, text: testsPostText(lane.top, lang), dim: glyph === '✓', tooltip };
 }
 
 /** Slot 3 — a real-data/browser check, or the post-ship PR fact. */
@@ -966,9 +933,9 @@ function liveCheckPost(tests, key, lang) {
   if (key === 'ship-successful' || key === 'ship-successful-kept' || key === 'ship-successful-closeout' || key === 'ship-successful-deploy') return null;
   const live = tests.filter(t => classifyGate(t) === 'live');
   if (!live.length) return null;
-  const worst = live.find(t => glyphForResult(t.result) !== '✓');
+  const worst = worstGate(live);
   const tooltip = live.map(t => (t.method ? t.method + ' → ' : '') + t.result).join(' · ');
-  if (worst) return { glyph: glyphForResult(worst.result), text: String(worst.result || ''), dim: false, tooltip };
+  if (worst) return { glyph: glyphForGate(worst), text: String(worst.result || ''), dim: false, tooltip };
   const n = live.length;
   const text = lang === 'en'
     ? n + (n === 1 ? ' live check ok' : ' live checks ok')
@@ -980,15 +947,15 @@ function liveCheckPost(tests, key, lang) {
 function deviationOnlyPosts(tests) {
   const posts = [];
   const lint = tests.find(t => classifyGate(t) === 'lint');
-  if (lint && glyphForResult(lint.result) !== '✓') posts.push({ glyph: '🧹', text: String(lint.result || ''), dim: false });
+  if (lint && glyphForGate(lint) !== '✓') posts.push({ glyph: '🧹', text: String(lint.result || ''), dim: false });
   const build = tests.find(t => classifyGate(t) === 'build');
-  if (build && glyphForResult(build.result) !== '✓') posts.push({ glyph: '🏗', text: String(build.result || ''), dim: false });
+  if (build && glyphForGate(build) !== '✓') posts.push({ glyph: '🏗', text: String(build.result || ''), dim: false });
   const review = tests.find(t => classifyGate(t) === 'review');
-  if (review && glyphForResult(review.result) !== '✓') posts.push({ glyph: '👁', text: String(review.result || ''), dim: false });
+  if (review && glyphForGate(review) !== '✓') posts.push({ glyph: '👁', text: String(review.result || ''), dim: false });
   // Gates without a lane (preflight, smoke, …) surface only with a finding,
   // named after the gate so the reader knows what failed.
   for (const t of tests.filter(t => classifyGate(t) === 'other')) {
-    const glyph = glyphForResult(t.result);
+    const glyph = glyphForGate(t);
     if (glyph === '✓') continue;
     posts.push({ glyph, text: (t.method ? t.method + ': ' : '') + String(t.result || ''), dim: false });
   }
@@ -1000,9 +967,9 @@ function analysisPosts(input) {
   const tests = Array.isArray(input.tests) ? input.tests : [];
   const posts = [];
   const filesGate = tests.find(t => /datei|file/i.test(String(t.method || '')));
-  if (filesGate) posts.push({ glyph: glyphForResult(filesGate.result), text: String(filesGate.result || ''), dim: true });
+  if (filesGate) posts.push({ glyph: glyphForGate(filesGate), text: String(filesGate.result || ''), dim: true });
   const findingsGate = tests.find(t => /befund|finding/i.test(String(t.method || '')));
-  if (findingsGate) posts.push({ glyph: glyphForResult(findingsGate.result), text: String(findingsGate.result || ''), dim: true });
+  if (findingsGate) posts.push({ glyph: glyphForGate(findingsGate), text: String(findingsGate.result || ''), dim: true });
   return posts;
 }
 
@@ -1281,7 +1248,11 @@ function renderPipelineLine(input, lang, buildId) {
     if (version) local += ' · ' + displayVersion(version);
     return tail(local);
   }
-  const pushDone = !!(state.pushed || state.merged);
+  // Promote only: the tags moved, nothing went through this track in this turn —
+  // drawn as open steps it read as a release that is not merged.
+  if (input.variant === 'released' && !delivery.ship && !commitDone && !state.pr) return rootShipped ? 'Build ' + buildId : '';
+  // A merge implies its push — unless the caller says there was none.
+  const pushDone = !!(state.pushed || (state.merged && state.pushed !== false));
   const prDone = !!state.pr;
   const mergeDone = !!state.merged;
   const prLabel = 'PR' + (state.pr && state.pr.number ? ' #' + state.pr.number : '');
@@ -1408,7 +1379,9 @@ function buildChannelLadder(input) {
   const channels = { ...(promote.channels || {}) };
   // The version this card reports sits on the channel it landed on, even when
   // the caller only filled `ship.version`.
-  const reported = stripV((delivery.ship && delivery.ship.version) || (input.cta && input.cta.version));
+  // An untagged ship (#1356) landed on no channel: its version never fills one.
+  const reported = shipUntagged(delivery) ? ''
+    : stripV((delivery.ship && delivery.ship.version) || (input.cta && input.cta.version));
   const current = promote.current || 'alpha';
   if (reported && !channels[current]) channels[current] = reported;
   // A channel above the landed one never trails it: stable ⊆ beta ⊆ alpha.
@@ -1493,8 +1466,10 @@ const HEADINGS = {
     'test-local': () => 'Erst testen?',
     // Names what is actually red: failing tests, else unmet requirements,
     // else partially met ones — an unmet requirement is not a "red test".
-    'ready-red': (c) => `Trotzdem shippen mit ${c.redTests
-      ? c.redTests + ' roten Tests'
+    'ready-red': (c) => `Trotzdem shippen mit ${c.red
+      ? (c.redTests ? c.redTests + ' ' : '') + (c.redTests === 1 ? 'rotem Test' : 'roten Tests')
+      : c.testsShort
+        ? 'unvollständigem Testergebnis'
       : c.unmet
         ? c.unmet + (c.unmet === 1 ? ' unerfüllter Anforderung' : ' unerfüllten Anforderungen')
         : c.n + (c.n === 1 ? ' teilweise erfüllter Anforderung' : ' teilweise erfüllten Anforderungen')}?`,
@@ -1541,8 +1516,10 @@ const HEADINGS = {
       ? c.question
       : `Waiting on you: ${c.waitsFor} — what's your call?`,
     'test-local': () => 'Test first?',
-    'ready-red': (c) => `Ship anyway with ${c.redTests
-      ? c.redTests + ' red tests'
+    'ready-red': (c) => `Ship anyway with ${c.red
+      ? (c.redTests ? c.redTests + ' ' : '') + (c.redTests === 1 ? 'red test' : 'red tests')
+      : c.testsShort
+        ? 'an incomplete test result'
       : c.unmet
         ? c.unmet + (c.unmet === 1 ? ' unmet requirement' : ' unmet requirements')
         : c.n + (c.n === 1 ? ' partially met requirement' : ' partially met requirements')}?`,
@@ -1668,7 +1645,7 @@ function conceptHeadingWhat(concept, pending, lang) {
   const L = CONCEPT_HEADING[lang] || CONCEPT_HEADING.de;
   const work = pendingWhat(pending, lang);
   if (phase === 'waiting') return L.waiting + (work ? ' · ' + work : '');
-  return (CONCEPT_LABEL[lang] || CONCEPT_LABEL.de)[phase] + (work ? '. ' + work : '') + L.tail;
+  return (CONCEPT_LABEL[lang] || CONCEPT_LABEL.de)[phase] + (work ? '. ' + work.charAt(0).toUpperCase() + work.slice(1) : '') + L.tail;
 }
 const POINTS_TAIL = { de: (n) => ' +' + n + ' weitere', en: (n) => ' +' + n + ' more' };
 
@@ -1695,7 +1672,7 @@ function normalizeDeployGateItems(items) {
 /** The single finding a `ship-blocked` card names as its one point. */
 function topGateFinding(input, lang) {
   const tests = Array.isArray(input.tests) ? input.tests : [];
-  const bad = tests.find(t => glyphForResult(t.result) !== '✓');
+  const bad = worstGate(tests.filter(t => classifyResult(t.result).verdict !== 'unknown'));
   if (bad) return (bad.method ? bad.method + ': ' : '') + bad.result;
   if (input.cta && input.cta.reason) return input.cta.reason;
   return lang === 'en' ? 'blocking finding' : 'blockierender Befund';
@@ -1707,7 +1684,7 @@ function redFindings(input) {
   const bad = validation.filter(v => v.status === 'unmet' || v.status === 'partial');
   if (bad.length) return bad.map(v => v.requirement + (v.evidence ? ' — ' + v.evidence : ''));
   const tests = Array.isArray(input.tests) ? input.tests : [];
-  return tests.filter(t => glyphForResult(t.result) !== '✓').map(t => (t.method ? t.method + ': ' : '') + t.result);
+  return tests.filter(t => ['fail', 'partial', 'not-run'].includes(classifyResult(t.result).verdict)).map(t => (t.method ? t.method + ': ' : '') + t.result);
 }
 
 /**
@@ -1904,6 +1881,14 @@ function pointsRefusal(params, over) {
     `Shorten each to ≤ ${POINT_MAX} characters (the decision first, detail into \`answer\`) and call render_completion_card again with the same arguments. A second call renders anyway, clamped with "…".`;
 }
 
+/** "npm test: timed out after 600 s — kein Testergebnis …": the run that proves nothing, named. */
+function unverifiedTestPoint(t, lang) {
+  const what = clampEllipsis([t.method, t.result].filter(Boolean).join(': '), 60);
+  return (what ? what + ' — ' : '') + (lang === 'en'
+    ? 'no test result; run the tests or ship anyway.'
+    : 'kein Testergebnis; Tests laufen lassen oder trotzdem shippen.');
+}
+
 function basePointsForKey(input, key, lang) {
   const open = normalizeOpenItems(input.open).map(it => it.text);
   const userTest = (Array.isArray(input.userTest) ? input.userTest : []).map(String).filter(Boolean);
@@ -1917,7 +1902,7 @@ function basePointsForKey(input, key, lang) {
     case 'ready-files':
       return [...open, ...finalTest.map(testTag)];
     case 'ready-red':
-      return open.length ? open : redFindings(input);
+      return [...(input.variant === 'test' ? userTest.map(testTag) : []), ...(open.length ? open : redFindings(input))];
     case 'ship-blocked':
       return [topGateFinding(input, lang)].filter(Boolean);
     // `open` after a merge: a promotion do-ship had to skip (Step 5d), a
@@ -1948,6 +1933,7 @@ function basePointsForKey(input, key, lang) {
       // A deliberate skip names itself (pointsForKey) — the generic line only
       // stands in when the card carries no reason.
       if (verificationSkipPoint(input, lang)) return open;
+      if (!(input.vv && input.vv.unverified) && unverifiedTest(input)) return [unverifiedTestPoint(unverifiedTest(input), lang), ...open];
       return [lang === 'en'
         ? 'npm test did not run — run it first, or ship anyway.'
         : 'npm test lief nicht — Tests laufen lassen oder trotzdem shippen.'];
@@ -1975,18 +1961,24 @@ function capPoints(points, lang, keep = 0) {
 
 /** How many leading points of a card are steps the user must test — never folded (#750). */
 function keptTestPoints(input, key, lang) {
-  if (key !== 'test') return 0;
+  if (key !== 'test' && !(key === 'ready-red' && input.variant === 'test')) return 0;
   const userTest = (Array.isArray(input.userTest) ? input.userTest : []).map(String).filter(Boolean);
   if (!userTest.length) return 0;
   return userTest.length + (verificationSkipPoint(input, lang) ? 1 : 0);
 }
 
-/** True when the evidence carries a red/partial finding — routes `ready` to `ready-red`. */
+/** True when a requirement, or the test lane, is red or only partly met — routes `ready` to `ready-red`. */
 function evidenceHasDeviation(input) {
   const validation = ownedValidation(input);
   if (validation.some(v => v.status === 'unmet' || v.status === 'partial')) return true;
-  const tests = Array.isArray(input.tests) ? input.tests : [];
-  return tests.some(t => classifyGate(t) === 'test' && glyphForResult(t.result) !== '✓');
+  const lane = testLane(input);
+  return !!lane && (lane.verdict === 'fail' || lane.verdict === 'partial');
+}
+
+/** The test entry that carries no result (never ran, timed out, unreadable), or null. */
+function unverifiedTest(input) {
+  const lane = testLane(input);
+  return lane && (lane.verdict === 'not-run' || lane.verdict === 'unknown') ? lane.top.t : null;
 }
 
 /** The follow-up a kept ship names (`nextStep`), trimmed; '' when none. */
@@ -2009,7 +2001,9 @@ function resolveCardKey(input) {
     if (input.vv && input.vv.unverified) return input.vv.running ? 'vv-running' : 'vv-unverified';
     if (evidenceHasDeviation(input)) return 'ready-red';
     // Without a repo the work is done on disk — nothing to ship (ready-files).
-    return variant === 'ready-files' || state.mode === 'file-only' ? 'ready-files' : 'ready';
+    if (variant === 'ready-files' || state.mode === 'file-only') return 'ready-files';
+    // A named test run without a result is no green one: "Ungeprüft shippen?".
+    return unverifiedTest(input) ? 'vv-unverified' : 'ready';
   }
   if (variant === 'ship-blocked') return 'ship-blocked';
   if (variant === 'ship-successful') {
@@ -2032,7 +2026,12 @@ function resolveCardKey(input) {
   if (variant === 'released') {
     return promoteTarget(input, delivery) === 'stable' ? 'released-stable' : 'released-beta';
   }
-  if (variant === 'test') return 'test';
+  // Red tests come before the user's own: Fix first, "Trotzdem shippen"
+  // second, the steps to test stay. Without a repo there is no Ship to replace.
+  if (variant === 'test') {
+    const lane = testLane(input);
+    return lane && lane.verdict === 'fail' && state.mode !== 'file-only' ? 'ready-red' : 'test';
+  }
   if (variant === 'test-minimal') return 'test-minimal';
   if (variant === 'analysis') return 'analysis';
   if (variant === 'aborted') return 'aborted';
@@ -2106,14 +2105,11 @@ function promotedVersion(input, delivery, key) {
 function decisionContext(input, key, delivery, state, lang) {
   const version = (delivery.ship && delivery.ship.version) || (input.cta && input.cta.version)
     || promotedVersion(input, delivery, key);
-  // "N roten Tests" counts the red tests the results NAME ("3462 grün · 2 rot"
-  // → 2), falling back to one per failing entry when no number is given.
-  const redCount = (Array.isArray(input.tests) ? input.tests : [])
-    .filter(t => classifyGate(t) === 'test' && glyphForResult(t.result) !== '✓')
-    .reduce((sum, t) => {
-      const red = redCountOf(t.result);
-      return sum + (red ? Number(red) : 1);
-    }, 0);
+  // "N roten Tests" adds up the red tests the results NAME ("3462 grün · 2 rot"
+  // → 2); a red result without a number ("exit code 1") counts as red, unnumbered.
+  const lane = testLane(input);
+  const redEntries = lane ? lane.entries.filter(e => e.verdict === 'fail') : [];
+  const redCount = redEntries.reduce((sum, e) => sum + (e.failed || 0), 0);
   const validation = ownedValidation(input);
   const unmetCount = validation.filter(v => v.status && v.status !== 'met').length;
   const strictlyUnmet = validation.filter(v => v.status === 'unmet').length;
@@ -2135,7 +2131,10 @@ function decisionContext(input, key, delivery, state, lang) {
     // #1356: merged without a ring tag — the heading says so instead of "Released Alpha".
     untagged: shipUntagged(delivery),
     base: (delivery.ship && delivery.ship.base) || state.merged || 'main',
-    n: redCount || unmetCount || 1,
+    n: unmetCount || 1,
+    red: redEntries.length > 0,
+    // Only the test lane is short of green: partly run, or with warnings.
+    testsShort: !!lane && !unmetCount && lane.verdict === 'partial',
     // What the ready-red heading names: red tests first, else unmet
     // requirements, else (n) partially met ones.
     redTests: redCount,
@@ -2446,7 +2445,7 @@ function baseDecisionBlock(input, lang, key, delivery, state) {
   // nothing is promotable and buttonsKey is null) offer to start the app when
   // the project has a launch path. Keyed on the decision key, not buttonsKey;
   // the overrides above returned already, test-minimal is no key here.
-  const appStart = APP_START_KEYS.has(key) && !!detectLaunchPath(input.cwd);
+  const appStart = (APP_START_KEYS.has(key) || (key === 'ready-red' && input.variant === 'test')) && !!detectLaunchPath(input.cwd);
 
   // The version rides on the promote buttons (card-widget.js#buttonsFor): a
   // stale click on an old card promotes THAT version and never ships edits
@@ -2631,9 +2630,9 @@ function renderCard(input, usageData, delta5h, deltaWk, healthLine, buildId, { t
 
   const resultLines = buildResultLines(input, lang);
   if (body) {
-    for (const l of resultLines) parts.push('› ' + l);
+    for (const l of resultLines) parts.push('› ' + mdText(l));
     const evidenceLine = renderEvidenceRowMd(buildEvidencePosts(input, lang, key));
-    if (evidenceLine) parts.push(evidenceLine);
+    if (evidenceLine) parts.push(mdText(evidenceLine));
     // Pipeline first, budget last (§ 2.5 / § 2.4): the "where it lies" line
     // belongs to the evidence; the budget is the card's footer.
     const pipelineLine = renderPipelineLine(input, lang, buildId);
@@ -2647,14 +2646,14 @@ function renderCard(input, usageData, delta5h, deltaWk, healthLine, buildId, { t
     if (budgetLine) parts.push(budgetLine);
     if (input._staleServerLine) parts.push(input._staleServerLine);
   } else if (resultLines[0]) {
-    parts.push('› ' + resultLines[0]);
+    parts.push('› ' + mdText(resultLines[0]));
   }
   parts.push('');
 
   const decision = buildDecisionBlock(input, lang, key, delivery, state);
-  parts.push('## ' + decision.heading);
-  if (body && decision.context) parts.push(decision.context);
-  if (body) limitPoints(decision.points).points.forEach((p, i) => parts.push((i + 1) + '. ' + p));
+  parts.push('## ' + mdText(decision.heading));
+  if (body && decision.context) parts.push(decision.context.split('\n').map(mdText).join('\n'));
+  if (body) limitPoints(decision.points).points.forEach((p, i) => parts.push((i + 1) + '. ' + mdText(p)));
 
   parts.push('');
   parts.push('---');
@@ -2830,7 +2829,8 @@ function refreshUsage({ swr = false } = {}) {
   return {
     success: false,
     data: null,
-    reason: scrapeErr ? describeScrapeFailure(scrapeErr) : 'no usage data available',
+    reason: IN_CLOUD && fresh?._failureReason ? fresh._failureReason
+      : scrapeErr ? describeScrapeFailure(scrapeErr) : 'no usage data available',
   };
 }
 
@@ -2871,7 +2871,8 @@ const THREAD_RELAY_INSTRUCTION =
 
 /** The card as a thread post: the terminal spacer line (`&nbsp;`) is no markdown a chat renders. */
 function threadCardText(cardMarkdown) {
-  return String(cardMarkdown).split('\n').filter((line) => line.trim() !== '&nbsp;').join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  const text = String(cardMarkdown).split('\n').filter((line) => line.trim() !== '&nbsp;').join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  return mdHardBreaks(text);
 }
 
 /**
@@ -3171,6 +3172,9 @@ function buildCompletionCard(params) {
   // payload (#712 R6) is matched against at the end.
   const requestedVariant = params.variant;
   // 0a. Repo mode — before the variant guard, which routes git-no-remote.
+  // A released card is judged by the state the caller gave: a promotion may be
+  // reported from a folder above the repo, which detection reads as "no repo".
+  const statedState = params.state;
   withDetectedRepoMode(params);
 
   // 0. Variant guard — "ship-successful" is ONLY valid after ship_release ran
@@ -3179,10 +3183,10 @@ function buildCompletionCard(params) {
   //    booting the server. On downgrade we flag params._downgraded so renderCard
   //    surfaces a self-documenting note — a genuinely-shipped run that forgot to
   //    pass state must not be silently mis-shown as "READY — SHIP?".
-  const shipGuard = correctShipVariant(params.variant, params.state);
+  const shipGuard = correctShipVariant(params.variant, params.variant === 'released' ? statedState : params.state);
   if (shipGuard.downgraded) {
     console.error(
-      `[dotclaude-mcp] Variant guard: "ship-successful" rejected ` +
+      `[dotclaude-mcp] Variant guard: "${params.variant}" rejected ` +
       `(${shipGuard.reason}) → corrected to "${shipGuard.variant}"`
     );
     params.variant = shipGuard.variant;
@@ -3605,7 +3609,8 @@ server.registerTool(
       "usage meter, and `budget` \u2014 the delegation policy's class " +
       "(free / ask-before-parallel / sonnet-only) computed from the same " +
       "thresholds as the hooks' [budget] line, so a skill reads one class " +
-      "instead of re-deriving it. The user's main Edge is untouched.",
+      "instead of re-deriving it. The user's main Edge is untouched." +
+      (IN_CLOUD ? " This session runs in a claude.ai cloud container: the reading comes from one minimal `claude` CLI call instead (reused for 5 minutes)." : ""),
     inputSchema: z.object({}),
   },
   async () => {
@@ -3845,7 +3850,7 @@ server.registerTool(
           z.enum(["waiting", "iterating", "implementing"]),
           z.object({
             phase: z.enum(["waiting", "iterating", "implementing"]).optional().describe("'waiting' (default) = page open, next step is the user's submission; 'iterating' = next iteration being produced; 'implementing' = an implement submission is executing."),
-            url: z.string().optional().describe("Override for the page URL (shown only while 'waiting'). Normally not needed: with `cwd` the card reads it from .claude/concept-active.json. A bridge-root or other-path url on the bridge's port is replaced by the active page's url."),
+            url: z.string().optional().describe("Override for the page URL (shown only while 'waiting'). Normally not needed: with `cwd` the card reads it from the concept's state file; with several open concepts pass it, so the card links this one. A bridge-root or other-path url on the bridge's port is replaced by the active page's url."),
           }),
         ]).optional(),
       ).describe("A /auto-concept page is OPEN at turn end. Replaces every variant's CTA and outranks `pending`. Real background work still goes into `pending`; bridge server, pulser and waker are infrastructure - NEVER in `pending`. Pass `cwd` too."),

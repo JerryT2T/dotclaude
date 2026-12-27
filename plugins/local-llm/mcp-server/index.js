@@ -34,6 +34,7 @@ const http = require(join(LIB_ROOT, "anythingllm-http.js"));
 const lifecycle = require(join(LIB_ROOT, "anythingllm-lifecycle.js"));
 const tierCache = require(join(LIB_ROOT, "anythingllm-tier-cache.js"));
 const governor = require(join(LIB_ROOT, "governor-gate.js"));
+const { sanitizeOutput } = require(join(LIB_ROOT, "sanitize-output.js"));
 const { resolveConfig, hasApiKey, USER_CONFIG_PATH } = require(join(LIB_ROOT, "anythingllm-config.js"));
 
 const CONFIG = resolveConfig();
@@ -44,38 +45,15 @@ const TEMPERATURE_DEFAULT = CONFIG.generation?.temperature ?? 0.2;
 const MAX_TOKENS_DEFAULT = CONFIG.generation?.maxTokens ?? 4096;
 
 // ---------------------------------------------------------------------------
-// Output sanitization
-// ---------------------------------------------------------------------------
-
-// Strip a single outer markdown fence ```lang ... ``` if present. Local
-// models often ignore "no markdown" instructions and wrap their output, so
-// callers consistently get a fenced block. We unwrap exactly one outer pair
-// and leave inner fences (multi-block answers) untouched.
-function stripOuterFence(text) {
-  if (typeof text !== "string") return text;
-  const trimmed = text.trim();
-  const match = trimmed.match(/^```[a-zA-Z0-9_+\-.#]*\n([\s\S]*?)\n```$/);
-  return match ? match[1] : trimmed;
-}
-
-// Reasoning models (qwen3, deepseek-r1, etc.) inline a <think>…</think> or
-// <thinking>…</thinking> block before the actual answer. The OpenAI-compat
-// endpoint does NOT split it into a separate field — it lands in `content`.
-// Strip ALL such blocks (not just the first) and return only the answer.
-function stripThinkingBlock(text) {
-  if (typeof text !== "string") return text;
-  return text.replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, "").trim();
-}
-
-function sanitizeOutput(text) {
-  return stripOuterFence(stripThinkingBlock(text));
-}
-
-// ---------------------------------------------------------------------------
 // Status
 // ---------------------------------------------------------------------------
 
 async function getPhase() {
+  // A cloud container has no desktop app and no way to the one on the user's PC.
+  if (process.env.CLAUDE_CODE_REMOTE === "true" && http.isThisMachine(BASE_URL)) {
+    return { phase: "not_installed", ready: false, hint: "Cloud container: there is no local AnythingLLM here and nothing to set up. Write the code directly." };
+  }
+
   if (!hasApiKey(CONFIG)) {
     return {
       phase: "needs_api_key",
@@ -86,6 +64,8 @@ async function getPhase() {
 
   const health = await http.checkHealth(BASE_URL);
   if (!health.online) {
+    const elsewhere = http.offlineReason(BASE_URL, health);
+    if (elsewhere) return { phase: "network_blocked", ready: false, hint: elsewhere };
     const install = lifecycle.detectInstallation();
     if (!install.installed) {
       return {
@@ -302,17 +282,33 @@ server.registerTool(
       };
     }
 
+    const output = sanitizeOutput(result.content);
+    if (output.error) {
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            error: true,
+            phase: "bad_output",
+            tokensUsed: result.tokensUsed,
+            finishReason: result.finishReason,
+            hint: `${output.error}. Write the code directly or narrow the task.`,
+          }),
+        }],
+      };
+    }
+
     // Savings log for the plugin audit: output Claude did not have to write
     // (estimate, ~3.5 chars/token). Fail-silent.
     try {
-      require(join(LIB_ROOT, "savings-log.js")).recordDelegated(result.content, result.tokensUsed);
+      require(join(LIB_ROOT, "savings-log.js")).recordDelegated(output.code, result.tokensUsed);
     } catch { /* never blocks */ }
 
     return {
       content: [{
         type: "text",
         text: JSON.stringify({
-          code: sanitizeOutput(result.content),
+          code: output.code,
           tokensUsed: result.tokensUsed,
           finishReason: result.finishReason,
           workspace: WORKSPACE_SLUG,

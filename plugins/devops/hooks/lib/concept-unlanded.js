@@ -47,9 +47,15 @@ function dateOf(htmlPath) {
  * @returns {{slug:string, htmlPath:string, date:string, branch:string, unpushed:number, merges:number}|null}
  */
 function detect(cwd, io = {}) {
-  const run = io.git || git;
-  let state;
-  try { state = JSON.parse(fs.readFileSync(path.join(cwd, '.claude', 'concept-active.json'), 'utf8')); } catch { return null; }
+  for (const { state } of require('./concept-state').list(cwd)) {
+    const info = detectOne(cwd, state, io.git || git);
+    if (info) return info;
+  }
+  return null;
+}
+
+/** `detect` for one open concept. */
+function detectOne(cwd, state, run) {
   if (!state || typeof state.html_path !== 'string' || state.paused_at) return null;
   const rel = state.html_path.replace(/\\/g, '/');
   let html;

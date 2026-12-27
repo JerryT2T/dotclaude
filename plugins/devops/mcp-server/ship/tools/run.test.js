@@ -167,6 +167,13 @@ describe("ship_run — decision points", () => {
     h2.deps.rebase.mockReturnValue({ ok: false, reason: "code-conflict", files: ["src/a.js"] });
     const c = await handler(P(), h2.deps);
     expect(c).toMatchObject({ needs: "conflict", detail: { files: ["src/a.js"] } });
+    expect(c.resume.hint).toContain("git merge origin/main");
+
+    // Files git ignores in the way: the usual hint (merge by hand) would destroy them.
+    h2.deps.rebase.mockReturnValue({ ok: false, reason: "ignored-overwrite", files: [".env.local"] });
+    const i = await handler(P(), h2.deps);
+    expect(i).toMatchObject({ needs: "conflict", detail: { reason: "ignored-overwrite", files: [".env.local"] } });
+    expect(i.resume.hint).toContain("do NOT merge by hand");
   });
 
   test("full-suite-required: one full local build (ciSuite false) and a retry; twice → needs", async () => {
@@ -270,7 +277,7 @@ describe("ship_run — switches and helpers", () => {
 });
 
 describe("ship_run — landPr (#955)", () => {
-  const prData = { author: "app/dependabot", isDraft: false, mergeable: "MERGEABLE", state: "OPEN", headRefName: "dependabot/npm/x", baseRefName: "main", statusCheckRollup: [{ status: "COMPLETED", conclusion: "SUCCESS", name: "t" }] };
+  const prData = { author: "app/dependabot", isDraft: false, mergeable: "MERGEABLE", state: "OPEN", headRefName: "dependabot/npm/x", headSha: "f00", baseRefName: "main", statusCheckRollup: [{ status: "COMPLETED", conclusion: "SUCCESS", name: "t" }] };
   const land = (pr = prData, over = {}) => {
     const h = harness();
     const github = { readPR: vi.fn(() => pr), merge: vi.fn(() => ({ sha: "abc1234", verified: true })), deleteBranch: vi.fn(() => ({ ok: true })), ...over };
@@ -282,8 +289,8 @@ describe("ship_run — landPr (#955)", () => {
     const r = await run();
     expect(r.ok).toBe(true);
     expect(r.landed).toMatchObject({ pr: 37, mergeSha: "abc1234", verified: true });
-    expect(github.merge).toHaveBeenCalledWith(37, "main", { cwd: "/repo" }, { strategy: "squash", skipDeleteBranch: true });
-    expect(github.deleteBranch).toHaveBeenCalledWith("dependabot/npm/x", { cwd: "/repo" });
+    expect(github.merge).toHaveBeenCalledWith(37, "main", { cwd: "/repo" }, { strategy: "squash", skipDeleteBranch: true, headSha: "f00" });
+    expect(github.deleteBranch).toHaveBeenCalledWith("dependabot/npm/x", { cwd: "/repo", expectSha: "f00" });
     expect(h.names()).toEqual([]);
   });
 

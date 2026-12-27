@@ -21,6 +21,7 @@ const { parseHookInput } = require('../lib/hook-input');
 const { sessionFile, readSessionFile, writeSessionFile } = require('../lib/session-id');
 const { safeReadTranscript, armedWaitsThisTurn } = require('../lib/card-guard');
 const { MARKER, ARM_RE, openArtifactConcepts, blockReason } = require('../lib/concept-armed');
+const { isCloud } = require('../lib/environment');
 
 function main(inputData, deps = {}) {
   const hook = parseHookInput(inputData);
@@ -36,7 +37,7 @@ function main(inputData, deps = {}) {
   const armed = (armedWaitsThisTurn(transcript) || []).some((n) => ARM_RE.test(n));
   settle();
   if (armed) return null;
-  return { decision: 'block', reason: blockReason(concepts) };
+  return { decision: 'block', reason: blockReason(concepts, { cloud: isCloud() }) };
 }
 
 if (require.main === module) {

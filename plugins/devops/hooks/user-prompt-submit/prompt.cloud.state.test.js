@@ -1,4 +1,4 @@
-import { describe, test, expect } from "vitest";
+import { describe, test, expect, beforeAll, afterAll } from "vitest";
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -12,6 +12,14 @@ let n = 0;
 const session = () => `cs-${process.pid}-${n++}`;
 const ask = (sid, pr, at, prompt = "weiter") => main({ session_id: sid, cwd, prompt }, { now: at, read: () => pr })?.context || "";
 const MIN = 60_000;
+
+// An empty home: in a cloud container the live session's own week reading (~/.claude) would add the [budget] line.
+const HOME = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+beforeAll(() => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "cloud-home-"));
+  for (const k of Object.keys(HOME)) process.env[k] = home;
+});
+afterAll(() => { for (const [k, v] of Object.entries(HOME)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } });
 
 describe("prompt.cloud.state", () => {
   test("a pull request merged while the thread slept is said once", () => {

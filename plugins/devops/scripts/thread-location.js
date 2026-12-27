@@ -32,6 +32,8 @@ const os = require('os');
 const path = require('path');
 const lib = require('../hooks/lib/thread-location');
 const { featureAllowed } = require('../hooks/lib/features');
+const { isCloud } = require('../hooks/lib/environment');
+const { lost } = require('../hooks/lib/cloud-profile');
 
 const LABELS = { 'local-first': 'Local first', 'local-only': 'Local only', 'cloud-first': 'Cloud first', ask: 'Ask each time' };
 
@@ -114,6 +116,12 @@ function main() {
     } else if (cmd === 'set') {
       if (!arg) fail(`usage: set <${[...lib.VALUES, lib.INHERIT].join('|')}> [--project <chan_id>] (valid values: ${lib.VALUES.join(', ')}; inherit only with --project)`);
       if (arg.toLowerCase() === lib.INHERIT && !project) fail(`"inherit" needs --project <chan_id>; valid global values: ${lib.VALUES.join(', ')}`);
+      if (isCloud()) {
+        if (project) fail(lost(`a per-project thread location (${project})`));
+        const note = require('./cloud-profile').save(`threadLocation=${arg.toLowerCase()}`);
+        out(json ? JSON.stringify({ ...listData(), note }) : note);
+        return;
+      }
       const d = setLocation(arg, project);
       if (json) out(JSON.stringify(d));
       else out(project ? `${project}: ${lib.effective(project).value}` : `threadLocation.default = ${d.global}`);
@@ -136,6 +144,7 @@ function main() {
       if (words[words.length - 1] === '--json') words.pop();
       const text = words.join(' ');
       if (!arg || !text) fail('usage: name <chan_id> <name…> [--json]');
+      if (isCloud()) fail(lost('a project name'));
       const d = nameProject(arg, text);
       if (json) out(JSON.stringify(d));
       else out(`${arg}: ${(d.projects.find((p) => p.id === arg) || { name: text }).name}`);

@@ -56,6 +56,8 @@ const ALWAYS_ON = ['agent-proactivity.md'];
 // line is the class" rule (the limit-reset incident); ~1.7k tokens per session.
 const MAX_ALWAYS_ON_BYTES = 7168;
 
+const THREAD_CARD_LINE = '**Card:** cloud thread — no agent card; name the running agents in one line on the progress checklist.';
+
 /**
  * Build the additionalContext string for a plugin root, or null when there
  * is nothing to inject. Pure — no session/run-once state — so tests can
@@ -116,6 +118,8 @@ function buildContext(pluginRoot, sessionId = null, cwd = process.cwd()) {
     let content;
     try { content = fs.readFileSync(filePath, 'utf8').trim(); }
     catch { continue; }
+    // A cloud thread shows no plain text, so there is no card to relay (pre.agent.announce).
+    if (require('../lib/environment').isCloudThread({ session_id: sessionId })) content = content.replace(/^\*\*Card:\*\*.*$/m, THREAD_CARD_LINE);
     const entryBytes = Buffer.byteLength(content, 'utf8');
     if (bytes + entryBytes > MAX_ALWAYS_ON_BYTES) continue;
     bytes += entryBytes;
@@ -202,6 +206,10 @@ function main() {
         const sid = String(hook.session_id || 'nosession').replace(/[^A-Za-z0-9_-]/g, '');
         fs.unlinkSync(path.join(require('../../scripts/governor/config').paths().home, 'explained', sid)); // pre.governor.gate explainedFile()
       } catch { /* none sent yet */ }
+      // The standing title and issue-status rules, too (prompt.flow.title-work, post.flow.completion).
+      for (const key of ['titleRulesSent', 'issueStatusSent']) {
+        try { require('../lib/turn-state').del(hook.session_id, key); } catch { /* unwritable */ }
+      }
       // The dispatched docs and pointers left context with the compaction too.
       // So did the docs and the last budget line the dispatcher sent.
       for (const marker of ['dotclaude-dk-injected', 'dotclaude-budget-line-sent']) {

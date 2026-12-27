@@ -102,9 +102,12 @@ const SERVICE_PATTERNS = [
 /** Every http(s) URL in a text. */
 const URL_RE = /https?:\/\/[^\s)>\]"'`]+/gi;
 
-/** Domains of known providers even without a scheme (e.g. `x.vercel.app`). */
-const KNOWN_DOMAIN_RE =
-  /\b[\w-]+\.(?:vercel\.app|supabase\.co|upstash\.io|cloudflare\.com|netlify\.app|firebaseapp\.com)\b/i;
+/** Domains of known providers even without a scheme (e.g. `x.supabase.co`). */
+const KNOWN_DOMAIN_RE = /\b[\w-]+\.(?:supabase\.co|upstash\.io|cloudflare\.com)\b/i;
+
+/** The user's own deployed site ("shop.vercel.app"): a page to look at, never
+ *  the provider's dashboard. */
+const DEPLOYED_SITE_RE = /(?:https?:\/\/)?(?:[\w-]+\.)+(?:vercel\.app|netlify\.app|firebaseapp\.com|web\.app|pages\.dev|workers\.dev|github\.io)\b[^\s)>\]"'`]*/gi;
 
 /** A numbered step line ("1. …", "  2) …", "**3. …**"). */
 const STEP_LINE_RE = /^[\s*_>-]*\d+[.)]\s+\S/;
@@ -244,6 +247,22 @@ function isOfferQuestion(sentence) {
   return /\?\s*$/.test(sentence) && OFFER_RE.test(sentence);
 }
 
+/** "Du musst bei Supabase keinen API-Key anlegen", "you do not need to …". */
+const NO_NEED_RE = /(?<![\p{L}])(?:(?:musst|brauchst|muss|braucht|müssen)(?![\p{L}])[^.!?\n]*?(?<![\p{L}])(?:kein(?:e[nmrs]?)?|nichts)(?![\p{L}])|kein(?:e[nmrs]?)?\s[^.!?\n]*?(?<![\p{L}])muss(?![\p{L}])|(?:do\s+not|don['’]t|no\s+longer|no)\s+(?:need|have)\s+to(?![\p{L}]))/iu;
+/** "Ich kann / kann ich bei Stripe den Webhook anlegen" — an offer without "?". */
+const I_CAN_RE = /(?<![\p{L}])(?:(?:kann|könnte)\s+ich|ich\s+(?:kann|könnte)|i\s+(?:can|could))(?![\p{L}])/iu;
+/** Something else does it: "der Dialog kann Accounts anlegen", "die Regeln
+ *  erstellen pro Nutzer einen Token", "the tests create an account per run". */
+const MODAL_RE = /(?<![\p{L}])(?:kann|können|wird|werden)(?![\p{L}])/iu;
+const ADDRESSED_RE = /(?<![\p{L}])(?:[Dd]u|[Dd]ir|Sie|[Bb]itte|[Yy]ou|[Pp]lease)(?![\p{L}])/u;
+const OTHER_SUBJECT_RE = /^[\s*_>-]*(?:(?:die|diese|unsere|alle|beide)\s+(?:[\p{L}\p{N}-]+\s+){1,3}(?:erstellen|erzeugen|kopieren|generieren|liefern|setzen|registrieren|hinterlegen)\s+(?!(?:und|oder|bitte)(?![\p{L}]))\p{L}|(?:the|these|our|all)\s+(?:[\w-]+\s+){1,3}(?:create|generate|copy|set\s+up)(?![\p{L}]))/iu;
+
+/** A sentence that names the step but leaves the user nothing to do. */
+function isDescription(sentence) {
+  return NO_NEED_RE.test(sentence) || I_CAN_RE.test(sentence) || OTHER_SUBJECT_RE.test(sentence)
+    || (MODAL_RE.test(sentence) && !ADDRESSED_RE.test(sentence));
+}
+
 /**
  * AUD-C059: a step line that works on a LOCAL artefact — a backticked path,
  * file name or `KEY=value`, or a file/editor/terminal/code noun — is local
@@ -276,7 +295,7 @@ function splitSentences(text) {
 function hasHandoffSentence(text) {
   if (typeof text !== 'string' || !text) return null;
   for (const sentence of splitSentences(text)) {
-    if (SELF_PERFORMED_RE.test(sentence) || isOfferQuestion(sentence)) continue;
+    if (SELF_PERFORMED_RE.test(sentence) || isOfferQuestion(sentence) || isDescription(sentence)) continue;
     const service = matchService(sentence);
     if (!service || !service.named) continue;
     if (!CREDENTIAL_NOUN_RE.test(sentence) && !ENV_CREDENTIAL_RE.test(sentence)) continue;
@@ -317,8 +336,9 @@ function isExcludedUrl(url) {
  * @returns {{name:string, named:boolean}|null} `named` = a known service or
  *   provider domain, not just a URL
  */
-function matchService(text) {
-  if (typeof text !== 'string' || !text) return null;
+function matchService(raw) {
+  if (typeof raw !== 'string' || !raw) return null;
+  const text = raw.replace(DEPLOYED_SITE_RE, ' ');
   for (const { name, re } of SERVICE_PATTERNS) {
     if (re.test(text)) return { name, named: true };
   }
@@ -345,6 +365,19 @@ function hasNumberedUiSteps(text) {
 function hasArrowChain(text) {
   const m = String(text).match(ARROW_RE);
   return !!m && m.length >= 2;
+}
+
+/** Places a dashboard path runs through. */
+const DASHBOARD_PLACE_RE = new RegExp(wordAlt([
+  'settings', 'einstellungen', 'dashboard', 'console', 'konsole', 'projekte?', 'projects?', 'account', 'konto',
+  String.raw`environment(?:\s+variables)?`, 'variables', 'billing', 'marketplace', 'integrations?', 'storage', 'authentication', 'domains?',
+].join('|')), 'iu');
+
+/** Do the arrows lead through a web UI? "Supabase liefert → der Server prüft
+ *  → die Seite zeigt" is a data flow, "Vercel → Build → Deploy" a pipeline. */
+function isClickPath(text) {
+  return String(text).split('\n').some(line => line.includes('→')
+    && [IMPERATIVE_RE, SETUP_VERB_RE, CREATION_VERB_RE, CREDENTIAL_NOUN_RE, DASHBOARD_PLACE_RE].some(re => re.test(line)));
 }
 
 /** The user-action marker of a "Was nun?" line (Quiet output style). */
@@ -391,7 +424,7 @@ function detectWebHandoff(lastAssistantText) {
   const body = stripCompletionCard(lastAssistantText);
   if (!body) return null;
   const service = matchService(body);
-  if (service && (hasNumberedUiSteps(body) || (service.named && hasArrowChain(body)))) {
+  if (service && (hasNumberedUiSteps(body) || (service.named && hasArrowChain(body) && isClickPath(body)))) {
     return { service: service.name };
   }
   return hasHandoffSentence(body) || hasActionLineHandoff(body);

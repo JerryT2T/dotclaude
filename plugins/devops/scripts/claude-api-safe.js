@@ -283,6 +283,16 @@ function logUsage({ home, now = Date.now(), tool, tag = null, cwd, model, usage,
   } catch { /* best effort */ }
 }
 
+/**
+ * One batch, one cost: an estimate row (`costUnknown`) is replaced by the priced
+ * row of the same batch, and of several estimate rows only the last counts.
+ */
+function withoutStaleEstimates(rows) {
+  const priced = new Set(rows.filter((r) => r.batchId && !r.costUnknown).map((r) => r.batchId));
+  const last = new Map(rows.filter((r) => r.costUnknown).map((r) => [r.batchId, r]));
+  return rows.filter((r) => !r.costUnknown || (!priced.has(r.batchId) && last.get(r.batchId) === r));
+}
+
 /** Rows of the usage log since `since` (ISO date), grouped for `--usage`. */
 function usageSummary({ home, since }) {
   let rows = [];
@@ -294,7 +304,7 @@ function usageSummary({ home, since }) {
   // #1015: batch-policy decisions are $0 rows, not API calls — kept out of the
   // call/cost aggregates and summarised in their own block.
   const policyRows = rows.filter((r) => r.tool === 'batch-policy');
-  rows = rows.filter((r) => r.tool !== 'batch-policy');
+  rows = withoutStaleEstimates(rows.filter((r) => r.tool !== 'batch-policy'));
   const group = (key) => {
     const m = {};
     for (const r of rows) {
@@ -324,6 +334,9 @@ function usageSummary({ home, since }) {
     .map((r) => `${r.ts} ${r.tag || r.tool} (${r.project || '?'}): read ${(r.cacheRead / 1e6).toFixed(1)} M cache tokens, $${(r.usd || 0).toFixed(2)}`);
   const result = {
     since, calls: rows.length, ok: rows.filter((r) => r.rc === 0).length, usd,
+    // Batches whose results are not in yet: `usd` holds their pre-flight estimate.
+    unknownCost: rows.filter((r) => r.costUnknown).length,
+    estimatedUsd: Math.round(rows.reduce((s, r) => s + (r.costUnknown ? r.usd || 0 : 0), 0) * 100) / 100,
     byUse: group((r) => r.tag || r.tool), byProject: group((r) => r.project || '?'), byModel: group((r) => r.model || '?'),
     byCostType: byType, topCalls, warnings,
   };

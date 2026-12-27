@@ -84,6 +84,11 @@ describe("agent card — one template for one agent or many", () => {
     expect(rows(card)[0]).toContain("a \\| b");
   });
 
+  test("markup and line breaks in a task neither vanish nor break the row", () => {
+    const card = renderAgentCard({ lang: "de", agents: [{ ...core, task: "Fix <select>\nund `<b>` | x" }] });
+    expect(rows(card)[0]).toContain("Fix \\<select> und `<b>` \\| x |");
+  });
+
   test("parseWave only reads the bracket prefix", () => {
     expect(parseWave("[W1.5] Gate")).toEqual({ wave: "1.5", task: "Gate" });
     expect(parseWave("W6 AI server step")).toEqual({ wave: null, task: "W6 AI server step" });

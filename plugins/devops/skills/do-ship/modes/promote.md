@@ -128,7 +128,8 @@ error names it and the remedy (`git tag -d <tag>`) — delete it, then re-run.
 **Cloud session:** same call. The tool starts `promote-tag.yml` in the repo and
 waits for its tags (`tagCreatedBy: "ci"`), because the session itself cannot push
 them. On `promoteHandoff` put its `setupOffer` (when present) on the card first
-and its `commands` second; without a `setupOffer` check the workflow run, then
+and its `commands` second. Merging the promote workflow sets no tag: after the
+merge repeat this call; without a `setupOffer` check the workflow run, then
 repeat the call. Never start the workflow by hand: that skips the gates.
 
 **Stable gate (to = `stable` only, plugin-source repo; beta is unaffected).**
@@ -142,6 +143,11 @@ tags anything (`mcp-server/ship/lib/stable-gate.js`):
 | `mcp` | no open "MCP server stale" issue and no tool call blocked with `MCP SERVER STALE` in local transcripts since the candidate's commit time (this machine only; reading the text in docs or code does not count) |
 | `suite` | the `suite` check is green and no other check is red, on this SHA or, as CI runs on PRs only, on the head of the PR it was merged from when both have the identical git tree (no `suite` found = fail) |
 | `latency` | median hook dispatch (PreToolUse and PostToolUse, last 3 UTC days, `~/.claude/devops-hook-telemetry-daily.json`) ≤ 0.5 s (the median's histogram bucket ends at or below 500 ms) |
+
+In a cloud session `mcp` (beyond open issues) and `latency` are "hier nicht
+messbar", which counts as not passed: a container knows nothing about the
+owner's PC. Stable then needs a promotion from the PC or the user's explicit
+override; say so.
 
 Any failure (or an unreadable signal) refuses the promote; the result's `error`
 and `stableGate.criteria` list each criterion with a short detail line. Show

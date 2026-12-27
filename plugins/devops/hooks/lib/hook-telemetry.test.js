@@ -151,6 +151,21 @@ describe("hook-telemetry", () => {
       expect(fs.readdirSync(dir).filter((n) => n.includes(".fold-") || n.endsWith(".lock") || n.endsWith(".tmp"))).toEqual([]);
     });
 
+    test("a rollup that cannot be saved keeps the raw records for the next rotation", () => {
+      const now = Date.now();
+      const fill = (hook) => fs.writeFileSync(file, `${Array.from({ length: 10 }, () => end(now, { hook })).join("\n")}\n${"x".repeat(1024 * 1024)}`);
+      fs.mkdirSync(path.join(rollupPath(file), "held"), { recursive: true }); // rename onto it fails, like a file another process holds open on Windows
+      fill("first");
+      runHook("r1.js", {});
+      expect(fs.readdirSync(dir).filter((n) => n.includes(".fold-"))).toHaveLength(1);
+      fs.rmSync(rollupPath(file), { recursive: true });
+      fill("second");
+      runHook("r2.js", {});
+      const day = Object.values(loadRollup(file).days)[0];
+      expect([day["first|Stop|"]?.runs, day["second|Stop|"]?.runs]).toEqual([10, 10]);
+      expect(fs.readdirSync(dir).filter((n) => n.includes(".fold-"))).toEqual([]);
+    });
+
     test("concurrent processes rotating together lose no record", async () => {
       const now = Date.now();
       const n = 4000;

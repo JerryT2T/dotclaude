@@ -23,11 +23,11 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { git, isProtected, defaultBranch, inProgress, SECRET, SECRET_CONTENT } = require('../hooks/lib/wip-commit');
+const { git, isProtected, defaultBranch, inProgress, isSecretPath, SECRET_CONTENT } = require('../hooks/lib/wip-commit');
 const { isCloud, cloudRepo } = require('../hooks/lib/environment');
 const { ghCommand } = require('./lib/gh');
 
-const SHARED = '/mnt/project-files';
+const SHARED = process.env.DEVOPS_PROJECT_FILES || '/mnt/project-files';
 const CONSENT = 'devops.handoffPush';
 
 function ghJson(args, cwd) {
@@ -39,7 +39,7 @@ function ghJson(args, cwd) {
 /** Files and lines that must not leave, in the commits the remote does not have yet. */
 function secretsIn(cwd, range) {
   const files = (git(['diff', '--name-only', '--diff-filter=AMR', range], cwd) || '').split('\n').filter(Boolean);
-  const hits = files.filter((f) => SECRET.test(f));
+  const hits = files.filter(isSecretPath);
   const added = git(['log', '-p', '--no-color', '--format=', range.replace('...', '..')], cwd);
   if (added === null) return ['(outgoing commits not readable)'];
   if (added.split('\n').some((l) => l.startsWith('+') && SECRET_CONTENT.test(l))) hits.push('(a line that looks like a key)');

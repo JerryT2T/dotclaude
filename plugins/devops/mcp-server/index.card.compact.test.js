@@ -105,6 +105,26 @@ describe("evidence deviation-first ordering (§ 2.3)", () => {
 });
 
 describe("pipeline line forms (§ 2.5)", () => {
+  test("a promote-only card draws no open commit → merge track", async () => {
+    const text = await cardText({
+      variant: "released", summary: "x", lang: "de", session_id: "test-compact-promote-only", buildId: "b1",
+      delivery: { promote: { channels: { alpha: "1.4.0", stable: "1.4.0" }, current: "stable" } },
+      promotion: { from: "alpha", to: "stable", sha: "abcdef1", tags: ["stable/v1.4.0"] },
+    });
+    expect(text).not.toMatch(/○/);
+    expect(text).toMatch(/^Build b1$/m);
+  });
+
+  test("user text with markup or a line break survives in the markdown card", async () => {
+    const text = await cardText({
+      variant: "ready", summary: "Export <CSV>\nneu", lang: "de", session_id: "test-compact-escape",
+      changes: [{ area: "x", description: "Der Knopf <b>Export</b> und `<select>`" }], open: ["Soll <CSV> bleiben?"],
+    });
+    expect(text).toContain("### **✨✨✨ Export \\<CSV> neu ✨✨✨**");
+    expect(text).toContain("› Der Knopf \\<b>Export\\</b> und `<select>`");
+    expect(text).toMatch(/^## .*Soll \\<CSV> bleiben\?$/m);
+  });
+
   test("open pipeline before any commit", async () => {
     const text = await cardText({ variant: "ready", summary: "x", lang: "de", session_id: "test-compact-pipeline-open" });
     expect(text).toMatch(/^○ commit → ○ push → ○ PR → ○ merge/m);

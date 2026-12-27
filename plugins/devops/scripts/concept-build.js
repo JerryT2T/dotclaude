@@ -145,6 +145,28 @@ function setAttr(attrs, name, value) {
 }
 const classes = attrs => (getAttr(attrs, 'class') || '').split(/\s+/).filter(Boolean);
 
+/**
+ * JSON for a <script> body. Every `<` is escaped: `<!--<script` puts the HTML
+ * parser into a state that swallows the rest of the page, and `<section>` in a
+ * note would count as markup for the section scans below. JSON.parse gives the
+ * text back unchanged.
+ */
+const jsonForScript = value => JSON.stringify(value)
+  .replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+
+/**
+ * Same escaping for JSON scripts that are already in the source (written by an
+ * older build, or by hand). Valid JSON holds `<` only inside strings, so the
+ * value stays the same; a body that does not parse is left for the gate.
+ */
+function escapeJsonScripts(html) {
+  return html.replace(/(<script\b[^>]*\btype=["']application\/json["'][^>]*>)([\s\S]*?)(<\/script\s*>)/gi, (whole, open, body, close) => {
+    if (!body.includes('<')) return whole;
+    try { JSON.parse(body); } catch { return whole; }
+    return open + body.replace(/</g, '\\u003c') + close;
+  });
+}
+
 /** The first <section …> outside comments, with its attribute string. */
 function rootSection(fragment) {
   const masked = maskComments(fragment);
@@ -208,20 +230,25 @@ function isDesignExempt(attrs) {
  * Freeze one round fragment: `data-active` is the ONLY attribute removed from
  * the section, `hidden` is added, every control inside is disabled (text
  * fields and textareas additionally readonly; a design round's textareas stay
- * readonly-only so the submitted text stays legible). Idempotent.
+ * readonly-only so the submitted text stays legible). Every radio joins the
+ * round's own form (`frozenForms`): radio groups are per name AND form, so a
+ * later round that reuses a decision id cannot uncheck this round's answer.
+ * Idempotent.
  */
 function freezeFragment(fragment) {
   const root = rootSection(fragment);
   if (!root) return fragment;
   const template = normTemplate(getAttr(root.attrs, 'data-iteration-template') || 'decision');
   let out = replaceRootAttrs(fragment, a => setAttr(removeAttr(a, 'data-active'), 'hidden', true));
+  const formId = frozenFormId(getAttr(root.attrs, 'data-iteration'));
   const spans = opaqueSpans(out, { textarea: false });
   out = out.replace(tagRe('input|textarea|select|button'), (tag, name, attrs, offset) => {
     if (inSpan(spans, offset)) return tag;
     const n = name.toLowerCase();
-    if (template === 'design' && isDesignExempt(attrs)) return tag;
     let a = attrs;
     const type = (getAttr(a, 'type') || 'text').toLowerCase();
+    if (n === 'input' && type === 'radio') a = setAttr(a, 'form', formId);
+    if (template === 'design' && isDesignExempt(attrs)) return `<${name}${a}>`;
     const textual = n === 'textarea' || (n === 'input' && ['text', 'search', 'email', 'url', 'tel', 'number', 'password'].includes(type));
     if (textual) a = setAttr(a, 'readonly', true);
     const keepEnabled = template === 'design' && n === 'textarea';
@@ -230,6 +257,15 @@ function freezeFragment(fragment) {
   });
   return out;
 }
+
+const frozenFormId = n => `frozen-i${n}`;
+/**
+ * One empty, hidden form per frozen round. They must stand BEFORE the rounds:
+ * the parser resolves `form="…"` when it inserts the radio, and a radio whose
+ * form does not exist yet falls back into the shared group.
+ */
+const frozenForms = (rounds, liveN) => rounds.filter(r => r.n !== liveN)
+  .map(r => `<form id="${esc(frozenFormId(r.n))}" hidden></form>\n`).join('');
 
 /** The live round: data-active on, hidden off. */
 function activateFragment(fragment) {
@@ -341,7 +377,7 @@ function bakeMappings(fragment, mappings, notes) {
       adhoc: entry.adhocItems || [],
       slotNotes: entry.slotNotes || {},
     };
-    const json = JSON.stringify(spec).replace(/<\/script/gi, '<\\/script');
+    const json = jsonForScript(spec);
     out = out.slice(0, s.index) + s[1] + json + s[3] + out.slice(s.index + s[0].length);
   }
   return out;
@@ -364,7 +400,7 @@ function bakeFrozenFeedback(fragment, payload) {
   if (payload && Array.isArray(payload.userPins) && payload.userPins.length) blob.userPins = payload.userPins;
   // Live-Treue switch state the round was sent with (templates-panel-fidelity.md).
   if (payload && (payload.fidelity === 'live' || payload.fidelity === 'off')) blob.fidelity = payload.fidelity;
-  const tag = `<script type="application/json" data-frozen-feedback>${JSON.stringify(blob).replace(/<\/script/gi, '<\\/script')}</script>`;
+  const tag = `<script type="application/json" data-frozen-feedback>${jsonForScript(blob)}</script>`;
   const cleaned = fragment.replace(/\s*<script\b[^>]*data-frozen-feedback[^>]*>[\s\S]*?<\/script>/gi, '');
   const root = rootSection(cleaned);
   if (!root) return cleaned;
@@ -453,8 +489,9 @@ function ensureEngineInputs(fragment, fields) {
   return out;
 }
 
-function bake(fragment, payload, opts = {}) {
+function bake(source, payload, opts = {}) {
   const notes = [];
+  const fragment = escapeJsonScripts(source);
   if (opts.unanswered) {
     // A round the user never submitted (steered from chat, superseded by a
     // correction): frozen as authored and explicitly marked, never a guessed payload.
@@ -600,7 +637,8 @@ function assemble({ page, head, fragments, slug = 'concept', md = readTemplates(
   const js = blocks.filter(b => /^(javascript|js)$/.test(b.info)).map(b => b.code).join('\n\n');
   const locale = localeMap(md, page.locale || 'en');
 
-  const rounds = fragments.map(({ n, html }) => {
+  const rounds = fragments.map(({ n, html: source }) => {
+    const html = escapeJsonScripts(source);
     const root = rootSection(html);
     return { n, html, attrs: root ? root.attrs : '', root };
   });
@@ -672,6 +710,7 @@ function assemble({ page, head, fragments, slug = 'concept', md = readTemplates(
     return r.n === liveN ? activateFragment(html) : freezeFragment(html);
   }).join('\n\n');
 
+  const formsHtml = frozenForms(rounds, liveN);
   const liveTemplate = normTemplate(live ? getAttr(live.attrs, 'data-iteration-template') || 'decision' : 'decision');
   const anyDesign = rounds.some(r => normTemplate(getAttr(r.attrs, 'data-iteration-template')) === 'design')
     || page.mode === 'design' || page.mode === 'mixed';
@@ -692,7 +731,7 @@ function assemble({ page, head, fragments, slug = 'concept', md = readTemplates(
       .replace(/^<html data-template="design">/m, () =>
         `<!DOCTYPE html>\n<html lang="${esc(page.locale || 'en')}" data-theme="dark" data-page-version="${esc(version)}" data-template="${liveTemplate}">\n<head>\n<meta charset="UTF-8">\n<meta name="viewport" content="width=device-width, initial-scale=1.0">\n<title>${esc(title)}</title>\n${headExtra}\n<style>\n${css}\n</style>\n</head>`)
       .replace(/<body style="overflow: hidden">/, () => `<body${liveTemplate === 'design' ? ' style="overflow: hidden"' : ''}>`)
-      .replace(/<main>[\s\S]*?<\/main>/, () => `${pageHeader(page)}<main>\n${sectionsHtml}\n</main>`)
+      .replace(/<main>[\s\S]*?<\/main>/, () => `${pageHeader(page)}${formsHtml}<main>\n${sectionsHtml}\n</main>`)
       .replace(/<\/body>\s*<\/html>\s*$/, () => `${stagesHtml}<script type="application/json" id="concept-decisions">\n{"submitted": false, "decisions": [], "comments": {"general": {"text": "", "attachments": []}, "items": []}}\n</script>\n<script>\n${js}\n</script>\n</body>\n</html>\n`);
   } else {
     const skel = htmlBlocks.find(b => b.code.startsWith('<!DOCTYPE html>'));
@@ -703,7 +742,7 @@ function assemble({ page, head, fragments, slug = 'concept', md = readTemplates(
       .replace(/<title>[^<]*<\/title>/, () => `<title>${esc(title)}</title>\n  ${headExtra}`)
       .replace(/<style>\/\* all CSS inline \*\/<\/style>/, () => `<style>\n${css}\n</style>`)
       .replace(/<h1>\{title\}<\/h1>\s*<p class="subtitle">[^<]*<\/p>/, () => `<h1>${esc(title)}</h1>\n        ${sub}`)
-      .replace(/<main>[\s\S]*?<\/main>/, () => `<main>\n${sectionsHtml}\n</main>`)
+      .replace(/<main>[\s\S]*?<\/main>/, () => `${formsHtml}<main>\n${sectionsHtml}\n</main>`)
       .replace(/<script>\/\* all JS inline \*\/<\/script>/, () => `${stagesHtml}<script>\n${js}\n</script>`);
   }
 
@@ -734,7 +773,7 @@ function stagesScript(page, live, rounds = []) {
   const built = new Set(rounds.filter(r => hasAttr(r.attrs, 'data-final-report') && getAttr(r.attrs, 'data-stage')).map(r => getAttr(r.attrs, 'data-stage')));
   const stateOf = s => (built.has(String(s.id)) ? 'built' : STAGE_STATES.includes(s.state) ? s.state : 'open');
   const data = { stages: stages.map(s => ({ id: String(s.id), name: String(s.name || ''), state: stateOf(s) })), current, icon: page.icon || '🧭', title: page.title || 'Concept' };
-  const json = JSON.stringify(data).replace(/</g, '\\u003c');
+  const json = jsonForScript(data);
   return `<script type="application/json" id="concept-stages">\n${json}\n</script>\n`;
 }
 
@@ -798,7 +837,7 @@ function build(dir, opts = {}) {
   // it is scoped to its design and inlined here (concept-live-css.js).
   const liveProblems = [], liveWarnings = [];
   const fragments = roundFiles(dir).map(r => {
-    const live = inlineLiveCss(fs.readFileSync(r.file, 'utf8'), { sourceDir: path.resolve(dir), pageDir: path.dirname(path.resolve(out)), round: r.n });
+    const live = inlineLiveCss(escapeJsonScripts(fs.readFileSync(r.file, 'utf8')), { sourceDir: path.resolve(dir), pageDir: path.dirname(path.resolve(out)), round: r.n });
     liveProblems.push(...live.problems);
     liveWarnings.push(...live.warnings);
     return { n: r.n, html: live.html };
@@ -838,7 +877,19 @@ const REPORT_SKELETON = `<section id="iter-1" data-iteration="1" data-iteration-
 </section>
 `;
 
+// The folder name becomes the page's file name, its URL and the name of its
+// draft store: ASCII keeps all three the same string on every system.
+const ASCII_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/;
+function asciiName(name) {
+  return String(name).normalize('NFC')
+    .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/Ä/g, 'Ae').replace(/Ö/g, 'Oe').replace(/Ü/g, 'Ue').replace(/ß/g, 'ss')
+    .normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[^A-Za-z0-9]+/, '').slice(0, 100).replace(/-+$/, '') || 'concept';
+}
+
 function init(dir, opts) {
+  const name = path.basename(path.resolve(dir));
+  if (!ASCII_NAME.test(name)) throw new Error(`the concept name "${name}" needs plain ASCII (letters, digits, . _ -, at most 120) — use "${path.join(path.dirname(dir), asciiName(name))}"`);
   if (fs.existsSync(path.join(dir, 'page.json')) && !opts.force) throw new Error(`${dir}/page.json exists — refusing to overwrite (pass --force)`);
   fs.mkdirSync(path.join(dir, 'rounds'), { recursive: true });
   const reportOnly = !!opts.report || opts.mode === 'report';
@@ -890,7 +941,7 @@ function bakeRound(dir, n, payload, opts = {}) {
  * page's own CSS ahead of the engine plus its CSP meta become head.html.
  */
 function importPage(htmlPath, dir, opts = {}) {
-  const html = fs.readFileSync(htmlPath, 'utf8');
+  const html = escapeJsonScripts(fs.readFileSync(htmlPath, 'utf8'));
   const forceHint = ' (to take the page as the truth because it moved ahead outside the build, re-run with --force: its rounds replace the folder\'s)';
   if (fs.existsSync(path.join(dir, 'page.json')) && !opts.force) throw new Error(`${dir}/page.json exists — this concept already has a source folder${forceHint}`);
   if (/<meta name="generator" content="concept-build">/.test(html) && !opts.force) throw new Error(`this page is already built by concept-build.js — edit its source folder instead${forceHint}`);

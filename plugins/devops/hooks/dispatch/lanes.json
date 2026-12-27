@@ -398,6 +398,9 @@
         "prompt.run.contract"
       ],
       [
+        "prompt.poweroff.hint"
+      ],
+      [
         "prompt.flow.silent-turn"
       ],
       [
@@ -410,7 +413,9 @@
         "prompt.flow.title-work"
       ],
       [
-        "prompt.knowledge.dispatch"
+        "prompt.knowledge.dispatch",
+        "prompt.skill.enforce",
+        "prompt.cloud.state"
       ],
       [
         "prompt.knowledge.anchor",
@@ -421,9 +426,6 @@
       ],
       [
         "prompt.plugin.scope"
-      ],
-      [
-        "prompt.skill.enforce"
       ],
       [
         "prompt.skill.overrides"
@@ -454,9 +456,6 @@
       ],
       [
         "prompt.cloud.wake"
-      ],
-      [
-        "prompt.cloud.state"
       ]
     ]
   },
@@ -472,11 +471,16 @@
       "hooks/lib/knowledge-anchor.js"
     ],
     "post.secrets.inventory": [
+      "scripts/secret-inventory.js",
       "scripts/wip-watch.js"
     ],
     "stop.git.sync": [
       "hooks/lib/git-sync-bg.js",
       "hooks/lib/knowledge-anchor.js"
+    ],
+    "prompt.knowledge.dispatch": [
+      "scripts/bedtime-shutdown.js",
+      "scripts/burn-plan.js"
     ],
     "prompt.knowledge.anchor": [
       "hooks/lib/knowledge-anchor.js"
@@ -487,9 +491,14 @@
       "hooks/lib/merge-queue.js"
     ],
     "prompt.skill.enforce": [
+      "scripts/bedtime-shutdown.js",
+      "scripts/burn-plan.js",
       "scripts/lib/concept-watcher.js"
     ],
     "prompt.cloud.state": [
+      "scripts/bedtime-shutdown.js",
+      "scripts/burn-plan.js",
+      "scripts/statusline-usage.js",
       "scripts/task-queue.js"
     ]
   }

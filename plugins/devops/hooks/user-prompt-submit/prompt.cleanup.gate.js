@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook prompt.cleanup.gate
- * @version 0.2.0
+ * @version 0.3.0
  * @event UserPromptSubmit
  * @plugin devops
  * @description Claude Projects thread form of the /auto-cleanup Dry-Run
@@ -9,7 +9,9 @@
  *   list was posted to the thread, the person's own next thread message (a
  *   wake whose trigger message is from="human" trust="principal") answers it —
  *   "Ja"/"Yes" first approves exactly that post, anything else drops it.
- *   Outside an armed session, or without a pending post, it does nothing.
+ *   A Dry-Run question on a decision card is answered by a tap on exactly
+ *   that card.
+ *   Outside an armed session, or without a pending question, it does nothing.
  *
  *   Reads `prompt_raw`: the dispatcher unwraps a wake into its words
  *   (lib/project-thread.js, PROMPT INTAKE CONTRACT) and keeps the envelope
@@ -21,7 +23,7 @@ function main(hook) {
   if (!hook.session_id) return null;
   const gate = require('../lib/cleanup-gate');
   const state = gate.readState(hook.session_id);
-  if (!state || !state.threadPending) return null;
+  if (!state || !(state.threadPending || state.cardPending)) return null;
   gate.confirmThreadPrompt(state, typeof hook.prompt_raw === 'string' ? hook.prompt_raw : hook.prompt);
   gate.writeState(hook.session_id, state);
   return null;

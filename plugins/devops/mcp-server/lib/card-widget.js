@@ -217,6 +217,17 @@ export const SHIP_FOREIGN = {
   },
 };
 
+const FOREIGN_LABEL_MAX = 40;
+
+/** Button label for one foreign PR: too long → the owner goes, then the repo name is cut — never the PR number. */
+function foreignLabel(word, item) {
+  const full = `${word} ${item.repo}#${item.pr}`;
+  if (full.length <= FOREIGN_LABEL_MAX) return full;
+  const name = String(item.repo).split("/").pop();
+  const room = FOREIGN_LABEL_MAX - word.length - 1 - `#${item.pr}`.length;
+  return `${word} ${name.length > room ? `${name.slice(0, room - 1)}…` : name}#${item.pr}`;
+}
+
 /** @returns {Array<{label:string,icon:string,prompt:string,tooltip:string}>} */
 export function shipForeignButtons(items, lang = "de") {
   const list = (Array.isArray(items) ? items : []).filter((i) => i && i.repo && i.pr);
@@ -229,7 +240,7 @@ export function shipForeignButtons(items, lang = "de") {
   const one = (i) => {
     const t = target(i);
     const owned = i.owner ? String(i.owner) : "";
-    return { label: `${T.one} ${t}`.slice(0, 40), icon: T.icon, prompt: owned ? T.owned(t, owned) : T.queue(t), tooltip: owned ? T.tipOwned(t, owned) : T.tipQueue(t) };
+    return { label: foreignLabel(T.one, i), icon: T.icon, prompt: owned ? T.owned(t, owned) : T.queue(t), tooltip: owned ? T.tipOwned(t, owned) : T.tipQueue(t) };
   };
   if (plain.length >= 3) {
     const lines = plain.map((i) => `- ${i.owner ? T.owned(target(i), String(i.owner)) : T.queue(target(i))}`);
@@ -238,7 +249,7 @@ export function shipForeignButtons(items, lang = "de") {
     for (const i of plain) out.push(one(i));
   }
   // Dependabot never rides on "Alle shippen"; at most two get their own button, the rest stays a card line.
-  for (const i of deps.slice(0, 2)) out.push({ label: `${T.depLabel} ${target(i)}`.slice(0, 40), icon: T.icon, prompt: T.dep(target(i)), tooltip: T.tipDep(target(i)) });
+  for (const i of deps.slice(0, 2)) out.push({ label: foreignLabel(T.depLabel, i), icon: T.icon, prompt: T.dep(target(i)), tooltip: T.tipDep(target(i)) });
   return out;
 }
 
@@ -913,7 +924,7 @@ export function cardWidgetTemplate(model, repoUrl, env = process.env) {
   const d = cardWidgetData(model, repoUrl);
   // `<` never appears raw inside the JSON, so no `</script>` can close it early.
   const json = JSON.stringify(d).replace(/</g, `${BACKSLASH}u003c`);
-  const h3 = d.ti ? `<h3 class="card-title" style="margin:0 0 4px;font-size:16px;font-weight:500">${escapeHtml(d.ti)}</h3>` : "";
+  const h3 = d.ti ? `<h3 class="card-title" style="margin:0 0 4px;font-size:16px;font-weight:500;overflow-wrap:anywhere">${escapeHtml(d.ti)}</h3>` : "";
   return [
     summaryHtml(d.l),
     `${answerBlock(model)}<div id="dc-card">${h3}</div>`,

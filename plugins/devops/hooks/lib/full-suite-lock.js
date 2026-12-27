@@ -1,7 +1,7 @@
 'use strict';
 /**
  * @module full-suite-lock
- * @version 2.1.0
+ * @version 2.2.0
  * @description Per-PROJECT lock: only ONE full test-suite run at a time per
  *   repo. Several Claude sessions starting `npm test` of the same repo in
  *   parallel froze the PC (hundreds of short-lived git processes, 2026-11-22),
@@ -24,7 +24,14 @@
  *   stale and taken over (isPulseStale). A run_in_background suite is not
  *   released by PostToolUse (the tool call returns at once); it keeps the lock
  *   until the lease expires.
- *   The same session may re-run (lock refreshed). Fails open on any fs error.
+ *   The same session may re-run: the lock then carries every run of that
+ *   session (`others`), and a release removes its own run only, so a blocked or
+ *   finished call never frees a suite that still runs beside it.
+ *   A call that never ran must not hold the lock. Blocked by a hook: the
+ *   dispatcher releases it (it knows the merged verdict). Answered "no" at the
+ *   permission prompt: no hook fires, so the waiter looks into the holder's
+ *   transcript — a tool_result for that tool_use_id proves the call is over
+ *   (`isOver`), and only then is the run dropped. Fails open on any fs error.
  *   Race safety: the lock appears with its full content at once (temp file +
  *   hard link), an unparseable lock younger than PARTIAL_GRACE_MS counts as
  *   held, and a stale lock is renamed aside before the exclusive re-create, so
@@ -123,6 +130,68 @@ function isMine(cur, entry) {
   return !!cur && cur.sessionId === entry.sessionId && cur.toolUseId === entry.toolUseId;
 }
 
+/** How far behind the acquire point the holder's transcript is read for the result. */
+const RESULT_WINDOW_BYTES = 8 * 1024 * 1024;
+
+/** Where Claude Code writes the results of this call: a sub-agent has its own transcript. */
+function transcriptOf({ transcriptPath, agentId }) {
+  if (typeof transcriptPath !== 'string' || !transcriptPath) return '';
+  if (typeof agentId !== 'string' || !/^[\w-]+$/.test(agentId)) return transcriptPath;
+  return path.join(transcriptPath.replace(/\.jsonl$/, ''), 'subagents', `agent-${agentId}.jsonl`);
+}
+
+function sizeOf(file) {
+  try { return fs.statSync(file).size; } catch { return 0; }
+}
+
+/** The tool_result of `id` written after byte `from`, or null. */
+function resultOf(file, from, id) {
+  let fd = null;
+  try {
+    fd = fs.openSync(file, 'r');
+    const size = fs.fstatSync(fd).size;
+    const start = from <= size ? from : 0;
+    const buf = Buffer.alloc(Math.min(size - start, RESULT_WINDOW_BYTES));
+    const n = fs.readSync(fd, buf, 0, buf.length, start);
+    for (const line of buf.toString('utf8', 0, n).split('\n')) {
+      if (!line.includes(id)) continue;
+      const content = (parse(line) || {}).message?.content;
+      const hit = Array.isArray(content) && content.find((c) => c && c.type === 'tool_result' && c.tool_use_id === id);
+      if (hit) return hit;
+    }
+  } catch { /* unreadable → no proof */ } finally {
+    if (fd !== null) try { fs.closeSync(fd); } catch { /* closed */ }
+  }
+  return null;
+}
+
+/**
+ * True only with proof that the run's suite is not running: its tool call has
+ * a result. A started background run has a result too while it runs, so there
+ * only an error (it never started) counts, as does a result that says the
+ * command went on in the background.
+ */
+function isOver(run) {
+  if (!run || !run.log || !run.toolUseId) return false;
+  const hit = resultOf(run.log, run.from || 0, run.toolUseId);
+  if (!hit) return false;
+  if (hit.is_error === true) return true;
+  const text = typeof hit.content === 'string' ? hit.content : JSON.stringify(hit.content || '');
+  return !run.background && !/(?:running|backgrounded)[^\n]{0,60}with ID/i.test(text.slice(0, 200));
+}
+
+/** Every run a lock record holds: the newest first. */
+function runsOf(cur) {
+  if (!cur) return [];
+  const { others, ...head } = cur;
+  return [head, ...(Array.isArray(others) ? others : [])];
+}
+
+/** The lock record of these runs (at least one). */
+function record([head, ...others]) {
+  return JSON.stringify(others.length ? { ...head, others } : head);
+}
+
 /** The lock is present: held (result) or stale (null, with the raw content judged). */
 function judge(file, raw, entry, now) {
   const cur = parse(raw);
@@ -134,7 +203,7 @@ function judge(file, raw, entry, now) {
   }
   const own = cur.sessionId && cur.sessionId === entry.sessionId;
   if (own) return 'own';
-  if (!isPulseStale(cur.startedAt, now, LOCK_TTL_MS)) return { ok: false, holder: cur };
+  if (!isPulseStale(cur.startedAt, now, LOCK_TTL_MS) && !runsOf(cur).every(isOver)) return { ok: false, holder: cur };
   return null;
 }
 
@@ -172,22 +241,29 @@ function readBack(file, entry) {
 
 /**
  * Try to take the project's lock.
- * @param {{sessionId?:string, toolUseId?:string, cwd?:string}} who
+ * @param {{sessionId?:string, toolUseId?:string, cwd?:string, transcriptPath?:string, agentId?:string, background?:boolean}} who
  * @param {{file?:string, now?:number}} [o]
  * @returns {{ok:true}|{ok:false, holder:object}}
  */
 function acquire(who, o = {}) {
   const now = o.now || Date.now();
   const entry = { sessionId: who.sessionId || '', toolUseId: who.toolUseId || '', cwd: who.cwd || '', startedAt: now, pid: process.ppid };
-  const body = JSON.stringify(entry);
   try {
+    const log = transcriptOf(who);
+    if (log) Object.assign(entry, { log, from: sizeOf(log) });
+    if (who.background) entry.background = true;
+    const body = JSON.stringify(entry);
     const file = o.file || lockFile(who.cwd);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     if (createExclusive(file, body)) return { ok: true };
     const raw = readRaw(file);
     if (raw === null) return createExclusive(file, body) ? readBack(file, entry) : held(file);
     const verdict = judge(file, raw, entry, now);
-    if (verdict === 'own') { replaceAtomic(file, body); return { ok: true }; }
+    if (verdict === 'own') {
+      const still = runsOf(parse(raw)).filter((r) => r.toolUseId !== entry.toolUseId && !isOver(r));
+      replaceAtomic(file, record([entry, ...still]));
+      return { ok: true };
+    }
     if (verdict) return verdict;
     return takeOver(file, raw, body, entry);
   } catch { return { ok: true }; }
@@ -200,7 +276,7 @@ function acquire(who, o = {}) {
  * same project.
  */
 function release(who, o = {}) {
-  const mine = (cur) => cur && cur.sessionId === (who.sessionId || '') && cur.toolUseId === (who.toolUseId || '');
+  const mine = (run) => run.sessionId === (who.sessionId || '') && run.toolUseId === (who.toolUseId || '');
   try {
     let files;
     if (o.file) {
@@ -211,8 +287,14 @@ function release(who, o = {}) {
     }
     let done = false;
     for (const file of files) {
-      if (!mine(read(file))) continue;
-      try { fs.unlinkSync(file); done = true; } catch { /* raced */ }
+      const runs = runsOf(read(file));
+      const left = runs.filter((r) => !mine(r));
+      if (left.length === runs.length) continue;
+      try {
+        if (left.length) replaceAtomic(file, record(left));
+        else fs.unlinkSync(file);
+        done = true;
+      } catch { /* raced */ }
     }
     return done;
   } catch { return false; }

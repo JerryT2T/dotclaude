@@ -248,17 +248,6 @@ function rebuildCache(opts) {
   const pluginCache = path.join(cacheDir, marketplace, pluginName);
   const newCache = path.join(pluginCache, version);
 
-  // Prune old version dirs — but only the ones nothing is standing on. The dir
-  // being rebuilt survives (deleting + recreating it mid-session changes its
-  // identity and de-registers the plugin's skills/slash-commands, #219), and so
-  // does any older dir another live session still claims (#319): those are the
-  // CLAUDE_PLUGIN_ROOT of that session's MCP servers.
-  for (const entry of prunableEntries(pluginCache, version)) {
-    try {
-      safeRemoveDir(path.join(pluginCache, entry), { files: true });
-    } catch { /* claimed by something we cannot see — leave it for Claude's sweeper */ }
-  }
-
   const depsChanged = depsHash(pluginDir) !== depsHash(newCache);
 
   fs.mkdirSync(newCache, { recursive: true });
@@ -289,19 +278,22 @@ function rebuildCache(opts) {
   }
 
   // Update registry (only after verified copy)
+  let registered = false;
   try {
     const registry = JSON.parse(fs.readFileSync(registryFile, 'utf8'));
     const key = `${pluginName}@${marketplace}`;
 
     if (registry.plugins[key]) {
-      const entry = registry.plugins[key][0];
-      entry.installPath = newCache.replace(/\//g, path.sep);
-      entry.version = version;
-      entry.lastUpdated = new Date().toISOString();
-      entry.gitCommitSha = sha;
-      // Informational only — the authoritative pin is ~/.claude/plugins/
-      // .channels.json (native tooling may strip unknown registry fields).
-      entry.channel = channel;
+      // Every scope (user, project, local): the old version dir is pruned below.
+      for (const entry of registry.plugins[key]) {
+        entry.installPath = newCache.replace(/\//g, path.sep);
+        entry.version = version;
+        entry.lastUpdated = new Date().toISOString();
+        entry.gitCommitSha = sha;
+        // Informational only — the authoritative pin is ~/.claude/plugins/
+        // .channels.json (native tooling may strip unknown registry fields).
+        entry.channel = channel;
+      }
     } else {
       registry.plugins[key] = [{
         scope: 'user',
@@ -315,11 +307,41 @@ function rebuildCache(opts) {
     }
 
     require('./atomic-write.js').writeFileAtomic(registryFile, JSON.stringify(registry, null, 2) + '\n');
+    registered = true;
   } catch {
     // Registry update failed — non-fatal, plugin still works from marketplace dir
   }
 
+  // Prune old version dirs — LAST, and only once the registry names the new one: a
+  // failed or killed copy must leave the installed version standing. Only dirs
+  // nothing is standing on go. The dir being rebuilt survives (deleting +
+  // recreating it mid-session changes its identity and de-registers the plugin's
+  // skills/slash-commands, #219), and so does any older dir another live session
+  // still claims (#319): those are the CLAUDE_PLUGIN_ROOT of that session's MCP servers.
+  if (registered) {
+    for (const entry of prunableEntries(pluginCache, version)) {
+      try {
+        safeRemoveDir(path.join(pluginCache, entry), { files: true });
+      } catch { /* claimed by something we cannot see — leave it for Claude's sweeper */ }
+    }
+  }
+
   return { ok: true, installPath: newCache };
+}
+
+/**
+ * May an update touch `key` (`<plugin>@<marketplace>`)? A marketplace ships more
+ * plugins than a person installs; updating one of the others would install it.
+ * True when it has a registry entry, is switched on in the user settings (its
+ * entry got lost), or the registry cannot be read.
+ */
+function isInstalled(key, { registryFile, settingsFile }) {
+  let plugins;
+  try { plugins = JSON.parse(fs.readFileSync(registryFile, 'utf8')).plugins; } catch { return true; }
+  if (!plugins || typeof plugins !== 'object' || plugins[key]) return true;
+  try {
+    return JSON.parse(fs.readFileSync(settingsFile, 'utf8').replace(/^\uFEFF/, '')).enabledPlugins[key] === true;
+  } catch { return false; }
 }
 
 /**
@@ -466,6 +488,7 @@ module.exports = {
   depsHash,
   getVersion,
   hasMcpServer,
+  isInstalled,
   missingMcpFiles,
   rebuildCache,
   syncNodeModules,

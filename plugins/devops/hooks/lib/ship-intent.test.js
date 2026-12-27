@@ -228,3 +228,45 @@ describe("isDeferredShip", () => {
     expect(isDeferredShip(p)).toBe(false);
   });
 });
+
+// Observed by replaying ~380 dictated prompts through the dispatcher: a
+// keyword anywhere in a short prompt mandated /do-ship, "nicht shippen" included.
+describe("a short prompt that talks about a ship is no order", () => {
+  test.each([
+    // refusals
+    "nicht shippen", "noch nicht shippen", "bitte noch nicht shippen", "erstmal nicht shippen, ich will erst testen",
+    "mach das aber ship es noch nicht", "shippe das noch nicht", "das kann rein, aber noch nicht shippen",
+    "ohne zu shippen", "mach die änderung ohne ship", "shippen erst morgen, jetzt nicht", "warte noch mit shippen",
+    "kein ship", "kein release bitte", "noch kein pr erstellen",
+    "don't ship yet", "do not ship this", "dont ship it", "never ship on fridays",
+    // "fertig" in a sentence
+    "bin gleich fertig", "noch nicht fertig", "mach das menü fertig", "sag bescheid wenn du fertig bist",
+    "der agent ist fertig", "wann wird das fertig",
+    // the noun, and reports about it
+    "warum hat der ship so lange gedauert", "der letzte ship ist kaputt", "seit dem letzten ship geht der login nicht",
+    "der ship hook spinnt", "das shippen dauert zu lange", "was fehlt noch zum shippen", "shippen ging gestern schief",
+    "schreib die release notes", "der letzte release war kaputt", "fix the release script", "the ship model is too dark",
+    "das ship im hangar hat falsche werte", "add a new ship to the fleet list", "der button pr erstellen ist grau",
+    "der server soll die bilder ausliefern",
+    // a question inside, code, quotes, pasted lines, file names
+    "soll ich shippen? sag bescheid", "der befehl `ship it` macht nichts", "er schreibt \"shippen\" in den titel",
+    "aus dem chat:\n> ship it\nwas meint er", "Error: Cannot find module ./ship.js\nwas ist da los",
+  ])("%j", (p) => {
+    expect(isShipIntent(p)).toBe(false);
+  });
+
+  test.each([
+    "bitte shippen", "ok dann ship", "ja mach das und ship", "du kannst das shippen", "ship das jetzt mal", "ship den fix",
+    "nicht lange fackeln, shippen", "kein problem, dann shippen", "sieht nicht schlecht aus, ship it",
+    "ship it, no need to wait for the review", "ship ohne tests", "ohne tests shippen", "vergiss nicht zu shippen",
+    "noch nicht shippen, erst den bug fixen, dann ship", "wie besprochen shippen", "nach dem test shippen",
+    "fertig!", "ok, bin fertig", "fix das und release", "mach ein release", "wenn alles grün ist ship", "mach do-ship",
+  ])("still an order: %j", (p) => {
+    expect(isShipIntent(p)).toBe(true);
+  });
+
+  test("a mere \"ok\" before the ship names no work to do first", () => {
+    for (const p of ["ok dann ship", "kein Problem, dann shippen"]) expect(isDeferredShip(p), p).toBe(false);
+    expect(isDeferredShip("noch nicht shippen, erst den bug fixen, dann ship")).toBe(true);
+  });
+});

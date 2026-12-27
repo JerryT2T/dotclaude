@@ -1,3 +1,4 @@
+import { isStartIntent } from "../../hooks/lib/start-intent.js";
 import { afterEach, describe, expect, test } from "vitest";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -114,24 +115,8 @@ describe("buttonsFor — § 3 table, Buttons column", () => {
   });
 
   test("the Start-app prompt triggers prompt.flow.appstart's start intent (de + en)", () => {
-    const hook = readFileSync(join(import.meta.dirname, "..", "..", "hooks", "user-prompt-submit", "prompt.flow.appstart.js"), "utf8");
-    const start = hook.indexOf("const startKeywords = [");
-    expect(start).toBeGreaterThan(-1);
-    const block = hook.slice(start, hook.indexOf("];", start));
-    // One regex literal per line: `/source/,` — rebuilt exactly as the hook has them.
-    const regexes = block.split("\n").map((l) => l.trim())
-      .filter((l) => l.startsWith("/") && l.endsWith("/,"))
-      .map((l) => new RegExp(l.slice(1, -2)));
-    expect(regexes.length).toBeGreaterThan(3);
-    const sources = regexes.map((re) => re.source);
-    // The specific app-start phrasings, not only the broad "start" catch-all.
-    const de = String.raw`\bstarte?\s+(?:die\s+)?app\b`;
-    const en = String.raw`\brun\s+(?:the\s+)?(?:app|server|dev)\b`;
-    expect(sources).toContain(de);
-    expect(sources).toContain(en);
-    // The hook lowercases and trims the prompt before matching.
-    expect(new RegExp(de).test(APP_START_BUTTON.de.prompt.toLowerCase().trim())).toBe(true);
-    expect(new RegExp(en).test(APP_START_BUTTON.en.prompt.toLowerCase().trim())).toBe(true);
+    // The hook lowercases the prompt before it asks.
+    for (const l of ["de", "en"]) expect(isStartIntent(APP_START_BUTTON[l].prompt.toLowerCase()), l).toBe(true);
   });
 
   test("no guideHandoff, no extra button", () => {
@@ -705,7 +690,7 @@ describe("cardWidgetHtml", () => {
   // is visible in dark mode too.
   test("carries the title as an h3 (16px/500) at the top, before the result lines", () => {
     const html = cardWidgetHtml(baseModel({ title: "Sanduhr nur Fallback" }), "");
-    expect(html).toContain('<h3 class="card-title" style="margin:0 0 4px;font-size:16px;font-weight:500">Sanduhr nur Fallback</h3>');
+    expect(html).toContain('<h3 class="card-title" style="margin:0 0 4px;font-size:16px;font-weight:500;min-width:0">Sanduhr nur Fallback</h3>');
     expect(html.indexOf("card-title")).toBeLessThan(html.indexOf("card-result"));
     expect(html.indexOf("card-surface")).toBeLessThan(html.indexOf("card-title"));
     expect(cardWidgetHtml(baseModel({ title: "" }), "")).not.toContain("card-title");
@@ -715,7 +700,7 @@ describe("cardWidgetHtml", () => {
   // card's state is when the user comes back to it later.
   test("draws the build time top-right only when the model carries one", () => {
     const html = cardWidgetHtml(baseModel({ title: "Zeitstempel", builtAt: "09:05" }), "");
-    expect(html).toMatch(/<div class="card-title-row" style="display:flex;justify-content:space-between[^"]*"><h3 class="card-title" style="margin:0 0 4px;font-size:16px;font-weight:500">Zeitstempel<\/h3><span class="card-time" style="[^"]*">09:05<\/span><\/div>/);
+    expect(html).toMatch(/<div class="card-title-row" style="display:flex;justify-content:space-between[^"]*"><h3 class="card-title" style="margin:0 0 4px;font-size:16px;font-weight:500;min-width:0">Zeitstempel<\/h3><span class="card-time" style="[^"]*">09:05<\/span><\/div>/);
     expect(html).not.toMatch(/class="card-time" style="position/);
     expect(cardWidgetHtml(baseModel({ title: "Zeitstempel" }), "")).not.toContain("card-time");
   });
@@ -1163,6 +1148,17 @@ describe("wrapUpArgs", () => {
 });
 
 describe("shipForeignButtons (#1263)", () => {
+  test("a long repo name never cuts the PR number: the label names the PR the prompt ships", () => {
+    const item = (repo, pr, extra = {}) => ({ repo, pr, ...extra });
+    const de = shipForeignButtons([item("JerryT2T/verse-companion-web", 1234), item(`o/${"x".repeat(60)}`, 98765), item("JerryT2T/verse-companion-web", 77, { dependabot: true })], "de");
+    expect(de.map((b) => b.label)).toEqual([
+      "Shippen verse-companion-web#1234",
+      expect.stringMatching(/^Shippen x+…#98765$/),
+      "Dependabot shippen verse-companion-w…#77",
+    ]);
+    de.forEach((b) => expect(b.label.length).toBeLessThanOrEqual(40));
+  });
+
   const pr = (n, over = {}) => ({ repo: "r", pr: String(n), owner: "", dependabot: false, ...over });
   test("1-2 items: one button each, an owned one routes to its session", () => {
     const b = shipForeignButtons([pr(1, { owner: "local_x" }), pr(2)], "de");

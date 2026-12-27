@@ -209,3 +209,19 @@ describe("used-up window is red unless the reset is near", () => {
     expect(lv(buildBudgetModel(snap("Max", { pct: 100, resetInMinutes: 30 }, WK), 1, 1, ""))["5h"]).toBe("white");
   });
 });
+
+describe("weekly: null — no Wk row, no weekly delta, never 0 %", () => {
+  test("beside a real 5h window only that window shows", () => {
+    const s = snap("Max", REAL5, null);
+    expect(rows(renderUsageMeter(s, 1, null))).toEqual(["5h"]);
+    expect(rows(renderUsageMeterForCard(s, 1, null, ""))).toEqual(["5h"]);
+    expect(buildBudgetModel({ ...s, session: { pct: 70, resetInMinutes: 30 } }, 1, null, "").bars.map((x) => x.label)).toEqual(["5h"]);
+    expect(deltasOf(s, { session: REAL5, weekly: WK }).deltaWk).toBeNull();
+    expect(deltasOf(snap("Max", REAL5, WK), { session: REAL5, weekly: null }).deltaWk).toBeNull();
+  });
+  test("with nothing else to show it says unavailable, not an empty meter", () => {
+    const s = snap("Ultra", IDLE5, null);
+    expect(renderUsageMeter(s, null, null)).toContain("Usage data unavailable");
+    expect(renderUsageMeterForCard(s, null, null, "")).toContain("Usage data unavailable");
+  });
+});

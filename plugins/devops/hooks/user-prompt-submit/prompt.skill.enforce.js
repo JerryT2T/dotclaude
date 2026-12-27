@@ -52,7 +52,7 @@
  *       name is a consumer skill, lib/skill-invocations); for do-run and
  *       do-ship the check is per MODE (`do-run#audit` does not mute a
  *       rethink route), `auto-concept` while a VALID, non-stale
- *       `.claude/concept-active.json` exists (ss.concept.resume's
+ *       a concept state file (lib/concept-state.js) exists (ss.concept.resume's
  *       isValidState + isStale — a leftover copied into a new worktree does
  *       not mute it), auto-polish/auto-harden while strict mode is active,
  *       `auto-fix` in a consumer project when the prompt is about the devops
@@ -245,15 +245,14 @@ function readTail(file, bytes) {
  *  State); the project root is checked too in case the session has since
  *  cd'ed into a subdirectory. */
 function conceptActive(cwd) {
-  const rel = path.join('.claude', 'concept-active.json');
   let R;
   try { R = require('../session-start/ss.concept.resume'); } catch { return false; }
   const live = (dir) => {
     try {
-      const state = JSON.parse(fs.readFileSync(path.join(dir, rel), 'utf8'));
       // Last activity from the durable store, as the resume hook and the
       // card measure it (#426, #563) — not the age of the open alone.
-      return R.isValidState(state) && !R.isStale(state, R.readStore(R.storeDirFor(state.html_path, dir)));
+      return require('../lib/concept-state').list(dir).some(({ state }) =>
+        R.isValidState(state) && !R.isStale(state, R.readStore(R.storeDirFor(state.html_path, dir))));
     } catch {
       return false;
     }

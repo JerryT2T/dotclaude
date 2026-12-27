@@ -64,16 +64,23 @@ describe("treeKey", () => {
     expect(treeKey(dir).treeHash).not.toBe(base);
   });
 
-  test("a same-size edit in the second of the last commit is not missed", () => {
+  test("a rewrite of the same size in the second of the last git add changes the key", () => {
     git("config", "core.trustctime", "false");
-    const then = Math.floor(Date.now() / 1000) - 60;
-    utimesSync(join(dir, "a.txt"), then, then);
+    git("config", "core.checkstat", "minimal");
+    const t = Math.floor(Date.now() / 1000) - 60;
+    const file = join(dir, "a.txt");
+    utimesSync(file, t, t);
     git("add", "--renormalize", "a.txt");
     git("update-index", "--refresh");
-    writeFileSync(join(dir, "a.txt"), "two\n");
-    utimesSync(join(dir, "a.txt"), then, then);
-    utimesSync(join(dir, ".git", "index"), then, then);
-    expect(treeKey(dir).treeHash).not.toBe(git("rev-parse", "HEAD^{tree}"));
+    utimesSync(join(dir, ".git", "index"), t, t);
+    writeFileSync(file, "two\n");
+    utimesSync(file, t, t);
+    const key = treeKey(dir);
+    expect(key.method).toBe("worktree");
+    git("add", "-A");
+    git("commit", "-q", "-m", "c2");
+    expect(git("show", "HEAD:a.txt")).toBe("two");
+    expect(key.treeHash).toBe(git("rev-parse", "HEAD^{tree}"));
   });
 
   test("outside a git repo → null", () => {

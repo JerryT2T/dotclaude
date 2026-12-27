@@ -70,6 +70,11 @@
  *   (#996) — keyed per session, dropped on compaction, and a lost marker
  *   sends the line again, so every failure mode errs toward sending.
  *
+ *   In a claude.ai cloud container the same detached script asks the CLI instead
+ *   of Edge (scripts/cloud-usage.js, about 670 Haiku tokens): the profile check
+ *   does not apply, cooldown and failure backoff do. Still never awaited: the
+ *   start says "unknown" and prompt.cloud.state says the figure once it is there.
+ *
  *   A scraper failure rewrites the snapshot with `_cached` + `_failureReason`
  *   but the OLD timestamp, so the line reports the failure instead of
  *   "refreshing" and no new scraper is started inside FAILURE_BACKOFF_MS
@@ -84,6 +89,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
+const { isCloud } = require('./environment');
 const { PLANS, PLAN_IDS, FABLE, planId, planLabel, fiveHourWindow } = require('./plan');
 
 const STALE_MS = 3 * 60 * 60 * 1000; // snapshot older than 3 h → flagged (still used unless its window reset)
@@ -289,6 +295,7 @@ function readBudget({ home = os.homedir(), nowMs = Date.now(), env = process.env
 
   const b = {
     plan, tier, stale,
+    fromCli: live.source === 'cli', // a cloud container's reading (scripts/cloud-usage.js)
     ageMinutes: ageMs == null ? null : Math.round(ageMs / 60_000),
     fivePct: five.pct, weeklyPct: week.pct, fiveApplies: fw.applies,
     // The scoped Fable share never changes the class (it is part of the week, which
@@ -337,7 +344,8 @@ function maybeRefreshUsage(b, { home = os.homedir(), nowMs = Date.now(), env = p
   // Only where the scraper has run before — a host without the dedicated
   // Edge profile (never ran a manual usage refresh; the eval sandbox's fresh HOME) must
   // not start launching browsers from a hook.
-  try { if (!fs.statSync(path.join(home, '.claude', 'edge-usage-profile')).isDirectory()) return false; } catch { return false; }
+  // The cloud reading needs no profile.
+  if (!isCloud(env)) try { if (!fs.statSync(path.join(home, '.claude', 'edge-usage-profile')).isDirectory()) return false; } catch { return false; }
   try {
     const last = Number(fs.readFileSync(REFRESH_MARKER, 'utf8'));
     if (Number.isFinite(last) && nowMs - last < REFRESH_COOLDOWN_MS) return false;
@@ -376,12 +384,14 @@ function budgetLine(b) {
       ` · week ${b.weeklyPct == null ? '?' : b.weeklyPct + '%'}` +
       (b.weeklyResetInMinutes != null && b.binding === 'week' ? ` (reset ${Math.round(b.weeklyResetInMinutes / 60)} h)` : '');
   const note = resetNote(b);
-  const parts = [`[budget] ${planTxt}${note ? ' · ' + note : ''} · ${usage}${b.stale && b.fivePct != null ? ' · stale' : ''} → ${b.cls}`];
+  const parts = [`[budget] ${planTxt}${note ? ' · ' + note : ''} · ${usage}${b.stale && (b.fivePct != null || (b.fromCli && b.weeklyPct != null)) ? ' · stale' : ''} → ${b.cls}`];
   const fable = fableSuffix(b);
   if (fable) parts.push(fable);
-  if (b.refreshFailed) parts.push(`(refresh failed: ${b.refreshFailed} — say "refresh usage" to log in once)`);
+  if (b.refreshFailed && b.fromCli) parts.push(`(reading failed: ${b.refreshFailed})`);
+  else if (b.refreshFailed) parts.push(`(refresh failed: ${b.refreshFailed} — say "refresh usage" to log in once)`);
   else if (b.refreshing) parts.push('(snapshot refreshing — the per-prompt budget line has the live class)');
   if (b.override) parts.push('(env override)');
+  else if (b.tier === 'unknown' && b.fromCli && b.weeklyPct != null) parts.push('(the cloud reading names no plan: thresholds of Max)');
   else if (b.tier === 'unknown') parts.push('(no plan info — asks once before parallel)');
   // The positive signal names what it outranks — the transcript may still
   // carry "You've hit your weekly limit" or the model's own earlier plan text.

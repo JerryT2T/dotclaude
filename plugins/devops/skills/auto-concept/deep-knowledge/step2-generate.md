@@ -6,7 +6,7 @@ Engine source, localisation, design defaults, panel layout and anatomy, interact
 
 Mock CSS in a round's `<style>` is namespaced per design (`.d1-…`) and never
 names an engine chrome class — the panel, FABs, dock, tabs and frames belong
-to the engine's head stylesheet (templates-design-wiring.md § Design layout rules → Mock
+to the engine's head stylesheet (templates-design-screens.md → Mock
 CSS is namespaced; gate P32, #400).
 
 The page's **engine** — the Kompass panel skeleton, § Layout CSS, § Section

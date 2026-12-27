@@ -115,7 +115,7 @@ tools and the chip ×, and keeps toggle, tabs, collapse, search and filters brow
 written). A `submitted` that is missing **or incomplete** (no `cells`, or a matrix key
 missing) is treated as missing: the proposal is shown behind a prepended
 `div.map-error[role=alert]` (`map.frozen_missing`) and gate rule M9
-(validation-gate.md § Mappings) fails the page — silently presenting the proposal as the user's decision is the one outcome this
+(validation-gate-phase2.md § Mappings) fails the page — silently presenting the proposal as the user's decision is the one outcome this
 construct must never produce. Frozen sections contribute no `mappings[]` entry.
 
 ### Authoring rule

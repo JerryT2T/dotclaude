@@ -1,7 +1,7 @@
 'use strict';
 /**
  * @module scripts/lib/desktop-notify
- * @version 0.1.0
+ * @version 0.2.0
  * @plugin devops
  * @description One desktop notification from a background node job — Windows
  *   toast (PowerShell + WinRT, no module needed), macOS `osascript`, Linux
@@ -10,7 +10,7 @@
  *   into a script, so a repo or branch name cannot inject code.
  */
 
-const { spawnSync } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 
 const TIMEOUT = 15_000;
 
@@ -32,6 +32,22 @@ function clip(s, n) {
   return v.length > n ? `${v.slice(0, n - 1)}…` : v;
 }
 
+/** The process that shows `{title, body}`: the text is data (env or argv), never part of a script. */
+function notifyCommand(msg, platform = process.platform) {
+  const title = clip(msg && msg.title, 80) || 'devops';
+  const body = clip(msg && msg.body, 240);
+  if (platform === 'win32') {
+    return {
+      cmd: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', WIN_TOAST],
+      opts: { env: { ...process.env, DEVOPS_NOTIFY_TITLE: title, DEVOPS_NOTIFY_BODY: body } },
+    };
+  }
+  if (platform === 'darwin') {
+    return { cmd: 'osascript', args: ['-e', 'on run argv', '-e', 'display notification (item 2 of argv) with title (item 1 of argv)', '-e', 'end run', title, body], opts: {} };
+  }
+  return { cmd: 'notify-send', args: ['--app-name=devops', title, body], opts: {} };
+}
+
 /**
  * Show `{title, body}`.
  * @param {{title:string, body:string}} msg
@@ -39,26 +55,24 @@ function clip(s, n) {
  * @returns {boolean} shown
  */
 function notify(msg, io = {}) {
-  const platform = io.platform || process.platform;
   const run = io.run || ((cmd, args, opts) => spawnSync(cmd, args, { timeout: TIMEOUT, windowsHide: true, stdio: 'ignore', ...opts }));
-  const title = clip(msg && msg.title, 80) || 'devops';
-  const body = clip(msg && msg.body, 240);
   try {
-    if (platform === 'win32') {
-      const r = run('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', WIN_TOAST], {
-        env: { ...process.env, DEVOPS_NOTIFY_TITLE: title, DEVOPS_NOTIFY_BODY: body },
-      });
-      return !!r && r.status === 0;
-    }
-    if (platform === 'darwin') {
-      const r = run('osascript', ['-e', 'on run argv', '-e', 'display notification (item 2 of argv) with title (item 1 of argv)', '-e', 'end run', title, body]);
-      return !!r && r.status === 0;
-    }
-    const r = run('notify-send', ['--app-name=devops', title, body]);
+    const { cmd, args, opts } = notifyCommand(msg, io.platform);
+    const r = run(cmd, args, opts);
     return !!r && r.status === 0;
   } catch {
     return false;
   }
 }
 
-module.exports = { notify, WIN_TOAST };
+/** The same without waiting, for a hook: nobody learns whether it was shown. */
+function notifyDetached(msg, io = {}) {
+  try {
+    const { cmd, args, opts } = notifyCommand(msg, io.platform);
+    const child = (io.spawn || spawn)(cmd, args, { detached: true, windowsHide: true, stdio: 'ignore', ...opts });
+    child.on('error', () => { /* no notifier on this machine */ });
+    child.unref();
+  } catch { /* best effort */ }
+}
+
+module.exports = { notify, notifyDetached, notifyCommand, WIN_TOAST };

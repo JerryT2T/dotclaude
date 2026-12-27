@@ -227,7 +227,7 @@ describe("concept layer", () => {
     expect(conceptWhat("implementing", [{ name: "devops:builder" }], "de"))
       .toBe("in Implementierung. Agent `devops:builder` arbeitet");
     expect(conceptWhat("implementing", [{ name: "devops:builder" }], "en"))
-      .toBe("in implementation. agent `devops:builder` is working");
+      .toBe("in implementation. Agent `devops:builder` is working");
   });
 
   it("several items follow as counts per class, biggest unit first", () => {

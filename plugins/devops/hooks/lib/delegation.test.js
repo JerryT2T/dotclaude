@@ -77,3 +77,11 @@ describe("readDelegation", () => {
     expect(fs.existsSync(path.join(home, ".claude", "delegation.json"))).toBe(false);
   });
 });
+
+describe("readDelegation with a payload of the wrong type", () => {
+  test("a non-string cwd reads as the process cwd", () => {
+    for (const cwd of [5, {}, null, ["x"]]) {
+      expect(() => readDelegation({ cwd, env: {} })).not.toThrow();
+    }
+  });
+});

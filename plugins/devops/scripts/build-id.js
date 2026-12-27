@@ -54,21 +54,29 @@ const EXCLUDE = [
   'BUILDLOG.md',
 ];
 
+function folderState(dir) {
+  try {
+    if (fs.lstatSync(dir.replace(/\/$/, '')).isSymbolicLink()) return fs.readlinkSync(dir.replace(/\/$/, ''));
+    return execSync('git rev-parse HEAD', { windowsHide: true, cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch { return ''; }
+}
+
 const pathspecs = EXCLUDE.map(p => `:(exclude)${p}`);
 
 try {
-  // List source files (tracked + untracked, excluding gitignored)
+  // List source files (tracked + untracked, excluding gitignored). -z: without it git
+  // quotes a name with an umlaut, and that file counted as deleted for good.
   const filesRaw = execSync(
-    `git ls-files --cached --others --exclude-standard -- . ${pathspecs.map(p => `"${p}"`).join(' ')}`,
+    `git ls-files -z --cached --others --exclude-standard -- . ${pathspecs.map(p => `"${p}"`).join(' ')}`,
     { windowsHide: true, encoding: 'utf8', maxBuffer: 10 * 1024 * 1024 }
-  ).trim();
+  );
 
   if (!filesRaw) {
     process.stdout.write('0000000\n');
     process.exit(0);
   }
 
-  const listed = filesRaw.split('\n').filter(Boolean).sort();
+  const listed = filesRaw.split('\0').filter(Boolean).sort();
 
   // `git ls-files --cached` still lists a tracked file that was deleted in the
   // working tree but not staged; `git hash-object --stdin-paths` then fails on
@@ -77,11 +85,13 @@ try {
   // the deletion itself still moves the build id.
   const files = [];
   const missing = [];
-  for (const f of listed) (fs.existsSync(f) ? files : missing).push(f);
-
-  if (!files.length && !missing.length) {
-    process.stdout.write('0000000\n');
-    process.exit(0);
+  // A submodule, a nested repository or a link to a folder is one entry git
+  // cannot hash as a file: it counts with its name and commit / link target.
+  const folders = [];
+  for (const f of listed) {
+    if (!fs.existsSync(f)) missing.push(f);
+    else if (fs.statSync(f).isDirectory()) folders.push(`${f} ${folderState(f)}`);
+    else files.push(f);
   }
 
   // Hash each file's content via git (reads from working tree)
@@ -95,7 +105,7 @@ try {
 
   // Combine all hashes into a single deterministic hash
   const combined = execSync('git hash-object --stdin', { windowsHide: true,
-    input: missing.length ? `${hashes}\ndeleted:${missing.join('\n')}` : hashes,
+    input: hashes + (missing.length ? `\ndeleted:${missing.join('\n')}` : '') + (folders.length ? `\nfolders:${folders.join('\n')}` : ''),
     encoding: 'utf8',
   }).trim();
 

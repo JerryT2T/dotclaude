@@ -136,7 +136,7 @@ the `redteam` agent in Wave 0.
 1. **No cleanup before confirmed merge.** Cleanup only after PR merge succeeds.
 2. **No ship with dirty state.** Pre-flight gate blocks when uncommitted files exist.
 3. **Never delete what isn't merged.** Branch deletion only after commits are on main.
-4. **Session-end protection.** `stop.ship.guard` warns about uncommitted changes.
+4. **Session-end protection.** `stop.session.autosave` snapshots uncommitted or unpushed work of a session worktree to a local branch.
 
 ## Subagent Obligations
 
@@ -159,7 +159,7 @@ Subagents inherit all output contracts:
   pickup waker) are infrastructure, never `pending`; the guard ignores them.
   Real content agents still go into `pending` and are folded into that line.
   Pass `cwd` too — the card then prints the page's `http://localhost:{port}/…`
-  link above the CTA, read from `.claude/concept-active.json`.
+  link above the CTA, read from the concept's state file.
 - **A card rendered while `/do-batch` is collecting says so by itself**:
   with `cwd` passed, the card reads `.claude/batch-mode.json` and swaps its CTA
   for "👉 ➜ 📚 sammelt — {n} Einträge", with the next prompt's fate as context

@@ -35,7 +35,7 @@ This prevents the historical failure mode where lokal grün + merge → CI rot a
 Merge the PR via the GitHub API:
 
 - Strategy: squash merge
-- Pass `--delete-branch` to request remote branch deletion
+- The remote branch is deleted after the merge, pinned to the merged head; one that moved on stays
 - Verify remote branch is gone: `git ls-remote --heads origin <branch>`
 - If branch persists (API hiccup), cleanup step 3 handles it as a fallback
 
@@ -96,7 +96,10 @@ found -> `tagHandoff` with a `workflowNote`. No workflow -> `tagHandoff` with a
 starts `.github/workflows/promote-tag.yml` (`workflow_dispatch`, which the proxy
 allows) instead of pushing, and waits for the tags (`workflowPollAttempts` x
 `workflowPollDelayMs`) -> `tagCreatedBy: "ci"`. The workflow re-tags the same
-commit and, for stable, creates the GitHub Release. No workflow on the default
+commit and, for stable, creates the GitHub Release. A tag set in CI starts no
+`on: push: tags` workflow, so `promote-tag.yml` starts the repo's own release or
+build workflow on the tag, and that one publishes the release; it needs a
+`workflow_dispatch` trigger, else nothing is promoted (`error` names the file). No workflow on the default
 branch, or no tags in time -> `success: false` with `missing` and a
 `promoteHandoff` (`commands`, `reason`, `setupOffer`). A local session pushes
 the tags itself, as before.
@@ -112,9 +115,10 @@ literal tag prefix (`alpha/` when the repo has `alpha/vX.Y.Z` tags, else none)
 the default branch of origin and the repo's JSON version file (`.claude-plugin/plugin.json`, else
 `package.json`), and prints JSON. Exit 1 means nothing was
 written, `reason` and `promote.reason` say why: an existing tag-on-version workflow is never overwritten, and
-a repo without a JSON version file is refused. Report the reason, do not improvise.
+a repo without a JSON version file is refused, and so is one whose workflow starts on the tag to be set but has no `workflow_dispatch` (a tag set in CI starts nothing by itself; `tag-on-version.yml` starts it on the tag). Report the reason, do not improvise.
 
-A repo with ring tags: it also writes `.github/workflows/promote-tag.yml`; `written` lists the new files. Once merged, the first run also sets the tag
+A repo with ring tags: it also writes `.github/workflows/promote-tag.yml` (refused while a workflow that starts on `v*` tags has no
+`workflow_dispatch`: add the trigger first, `promote.reason` names the file); `written` lists the new files. Once merged, the first run also sets the tag
 of the current version when it is missing.
 
 When `written` is not empty, land the files like any change: a `chore/tag-workflow` branch, one

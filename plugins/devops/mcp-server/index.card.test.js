@@ -1342,6 +1342,11 @@ describe("render_completion_card — every input. field lands somewhere", () => 
       concept: { phase: "implementing" },
     });
     expect(en).toMatch(/^## ⏳ 🧭 Concept — in implementation — I will report back$/m);
+    const one = await cardText({
+      variant: "ready", summary: "x", lang: "en", session_id: "test-fields-concept-en-one",
+      concept: { phase: "implementing" }, pending: [{ name: "devops:builder", doing: "x" }],
+    });
+    expect(one).toMatch(/^## ⏳ 🧭 Concept — in implementation\. Agent `devops:builder` is working — I will report back$/m);
   });
 
   // #637: the page link reads as a call to act on the page — it belongs only
@@ -1750,10 +1755,10 @@ describe("render_completion_card — armed batch carries the how-to", () => {
       expect(de).toMatch(/^## 👉 📚 Batch — sammelt — 1 Eintrag$/m);
       expect(de).toMatch(/1 Notiz · nächster Prompt wird Notiz #2 · "go" löst aus/);
       expect(de).toMatch(/^1\. Sammeln: jeder Prompt ohne Marker wird Notiz/m);
-      expect(de).toMatch(/^2\. Umsetzen: „go <text>" oder \/do-batch go/m);
+      expect(de).toMatch(/^2\. Umsetzen: „go \\<text>" oder \/do-batch go/m);
       expect(de).toMatch(/^3\. Stoppen: \/do-batch off \(Notizen bleiben\) · Auto-Ende nach 8 h oder 100 Notizen$/m);
       const en = await cardText({ variant: "analysis", summary: "x", lang: "en", cwd, session_id: "test-batch-guide-en" });
-      expect(en).toMatch(/^2\. Execute: "go <text>" or \/do-batch go/m);
+      expect(en).toMatch(/^2\. Execute: "go \\<text>" or \/do-batch go/m);
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }

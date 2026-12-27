@@ -11,6 +11,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { notStartable, tagStartersIn } from "./tag-triggers.js";
 
 export const WORKFLOW_PATH = ".github/workflows/tag-on-version.yml";
 export const PROMOTE_PATH = ".github/workflows/promote-tag.yml";
@@ -88,6 +89,8 @@ export function scaffoldTagWorkflow(o = {}) {
   const tags = o.tags || listTags(cwd);
   if (!tags) return { ok: false, reason: "origin did not answer, so its tags and the tag prefix are unknown; try again" };
   const prefix = detectTagPrefix(tags);
+  const stuck = notStartable(tagStartersIn(cwd, [`${prefix}v1.2.3`]), "tag-on-version.yml");
+  if (stuck) return { ok: false, reason: `${stuck}, then set it up again` };
   const source = readFileSync(TEMPLATE, "utf8").replaceAll("\r\n", "\n");
   const withPrefix = source.replace(/^( {2}TAG_PREFIX: )""$/m, `$1"${prefix}"`);
   const out = withPrefix.replace(/^( {2}VERSION_FILE: )"[^"\n]*"$/m, `$1"${versionFile}"`);
@@ -103,7 +106,9 @@ export function scaffoldTagWorkflow(o = {}) {
 
 /**
  * Write promote-tag.yml, the beta/stable half. Only for a repo with ring tags;
- * never overwrites. The template needs no filling: it reads the default branch at run time.
+ * never overwrites, and refuses while a workflow of the repo that builds on a pushed version tag
+ * cannot be started by hand: the promotion would publish the version without that build.
+ * The template needs no filling: it reads the default branch at run time.
  * @param {{ cwd?: string, tags?: string[] }} [o]
  * @returns {{ ok: true, path: string } | { ok: false, reason: string, existing?: string }}
  */
@@ -114,6 +119,8 @@ export function scaffoldPromoteWorkflow(o = {}) {
   const tags = o.tags || listTags(cwd);
   if (!tags) return { ok: false, reason: "origin did not answer, so its tags are unknown; try again" };
   if (!detectTagPrefix(tags)) return { ok: false, reason: "no alpha/vX.Y.Z tags: the repo has no channels to promote between" };
+  const stuck = notStartable(tagStartersIn(cwd, ["beta/v1.2.3", "stable/v1.2.3", "v1.2.3"]));
+  if (stuck) return { ok: false, reason: `${stuck}, then set it up again` };
   mkdirSync(join(cwd, ".github", "workflows"), { recursive: true });
   writeFileSync(target, readFileSync(PROMOTE_TEMPLATE, "utf8").replaceAll("\r\n", "\n"), { flag: "wx" });
   return { ok: true, path: PROMOTE_PATH };

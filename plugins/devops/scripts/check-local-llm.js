@@ -17,7 +17,7 @@
  *     - "high"    → delegate proactively (boilerplate + simple logic)
  *     - "medium"  → pure boilerplate only
  *     - "low"     → ready:false override; MCP enforces the gate too
- *     - "pending" → cache missing or running; treat as MEDIUM
+ *     - "pending" → cache missing, running, stale or for another model; treat as MEDIUM
  *
  *   The result is cached on disk for 30 seconds so parallel agents hitting
  *   this script do not all probe AnythingLLM simultaneously. Cache path:
@@ -121,7 +121,11 @@ function emit(obj) {
   try {
     const tierCache = require(path.join(libDir, 'anythingllm-tier-cache.js'));
     const cache = tierCache.readCache();
-    if (cache && cache.tier) tier = cache.tier;
+    if (cache) {
+      // A result for another model or past its age says nothing; an unreadable model keeps it.
+      const info = await http.getWorkspace(baseUrl, apiKey, workspaceSlug);
+      if (tierCache.isValid(cache, (info.ok && info.workspace?.chatModel) || cache.model)) tier = cache.tier;
+    }
   } catch { /* tier optional, fall back to pending */ }
 
   if (tier === 'low') {

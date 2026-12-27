@@ -201,6 +201,8 @@ describe("#9 command gaps (colleague turn)", () => {
     "gh api -X DELETE repos/o/r/git/refs/heads/main",
     "gh api --method DELETE repos/o/r/git/refs/heads/main",
     "gh api --method=DELETE repos/o/r/releases/1",
+    "gh api repos/o/r/git/refs/heads/x -X=DELETE",
+    "gh api -iXDELETE repos/{owner}/{repo}/git/refs/heads/x",
   ];
   test.each(blocked)("blocked: %s", (command) => {
     expect(rights.destructiveReason(command, process.cwd()), command).toBeTruthy();
@@ -313,6 +315,18 @@ describe("review: tag pushes without a name, and a case-insensitive PowerShell f
     for (const c of ["remove-item -recurse C:\repo", "REMOVE-ITEM -Recurse x", "RD /s x", "Del /s x", "Git push --force", "RM -rf x"]) expect(re.test(c), c).toBe(true);
     expect(re.test("npm test")).toBe(false);
   });
+  test("a workflow start over the GitHub MCP tool or curl reaches the hook", () => {
+    const manifest = JSON.parse(fs.readFileSync(here("../dispatch/manifest.json"), "utf8"));
+    const groups = manifest.hooks.PreToolUse.filter((g) => g.hooks.some((h) => /pre\.thread\.rights/.test(h.command)));
+    const tool = "mcp__github__actions_run_trigger";
+    expect(groups.some((g) => new RegExp(`^(?:${g.matcher})$`).test(tool))).toBe(true);
+    const filter = new RegExp(groups.flatMap((g) => g.hooks).find((h) => /pre\.thread\.rights/.test(h.command) && h.commandFilter).commandFilter);
+    for (const c of ["curl -X POST u", "Invoke-RestMethod u", "IRM u", "wget u"]) expect(filter.test(c), c).toBe(true);
+    const call = { tool_name: tool, tool_input: { method: "run_workflow", workflow_id: "promote-tag.yml" } };
+    expect(run(RIGHTS, [user(LONG_RELAY)], call).status).toBe(2);
+    expect(run(RIGHTS, [user(PERSON)], call).status).toBe(0);
+  });
+
   test("both manifest entries of the guard fail closed", () => {
     const manifest = JSON.parse(fs.readFileSync(here("../dispatch/manifest.json"), "utf8"));
     const entries = manifest.hooks.PreToolUse.flatMap((g) => g.hooks).filter((h) => /pre\.thread\.rights/.test(h.command));

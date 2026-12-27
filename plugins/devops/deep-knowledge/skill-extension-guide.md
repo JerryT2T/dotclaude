@@ -296,7 +296,7 @@ node "{PLUGIN_ROOT}/scripts/session-open-tracker.js" track \
   (e.g. `concept`, `prototype`, `mockup`, `report`). Pick whatever makes
   the trail readable.
 
-`/do-ship` Step 5c invokes the tracker's `reopen-main` subcommand
+`/do-ship` Step 5b invokes the tracker's `reopen-main` subcommand
 after `ship_cleanup` removes the worktree:
 
 ```bash

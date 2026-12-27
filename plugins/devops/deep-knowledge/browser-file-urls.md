@@ -74,7 +74,7 @@ can re-open it from the equivalent main-repo path post-cleanup:
 ```bash
 start msedge "file:///$(cygpath -m "$ABS_PATH")"
 
-# Track the open so /do-ship Step 5c can re-open from main repo after
+# Track the open so /do-ship Step 5b can re-open from main repo after
 # ship_cleanup nukes the worktree.
 node "{PLUGIN_ROOT}/scripts/session-open-tracker.js" track \
   "$(cygpath -w "$ABS_PATH")" \
@@ -83,7 +83,7 @@ node "{PLUGIN_ROOT}/scripts/session-open-tracker.js" track \
 
 `cygpath -w` produces the Windows-style absolute path (`C:\Users\…`) the
 tracker compares against the worktree root. The `--context` flag is
-optional but useful in `/do-ship` Step 5c logs (`concept`,
+optional but useful in `/do-ship` Step 5b logs (`concept`,
 `autonomous-report`, `repo-health`, etc.).
 
 ## Files handed to the user (issue #595)

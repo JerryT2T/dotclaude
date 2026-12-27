@@ -59,7 +59,7 @@ function nextSeen(seen, stale, now = Date.now()) {
 
 /** The additionalContext for `stale`, or null. */
 function buildContext(stale) {
-  if (!stale.length) return null;
+  if (!stale.length || require('../lib/environment').isCloud()) return null;
   const rows = stale.slice(0, MAX_LISTED).map((s) => `  ${JSON.stringify(s.title)} → ${JSON.stringify(s.next)}`);
   return [
     '[ss.title.sweep] Desktop app only, once, silently, in this turn\'s first tool batch: these sessions still',

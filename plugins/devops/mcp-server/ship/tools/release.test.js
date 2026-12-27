@@ -538,7 +538,7 @@ describe("ship_release — #207 parallel-change data-loss guards", () => {
 
   test("brand-new branch (no remote-tracking ref) falls back to a bare lease", async () => {
     gitLib.git.mockImplementation((cmd) =>
-      cmd.includes("ls-remote --tags") ? "abc\trefs/tags/v1.0.0" : "",
+      cmd.includes("ls-remote --tags") ? "abc\trefs/tags/v1.0.0" : cmd.startsWith("diff") ? null : "",
     );
     // rev-parse --verify --quiet exits non-zero when the ref is absent → gitArgs
     // throws → treated as "no remote-tracking ref yet" → bare lease.
@@ -1374,7 +1374,7 @@ describe("ship_release — remote branch deletion in worktrees (#442)", () => {
     expect(res.merged).toBe("main");
     expect(ghLib.mergePR).toHaveBeenCalledWith(42, "main", expect.anything(), expect.objectContaining({ skipDeleteBranch: true }));
     expect(ghLib.deleteRemoteBranch).toHaveBeenCalledTimes(1);
-    expect(ghLib.deleteRemoteBranch).toHaveBeenCalledWith("feature-x", expect.anything());
+    expect(ghLib.deleteRemoteBranch).toHaveBeenCalledWith("feature-x", expect.objectContaining({ expectSha: ghLib.mergePR.mock.calls[0][3].headSha }));
     expect(res.remoteBranchDeleted).toBe(true);
     expect(res.remoteBranchWarning).toBeUndefined();
     expect(updateRefCalls()).toEqual([["update-ref", "-d", "refs/remotes/origin/feature-x"]]);
@@ -1392,7 +1392,7 @@ describe("ship_release — remote branch deletion in worktrees (#442)", () => {
     expect(sub.pruneMergedSubBranches).not.toHaveBeenCalled();
   });
 
-  test("non-worktree ship: gh deletes the branch with the merge, no separate delete", async () => {
+  test("non-worktree ship: mergePR deletes the branch with the merge, no separate delete", async () => {
     gitLib.isWorktree.mockReturnValue(false);
     const res = await handler(params());
     expect(res.success).toBe(true);
@@ -1414,6 +1414,14 @@ describe("ship_release — remote branch deletion in worktrees (#442)", () => {
     expect(updateRefCalls()).toEqual([]);
     // The ring tag still happens — tag trouble and branch trouble never fail a landed merge.
     expect(res.tag).toBe("alpha/v1.0.0");
+  });
+
+  test("a branch that moved after the merge is named as unshipped work, not as a leftover", async () => {
+    gitLib.isWorktree.mockReturnValue(true);
+    ghLib.deleteRemoteBranch.mockReturnValue({ ok: false, moved: true, error: "origin/feature-x got commits after the merge" });
+    const res = await handler(params());
+    expect(res).toMatchObject({ success: true, remoteBranchDeleted: false, remoteBranchWarning: expect.stringMatching(/not in main: ship them/) });
+    expect(updateRefCalls()).toEqual([]);
   });
 
   test("only the head is deleted — the base of a hierarchical merge is never touched", async () => {
@@ -1861,7 +1869,7 @@ describe("channel state (M2)", () => {
       if (args[0] === "ls-remote" && args.length === 3) {
         return ["a\trefs/tags/alpha/v1.0.0", "b\trefs/tags/alpha/v0.9.0", "c\trefs/tags/beta/v0.8.0", "d\trefs/tags/stable/v0.7.0"].join("\n");
       }
-      return "";
+      return args[0] === "diff" ? null : "";
     });
     const res = await handler(params());
     gitLib.gitTry.mockReset();

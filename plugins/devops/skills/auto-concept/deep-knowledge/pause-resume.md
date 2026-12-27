@@ -13,15 +13,15 @@ goes before the bridge:
 1. `TaskStop` the keepalive pulser and the pickup waker (their background task
    ids from Step 3 / the last resume).
 2. `CronDelete <cron_id>` - only if the state file names a legacy cron.
-3. Mark the state file, read-modify-write so owner, `baseline_sha` and every
-   other field stay:
+3. Mark the state file (owner, `baseline_sha` and every other field stay, other
+   open concepts are not touched):
    ```bash
-   node -e "const f='.claude/concept-active.json',fs=require('fs');const s=JSON.parse(fs.readFileSync(f,'utf8'));if(!s.owner||s.owner===process.argv[1]){s.paused_at=new Date().toISOString();fs.writeFileSync(f,JSON.stringify(s,null,2))}" "$OWNER"
+   node {PLUGIN_ROOT}/scripts/concept-open.js pause --state "$STATE" --owner "$OWNER"
    ```
 4. `curl -s -X POST http://localhost:$PORT/shutdown > /dev/null 2>&1 || true`.
 
 Keep the page, the decisions file, the durable store and
-`concept-active.json`. While `paused_at` is set, `ss.concept.resume` prints a
+the state file. While `paused_at` is set, `ss.concept.resume` prints a
 one-line resume hint on every session start and compact and relaunches
 nothing; the 24 h prune never touches a paused concept; the completion card
 shows no concept link and no compass; strict mode bound to the concept is
@@ -37,7 +37,9 @@ session, or paused) relaunches nothing. `ss.concept.resume` writes
 *<title>* ist noch offen (Runde N, zuletzt <time>). Fortsetzen?“ with
 **Fortsetzen** (sends `Konzept <slug> fortsetzen`), **Später** (hides the row
 for this session, keeps everything) and **Abschließen** (sends `Konzept <slug>
-abschließen` → the Step 6 close-out). Fortsetzen = the resume below plus the
+abschließen` → the Step 6 close-out). The band has room for one concept: with
+several open, it asks about the newest and the hint tells the session to offer the
+others in its first reply. Fortsetzen = the resume below plus the
 pending read and the page opened in the browser; delete the offer file first.
 An unprocessed submission still takes the recovery path at once (it must not
 wait for a click); without the mod the #348 relaunch and the paused hint stay.

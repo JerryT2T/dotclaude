@@ -237,3 +237,15 @@ describe("AUD-011 R5: a list led by a work verb tracks every number", () => {
     expect(issueRefs('it printed "[issue-status] Tracked issues this session: #530, #409, #431, #469"')).toEqual(NONE);
   });
 });
+
+describe("work the user takes away, and numbers of other things", () => {
+  test.each(["nicht an #12 arbeiten", "fix #12 nicht", "schließ issue #15 nicht", "don't fix #12", "fehler in zeile #12",
+    "bild #2 ist unscharf", "antwort #1 gefällt mir"])("%s → nothing", (p) => {
+    expect(issueRefs(p)).toEqual(NONE);
+  });
+  test("a negation of something else stays a request", () => {
+    expect(issueRefs("der login geht nicht, fix #12").track).toEqual(["12"]);
+    expect(issueRefs("fix #12, das geht nicht").track).toEqual(["12"]);
+    expect(issueRefs("#12 geht noch nicht").track).toEqual(["12"]);
+  });
+});

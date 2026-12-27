@@ -384,8 +384,10 @@ async function waitUntilQuiet({ quietMin = 4, intervalSec = 30, capMin = 120 } =
     if (res.active.length) quietSince = 0;
     else if (!quietSince) quietSince = t;
     if (quietSince && t - quietSince >= quietMin * 60_000) return { active: [], capped: false, waitedMin: Math.round((t - start) / 60_000) };
-    if (t >= deadline) return { active: res.active, capped: res.active.length > 0, waitedMin: Math.round((t - start) / 60_000) };
-    await sleep(Math.min(intervalSec * 1000, Math.max(1000, deadline - t)));
+    // A quiet stretch that began before the cap is watched to its end: a session between two turns is not done.
+    if (t >= deadline && res.active.length) return { active: res.active, capped: true, waitedMin: Math.round((t - start) / 60_000) };
+    const until = quietSince ? quietSince + quietMin * 60_000 : deadline;
+    await sleep(Math.min(intervalSec * 1000, Math.max(1000, until - t)));
     res = check({ ...deps, cache, now: now() });
   }
 }
@@ -426,9 +428,10 @@ async function main(argv) {
   }
 }
 
-if (require.main === module) main(process.argv.slice(2)).then(c => process.exit(c));
-
 module.exports = {
   check, waitUntilQuiet, verdictFor, parseTail, cronFireAt, readRecords, indexTranscripts, transcriptOf, shortName, projectOf, cwdOfTail, selfIdsFrom,
   EXIT_ACTIVE, STALL_MS, TASK_QUIET_MS, ASK_GRACE_MS, SOON_MS, FRESH_MS, WAITER_RE,
 };
+
+// After the exports: check() reads burn-activity.js, which requires this module back.
+if (require.main === module) main(process.argv.slice(2)).then(c => process.exit(c));

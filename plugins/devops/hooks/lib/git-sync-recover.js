@@ -76,6 +76,9 @@ function gitRunner({ cwd, timeoutMs, env }) {
         encoding: 'utf8',
         timeout: timeoutMs,
         input: o.input,
+        // Node's 1 MB default is a path list of some 10,000 files; past it the
+        // call "fails" and a big merge would be skipped for good.
+        maxBuffer: 256 * 1024 * 1024,
         stdio: ['pipe', 'pipe', 'pipe'],
         windowsHide: true,
       });
@@ -140,6 +143,24 @@ function firstErrorLine(stderr, max = 160) {
   const lines = String(stderr || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
   const line = lines.find(l => /^(fatal|error):/i.test(l)) || lines[0] || '';
   return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+}
+
+/**
+ * The files git named when it refused a merge before writing anything
+ * ("… would be overwritten by merge", "Entry 'x' not uptodate"), else null.
+ */
+function refusedFiles(stderr) {
+  const lines = String(stderr || '').split(/\r?\n/);
+  const files = [];
+  let refused = false;
+  for (let i = 0; i < lines.length; i++) {
+    const entry = /^error: Entry '(.+)' (?:not uptodate|would be overwritten by merge)\b/.exec(lines[i]);
+    if (entry) { refused = true; files.push(entry[1]); }
+    if (!/^error: .*would be (?:overwritten|removed) by (?:merge|checkout)/.test(lines[i]) || entry) continue;
+    refused = true;
+    while (/^\t/.test(lines[i + 1] || '')) files.push(lines[++i].trim());
+  }
+  return refused ? files : null;
 }
 
 /**
@@ -348,6 +369,7 @@ module.exports = {
   writeTimeoutMs,
   gitRunner,
   firstErrorLine,
+  refusedFiles,
   headState,
   releaseKilledIndexLock,
   incomingPaths,

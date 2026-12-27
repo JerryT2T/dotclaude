@@ -682,6 +682,46 @@ describe("checkState — a foreign owner's file is left alone (#417)", () => {
   });
 });
 
+describe("run — a second concept in the same directory replaces the state file", () => {
+  const root = path.join(os.tmpdir(), "two-proj");
+  const page = (n) => path.join(root, "docs", "concepts", `${n}.html`);
+  const file = (port, owner, n) => ({ port, owner, html_path: `docs/concepts/${n}.html` });
+  function first(mode, answers) {
+    let clock = 1_000_000, poll = 0;
+    const reopened = [];
+    let exit = null;
+    const done = run({ mode, state: path.join(root, ".claude", "concept-active.json"), ...DEFAULTS, port: 8883, owner: "aaaa1111" }, {
+      exists: () => true, sleep: async (ms) => { clock += ms; }, now: () => clock, checkState: () => "ok",
+      readBeat: () => ({ ts: clock, woke_version: null }), writeBeat: () => {},
+      // The first poll reads our own file, every later one the second concept's.
+      readState: () => (poll === 0 ? file(8883, "aaaa1111", "a") : file(8884, "bbbb2222", "b")),
+      reopen: (url) => reopened.push(url),
+      request: async () => { const a = answers[poll++]; return a ? { ok: true, body: JSON.stringify({ html_path: page("a"), ...a(clock) }) } : { ok: true, body: JSON.stringify({ html_path: page("b") }) }; },
+      emit: (reason, detail = "") => { exit = reason + detail; return reason; },
+    }).then(() => exit);
+    return { done, reopened, polls: () => poll };
+  }
+  const idle = () => ({ pending: false, version: 0, browser_tabs: 1 });
+
+  test("the first concept's waker keeps watching and wakes for its submission", async () => {
+    await expect(first("watch", [idle, idle, idle, () => ({ pending: true, version: 3, action: "iterate" })]).done)
+      .resolves.toBe("PENDING_SUBMISSION version=3 action=iterate");
+  });
+
+  test("its pulser keeps beating until the bridge itself serves another page", async () => {
+    const w = first("pulse", [idle, idle, idle]);
+    await expect(w.done).resolves.toBe("FOREIGN_BRIDGE port=8883");
+    expect(w.polls()).toBe(4);
+  });
+
+  test("a closed tab reopens the first concept's own page", async () => {
+    const closed = () => ({ pending: false, version: 0, browser_tabs: 0, browser_ts: 1, browser_bye_ts: 2 });
+    const w = first("watch", [idle, closed, closed, () => ({ pending: true, version: 1 })]);
+    await w.done;
+    expect(w.reopened).toEqual(["http://localhost:8883/docs/concepts/a.html"]);
+  });
+});
+
 describe("run — a foreign bridge on a reused port (C1)", () => {
   const STATE = path.join(os.tmpdir(), "c1-proj", ".claude", "concept-active.json");
   const OURS = path.join(os.tmpdir(), "c1-proj", "docs", "concepts", "x.html");

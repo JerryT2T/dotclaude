@@ -410,8 +410,6 @@ html[data-theme="light"][data-template="design"] body[data-overview-active="true
     // Microscope look, all paid once here: depth of field per plane, every strand
     // a shaded tube (soft halo, body, thin specular core), every soma a lit sphere
     // with a darker nucleus.
-    const blur = PLANES[p].blur;
-    if (blur && 'filter' in g) g.filter = 'blur(' + blur + 'px)';
     const A = PLANES[p].a, ink = a => 'rgba(' + rgb + ',' + (a * A).toFixed(3) + ')', lit = a => 'rgba(' + lrgb + ',' + (a * A).toFixed(3) + ')';
     const tube = (path, lw, a) => {
       g.lineWidth = lw * 3.2; g.strokeStyle = ink(a * 0.12); g.stroke(path);
@@ -436,7 +434,17 @@ html[data-theme="light"][data-template="design"] body[data-overview-active="true
       g.fillStyle = 'rgba(' + rgb + ',' + (0.45 * A).toFixed(3) + ')';
       g.beginPath(); g.arc(n.x + n.r * 0.12, n.y + n.r * 0.1, n.r * 0.32, 0, Math.PI * 2); g.fill();
     });
-    return c;
+    // The blur runs once over the finished plane. As a filter on the drawing context it ran
+    // over the whole bitmap for every single stroke (hundreds): ~20 s of raster work without
+    // a GPU, and the page's load event waited for it.
+    const blur = PLANES[p].blur;
+    if (!blur || !('filter' in g)) return c;
+    const soft = document.createElement('canvas');
+    soft.width = c.width; soft.height = c.height;
+    const sg = soft.getContext('2d');
+    sg.filter = 'blur(' + blur + 'px)';
+    sg.drawImage(c, 0, 0);
+    return soft;
   }
   function build() {
     dpr = Math.min(window.devicePixelRatio || 1, 2);

@@ -51,6 +51,7 @@
 const fs = require('fs');
 const path = require('path');
 const http = require('http');
+const conceptState = require('../hooks/lib/concept-state');
 
 const DEFAULTS = {
   // Seconds per request. 30, same as concept-watch.js: a bridge on a busy box
@@ -79,7 +80,7 @@ function validate(opts) {
   if (!Number.isInteger(opts.port) || opts.port < 1 || opts.port > 65535) return 'port must be 1-65535';
   // Enforced, not merely described: a relative path resolved against the cron
   // task's cwd is the exact defect `concept-watch.js` already had to fix.
-  if (!opts.state || !path.isAbsolute(opts.state)) return 'state must be the ABSOLUTE path to concept-active.json';
+  if (!opts.state || !path.isAbsolute(opts.state)) return "state must be the ABSOLUTE path to the concept's state file (`state` of concept-open.js prepare)";
   if (!(opts.timeout > 0)) return 'timeout must be a positive number';
   return null;
 }
@@ -95,6 +96,7 @@ function validate(opts) {
  * @returns {{cleanup:boolean, transient?:boolean, reason?:string, cronId?:string|null, stateReadable:boolean}}
  */
 function inspectState(statePath, port, exists = fs.existsSync, owner = '') {
+  statePath = conceptState.resolve(statePath, { port, owner });
   let raw;
   try {
     raw = fs.readFileSync(statePath, 'utf8');
@@ -175,28 +177,8 @@ const RELAUNCH_AFTER_FAILURES = 2;
 const CLEANUP_RECHECKS = 2;
 const CLEANUP_RECHECK_MS = 5000;
 
-function readStateJson(statePath) {
-  try {
-    const parsed = JSON.parse(fs.readFileSync(statePath, 'utf8'));
-    return parsed && typeof parsed === 'object' ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
-// Atomic where the platform allows it; a direct write is the fallback for the
-// Windows EPERM-on-rename case (another process holds the file open).
-function writeStateJson(statePath, obj) {
-  const data = JSON.stringify(obj, null, 2);
-  const tmp = `${statePath}.tmp-${process.pid}`;
-  try {
-    fs.writeFileSync(tmp, data);
-    fs.renameSync(tmp, statePath);
-  } catch {
-    try { fs.unlinkSync(tmp); } catch { /* never existed */ }
-    fs.writeFileSync(statePath, data);
-  }
-}
+const readStateJson = conceptState.read;
+const writeStateJson = conceptState.write;
 
 /**
  * Record one heartbeat outcome in the state file.
@@ -327,6 +309,9 @@ function pendingInstruction(port, version) {
  */
 async function tick(opts, deps = {}) {
   const io = { request, inspectState, noteHeartbeat, exists: fs.existsSync, sleep: (ms) => new Promise((r) => setTimeout(r, ms)), ...deps };
+
+  // Started with the shared path and a second concept took that file over: service our own file.
+  opts = { ...opts, state: conceptState.resolve(opts.state, { port: opts.port, owner: opts.owner }) };
 
   // (0) Self-cleanup gate — FIRST step every tick, before any bridge traffic.
   let state = io.inspectState(opts.state, opts.port, io.exists, opts.owner);

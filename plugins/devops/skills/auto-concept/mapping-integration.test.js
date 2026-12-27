@@ -103,7 +103,7 @@ describe("mapping integration — engine hooks in the shared systems", () => {
       "const STORAGE_KEY = 'concept-state-fixture', STATE_TTL_MS = 864e5; let _draftCleared = [];",
       "function _guardedSetItem(k, v) { localStorage.setItem(k, v); return true; }",
       "function queueDraftSync() {}",
-      fn("_iterationPrefix"), fn("saveState"),
+      fn("_iterationPrefix"), fn("_choiceKey"), fn("saveState"),
     ].join("\n"));
     p.document.addEventListener("input", () => p.window.saveState());                          // what § State Persistence wires
     p.window.renderMappings();

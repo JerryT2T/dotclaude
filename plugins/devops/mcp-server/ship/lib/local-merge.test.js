@@ -43,6 +43,23 @@ describe("localMerge — landing a branch on its local base without a remote", (
     expect(git(["log", "-1", "--format=%s", "main"])).toBe("feat: x");
   });
 
+  test("a file the base's checkout ignores is never overwritten: base-blocked, nothing moved", () => {
+    const wt = fs.mkdtempSync(path.join(os.tmpdir(), "local-merge-wt-"));
+    fs.rmSync(wt, { recursive: true, force: true });
+    git(["worktree", "add", "-q", "-b", "feat/env", wt]);
+    commitFile(".env.local", "from the branch\n", "feat: env", wt);
+    fs.appendFileSync(path.join(root, ".git", "info", "exclude"), "\n.env.local\n");
+    fs.writeFileSync(path.join(root, ".env.local"), "SECRET\n");
+    const before = git(["rev-parse", "main"]);
+    try {
+      expect(() => localMerge({ branch: "feat/env", base: "main", message: "x", cwd: wt })).toThrow(/\.env\.local/);
+      expect(git(["rev-parse", "main"])).toBe(before);
+      expect(fs.readFileSync(path.join(root, ".env.local"), "utf8")).toBe("SECRET\n");
+    } finally {
+      git(["worktree", "remove", "--force", wt]);
+    }
+  });
+
   test("the base checked out in another worktree is fast-forwarded there", () => {
     const wt = fs.mkdtempSync(path.join(os.tmpdir(), "local-merge-wt-"));
     fs.rmSync(wt, { recursive: true, force: true });

@@ -4,6 +4,7 @@
  */
 
 import { execFileSync } from "node:child_process";
+import { remoteBranchTip, dropTracking } from "./remote-branch.js";
 
 const DEFAULT_TIMEOUT = 30_000;
 
@@ -128,15 +129,38 @@ function restPR(prNumber, opts) {
 }
 
 /**
+ * Every page of a counted REST list. `gh --paginate` can stop silently behind the cloud proxy,
+ * so the pages are asked for one by one and compared with GitHub's own count. A page that
+ * fails or a list that stays short throws: unknown, never "that was all".
+ */
+function restList(endpoint, key, opts) {
+  const found = new Map();
+  for (let page = 1; ; page++) {
+    const r = ghApi("GET", `${endpoint}?per_page=100&page=${page}`, undefined, opts);
+    const batch = r?.[key];
+    if (!Array.isArray(batch)) throw new Error(`incomplete answer: ${endpoint} page ${page} has no ${key}`);
+    // Keyed by id: an entry added between two pages shifts the list and repeats one.
+    batch.forEach((x, i) => found.set(x.id ?? `${page}:${i}`, x));
+    const total = Number.isInteger(r.total_count) ? r.total_count : null;
+    if (total !== null && found.size >= total) break;
+    if (total === null ? batch.length < 100 : !batch.length) {
+      if (total !== null) throw new Error(`incomplete answer: ${endpoint} gave ${found.size} of ${total}`);
+      break;
+    }
+  }
+  return [...found.values()];
+}
+
+/**
  * The PR's checks over REST in the shape of `gh pr checks --json bucket,state,name,workflow,link`:
  * check runs and commit statuses of the PR head.
  */
 function restChecks(prNumber, opts) {
   const pr = restPR(prNumber, opts);
   const sha = pr?.head?.sha;
-  if (!sha) return [];
-  const runs = ghApi("GET", `repos/{owner}/{repo}/commits/${sha}/check-runs?per_page=100`, undefined, opts)?.check_runs || [];
-  const statuses = ghApi("GET", `repos/{owner}/{repo}/commits/${sha}/status`, undefined, opts)?.statuses || [];
+  if (!sha) throw new Error(`incomplete answer: PR #${prNumber} names no head commit`);
+  const runs = restList(`repos/{owner}/{repo}/commits/${sha}/check-runs`, "check_runs", opts);
+  const statuses = restList(`repos/{owner}/{repo}/commits/${sha}/status`, "statuses", opts);
   const RUN_BUCKET = { success: "pass", neutral: "pass", skipped: "skipping", failure: "fail", timed_out: "fail", action_required: "fail", startup_failure: "fail", stale: "fail", cancelled: "cancel" };
   const STATUS_BUCKET = { success: "pass", failure: "fail", error: "fail", pending: "pending" };
   const out = runs.map((r) => ({
@@ -159,25 +183,57 @@ function restChecks(prNumber, opts) {
  * on its local branch, and the next push re-creates the remote head.
  *
  * Tries the REST ref delete first (no local checkout involved), then
- * `git push origin --delete`. Never throws — the merge already landed and a
- * failed delete is a warning, not a failure (#398 post-merge contract).
+ * `git push origin --delete`. A branch that is proven to be gone already
+ * (`delete_branch_on_merge`) counts as deleted. Never throws — the merge already
+ * landed and a failed delete is a warning, not a failure (#398 post-merge contract).
  *
- * @returns {{ ok: boolean, method?: "gh-api"|"git-push", error?: string }}
+ * `expectSha`: the merged head. Somebody can push between the merge and the delete; then the
+ * branch holds work that is in no base, so it stays (`moved`). An unreadable tip keeps it too.
+ *
+ * @param {string} branch
+ * @param {{ cwd?: string, timeout?: number, expectSha?: string|null }} [opts]
+ * @returns {{ ok: boolean, moved?: boolean, method?: "gh-api"|"git-push"|"already-gone", error?: string }}
  */
 export function deleteRemoteBranch(branch, opts = {}) {
+  const pinned = "expectSha" in opts;
+  const { expectSha, ...callOpts } = opts;
   const errors = [];
-  try {
-    gh(["api", "-X", "DELETE", `repos/{owner}/{repo}/git/refs/heads/${branch.split("/").map(encodeURIComponent).join("/")}`], opts);
-    return { ok: true, method: "gh-api" };
-  } catch (e) {
-    errors.push(`gh api: ${sanitizeError(e) || "failed"}`);
+  const check = () => {
+    const tip = remoteBranchTip(branch, callOpts);
+    if (!tip.known) return { ok: false, error: `origin did not say where ${branch} stands, so it was kept` };
+    if (!tip.sha) return { ok: true, method: "already-gone" };
+    if (!expectSha) return { ok: false, error: `the merged commit of ${branch} is unknown, so it was kept` };
+    if (tip.sha !== expectSha) return { ok: false, moved: true, error: `origin/${branch} got commits after the merge (${tip.sha.slice(0, 8)}, merged was ${expectSha.slice(0, 8)}), so it was kept` };
+    return null;
+  };
+  const viaApi = () => {
+    gh(["api", "-X", "DELETE", `repos/{owner}/{repo}/git/refs/heads/${branch.split("/").map(encodeURIComponent).join("/")}`], callOpts);
+    return "gh-api";
+  };
+  const viaPush = () => {
+    const { cwd = process.cwd(), timeout = DEFAULT_TIMEOUT } = callOpts;
+    // Pinned: origin itself refuses when the branch moved. No hook: nothing is pushed.
+    const args = pinned ? ["push", "--no-verify", `--force-with-lease=refs/heads/${branch}:${expectSha}`, "origin", "--delete", `refs/heads/${branch}`] : ["push", "origin", "--delete", branch];
+    execFileSync("git", args, { windowsHide: true, cwd, encoding: "utf8", timeout, stdio: ["pipe", "pipe", "pipe"] });
+    return "git-push";
+  };
+  // REST cannot pin the tip. The cloud proxy refuses the push form, so REST comes first there.
+  const ways = pinned && !restMode() ? [["git push --delete", viaPush], ["gh api", viaApi]] : [["gh api", viaApi], ["git push --delete", viaPush]];
+  for (const [name, way] of ways) {
+    const stop = pinned && check();
+    if (stop) return stop;
+    try {
+      return { ok: true, method: way() };
+    } catch (e) {
+      errors.push(`${name}: ${sanitizeError(e) || "failed"}`);
+    }
   }
-  try {
-    const { cwd = process.cwd(), timeout = DEFAULT_TIMEOUT } = opts;
-    execFileSync("git", ["push", "origin", "--delete", branch], { windowsHide: true, cwd, encoding: "utf8", timeout, stdio: ["pipe", "pipe", "pipe"] });
-    return { ok: true, method: "git-push" };
-  } catch (e) {
-    errors.push(`git push --delete: ${sanitizeError(e) || "failed"}`);
+  if (pinned) {
+    const stop = check();
+    if (stop && (stop.ok || stop.moved)) return stop;
+  } else {
+    const tip = remoteBranchTip(branch, callOpts);
+    if (tip.known && !tip.sha) return { ok: true, method: "already-gone" };
   }
   return { ok: false, error: errors.join("; ") };
 }
@@ -323,7 +379,7 @@ function pollPRState(prNumber, opts, { attempts = 3, sleep = sleepSync } = {}) {
 
 /**
  * Read the fields the land-a-bot-PR gate needs (#955).
- * @returns {{ author: string, isDraft: boolean, mergeable: string, statusCheckRollup: object[], headRefName: string, baseRefName: string, state: string }}
+ * @returns {{ author: string, isDraft: boolean, mergeable: string, statusCheckRollup: object[], headRefName: string, headSha: string|null, baseRefName: string, state: string }}
  */
 export function readPRForLand(prNumber, opts) {
   if (restMode()) {
@@ -335,11 +391,12 @@ export function readPRForLand(prNumber, opts) {
       mergeable: mergeableWord(pr?.mergeable),
       statusCheckRollup: rollup,
       headRefName: pr?.head?.ref || "",
+      headSha: pr?.head?.sha || null,
       baseRefName: pr?.base?.ref || "main",
       state: stateWord(pr),
     };
   }
-  const raw = gh(["pr", "view", String(prNumber), "--json", "author,isDraft,mergeable,statusCheckRollup,headRefName,baseRefName,state"], opts);
+  const raw = gh(["pr", "view", String(prNumber), "--json", "author,isDraft,mergeable,statusCheckRollup,headRefName,headRefOid,baseRefName,state"], opts);
   const j = JSON.parse(raw);
   return {
     author: j.author?.login || "",
@@ -347,6 +404,7 @@ export function readPRForLand(prNumber, opts) {
     mergeable: j.mergeable || "UNKNOWN",
     statusCheckRollup: Array.isArray(j.statusCheckRollup) ? j.statusCheckRollup : [],
     headRefName: j.headRefName || "",
+    headSha: j.headRefOid || null,
     baseRefName: j.baseRefName || "main",
     state: j.state || "",
   };
@@ -436,7 +494,11 @@ function mergePRWith(prNumber, base, opts, flags) {
   const strategy = flags.strategy || "squash";
   const sleep = typeof flags.sleep === "function" ? flags.sleep : sleepSync;
   const args = ["pr", "merge", String(prNumber), `--${strategy}`, "--admin"];
-  if (!flags.skipDeleteBranch) args.push("--delete-branch");
+  // `--admin` skips GitHub's own up-to-date rule: pin the head that was tested here.
+  if (flags.headSha) args.push("--match-head-commit", flags.headSha);
+  // gh deletes whatever the branch holds by then. With the merged head known it is deleted below, pinned to it.
+  const pinnedDelete = !flags.skipDeleteBranch && !!flags.headBranch && !!flags.headSha;
+  if (!flags.skipDeleteBranch && !pinnedDelete) args.push("--delete-branch");
 
   let mergeCmdError = null;
   let restMerged = false;
@@ -455,9 +517,28 @@ function mergePRWith(prNumber, base, opts, flags) {
 
   const { state, lastError } = pollPRState(prNumber, opts, { sleep });
   const warnings = [];
-  if (restMerged && state === "MERGED" && !flags.skipDeleteBranch && flags.headBranch) {
-    const del = deleteRemoteBranch(flags.headBranch, opts);
-    if (!del.ok) warnings.push(`merged, but the head branch was not deleted (${del.error})`);
+  if (mergeCmdError !== null && state === "MERGED" && flags.headSha) {
+    // Our call failed and the PR is merged: a timeout of ours, or a person who merged it by hand,
+    // maybe before the last commits of this ship were pushed. GitHub keeps the head it merged.
+    let mergedHead = null;
+    try {
+      mergedHead = viaGh(
+        () => gh(["pr", "view", String(prNumber), "--json", "headRefOid", "-q", ".headRefOid"], opts),
+        () => restPR(prNumber, opts)?.head?.sha,
+      ) || null;
+    } catch { /* unknown: said below */ }
+    if (mergedHead && mergedHead !== flags.headSha) {
+      const err = new Error(`PR #${prNumber} was merged by somebody else at ${mergedHead.slice(0, 8)}, without the later commits of this ship (${flags.headSha.slice(0, 8)}). ` +
+        `Those are not in ${base}: merge origin/${base} into the branch and ship again; it gets a new PR.`);
+      err.code = "merged-elsewhere";
+      throw err;
+    }
+    if (!mergedHead) warnings.push(`could not check which commit of PR #${prNumber} was merged — compare origin/${base} with ${flags.headSha.slice(0, 8)}`);
+  }
+  if ((restMerged || pinnedDelete) && state === "MERGED" && !flags.skipDeleteBranch && flags.headBranch) {
+    const del = deleteRemoteBranch(flags.headBranch, { ...opts, ...(flags.headSha && { expectSha: flags.headSha }) });
+    if (del.ok) dropTracking(flags.headBranch, opts);
+    else warnings.push(`merged, but the head branch was not deleted (${del.error})`);
   }
 
   if (state !== "MERGED") {
@@ -603,7 +684,7 @@ const FIRST_PROBE_TRIES = 4;
  * with checks still pending (5 ship calls in two weeks); the wait now rides these out.
  */
 export function isTransientProbeError(message) {
-  return /\b(50[0234])\b|bad gateway|gateway time-?out|service unavailable|timed? ?out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|ENOTFOUND|socket hang up|connection (reset|closed|refused)|TLS handshake|unexpected EOF|rate limit/i
+  return /\b(50[0234])\b|bad gateway|gateway time-?out|service unavailable|timed? ?out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|ENOTFOUND|socket hang up|connection (reset|closed|refused)|TLS handshake|unexpected EOF|rate limit|incomplete answer/i
     .test(String(message || ""));
 }
 
@@ -680,7 +761,7 @@ export function watchPRChecks(prNumber, opts, {
     try {
       checks = JSON.parse(raw);
     } catch {
-      checks = [];
+      return { kind: "probe-error", error: "gh pr checks probe failed: incomplete answer (no JSON)" };
     }
     if (!checks || checks.length === 0) return { kind: "no-checks", checks: [] };
     return { kind: "checks", checks };
@@ -845,6 +926,7 @@ export function createRelease({ tag, title, notes, prerelease = false }, opts) {
  * Whether a GitHub release exists for a tag. Used by ship_promote to stay
  * idempotent against release.yml (which creates the stable release when the
  * bare tag push triggers it — promote only creates one as a fallback).
+ * False only when GitHub says there is none; anything else that fails throws.
  */
 export function releaseExists(tag, opts) {
   const cwd = opts?.cwd || process.cwd();
@@ -857,7 +939,18 @@ export function releaseExists(tag, opts) {
       stdio: ["pipe", "pipe", "pipe"],
     });
     return true;
-  } catch {
-    return false;
+  } catch (e) {
+    if (/\brelease not found\b|\bHTTP 404\b/i.test(String(e.stderr || e.message || e))) return false;
+    throw e;
   }
+}
+
+/**
+ * How `head` relates to `base` on GitHub: "identical" | "ahead" | "behind" | "diverged".
+ * Throws when GitHub does not say.
+ */
+export function compareCommits(base, head, opts) {
+  const status = ghApi("GET", `repos/{owner}/{repo}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}?per_page=1`, undefined, opts)?.status;
+  if (!["identical", "ahead", "behind", "diverged"].includes(status)) throw new Error("GitHub gave no comparison");
+  return status;
 }

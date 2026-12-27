@@ -17,7 +17,7 @@ template; validate every iteration's section against its own
 > occur, because every build re-syncs. What stays Claude's to check, on the
 > round fragment before building: Phase 0 (forbidden), Phase 2 for the round's
 > own template, § Frozen/Active Mismatch (the build derives `data-template`
-> from the live round) and § Mappings. Grep the built page only for an entry
+> from the live round) and Mappings. Grep the built page only for an entry
 > the build output names.
 >
 > **Deterministic backstop:** the `post.concept.gate` PostToolUse hook
@@ -37,18 +37,21 @@ and regenerate with the live submit, exactly like a missing required pattern.
 
 | Forbidden grep (case-insensitive) | Why it's banned |
 |---|---|
-| `navigator.clipboard` / `clipboard.writeText` / `clipboard.readText` / "copy to clipboard" | A "copy the decisions JSON" button is the regression this gate exists to kill — the live bridge already delivers decisions. |
-| `zwischenablage` | German variant of the same clipboard-copy fallback. |
-| `in den chat ein` / "paste … into chat" | Instructing the user to paste anything into chat means the live submit was never wired. |
+| Copying code in a script or an `on…` handler: `navigator.clipboard`, `.writeText(`, `clipboard.readText(`, `execCommand("copy")` | A "copy the decisions JSON" button is the regression this gate exists to kill — the live bridge already delivers decisions. |
+| A button or link label that copies something for Claude ("Entscheidungen kopieren", "Copy decisions JSON", "In den Chat einfügen") | The same fallback as a control. |
+| An instruction to the reader: "Füg es in den Chat ein", "paste it into the chat" | Instructing the user to paste anything into chat means the live submit was never wired. |
 
-There are no legitimate matches for the copy-out API or wording — do not
+There are no legitimate matches for this submit UI — do not
 "keep it as a convenience".
 
-**Not forbidden — the bare word is not the pattern (#330).** The attachment
+**Not forbidden — the bare word is not the pattern (#330).** A concept may
+discuss the clipboard or the chat of the product it is about ("Soll der Code in
+die Zwischenablage gelegt werden?", "Players paste a link into the team chat").
+The attachment
 engine (`templates-attachments.md` § Attachments, `initCommentAttachments()`) reads
 `ev.clipboardData` in its Ctrl/Cmd+V paste handler. That is a paste *into* the
 page, the opposite direction, and every page generated verbatim from the
-reference contains it. Grep for the copy-out forms above, never for a bare
+reference contains it. Look for the forms above, never for a bare
 `clipboard`; `post.concept.gate` (`hooks/lib/concept-gate.js`) uses the same
 narrowed pattern.
 

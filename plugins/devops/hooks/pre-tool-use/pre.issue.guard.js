@@ -63,6 +63,7 @@ require('../lib/plugin-guard');
 
 const { parseHookInput } = require('../lib/hook-input');
 const { findIssueWrites, isMcpIssueWriteTool } = require('../lib/issue-guard-match');
+const { shellOfTool } = require('../lib/shell-scan');
 
 const SHELL_TOOLS = new Set(['Bash', 'PowerShell']);
 /** Enough tail to reach the turn's auto-issue invocation in a long turn. */
@@ -158,7 +159,7 @@ function decide(inputData) {
   if (!SHELL_TOOLS.has(hook.tool_name)) return false;
   const input = hook.tool_input && typeof hook.tool_input === 'object' ? hook.tool_input : {};
   const cmd = typeof input.command === 'string' ? input.command : '';
-  const writes = findIssueWrites(cmd);
+  const writes = findIssueWrites(cmd, { shell: shellOfTool(hook.tool_name) });
   if (!writes.length) return false;
   if (writes.some(w => !w.marked)) return true;
   return !setupIssueInvokedThisTurn(hook);

@@ -46,6 +46,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
+const conceptState = require('../hooks/lib/concept-state');
 
 const DEFAULTS = {
   timeout: 30, // seconds, whole-script budget for network-touching git calls
@@ -85,26 +86,19 @@ function validate(opts) {
   // cwd is the exact defect `concept-watch.js` already had to fix, and this
   // script is invoked from whatever directory Claude happens to be in.
   if (!opts.state || !path.isAbsolute(opts.state)) {
-    return 'state must be the ABSOLUTE path to concept-active.json';
+    return "state must be the ABSOLUTE path to the concept's state file (`state` of concept-open.js prepare)";
   }
   if (!(opts.timeout > 0)) return 'timeout must be a positive number';
   if (opts.sha && !/^[0-9a-f]{7,40}$/i.test(opts.sha)) return 'sha must be a hex commit id';
   return null;
 }
 
-/** The project root is the state file's grandparent: `<root>/.claude/concept-active.json`. */
+/** The project root is the state file's grandparent: `<root>/.claude/concept-active.<page>.json`. */
 function repoRoot(statePath) {
   return path.dirname(path.dirname(statePath));
 }
 
-function readState(statePath) {
-  try {
-    const parsed = JSON.parse(fs.readFileSync(statePath, 'utf8'));
-    return parsed && typeof parsed === 'object' ? parsed : null;
-  } catch {
-    return null;
-  }
-}
+const readState = conceptState.read;
 
 /**
  * Read-modify-write of the shared state file. Only ever ADDS the baseline keys —
@@ -115,15 +109,7 @@ function writeBaseline(statePath, fields) {
   const state = readState(statePath);
   if (!state) return false;
   const next = { ...state, ...fields };
-  const tmp = `${statePath}.drift.tmp`;
-  try {
-    fs.writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`);
-    fs.renameSync(tmp, statePath);
-    return true;
-  } catch {
-    try { fs.unlinkSync(tmp); } catch { /* best effort */ }
-    return false;
-  }
+  try { conceptState.write(statePath, next); return true; } catch { return false; }
 }
 
 /**

@@ -370,4 +370,4 @@ markers, reset, ad-hoc items and slot notes, persists the state and ships a
 typed `mappings[]` payload. Reference: `templates-mapping.md` § Information Mapping
 (engine) (spec, DOM contract, freezing), `templates-design-views.md` § Views (optional) →
 View kind `mapping` and § Mapping block (optional) for the markup, SKILL.md
-§ 1c for the authoring rules, `validation-gate.md` § Mappings for the gate.
+§ 1c for the authoring rules, `validation-gate-phase2.md` § Mappings for the gate.

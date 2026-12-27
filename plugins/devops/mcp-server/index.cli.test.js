@@ -201,7 +201,7 @@ describe("--render-card CLI fallback", () => {
     // The failed-call fallback line names the title.
     expect(desktop.stderr).toContain("`### **✨✨✨ CTA-Test ✨✨✨**`");
     // The widget carries the title and the body instead.
-    expect(desktop.stderr).toContain('<h3 class="card-title" style="margin:0 0 4px;font-size:16px;font-weight:500">CTA-Test</h3>');
+    expect(desktop.stderr).toContain('<h3 class="card-title" style="margin:0 0 4px;font-size:16px;font-weight:500;min-width:0">CTA-Test</h3>');
     expect(desktop.stderr).toContain("Shippen?");
   });
 

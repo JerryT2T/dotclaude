@@ -1,3 +1,5 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { describe, test, expect } from "vitest";
 import { createRequire } from "node:module";
 import fs from "node:fs";
@@ -43,5 +45,12 @@ describe("writeEntry", () => {
     writeEntry(file, { path: "p:\\a\\", open: 3 });
     const r = readReport(file);
     expect(r.repos.map((x) => x.open).sort()).toEqual(process.platform === "win32" ? [2, 3] : [1, 2, 3]);
+  });
+
+  test("scans of several repos at once lose no entry", async () => {
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "bl-")), "r.json");
+    const code = "const b=require(process.argv[1]);for(let k=0;k<15;k++)b.writeEntry(process.argv[2],{path:`/r${process.argv[3]}-${k}`})";
+    await Promise.all([1, 2, 3, 4].map((n) => promisify(execFile)(process.execPath, ["-e", code, path.join(import.meta.dirname, "backlog-scan.js"), file, String(n)])));
+    expect(readReport(file).repos).toHaveLength(60);
   });
 });

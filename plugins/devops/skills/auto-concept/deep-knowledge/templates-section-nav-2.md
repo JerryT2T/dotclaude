@@ -292,12 +292,15 @@ function openNavGroupFor(item) {
 
 function updateSectionNavState() {
   const labels = { include: 'Miteinbeziehen', discard: 'Verwerfen' };
+  // Rounds may reuse a decision id, and a frozen round keeps its own checked
+  // radio: read the state from the round on screen, never page-wide.
+  const shown = document.querySelector('section[data-iteration]:not([hidden])') || document;
   document.querySelectorAll('.section-nav-item[data-variant]').forEach(link => {
     const id = link.dataset.sectionId;
     const stateEl = link.querySelector('.section-nav-state');
     // Mode decisions (templates-analysis.md) have no include/discard: a dot
     // names decided / open / issue, read from the same typed entry the payload uses.
-    const modeSec = document.getElementById(id);
+    const modeSec = shown.querySelector(`[id="${id}"]`);
     if (modeSec && modeSec.hasAttribute('data-decision-mode') && typeof collectModeDecision === 'function') {
       if (!stateEl) return;
       const entry = collectModeDecision(modeSec);
@@ -308,7 +311,7 @@ function updateSectionNavState() {
       stateEl.className = 'section-nav-state state-' + key;
       return;
     }
-    const checked = document.querySelector(`input[name="eval-${id}"]:checked`);
+    const checked = shown.querySelector(`input[name="eval-${id}"]:checked`);
     const currentState = checked ? checked.value : 'include';
     if (stateEl) {
       stateEl.textContent = labels[currentState] || currentState;

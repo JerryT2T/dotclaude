@@ -94,6 +94,10 @@
  *      its own `node <file>` child process, all in parallel, each with its
  *      own timeout — the old process model, merged by the same rules.
  *
+ *   8. A blocked shell call never runs, so PostToolUse never fires: what a
+ *      module took for that call is given back here, where the merged verdict
+ *      is known (the full-suite lock of pre.test.fullguard).
+ *
  *   7. Command filter — every Bash call starts every Bash module, and one worker
  *      costs about 35 ms of CPU before the module does anything (measured
  *      2026-11-05, 13 modules per call). A module that only acts on commands
@@ -487,6 +491,18 @@ function normalizeInput(event, raw, payload) {
 }
 
 /**
+ * A `cwd` that is no string is left out, so every hook takes its own fallback
+ * instead of throwing in `path.join`.
+ * @returns {{ raw: string, payload: object|null }}
+ */
+function dropBadCwd(raw, payload) {
+  if (!payload || payload.cwd === undefined || typeof payload.cwd === 'string') return { raw, payload };
+  const next = { ...payload };
+  delete next.cwd;
+  return { raw: JSON.stringify(next), payload: next };
+}
+
+/**
  * Cloud container only (lib/environment.js): a session that starts above its clone hands
  * every hook the clone as `cwd`, and the process works there too, so the hooks need no
  * case of their own. On the person's computer the input is returned as it came.
@@ -501,6 +517,21 @@ function anchorInput(raw, payload) {
     process.chdir(next.cwd);
     return { raw: JSON.stringify(next), payload: next };
   } catch { return { raw, payload }; }
+}
+
+/** True when the merged reply keeps the call from running. */
+function isBlocked(r) {
+  if ((r.code || 0) === 2) return true;
+  const json = parseJson(r.stdout);
+  return !!json && !!json.hookSpecificOutput && json.hookSpecificOutput.permissionDecision === 'deny';
+}
+
+/** Give back the full-suite lock of a call that is held back (decision 8). Never throws. */
+function releaseBlocked(event, payload, r) {
+  if (event !== 'PreToolUse' || !payload || (payload.tool_name !== 'Bash' && payload.tool_name !== 'PowerShell')) return;
+  const hardEnd = r.guarded && (r.results || []).some((x) => x && x.stuck);
+  if (!payload.tool_use_id || (!isBlocked(r) && !hardEnd)) return;
+  try { require('../lib/full-suite-lock').release({ sessionId: payload.session_id, toolUseId: payload.tool_use_id }); } catch { /* lease expires */ }
 }
 
 async function main() {
@@ -520,6 +551,7 @@ async function main() {
   if (payload === null && /^(?:null|true|false|-?\d[\d.eE+-]*|\[[\s\S]*\]|"[\s\S]*")$/.test(String(raw || '').replace(/^\uFEFF/, '').trim())) return { code: 0, stdout: '', stderr: '' };
   let manifest;
   try { manifest = loadManifest(); } catch { return unchecked(event, fast, 'the hook manifest could not be read'); }
+  ({ raw, payload } = dropBadCwd(raw, payload));
   ({ raw, payload } = normalizeInput(event, raw, payload));
   ({ raw, payload } = anchorInput(raw, payload));
   const all = laneModules(manifest, event, PLUGIN_ROOT, { fast });
@@ -531,6 +563,7 @@ async function main() {
   const lanes = loadLanes();
   const r = await runEvent({ event, raw, payload, modules: toRun, budgetS: eventBudgetS(all), startedAt, processMode: dispatchDisabled(), tele, lanes: lanes ? lanes[laneKey] : undefined });
   const p = payload && typeof payload === 'object' ? payload : {};
+  releaseBlocked(event, payload, { ...r, guarded: guardedLane(all, fast) });
   return { ...r, guarded: guardedLane(all, fast), sessionId: typeof p.session_id === 'string' ? p.session_id : '', tool: typeof p.tool_name === 'string' ? p.tool_name : '' };
 }
 

@@ -9,6 +9,7 @@ import { execFileSync } from "node:child_process";
 import { readdirSync, statSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { gitArgs, gitTry, currentBranch, dirtyState, commitsAhead, unpushedCommits, isWorktree, detectParentBranch, detectDefaultBranch, branchExists, fileOverlap, getConfig, parkedConceptPaths, NETWORK_TIMEOUT } from "../lib/git.js";
+import { foreignTip, trackRemoteBranch } from "../lib/remote-branch.js";
 import { dirtySessionWorktrees } from "../lib/worktree.js";
 import { readVersion, verifyVersionFiles } from "../lib/version.js";
 import { versionFilesSchema } from "./version-bump.js";
@@ -72,7 +73,9 @@ export function pushOwnBranch({ branch, base, defaultBranch = null, cwd, count =
 export function openEarlyDraft({ branch, base, cwd }) {
   const opts = { cwd };
   // #1202: track origin/<branch> explicitly (a narrow-refspec clone never does), so the lease is current.
-  try { gitArgs(["fetch", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`], { cwd, timeout: 60_000 }); } catch { /* not on origin yet */ }
+  trackRemoteBranch(branch, opts);
+  const foreign = foreignTip(branch, `origin/${base}`, opts);
+  if (foreign) return { earlyPush: { pushed: false, error: `origin/${branch} holds commits of another session (${foreign.slice(0, 8)}): git merge origin/${branch}` }, earlyPr: null };
   try {
     gitArgs(["push", "-u", "origin", branch, "--force-with-lease"], { cwd, timeout: 60_000 });
   } catch (e) {
@@ -361,6 +364,7 @@ export async function handler(params) {
   const ahead = commitsAhead(aheadRef, opts);
   const noAheadError = ahead === 0 ? `No commits ahead of ${base} — nothing to ship` : null;
   if (noAheadError) errors.push(noAheadError);
+  if (ahead === null) errors.push(`Commits ahead of ${aheadRef} could not be counted (git rev-list failed) — unknown, not zero; fetch ${base} and retry`);
   checks.push({ name: "commits-ahead", value: ahead, ok: ahead > 0 });
 
   // 7. Unpushed commits (must be 0 before shipping; skip when no remote). The ship's own
@@ -465,7 +469,7 @@ export async function handler(params) {
   //     ignore policy (.gitignore, info/exclude, anything under .claude/),
   //     committed or still in the working tree. Otherwise: no check, no output.
   //     A deviation is a warning with the migrate command, never a block.
-  const touched = [...branchFilesForInfra, ...(state.modified || []), ...(state.untracked || [])];
+  const touched = [...branchFilesForInfra, ...(state.modified || []), ...(state.untracked || []), ...(state.runtime || [])];
   if (touchesIgnorePolicy(touched)) {
     const commonDir = gitTry(["rev-parse", "--path-format=absolute", "--git-common-dir"], opts) || null;
     const ignoreCheck = claudeIgnoreCheck({ cwd, files: touched, commonDir });
@@ -485,10 +489,12 @@ export async function handler(params) {
     });
   }
 
-  // 10. Git config check (warning — auto-fixed by the do-ship skill)
+  // 10. Git config check. For merges by hand only: the ship's own merge passes diff3
+  //     itself (lib/merge-integrate.js), so an unset value never asks for a rebase —
+  //     the loop could not change it and ended every ship as "base kept moving".
   const conflictStyle = getConfig("merge.conflictstyle", opts);
   if (conflictStyle !== "diff3" && conflictStyle !== "zdiff3") {
-    checks.push({ name: "config-conflictstyle", ok: false, current: conflictStyle, recommended: "diff3", warning: "Will be set automatically before rebase" });
+    checks.push({ name: "config-conflictstyle", ok: false, current: conflictStyle, recommended: "diff3", warning: "merge.conflictstyle is not diff3 — the ship sets it for its own merges; set it before resolving a conflict by hand" });
   } else {
     checks.push({ name: "config-conflictstyle", ok: true, current: conflictStyle });
   }
@@ -558,7 +564,7 @@ export async function handler(params) {
       checks.push({ name: "session-worktree-clean", ok: true });
     } else {
       for (const wt of dirtyWts) {
-        const desc = `Session worktree '${wt.path}' (branch '${wt.branch || "detached"}') has ${wt.changes} uncommitted change(s)`;
+        const desc = `Session worktree '${wt.path}' (branch '${wt.branch || "detached"}') ${wt.unreadable ? "could not be read (git status failed), so uncommitted changes are unknown" : `has ${wt.changes} uncommitted change(s)`}`;
         // Hard-block ONLY the worktree that belongs to THIS ship — its branch is
         // the branch (or base) being shipped. An unrelated session worktree (a
         // different concurrent session — common when several agents run in
@@ -622,14 +628,9 @@ export async function handler(params) {
 
   // Determine if rebase is needed (any merge-safety warnings present).
   //
-  // Never without a remote: there is no `origin/<base>` to rebase onto. The
-  // `config-conflictstyle` check is a purely LOCAL git setting and was not
-  // gated behind `noRemote`, and since `merge.conflictstyle` is unset by
-  // default every no-remote repo reported `needsRebase: true`. That drove the
-  // do-ship skill straight into `git fetch origin <base>` / `git rebase
-  // origin/<base>` — the mechanism that turned "no remote" into a fatal.
+  // Never without a remote: there is no `origin/<base>` to rebase onto.
   const needsRebase = !noRemote && checks.some(c =>
-    !c.ok && (c.name === "base-ahead" || c.name === "file-overlap" || c.name === "config-conflictstyle")
+    !c.ok && (c.name === "base-ahead" || c.name === "file-overlap")
   );
 
   // #752: a CI-quota block recorded by any session on this machine. Informational —

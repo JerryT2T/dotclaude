@@ -4,6 +4,7 @@
  */
 
 import { execSync, execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
 
 // A limit, not a wait: a healthy call returns in milliseconds. With several ships and test
 // suites running, a purely local call (status, rev-parse, merge-base) took longer than the
@@ -84,6 +85,19 @@ export function gitTry(args, opts = {}) {
 }
 
 /**
+ * Why git refused a merge, on one line: its error line plus the files it lists
+ * below it. `--no-overwrite-ignore` makes that list name an ignored local file
+ * too, which git otherwise overwrites without a word (fast-forward only).
+ */
+export function mergeRefusal(e) {
+  const lines = String((e && (e.stderr || e.message)) || e).split(/\r?\n/).filter(Boolean);
+  const at = Math.max(0, lines.findIndex((l) => /^(error|fatal):/.test(l)));
+  const files = [];
+  for (let i = at + 1; i < lines.length && /^\t/.test(lines[i]); i++) files.push(lines[i].trim());
+  return [lines[at] || "unknown error", files.join(", ")].filter(Boolean).join(" ");
+}
+
+/**
  * Get current branch name.
  */
 export function currentBranch(opts) {
@@ -108,6 +122,10 @@ export function currentBranch(opts) {
  * `--untracked-files=all` overrides a `status.showUntrackedFiles=no` config,
  * which would otherwise hide every new file from the clean-tree check and
  * from release staging (AUD-C013).
+ *
+ * Untracked runtime state of the plugin (hooks/lib/runtime-ignores.js) is listed as
+ * `runtime`, never as dirt: preflight and the checkpoint write such files themselves, and
+ * in a repo without the managed ignore block they made the ship refuse its own tree.
  */
 export function dirtyState(opts) {
   const { cwd = process.cwd(), timeout = DEFAULT_TIMEOUT } = opts || {};
@@ -123,19 +141,22 @@ export function dirtyState(opts) {
     // Fail closed: a status that timed out or failed proves nothing is clean —
     // "clean" here let a release commit without the new files it never saw.
     const why = String((err && (err.stderr || err.message)) || "git status failed").trim().split("\n")[0];
-    return { dirty: true, untracked: [], modified: [], lines: [], error: why || "git status failed" };
+    return { dirty: true, untracked: [], modified: [], lines: [], runtime: [], error: why || "git status failed" };
   }
 
   const tokens = raw.split("\0");
   const lines = [];
   const untracked = [];
   const modified = [];
+  const runtime = [];
+  const { isRuntimeState } = createRequire(import.meta.url)("../../../hooks/lib/runtime-ignores.js");
 
   for (let i = 0; i < tokens.length; i++) {
     const tok = tokens[i];
     if (!tok || tok.length < 3) continue;
     const xy = tok.slice(0, 2);
     const path = tok.slice(3);
+    if (xy === "??" && isRuntimeState(path)) { runtime.push(path); continue; }
     lines.push(tok);
 
     if (xy === "??") untracked.push(path);
@@ -151,15 +172,17 @@ export function dirtyState(opts) {
     untracked,
     modified,
     lines,
+    runtime,
   };
 }
 
 /**
- * Count commits ahead of base branch.
+ * Count commits ahead of base branch; null when git could not count (never 0:
+ * that reads as "nothing to ship").
  */
 export function commitsAhead(base = "main", opts) {
   const count = gitTry(["rev-list", "--count", `${base}..HEAD`], opts);
-  return count ? parseInt(count, 10) : 0;
+  return count ? parseInt(count, 10) : null;
 }
 
 /**
@@ -196,13 +219,15 @@ export function isWorktree(opts) {
 /**
  * Get all branches currently attached to active worktrees.
  * Returns a Set of branch names (e.g. "claude/priceless-goldwasser").
- * Includes the main working tree's branch as well.
+ * Includes the main working tree's branch as well, unless `linkedOnly`: git lists the
+ * main working tree first, and then an unreadable list is null instead of empty.
  */
-export function getWorktreeBranches(opts) {
+export function getWorktreeBranches(opts, { linkedOnly = false } = {}) {
   const output = git("worktree list --porcelain", opts);
-  if (!output) return new Set();
+  if (!output) return linkedOnly ? null : new Set();
   const branches = new Set();
-  for (const line of output.split("\n")) {
+  const records = output.split(/\n\s*\n/).slice(linkedOnly ? 1 : 0);
+  for (const line of records.join("\n").split("\n")) {
     if (line.startsWith("branch refs/heads/")) {
       branches.add(line.slice("branch refs/heads/".length));
     }
@@ -269,7 +294,7 @@ export function syncLocalBranch(branch, opts = {}) {
   const wtPath = worktreePathForBranch(branch, opts);
   if (wtPath) {
     try {
-      gitArgs(["merge", "--ff-only", `origin/${branch}`], { ...opts, cwd: wtPath });
+      gitArgs(["merge", "--no-overwrite-ignore", "--ff-only", `origin/${branch}`], { ...opts, cwd: wtPath });
       return { updated: true, method: "merge-ff", path: wtPath };
     } catch (e) {
       return {
@@ -280,7 +305,7 @@ export function syncLocalBranch(branch, opts = {}) {
           `Local '${branch}' (checked out at ${wtPath}) is not fast-forwardable to ` +
           `origin/${branch} — diverged or its working tree blocks the merge. ` +
           `Reconcile manually: cd "${wtPath}" && git merge origin/${branch}. ` +
-          `(${(e.message || "").slice(0, 160)})`,
+          `(${mergeRefusal(e).slice(0, 300)})`,
       };
     }
   }
