@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.463.0] — 2026-12-27
+
+### Added
+- A default branch with another name, such as `trunk`, is protected like `main`.
+- More ways to order a ship are recognised; an unclear order gets a hint and starts nothing.
+
+### Changed
+- Hooks start no extra process and no git call when they have nothing to do.
+- The long title table is sent once per context instead of on every prompt.
+
+### Fixed
+- Ship: a ship cut off at any step ends with one merge, one PR and the right tag; later commits never go out under a released version; a ship longer than a minute no longer times out in the cloud.
+- "sollen wir das shippen?" no longer starts a ship or a promotion, and a subagent's report never starts collect mode.
+- Session start: the standing rules arrive on a loaded PC too, and a cloud start stays under the 10,000 character limit.
+- Git sync lands its result in one step and recovers a cut at any point; staged and unsaved work stays.
+- A partial test run no longer counts as a full green suite, and an expected red counter-check no longer turns the card red.
+- Hand-over: a `.env` in a folder with an umlaut, or one deleted by a later commit, is not pushed.
+- Windows: a lock that is just being deleted is waited for instead of failing.
+- Concept pages: choices of a second tab survive, pages with the same file name keep separate stores, tabs and buttons fit a phone.
+- Web guide: the panel stays usable on small windows, on pages with their own CSS and above native dialogs.
+- Twelve commands and paths in the docs that did not work.
+
 ## [0.462.0] — 2026-12-26
 
 ### Added
