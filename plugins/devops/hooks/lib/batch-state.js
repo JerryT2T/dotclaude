@@ -21,7 +21,7 @@ const os   = require('os');
 const path = require('path');
 const { projectClaudeDir, stateClaudeDir } = require('./project-root');
 const { parseOpenUrlPrompt } = require('./open-url');
-const { SIDE_SESSION_TURN_PATTERN } = require('./side-sessions');
+const { SIDE_SESSION_TURN_PATTERN, AGENT_MESSAGE_TURN_PATTERN } = require('./side-sessions');
 
 /**
  * First characters the harness claims before a prompt exists.
@@ -87,6 +87,7 @@ const MACHINE_PATTERNS = [
   /^\s*\[SYSTEM NOTIFICATION|<task-notification>|<channel\s+source=|^\s*<cross-session-message\b|^\s*(?:concept\s+)?read-?back check\b/i,
   // A prompt made only of side-session notes (lib/side-sessions.js) — shared, no drift.
   SIDE_SESSION_TURN_PATTERN,
+  AGENT_MESSAGE_TURN_PATTERN, // a subagent's hand-back; one that mentions "collect mode" started it (2026-12-27)
 ];
 
 /**

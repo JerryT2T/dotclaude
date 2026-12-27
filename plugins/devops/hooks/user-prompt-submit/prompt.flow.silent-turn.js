@@ -31,7 +31,7 @@ require('../lib/plugin-guard');
 
 const fs = require('fs');
 const { sessionFile, writeSessionFile } = require('../lib/session-id');
-const { SIDE_SESSION_TURN_PATTERN } = require('../lib/side-sessions');
+const { SIDE_SESSION_TURN_PATTERN, AGENT_MESSAGE_TURN_PATTERN } = require('../lib/side-sessions');
 
 const SILENT_PATTERNS = [
   // Colon-form: 'Silent: POST /heartbeat …' (seen in active concept-bridge
@@ -70,21 +70,6 @@ function isScheduledTask(prompt) {
  *  check" opens the 5-minute check of an open artifact concept
  *  (auto-concept artifact-fallback.md § Wake). */
 const MACHINE_TURN_PATTERN = /^\s*\[SYSTEM NOTIFICATION|<task-notification>|<channel\s+source=|^\s*<cross-session-message\b|^\s*(?:concept\s+)?read-?back check\b/i;
-
-/** A subagent's or teammate's report delivered as its own turn ("Another Claude
- *  session sent a message: <agent-message …>"), optionally after harness
- *  <system-reminder> blocks. Its issue numbers and requests are the agent's
- *  words: prompt.issue.detect asked "Arbeitest du an Issue #1, #13?" from the
- *  numbered findings of an analyst's hand-back (2026-12-06). */
-// The whole prompt must be the hand-back (user text after it stays a user
-// turn), and each block body is a tempered token that cannot run past its
-// own closing tag — a lazy [\s\S]*? under the outer * backtracked
-// exponentially on many reminder blocks (3.8 s at 24, red-team 2026-12-06).
-const AGENT_MESSAGE_TURN_PATTERN = new RegExp(
-  '^\\s*(?:<system-reminder\\b(?:(?!</system-reminder>)[\\s\\S])*</system-reminder>\\s*)*'
-  + '(?:Another Claude session sent a message:\\s*)?'
-  + '(?:<agent-message\\b(?:(?!</agent-message>)[\\s\\S])*</agent-message>\\s*)+'
-  + '(?:That "other Claude session" is an agent[\\s\\S]*)?$', 'i');
 
 function isMachineTurn(prompt) {
   // SIDE_SESSION_TURN_PATTERN: a prompt made only of side-session notes (a typed

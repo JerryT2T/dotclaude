@@ -42,6 +42,21 @@ const SIDE_SESSION_TURN_PATTERN = new RegExp(
   '^(?=[\\s\\S]*(?:<side-sessions-event|The session "[^"\\n]*" you started \\(local_[\\w-]+\\) finished a turn))'
   + `\\s*(?:(?:${SR}|${EV})\\s*)+$`);
 
+/** A subagent's or teammate's report delivered as its own turn ("Another Claude
+ *  session sent a message: <agent-message …>"), optionally after harness
+ *  <system-reminder> blocks. Its issue numbers and requests are the agent's
+ *  words: prompt.issue.detect asked "Arbeitest du an Issue #1, #13?" from the
+ *  numbered findings of an analyst's hand-back (2026-12-06). */
+// The whole prompt must be the hand-back (user text after it stays a user
+// turn), and each block body is a tempered token that cannot run past its
+// own closing tag — a lazy [\s\S]*? under the outer * backtracked
+// exponentially on many reminder blocks (3.8 s at 24, red-team 2026-12-06).
+const AGENT_MESSAGE_TURN_PATTERN = new RegExp(
+  '^\\s*(?:<system-reminder\\b(?:(?!</system-reminder>)[\\s\\S])*</system-reminder>\\s*)*'
+  + '(?:Another Claude session sent a message:\\s*)?'
+  + '(?:<agent-message\\b(?:(?!</agent-message>)[\\s\\S])*</agent-message>\\s*)+'
+  + '(?:That "other Claude session" is an agent[\\s\\S]*)?$', 'i');
+
 /** A report that clearly waits for / asks the user. */
 const WAITING_RE = /\?\s*["”]?\s*$|\b(?:waiting (?:for|on) (?:you|your|the user)|waits? (?:for|on) (?:you|your|the user)|let me know|please (?:confirm|choose|decide|answer)|do you want|should i|which (?:option|one)|wartet auf (?:dich|dein|den nutzer)|warte auf (?:dich|deine?n?)|bitte (?:bestätige|entscheide|antworte)|soll ich|möchtest du|willst du)\b/i;
 
@@ -282,7 +297,7 @@ function rememberedSub(sessionId) {
 }
 
 module.exports = {
-  SIDE_SESSION_TURN_PATTERN, isSideSessionTurn, launchMode, markerMode, subModeOfTranscript, parseNotes, reportState,
+  SIDE_SESSION_TURN_PATTERN, AGENT_MESSAGE_TURN_PATTERN, isSideSessionTurn, launchMode, markerMode, subModeOfTranscript, parseNotes, reportState,
   rememberSub, rememberedSub, subRecordFile,
   scanLinkedSessions, scanLinkedSessionsInFile,
 };
