@@ -313,6 +313,9 @@ describe("not clearly an order: a hint, never a mandate", () => {
   test("an unclear order carries the hint, a refusal does not", () => {
     expect(parseShipRequest("ship it when legal approves").hint).toBe(true);
     expect(parseShipRequest("auf stable heben finde ich zu früh").hint).toBe(true);
+    expect(parseShipRequest("fix the header, ship at the end").hint).toBe(true);
+    expect(parseShipRequest("bau das und ship am ende").hint).toBe(true);
+    expect(parseShipRequest("ship am montag").hint).toBeUndefined();
     expect(parseShipRequest("nicht auf stable heben").hint).toBeUndefined();
   });
   test.each(["ship komplett durch", "ship los gehts", "nicht so lange testen einfach shippen", "ship den login fix",

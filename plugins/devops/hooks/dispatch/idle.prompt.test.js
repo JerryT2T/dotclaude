@@ -47,8 +47,9 @@ const kept = (hook) => dropIdle(PROMPT_IDLE.map(mod), { session_id: "s1", cwd: r
 
 describe("dispatch/idle — UserPromptSubmit", () => {
   test("an ordinary prompt wakes none of them", () => {
-    // the governor has an adapter on Windows only, the branch guard reads the process's own checkout
-    const own = ["prompt.governor.resume", "prompt.worktree.branch-guard"];
+    // the governor has an adapter on Windows only, the branch guard reads the process's own checkout,
+    // the anchor is still to be recorded in a fresh repo (idle.tool.test.js has it stored)
+    const own = ["prompt.governor.resume", "prompt.worktree.branch-guard", "prompt.knowledge.anchor"];
     expect(kept({ prompt: "please make the header blue" }).filter((n) => !own.includes(n))).toEqual([]);
   });
 
@@ -92,7 +93,7 @@ describe("dispatch/idle — UserPromptSubmit", () => {
           cwd: d.cwd, env, encoding: "utf8",
           input: JSON.stringify({ session_id: "same", cwd: d.cwd, hook_event_name: "UserPromptSubmit", prompt }),
         });
-        return `${r.status} ${r.stdout}${r.stderr}`.replaceAll(d.dir, "DIR");
+        return `${r.status} ${r.stdout}${r.stderr}`.replaceAll(path.basename(d.dir), "DIR"); // the name alone: a path may come back with / or JSON-escaped
       });
       fs.rmSync(d.dir, { recursive: true, force: true });
       return out;

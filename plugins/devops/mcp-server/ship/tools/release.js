@@ -6,8 +6,8 @@
 import { z } from "zod";
 import { execFileSync } from "node:child_process";
 import { gitArgs, gitTry, currentBranch, headShort, dirtyState, isWorktree, isRebasedOnto, fileOverlap, syncLocalBranch, treeOf, detectDefaultBranch, NETWORK_TIMEOUT } from "../lib/git.js";
-import { foreignTip, landedIn, trackRemoteBranch } from "../lib/remote-branch.js";
-import { getRemoteTagRest, createPR, mergePR, findExistingPR, findMergedPR, watchPRChecks, deleteRemoteBranch, markPRReady, DEFAULT_CHECKS_TIMEOUT_SEC } from "../lib/github.js";
+import { foreignTip, trackRemoteBranch } from "../lib/remote-branch.js";
+import { getRemoteTagRest, createPR, mergePR, findExistingPR, watchPRChecks, deleteRemoteBranch, markPRReady, DEFAULT_CHECKS_TIMEOUT_SEC } from "../lib/github.js";
 import { acquireLandingLock, LANDING_LOCK_TTL_MS, LANDING_LOCK_HEARTBEAT_MS } from "../lib/landing-lock.js";
 import { beatShipTurns } from "../lib/ship-turn.js";
 import { channelFields } from "../lib/channel-state.js";
@@ -27,6 +27,7 @@ import { localMerge, localTag, LocalMergeError } from "../lib/local-merge.js";
 import { versionOnlyOverlap } from "../lib/version-rebase.js";
 import { mergeVersionFiles, survivalGate, gateDetail } from "../lib/merge-integrate.js";
 import { baseVersionOf, semverAbove } from "../lib/base-version.js";
+import { landedEarlier } from "../lib/landed-merge.js";
 import { createRequire } from "node:module";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -567,21 +568,6 @@ async function finishMerged(ctx) {
   }
 }
 
-/**
- * The PR of an earlier call that merged exactly this HEAD, or null. git says first whether the base holds it
- * (cheap, no network), GitHub then names the PR. `unknown`: the base holds it, GitHub did not answer.
- */
-function landedEarlier({ branch, base, opts }) {
-  const headSha = gitTry(["rev-parse", "HEAD"], opts)?.trim() || null;
-  const baseRef = `origin/${base}`;
-  if (!headSha || !landedIn(headSha, baseRef, opts)) return null;
-  let pr;
-  try { pr = findMergedPR({ base, head: branch, headSha }, opts); } catch (e) { return { unknown: String(e.stderr || e.message || e).trim().split("\n")[0].slice(0, 200) }; }
-  // The merge commit must be in the base as fetched here, or everything after it would read a stale ref.
-  if (!pr?.mergeSha || gitTry(["merge-base", "--is-ancestor", pr.mergeSha, baseRef], opts) === null) return null;
-  return { number: pr.number, url: pr.url, headSha, merge: { sha: pr.mergeSha.slice(0, 8), fullSha: pr.mergeSha, verified: true } };
-}
-
 export async function handler(params) {
   const { base, body, releaseNotes, commitMessage, mergeStrategy, skipChecks, checksTimeoutSec } = params;
   // Clamp rather than reject: by the time we get here preflight, build and the
@@ -658,6 +644,9 @@ export async function handler(params) {
   // master-based repo (common without a remote) is a final ship, not an
   // intermediate one that silently skips its tag.
   const intermediate = base !== (detectDefaultBranch(opts) || "main");
+  // An earlier call of this ship merged this very HEAD. Uncommitted work with a message is a new ship: committed below.
+  const pending = commitMessage && !noRemote ? dirtyState(opts) : null;
+  const landedBefore = noRemote || pending?.dirty || pending?.error ? null : landedEarlier({ branch, base, opts });
   // Ring-tag resolution (#372). Three caller shapes, three meanings:
   //   omitted  → default to v<version> from the version file — by the time this
   //              runs ship_version_bump has written the new version, so the tag
@@ -681,7 +670,7 @@ export async function handler(params) {
     // "none" says this ship bumped nothing, not that the branch carries no new
     // version: one set by its own commits (v0.407.0, 2026-11-24) landed untagged.
     // Above the base's version it is a release, so the normal tag rule applies.
-    const baseV = v.version ? baseVersionOf(cwd, base, v.file) : null;
+    const baseV = v.version ? baseVersionOf(cwd, base, v.file, landedBefore?.baseBefore || undefined) : null;
     if (!(baseV && semverAbove(v.version, baseV))) {
       tagSkipReason = `bump: none — version unchanged${v.version ? ` (v${v.version})` : ""}, so no new ring tag; nothing to promote for this ship`;
       tag = null;
@@ -730,6 +719,28 @@ export async function handler(params) {
         `Resolve the marker(s) and retry ship_release.`;
       return result;
     }
+
+    /** Finishes (or refuses to guess about) a merge an earlier call made; false when there is none. */
+    const finishLanded = async (landed) => {
+      if (!landed) return false;
+      if (landed.unknown) {
+        result.success = false;
+        result.reason = "merge-unconfirmed";
+        result.error = `origin/${base} already holds everything of ${branch}, but GitHub did not say which PR brought it in (${landed.unknown}). ` +
+          `Nothing was pushed, merged or tagged by this call. Call ship_release again when GitHub answers.`;
+        return true;
+      }
+      result.commit = headShort(opts);
+      result.pr = { number: landed.number, url: landed.url, title };
+      result.resumedAfterMerge = true;
+      await finishMerged({
+        ...ship, merge: landed.merge, shippedTree: treeOf("HEAD", opts), worktree: true, // the head on origin is still there
+        baseBeforeMerge: landed.baseBefore, headSha: landed.headSha,
+      });
+      result.success = true;
+      return true;
+    };
+    if (await finishLanded(landedBefore)) return result;
 
     // Optional: commit version-bumped files
     if (commitMessage && !dirtyState(opts).dirty && !dirtyState(opts).error) {
@@ -882,24 +893,7 @@ export async function handler(params) {
     gitArgs(["fetch", "origin", base], { cwd, timeout: NETWORK_TIMEOUT });
     // An earlier call of this ship merged, but died or lost GitHub's answer before it could say so. Without
     // this look the base (which holds that merge) is merged back in, bumped again and shipped a second time.
-    const landed = landedEarlier({ branch, base, opts });
-    if (landed?.unknown) {
-      result.success = false;
-      result.reason = "merge-unconfirmed";
-      result.error = `origin/${base} already holds everything of ${branch}, but GitHub did not say which PR brought it in (${landed.unknown}). ` +
-        `Nothing was pushed, merged or tagged by this call. Call ship_release again when GitHub answers.`;
-      return result;
-    }
-    if (landed) {
-      result.pr = { number: landed.number, url: landed.url, title };
-      result.resumedAfterMerge = true;
-      await finishMerged({
-        ...ship, merge: landed.merge, shippedTree: treeOf("HEAD", opts), worktree: true, // the head on origin is still there
-        baseBeforeMerge: gitTry(["rev-parse", "--verify", "--quiet", `${landed.merge.fullSha}^`], opts), headSha: landed.headSha,
-      });
-      result.success = true;
-      return result;
-    }
+    if (await finishLanded(landedEarlier({ branch, base, opts }))) return result;
     if (!isRebasedOnto(`origin/${base}`, opts)) {
       // Check overlap to give actionable context
       const overlap = fileOverlap(`origin/${base}`, opts);
@@ -1281,7 +1275,10 @@ export async function handler(params) {
     // A cloud container shares neither landing lock nor ship turn with other machines: a ship
     // elsewhere can have taken this version since the bump. A tag on a commit this branch does
     // not contain is such a ship; re-using the own last version (bump "none") is not.
-    if (isCloudSession() && !intermediate && tag) {
+    // Anywhere: a ship that bumped and still has the base's version adds work to one that may be released.
+    const bumpKept = !intermediate && tag && ["patch", "minor", "major"].includes(shipBump(params))
+      && `v${baseVersionOf(cwd, base, readVersion(cwd, params.versionFiles || []).file)}` === tag;
+    if ((isCloudSession() || bumpKept) && !intermediate && tag) {
       const listed = await retryUntil(
         () => gitTry(["ls-remote", "--tags", "origin", `alpha/${tag}`, `alpha/${tag}^{}`], { ...opts, timeout: NETWORK_TIMEOUT }),
         { attempts: tagVerifyAttempts, delayMs: tagRetryDelayMs },
@@ -1300,14 +1297,14 @@ export async function handler(params) {
         if (unread) {
           result.success = false;
           result.reason = "version-unchecked";
-          result.error = `Could not check whether alpha/${tag} is taken by a ship from another machine (${unread}). PR #${pr.number} left OPEN, NOT merged. Call ship_release again when GitHub answers.`;
+          result.error = `Could not check whether alpha/${tag} is taken by another ship (${unread}). PR #${pr.number} left OPEN, NOT merged. Call ship_release again when GitHub answers.`;
           return result;
         }
       }
-      if (taken && !containsCommit(taken, "HEAD", opts)) {
+      if (taken && (bumpKept || !containsCommit(taken, "HEAD", opts))) {
         result.success = false;
         result.reason = "version-taken";
-        result.error = `alpha/${tag} already names ${taken.slice(0, 8)}, a ship from another machine. PR #${pr.number} left OPEN, NOT merged. ` +
+        result.error = `alpha/${tag} already names ${taken.slice(0, 8)}, ${bumpKept ? `a ship that is in ${base} already` : "a ship from another machine"}. PR #${pr.number} left OPEN, NOT merged. ` +
           `Bump past ${tag} (ship_version_bump), commit, push and ship again.`;
         return result;
       }

@@ -129,6 +129,21 @@ describe("classifyResult", () => {
     expect(classifyResult(text).verdict).toBe(verdict);
   });
 
+  // A counter-check without the fix is meant to be red; anything less explicit stays red.
+  test.each([
+    ["2 von 2 schlagen fehl, wie erwartet", "pass"],
+    ["ohne den Fix: 2 Tests rot (wie erwartet)", "pass"],
+    ["3 failed as expected", "pass"],
+    ["340 passed, 2 failed as expected", "pass"],
+    ["2 von 2 schlagen fehl, nicht wie erwartet", "fail"],
+    ["2 failed, not as expected", "fail"],
+    ["2 failed as expected, 1 failed", "fail"],
+    ["2 failed as expected 340 passed", "fail"],
+    ["2 failed", "fail"],
+  ])("expected red: %s", (text, verdict) => {
+    expect(classifyResult(text).verdict).toBe(verdict);
+  });
+
   test("a long result stays fast", () => {
     const t0 = Date.now();
     classifyResult("1 test ".repeat(20000));

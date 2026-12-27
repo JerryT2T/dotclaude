@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook pre.crawl.guard
- * @version 0.3.0
+ * @version 0.4.0
  * @event PreToolUse
  * @plugin devops
  * @matcher Bash|PowerShell
@@ -43,7 +43,11 @@ const SHELL_TOOLS = { Bash: 'bash', PowerShell: 'powershell' };
  * @returns {{block:boolean, crawls:Array, hook:object|null}}
  */
 function decide(inputData) {
-  const hook = parseHookInput(inputData);
+  return judge(parseHookInput(inputData));
+}
+
+/** decide() on the parsed payload. */
+function judge(hook) {
   const none = { block: false, crawls: [], hook };
   if (!hook) return none;
   const shell = SHELL_TOOLS[hook.tool_name];
@@ -55,6 +59,15 @@ function decide(inputData) {
   const cwd = typeof hook.cwd === 'string' ? hook.cwd : undefined;
   const crawls = findRootCrawls(cmd, { shell, cwd }).filter(c => !isOwnProjectRoot(c, cwd));
   return { block: crawls.length > 0, crawls, hook };
+}
+
+// Longer commands are judged in the worker, where a slow parse cannot hold up the other hooks.
+const IDLE_MAX_CHARS = 2000;
+
+/** True when the guard has nothing to block (dispatch/idle.js): the same judgement, on a short command. */
+function idle(hook) {
+  const cmd = hook.tool_input && hook.tool_input.command;
+  return typeof cmd === 'string' && cmd.length <= IDLE_MAX_CHARS && !judge(hook).block;
 }
 
 /** `H:\`, `h:/`, `/h` → `h:`; anything else → null. */
@@ -133,4 +146,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { decide, denyText, driveOf, isOwnProjectRoot };
+module.exports = { decide, idle, denyText, driveOf, isOwnProjectRoot };

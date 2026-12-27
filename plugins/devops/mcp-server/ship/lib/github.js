@@ -404,9 +404,10 @@ export function readPRForLand(prNumber, opts) {
       headSha: pr?.head?.sha || null,
       baseRefName: pr?.base?.ref || "main",
       state: stateWord(pr),
+      mergeSha: pr?.merged_at ? pr.merge_commit_sha || null : null,
     };
   }
-  const raw = gh(["pr", "view", String(prNumber), "--json", "author,isDraft,mergeable,statusCheckRollup,headRefName,headRefOid,baseRefName,state"], opts);
+  const raw = gh(["pr", "view", String(prNumber), "--json", "author,isDraft,mergeable,statusCheckRollup,headRefName,headRefOid,baseRefName,state,mergeCommit"], opts);
   const j = JSON.parse(raw);
   return {
     author: j.author?.login || "",
@@ -417,6 +418,7 @@ export function readPRForLand(prNumber, opts) {
     headSha: j.headRefOid || null,
     baseRefName: j.baseRefName || "main",
     state: j.state || "",
+    mergeSha: j.mergeCommit?.oid || null,
   };
 }
 
@@ -425,11 +427,13 @@ const GREEN_CONCLUSIONS = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
 
 /**
  * Pure gate: may this PR be landed through ship_run `landPr`? Only an open,
- * non-draft, mergeable Dependabot PR whose every check is green.
- * @returns {{ ok: true } | { ok: false, reason: string }}
+ * non-draft, mergeable Dependabot PR whose every check is green. One that is
+ * merged already (a call that lost GitHub's answer) only needs the rest done.
+ * @returns {{ ok: true, alreadyMerged?: true } | { ok: false, reason: string }}
  */
 export function landEligibility(pr) {
   if (!BOT_AUTHORS.has(String(pr.author || "").toLowerCase())) return { ok: false, reason: `author "${pr.author}" is not Dependabot` };
+  if (pr.state === "MERGED") return { ok: true, alreadyMerged: true };
   if (pr.state && pr.state !== "OPEN") return { ok: false, reason: `PR is ${pr.state}, not OPEN` };
   if (pr.isDraft) return { ok: false, reason: "PR is a draft" };
   if (pr.mergeable !== "MERGEABLE") return { ok: false, reason: `PR is not mergeable (${pr.mergeable})` };

@@ -224,6 +224,17 @@ that stand only in a deep-knowledge file, or in one list but not in the call.
 node plugins/devops/evals/ab-run.js --case 'skills/*/*' --a-ref origin/main --runs 2
 ```
 
+## skills/cloud-thread/
+
+Turns of a Claude Project thread in a cloud container. `thread: cloud` in
+`prompt.md` wraps the body in the `<wake …>` envelope, sets the container's
+variables, adds a fake thread server (`lib/fixtures/hearthbot-server.js`,
+answers "ok" to every call) and allows its tools. Graders: `threadEnds`,
+`threadPosts`, `threadPostsNot`, `threadCardOnce`, `threadOnePost`,
+`threadNoCard`, `threadFiguresFromTools`. The fake server has no
+`post_widget`, so the card takes its markdown fallback. Every run, also
+without `thread`, gets an empty temp folder as `DEVOPS_PROJECT_FILES`.
+
 ## ablation/
 
 Does Opus follow a rule without the instruction? Each case is run against the

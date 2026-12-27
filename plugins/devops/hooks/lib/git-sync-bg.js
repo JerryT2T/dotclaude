@@ -181,7 +181,8 @@ function remoteMoved(cwd, branch, opts = {}) {
 function hasLeftover(cwd) {
   try {
     const tree = require('./git-fs').workTree(cwd);
-    return Boolean(tree) && fs.existsSync(path.join(tree.gitDir, require('./git-sync-land').JOURNAL));
+    const names = [require('./git-sync-land').JOURNAL, require('./git-sync-old-journal').OLD_JOURNAL];
+    return Boolean(tree) && names.some(name => fs.existsSync(path.join(tree.gitDir, name)));
   } catch { return false; }
 }
 

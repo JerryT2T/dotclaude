@@ -1,7 +1,7 @@
 'use strict';
 /**
  * @module dispatch/idle
- * @version 0.2.0
+ * @version 0.3.0
  * @plugin devops
  * @description Main-thread "nothing to do" check that keeps a worker thread
  *   from starting. A worker costs ~55 ms of start-up before the module reads
@@ -21,6 +21,12 @@ const IDLE_CAPABLE = new Set([
   'post.concept.title',
   'pre.agent.relay',
   'pre.frustrated.readonly',
+  // Every shell call or edit starts these; most have no state file, no crawl, a work branch.
+  'pre.cleanup.gate',
+  'pre.crawl.guard',
+  'pre.edit.branch',
+  'pre.run.contract',
+  'post.run.contract',
   // Every prompt starts all UserPromptSubmit modules; for an ordinary one these have nothing to do.
   'prompt.burn.resume',
   'prompt.cleanup.gate',
@@ -30,6 +36,7 @@ const IDLE_CAPABLE = new Set([
   'prompt.git.sync',
   'prompt.governor.resume',
   'prompt.hook.hardend',
+  'prompt.knowledge.anchor',
   'prompt.plugin.scope',
   'prompt.poweroff.hint',
   'prompt.run.contract',
