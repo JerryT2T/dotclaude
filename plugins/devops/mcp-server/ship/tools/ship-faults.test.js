@@ -24,12 +24,12 @@ async function ship(cwd, over = {}) {
   const built = [];
   const tools = {
     ship_preflight: [any, preflight],
-    ship_build: [any, async () => { built.push(git(cwd, "rev-parse", "HEAD^{tree}")); return { success: true, steps: [{ step: "test", success: true }], testScope: "full", fullSuiteVia: "local" }; }],
+    ship_build: [any, over.buildTool || (async () => { built.push(git(cwd, "rev-parse", "HEAD^{tree}")); return { success: true, steps: [{ step: "test", success: true }], testScope: "full", fullSuiteVia: "local" }; })],
     ship_version_bump: [any, over.bumpTool || bump],
     ship_release: [any, (p) => release({ landingLockWaitSec: 1, tagVerifyAttempts: 2, tagRetryDelayMs: 0, ...p })],
     ship_cleanup: [any, over.cleanupTool || cleanup],
   };
-  delete over.bumpTool; delete over.cleanupTool;
+  delete over.buildTool; delete over.bumpTool; delete over.cleanupTool;
   const r = await run({
     cwd, title: "feat: work", body: "x", bump: "minor", changelogEntry: "### Added\n- work", queued: true, skipChecks: true, build: {}, lang: "en",
     commitMessage: null, acceptGaps: false, earlyPush: false, outOfBandGlobs: null, versionFiles: [], ...over,
@@ -230,6 +230,104 @@ describe("ship_run: resuming an interrupted ship", { timeout: 60_000 }, () => {
     const r = await ship(cwd, { title: "feat: more", changelogEntry: "- more" });
     expect(r).toMatchObject({ ok: true, version: "1.2.0", tag: "alpha/v1.2.0" });
     expect(git(bare(), "show", "main:CHANGELOG.md").match(/^## \[[^\]]+/gm)).toEqual(["## [1.2.0", "## [1.1.1", "## [1.1.0", "## [1.0.0"]);
+  });
+});
+
+describe("ship_run: dead right after its tag was pushed, then new commits", { timeout: 60_000 }, () => {
+  let first;
+  const die = async () => {
+    fault(/^git push .*alpha\//, { kill: true });
+    await ship(cwd);
+    first = git(bare(), "rev-parse", "main");
+    expect(tagCommit("alpha/v1.1.0")).toBe(first);
+    commit(cwd, "new.js", "// new\n", "feat: new");
+  };
+  const shipped = (r) => {
+    expect(r).toMatchObject({ ok: true, merged: "main", version: "1.2.0", tag: "alpha/v1.2.0", tagVerified: true });
+    expect(tagCommit("alpha/v1.1.0")).toBe(first);
+    expect(tagCommit("alpha/v1.2.0")).toBe(git(bare(), "rev-parse", "main"));
+    expect(git(bare(), "show", "main:CHANGELOG.md").match(/^## \[[^\]]+/gm)).toEqual(["## [1.2.0", "## [1.1.0", "## [1.0.0"]);
+    expect(r.built).toHaveLength(1);
+  };
+
+  test("the same params again: the first ship is reported as landed, the new commits need a bump of their own", async () => {
+    await die();
+    const r = await ship(cwd);
+    expect(r).toMatchObject({ ok: false, needs: "bump-required", built: [], detail: { earlierShip: { pr: { number: 1 }, merged: "main", mergeSha: first.slice(0, 8), tag: "alpha/v1.1.0" } } });
+    expect(git(bare(), "rev-parse", "main")).toBe(first);
+    shipped(await ship(cwd, { title: "feat: new", changelogEntry: "- new" }));
+  });
+
+  test("params of the new work: it is shipped at once, as a ship of its own", async () => {
+    await die();
+    const r = await ship(cwd, { title: "feat: new", changelogEntry: "- new" });
+    shipped(r);
+    expect(r.earlierShip).toMatchObject({ mergeSha: first.slice(0, 8), tag: "alpha/v1.1.0" });
+  });
+
+  test("the tags cannot be read at the start: refused before the merge, never a second v1.1.0", async () => {
+    await die();
+    fault(/^git ls-remote .*--tags/, { before: "fatal: unable to access" });
+    expect(await ship(cwd)).toMatchObject({ ok: false, needs: "release-failed", detail: { reason: "version-taken" } });
+    expect(git(bare(), "rev-parse", "main")).toBe(first);
+  });
+});
+
+describe("ship_run: what changed between two calls", { timeout: 60_000 }, () => {
+  test("edits made after the merge and dropped again: the ship is finished, no empty one follows", async () => {
+    await ship(cwd, crash());
+    const main = git(bare(), "rev-parse", "main");
+    fs.appendFileSync(path.join(cwd, ".gitignore"), "edited\n");
+    expect(await ship(cwd)).toMatchObject({ ok: false, needs: "uncommitted-work", detail: { files: [".gitignore"], merged: "main", tag: "alpha/v1.1.0" } });
+    git(cwd, "checkout", "-q", "--", ".gitignore");
+    expect(await ship(cwd)).toMatchObject({ ok: true, version: "1.1.0", tag: "alpha/v1.1.0", mergeSha: main.slice(0, 8) });
+    expect(git(bare(), "rev-parse", "main")).toBe(main);
+  });
+
+  test("a new file nobody added since the merge is named", async () => {
+    await ship(cwd, crash());
+    fs.writeFileSync(path.join(cwd, "later.js"), "// later\n");
+    const r = await ship(cwd);
+    expect(r).toMatchObject({ ok: true, merged: "main" });
+    expect(r.warnings.join("\n")).toMatch(/not part of.*later\.js/);
+  });
+
+  test("the parent branch is gone and the ship goes to main now: no question about the old base", async () => {
+    git(cwd, "push", "-q", "origin", "origin/main:refs/heads/feat/parent");
+    fault(/^gh pr create/, { before: "HTTP 500" });
+    expect((await ship(cwd, { base: "feat/parent" })).needs).toBe("release-failed");
+    git(bare(), "update-ref", "-d", "refs/heads/feat/parent");
+    expect(await ship(cwd, { base: "main" })).toMatchObject({ ok: true, merged: "main", version: "1.1.0", tag: "alpha/v1.1.0", tagVerified: true });
+  });
+
+  test("bumped again behind another ship, build red: the next call keeps that bump", async () => {
+    teardown();
+    const shared = (top, end) => `${top}\n1\n2\n3\n4\n5\n6\n${end}\n`;
+    cwd = setup({ files: { "package.json": '{\n  "name": "a",\n  "version": "1.0.0"\n}\n', "CHANGELOG.md": "# Changelog\n\n## [1.0.0] — 2026-01-01\n\n- first\n", "shared.txt": shared("a", "z") } });
+    commit(cwd, "shared.txt", shared("a", "ours"), "feat: shared");
+    let builds = 0;
+    const buildTool = async () => {
+      if (++builds === 1) {
+        serverCommit("shared.txt", shared("theirs", "z"));
+        serverCommit("package.json", '{\n  "name": "a",\n  "version": "1.1.0"\n}\n');
+        serverCommit("CHANGELOG.md", "# Changelog\n\n## [1.1.0] — 2026-02-01\n\n- theirs\n\n## [1.0.0] — 2026-01-01\n\n- first\n");
+      }
+      return { success: builds === 1, steps: [{ step: "test", success: builds === 1 }], testScope: "full", fullSuiteVia: "local" };
+    };
+    expect(await ship(cwd, { buildTool })).toMatchObject({ ok: false, needs: "build-red" });
+    expect(await ship(cwd)).toMatchObject({ ok: true, version: "1.2.0", tag: "alpha/v1.2.0", tagVerified: true });
+    expect(mainVersion()).toBe("1.2.0");
+    expect(git(bare(), "show", "main:CHANGELOG.md").match(/^## \[[^\]]+/gm)).toEqual(["## [1.2.0", "## [1.1.0", "## [1.0.0"]);
+  });
+
+  test("bump none, own version in an earlier commit, rebase merge, killed after it: tagged on the re-call", async () => {
+    commit(cwd, "CHANGELOG.md", "# Changelog\n\n## [1.5.0] — 2026-02-01\n\n- own\n\n## [1.0.0] — 2026-01-01\n\n- first\n", "docs: log");
+    commit(cwd, "package.json", '{\n  "name": "a",\n  "version": "1.5.0"\n}\n', "feat: raise");
+    commit(cwd, "z.js", "// z\n", "feat: z");
+    fault(/^gh pr merge/, { kill: true });
+    await ship(cwd, { bump: "none", mergeStrategy: "rebase" });
+    expect(await ship(cwd, { bump: "none", mergeStrategy: "rebase" })).toMatchObject({ ok: true, tag: "alpha/v1.5.0", tagVerified: true });
+    expect(tagCommit("alpha/v1.5.0")).toBe(git(bare(), "rev-parse", "main"));
   });
 });
 

@@ -56,7 +56,7 @@ as file-only (that was the 2026-09-18 failure: a real repo got a skipped
 
 `success: false`, nothing merged by this ship. `reason` says what to do (`ship_run`: `release-failed` with the same `detail.reason`):
 
-- `version-taken` → the version belongs to another machine's ship: bump past it, commit, ship again.
+- `version-taken` → the version belongs to another machine's ship, or to an earlier ship that is in the base already: bump past it, commit, ship again.
 - `version-unchecked` → neither git nor GitHub said whether it is taken. Call again later; never read it as free.
 - `branch-moved` → another session pushed to the same branch. Merge `origin/<branch>` in, test, ship again; never force.
 - `merged-elsewhere` → a person merged the PR before the last commits arrived. Merge the base in and ship again, it gets a new PR.

@@ -37,7 +37,7 @@ import { join } from "node:path";
 import { isCloudSession } from "../lib/tag-handoff.js";
 import { baseVersionOf, semverAbove } from "../lib/base-version.js";
 import { gitTry, dirtyState } from "../lib/git.js";
-import { fetchLandedEarlier } from "../lib/landed-merge.js";
+import { fetchLandedEarlier, releasedEarlier } from "../lib/landed-merge.js";
 import { eolOf } from "../lib/eol.js";
 import { readVersion, bumpVersion, verifyVersionFiles, updateVersionFiles } from "../lib/version.js";
 import { versionFilesSchema } from "./version-bump.js";
@@ -193,6 +193,14 @@ export function insertChangelogEntry(text, version, entry, now = Date.now()) {
   return [...lines.slice(0, idx), `${block.replace(/\n/g, eol)}${eol}${lines[idx]}`, ...lines.slice(idx + 1)].join("\n");
 }
 
+/** No entry, or one CHANGELOG.md has already: these params were written for an earlier ship. */
+function isReleasedEntry(cwd, entry) {
+  const flat = (t) => String(t || "").replace(/\r/g, "").trim();
+  if (!flat(entry)) return true;
+  const file = join(gitTry(["rev-parse", "--show-toplevel"], { cwd }) || cwd, "CHANGELOG.md");
+  return existsSync(file) && flat(readFileSync(file, "utf8")).includes(flat(entry));
+}
+
 /** Bump targets (everything verifyVersionFiles checks except the editorial CHANGELOG/README) that do not carry `vNew`. */
 export function bumpTargetDrift(cwd, vNew, versionFiles = []) {
   try {
@@ -285,6 +293,7 @@ function defaultDeps() {
     now: () => Date.now(),
     landedBump,
     landed: fetchLandedEarlier,
+    released: releasedEarlier,
     github: { readPR: readPRForLand, merge: mergePR, deleteBranch: deleteRemoteBranch },
     repoMode: detectRepoMode,
   };
@@ -336,7 +345,7 @@ function buildTests(build, lang) {
 
 /**
  * The checkpoint this call may resume: it belongs to the branch checked out now, and when its release already
- * merged, nothing was committed or edited since. Otherwise the call would report an earlier ship's merge for work that
+ * merged, nothing was committed since. Otherwise the call would report an earlier ship's merge for work that
  * never left this branch.
  */
 function openOwnCheckpoint(cwd, deps) {
@@ -349,7 +358,7 @@ function openOwnCheckpoint(cwd, deps) {
     if (any && branch && mergedIn(any) === branch) cp = any;
   }
   const at = mergedIn(cp) && cp.branch === branch && cp.steps.release.commit;
-  if (at && (Number(gitTry(["rev-list", "--count", "--no-merges", "HEAD", `^${at}`, `^origin/${mergedIn(cp)}`], { cwd })) > 0 || dirtyState({ cwd }).modified.length)) {
+  if (at && Number(gitTry(["rev-list", "--count", "--no-merges", "HEAD", `^${at}`, `^origin/${mergedIn(cp)}`], { cwd })) > 0) {
     cp = { ...cp, steps: {}, run: {}, startedAt: deps.now() };
     delete cp.lastError;
     deps.checkpoint.write(cwd, cp);
@@ -488,15 +497,35 @@ async function runStages(params, deps, held) {
     const steps = cp.steps || {};
     const merged = !!(steps.release && steps.release.merged);
     let pre = run.preflight || null;
+    const forget = () => {
+      for (const o of [steps, run]) for (const k of Object.keys(o)) delete o[k];
+      pre = null;
+      cp = { ...cp, steps, run, startedAt: deps.now() };
+      deps.checkpoint.write(cwd, cp);
+    };
+    // Another base than last time is another ship; the old one may not even exist any more.
+    if (!merged && pre && params.base && params.base !== pre.base) forget();
     // The last call sent this ship to its release and never said how that ended. Asked before anything else:
     // merging the base in, bumping or committing would make HEAD unknown to the PR that landed.
     const earlier = !merged && run.releasing && pre && pre.mode === "git" ? deps.landed(cwd, { branch: pre.branch, base: pre.base }) : null;
     if (earlier && earlier.unknown) {
       stage = "release";
       return needs("release-failed", { reason: "merge-unconfirmed", prLeftOpen: null, error: `cannot tell whether an earlier call merged this ship (${earlier.unknown}). This call changed nothing` },
-        { hint: "call ship_run again with the same params once GitHub answers: a merge that landed is finished, never repeated" });
+        { hint: "call ship_run again with the same params once GitHub answers: a merge that landed is finished, never repeated. If origin has that base no longer, pass the new `base`" });
     }
     const done = merged || !!earlier;
+    // Released, and the branch went on since: the newer commits are a ship of their own, never a second v<vNew>.
+    const gone = !done && run.releasing && pre && pre.mode === "git" && steps.bump && steps.bump.vNew
+      ? deps.released(cwd, { branch: pre.branch, base: pre.base, version: steps.bump.vNew }) : null;
+    if (gone) {
+      out.earlierShip = gone;
+      out.warnings.push(`the earlier ship IS merged into ${gone.merged} (${gone.mergeSha}, ${gone.tag}); the commits made since are a new ship`);
+      forget();
+      if (!params.bump || isReleasedEntry(cwd, params.changelogEntry)) {
+        stage = "bump";
+        return needs("bump-required", { earlierShip: gone, hint: "decide the bump of the newer commits (versioning.md § When to bump) and pass their own title, body, bump and changelogEntry; the ones passed belong to the merged ship" });
+      }
+    }
     // A recorded bump counts only while the branch still carries it — in EVERY
     // bump target (plugin.json files, marketplace.json, package.json), not just
     // the one readVersion names. A conflict rebase that dropped the release
@@ -693,7 +722,7 @@ async function runStages(params, deps, held) {
       out.stagesSkipped.push("ship_version_bump");
     }
     const bump = params.bump || (bumpResult && bumpResult.bump) || undefined;
-    const version = (bumpResult && bumpResult.vNew) || (() => { try { return readVersion(cwd, params.versionFiles || []).version; } catch { return null; } })();
+    let version = (bumpResult && bumpResult.vNew) || (() => { try { return readVersion(cwd, params.versionFiles || []).version; } catch { return null; } })();
 
     // ── release ──────────────────────────────────────────────────────────────
     stage = "release";
@@ -756,11 +785,21 @@ async function runStages(params, deps, held) {
           return needs("merge-decisions", { ...rel.mergeDecisionsRequired, prLeftOpen: rel.prLeftOpen || null }, decisionsResume);
         }
         if (rel.rebaseRequired) {
+          let raised = rel.autoRebased;
           if (!rel.autoRebased) {
             const rb = deps.rebase(pre.base, cwd);
             if (!rb.ok) return needs("conflict", { base: pre.base, files: rb.files || [], reason: rb.reason, method: "merge", ...(rb.generatedFiles ? { generatedFiles: rb.generatedFiles } : {}), prLeftOpen: rel.prLeftOpen || null },
               ignoredHint(rb, pre.base) ? { hint: ignoredHint(rb, pre.base) } : undefined);
             out.rebased = { ...(out.rebased || {}), afterRelease: rb };
+            raised = rb.versionRebase;
+          }
+          // The merge raised the version above the other ship's: recorded before anything can end the call, or the
+          // next one takes the old number for a lost bump and raises it once more.
+          if (bumpResult && raised && raised.bump !== "none" && raised.to) {
+            version = raised.to;
+            bumpResult = { ...bumpResult, vNew: version };
+            const now = deps.checkpoint.open(cwd);
+            if (now) deps.checkpoint.write(cwd, { ...now, steps: { ...now.steps, bump: { ...now.steps.bump, vNew: version } } });
           }
           if (pre.mode === "git") {
             const blocked = contentGate("after-integration", pre.base, pre.branch, { prLeftOpen: rel.prLeftOpen || null });
@@ -791,10 +830,12 @@ async function runStages(params, deps, held) {
     // Landed: the next ship of this repo may start now, cleanup and hygiene need no turn.
     if (turn && turn.held && rel && rel.merged) turn.leave();
 
-    const late = earlier ? dirtyState({ cwd }).modified : [];
-    if (late.length) {
-      return needs("uncommitted-work", { files: late, merged: rel.merged, mergeSha: rel.mergeSha, tag: rel.tag || null },
-        { hint: `the earlier work IS merged into ${rel.merged}; the listed changes were made after it and are not. Commit them, then call ship_run again: they become a ship of their own` });
+    // An earlier call merged: what lies in the tree now was made after it, if this is still the ship's branch.
+    const late = done && gitTry(["rev-parse", "--abbrev-ref", "HEAD"], { cwd }) === pre.branch ? dirtyState({ cwd }) : null;
+    if (late && late.untracked.length) out.warnings.push(`not part of the merged ship, still untracked here: ${late.untracked.slice(0, 5).join(", ")}${late.untracked.length > 5 ? ` and ${late.untracked.length - 5} more` : ""}`);
+    if (late && late.modified.length) {
+      return needs("uncommitted-work", { files: late.modified, merged: rel.merged, mergeSha: rel.mergeSha, tag: rel.tag || null },
+        { hint: `the earlier work IS merged into ${rel.merged}; the listed changes were made after it and are not. Commit them and call ship_run again (they become a ship of their own), or drop them and call again to finish this one` });
     }
 
     // ── cleanup ──────────────────────────────────────────────────────────────
