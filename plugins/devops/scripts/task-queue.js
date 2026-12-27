@@ -93,6 +93,7 @@ function save(file, q) {
 }
 
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const DELETE_PENDING = new Set(['EPERM', 'EBUSY', 'EACCES']);
 const content = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return null; } };
 
 /**
@@ -107,7 +108,10 @@ function locked(file, fn, { staleMs, waitMs } = LOCK) {
   let seen = null;
   let since = 0;
   for (;;) {
-    try { fs.writeFileSync(lock, token, { flag: 'wx' }); break; } catch (e) { if (e.code !== 'EEXIST') throw e; }
+    try { fs.writeFileSync(lock, token, { flag: 'wx' }); break; } catch (e) {
+      // Windows: a lock being deleted right now answers EPERM/EBUSY/EACCES, not EEXIST. Only one that stays is an error.
+      if (e.code !== 'EEXIST' && (!DELETE_PENDING.has(e.code) || Date.now() >= until)) throw e;
+    }
     if (Date.now() >= until) return null; // first: no failing takeover may loop past it
     const holder = content(lock);
     if (holder !== seen) { seen = holder; since = Date.now(); }

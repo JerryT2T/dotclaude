@@ -2411,6 +2411,8 @@ function withStateLock(file, fn, { waitMs = Math.max(LOCK_WAIT_MS, LOCK_STALE_MS
     try {
       fd = fs.openSync(lock, 'wx');
     } catch (err) {
+      // Windows: a lock being deleted right now answers EPERM/EBUSY/EACCES, not EEXIST. Only one that stays is an error.
+      if (['EPERM', 'EBUSY', 'EACCES'].includes(err.code) && Date.now() <= deadline) { sleepMs(25); continue; }
       if (err.code !== 'EEXIST') throw err;
       let stat = null;
       try { stat = fs.statSync(lock); } catch { continue; /* released meanwhile */ }

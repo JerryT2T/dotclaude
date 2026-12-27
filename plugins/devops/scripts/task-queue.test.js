@@ -1,4 +1,4 @@
-import { describe, test, expect, beforeEach, afterEach } from "vitest";
+import { describe, test, expect, vi, beforeEach, afterEach } from "vitest";
 import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -16,6 +16,18 @@ beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), "queue-")); file 
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 describe("task-queue", () => {
+  test("Windows: a lock being deleted answers EPERM, the next try has it", () => {
+    const nodeFs = require("node:fs");
+    const real = nodeFs.writeFileSync;
+    let left = 2;
+    const spy = vi.spyOn(nodeFs, "writeFileSync").mockImplementation((f, ...a) => {
+      if (String(f).endsWith(".lock") && left-- > 0) throw Object.assign(new Error("EPERM: operation not permitted, open"), { code: "EPERM" });
+      return real(f, ...a);
+    });
+    try { expect(q(["init", "--max", "3", "--hours", "2", "a"]).ok).toBe(true); } finally { spy.mockRestore(); }
+    expect(read(file).tasks).toHaveLength(1);
+  });
+
   test("no run without an end", () => {
     expect(q(["init", "a"]).ok).toBe(false);
     expect(q(["init", "--max", "3", "a"]).ok).toBe(false);
