@@ -43,6 +43,7 @@ service-account*.json
 **/.claude/*.log
 **/.claude/token-config.json
 **/.claude/concept-active.json
+**/.claude/concept-active.*.json
 **/.claude/concept-waker-*.json
 **/.claude/concept-resume-offer.json
 **/.claude/concepts/

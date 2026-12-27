@@ -1,6 +1,6 @@
 /**
  * @module dotclaude-ship-tools
- * @version 0.4.0
+ * @version 0.5.0
  * @plugin devops
  * @description The ship pipeline tool group of the single devops MCP server
  *   (`dotclaude`, mcp-server/index.js). Registers:
@@ -27,6 +27,9 @@
  *   MCP progress notifications (lib/progress.js): the CLI reports its step as
  *   `[ship-progress]` stderr lines, a 30 s heartbeat covers a silent child.
  *
+ *   In a cloud container, where Claude Code drops a tool call after 60 s, a long
+ *   call answers `still-running` in time and the next one joins it (lib/call-limit.js).
+ *
  *   Only the schemas are imported here (each tool module on its own — a broken
  *   module drops that one tool, not the server).
  */
@@ -36,6 +39,7 @@ import { existsSync } from "node:fs";
 import { runChild } from "../lib/run-child.js";
 import { ensureDeps } from "../lib/ensure-deps.js";
 import { createProgressReporter, progressLineParser } from "./lib/progress.js";
+import { callLimitMs, runWithinLimit } from "./lib/call-limit.js";
 
 /** A child that died on a missing package: the node_modules link was gone when it started. */
 export function missingPackage(stderr) {
@@ -227,6 +231,10 @@ export async function registerShipTools(server, opts = {}) {
         // A long step must show life: without progress Claude Code drops the call after 30 min of silence.
         const progress = createProgressReporter(extra, name);
         try {
+          const limitMs = callLimitMs();
+          if (limitMs !== null) {
+            return await runWithinLimit(name, params, (onProgress) => runShipTool(name, params, { ...opts, onProgress }), { limitMs, signal: extra?.signal });
+          }
           return await runShipTool(name, params, { ...opts, ...(progress ? { onProgress: progress.note } : {}) });
         } finally {
           progress?.stop();

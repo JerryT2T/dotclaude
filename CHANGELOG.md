@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.462.1] — 2026-12-27
+
+### Fixed
+- Cloud threads: a ship no longer breaks off after 60 seconds. A long step goes on in the background, the next call picks up its result and never starts a second ship. Ships on your computer are unchanged.
+
 ## [0.462.0] — 2026-12-26
 
 ### Added

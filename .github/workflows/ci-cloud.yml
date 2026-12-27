@@ -39,6 +39,7 @@ jobs:
           plugins/devops/hooks/user-prompt-submit/prompt.cloud.state.test.js
           plugins/devops/mcp-server/vendor.test.js
           plugins/devops/mcp-server/ship/tools/release.two-clouds.test.js
+          plugins/devops/mcp-server/ship/lib/call-limit.test.js
           plugins/devops/scripts/handoff.test.js
           plugins/devops/scripts/task-queue.test.js
           plugins/devops/scripts/lib/gh.test.js
