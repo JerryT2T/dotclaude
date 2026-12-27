@@ -220,7 +220,7 @@ process.stdin.on('end', () => {
   // did not finish — delegated when the context is large, as a new ship is.
   const rawPrompt = hook.prompt || hook.user_message || hook.message || '';
   // A colleague's note never resumes or continues a ship: that step carries the person's channel.
-  const resume = colleague ? null : shipResumeFor(rawPrompt, hook.cwd || process.cwd());
+  const resume = colleague ? null : shipResumeFor(rawPrompt, hook.cwd || process.cwd(), hook.transcript_path);
   if (resume) {
     const delegate = shouldDelegate({ tokens: currentContextTokens(hook.transcript_path), prompt: rawPrompt });
     process.stdout.write([
@@ -238,6 +238,10 @@ process.stdin.on('end', () => {
   }
 
   if (!isDirectShipIntent && !isAffirmationAfterCompletion) {
+    // Not sure enough for a mandate: a ship merges, a promotion tags stable.
+    if (request.hint && !colleague && isGitRepo(process.cwd())) {
+      process.stdout.write('[prompt.ship.detect] The prompt mentions a ship or a promotion, but not clearly as an order for now. NOT mandatory: use Skill("devops:do-ship") only if the user orders it in this prompt without a condition that is still open; name a channel above alpha only if they order that channel. In doubt ask in one line, do not ship.\n');
+    }
     process.exit(0);
   }
 

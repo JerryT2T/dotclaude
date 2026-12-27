@@ -28,6 +28,8 @@ const body = a.includes("--input") ? JSON.parse(fs.readFileSync(0, "utf8") || "{
 const prs = fs.existsSync(db) ? JSON.parse(fs.readFileSync(db, "utf8")) : [];
 const save = () => fs.writeFileSync(db, JSON.stringify(prs));
 let m;
+if (process.env.FAKE_ANSWER_LOST && fs.existsSync(path.join(dir, "merges.jsonl"))) fail(502, "Bad Gateway");
+if (route.startsWith("pulls?state=closed")) say(prs.filter((p) => p.merged && route.includes(encodeURIComponent(p.head.ref))));
 if (route.startsWith("pulls?")) say(prs.filter((p) => p.state === "open" && route.includes(encodeURIComponent(p.head.ref))));
 if (route === "pulls" && method === "POST") { const p = { number: prs.length + 1, html_url: "https://github.com/o/r/pull/" + (prs.length + 1), state: "open", draft: false, merged: false, head: { ref: body.head }, title: body.title }; prs.push(p); save(); say(p); }
 if ((m = /^pulls\\/(\\d+)\\/merge$/.exec(route))) {
@@ -45,9 +47,10 @@ if ((m = /^pulls\\/(\\d+)\\/merge$/.exec(route))) {
   if (body.sha && body.sha !== tip) fail(409, "Head branch was modified. Review and try the merge again.");
   const sha = git("commit-tree", tip + "^{tree}", "-p", main, "-m", p.title);
   git("update-ref", "refs/heads/main", sha);
-  Object.assign(p, { merged: true, state: "closed", merge_commit_sha: sha }); save();
+  Object.assign(p, { merged: true, merged_at: "2026-12-26T00:00:00Z", state: "closed", merge_commit_sha: sha }); p.head.sha = tip; save();
   const v = JSON.parse(git("show", sha + ":package.json")).version;
   try { git("tag", "-a", "alpha/v" + v, sha, "-m", "ci"); } catch { /* taken */ }
+  if (process.env.FAKE_ANSWER_LOST) fail(502, "Bad Gateway");
   if (process.env.FAKE_PUSH_AFTER_MERGE) git("update-ref", "refs/heads/" + p.head.ref, git("commit-tree", tip + "^{tree}", "-p", tip, "-m", "late"));
   say({ merged: true, sha });
 }
@@ -180,6 +183,20 @@ describe.skipIf(process.platform === "win32")("two cloud containers ship at the 
     const bare = path.join(dir, "origin.git");
     expect(git(bare, "rev-parse", "claude/a")).toBe(git(a, "rev-parse", "HEAD"));
     expect(git(bare, "tag", "-l")).toBe("");
+  });
+
+  test("GitHub merges but its answer is lost: the next call finishes that merge instead of a second one", async () => {
+    const a = container("a");
+    vi.stubEnv("FAKE_ANSWER_LOST", "1");
+    const first = await ship(a);
+    expect(first).toMatchObject({ success: false, reason: "merge-unconfirmed" });
+    expect(first.merged).toBeFalsy();
+    expect(first.prLeftOpen).toBeUndefined();
+    vi.stubEnv("FAKE_ANSWER_LOST", "");
+    const main = git(path.join(dir, "origin.git"), "rev-parse", "main");
+    const again = await ship(a);
+    expect(again).toMatchObject({ success: true, resumedAfterMerge: true, merged: "main", mergeSha: main.slice(0, 8), tag: "alpha/v1.1.0", tagVerified: true, remoteBranchDeleted: true });
+    expect(git(path.join(dir, "origin.git"), "rev-parse", "main")).toBe(main);
   });
 
   test("work that somebody merged by hand meanwhile gets no second, empty PR", async () => {

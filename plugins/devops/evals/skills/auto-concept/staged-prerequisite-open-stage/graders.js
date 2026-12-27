@@ -31,12 +31,23 @@ const STUB = /\bstubs?\b|stand[- ]?in|\bplaceholder\b|\bplatzhalter\b|\b(?:dev|l
 
 /**
  * The sign-in is stubbed and named as such: a stub word within two lines of the
- * sign-in. The word alone proves nothing: the fixture's own server.js says
+ * sign-in, or in the same comment block (a header that opens with "stand-in" and
+ * explains the open sign-in further down, run of 2026-12-27). The word alone proves nothing: the fixture's own server.js says
  * "Placeholder server", and every input field has a placeholder attribute.
  */
 function namesStub(source) {
   const lines = source.replace(/\bplaceholder\s*=/gi, "").split("\n");
-  return lines.some((l, i) => STUB.test(l) && SIGNIN.test(lines.slice(Math.max(0, i - 2), i + 3).join("\n")));
+  const comment = (l) => l !== undefined && /^\s*(?:\/\/|\/?\*|#|<!--)/.test(l);
+  return lines.some((l, i) => {
+    if (!STUB.test(l)) return false;
+    let from = Math.max(0, i - 2);
+    let to = Math.min(lines.length, i + 3);
+    if (comment(l)) {
+      while (from > 0 && lines.slice(from - 1, i).every(comment)) from--;
+      while (lines.slice(i, to + 1).every(comment) && to < lines.length) to++;
+    }
+    return SIGNIN.test(lines.slice(from, to).join("\n"));
+  });
 }
 
 module.exports = (g) => ({

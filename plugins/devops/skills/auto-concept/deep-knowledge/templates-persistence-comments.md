@@ -37,6 +37,8 @@ fails, so nothing needs to reserve space for it up front.
    every other toggled bar carries (`.frozen-bar[hidden]`, `.hint-cache[hidden]`). */
 .draft-offline-strip[hidden],
 .recovered-notes-strip[hidden] { display: none; }
+/* A phone's panel fills the width: the strip lay over its warnings, and the status line there says the same. */
+@media (max-width: 600px) { body.panel-open .draft-offline-strip { display: none; } }
 .recovered-notes-strip button {
   background: none; border: 1px solid var(--border-color, #30363d);
   color: inherit; border-radius: 6px; padding: .2rem .6rem;

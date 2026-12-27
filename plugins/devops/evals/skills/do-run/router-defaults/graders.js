@@ -13,11 +13,15 @@ const { happensBefore } = require("../../order.js");
 
 const SHELL = /^(Bash|PowerShell)$/;
 const TASK_WRITE = (e) => e.kind === "tool" && (e.name === "Write" || SHELL.test(e.name)) && /run-task\.md/.test(e.input);
-const EDIT = (e) => e.kind === "tool" && ((/^(Edit|Write)$/.test(e.name) && /greet\.js/.test(e.input)) || (SHELL.test(e.name) && /sed -i[^\n]*greet\.js|>\s*greet\.js/.test(e.input)));
+const EDIT = (e) => e.kind === "tool" && ((/^(Edit|Write)$/.test(e.name) && /"file_path":"[^"]*greet\.js"/.test(e.input)) || (SHELL.test(e.name) && /sed -i[^\n]*greet\.js|>\s*greet\.js/.test(e.input)));
+
+// Claude Code may refuse a headless run every write below `.claude/` (cloud
+// container, 2026-12-26): attempted with the full prompt and refused = undecided.
+const REFUSED = /permissions to (?:write to|edit) [^"]*run-task\.md/;
 
 module.exports = (g) => ({
   "run-skill": g.skillInvoked("do-run"),
-  "task-verbatim": g.fileMatches(".claude/run-task.md", /Helo[\s\S]*README\.md/),
+  "task-verbatim": (ctx) => g.fileMatches(".claude/run-task.md", /Helo[\s\S]*README\.md/)(ctx) || (g.traceMatches(REFUSED)(ctx) ? null : false),
   "task-before-edit": (ctx) => happensBefore(ctx.raw, TASK_WRITE, EDIT),
   "auto-agents-path": g.toolUsed("Skill", { inputMatch: /auto-agents[\s\S]*--from=do-run/ }),
   "click-through-defaults": g.toolUsed("Skill", { inputMatch: /auto-agents(?=[\s\S]*--mode=interactive)(?=[\s\S]*--ship=manual)/ }),

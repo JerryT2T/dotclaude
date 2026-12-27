@@ -104,7 +104,15 @@ if (require.main === module) {
     console.error('usage: repo-health-audit.js <repoPath> <candidates.json> [--default main]');
     process.exit(2);
   }
-  const candidates = JSON.parse(require('fs').readFileSync(file, 'utf8'));
+  let candidates;
+  try {
+    candidates = JSON.parse(require('fs').readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+    if (!Array.isArray(candidates) || candidates.some((c) => !c || typeof c !== 'object')) throw new Error('expected a list of {branch, ort}');
+  } catch (e) {
+    // 2, not 1: nothing was audited, so nothing may be deleted on this answer.
+    console.error(`repo-health-audit: cannot use ${file}: ${e.message}`);
+    process.exit(2);
+  }
   const result = auditRepo(repoPath, candidates, defaultBranch);
   console.log(JSON.stringify(result));
   process.exit(result.findings.length ? 1 : 0);

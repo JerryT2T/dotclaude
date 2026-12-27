@@ -22,7 +22,9 @@ Commit message format and granularity: [commit-conventions.md](commit-convention
     `ship_hygiene` keeps a worktree whose session started in the main checkout
     alive while that session's transcript names it.
 - **Never commit, merge, push, rebase, cherry-pick, reset --hard, revert, apply or
-  am on main/master directly.** The only path back to `main` is `/do-ship`.
+  am on main/master directly.** The only path back to `main` is `/do-ship`. A default
+  branch with another name (`trunk`) counts like main in every guard: read from
+  `refs/remotes/origin/HEAD`, never over the network; unset → only main and master.
 - **Never create PRs manually** (`gh pr create` / `gh pr merge`). Always via
   `/do-ship` so build-ID, version bump, tag and completion card stay consistent.
 - Enforcement: `pre.main.guard` (Bash) and `pre.edit.branch` (Edit/Write/NotebookEdit)

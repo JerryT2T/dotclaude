@@ -13,9 +13,9 @@
  *   dotclaude marketplace clone: a 2 h old 0-byte lock made every channel-pin
  *   checkout fail while ss.plugin.update reported nothing.
  *
- *   git-sync-recover.releaseKilledIndexLock covers the lock of a merge child
- *   the SAME process just killed (it knows when it started). This module is
- *   for a lock nobody here created, so it asks for stronger evidence instead:
+ *   A lock of the background sync names its owner and is cleaned up by the next
+ *   sync (git-sync-land.recoverKilled). This module is for a lock nobody here
+ *   created, so it asks for evidence instead:
  *     - 0 bytes — git writes the whole new index into the lock just before it
  *       renames it; a lock with content may be mid-commit or a real index;
  *     - no running git process that started before the lock was written —

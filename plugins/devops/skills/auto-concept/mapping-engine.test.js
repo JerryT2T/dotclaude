@@ -351,6 +351,37 @@ describe("mapping engine — tabs, tools, frozen", () => {
     expect(box(p.document, "vin", "card.header", "phone").checked).toBe(false);
     expect(p.window.collectMappings(p.document)[0].diff).toEqual([]);
   });
+  test("a frame without dialogs: reset, copy and add ask on the page instead of doing nothing", async () => {
+    const p = page({ specs: [["veh", VEHICLE_SPEC]] }); p.window.renderMappings();
+    p.window.confirm = () => false; p.window.prompt = () => null;                             // the browser's unasked answers
+    const sec = p.document.querySelector('[data-mapping="veh"]');
+    const status = sec.querySelector(".map-tools-status"), reset = sec.querySelector(".map-reset");
+    p.window.setCell("veh", "vin", "card.header", "phone", true);
+    reset.click(); reset.click();                                                            // a double click is not a yes
+    expect(status.textContent).toBe("map.reset_confirm map.confirm_again");
+    expect(box(p.document, "vin", "card.header", "phone").checked).toBe(true);
+    await new Promise((r) => setTimeout(r, 450));
+    reset.click();
+    expect(box(p.document, "vin", "card.header", "phone").checked).toBe(false);
+    expect(status.textContent).toBe("");
+    sec.querySelector(".map-copy").click();
+    expect(status.textContent).toMatch(/map\.confirm_again/);
+    sec.querySelector(".map-tab").click();                                                    // anything else drops the question
+    expect(status.textContent).toBe("");
+    const add = sec.querySelector(".map-add-item");
+    add.click();
+    const field = sec.querySelector(".map-add-input");
+    expect(p.document.activeElement).toBe(field);
+    expect(field.hasAttribute("data-voice-skip")).toBe(true);
+    field.value = "Next inspection";
+    field.dispatchEvent(new p.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    expect(JSON.parse(p.document.getElementById("map-veh-adhoc").value)).toEqual(["Next inspection"]);
+    expect(sec.querySelector(".map-add-input")).toBeNull();
+    expect(p.document.activeElement).toBe(add);
+    add.click();
+    sec.querySelector(".map-add-input").dispatchEvent(new p.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(sec.querySelector(".map-add-input")).toBeNull();
+  });
   test("ad-hoc items: added into 'Added by you', get cells in every matrix, persist via map-{m}-adhoc, duplicates refused, cap 20", () => {
     const p = page({ specs: [["veh", VEHICLE_SPEC]] }); p.window.renderMappings();
     p.window.prompt = () => "Next inspection";

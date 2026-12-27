@@ -170,6 +170,7 @@ screens; the views group holds only the views that name no design of the round.
 .map-copy, .map-reset, .map-add-item { border: 1px solid var(--border-color); border-radius: 6px; background: transparent; color: var(--text-secondary); font: inherit; font-size: 0.85rem; padding: 0.25rem 0.6rem; cursor: pointer; }
 .map-copy:hover, .map-reset:hover, .map-add-item:hover { color: var(--text-color); border-color: var(--accent-color); }
 .map-add-item:disabled { opacity: 0.5; cursor: default; }
+.map-add-input { min-width: 0; width: 14rem; max-width: 100%; border: 1px solid var(--border-color); border-radius: 6px; background: var(--input-bg, transparent); color: var(--text-color); font: inherit; font-size: 0.85rem; padding: 0.25rem 0.6rem; }
 .map-tools-status:empty { display: none; }
 .map-summary { font-size: 0.9rem; color: var(--text-secondary); }
 .map-summary[data-ok="false"] { color: var(--warning-color); }
@@ -226,6 +227,8 @@ screens; the views group holds only the views that name no design of the round.
 .map-item-chip.is-unassigned .map-item-count { color: var(--warning-color); }
 
 /* palette: sticky tray at the bottom of the mapping's scroll box */
+/* ... so a slot control that takes focus stops above it, not behind it */
+.map-slot :is(button, textarea) { scroll-margin-bottom: 45vh; }
 .map-palette { position: sticky; bottom: 0; background: var(--panel-bg); border-top: 1px solid var(--border-color); padding: 0.5rem 0; display: flex; flex-direction: column; gap: 0.4rem; z-index: 1; }
 .map-palette-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .map-palette-title { font-weight: 600; }

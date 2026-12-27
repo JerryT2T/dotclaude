@@ -30,7 +30,7 @@ function run(dir, toolName = TOOL, extraEnv = {}) {
   });
 }
 
-const deadPid = () => spawnSync(process.execPath, ["-e", "0"]).pid;
+const deadPid = () => 2147483632; // a freed pid can be reused at once on Windows; this one is never handed out
 
 describe("pre.mcp.health — per-process heartbeats", () => {
   test("a live server of any session passes, even when the legacy file names a dead one", () => {

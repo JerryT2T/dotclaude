@@ -347,7 +347,9 @@ const WORD_TASK_RE = /^\s*(?:strict|strikt)\s*:\s*(?!(?:true|false)\b)(\S[\s\S]*
  *  user's prose (outside code and quotes; "nicht nur das ändern" asks for more). Former claude-strict triggers. */
 const LITERAL_SCOPE_PHRASES = Object.freeze(['genau so und nicht mehr', 'nur das ändern', 'nichts anderes anfassen']);
 const LITERAL_SCOPE_RE = new RegExp(
-  `(?<![\\p{L}\\p{N}])(?<!(?:nicht|kein)\\s)(?:${LITERAL_SCOPE_PHRASES.join('|')})(?![\\p{L}\\p{N}])`, 'iu');
+  `(?<![\\p{L}\\p{N}])(?<!(?:nicht|kein)\\s)(?:${LITERAL_SCOPE_PHRASES.join('|')})(?![\\p{L}\\p{N}])`, 'giu');
+/** "kann man nur das ändern was rot ist", "wie kann ich nur das ändern": a question, no order. */
+const SCOPE_ASKED_RE = /(?:^|\s)(?:kann|könnte|darf|muss|lässt|geht)\s+(?:man|ich|sich)\s/;
 
 /** Prompt with fenced code, inline code and quoted strings removed. */
 function proseOnly(text) {
@@ -378,7 +380,9 @@ function detectCommand(text) {
   const task = WORD_TASK_RE.exec(text);
   if (task) return { mentioned: true, route: 'task', rest: task[1].trim(), via: 'word' };
 
-  if (LITERAL_SCOPE_RE.test(proseOnly(text))) {
+  const { clauseAt, foldUmlauts } = require('./prompt-clause');
+  const prose = foldUmlauts(proseOnly(text)).toLowerCase();
+  if ([...prose.matchAll(LITERAL_SCOPE_RE)].some(m => !SCOPE_ASKED_RE.test(clauseAt(prose, m.index, m.index + m[0].length).before))) {
     return { mentioned: true, route: 'task', rest: text.trim(), via: 'phrase' };
   }
   return none;

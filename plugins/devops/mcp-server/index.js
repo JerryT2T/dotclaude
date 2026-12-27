@@ -61,6 +61,7 @@ import { createRequire } from "node:module";
 import { register as registerHeartbeat } from "./lib/heartbeat.js";
 import { ensureDeps } from "./lib/ensure-deps.js";
 import { detectRepoMode } from "./ship/lib/repo-mode.js";
+import { isToolingState } from "./ship/lib/hygiene.js";
 import { classifyResult } from "./lib/test-verdict.js";
 import { correctShipVariant, renderDowngradeNote } from "./lib/variant-guard.js";
 import { dropForeignOpenItems, foreignTokensFor } from "./lib/foreign-branches.js";
@@ -576,6 +577,35 @@ function workTreeClean(cwd) {
   }
 }
 
+/** `git status` of `cwd`, NUL-separated; throws when it cannot be read. */
+function readWorkTreeStatus(cwd) {
+  return execFileSync('git', ['status', '--porcelain=v1', '-z', '--untracked-files=all'], {
+    cwd, encoding: 'utf8', timeout: GIT_PROBE_OPTS.timeout, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'],
+  });
+}
+
+/**
+ * A no-remote `ready` card says "Committed" — true only when the work is.
+ * True when the caller names no commit and the work tree holds changes other
+ * than the plugin's own runtime files. A named commit wins: what else lies in
+ * the folder need not be this turn's. Unreadable → false, the heading stays.
+ * Kept on the params: title, heading and session title ask in the same call.
+ */
+function hasUncommittedWork(input, readStatus = readWorkTreeStatus) {
+  if (typeof input._uncommitted === 'boolean') return input._uncommitted;
+  const state = input.state || {};
+  let dirty = false;
+  if (input.cwd && !state.commit && !state.merged && !state.pushed) {
+    try {
+      // A rename's second entry is a bare path; the first one already counts.
+      dirty = String(readStatus(input.cwd)).split('\0')
+        .some((e) => /^[ MTADRCU?!]{2} /.test(e) && !(e.startsWith('?? ') && isToolingState(e.slice(3))));
+    } catch { /* not readable */ }
+  }
+  input._uncommitted = dirty;
+  return dirty;
+}
+
 /**
  * Card callers outside /do-ship never ran ship_preflight, so they rarely pass
  * `state.mode`. Without it a local-only repo still got the Ship button and the
@@ -686,8 +716,8 @@ function localShipInstruction(params) {
   }
   const en = params.lang === 'en';
   return en
-    ? '[LOCAL SHIP — DO NOT OUTPUT THIS BLOCK]\nThis repo has no remote, so a finished turn is shipped locally without asking: nothing was rendered. Do it now, without asking the user:\n1. Uncommitted changes, or HEAD on main/master: commit the turn\'s work on a feature branch first (`git switch -c <feat/topic>` is allowed on main; stage only the files of this work, never secrets).\n2. Run the devops:do-ship skill (cwd as above). Without a remote it merges the branch into its local base and tags it; its completion card ends the turn instead of this one.\nIf the ship cannot run, render this card again — it is then drawn normally.'
-    : '[LOCAL SHIP — DIESEN BLOCK NICHT AUSGEBEN]\nDieses Repo hat kein Remote: eine fertige Arbeit wird ohne Rückfrage lokal geshippt, deshalb wurde keine Card gezeichnet. Jetzt, ohne den Nutzer zu fragen:\n1. Uncommittete Änderungen oder HEAD auf main/master: die Arbeit dieses Turns zuerst auf einem Feature-Branch committen (`git switch -c <feat/topic>` ist auf main erlaubt; nur die Dateien dieser Arbeit stagen, nie Secrets).\n2. Den Skill devops:do-ship starten (cwd wie oben). Ohne Remote merged er den Branch lokal in seine Basis und taggt; seine Completion-Card beendet den Turn statt dieser.\nKann der Ship nicht laufen, diese Card erneut rendern — dann wird sie normal gezeichnet.';
+    ? '[LOCAL SHIP — DO NOT OUTPUT THIS BLOCK]\nThis repo has no remote, so a finished turn is shipped locally without asking: nothing was rendered. Do it now, without asking the user.\nException: the user said not to commit or ship ("do not commit", "no commit", "leave it uncommitted"). Then commit nothing, skip both steps and call this tool again with the same input: the card is then drawn and says that the changes are uncommitted.\n1. Uncommitted changes, or HEAD on main/master: commit the turn\'s work on a feature branch first (`git switch -c <feat/topic>` is allowed on main; stage only the files of this work, never secrets).\n2. Run the devops:do-ship skill (cwd as above). Without a remote it merges the branch into its local base and tags it; its completion card ends the turn instead of this one.\nIf the ship cannot run, render this card again — it is then drawn normally.'
+    : '[LOCAL SHIP — DIESEN BLOCK NICHT AUSGEBEN]\nDieses Repo hat kein Remote: eine fertige Arbeit wird ohne Rückfrage lokal geshippt, deshalb wurde keine Card gezeichnet. Jetzt, ohne den Nutzer zu fragen.\nAusnahme: Der Nutzer will keinen Commit oder Ship („nicht committen“, „ohne Commit“, „do not commit“). Dann nichts committen, beide Schritte weglassen und dieses Tool mit derselben Eingabe erneut aufrufen: Die Card wird dann gezeichnet und sagt, dass die Änderungen uncommittet sind.\n1. Uncommittete Änderungen oder HEAD auf main/master: die Arbeit dieses Turns zuerst auf einem Feature-Branch committen (`git switch -c <feat/topic>` ist auf main erlaubt; nur die Dateien dieser Arbeit stagen, nie Secrets).\n2. Den Skill devops:do-ship starten (cwd wie oben). Ohne Remote merged er den Branch lokal in seine Basis und taggt; seine Completion-Card beendet den Turn statt dieser.\nKann der Ship nicht laufen, diese Card erneut rendern — dann wird sie normal gezeichnet.';
 }
 
 function getRepoUrl(cwd) {
@@ -1454,6 +1484,8 @@ const HEADINGS = {
     handoff: (c) => c.ship ? `an Session „${c.title}“ übergeben — Shippen?` : `an Session „${c.title}“ übergeben`,
     // No remote (#500): nothing to ship to — the work ends at the local commit.
     'ready-local': () => 'Lokal committet — noch etwas?',
+    // The same card while the work is not committed (the user said no commit, the ship could not run).
+    'ready-uncommitted': () => 'Änderungen liegen uncommittet im Ordner — noch etwas?',
     // The close-out ended at the local commit and nothing is left for the user.
     'done-local': () => 'Lokal abgeschlossen.',
     // A finished /do-run burn (2026-12-19): its work is landed and pushed on the burn branch — green, ship optional.
@@ -1509,6 +1541,7 @@ const HEADINGS = {
     ready: () => 'Ship?',
     handoff: (c) => c.ship ? `handed to session “${c.title}” — ship?` : `handed to session “${c.title}”`,
     'ready-local': () => 'Committed locally — anything else?',
+    'ready-uncommitted': () => 'Changes lie uncommitted in the folder — anything else?',
     'done-local': () => 'Done locally.',
     'done-burn': () => 'Burn done — everything landed, ship when you like.',
     'done-files': () => 'Done on disk.',
@@ -1587,7 +1620,8 @@ function cardHead(input, key, delivery, state) {
     : key === 'ready' && isLocalDone(input) ? 'done-local'
       // A finished burn ends green: nothing mandatory left, the ship is an offer, not the user's move.
       : key === 'ready' && !hasMandatoryStep(input) && !hasPending(input.pending) && burnPhaseOf(input) === 'finished' ? 'done-burn'
-        : noShip ? key + '-local' : key;
+        : key === 'ready' && state.mode === 'git-no-remote' && hasUncommittedWork(input) ? 'ready-uncommitted'
+          : noShip ? key + '-local' : key;
   const id = titleStateForKey(hkey, {
     ring: shipOnRing(delivery, state),
     untagged: shipUntagged(delivery),
@@ -3978,7 +4012,7 @@ export {
   renderBar, renderUsageLine, formatResetShort, renderUsageMeter, renderUsageMeterForCard, classifyBudget, deltasOf, computeDelta, fiveHourView, usagePlanId,
   buildBudgetModel, renderBudgetLineMd, sanitizeSessionId, buildResultLines, buildEvidencePosts, renderPipelineLine, buildChannelLadder, renderChannelLadderMd,
   ctaInput, resolveCardKey, sessionArchiveNote, buildDecisionBlock, buildCardModel, sessionFileCandidates, readSessionFlagRaw,
-  openQuestionOf, localShipInstruction, heldShipForeign, renderExpiredNote, formatLastReading, cardHead, outcomeTitlePrefix, HEADINGS,
+  openQuestionOf, localShipInstruction, hasUncommittedWork, heldShipForeign, renderExpiredNote, formatLastReading, cardHead, outcomeTitlePrefix, HEADINGS,
 };
 
 // --- Tool groups: ship pipeline + issue matching ---

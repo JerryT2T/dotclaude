@@ -60,10 +60,27 @@ describe('ss.llm.deps', () => {
   });
 
   it('takes over after a hook that was killed mid-install', () => {
-    const gone = spawnSync(process.execPath, ['-e', '']).pid;
+    const gone = 2147483632; // a freed pid can be reused at once on Windows; this one is never handed out
     fs.writeFileSync(path.join(data, '.installing'), String(gone));
     expect(run().status).toBe(0);
     expect(npmRuns()).toBe(1);
     expect(fs.existsSync(path.join(data, '.installing'))).toBe(false);
   });
+
+  // Every session sees the broken folder; only one may delete it and run npm.
+  it('sessions starting together over a broken install run npm once and all end with the packages', async () => {
+    const slow = fs.readFileSync(path.join(bin, 'npm.js'), 'utf8') + ';Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500);';
+    fs.writeFileSync(path.join(bin, 'npm.js'), slow);
+    for (const cut of [false, true]) {
+      fs.rmSync(path.join(root, 'npm.log'), { force: true });
+      fs.rmSync(path.join(data, 'node_modules'), { recursive: true, force: true });
+      for (let i = 0; i < 300; i++) fs.mkdirSync(path.join(data, 'node_modules', `junk${i}`, 'lib'), { recursive: true });
+      if (cut) fs.writeFileSync(path.join(data, '.installing'), String(2147483632)); // a freed pid can be reused at once on Windows; this one is never handed out
+      const env = { ...process.env, PATH: bin + path.delimiter + process.env.PATH, CLAUDE_PLUGIN_ROOT: plugin, CLAUDE_PLUGIN_DATA: data };
+      await Promise.all(Array.from({ length: 4 }, () => new Promise((done) => spawn(process.execPath, [HOOK], { env, windowsHide: true, stdio: 'ignore' }).on('exit', done))));
+      expect(npmRuns(), `cut ${cut}`).toBe(1);
+      for (const d of DEPS) expect(fs.existsSync(path.join(data, 'node_modules', d, 'package.json'))).toBe(true);
+      expect(fs.readdirSync(data).filter((n) => n.startsWith('.installing'))).toEqual([]);
+    }
+  }, 30_000);
 });

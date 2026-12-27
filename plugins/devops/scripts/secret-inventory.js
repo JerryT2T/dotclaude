@@ -151,7 +151,9 @@ const keyOf = (e) => `${e.project}\u0000${e.portal}\u0000${e.kind}`;
 function load(io) {
   const file = fileOf(io, JSON_FILE);
   let text = null;
-  try { text = fs.readFileSync(file, 'utf8'); } catch { /* first run */ }
+  try { text = fs.readFileSync(file, 'utf8'); } catch (e) {
+    if (e.code !== 'ENOENT') throw e; // there, but locked: an empty start would be saved over it
+  }
   if (text !== null) {
     try {
       const data = JSON.parse(text.replace(/^\uFEFF/, ''));

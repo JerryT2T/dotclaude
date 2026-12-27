@@ -42,7 +42,7 @@
     red: "color-mix(in srgb, var(--text-danger) 55%, var(--text-secondary))",
     yellow: "color-mix(in srgb, var(--text-warning) 40%, var(--text-secondary))",
     lilac: "color-mix(in srgb, var(--text-tint-violet) 60%, var(--text-secondary))",
-    dim: "color-mix(in srgb, #7d84a8 75%, var(--text-primary))",
+    dim: "color-mix(in srgb, #7d84a8 65%, var(--text-primary))",
     fillLilac: "#2f3558",
     clock: "#8089b8",
     track: "#2b2d3a",
@@ -112,6 +112,7 @@
   function linkify(s, tx) {
     return String(s == null ? "" : s).split(URL_SPLIT).map(function (part, i) {
       if (i % 2 === 0) return esc(part);
+      if (/…$/.test(part)) return esc(part); // cut by the point limit: not an address any more
       var url = part.replace(/[.,;:!?)\]]+$/, "");
       var tail = part.slice(url.length);
       var link = isLoopbackHttpUrl(url)

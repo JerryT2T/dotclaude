@@ -116,9 +116,11 @@ How the card reaches the user: the Desktop `show_widget` card body, its buttons,
   60 %), fitted so the dark theme keeps its muted palette (`#8fae8f`,
   `#e0a0a0`, `#d9c58a`, `#aab4e6`): 7.2–7.9:1 light, 8.2–8.9:1 dark. The dim
   lines (pipeline line, all-✓ run-contract line, ladder labels, context-health
-  note) are the lilac grey `#7d84a8` pulled 25 % toward `--text-primary`:
-  5.0:1 light, 7.1:1 dark, still a step quieter than the body text. Measured
-  on Claude Desktop 2.9939's own tokens (canvas `--surface-0`). Only the bar
+  note) are the lilac grey `#7d84a8` pulled 35 % toward `--text-primary`:
+  at least 4.8:1 light (thread status line, in the tinted decision box) and
+  5.6:1 dark, computed for canvases from `#ffffff` to `#f5f4ed`; still a step
+  quieter than the body text. The status colours were measured on Claude
+  Desktop 2.9939's own tokens (canvas `--surface-0`). Only the bar
   graphics keep literals (track, fill, clock, marker and its number inside the
   always-dark track); the unmixed role tokens were rejected because they turn
   the dark theme's green and amber loud.

@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: natural-bug-pass-de
+context:
+  scaffold_script: scaffold.sh

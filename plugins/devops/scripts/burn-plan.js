@@ -2411,6 +2411,8 @@ function withStateLock(file, fn, { waitMs = Math.max(LOCK_WAIT_MS, LOCK_STALE_MS
     try {
       fd = fs.openSync(lock, 'wx');
     } catch (err) {
+      // Windows: a lock being deleted right now answers EPERM/EBUSY/EACCES, not EEXIST. Only one that stays is an error.
+      if (['EPERM', 'EBUSY', 'EACCES'].includes(err.code) && Date.now() <= deadline) { sleepMs(25); continue; }
       if (err.code !== 'EEXIST') throw err;
       let stat = null;
       try { stat = fs.statSync(lock); } catch { continue; /* released meanwhile */ }
@@ -2555,7 +2557,17 @@ function withoutState(result) {
 
 function requireState(file) {
   const s = readStateFile(file);
-  if (!s) throw new Error(`no burn state at ${file}`);
+  if (!s) throw new Error(fs.existsSync(file) ? `the burn state at ${file} is damaged: ask before starting a new run (\`init\` keeps this file as ${PREV_STATE_FILE})` : `no burn state at ${file}`);
+  if (!Array.isArray(s.queue) || !Array.isArray(s.inFlight)) throw new Error(`${file} holds no task lists: it is damaged or from another version`);
+  return s;
+}
+
+/** A state the gate and a resume can work with: the first version had no profile and no skip list. */
+function requireRunnable(file) {
+  const s = requireState(file);
+  if (!PROFILES[s.profile] || !Array.isArray(s.skipped)) {
+    throw new Error(`${file} is from another version (${s.version || '?'}) and cannot go on: close it with \`state finish\`, then \`init\` a new run with its open tasks`);
+  }
   return s;
 }
 
@@ -2627,7 +2639,8 @@ function cli(argv) {
           print({ ok: false, reason: 'open-run-exists', state: file, ...tally(existing) });
           return 1;
         }
-        if (existing && fs.existsSync(file)) fs.copyFileSync(file, path.join(path.dirname(file), PREV_STATE_FILE));
+        // Also a file nobody can read: it is the only trace of the run before.
+        if (fs.existsSync(file)) fs.copyFileSync(file, path.join(path.dirname(file), PREV_STATE_FILE));
         const s = newState({
           slug: opts.slug, integrationBranch: opts['integration-branch'], plan, queue, usage, nowMs: now,
           sessionId: sessionOf(opts), resumeAuto, autoArmed, target, refill: knobs.refill,
@@ -2644,12 +2657,12 @@ function cli(argv) {
     }
     case 'gate': {
       const file = resolveStatePath(opts);
-      requireState(file);
+      requireRunnable(file);
       // Usage may take a headless refresh — read it before the lock.
       const usage = readUsage(opts, USAGE_FRESH_MIN);
       const calibration = readJson(CALIBRATION_FILE());
       const run = () => {
-        const s0 = requireState(file);
+        const s0 = requireRunnable(file);
         const session = sessionOf(opts) || s0.sessionId;
         const env = opts.peek ? {} : machineEnv(session, file, s0, now);
         // The PC answer belongs to the evening, not to one session: a run started before it follows it.
@@ -2680,11 +2693,11 @@ function cli(argv) {
     }
     case 'resumed': {
       const file = resolveStatePath(opts);
-      requireState(file);
+      requireRunnable(file);
       const usage = readUsage(opts, PLAN_USAGE_MAX_AGE_MIN);
       const calibration = readJson(CALIBRATION_FILE());
       return withStateLock(file, () => {
-        const r = applyResume(requireState(file), {
+        const r = applyResume(requireRunnable(file), {
           trigger: opts.trigger, choice: opts.choice, usage, nowMs: now, calibration, sessionId: sessionOf(opts),
         });
         if (r.applied === 'none') {

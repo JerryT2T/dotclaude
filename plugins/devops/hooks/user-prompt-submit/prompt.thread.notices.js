@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook prompt.thread.notices
- * @version 0.7.0
+ * @version 0.8.0
  * @event UserPromptSubmit
  * @plugin devops
  * @description Five things at the first prompts of a Claude Projects thread.
@@ -222,6 +222,11 @@ function nameProject({ seen, projectId, remote, cwd, home }) {
   } catch { return ''; }
 }
 
+/** True when this prompt is none of this hook's business: no reply, nothing written (dispatch/idle.js). */
+function idle(hook) {
+  return require('../lib/project-thread').threadMode(hook, { deep: true }) !== 'on';
+}
+
 if (require.main === module) {
   let input = '';
   process.stdin.setEncoding('utf8');
@@ -253,7 +258,8 @@ if (require.main === module) {
         const seen = require('../lib/thread-seen');
         const id = P.projectId(typeof hook.prompt_raw === 'string' ? hook.prompt_raw : hook.prompt);
         let lang = 'de';
-        try { lang = require('../lib/locale').getLocale(hook.session_id); } catch { /* default */ }
+        // Not the stored one: on a first prompt prompt.knowledge.dispatch writes it at the same moment.
+        try { lang = require('../lib/locale').promptLocale(hook.session_id, hook.prompt, { cwd: hook.cwd }); } catch { /* default */ }
         const remote = process.env.CLAUDE_CODE_REMOTE === 'true';
         nameProject({ seen, projectId: id, remote, cwd: hook.cwd });
         const TL = require('../lib/thread-location');
@@ -277,4 +283,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { decide, prNotice, PR_LINE, PR_LINE_CLOUD, PR_FLAG, hint, blockCheck, nameProject, LINE, FLAG, HINT_TEXT, BLOCK_TEXT, SENT_TEXT, setupSentText };
+module.exports = { idle, decide, prNotice, PR_LINE, PR_LINE_CLOUD, PR_FLAG, hint, blockCheck, nameProject, LINE, FLAG, HINT_TEXT, BLOCK_TEXT, SENT_TEXT, setupSentText };

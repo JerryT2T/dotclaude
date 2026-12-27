@@ -223,4 +223,11 @@ describe("ship-harden — auto-fix never rewrites code that is no focused test",
     expect(fs.readFileSync(path.join(work, "l.js")).equals(body)).toBe(true);
     expect(r.findings).toEqual([expect.objectContaining({ id: "H2" })]);
   });
+
+  test("a file with an umlaut is checked like any other", () => {
+    commit({ "größe.js": "debugger;\n" });
+    const r = ship();
+    expect(r.fixed).toEqual([expect.objectContaining({ file: "größe.js" })]);
+    expect(fs.readFileSync(path.join(work, "größe.js"), "utf8")).not.toContain("debugger");
+  });
 });

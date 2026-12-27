@@ -604,6 +604,56 @@ describe("render_completion_card — anatomy (§ 2 of the design doc)", () => {
     }
   });
 
+  test("no remote + uncommitted work: the card never claims a commit, and the ship order names the way out", async () => {
+    const { execFileSync } = await import("node:child_process");
+    const repo = mkdtempSync(join(tmpdir(), "card-uncommitted-"));
+    const g = (...args) => execFileSync("git", args, { cwd: repo, stdio: "pipe" });
+    const sid = `test-uncommitted-${process.pid}-${Date.now()}`;
+    try {
+      g("init", "-q", "-b", "main");
+      g("config", "user.email", "t@example.com");
+      g("config", "user.name", "t");
+      writeFileSync(join(repo, "a.txt"), "one\n");
+      g("add", "a.txt");
+      g("commit", "-q", "-m", "init");
+      writeFileSync(join(repo, "a.txt"), "two\n");
+      const call = (lang) => ({ variant: "ready", summary: "Lokal", lang, session_id: `${sid}-${lang}`, cwd: repo, state: { branch: "main" } });
+      const order = { de: ["„nicht committen“", "erneut aufrufen"], en: ["\"do not commit\"", "call this tool again"] };
+      const heading = {
+        de: "## 👉 📦 Files — Änderungen liegen uncommittet im Ordner — noch etwas?",
+        en: "## 👉 📦 Files — Changes lie uncommitted in the folder — anything else?",
+      };
+      for (const lang of ["de", "en"]) {
+        const first = (await render(call(lang))).content.map(c => c.text).join("\n");
+        expect(first).toContain("LOCAL SHIP");
+        for (const part of order[lang]) expect(first).toContain(part);
+        const text = await cardText(call(lang));
+        expect(text).toContain(heading[lang]);
+        expect(text).toContain("○ commit");
+        expect(text).not.toMatch(/Lokal committet|Committed/);
+      }
+      g("commit", "-q", "-am", "feat: two");
+      const done = await cardText({ ...call("de"), state: { branch: "main", commit: "abc1234" } });
+      expect(done).toContain("## 🟩 📦 Committed — Lokal committet — noch etwas?");
+    } finally {
+      for (const l of ["de", "en"]) rmSync(join(tmpdir(), `dotclaude-devops-local-ship-${sid}-${l}`), { force: true });
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  test("hasUncommittedWork: status injected, a named commit and runtime files do not count", async () => {
+    const { hasUncommittedWork } = await import("./index.js");
+    const ask = (status, state = {}) => hasUncommittedWork({ cwd: "/x", state }, () => status);
+    expect(ask(" M a.txt\0")).toBe(true);
+    expect(ask("?? src/größe neu.js\0")).toBe(true);
+    expect(ask("?? .claude/skills/do-ship/SKILL.md\0")).toBe(true);
+    expect(ask("?? .claude/run-contract.json\0")).toBe(false);
+    expect(ask("")).toBe(false);
+    expect(ask(" M a.txt\0", { commit: "abc1234" })).toBe(false);
+    expect(hasUncommittedWork({ cwd: "/x" }, () => { throw new Error("no git"); })).toBe(false);
+    expect(hasUncommittedWork({}, () => " M a.txt\0")).toBe(false);
+  });
+
   // AUD-C002: "Ship manuell" in the run contract is the user's explicit no —
   // the local-ship order merged into main behind it.
   test("no remote + run contract ship manual: the normal card, never the local-ship order", async () => {
@@ -1455,7 +1505,7 @@ describe("render_completion_card — concept close-out after the implement ship 
       expect(live).toContain("› " + link);
       expect(live).toMatch(/Abschlussbericht wartet/);
       // Dead: the registry pid belongs to a process that already exited.
-      const deadPid = spawnSync(process.execPath, ["-e", "0"]).pid;
+      const deadPid = 2147483632; // a freed pid can be reused at once on Windows; this one is never handed out
       writeFileSync(join(reg, "4321.json"), JSON.stringify({ port: 4321, pid: deadPid }));
       const dead = await cardText({ ...kept, summary: "x", lang: "de", session_id: "test-closeout-dead", cwd });
       expect(dead).not.toContain("localhost");

@@ -257,14 +257,14 @@ function runArm(argv) {
   const now = Date.now();
   const fireAt = now + plan.seconds * 1000;
   const marker = readMarker();
-  if (planArm(marker, sessionId, fireAt, now).action === 'keep') {
-    ok({ armed: false, kept: true, fireAt: new Date(marker.fireAt).toISOString(), owner: marker.sessionId,
-      seconds: plan.seconds, minutes: plan.minutes, source: plan.source });
-  }
+  const keep = planArm(marker, sessionId, fireAt, now).action === 'keep';
 
   // Idempotent re-arm: clear any pre-existing scheduled shutdown first (ours, a
   // stale one, or another session's that fires EARLIER than ours).
-  spawnSync(exe, ['/a'], { windowsHide: true, encoding: 'utf8', cwd, timeout: 30_000 });
+  if (!keep) {
+    spawnSync(exe, ['/a'], { windowsHide: true, encoding: 'utf8', cwd, timeout: 30_000 });
+    clearMarker(); // it names a shutdown that is gone now, also when the next call fails
+  }
 
   const msg =
     `Claude autonomous fail-safe — PC shuts down in ${plan.minutes} min unless the ` +
@@ -272,6 +272,12 @@ function runArm(argv) {
   const res = spawnSync(exe, ['/s', '/t', String(plan.seconds), '/c', msg],
     { windowsHide: true, encoding: 'utf8', cwd, timeout: 30_000 });
 
+  // The marker outlives a manual `shutdown /a` and a reboot, so it is no proof on
+  // its own: Windows refuses a second shutdown (1190) only while one is pending.
+  if (keep && (res.status === 1190 || /\b1190\b/.test((res.stderr || '') + (res.stdout || '')))) {
+    ok({ armed: false, kept: true, fireAt: new Date(marker.fireAt).toISOString(), owner: marker.sessionId,
+      seconds: plan.seconds, minutes: plan.minutes, source: plan.source });
+  }
   if (res.status !== 0) {
     fail(`shutdown /s failed (status ${res.status}): ` +
       `${(res.stderr || res.stdout || '').trim()}`);
@@ -286,13 +292,12 @@ function runCancel() {
     ok({ cancelled: false, foreign: true, owner: marker.sessionId, fireAt: new Date(marker.fireAt).toISOString() });
   }
   const res = spawnSync(shutdownExe(), ['/a'], { windowsHide: true, encoding: 'utf8', cwd: safeCwd(), timeout: 30_000 });
-  clearMarker();
-  if (res.status === 0) ok({ cancelled: true, noPending: false });
+  if (res.status === 0) { clearMarker(); ok({ cancelled: true, noPending: false }); }
   // /a returns non-zero (error 1116) when no shutdown was scheduled — that's the
   // benign "nothing to cancel" case, not a failure.
   const noPending = /1116|no shutdown|kein Herunterfahren|wurde nicht|not in progress/i
     .test((res.stderr || '') + (res.stdout || ''));
-  if (noPending) ok({ cancelled: false, noPending: true });
+  if (noPending) { clearMarker(); ok({ cancelled: false, noPending: true }); }
   fail(`shutdown /a failed (status ${res.status}): ` +
     `${(res.stderr || res.stdout || '').trim()}`);
 }

@@ -1,5 +1,5 @@
 {
-  "$comment": "Data file for scripts/gen-trigger-evals.js. Do not hand-edit the generated case directories under evals/triggers/ — edit this file and rerun the generator. `languages` is the default set expanded per translated case; `languageIndependent` cases generate exactly one dir (id only, no language suffix).",
+  "$comment": "Data file for scripts/gen-trigger-evals.js. Do not hand-edit the generated case directories under evals/triggers/ — edit this file and rerun the generator. `languages` is the default set expanded per translated case; `files` (path → content) are written and committed by the scaffold. `languageIndependent` cases generate exactly one dir (id only, no language suffix).",
   "languages": [
     "en",
     "zh",
@@ -21,19 +21,19 @@
         "auto-issue",
         "setup-issue"
       ],
-      "sourceNote": "\"leg dafür ein Issue an\" style prompt.",
+      "sourceNote": "\"leg dafür ein Issue an\" style prompt. The first sentence is the topic: without one, asking back is right and the case was red for it.",
       "translations": {
-        "de": "Können wir dafür bitte ein Issue anlegen, damit wir es nicht vergessen?",
-        "en": "Can we please create an issue for this so we don't forget?",
-        "es": "¿Podemos crear un issue para esto para que no se nos olvide?",
-        "fr": "On peut créer une issue pour ça pour ne pas l'oublier ?",
-        "zh": "我们能为这个建一个issue吗,免得忘了",
-        "hi": "क्या हम इसके लिए एक issue बना सकते हैं ताकि हम इसे न भूलें?",
-        "ar": "هل يمكننا إنشاء issue لهذا حتى لا ننساه؟",
-        "bn": "আমরা কি এটার জন্য একটা issue তৈরি করতে পারি যাতে আমরা ভুলে না যাই?",
-        "pt": "Podemos criar uma issue para isso para não esquecermos?",
-        "ru": "Можем мы завести issue по этому поводу, чтобы не забыть?",
-        "ja": "忘れないようにこれのissueを作ってもらえる?"
+        "de": "Der CSV-Export lässt immer die letzte Zeile weg. Können wir dafür bitte ein Issue anlegen, damit wir es nicht vergessen?",
+        "en": "The CSV export always drops the last row. Can we please create an issue for this so we don't forget?",
+        "es": "La exportación CSV siempre omite la última fila. ¿Podemos crear un issue para esto para que no se nos olvide?",
+        "fr": "L'export CSV oublie toujours la dernière ligne. On peut créer une issue pour ça pour ne pas l'oublier ?",
+        "zh": "CSV导出总是漏掉最后一行。我们能为这个建一个issue吗,免得忘了",
+        "hi": "CSV export हमेशा आख़िरी पंक्ति छोड़ देता है। क्या हम इसके लिए एक issue बना सकते हैं ताकि हम इसे न भूलें?",
+        "ar": "تصدير CSV يُسقط دائمًا الصف الأخير. هل يمكننا إنشاء issue لهذا حتى لا ننساه؟",
+        "bn": "CSV export সবসময় শেষ সারিটা বাদ দেয়। আমরা কি এটার জন্য একটা issue তৈরি করতে পারি যাতে আমরা ভুলে না যাই?",
+        "pt": "A exportação CSV sempre omite a última linha. Podemos criar uma issue para isso para não esquecermos?",
+        "ru": "Экспорт в CSV всегда теряет последнюю строку. Можем мы завести issue по этому поводу, чтобы не забыть?",
+        "ja": "CSVエクスポートで毎回最後の行が抜ける。忘れないようにこれのissueを作ってもらえる?"
       }
     },
     {
@@ -65,7 +65,10 @@
         "auto-harden",
         "tune-harden"
       ],
-      "sourceNote": "\"härte das mal / stabilize this\" style prompt.",
+      "sourceNote": "\"härte das mal / stabilize this\" style prompt. `files` gives it code: in an empty repo there is nothing to harden and saying so is right.",
+      "files": {
+        "src/csv.js": "exports.parse = (text) => text.split('\\n').map((line) => line.split(','));\nexports.average = (rows, col) => rows.reduce((sum, r) => sum + Number(r[col]), 0) / rows.length;"
+      },
       "translations": {
         "de": "Härte das mal ab, das läuft noch zu instabil in Edge Cases.",
         "en": "Harden this up, it's still too unstable in edge cases.",

@@ -38,6 +38,28 @@ describe("standing rules are not repeated while they are in context", () => {
     expect(prompt()).toBe(first);
   }, 60_000);
 
+  test("title table of an unknown title: once per kind of turn, then the short line, again after a compaction", () => {
+    const old = path.join(w.base, "old-session.jsonl"); // earlier prompts, no title entry
+    fs.writeFileSync(old, Array.from({ length: 3 }, (_, i) => JSON.stringify({ type: "user", message: { role: "user", content: `prompt ${i}` } })).join("\n") + "\n");
+    const prompt = (text) => {
+      fs.rmSync(path.join(w.tmp, `dotclaude-prompt-title-work-${w.session}`), { force: true });
+      return hook("user-prompt-submit/prompt.flow.title-work.js", { prompt: text, transcript_path: old });
+    };
+    const first = prompt("fix the login");
+    expect(first.length).toBeGreaterThan(1800);
+    const later = prompt("now the footer");
+    expect(later.length).toBeLessThan(450);
+    expect(later).toContain('mcp__ccd_session_mgmt__get_session {session_id:"self"}');
+    expect(later).toContain('mcp__ccd_session_mgmt__set_session_title {session_id:"self", title: "⏳ ➜ 🤖 " + <stripped title>}');
+    // a ship has its own exceptions, so its table still comes in full, once
+    const ship = prompt("/do-ship");
+    expect(ship.length).toBeGreaterThan(1200);
+    expect(prompt("/do-ship")).toContain('title: "⏳ ➜ 🚀 " + <stripped title>}');
+    expect(prompt("and the header").length).toBeLessThan(450);
+    start("compact");
+    expect(prompt("fix the login")).toBe(first);
+  }, 60_000);
+
   test("issue-status rules: once, then the list, again after a compaction", () => {
     const flag = (name) => path.join(w.tmp, `dotclaude-devops-${name}-${w.session}`);
     const turn = () => {

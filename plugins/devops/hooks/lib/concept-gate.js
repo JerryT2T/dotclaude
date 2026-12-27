@@ -1154,6 +1154,7 @@ function parseDesignRounds(html) {
     if (t.kind === 'data-iteration') { g = { n: t.id, tag: t.tag, at: t.at, designs: [] }; groups.push(g); d = null; }
     else if (t.kind === 'data-view') { d = null; }
     else if (t.kind === 'data-design' && g) { d = { id: t.id, tag: t.tag, at: t.at, screens: [] }; g.designs.push(d); }
+    else if (t.kind === 'data-screen' && !d && g) g.looseScreens = true;
     else if (t.kind === 'data-screen' && d) {
       d.screens.push({ id: t.id, label: (attrOf(t.tag, 'data-nav-label') || '').trim().toLowerCase(), norm: normaliseScreen(body.slice(t.end, next)) });
     }
@@ -1244,6 +1245,30 @@ function findSubpageOnlyRounds(html) {
   return out;
 }
 
+/**
+ * Blocking: the live design round shows nothing. Without a design marked
+ * active the engine draws neither a design nor the switcher, so the user opens
+ * an empty page and cannot get to any variant. A hidden active design is no
+ * finding (the engine shows it), nor is an earlier round (frozen, no rewrite).
+ * @returns {Array<{kind:string, why:string, at:number}>}
+ */
+function findBlankDesignRounds(html) {
+  const out = [];
+  for (const g of parseDesignRounds(html)) {
+    if ((attrOf(g.tag, 'data-iteration-template') || '').trim() !== 'design') continue;
+    if (!/\sdata-active(?=[\s=>])/i.test(g.tag)) continue;
+    const ds = g.designs;
+    if (ds.some(d => attrOf(d.tag, 'data-design-active') === 'true')) continue;
+    if (ds.length === 1 && !/\shidden(?=[\s=>])/i.test(ds[0].tag)) continue;
+    if (!ds.length && g.looseScreens) continue;
+    out.push({ kind: 'design-round-blank', at: g.at,
+      why: ds.length
+        ? `iteration ${g.n}: none of its ${ds.length} design(s) carries data-design-active="true", so the page opens empty — set it on the first design and leave \`hidden\` on the others (templates-design-views.md § Rules)`
+        : `iteration ${g.n}: a design round without any <section data-design>, so the page opens empty — add at least one design with data-design-active="true" (templates-design-layout.md)` });
+  }
+  return out;
+}
+
 // Leading "A · ", "B: ", "C - " (same rule as the engine's variantName); "A-Klasse" is a name.
 const LETTER_MARKER_RE = /^[A-Z]\s*[·:]\s*\S|^[A-Z]\s*[.\-–]\s+\S/;
 
@@ -1263,6 +1288,15 @@ function findDesignAuthoringWarnings(html) {
       cur.designs.push({ id: m[3], tag: m[0], at: m.index });
     }
   }
+  // Element questions are drawn in the desktop view only (templates-design.md
+  // § Responsive device views): without one nobody can see or answer them.
+  groups.forEach((g, i) => {
+    const views = g.designs.map(d => attrOf(d.tag, 'data-viewports')).find(Boolean) || attrOf(g.tag, 'data-viewports') || '';
+    if (!views.trim() || /\bdesktop\b/.test(views)) return;
+    if (!/\sdata-anno-layer(?=[\s=>])/i.test(body.slice(g.at, i + 1 < groups.length ? groups[i + 1].at : body.length))) return;
+    warnings.push({ kind: 'anno-no-desktop-view', at: g.at,
+      why: `iteration ${g.n}: data-viewports="${views}" has no desktop view, but the round carries [data-anno-layer] questions — they show in the desktop view only, so the user never sees them. Add "desktop" or ask in the notes instead (templates-design.md § Responsive device views)` });
+  });
   for (const g of groups) {
     if (g.designs.length < 2) continue;
     const set = attrOf(g.tag, 'data-design-set');
@@ -1476,7 +1510,7 @@ function evaluate(filePath, html) {
   const missing = findMissing(html);
   const forbidden = findForbidden(html);
   const st = findStageIssues(html);
-  const structural = [...findStructural(html), ...findSubpageOnlyRounds(html), ...st.errors, ...findFidelityIssues(html)];
+  const structural = [...findStructural(html), ...findSubpageOnlyRounds(html), ...findBlankDesignRounds(html), ...st.errors, ...findFidelityIssues(html)];
   const mapping = findMappingIssues(html);
   const overlap = findViewOverlap(html);
   const stale = findStaleEngine(html);
@@ -1520,6 +1554,7 @@ function buildBlockReason(filePath, missing, forbidden, structural, mapping, ove
     'becomes the variants of THIS round (one design per take of that element) and is refined on its own; a',
     'later round zooms back out to the main variants (P34).',
   ];
+  const blank = structural.filter(i => i.kind === 'design-round-blank');
   // Etappen errors are no <style>/<script> breakage: they get their own
   // heading and fix hint instead of the structural one (which sends the
   // author looking for a nested <style>).
@@ -1535,10 +1570,11 @@ function buildBlockReason(filePath, missing, forbidden, structural, mapping, ove
     'iteration authoring, Declaring them.',
   ];
   const item = i => `  - ${i.kind}: ${i.why}`;
-  structural = structural.filter(i => i.kind !== 'design-round-subpage-only' && !String(i.kind).startsWith('stages-'));
+  structural = structural.filter(i => i.kind !== 'design-round-subpage-only' && i.kind !== 'design-round-blank' && !String(i.kind).startsWith('stages-'));
   const nothingElse = !structural.length && !missing.length && !forbidden.length && !mapping.length && !overlap.length && !stale.length && !collisions.length && !finalReport.length && !analysis.length;
-  if (nothingElse && (stages.length || subpage.length)) {
+  if (nothingElse && (stages.length || subpage.length || blank.length)) {
     const lines = [];
+    if (blank.length) lines.push(`BLOCKED: the design round of "${name}" opens empty.`, '', ...blank.map(item), '');
     if (stages.length) lines.push(`BLOCKED: the Etappen (stages) of "${name}" break their rules.`, '', ...stages.map(item), ...stagesHint);
     if (subpage.length) {
       lines.push(...(lines.length ? ['', 'A design round varies only a sub-page (P34):'] : [`BLOCKED: a design round in "${name}" varies only a sub-page.`, '']));
@@ -1549,6 +1585,7 @@ function buildBlockReason(filePath, missing, forbidden, structural, mapping, ove
   }
   const out = [buildBlockReasonInner(name, missing, forbidden, structural, mapping, overlap, stale, collisions, finalReport, analysis)];
   if (stages.length) out.push('', 'The Etappen (stages) break their rules:', ...stages.map(item), ...stagesHint);
+  if (blank.length) out.push('', 'The design round opens empty:', ...blank.map(item));
   if (subpage.length) out.push('', 'A design round varies only a sub-page (P34):', ...subpage.map(item), ...subpageHint);
   return out.join('\n');
 }
@@ -1724,6 +1761,7 @@ module.exports = {
   findIdenticalFirstScreens,
   findDifferingAlternativePages,
   findSubpageOnlyRounds,
+  findBlankDesignRounds,
   findStageIssues,
   findFidelityIssues,
   findRailLabelWarnings,

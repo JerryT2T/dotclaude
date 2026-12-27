@@ -243,10 +243,18 @@ export function deleteRemoteBranch(branch, opts = {}) {
  * Body is passed via stdin to avoid shell escaping issues.
  */
 export function createPR({ title, body, base = "main", head, draft = false }, opts) {
-  return viaGh(() => createPRGh({ title, body, base, head, draft }, opts), () => {
-    const pr = ghApi("POST", "repos/{owner}/{repo}/pulls", { title, body: body || "", base, head, draft: !!draft }, opts);
-    return { number: pr?.number ?? null, url: pr?.html_url || "" };
-  });
+  let error = null;
+  try {
+    const made = viaGh(() => createPRGh({ title, body, base, head, draft }, opts), () => {
+      const pr = ghApi("POST", "repos/{owner}/{repo}/pulls", { title, body: body || "", base, head, draft: !!draft }, opts);
+      return { number: pr?.number ?? null, url: pr?.html_url || "" };
+    });
+    if (made.number) return made;
+  } catch (e) { error = e; }
+  // The PR may be there all the same: the answer got lost, or the look before this call failed and it existed already.
+  const there = findExistingPR({ base, head }, opts);
+  if (there) return { ...there, existing: true };
+  throw error || new Error(`GitHub did not name the pull request it opened for ${head}, and the list shows none. Call again: an open one is reused.`);
 }
 
 function createPRGh({ title, body, base, head, draft }, opts) {
@@ -338,12 +346,14 @@ export function sleepSync(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
-/** Read a PR's state via gh; returns the state string or throws. */
+/** Read a PR's state via gh; returns OPEN / CLOSED / MERGED or throws (an empty answer or an HTML page is no state). */
 function readPRState(prNumber, opts) {
-  return viaGh(
+  const state = String(viaGh(
     () => gh(["pr", "view", String(prNumber), "--json", "state", "-q", ".state"], opts),
     () => stateWord(restPR(prNumber, opts)),
-  );
+  )).trim();
+  if (!/^(OPEN|CLOSED|MERGED)$/.test(state)) throw new Error(`incomplete answer: no PR state (${state.slice(0, 60) || "empty"})`);
+  return state;
 }
 
 /** Sanitize a gh error for inclusion in a message: no ANSI, capped length. */
@@ -394,9 +404,10 @@ export function readPRForLand(prNumber, opts) {
       headSha: pr?.head?.sha || null,
       baseRefName: pr?.base?.ref || "main",
       state: stateWord(pr),
+      mergeSha: pr?.merged_at ? pr.merge_commit_sha || null : null,
     };
   }
-  const raw = gh(["pr", "view", String(prNumber), "--json", "author,isDraft,mergeable,statusCheckRollup,headRefName,headRefOid,baseRefName,state"], opts);
+  const raw = gh(["pr", "view", String(prNumber), "--json", "author,isDraft,mergeable,statusCheckRollup,headRefName,headRefOid,baseRefName,state,mergeCommit"], opts);
   const j = JSON.parse(raw);
   return {
     author: j.author?.login || "",
@@ -407,6 +418,7 @@ export function readPRForLand(prNumber, opts) {
     headSha: j.headRefOid || null,
     baseRefName: j.baseRefName || "main",
     state: j.state || "",
+    mergeSha: j.mergeCommit?.oid || null,
   };
 }
 
@@ -415,11 +427,13 @@ const GREEN_CONCLUSIONS = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
 
 /**
  * Pure gate: may this PR be landed through ship_run `landPr`? Only an open,
- * non-draft, mergeable Dependabot PR whose every check is green.
- * @returns {{ ok: true } | { ok: false, reason: string }}
+ * non-draft, mergeable Dependabot PR whose every check is green. One that is
+ * merged already (a call that lost GitHub's answer) only needs the rest done.
+ * @returns {{ ok: true, alreadyMerged?: true } | { ok: false, reason: string }}
  */
 export function landEligibility(pr) {
   if (!BOT_AUTHORS.has(String(pr.author || "").toLowerCase())) return { ok: false, reason: `author "${pr.author}" is not Dependabot` };
+  if (pr.state === "MERGED") return { ok: true, alreadyMerged: true };
   if (pr.state && pr.state !== "OPEN") return { ok: false, reason: `PR is ${pr.state}, not OPEN` };
   if (pr.isDraft) return { ok: false, reason: "PR is a draft" };
   if (pr.mergeable !== "MERGEABLE") return { ok: false, reason: `PR is not mergeable (${pr.mergeable})` };
@@ -502,7 +516,8 @@ function mergePRWith(prNumber, base, opts, flags) {
 
   let mergeCmdError = null;
   let restMerged = false;
-  try {
+  const callMerge = () => { try {
+    mergeCmdError = null;
     viaGh(() => gh(args, opts), () => {
       // REST merge (#1202): PUT …/merge, then the branch delete gh's --delete-branch did.
       const r = ghApi("PUT", `repos/{owner}/{repo}/pulls/${prNumber}/merge`, { merge_method: strategy, ...(flags.headSha ? { sha: flags.headSha } : {}) }, opts);
@@ -513,9 +528,16 @@ function mergePRWith(prNumber, base, opts, flags) {
     // A client-side timeout can fire AFTER GitHub performed the merge. Do not
     // conclude "not merged" from the throw alone — the state poll below decides.
     mergeCmdError = sanitizeError(e) || "gh pr merge failed";
-  }
+  } };
 
-  const { state, lastError } = pollPRState(prNumber, opts, { sleep });
+  callMerge();
+  let { state, lastError } = pollPRState(prNumber, opts, { sleep });
+  if (mergeCmdError !== null && state === "OPEN" && isTransientProbeError(mergeCmdError)) {
+    // One 5xx or timeout after a whole build and CI wait is no reason to end the ship. The merge has
+    // not landed, and a merge that is still on its way makes this call a refusal the poll sorts out.
+    callMerge();
+    ({ state, lastError } = pollPRState(prNumber, opts, { sleep }));
+  }
   const warnings = [];
   if (mergeCmdError !== null && state === "MERGED" && flags.headSha) {
     // Our call failed and the PR is merged: a timeout of ours, or a person who merged it by hand,
@@ -545,7 +567,12 @@ function mergePRWith(prNumber, base, opts, flags) {
     if (mergeCmdError !== null) {
       // Merge command failed and the PR is not (readably) merged → not merged.
       const detail = lastError ? ` (last state error: ${lastError})` : state ? ` (state: "${state}")` : "";
-      throw new Error(`PR #${prNumber} merge failed: ${mergeCmdError}${detail}`);
+      const err = new Error(`PR #${prNumber} merge failed: ${mergeCmdError}${detail}` +
+        (state === null ? `. GitHub does not say whether the merge landed all the same. Ship again with the same params: a merge that landed is recognized and finished, never repeated.` : "") +
+        (state === "CLOSED" ? `. Somebody closed the PR: ask before you ship again, that opens a new one.` : ""));
+      if (state === null) err.code = "merge-unconfirmed";
+      if (state === "CLOSED") err.code = "pr-closed";
+      throw err;
     }
     if (state !== null) {
       // The command exited 0 but the PR verifiably is NOT merged (e.g. CLOSED).
@@ -585,16 +612,15 @@ function mergePRWith(prNumber, base, opts, flags) {
   // "the tip right after the merge" — a parallel ship landing in the seconds
   // before the tag step moves it. Callers that tag must tag this SHA.
   let fullSha = null;
-  if (verified) {
+  for (let attempt = 1; verified && !fullSha && attempt <= 3; attempt++) {
     try {
       const oid = viaGh(
         () => gh(["pr", "view", String(prNumber), "--json", "mergeCommit", "-q", ".mergeCommit.oid"], opts),
         () => String(restPR(prNumber, opts)?.merge_commit_sha || ""),
       );
       if (/^[0-9a-f]{40}$/.test(oid)) fullSha = oid;
-    } catch {
-      /* best effort — callers fall back to origin/<base> */
-    }
+    } catch { /* asked again; callers find the commit by its tree */ }
+    if (!fullSha && attempt < 3) sleep(500 * attempt);
   }
 
   const result = { sha, verified };
@@ -626,6 +652,22 @@ export function findExistingPR({ base, head }, opts) {
     }
     return null; // Network error or no PR — safe to proceed
   }
+}
+
+/**
+ * The merged PR head → base whose head was exactly `headSha`, or null. Throws when GitHub does not answer:
+ * "unknown" must not read as "not merged".
+ * @returns {{ number: number, url: string, mergeSha: string|null }|null}
+ */
+export function findMergedPR({ base, head, headSha }, opts) {
+  const list = viaGh(
+    () => JSON.parse(gh(["pr", "list", "--head", head, "--base", base, "--state", "merged", "--json", "number,url,headRefOid,mergeCommit", "--limit", "20"], opts))
+      .map((p) => ({ number: p.number, url: p.url, head: p.headRefOid, mergeSha: p.mergeCommit?.oid || null })),
+    () => ghApi("GET", `repos/{owner}/{repo}/pulls?state=closed&head={owner}:${encodeURIComponent(head)}&base=${encodeURIComponent(base)}&sort=updated&direction=desc&per_page=20`, undefined, opts)
+      .filter((p) => p.merged_at).map((p) => ({ number: p.number, url: p.html_url, head: p.head?.sha, mergeSha: p.merge_commit_sha || null })),
+  );
+  const hit = list.find((p) => p.head === headSha);
+  return hit ? { number: hit.number, url: hit.url, mergeSha: hit.mergeSha } : null;
 }
 
 /** REST variant (#1202): list by `head=<owner>:<branch>`, then read mergeable from the PR itself. */

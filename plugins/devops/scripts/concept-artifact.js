@@ -57,6 +57,7 @@ const { patchCsp } = require('./lib/concept-csp');
 const W = require('./lib/concept-watcher');
 const { isCloud } = require('../hooks/lib/environment');
 const { CLOUD_WAKE } = require('../hooks/lib/concept-armed');
+const { storeName } = require('../hooks/lib/concept-state');
 const { rootKey, savePointer, restoreRecords } = require('../hooks/lib/concept-pointer');
 
 const START = '<!-- concept-artifact:wrapper:start -->';
@@ -148,17 +149,30 @@ function parseArgs(argv) {
 // --- the session's record per concept --------------------------------------
 
 /** `docs/concepts/x.html` and `x.artifact.html` are the same concept. */
-function slugOf(pagePath) {
-  return path.basename(String(pagePath || ''), path.extname(String(pagePath || ''))).replace(/\.artifact$/, '');
+function slugOf(pagePath, root) {
+  const p = String(pagePath || '');
+  return storeName(p.slice(0, p.length - path.extname(p).length).replace(/\.artifact$/, ''), root || process.cwd());
 }
 
 function recordPath(pagePath, root) {
-  return path.join(root || process.cwd(), '.claude', 'concepts', slugOf(pagePath), 'artifact.json');
+  return path.join(root || process.cwd(), '.claude', 'concepts', slugOf(pagePath, root), 'artifact.json');
 }
 
 function readRecord(pagePath, root) {
   restoreRecords(root || process.cwd()); // cloud: a replaced container lost it
   try { return JSON.parse(fs.readFileSync(recordPath(pagePath, root), 'utf8')); } catch { return null; }
+}
+
+/** The refusal for a record that is there but cannot be read (Windows: held open): starting a new one would drop the url and every processed id. */
+function lockedRecord(opts) {
+  const f = recordPath(opts.page, opts.root);
+  for (let i = 0; ; i++) {
+    try { fs.readFileSync(f); return null; } catch (e) {
+      if (e.code === 'ENOENT') return null;
+      if (i >= 5) return { ok: false, reason: `the record ${f} cannot be read right now (${e.code}): nothing was changed, call again` };
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    }
+  }
 }
 
 function writeRecord(pagePath, root, rec) {
@@ -257,14 +271,16 @@ function release(opts) {
 function record(opts) {
   if (!opts.page || !opts.url) return { ok: false, reason: 'record needs --page and --url' };
   if (!URL_RE.test(opts.url)) return { ok: false, reason: 'not a claude.ai artifact url' };
+  const locked = lockedRecord(opts);
+  if (locked) return locked;
   const prev = readRecord(opts.page, opts.root) || {};
   const now = new Date().toISOString();
   const rec = {
-    slug: slugOf(opts.page),
+    slug: slugOf(opts.page, opts.root),
     page: String(opts.page).replace(/\\/g, '/').replace(/\.artifact\.html$/, '.html'),
     url: opts.url,
     // #1284: the folder owns the concept, whichever session runs there.
-    owner: { root: rootKey(opts.root), slug: slugOf(opts.page) },
+    owner: { root: rootKey(opts.root), slug: slugOf(opts.page, opts.root) },
     recorded_at: prev.recorded_at || now,
     updated_at: now,
     open: true,
@@ -322,8 +338,10 @@ function hasRoundAfter(page, root, round) {
 
 function mark(opts) {
   if (!opts.page || !opts.ids) return { ok: false, reason: 'mark needs --page and --ids' };
+  const locked = lockedRecord(opts);
+  if (locked) return locked;
   // No record (a thread that never ran record): start one, the ids matter more than the url.
-  const rec = readRecord(opts.page, opts.root) || { slug: slugOf(opts.page), page: String(opts.page).replace(/\\/g, '/'), url: null, open: true, processed: [] };
+  const rec = readRecord(opts.page, opts.root) || { slug: slugOf(opts.page, opts.root), page: String(opts.page).replace(/\\/g, '/'), url: null, open: true, processed: [] };
   const ids = String(opts.ids).split(',').map((s) => s.trim()).filter(Boolean);
   // An implement order is processed only once its result is on the page: a
   // `_processed_at` releases the waiting panel and reloads every open view, so
@@ -595,7 +613,7 @@ function recordImplementOrder(opts, prev, out) {
   try {
     const p = out.process.find((x) => x.action === 'implement');
     if (!p) return;
-    const rec = prev || { slug: slugOf(opts.page), page: String(opts.page).replace(/\\/g, '/'), url: null, open: true, processed: [] };
+    const rec = prev || { slug: slugOf(opts.page, opts.root), page: String(opts.page).replace(/\\/g, '/'), url: null, open: true, processed: [] };
     if (rec.implement_order && rec.implement_order.id === p.id) return;
     const root = opts.root || process.cwd();
     rec.implement_order = require('../hooks/lib/implement-order').newOrder({ id: p.id, docId: p.doc_id, round: p.iteration, by: p.by, root });

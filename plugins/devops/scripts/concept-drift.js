@@ -268,7 +268,7 @@ function check(opts, deps = {}) {
 
   const range = `${baselineSha}..${headSha}`;
   const commits = parseCommits(run(['log', '--no-merges', '--format=%H %s', range], cwd, budget), opts.maxCommits);
-  const changed = parseChangedPaths(run(['diff', '--name-status', range], cwd, budget), opts.maxPaths);
+  const changed = parseChangedPaths(run(['-c', 'core.quotepath=off', 'diff', '--name-status', range], cwd, budget), opts.maxPaths);
 
   if (!changed.length) {
     return { verdict: 'clear', safe: true, reason: 'no-file-changes', baseline, head, commits, changed: [], overlap: [], advanceTo: headSha };

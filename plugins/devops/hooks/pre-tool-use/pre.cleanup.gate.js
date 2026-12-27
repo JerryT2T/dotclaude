@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook pre.cleanup.gate
- * @version 0.1.0
+ * @version 0.2.0
  * @event PreToolUse
  * @plugin devops
  * @matcher Bash|PowerShell
@@ -18,6 +18,11 @@ function gitFor(dir) {
   return (args) => {
     try { return String(gitRun(dir, args)).trim(); } catch { return null; }
   };
+}
+
+/** True when main() would let the call pass unread (dispatch/idle.js): no armed cleanup in this session. */
+function idle(hook) {
+  return !hook.session_id || !require('../lib/cleanup-gate').readState(hook.session_id);
 }
 
 function main(hook) {
@@ -40,4 +45,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { main, gitFor };
+module.exports = { main, idle, gitFor };

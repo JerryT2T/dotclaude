@@ -57,7 +57,22 @@ function emit(obj) {
   process.exit(0);
 }
 
+/** Switched off here (`enabledPlugins: false`, the first file that names it decides): the files stay on disk, the tool is gone. */
+function switchedOff() {
+  const project = path.join(process.env.CLAUDE_PROJECT_DIR || process.cwd(), '.claude');
+  for (const f of [path.join(project, 'settings.local.json'), path.join(project, 'settings.json'), path.join(os.homedir(), '.claude', 'settings.json')]) {
+    try {
+      const on = JSON.parse(fs.readFileSync(f, 'utf8').replace(/^\ufeff/, '')).enabledPlugins['local-llm@dotclaude'];
+      if (typeof on === 'boolean') return !on;
+    } catch { /* no word on it */ }
+  }
+  return false;
+}
+
 (async () => {
+  // Before the cache, which all projects share.
+  if (switchedOff()) emit({ ready: false, phase: 'disabled', hint: 'The local-llm plugin is switched off for this project. Write the code directly.' });
+
   const cached = readCache();
   if (cached) emit(cached);
 

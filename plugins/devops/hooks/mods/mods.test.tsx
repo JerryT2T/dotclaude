@@ -467,11 +467,11 @@ test('toasts: permission request, long subagent, SessionStart notices (hook text
   ])
 })
 
-test('a long background Bash run gets a toast when its notification arrives (call and prompt unchanged)', async ($, on) => {
+test('a long background shell run gets a toast when its notification arrives (call and prompt unchanged)', async ($, on) => {
   const { seen, tick } = engine(on)
   on('tool.call', () => ({ result: { stdout: '', stderr: '', interrupted: false } }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  await $.tool.call({ tool: 'Bash', command: 'npm test', run_in_background: true, tool_use_id: 'toolu_long' } as any)
+  await $.tool.call({ tool: 'PowerShell', command: 'npm test', run_in_background: true, tool_use_id: 'toolu_long' } as any)
   await $.tool.call({ tool: 'Bash', command: 'npm run lint', run_in_background: true, tool_use_id: 'toolu_short' } as any)
   tick(30_000)
   const short = '<task-notification>\n<task-id>b1</task-id>\n<tool-use-id>toolu_short</tool-use-id>\n<status>completed</status>\n<summary>Background command "Lint" completed (exit code 0)</summary>\n</task-notification>'
@@ -1080,6 +1080,8 @@ test('isThreadPrompt: wake and relay envelopes, also behind uploads; a typed pro
   expect(isThreadPrompt('<wake reason="mention"><project id="chan_01" type="project">')).toBe(true)
   expect(isThreadPrompt('<relay from="coordinator" session="s">note</relay>')).toBe(true)
   expect(isThreadPrompt('@"C:\\a.png" <wake x="1">\n  <project id="chan_9">')).toBe(true)
+  expect(isThreadPrompt('<system-reminder>\nx\n</system-reminder>\n<wake x="1"><project id="chan_9">')).toBe(true)
+  expect(isThreadPrompt('<system-reminder>x</system-reminder> please fix <wake> parsing')).toBe(false)
   expect(isThreadPrompt('please fix <wake> parsing')).toBe(false)
   expect(isThreadPrompt(undefined)).toBe(false)
 })
@@ -1733,7 +1735,7 @@ test('offline card: a --render-card Bash call puts its card in the band; a stale
   let band = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect(await has(band, 'Committed')).toBeUndefined()
   await band.unmount()
-  await $.tool.call({ tool: 'Bash', command: 'node "C:/x/devops/mcp-server/index.js" --render-card C:/tmp/p.json' } as any)
+  await $.tool.call({ tool: 'PowerShell', command: 'node "C:/x/devops/mcp-server/index.js" --render-card C:/tmp/p.json' } as any)
   band = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect(await has(band, 'Committed')).toBeDefined()
   await band.unmount()
@@ -2019,6 +2021,7 @@ test('review 4: the Compact button is the same native button as the cleanup one 
 test("review fix: a path-less worktree-agent branch counts as an agent leftover, not as a branch", () => {
   expect(causeOf({ kind: "branch", branch: "worktree-agent-a769ed106dfc8c7c1", path: null, state: "unlanded" })).toBe("agent worktree")
   expect(causeOf({ kind: "branch", branch: "tmp-gaps-main", path: null, state: "partial" })).toBe("branch")
+  expect(causeOf({ kind: "branch", branch: "feat/agent-cache", path: null, state: "unlanded" })).toBe("branch")
   expect(causeOf({ kind: "worktree", branch: "kw/scene", path: "P:/x/.claude/worktrees/agent-a2d1db7a", state: "partial" })).toBe("agent worktree")
 })
 

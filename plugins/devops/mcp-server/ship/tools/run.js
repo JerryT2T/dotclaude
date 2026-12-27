@@ -36,12 +36,14 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isCloudSession } from "../lib/tag-handoff.js";
 import { baseVersionOf, semverAbove } from "../lib/base-version.js";
-import { gitTry } from "../lib/git.js";
+import { gitTry, dirtyState } from "../lib/git.js";
+import { fetchLandedEarlier, releasedEarlier } from "../lib/landed-merge.js";
+import { eolOf } from "../lib/eol.js";
 import { readVersion, bumpVersion, verifyVersionFiles, updateVersionFiles } from "../lib/version.js";
 import { versionFilesSchema } from "./version-bump.js";
 import { recordTiming, summarizeShip, shipDurationTest } from "../lib/ship-timings.js";
 import { probeCiQuota } from "../lib/ci-quota-probe.js";
-import { readPRForLand, landEligibility, mergePR, deleteRemoteBranch } from "../lib/github.js";
+import { readPRForLand, landEligibility, mergePR, deleteRemoteBranch, isTransientProbeError } from "../lib/github.js";
 import { detectRepoMode, refusesGitWrites } from "../lib/repo-mode.js";
 import { mergeOnto, survivalGate, gateDetail, recordDecisions } from "../lib/merge-integrate.js";
 import { enterShipTurn, DEFAULT_TURN_WAIT_MS } from "../lib/ship-turn.js";
@@ -139,6 +141,9 @@ export const schema = z.object({
 
 const MAX_REBASE_ROUNDS = 3;
 
+/** git's own words for "no network", next to the ones gh uses (isTransientProbeError). */
+const noAnswer = (msg) => isTransientProbeError(msg) || /could not resolve host|unable to access|could not read from remote|network is unreachable|operation timed out/i.test(msg);
+
 /** Union of resolved hunks (checkpoint + this call); a later entry wins per hunk id. */
 export function mergeResolved(...lists) {
   const byId = new Map();
@@ -170,21 +175,30 @@ export function insertChangelogEntry(text, version, entry, now = Date.now()) {
   const src = text || "";
   const esc = version.replace(/\./g, "\\.");
   if (new RegExp(`^##\\s.*\\bv?${esc}\\b`, "m").test(src)) return null;
-  const body = String(entry || "").replace(/^\s*##\s[^\n]*\n+/, "").trim();
-  const lines = src.split("\n");
+  const body = String(entry || "").replace(/^\s*##\s[^\n]*\n+/, "").trim().replace(/\r\n/g, "\n");
+  const eol = eolOf(src);
+  const lines = src.split("\n"); // a line keeps its own ending
   const idx = lines.findIndex((l) => /^##\s.*\d+\.\d+\.\d+/.test(l));
   let heading = `## [${version}] — ${today(now)}`;
   if (idx !== -1) {
-    heading = lines[idx]
+    heading = lines[idx].replace(/\r$/, "")
       .replace(/\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?/, version)
       .replace(/\d{4}-\d{2}-\d{2}/, today(now));
   }
   const block = `${heading}\n\n${body}\n`;
   if (idx === -1) {
-    const pre = src.trim() ? src.replace(/\s*$/, "\n\n") : "# Changelog\n\n";
-    return `${pre}${block}`;
+    const pre = src.trim() ? src.replace(/\s*$/, eol + eol) : `# Changelog${eol}${eol}`;
+    return pre + block.replace(/\n/g, eol);
   }
-  return [...lines.slice(0, idx), block, ...lines.slice(idx)].join("\n");
+  return [...lines.slice(0, idx), `${block.replace(/\n/g, eol)}${eol}${lines[idx]}`, ...lines.slice(idx + 1)].join("\n");
+}
+
+/** No entry, or one CHANGELOG.md has already: these params were written for an earlier ship. */
+function isReleasedEntry(cwd, entry) {
+  const flat = (t) => String(t || "").replace(/\r/g, "").trim();
+  if (!flat(entry)) return true;
+  const file = join(gitTry(["rev-parse", "--show-toplevel"], { cwd }) || cwd, "CHANGELOG.md");
+  return existsSync(file) && flat(readFileSync(file, "utf8")).includes(flat(entry));
 }
 
 /** Bump targets (everything verifyVersionFiles checks except the editorial CHANGELOG/README) that do not carry `vNew`. */
@@ -273,11 +287,13 @@ function defaultDeps() {
     treeHash: async (cwd, opts) => {
       try { return (await import("../lib/test-results.js")).treeKey(cwd, opts)?.treeHash || null; } catch { return null; }
     },
-    checkpoint: { open: (cwd) => cp.openCheckpoint(cwd), write: cp.writeCheckpoint, record: cp.recordShipStep },
+    checkpoint: { open: (cwd, o) => cp.openCheckpoint(cwd, o), write: cp.writeCheckpoint, record: cp.recordShipStep },
     recordTiming,
     summarize: summarizeShip,
     now: () => Date.now(),
     landedBump,
+    landed: fetchLandedEarlier,
+    released: releasedEarlier,
     github: { readPR: readPRForLand, merge: mergePR, deleteBranch: deleteRemoteBranch },
     repoMode: detectRepoMode,
   };
@@ -294,13 +310,14 @@ async function landDependabotPr(params, deps) {
   const verdict = landEligibility(pr);
   if (!verdict.ok) return refuse(verdict.reason);
   let merged;
-  try { merged = deps.github.merge(landPr, pr.baseRefName, { cwd }, { strategy: "squash", skipDeleteBranch: true, headSha: pr.headSha }); } catch (e) {
+  if (verdict.alreadyMerged) merged = { sha: pr.mergeSha ? pr.mergeSha.slice(0, 8) : null, verified: true };
+  else try { merged = deps.github.merge(landPr, pr.baseRefName, { cwd }, { strategy: "squash", skipDeleteBranch: true, headSha: pr.headSha }); } catch (e) {
     return { ok: false, stage: "land", needs: "tool-error", detail: { pr: landPr, error: e.message }, resume: {}, partial: { ok: false, stage: "land", stagesRun: [], stagesSkipped: [], warnings: [] } };
   }
   const warnings = merged.warning ? [merged.warning] : [];
   const del = pr.headRefName ? deps.github.deleteBranch(pr.headRefName, { cwd, expectSha: pr.headSha }) : { ok: false, error: "no head ref" };
   if (!del.ok) warnings.push(`remote branch ${pr.headRefName} not deleted: ${del.error || "unknown"}`);
-  return { ok: true, stage: "land", landed: { pr: landPr, base: pr.baseRefName, branch: pr.headRefName, mergeSha: merged.sha, verified: merged.verified }, stagesRun: [], stagesSkipped: [], warnings };
+  return { ok: true, stage: "land", landed: { pr: landPr, base: pr.baseRefName, branch: pr.headRefName, mergeSha: merged.sha, verified: merged.verified, ...(verdict.alreadyMerged ? { alreadyMerged: true } : {}) }, stagesRun: [], stagesSkipped: [], warnings };
 }
 
 function overlapStrategy(pre) {
@@ -324,6 +341,29 @@ function buildTests(build, lang) {
     });
   }
   return out;
+}
+
+/**
+ * The checkpoint this call may resume: it belongs to the branch checked out now, and when its release already
+ * merged, nothing was committed since. Otherwise the call would report an earlier ship's merge for work that
+ * never left this branch.
+ */
+function openOwnCheckpoint(cwd, deps) {
+  const branch = gitTry(["rev-parse", "--abbrev-ref", "HEAD"], { cwd }) || null;
+  const mergedIn = (c) => (c && c.steps && c.steps.release && c.steps.release.merged) || null;
+  let cp = deps.checkpoint.open(cwd, { branch });
+  if (!cp) {
+    // The cleanup of a merged ship moves to the base first: what is left of it goes on from there.
+    const any = deps.checkpoint.open(cwd);
+    if (any && branch && mergedIn(any) === branch) cp = any;
+  }
+  const at = mergedIn(cp) && cp.branch === branch && cp.steps.release.commit;
+  if (at && Number(gitTry(["rev-list", "--count", "--no-merges", "HEAD", `^${at}`, `^origin/${mergedIn(cp)}`], { cwd })) > 0) {
+    cp = { ...cp, steps: {}, run: {}, startedAt: deps.now() };
+    delete cp.lastError;
+    deps.checkpoint.write(cwd, cp);
+  }
+  return cp;
 }
 
 export async function handler(params, injected = {}) {
@@ -405,12 +445,15 @@ async function runStages(params, deps, held) {
     }
     return b;
   };
-  const run = { ...((deps.checkpoint.open(cwd) || {}).run || {}) };
+  const resumed = openOwnCheckpoint(cwd, deps);
+  const run = { ...((resumed || {}).run || {}) };
   const saveRun = (patch) => {
     Object.assign(run, patch);
     const cp = deps.checkpoint.open(cwd);
     if (cp) deps.checkpoint.write(cwd, { ...cp, run });
   };
+  /** The tree a green build (plus the bump) stands for; a re-call builds again only when it changed. */
+  const noteTested = async () => saveRun({ bumpTree: await deps.treeHash(cwd, { exclude: [LEDGER_PATH] }) });
   const needs = (need, detail, resume = {}) => ({
     ok: false, stage, needs: need, detail, resume, partial: out,
   });
@@ -450,15 +493,45 @@ async function runStages(params, deps, held) {
   let turn = null;
 
   try {
-    let cp = deps.checkpoint.open(cwd) || {};
+    let cp = resumed || {};
     const steps = cp.steps || {};
     const merged = !!(steps.release && steps.release.merged);
+    let pre = run.preflight || null;
+    const forget = () => {
+      for (const o of [steps, run]) for (const k of Object.keys(o)) delete o[k];
+      pre = null;
+      cp = { ...cp, steps, run, startedAt: deps.now() };
+      deps.checkpoint.write(cwd, cp);
+    };
+    // Another base than last time is another ship; the old one may not even exist any more.
+    if (!merged && pre && params.base && params.base !== pre.base) forget();
+    // The last call sent this ship to its release and never said how that ended. Asked before anything else:
+    // merging the base in, bumping or committing would make HEAD unknown to the PR that landed.
+    const earlier = !merged && run.releasing && pre && pre.mode === "git" ? deps.landed(cwd, { branch: pre.branch, base: pre.base }) : null;
+    if (earlier && earlier.unknown) {
+      stage = "release";
+      return needs("release-failed", { reason: "merge-unconfirmed", prLeftOpen: null, error: `cannot tell whether an earlier call merged this ship (${earlier.unknown}). This call changed nothing` },
+        { hint: "call ship_run again with the same params once GitHub answers: a merge that landed is finished, never repeated. If origin has that base no longer, pass the new `base`" });
+    }
+    const done = merged || !!earlier;
+    // Released, and the branch went on since: the newer commits are a ship of their own, never a second v<vNew>.
+    const gone = !done && run.releasing && pre && pre.mode === "git" && steps.bump && steps.bump.vNew
+      ? deps.released(cwd, { branch: pre.branch, base: pre.base, version: steps.bump.vNew }) : null;
+    if (gone) {
+      out.earlierShip = gone;
+      out.warnings.push(`the earlier ship IS merged into ${gone.merged} (${gone.mergeSha}, ${gone.tag}); the commits made since are a new ship`);
+      forget();
+      if (!params.bump || isReleasedEntry(cwd, params.changelogEntry)) {
+        stage = "bump";
+        return needs("bump-required", { earlierShip: gone, hint: "decide the bump of the newer commits (versioning.md § When to bump) and pass their own title, body, bump and changelogEntry; the ones passed belong to the merged ship" });
+      }
+    }
     // A recorded bump counts only while the branch still carries it — in EVERY
     // bump target (plugin.json files, marketplace.json, package.json), not just
     // the one readVersion names. A conflict rebase that dropped the release
     // commit left the checkpoint naming a bump the tree no longer had, and
     // #1027 merged without a version bump.
-    if (!merged && steps.bump && steps.bump.vNew) {
+    if (!done && steps.bump && steps.bump.vNew) {
       const current = (() => { try { return readVersion(cwd, params.versionFiles || []).version; } catch { return null; } })();
       const drifted = bumpTargetDrift(cwd, steps.bump.vNew, params.versionFiles);
       if (current && current !== steps.bump.vNew) {
@@ -473,11 +546,25 @@ async function runStages(params, deps, held) {
         out.warnings.push(`checkpoint bump to ${steps.bump.vNew} was missing in ${drifted.join(", ")} — synced`);
       }
     }
+    // The process died after the version files were raised and before the checkpoint said so. A version the base
+    // this branch stands on has as well is another ship's.
+    const intent = run.bumpIntent;
+    if (!done && !steps.bump && intent && intent.vNew) {
+      const current = (() => { try { return readVersion(cwd, params.versionFiles || []); } catch { return {}; } })();
+      const from = pre && gitTry(["merge-base", "HEAD", `origin/${pre.base}`], { cwd });
+      const theirs = from ? baseVersionOf(cwd, pre.base, current.file, from) : null;
+      if (current.version === intent.vNew && theirs !== intent.vNew) {
+        steps.bump = intent;
+        try { updateVersionFiles(intent.vOld, intent.vNew, cwd, params.versionFiles || []); } catch { /* as far as it came */ }
+        cp = { ...cp, steps };
+        deps.checkpoint.write(cwd, cp);
+        out.warnings.push(`version files already carry v${intent.vNew} from an interrupted call — bump finished, not repeated`);
+      }
+    }
     const bumped = !!steps.bump;
-    let pre = run.preflight || null;
 
     // ── the repo's ship turn ─────────────────────────────────────────────────
-    if (!merged && params.shipTurn !== false) {
+    if (!done && params.shipTurn !== false) {
       stage = "turn";
       let stop = null;
       let checked = false;
@@ -515,7 +602,7 @@ async function runStages(params, deps, held) {
     }
 
     // ── preflight + conflict-free rebase loop ────────────────────────────────
-    if (!merged && !bumped) {
+    if (!done && !bumped) {
       for (let round = 0; ; round++) {
         const r = await call("ship_preflight", preflightParams(params.earlyPush));
         out.preflight = r;
@@ -553,12 +640,12 @@ async function runStages(params, deps, held) {
     if (!pre) pre = { base: cp.base || params.base || "main", branch: cp.branch, mode: "git", intermediate: false, inWorktree: false, mergeStrategy: "squash" };
 
     // ── early CI-quota probe (before ship_build picks the test scope) ───────
-    if (!merged && !bumped && pre.mode === "git") out.ciQuota = deps.probe(cwd, {});
+    if (!done && !bumped && pre.mode === "git") out.ciQuota = deps.probe(cwd, {});
 
     // ── build ────────────────────────────────────────────────────────────────
     stage = "build";
     const buildParams = Object.fromEntries(Object.entries(params.build || {}).filter(([, v]) => v !== undefined));
-    if (!merged && !bumped) {
+    if (!done && !bumped) {
       const tree = await deps.treeHash(cwd);
       const landed = steps.build && run.build && tree && run.buildTree === tree;
       if (landed) {
@@ -596,7 +683,7 @@ async function runStages(params, deps, held) {
     const finalShip = !pre.intermediate;
     // #1191: no checkpoint bump, but the branch already carries an unreleased one (resume after a blocked exit and
     // ship_cleanup): reuse it, never bump again.
-    if (!merged && finalShip && !bumpResult && params.bump && params.bump !== "none" && pre.mode === "git" && deps.landedBump) {
+    if (!done && finalShip && !bumpResult && params.bump && params.bump !== "none" && pre.mode === "git" && deps.landedBump) {
       const current = (() => { try { return readVersion(cwd, params.versionFiles || []).version; } catch { return null; } })();
       const landed = current ? deps.landedBump(cwd, pre.base, current, params.commitMessage, params.versionFiles || []) : null;
       if (landed) {
@@ -604,9 +691,10 @@ async function runStages(params, deps, held) {
         deps.checkpoint.record("ship_version_bump", { bump: params.bump, cwd }, bumpResult);
         out.bump = bumpResult;
         out.warnings.push(`branch already carries the release commit for v${landed.vNew} (${String(landed.commit).slice(0, 7)}) — bump reused, not repeated`);
+        await noteTested();
       }
     }
-    if (!merged && finalShip && !bumpResult && params.bump !== "none") {
+    if (!done && finalShip && !bumpResult && params.bump !== "none") {
       if (!params.bump) return needs("bump-required", { hint: "decide patch/minor/major/none (versioning.md § When to bump) and pass bump + changelogEntry" });
       if (params.bump === "major" && !params.majorConfirmed) return needs("major-bump", { hint: "ask the user (BLOCK under lockout); re-call with majorConfirmed:true" });
       const current = (() => { try { return readVersion(cwd, params.versionFiles || []).version; } catch { return null; } })();
@@ -618,13 +706,14 @@ async function runStages(params, deps, held) {
         if (next !== null) { writeFileSync(file, next); out.changelog = { version: vNext, inserted: true }; }
         else out.changelog = { version: vNext, inserted: false, reason: "heading exists" };
       }
+      if (current) saveRun({ bumpIntent: { bump: params.bump, vOld: current, vNew: bumpVersion(current, params.bump) } });
       const v = await call("ship_version_bump", { bump: params.bump, ...(params.versionFiles ? { versionFiles: params.versionFiles } : {}) });
       out.bump = v;
       if (v.needs === "version-file-missing") return needs("version-file-missing", { hint: v.hint });
       bumpResult = v;
       // #1398: the tree the green build + bump produced. A merge-decisions re-call that only adds the ledger leaves
       // it unchanged, so a version-relative buildCmd is not rerun against the bumped version.
-      if (v.success && !v.skipped) saveRun({ bumpTree: await deps.treeHash(cwd, { exclude: [LEDGER_PATH] }) });
+      if (v.success && !v.skipped) await noteTested();
       if (!v.success && !v.skipped) {
         // Never bump twice: the checkpoint now carries the raised version.
         return needs("bump-mismatch", { vNew: v.vNew, mismatches: v.mismatches || [] }, { hint: "bring the listed files to vNew by hand, then call ship_run again (the bump is not repeated)" });
@@ -633,20 +722,25 @@ async function runStages(params, deps, held) {
       out.stagesSkipped.push("ship_version_bump");
     }
     const bump = params.bump || (bumpResult && bumpResult.bump) || undefined;
-    const version = (bumpResult && bumpResult.vNew) || (() => { try { return readVersion(cwd, params.versionFiles || []).version; } catch { return null; } })();
+    let version = (bumpResult && bumpResult.vNew) || (() => { try { return readVersion(cwd, params.versionFiles || []).version; } catch { return null; } })();
 
     // ── release ──────────────────────────────────────────────────────────────
     stage = "release";
     let rel = null;
     // A re-call answering merge-decisions after the bump: the branch changed since the build
     // (restored hunks, ledger commit) — gate + record, then retest before the release pushes it.
-    if (!merged && bumped && params.mergeDecisions && params.mergeDecisions.resolved && params.mergeDecisions.resolved.length && pre.mode === "git") {
-      const blocked = contentGate("resume", pre.base, pre.branch);
-      if (blocked) return blocked;
-      const ledgerOnly = !!run.bumpTree && (await deps.treeHash(cwd, { exclude: [LEDGER_PATH] })) === run.bumpTree;
-      if (!ledgerOnly && (await deps.treeHash(cwd)) !== run.buildTree) {
+    // The same after any other fix committed between two calls (red checks, a conflict by hand): the green
+    // build this ship reports must be the one of the tree it merges. No tested tree on record: build.
+    if (!done && bumped && pre.mode === "git") {
+      const answered = !!(params.mergeDecisions && params.mergeDecisions.resolved && params.mergeDecisions.resolved.length);
+      if (answered) {
+        const blocked = contentGate("resume", pre.base, pre.branch);
+        if (blocked) return blocked;
+      }
+      if (!run.bumpTree || (await deps.treeHash(cwd, { exclude: [LEDGER_PATH] })) !== run.bumpTree) {
         const b = await buildCall(buildParams);
-        if (!b.success) return needs("build-red", { steps: (b.steps || []).filter((s) => s && !s.success), afterMergeDecisions: true });
+        if (!b.success) return needs("build-red", { steps: (b.steps || []).filter((s) => s && !s.success), ...(answered ? { afterMergeDecisions: true } : { afterChange: true }) });
+        await noteTested();
         saveRun({ buildTree: await deps.treeHash(cwd), build: { ...(run.build || {}), steps: b.steps || [], testScope: b.testScope || null, fullSuiteVia: b.fullSuiteVia || null } });
       }
     }
@@ -657,10 +751,11 @@ async function runStages(params, deps, held) {
       let rebuilt = false;
       const prText = prTextDefaults(params, { cwd, base: pre.base, branch: pre.branch });
       if (prText.defaulted.length) out.warnings.push(`PR ${prText.defaulted.join(" and ")} not passed — derived from the branch's commits`);
+      if (!earlier) saveRun({ releasing: true });
       for (let attempt = 0; attempt < 4; attempt++) {
         rel = await call("ship_release", {
           base: pre.base, title: prText.title, body: prText.body,
-          commitMessage: params.commitMessage || (version ? `chore(release): v${version}` : null),
+          commitMessage: earlier ? null : params.commitMessage || (version ? `chore(release): v${version}` : null),
           ...(params.tag !== undefined ? { tag: params.tag } : {}),
           ...(bump ? { bump } : {}),
           ...(params.versionFiles ? { versionFiles: params.versionFiles } : {}),
@@ -690,11 +785,21 @@ async function runStages(params, deps, held) {
           return needs("merge-decisions", { ...rel.mergeDecisionsRequired, prLeftOpen: rel.prLeftOpen || null }, decisionsResume);
         }
         if (rel.rebaseRequired) {
+          let raised = rel.autoRebased;
           if (!rel.autoRebased) {
             const rb = deps.rebase(pre.base, cwd);
             if (!rb.ok) return needs("conflict", { base: pre.base, files: rb.files || [], reason: rb.reason, method: "merge", ...(rb.generatedFiles ? { generatedFiles: rb.generatedFiles } : {}), prLeftOpen: rel.prLeftOpen || null },
               ignoredHint(rb, pre.base) ? { hint: ignoredHint(rb, pre.base) } : undefined);
             out.rebased = { ...(out.rebased || {}), afterRelease: rb };
+            raised = rb.versionRebase;
+          }
+          // The merge raised the version above the other ship's: recorded before anything can end the call, or the
+          // next one takes the old number for a lost bump and raises it once more.
+          if (bumpResult && raised && raised.bump !== "none" && raised.to) {
+            version = raised.to;
+            bumpResult = { ...bumpResult, vNew: version };
+            const now = deps.checkpoint.open(cwd);
+            if (now) deps.checkpoint.write(cwd, { ...now, steps: { ...now.steps, bump: { ...now.steps.bump, vNew: version } } });
           }
           if (pre.mode === "git") {
             const blocked = contentGate("after-integration", pre.base, pre.branch, { prLeftOpen: rel.prLeftOpen || null });
@@ -702,6 +807,7 @@ async function runStages(params, deps, held) {
           }
           const b = await buildCall(buildParams); // retest the rebased tree
           if (!b.success) return needs("build-red", { steps: (b.steps || []).filter((s) => s && !s.success), afterRebase: true });
+          await noteTested();
           saveRun({ build: { ...(run.build || {}), steps: b.steps || [], testScope: b.testScope || null, fullSuiteVia: b.fullSuiteVia || null } });
           out.purposeRecheck = !!rel.baseAdvancedDuringChecks; // the model re-runs the Step 1d full check
           continue;
@@ -712,7 +818,10 @@ async function runStages(params, deps, held) {
             error: rel.error, prLeftOpen: rel.prLeftOpen || null,
           }, rel.ciQuotaDecisionNeeded ? { quotaDecision: "<the user's answer>" } : {});
         }
-        if (rel.success === false) return needs("release-failed", { reason: rel.reason || null, error: rel.error || null, prLeftOpen: rel.prLeftOpen || null });
+        if (rel.success === false) {
+          return needs("release-failed", { reason: rel.reason || null, error: rel.error || null, prLeftOpen: rel.prLeftOpen || null },
+            !rel.reason && noAnswer(rel.error || "") ? { hint: "GitHub or the network did not answer; nothing was merged. Call ship_run again with the same params once it does: build and bump are kept" } : {});
+        }
         break; // file-only / no-remote / intermediate shapes
       }
       if (rel && !rel.merged && rel.rebaseRequired) return needs("rebase-required", { error: rel.error });
@@ -720,6 +829,14 @@ async function runStages(params, deps, held) {
     out.release = rel;
     // Landed: the next ship of this repo may start now, cleanup and hygiene need no turn.
     if (turn && turn.held && rel && rel.merged) turn.leave();
+
+    // An earlier call merged: what lies in the tree now was made after it, if this is still the ship's branch.
+    const late = done && gitTry(["rev-parse", "--abbrev-ref", "HEAD"], { cwd }) === pre.branch ? dirtyState({ cwd }) : null;
+    if (late && late.untracked.length) out.warnings.push(`not part of the merged ship, still untracked here: ${late.untracked.slice(0, 5).join(", ")}${late.untracked.length > 5 ? ` and ${late.untracked.length - 5} more` : ""}`);
+    if (late && late.modified.length) {
+      return needs("uncommitted-work", { files: late.modified, merged: rel.merged, mergeSha: rel.mergeSha, tag: rel.tag || null },
+        { hint: `the earlier work IS merged into ${rel.merged}; the listed changes were made after it and are not. Commit them and call ship_run again (they become a ship of their own), or drop them and call again to finish this one` });
+    }
 
     // ── cleanup ──────────────────────────────────────────────────────────────
     stage = "cleanup";
@@ -732,6 +849,7 @@ async function runStages(params, deps, held) {
       const c = await call("ship_cleanup", { branch: pre.branch, base: pre.base, keep: !!keep });
       out.cleanup = c;
       out.porcelain = c.porcelain || [];
+      if (c.success === false) out.warnings.push(`cleanup not finished: ${c.error || c.reason || "unknown"}`);
       if (c.branchKept) out.warnings.push(`branch ${c.branchKept.branch} was kept: ${c.branchKept.reason}`);
     }
     out.kept = !!keep;
@@ -780,6 +898,11 @@ async function runStages(params, deps, held) {
       codex: params.codex || null, tests, timings: summary,
     };
   } catch (e) {
-    return needs("tool-error", { message: e && e.message });
+    const message = e && e.message;
+    const rel = out.release;
+    if (!rel || !rel.merged) return needs("tool-error", { message });
+    // Never let a failed cleanup read like a failed merge.
+    return needs("tool-error", { message: `${stage} failed after the merge: ${message}`, merged: rel.merged, mergeSha: rel.mergeSha || null, pr: rel.pr || null, tag: rel.tag || null, tagVerified: rel.tagVerified ?? null },
+      { hint: "the PR IS merged, do not merge, bump or tag again: call ship_run again with the same params, it only finishes the cleanup" });
   }
 }

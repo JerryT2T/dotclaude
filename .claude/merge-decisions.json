@@ -883,6 +883,18 @@
         ]
       }
     ],
+    "plugins/devops/deep-knowledge/merge-safety.md›@@ -365,1 +380,11 @@ branch current while the user works:›content": [
+      {
+        "ship": "#1436",
+        "by": "Claude (project thread, own later commits on its own earlier PR; not reviewed by Jerry)",
+        "value": "later branch version: 817c4220 fix(git-sync): merge beside the live index and land in one step",
+        "decided": true,
+        "at": "2026-12-27T08:13:08.593Z",
+        "hunks": [
+          "f76b9a15dcab"
+        ]
+      }
+    ],
     "plugins/devops/deep-knowledge/project-instructions-snippet.md›Where threads run›blocks": [
       {
         "ship": "claude/project-thread-mnf2w0",
@@ -1480,6 +1492,18 @@
         ]
       }
     ],
+    "plugins/devops/hooks/dispatch/manifest.json›@@ -11,0 +12,1 @@›content": [
+      {
+        "ship": "#1436",
+        "by": "Claude (project thread, own later commits on its own earlier PR; not reviewed by Jerry)",
+        "value": "later branch version: fe152163 fix(hooks): deliver the standing rules on a loaded machine",
+        "decided": true,
+        "at": "2026-12-27T08:13:08.593Z",
+        "hunks": [
+          "7daa53571a1a"
+        ]
+      }
+    ],
     "plugins/devops/hooks/hooks.json›PreToolUse›matcher": [
       {
         "ship": "claude/project-thread-hx50gy",
@@ -1624,6 +1648,30 @@
         ]
       }
     ],
+    "plugins/devops/hooks/lib/concept-state.js›@@ -0,0 +1,211 @@›content": [
+      {
+        "ship": "#1436",
+        "by": "Claude (project thread, own later commits on its own earlier PR; not reviewed by Jerry)",
+        "value": "later branch version: 3d2e3b0d fix(concept): give pages of the same name in two folders their own state; 2abd2322 fix(concept): drop state files older copies named for the same page; 2d4179c8 fix(concept): give pages of the same name in two folders their own store",
+        "decided": true,
+        "at": "2026-12-27T08:13:08.593Z",
+        "hunks": [
+          "bf9ba88a5eeb"
+        ]
+      }
+    ],
+    "plugins/devops/hooks/lib/early-warning.js›@@ -112,0 +146,66 @@ function candidates(run, ghJson, branch›content": [
+      {
+        "ship": "#1436",
+        "by": "Claude (project thread, own later commits on its own earlier PR; not reviewed by Jerry)",
+        "value": "later branch version: 1eefb67d fix(hooks): read changed paths with umlauts unquoted",
+        "decided": true,
+        "at": "2026-12-27T08:13:08.593Z",
+        "hunks": [
+          "d27183eeb405"
+        ]
+      }
+    ],
     "plugins/devops/hooks/lib/early-warning.js›function candidates(run, ghJson, branch) {›content": [
       {
         "ship": "#1434",
@@ -1645,6 +1693,78 @@
         "at": "2026-12-26T23:01:24.360Z",
         "hunks": [
           "b181e5e675e9"
+        ]
+      }
+    ],
+    "plugins/devops/hooks/lib/git-ignored-overlap.js›@@ -0,0 +1,113 @@›content": [
+      {
+        "ship": "#1436",
+        "by": "Claude (project thread, own later commits on its own earlier PR; not reviewed by Jerry)",
+        "value": "later branch version: 817c4220 fix(git-sync): merge beside the live index and land in one step; b3d110c7 fix(git-sync): check what the merge really writes and name the reason",
+        "decided": true,
+        "at": "2026-12-27T08:13:08.593Z",
+        "hunks": [
+          "1c39b9f8feb4"
+        ]
+      }
+    ],
+    "plugins/devops/hooks/lib/git-sync-bg.js›@@ -202,1 +202,1 @@ const CONFLICT_PROCEDURE = [›content": [
+      {
+        "ship": "#1436",
+        "by": "Claude (project thread, own later commits on its own earlier PR; not reviewed by Jerry)",
+        "value": "later branch version: 817c4220 fix(git-sync): merge beside the live index and land in one step",
+        "decided": true,
+        "at": "2026-12-27T08:13:08.593Z",
+        "hunks": [
+          "af13239d8e58"
+        ]
+      }
+    ],
+    "plugins/devops/hooks/lib/git-sync-conflicts.js›@@ -0,0 +1,142 @@›content": [
+      {
+        "ship": "#1436",
+        "by": "Claude (project thread, own later commits on its own earlier PR; not reviewed by Jerry)",
+        "value": "later branch version: 817c4220 fix(git-sync): merge beside the live index and land in one step",
+        "decided": true,
+        "at": "2026-12-27T08:13:08.593Z",
+        "hunks": [
+          "00bcc907d01f"
+        ]
+      }
+    ],
+    "plugins/devops/hooks/lib/git-sync-park.js›@@ -0,0 +1,377 @@›content": [
+      {
+        "ship": "#1436",
+        "by": "Claude (project thread, own later commits on its own earlier PR; not reviewed by Jerry)",
+        "value": "later branch version: 817c4220 fix(git-sync): merge beside the live index and land in one step",
+        "decided": true,
+        "at": "2026-12-27T08:13:08.593Z",
+        "hunks": [
+          "f0c5edd62498"
+        ]
+      }
+    ],
+    "plugins/devops/hooks/lib/git-sync-park.test.js›@@ -0,0 +1,162 @@›content": [
+      {
+        "ship": "#1436",
+        "by": "Claude (project thread, own later commits on its own earlier PR; not reviewed by Jerry)",
+        "value": "later branch version: 817c4220 fix(git-sync): merge beside the live index and land in one step",
+        "decided": true,
+        "at": "2026-12-27T08:13:08.593Z",
+        "hunks": [
+          "bef2177c294c"
+        ]
+      }
+    ],
+    "plugins/devops/hooks/lib/issue-refs.js›@@ -223,0 +224,2 @@ const NOT_ISSUE_NOUNS = [›content": [
+      {
+        "ship": "#1436",
+        "by": "Claude (project thread, own later commits on its own earlier PR; not reviewed by Jerry)",
+        "value": "later branch version: d1c5036d fix(issues): track no issue the user takes away",
+        "decided": true,
+        "at": "2026-12-27T08:13:08.593Z",
+        "hunks": [
+          "96fb31e70bc6"
         ]
       }
     ],
@@ -1693,6 +1813,30 @@
         "at": "2026-11-22T10:22:42.269Z",
         "hunks": [
           "9641a1a03414"
+        ]
+      }
+    ],
+    "plugins/devops/hooks/lib/prompt-clause.js›@@ -0,0 +1,59 @@›content": [
+      {
+        "ship": "#1436",
+        "by": "Claude (project thread, own later commits on its own earlier PR; not reviewed by Jerry)",
+        "value": "later branch version: 7e3d44da fix(ship): read dictated ship orders and questions right; 15f89242 fix(ship): ignore machine turns and reminders as ship orders",
+        "decided": true,
+        "at": "2026-12-27T08:13:08.593Z",
+        "hunks": [
+          "5490e11a9c87"
+        ]
+      }
+    ],
+    "plugins/devops/hooks/lib/session-autosave.js›@@ -193,0 +194,2 @@ async function autosave(o) {›content": [
+      {
+        "ship": "#1436",
+        "by": "Claude (project thread, own later commits on its own earlier PR; not reviewed by Jerry)",
+        "value": "later branch version: 4654c942 fix(hooks): say when the autosave leaves submodule changes unsaved",
+        "decided": true,
+        "at": "2026-12-27T08:13:08.593Z",
+        "hunks": [
+          "561bd2ab35f4"
         ]
       }
     ],

@@ -12,7 +12,7 @@ vi.mock("node:fs", async (orig) => {
   const real = await orig();
   return { ...real, existsSync: vi.fn(() => true), readFileSync: vi.fn(() => "# Changelog\n\n## [1.2.3] — 2026-10-01\n\n- old\n"), writeFileSync: vi.fn() };
 });
-vi.mock("../lib/git.js", () => ({ gitTry: vi.fn(() => "/repo"), NETWORK_TIMEOUT: 60_000 }));
+vi.mock("../lib/git.js", () => ({ gitTry: vi.fn(() => "/repo"), dirtyState: () => ({ modified: [] }), NETWORK_TIMEOUT: 60_000 }));
 
 import * as fs from "node:fs";
 
@@ -55,6 +55,8 @@ function harness(over = {}, initial = null) {
     recordDecisions: vi.fn(() => ({ written: false, count: 0, committed: false })),
     probe: vi.fn(() => ({ status: "healthy" })),
     treeHash: async () => "T1",
+    landed: vi.fn(() => null),
+    released: vi.fn(() => null),
     recordTiming: (e) => timings.push(e.tool),
     summarize: () => ({ totalMs: 300_000, perTool: { ship_build: 120_000 }, repeats: {}, calls: 6 }),
     now: () => Date.parse("2026-10-26T12:00:00Z"),
@@ -212,12 +214,12 @@ describe("ship_run — decision points", () => {
 describe("ship_run — resume", () => {
   test("a landed bump skips preflight, build and bump; a landed merge skips release too", async () => {
     ver.current = "1.3.0"; // the branch carries the bump
-    const h = harness({}, { steps: { preflight: true, build: {}, bump: { bump: "minor", vNew: "1.3.0" } }, base: "main", branch: "feat/x", run: { preflight: { base: "main", branch: "feat/x", mode: "git", inWorktree: true } } });
+    const h = harness({}, { steps: { preflight: true, build: {}, bump: { bump: "minor", vNew: "1.3.0" } }, base: "main", branch: "feat/x", run: { preflight: { base: "main", branch: "feat/x", mode: "git", inWorktree: true }, bumpTree: "T1" } });
     const res = await handler(P(), h.deps);
     expect(h.names()).toEqual(["ship_release", "ship_cleanup", "ship_hygiene"]);
     expect(res.version).toBe("1.3.0");
 
-    const h2 = harness({}, { steps: { preflight: true, bump: { vNew: "1.3.0" }, release: { pr: 42, merged: "main", tag: "alpha/v1.3.0", tagVerified: true } }, base: "main", branch: "feat/x", run: { preflight: { base: "main", branch: "feat/x", mode: "git", inWorktree: true } } });
+    const h2 = harness({}, { steps: { preflight: true, bump: { vNew: "1.3.0" }, release: { pr: 42, merged: "main", tag: "alpha/v1.3.0", tagVerified: true } }, base: "main", branch: "feat/x", run: { preflight: { base: "main", branch: "feat/x", mode: "git", inWorktree: true }, bumpTree: "T1" } });
     const res2 = await handler(P(), h2.deps);
     expect(h2.names()).toEqual(["ship_cleanup", "ship_hygiene"]);
     expect(res2).toMatchObject({ merged: "main", pr: 42 });
@@ -226,7 +228,7 @@ describe("ship_run — resume", () => {
 
   test("a recorded bump the branch no longer carries is redone, not trusted (#1027)", async () => {
     // A conflict rebase dropped the release commit: checkpoint says 1.3.0, the tree is still on 1.2.3.
-    const h = harness({}, { steps: { preflight: true, build: {}, bump: { bump: "minor", vNew: "1.3.0" } }, base: "main", branch: "feat/x", run: { preflight: { base: "main", branch: "feat/x", mode: "git", inWorktree: true } } });
+    const h = harness({}, { steps: { preflight: true, build: {}, bump: { bump: "minor", vNew: "1.3.0" } }, base: "main", branch: "feat/x", run: { preflight: { base: "main", branch: "feat/x", mode: "git", inWorktree: true }, bumpTree: "T1" } });
     const res = await handler(P(), h.deps);
     expect(h.names()).toContain("ship_version_bump");
     expect(h.names().indexOf("ship_version_bump")).toBeLessThan(h.names().indexOf("ship_release"));
@@ -236,7 +238,7 @@ describe("ship_run — resume", () => {
 });
 
 describe("ship_run — bump drift in secondary targets", () => {
-  const resumed = () => harness({}, { steps: { preflight: true, build: {}, bump: { bump: "minor", vNew: "1.3.0" } }, base: "main", branch: "feat/x", run: { preflight: { base: "main", branch: "feat/x", mode: "git", inWorktree: true } } });
+  const resumed = () => harness({}, { steps: { preflight: true, build: {}, bump: { bump: "minor", vNew: "1.3.0" } }, base: "main", branch: "feat/x", run: { preflight: { base: "main", branch: "feat/x", mode: "git", inWorktree: true }, bumpTree: "T1" } });
 
   test("source carries the bump but a plugin.json lags: synced in place, no second bump, no second CHANGELOG entry", async () => {
     ver.current = "1.3.0";
@@ -272,6 +274,8 @@ describe("ship_run — switches and helpers", () => {
     const now = Date.parse("2026-10-26T12:00:00Z");
     expect(insertChangelogEntry("# C\n\n## v1.0.0 (2026-01-02)\n- a\n", "1.1.0", "- b", now)).toBe("# C\n\n## v1.1.0 (2026-10-26)\n\n- b\n\n## v1.0.0 (2026-01-02)\n- a\n");
     expect(insertChangelogEntry("## [1.1.0] — 2026-10-26\n", "1.1.0", "- b", now)).toBeNull();
+    const crlf = insertChangelogEntry("# C\r\n\r\n## [1.0.0] — 2026-01-02\r\n- a\r\n", "1.1.0", "- b\n- c", now);
+    expect(crlf).toBe("# C\r\n\r\n## [1.1.0] — 2026-10-26\r\n\r\n- b\r\n- c\r\n\r\n## [1.0.0] — 2026-01-02\r\n- a\r\n");
     expect(insertChangelogEntry("", "0.1.0", "## [0.1.0]\n\n- first", now)).toBe("# Changelog\n\n## [0.1.0] — 2026-10-26\n\n- first\n");
   });
 });
@@ -300,6 +304,13 @@ describe("ship_run — landPr (#955)", () => {
     expect(r).toMatchObject({ ok: false, needs: "land-refused" });
     expect(r.detail.reason).toMatch(/not Dependabot/);
     expect(github.merge).not.toHaveBeenCalled();
+  });
+
+  test("a PR an earlier call merged without hearing back is finished, not refused", async () => {
+    const { github, run } = land({ ...prData, state: "MERGED", mergeable: "UNKNOWN", mergeSha: "abc1234def" });
+    expect(await run()).toMatchObject({ ok: true, landed: { pr: 37, mergeSha: "abc1234d", alreadyMerged: true } });
+    expect(github.merge).not.toHaveBeenCalled();
+    expect(github.deleteBranch).toHaveBeenCalled();
   });
 
   test("refuses a PR with a pending check", async () => {

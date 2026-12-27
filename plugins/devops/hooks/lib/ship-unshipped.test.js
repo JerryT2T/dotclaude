@@ -100,4 +100,14 @@ describe("hasUnshippedWork", () => {
     commit(lone, "a.txt", "x", "init");
     expect(hasUnshippedWork(lone)).toBe(true);
   });
+
+  test("new work only in a file with an umlaut, or seen from a subfolder → true", () => {
+    git(work, "checkout", "-q", "-b", "feat/umlaut");
+    commit(work, "größe.txt", "x", "feat");
+    expect(hasUnshippedWork(work)).toBe(true);
+    fs.mkdirSync(path.join(work, "sub"));
+    git(work, "checkout", "-q", "-b", "feat/plain", "main");
+    commit(work, "b.txt", "x", "feat");
+    expect(hasUnshippedWork(path.join(work, "sub"))).toBe(true);
+  });
 });

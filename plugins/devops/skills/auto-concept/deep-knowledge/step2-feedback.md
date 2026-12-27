@@ -163,7 +163,7 @@ Four properties carry the guarantee (gate entries 49–53,
 
 When a user reports missing comments, the first action is always
 `GET /draft?slug={slug}` and reading `recovered` back to them — never asking
-them to retype. See `deep-knowledge/monitoring.md` § failure table.
+them to retype. See `deep-knowledge/monitoring.md` § Error Recovery Matrix.
 
 ### Page Version Tag
 

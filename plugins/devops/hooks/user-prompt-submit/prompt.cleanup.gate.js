@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook prompt.cleanup.gate
- * @version 0.3.0
+ * @version 0.4.0
  * @event UserPromptSubmit
  * @plugin devops
  * @description Claude Projects thread form of the /auto-cleanup Dry-Run
@@ -29,6 +29,13 @@ function main(hook) {
   return null;
 }
 
+/** True when this prompt is none of this hook's business: no reply, nothing written (dispatch/idle.js). */
+function idle(hook) {
+  if (!hook.session_id) return true;
+  const state = require('../lib/cleanup-gate').readState(hook.session_id);
+  return !state || !(state.threadPending || state.cardPending);
+}
+
 if (require.main === module) {
   try {
     require('../lib/plugin-guard');
@@ -38,4 +45,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { main };
+module.exports = { idle, main };

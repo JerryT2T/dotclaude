@@ -5,8 +5,8 @@ import { git, runSync, write, read, commitAll, makeWorld, advanceOrigin, cleanup
 
 /**
  * git refuses a real merge onto an index that differs from HEAD, even when the
- * staged file has nothing to do with the merge. The sync sets the staged
- * entries aside for the merge; whatever happens, staged stays staged.
+ * staged file has nothing to do with the merge. The sync merges beside the
+ * index; whatever happens, staged stays staged.
  */
 
 afterAll(cleanupWorlds);

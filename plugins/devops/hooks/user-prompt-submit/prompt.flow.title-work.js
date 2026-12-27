@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook prompt.flow.title-work
- * @version 0.16.0
+ * @version 0.17.0
  * @event UserPromptSubmit
  * @plugin devops
  * @description Marks a session as "being worked on" in the sidebar: on the
@@ -117,6 +117,9 @@
  *   0.16.0: the standing rules of the direct instruction go out once per session
  *   (again after a compaction: ss.knowledge.index drops the marker); later
  *   prompts get only their exact calls.
+ *
+ *   0.17.0: the same for the long table of an unknown title, once per prefix and
+ *   kind of turn; it came in full (~2 KB) on every prompt.
  */
 
 require('../lib/plugin-guard');
@@ -126,8 +129,8 @@ const { runOnce, releaseOnce } = require('../lib/run-once');
 const { isSilent, isScheduledTask, isMachineTurn } = require('./prompt.flow.silent-turn');
 
 /** An interrupted ship this prompt resumes, or null — never fatal. */
-function resumesShip(prompt, cwd) {
-  try { return !!require('../lib/ship-resume').shipResumeFor(prompt, cwd); } catch { return false; }
+function resumesShip(prompt, cwd, transcriptPath) {
+  try { return !!require('../lib/ship-resume').shipResumeFor(prompt, cwd, transcriptPath); } catch { return false; }
 }
 
 
@@ -148,8 +151,8 @@ const {
 const thread = require('../lib/project-thread');
 
 /** The prefix for this prompt; the ship to resume is read off disk here, the rule is in lib/title-plan.js. */
-function prefixFor(prompt, cwd) {
-  return prefixOf(prompt, resumesShip(prompt, cwd));
+function prefixFor(prompt, cwd, transcriptPath) {
+  return prefixOf(prompt, resumesShip(prompt, cwd, transcriptPath));
 }
 
 /** The title Claude Code reports in the hook input, else the transcript / sidecar one. */
@@ -196,7 +199,7 @@ function planFor(hook, prompt, cwd) {
       prompt: fields.prompt,
       origin: fields.prompt_origin,
       current: thread.lastThreadTitle(hook.transcript_path),
-      resumesShip: resumesShip(fields.prompt, cwd),
+      resumesShip: resumesShip(fields.prompt, cwd, hook.transcript_path),
       burn,
     });
   }
@@ -209,16 +212,24 @@ function planFor(hook, prompt, cwd) {
     knownSub: knownSub(hook, prompt, current),
     firstPrompt: isFirstPrompt(hook.transcript_path),
     fresh: current === null ? isFreshSession(hook.transcript_path) : false,
-    resumesShip: prefixFor(prompt, cwd) === SHIPPING_PREFIX,
+    resumesShip: prefixFor(prompt, cwd, hook.transcript_path) === SHIPPING_PREFIX,
     batchArmed: batchArmedIn(cwd),
     burn,
     repeat: rulesSent(hook),
+    tables: tablesSent(hook),
   });
 }
 
 /** Key in lib/turn-state.js: the direct instruction's standing rules are in this session's context. */
 const RULES_KEY = 'titleRulesSent';
+/** Key: the long tables of an unknown title that are in context (title-plan tableKey). */
+const TABLES_KEY = 'titleTablesSent';
 const turnState = require('../lib/turn-state');
+
+function tablesSent(hook) {
+  const list = hook && hook.session_id ? turnState.get(hook.session_id, TABLES_KEY) : null;
+  return list ? list.split('\n') : [];
+}
 
 function rulesSent(hook) {
   return !!(hook && hook.session_id) && turnState.get(hook.session_id, RULES_KEY) !== null;
@@ -298,7 +309,8 @@ if (require.main === module) {
     if (!runOnce(ONCE_KEY, hook.session_id)) process.exit(0);
     const prompt = hook.prompt || hook.user_message || hook.message || '';
     const origin = thread.promptFields(hook).prompt_origin;
-    const out = hookReply(hook, prompt, hook.cwd || process.cwd());
+    const plan = planFor(hook, prompt, hook.cwd || process.cwd());
+    const out = replyOf(plan);
     if (out) process.stdout.write(out + '\n');
     // A machine turn that left the title alone must not hold the token: a
     // real user message later in the same turn (a "Do it here" click, a card
@@ -306,6 +318,9 @@ if (require.main === module) {
     else if (isMachineTurn(prompt) || origin === 'machine' || thread.isColleagueOrigin(origin)) releaseOnce(ONCE_KEY, hook.session_id);
     if (out.includes(DIRECT_HEAD)) {
       try { turnState.set(hook.session_id, RULES_KEY, '1'); } catch { /* the rules come once more */ }
+    }
+    if (plan.table && hook.session_id) {
+      try { turnState.set(hook.session_id, TABLES_KEY, [...tablesSent(hook), plan.table].join('\n')); } catch { /* the table comes once more */ }
     }
     process.exit(0);
   });

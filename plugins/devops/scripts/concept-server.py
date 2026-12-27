@@ -545,6 +545,95 @@ def _repair_torn_tail(path):
         pass
 
 
+def _page_of(html):
+    page = re.sub(r'^(?:\.?/)+', '', str(html or '').replace('\\', '/')).rstrip('/')
+    return re.sub(r'(?<=[^/])\.html?$', '', page, flags=re.I)
+
+
+def _nested_of(html):
+    """A page's name below docs/concepts/ (`a/index`), or None."""
+    m = re.search(r'(?:^|/)docs/concepts/(.+/[^/]+)$', _page_of(html), re.I)
+    return m.group(1) if m else None
+
+
+def _nested_pages(root):
+    out = []
+    top = os.path.join(root, 'docs', 'concepts')
+    for folder, dirs, files in os.walk(top):
+        rel = os.path.relpath(folder, top).replace('\\', '/')
+        depth = 0 if rel == '.' else rel.count('/') + 1
+        if depth >= 4:
+            dirs[:] = []
+        if depth:
+            out += [f"{rel}/{_page_of(n)}" for n in files
+                    if re.search(r'.\.html?$', n, re.I) and not re.search(r'\.artifact\.html?$', n, re.I)]
+    return out
+
+
+def _json_of(path):
+    try:
+        with open(path, 'r', encoding='utf-8-sig') as f:
+            obj = json.load(f)
+        return obj if isinstance(obj, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _owns_old_store(root, nested, base):
+    """`ownsOldStore` of hooks/lib/concept-state.js: is the store under the
+    plain file name, written before nested pages had their own, this page's?"""
+    store = os.path.join(root, '.claude', 'concepts', base)
+    if not os.path.exists(store):
+        return False
+    me = nested.lower()
+    named = ''
+    try:
+        with open(os.path.join(store, 'PAGE'), 'r', encoding='utf-8') as f:
+            named = f.read().strip()
+    except (OSError, ValueError):
+        pass
+    named = named or _json_of(os.path.join(store, 'artifact.json')).get('page')
+    if isinstance(named, str) and named:
+        return (_nested_of(named) or '').lower() == me
+    if any(os.path.exists(os.path.join(root, 'docs', 'concepts', base + e)) for e in ('.html', '.htm')):
+        return False
+
+    def same(names):
+        return {n.lower() for n in names if n and n.lower().split('/')[-1] == base.lower()}
+
+    try:
+        states = [n for n in os.listdir(os.path.join(root, '.claude'))
+                  if re.match(r'^concept-active(?:\.[A-Za-z0-9_-]{1,80})?\.json$', n, re.I)]
+    except OSError:
+        states = []
+    pages = [_json_of(os.path.join(root, '.claude', n)).get('html_path') for n in states]
+    opened = same(_nested_of(p) for p in pages if isinstance(p, str))
+    if opened:
+        return opened == {me}
+    return not same(_nested_pages(root)) - {me}
+
+
+def _store_name(html, root=None):
+    """Folder name of a page's store below `.claude/concepts/`.
+
+    The same rule as `storeName` in hooks/lib/concept-state.js, which every
+    reader uses: change both. A page directly in docs/concepts/ gets its plain
+    file name, one in a folder below its folder, name and a hash:
+    `a/index.html` and `b/index.html` are two concepts. With `root`, a page
+    whose store was written under the plain name keeps that one.
+    """
+    nested = _nested_of(html)
+    base = _page_of(html).rsplit('/', 1)[-1]
+    if not nested:
+        return base
+    safe = re.sub(r'[^A-Za-z0-9_-]+', '-', nested)[:60]
+    key = f"{safe}-{hashlib.sha1(nested.encode('utf-8', 'replace')).hexdigest()[:8]}"
+    if (root and not os.path.exists(os.path.join(root, '.claude', 'concepts', key))
+            and _owns_old_store(root, nested, base)):
+        return base
+    return key
+
+
 def _store_init(store_dir):
     """Create the store and prove it is writable. Returns True on success.
 
@@ -839,34 +928,69 @@ def _clear_unprocessed_marker():
         pass
 
 
-def _store_restore():
-    """Reload state.json at boot so a restarted bridge serves the SAME pending
-    submission and version it held before it died. This single function is
-    what turns #284's "version: 0, indistinguishable from never submitted"
-    into a faithful resume."""
-    global _decisions, _version, _processed_at, _picked_up_at, _phase, _progress
-    if not _store_ok or not os.path.exists(_state_path):
+def _read_state():
+    """state.json as a dict, or None when it is missing, damaged or locked."""
+    if not os.path.exists(_state_path):
         return None
     try:
         with open(_state_path, 'r', encoding='utf-8') as f:
             snap = json.load(f)
-    except (OSError, ValueError):
-        sys.stderr.write("[concept-server] state.json unreadable — starting clean\n")
-        return None
-    if not isinstance(snap, dict):
-        return None
-    decisions = snap.get('decisions')
-    version = snap.get('version')
-    if not isinstance(decisions, str) or not isinstance(version, int) or version < 0:
-        return None
+        if (isinstance(snap, dict) and isinstance(snap.get('version'), int) and snap['version'] >= 0
+                and isinstance(json.loads(snap['decisions']), dict)):
+            return snap
+    except (OSError, ValueError, TypeError, KeyError):
+        pass
+    sys.stderr.write("[concept-server] state.json unreadable — using the journal\n")
+    return None
+
+
+def _journal_last_submission():
+    """The last submission of the journal as a state snapshot, or None."""
+    snap = None
     try:
-        parsed = json.loads(decisions)
-        if not isinstance(parsed, dict):
-            return None
-    except (ValueError, TypeError):
+        with open(_journal_path, 'r', encoding='utf-8') as f:
+            for line in f:
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(rec, dict) or not isinstance(rec.get('version'), int):
+                    continue
+                if rec.get('type') == 'submission' and isinstance(rec.get('payload'), str):
+                    snap = {'decisions': rec['payload'], 'version': rec['version']}
+                elif rec.get('type') == 'processed' and snap and rec['version'] >= snap['version']:
+                    snap = {'decisions': _decisions, 'version': rec['version'],
+                            'processed_at': rec.get('processed_at')}
+    except OSError:
         return None
-    _decisions = decisions
-    _version = version
+    return snap
+
+
+def _store_restore():
+    """Reload the store at boot so a restarted bridge serves the SAME pending
+    submission and version it held before it died. This single function is
+    what turns #284's "version: 0, indistinguishable from never submitted"
+    into a faithful resume.
+
+    The journal is written BEFORE state.json, so where the two differ it is
+    right: a state.json that could not be replaced (Windows: a scanner holds
+    it), a crash between the two writes, or a damaged state.json. Without it
+    the page's retry of that submission is answered "duplicate" (its id is in
+    the journal) while nothing is pending."""
+    global _decisions, _version, _processed_at, _picked_up_at, _phase, _progress
+    if not _store_ok:
+        return None
+    snap = _read_state()
+    last = _journal_last_submission()
+    if last and (snap is None or last['version'] > snap['version']
+                 or (last['version'] == snap['version'] and not _is_submitted(last['decisions']))):
+        snap = last
+        if _is_submitted(last['decisions']):
+            _set_unprocessed_marker(last['version'], 'journal')
+    if snap is None:
+        return None
+    _decisions = snap['decisions']
+    _version = snap['version']
     _processed_at = snap.get('processed_at') if isinstance(snap.get('processed_at'), str) else ''
     _picked_up_at = snap.get('picked_up_at') if isinstance(snap.get('picked_up_at'), str) else ''
     _phase = snap.get('phase') if isinstance(snap.get('phase'), str) else ''
@@ -3106,7 +3230,7 @@ if __name__ == '__main__':
     parser.add_argument('--store', default=None,
                         help='Durable store directory for submissions, progress '
                              'checkpoints and attachments. Defaults to '
-                             '.claude/concepts/<html-basename>/ inside <directory>. '
+                             '.claude/concepts/<page>/ inside <directory> (see _store_name). '
                              'Without a usable store the bridge refuses to start — '
                              'a bridge that cannot persist is the bug (#284).')
     parser.add_argument('--max-attachment-bytes', type=int, default=None,
@@ -3166,8 +3290,7 @@ if __name__ == '__main__':
     if args.store:
         store_dir = os.path.abspath(args.store)
     elif args.html:
-        slug = os.path.splitext(os.path.basename(args.html))[0]
-        store_dir = os.path.abspath(os.path.join('.claude', 'concepts', slug))
+        store_dir = os.path.abspath(os.path.join('.claude', 'concepts', _store_name(args.html, os.getcwd())))
     else:
         store_dir = os.path.abspath(os.path.join('.claude', 'concepts', f'port-{port}'))
 
@@ -3182,6 +3305,13 @@ if __name__ == '__main__':
         sys.exit(1)
 
     _load_accepted_submission_ids()
+    nested = _nested_of(args.html) if args.html and not args.store else None
+    if nested:
+        # A second page of the same name may appear later: the store says whose it is.
+        try:
+            _durable_write(os.path.join(store_dir, 'PAGE'), f'docs/concepts/{nested}.html\n'.encode('utf-8'))
+        except OSError:
+            pass
     restored = _store_restore()
     if restored:
         _resume_note = (

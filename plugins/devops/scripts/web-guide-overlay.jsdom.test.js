@@ -826,3 +826,177 @@ describe("wake ping (protocol.md § Sleeping)", () => {
     expect(a.api().state().sleeping).toBe(false);
   });
 });
+
+// Seen in Chromium on foreign pages: small windows, aggressive page CSS, a
+// panel lying over the control it points to. jsdom has no layout, so the boxes
+// are derived from the inline styles the overlay sets.
+describe("the panel on a foreign page", () => {
+  const rule = (sel) => SRC.slice(SRC.indexOf(`"${sel}{`) + sel.length + 2).split("}")[0].replace(/",\s*"\s*/g, "");
+  const inline = (p, cls) => p.shadow().querySelector(cls).style;
+  const px = (v) => Number.parseFloat(v);
+
+  function windowOf(width, height, step = STEP) {
+    const p = page();
+    Object.defineProperty(p.w, "innerWidth", { value: width });
+    Object.defineProperty(p.w, "innerHeight", { value: height });
+    p.api().setStep(step, TOKEN);
+    return p;
+  }
+
+  test("page rules cannot hide, shrink or mirror the overlay", () => {
+    const host = rule(":host").split(";").map((d) => d.trim()).filter(Boolean);
+    expect(host.length).toBeGreaterThan(6);
+    for (const d of host) expect(d).toMatch(/!important$/);
+    expect(host).toContain("direction:ltr!important");
+  });
+
+  test("long paths wrap, and a wide copy label leaves the value its room", () => {
+    expect(rule(".fab,.panel")).toContain("overflow-wrap:anywhere");
+    expect(rule(".chip")).toContain("flex-wrap:wrap");
+  });
+
+  test("a low window puts the panel beside the button, inside the window", () => {
+    const p = windowOf(640, 180);
+    const s = inline(p, ".panel");
+    expect(px(s.maxHeight)).toBe(164);
+    expect(px(s.bottom)).toBe(8);
+    expect(px(s.right)).toBe(24 + 56 + 12);
+    // Too narrow for that: over the button, still inside.
+    const q = inline(windowOf(320, 200), ".panel");
+    expect(px(q.maxHeight) + px(q.bottom)).toBeLessThanOrEqual(200 - 8);
+  });
+
+  test("a new step shows its instruction first: focus does not scroll the panel", () => {
+    const p = page();
+    const calls = [];
+    const orig = p.w.HTMLElement.prototype.focus;
+    p.w.HTMLElement.prototype.focus = function (o) { calls.push(o); return orig.call(this, o); };
+    p.api().setStep(STEP, TOKEN);
+    expect(calls).toEqual([{ preventScroll: true }]);
+  });
+
+  test("the abort question scrolls when the panel is lower than it", () => {
+    expect(rule(".confirm")).toContain("overflow:auto");
+  });
+
+  test("the page's own zoom is undone for the overlay", () => {
+    const p = page();
+    Object.defineProperty(p.w.document.documentElement, "currentCSSZoom", { value: 2 });
+    p.w.dispatchEvent(new p.w.Event("resize"));
+    expect(p.shadow().host.style.getPropertyValue("--wg-zoom")).toBe("0.5");
+  });
+
+  test("the panel moves off the control it points to, once per step", () => {
+    const p = page();
+    const W = 1280, H = 800;
+    Object.defineProperty(p.w, "innerWidth", { value: W });
+    Object.defineProperty(p.w, "innerHeight", { value: H });
+    const site = p.w.document.createElement("button");
+    site.textContent = "Generate token";
+    p.w.document.body.appendChild(site);
+    const rect = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height });
+    p.w.Element.prototype.getBoundingClientRect = function () {
+      if (this === site) return rect(1130, 660, 110, 21);
+      const s = this.style;
+      if (this.className === "fab") return rect(W - px(s.right) - 56, H - px(s.bottom) - 56, 56, 56);
+      if (this.className === "panel") return rect(W - px(s.right) - 340, s.bottom ? H - px(s.bottom) - 400 : px(s.top), 340, 400);
+      return rect(0, 0, 0, 0);
+    };
+    const plan = [
+      { ...STEP, id: "a", index: 1, total: 2, target: "Generate token" },
+      { ...STEP, id: "b", index: 2, total: 2 },
+    ];
+    expect(p.api().setPlan(plan, TOKEN)).toBe("ok");
+    expect(p.shadow().querySelector(".ring").hidden).toBe(false);
+    expect(px(inline(p, ".fab").right)).toBe(W - 56 - 8); // the other side
+    expect(px(inline(p, ".fab").bottom)).toBe(24); // same height
+    p.api().destroy(TOKEN); // ends the watch timer
+  });
+});
+
+// A site's showModal() makes everything outside the dialog inert (API-key
+// dialogs do that). jsdom knows neither showModal() nor hit testing, so both
+// are modelled: `modals` is the top layer, the hit test answers with its last.
+describe("a site's modal dialog", () => {
+  const settle = (ms = 650) => new Promise((r) => setTimeout(r, ms));
+
+  function modalPage() {
+    const p = page();
+    const { w } = p;
+    const modals = [];
+    const orig = w.Element.prototype.matches;
+    w.Element.prototype.matches = function (sel) { return sel === ":modal" ? modals.includes(this) : orig.call(this, sel); };
+    w.document.elementFromPoint = () => modals.filter((d) => d.isConnected).at(-1) || w.document.body;
+    const dialog = (id) => {
+      const d = w.document.createElement("dialog");
+      d.id = id;
+      w.document.body.appendChild(d);
+      return d;
+    };
+    const close = (d) => { modals.splice(modals.indexOf(d), 1); d.dispatchEvent(new w.Event("close")); };
+    p.api().setStep({ ...STEP, input: { type: "text", name: "key", label: "Key" } }, TOKEN);
+    const host = p.shadow().host;
+    return { ...p, modals, dialog, close, host, end: () => p.api().destroy(TOKEN) };
+  }
+
+  test("the panel moves into the topmost dialog and back, values and step kept", async () => {
+    const p = modalPage();
+    const field = p.shadow().querySelector("input.f");
+    field.value = "halb";
+    const lower = p.dialog("lower");
+    p.modals.push(lower);
+    await settle();
+    expect(p.host.parentNode).toBe(lower);
+    expect(p.host.getAttribute("popover")).toBe("manual");
+    const upper = p.dialog("upper");
+    p.modals.push(upper);
+    await settle();
+    expect(p.host.parentNode).toBe(upper);
+    p.close(upper);
+    expect(p.host.parentNode).toBe(lower);
+    p.close(lower);
+    expect(p.host.parentNode).toBe(p.w.document.documentElement);
+    expect(p.host.hasAttribute("popover")).toBe(false);
+    expect(p.shadow().querySelector("input.f")).toBe(field);
+    expect(field.value).toBe("halb");
+    expect(p.api().state().stepId).toBe(STEP.id);
+    p.end();
+  });
+
+  test("a dialog the site removes does not take the panel along", async () => {
+    const p = modalPage();
+    const d = p.dialog("d");
+    p.modals.push(d);
+    await settle();
+    expect(p.host.parentNode).toBe(d);
+    d.remove();
+    await settle();
+    expect(p.host.parentNode).toBe(p.w.document.documentElement);
+    p.end();
+  });
+
+  test("Escape in the panel folds the panel only; the next one belongs to the dialog", async () => {
+    const p = modalPage();
+    const d = p.dialog("d");
+    p.modals.push(d);
+    await settle();
+    const esc = () => {
+      const e = new p.w.KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true, cancelable: true });
+      p.shadow().querySelector(".fab").dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    expect(esc()).toBe(true);
+    expect(p.api().state().collapsed).toBe(true);
+    p.shadow().querySelector(".fab").dispatchEvent(new p.w.Event("blur")); // its tooltip goes
+    expect(esc()).toBe(false);
+    p.end();
+  });
+
+  test("destroy() ends the watch: a later dialog gets no panel", async () => {
+    const p = modalPage();
+    p.end();
+    p.modals.push(p.dialog("d"));
+    await settle();
+    expect(p.host.isConnected).toBe(false);
+  });
+});

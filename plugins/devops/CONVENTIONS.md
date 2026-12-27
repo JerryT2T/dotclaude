@@ -240,6 +240,10 @@ window (#324). A session that loses `dotclaude` cannot ship at all.
   and everything else through `lib/deferred-results` (detached, delivered with
   the next prompt). Budgets are 5 s; only `ss.mcp.deps` may hold longer, because
   a broken install keeps the servers from booting.
+- **The standing rules are never lost.** Manifest entries with `"first": true` run
+  alone before the rest and are handed in on the next prompt when the start did not
+  deliver them; `"early": true` (waiting work) goes next, then the rest, a few at a
+  time. The merged reply stays under the harness limit (`dispatch/start-lane.js`).
 - **The cache rebuild never rewrites a running server's `cwd` wholesale**:
   exclude `node_modules` from the copy and link it instead.
 - **MCP servers do zero work before `server.connect(transport)`** — no

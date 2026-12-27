@@ -21,7 +21,7 @@
 require('../lib/plugin-guard');
 
 const { execSync } = require('child_process');
-const { claimSyncSlot, startBackgroundSync, remoteMoved, FLOOR_MS } = require('../lib/git-sync-bg');
+const { claimSyncSlot, startBackgroundSync, remoteMoved, hasLeftover, FLOOR_MS } = require('../lib/git-sync-bg');
 const gitFs = require('../lib/git-fs');
 
 // The session's directory, not the hook process's: Desktop starts hooks of a
@@ -50,6 +50,13 @@ if (require.main === module) {
 
 // Inside the throttle window nothing below matters: the common case ends here.
 if (!claimSyncSlot(cwd, { peek: true, throttleMs: FLOOR_MS })) process.exit(0);
+
+// A sync that was cut off is cleaned up without asking the remote
+// (git-sync itself steps aside for a ship).
+if (hasLeftover(cwd)) {
+  if (claimSyncSlot(cwd, { throttleMs: FLOOR_MS })) startBackgroundSync(cwd);
+  process.exit(0);
+}
 
 // Only sync in a git repo on a branch with a remote. The default branch syncs
 // too (#802): git-sync fast-forwards it and detects the default branch itself.

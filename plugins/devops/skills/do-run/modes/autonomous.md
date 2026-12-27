@@ -23,8 +23,8 @@ If the incoming user message starts with `AUTONOMOUS_AUTOSTART:`, this is the
    content, verbatim — `task=` is only its label.
 3. Output once: **"3-Minuten-Timeout — starte jetzt autonom."**
 4. Skip Steps 1-4 entirely. Permissions were already primed in the parent session.
-5. If `autoResume=yes`, arm the resume cron now (Step 4e) — Step 4c never ran on
-   this path.
+5. If `autoResume=yes`, arm the resume cron now (Step 4e). Arm the watchdog
+   (Step 4d) — Step 4c never ran on this path.
 6. Jump directly to Step 5 with the parsed context. The Post-Confirmation Lockout
    is active from this moment.
 
@@ -46,8 +46,8 @@ questions, then stop. Steps 1-8 do NOT apply.
 1. `git worktree list --porcelain` → collect every worktree whose branch starts
    with `claude/` (each is an active Claude session; same detection as
    `auto-cleanup`).
-2. Classify each. A worktree is **done** if its root holds `AUTONOMOUS-DONE.flag`,
-   or a legacy `AUTONOMOUS-REPORT.html` (older runs) with COMPLETED status and **no**
+2. Classify each. A worktree is **done** if its root holds `AUTONOMOUS-DONE.flag`
+   or `BACKLOG-DONE.flag`, or a legacy `AUTONOMOUS-REPORT.html` (older runs) with COMPLETED status and **no**
    `AUTONOMOUS-RESUME.json` — unless its root holds an open `BURN-STATE.json`
    (`node "{PLUGIN_ROOT}/scripts/burn-plan.js" status --state=<root>/BURN-STATE.json`
    → `open: true`). Skip done worktrees — never re-trigger finished work.
@@ -396,7 +396,7 @@ Ohne Antwort starte ich um <HH:MM> automatisch.
 The next prompt is the user's reply or the cron.
 
 - **"Jetzt starten"** ("1", "jetzt", "start", "go") → `CronDelete($TIMEOUT_JOB_ID)`. If `$AUTO_RESUME=yes`, arm the
-  resume cron now (Step 4e). Then proceed to Step 5.
+  resume cron now (Step 4e). Arm the watchdog (Step 4d), then proceed to Step 5.
 - **"Später starten"** ("2", or any other reply: a question, a remark) → `CronDelete($TIMEOUT_JOB_ID)`, then re-arm fresh: `CronCreate`
   one-shot at `now + 3min` with the same `AUTONOMOUS_AUTOSTART:` prompt, save
   new `$TIMEOUT_JOB_ID`. Answer in text, name the new start time in the last
@@ -507,7 +507,7 @@ If something unexpected happens during autonomous execution:
 - **Missing permission** → trigger Late Permission Protocol (see `{PLUGIN_ROOT}/deep-knowledge/autonomous-execution.md`)
 - **Ambiguous decision** → choose the safer/simpler option, log the choice in the report
 - **Blocked action** → log it, continue with remaining work
-- **Shutdown was requested** → always execute shutdown, even if work is incomplete (after saving progress)
+- **Shutdown was requested** → always execute shutdown, even if work is incomplete (after saving progress); never on BLOCKED (Step 6)
 
 This lockout is absolute. There is no exception. The only user interaction points
 after the start are the next session (via Resume Detection in Step 0.5)

@@ -195,6 +195,14 @@ describe('post.secrets.inventory', () => {
     expect(hook.classify('echo secrets')).toEqual([]);
   });
 
+  it('finds the name behind flags, and never in quoted text', () => {
+    expect(hook.classify('gh secret set -R acme/shop --body "$X" STRIPE_KEY')).toEqual([{ portal: 'GitHub Actions secrets', name: 'STRIPE_KEY', repo: 'acme/shop' }]);
+    expect(hook.classify('echo x | wrangler secret put --name api STRIPE_KEY').map((h) => h.name)).toEqual(['STRIPE_KEY']);
+    expect(hook.classify('git commit -m "docs: when gh secret set FOO is needed"')).toEqual([]);
+    expect(hook.classify("grep -rn 'vercel env add FOO' docs")).toEqual([]);
+    expect(hook.classify('bash -c "gh secret set FOO"').map((h) => h.name)).toEqual(['FOO']);
+  });
+
   it('records the project and portal of the command', () => {
     hook.main({ tool_name: 'Bash', cwd: '/x', tool_input: { command: 'gh secret set OPENAI_API_KEY --repo acme/shop < key.txt' } }, { home, projectOf: (cwd, repo) => repo.split('/')[1] });
     const rows = readJson().entries.map((e) => `${e.project}|${e.portal}|${e.kind}`);

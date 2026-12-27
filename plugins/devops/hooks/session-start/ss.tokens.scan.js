@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook ss.tokens.scan
- * @version 0.4.0
+ * @version 0.5.0
  * @event SessionStart
  * @plugin devops
  * @description Scan project for expensive files and update config for the
@@ -39,11 +39,30 @@ const SKIP_EXT = new Set([
   '.woff', '.woff2', '.ttf', '.eot', '.lock', '.map',
 ]);
 
+// Generated trees whose names are ordinary words elsewhere: only next to their marker.
+const UNITY_DIRS = new Set(['Library', 'Temp', 'Logs', 'UserSettings', 'MemoryCaptures']);
+const VENV_MARKER = 'pyvenv.cfg';
+
+/** A NUL in the first bytes: an asset, whose size says nothing about context cost. */
+function isBinary(file) {
+  let fd;
+  try {
+    fd = fs.openSync(file, 'r');
+    const buf = Buffer.alloc(4096);
+    return buf.subarray(0, fs.readSync(fd, buf, 0, buf.length, 0)).includes(0);
+  } catch {
+    return false; // unreadable: keep it listed, as before
+  } finally {
+    if (fd !== undefined) try { fs.closeSync(fd); } catch { /* gone */ }
+  }
+}
+
 function loadConfig() {
   try {
     return JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
-  } catch {
-    return { tokensPerByte: 0.25, expensiveFiles: [] };
+  } catch (e) {
+    // A typo or a locked file is not a missing one: saving over it would drop the chosen plan.
+    return e.code === 'ENOENT' ? { tokensPerByte: 0.25, expensiveFiles: [] } : null;
   }
 }
 
@@ -89,8 +108,10 @@ function scanFiles(dir, results = []) {
   if (!fs.existsSync(dir)) return results;
   let entries;
   try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return results; }
+  if (entries.some(e => e.name === VENV_MARKER)) return results; // a virtualenv, whatever its name
+  const unity = entries.some(e => e.name === 'ProjectSettings') && entries.some(e => e.name === 'Assets');
   for (const e of entries) {
-    if (SKIP_DIRS.has(e.name)) continue;
+    if (SKIP_DIRS.has(e.name) || (unity && UNITY_DIRS.has(e.name))) continue;
     const full = path.join(dir, e.name);
     if (e.isDirectory()) {
       scanFiles(full, results);
@@ -122,6 +143,10 @@ if (require.main === module && require('../lib/deferred-results').deferOrRun({ n
 
 // Main
 const cfg = loadConfig();
+if (!cfg || typeof cfg !== 'object') {
+  process.stderr.write(`[ss.tokens.scan] ${CONFIG_PATH} cannot be read as JSON, left as it is\n`);
+  process.exit(0);
+}
 const plan = detectPlan(cfg);
 const planDefaults = PLAN_DEFAULTS[plan] || PLAN_DEFAULTS.max_20;
 
@@ -132,7 +157,13 @@ cfg.plan = plan;
 cfg.estimatedLimitTokens = planDefaults.estimatedLimitTokens;
 cfg.confirmThresholdPct = planDefaults.confirmThresholdPct;
 cfg.tokensPerByte = 0.25;
-cfg.expensiveFiles = allFiles.slice(0, 20).map(f => ({
+// Binaries would fill all 20 places in a game or media repo and leave its big text files unguarded.
+const costly = [];
+for (const f of allFiles) {
+  if (costly.length === 20) break;
+  if (!isBinary(path.join(cwd, f.path))) costly.push(f);
+}
+cfg.expensiveFiles = costly.map(f => ({
   path: f.path,
   estimatedTokens: f.estimatedTokens,
 }));

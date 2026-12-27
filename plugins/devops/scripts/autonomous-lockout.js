@@ -34,7 +34,8 @@
  *     whole AFK run: 24 h, the ceiling `autonomous-watchdog.js register`
  *     enforces on an unattended run. A long runner may re-`arm` to refresh
  *     `since`.
- * `since` falls back to the file's mtime when it is missing or unparseable.
+ * `since` falls back to the file's mtime when it is missing, unparseable or in
+ * the future (clock set back); further ahead than the TTL it is stale.
  *
  * Subcommands (stdout: JSON):
  *   arm [owner] [--session=<id>]
@@ -173,9 +174,10 @@ function inspectFile(p, now) {
   const since = typeof data.since === 'string' ? data.since : null;
   const session = typeof data.session === 'string' && data.session ? data.session : null;
   let t = since ? Date.parse(since) : NaN;
-  if (!Number.isFinite(t)) t = mtimeMs;
+  // A time ahead of the clock was written before the clock was set back.
+  if (!Number.isFinite(t) || (t > now && mtimeMs < t)) t = mtimeMs;
   const ageMs = Number.isFinite(t) ? Math.max(0, now - t) : null;
-  const stale = (ageMs !== null && ageMs > ttlFor(owner)) || sessionGone(data, t, now);
+  const stale = t - now > ttlFor(owner) || (ageMs !== null && ageMs > ttlFor(owner)) || sessionGone(data, t, now);
   return { owner, since, session, ageMs, stale };
 }
 

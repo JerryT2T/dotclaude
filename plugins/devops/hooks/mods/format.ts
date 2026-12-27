@@ -786,8 +786,9 @@ export function isUndecidedCopy(p: { branch?: string; reason?: string; legacy?: 
 }
 
 const INACTIVE_AFTER_DAYS = 1
-// `isAgentUnit` tests "<path> <branch>": a path-less branch starts after the space.
-const AGENT_UNIT = /\/worktrees\/agent-|(^|[\/\s])(worktree-)?agent-[0-9a-f]/i
+// scripts/lib/cleanup-rule.js isAgentLeftover, mirrored: a hex id, so `feat/agent-cache` stays a person's branch.
+const AGENT_PATH = /\/worktrees\/agent-/i
+const AGENT_BRANCH = /(^|\/)(?:worktree-)?agent-[0-9a-f]{6,}$/i
 
 type RiskEntry = {
   kind?: string
@@ -805,7 +806,7 @@ function isBroken(x: RiskEntry): boolean {
 }
 
 function isAgentUnit(x: RiskEntry): boolean {
-  return AGENT_UNIT.test(`${String(x.path || '').replace(/[\\]/g, '/')} ${x.branch || ''}`)
+  return AGENT_PATH.test(String(x.path || '').replace(/[\\]/g, '/')) || AGENT_BRANCH.test(x.branch || '')
 }
 
 /** What kind of leftover an inactive unmerged entry is: the cause the learn offer counts. */
@@ -998,7 +999,7 @@ export function checksFrom(stdout: string): ShipView['pr'] {
     for (const c of rollup) {
       const v = String(c.conclusion || c.state || '').toUpperCase()
       if (v === 'SUCCESS' || v === 'NEUTRAL' || v === 'SKIPPED') pass++
-      else if (v === 'FAILURE' || v === 'ERROR' || v === 'CANCELLED' || v === 'TIMED_OUT' || v === 'ACTION_REQUIRED') fail++
+      else if (v === 'FAILURE' || v === 'ERROR' || v === 'CANCELLED' || v === 'TIMED_OUT' || v === 'STARTUP_FAILURE' || v === 'ACTION_REQUIRED') fail++
       else pending++
     }
     return { number: j.number, state: String(j.state || ''), pass, fail, pending }
@@ -1620,9 +1621,9 @@ export function clockAt(ms: number): string {
 /** #1150: the offline card renderer's command line (`node ".../mcp-server/index.js" --render-card …`), as card-guard.js reads it. */
 const OFFLINE_RENDER_RE = /mcp-server[\\/]index\.js["']?\s+--render-card\b/
 
-/** #1150: a Bash call that ran the offline card renderer. */
+/** #1150: a shell call that ran the offline card renderer. */
 export function isOfflineCardRender(tool: unknown, command: unknown): boolean {
-  return tool === 'Bash' && typeof command === 'string' && OFFLINE_RENDER_RE.test(command)
+  return (tool === 'Bash' || tool === 'PowerShell') && typeof command === 'string' && OFFLINE_RENDER_RE.test(command)
 }
 
 /** #1150: where the offline renderer leaves the card's band data for the session (under the home dir). */
@@ -1691,9 +1692,20 @@ export function liveBatchHeading(heading: string, n: number): string | null {
   return heading.replace(m[0], `${n}${m[1]}${word}`)
 }
 
+/** hooks/lib/project-thread.js afterHarness, mirrored: a thread prompt without the harness blocks in front of its envelope. */
+function afterHarness(text: string): string {
+  let rest = text
+  for (let m = /^\s*<(system-reminder|task-notification)\b[^>]*>/.exec(rest); m; m = /^\s*<(system-reminder|task-notification)\b[^>]*>/.exec(rest)) {
+    const end = rest.indexOf(`</${m[1]}>`, m[0].length)
+    if (end < 0) return text
+    rest = rest.slice(end + String(m[1]).length + 3)
+  }
+  return /^\s*(?:@"[^"\n]*"\s*)*<(?:wake|relay|coordinator-relay|project_claude_message)\b/.test(rest) ? rest : text
+}
+
 /** The app's own no-output nudge and other meta / machine turns: text that is not a typed prompt. */
 export function startsTypedTurn(e: { text?: string; isMeta?: unknown; origin?: { kind?: string } | null }): boolean {
-  const t = (e.text || '').trim()
+  const t = afterHarness(e.text || '').trim()
   if (!t || e.isMeta === true) return false
   if (e.origin && e.origin.kind === 'plugin') return false
   return !/^(?:\[Your previous response had no visible output|<task-notification>|<system-reminder>)/i.test(t)
@@ -1705,7 +1717,7 @@ export function startsTypedTurn(e: { text?: string; isMeta?: unknown; origin?: {
  * kept in step by hand: the mod bundle cannot require the CommonJS lib.
  */
 export function isThreadPrompt(text: string | undefined): boolean {
-  const t = (text || '').replace(/^\s*(?:@"[^"\n]*"\s*)+(?=<(?:wake|relay|coordinator-relay|project_claude_message)\b)/, '')
+  const t = afterHarness(text || '').replace(/^\s*(?:@"[^"\n]*"\s*)+(?=<(?:wake|relay|coordinator-relay|project_claude_message)\b)/, '')
   return /^\s*<wake\b[^>]*>\s*<project\b[^>]*\bid="chan_/.test(t) || /^\s*<(?:coordinator-relay\b|relay\s+from=|project_claude_message\b)/.test(t)
 }
 

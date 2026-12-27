@@ -2,7 +2,7 @@ import { describe, test, expect, afterAll } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { processPidFile, flatPidFile, legacyPidFile, unregister, writeHeartbeat, pruneDead, heartbeatDir } from "./heartbeat.js";
 
@@ -85,7 +85,7 @@ describe("heartbeat — one file per server process", () => {
 
   test("all servers gone → dead; dead files are reported for cleanup", () => {
     withTmp((dir) => {
-      const gone = spawnSync(process.execPath, ["-e", "0"]).pid;
+      const gone = 2147483632; // a freed pid can be reused at once on Windows; this one is never handed out
       registerAs(gone, dir);
       const st = reader.heartbeatState(NAME);
       expect(st.any).toBe(true);
@@ -124,7 +124,7 @@ describe("heartbeat — subdir layout, pruning, cheap reads (AUD-C043)", () => {
 
   test("pruneDead removes dead files of this name in both layouts, keeps live ones and other names", () => {
     withTmp((dir) => {
-      const gone = spawnSync(process.execPath, ["-e", "0"]).pid;
+      const gone = 2147483632; // a freed pid can be reused at once on Windows; this one is never handed out
       writeHeartbeat(NAME, gone, dir);
       writeHeartbeat(NAME, other.pid, dir);
       fs.writeFileSync(flatPidFile(NAME, gone, dir), String(gone));
@@ -161,7 +161,7 @@ describe("heartbeat — subdir layout, pruning, cheap reads (AUD-C043)", () => {
   test("a live subdir heartbeat skips the TEMP scan; isMcpServerAlive stops at the first live PID", () => {
     withTmp((dir) => {
       registerAs(process.pid, dir);
-      const gone = spawnSync(process.execPath, ["-e", "0"]).pid;
+      const gone = 2147483632; // a freed pid can be reused at once on Windows; this one is never handed out
       fs.writeFileSync(flatPidFile(NAME, gone, dir), String(gone));
       const st = reader.heartbeatState(NAME);
       expect(st.dead.map((d) => d.file)).not.toContain(flatPidFile(NAME, gone, dir));

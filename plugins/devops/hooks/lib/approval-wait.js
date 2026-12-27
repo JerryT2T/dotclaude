@@ -100,8 +100,10 @@ function withLock(sessionId, fn) {
       fs.closeSync(fs.openSync(lock, 'wx'));
       held = true;
     } catch (err) {
-      if (err.code !== 'EEXIST') break;
-      try {
+      // Windows: a lock being deleted right now answers EPERM/EBUSY/EACCES, not EEXIST.
+      const pending = ['EPERM', 'EBUSY', 'EACCES'].includes(err.code);
+      if (err.code !== 'EEXIST' && !pending) break;
+      if (!pending) try {
         if (Date.now() - fs.statSync(lock).mtimeMs > LOCK_STALE_MS) { fs.unlinkSync(lock); continue; }
       } catch { continue; /* released meanwhile */ }
       if (Date.now() >= end) break;

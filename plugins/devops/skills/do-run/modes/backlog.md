@@ -343,7 +343,8 @@ referencing its deep-knowledge — do NOT duplicate that prose here.
    issue as the start queue) — a burn's job is the limits, so it goes on
    after the last issue and asks its own PC question. `$BURN_MODE` in this
    mode is therefore always `no`; the marker field stays for older runs.
-4. **Confirmation + timers** — arm the external watchdog (`register`) and the
+4. **Confirmation + timers** — arm the external watchdog
+   (`register "$PWD/BACKLOG-DONE.flag"`, not the autonomous flag path) and the
    auto-resume cron (if shutdown=no + resume=yes) per autonomous mode Step 4
    and `skills/do-run/modes/autonomous/deep-knowledge/shutdown-watchdog.md`. **Watchdog
    action by shutdown choice:** `shutdown=yes` → `action=shutdown`; `shutdown=no`

@@ -28,10 +28,11 @@ describe("createPR", () => {
     expect(result).toEqual({ number: 42, url: "https://github.com/o/r/pull/42" });
   });
 
-  test("returns null number when URL has no /pull/N", () => {
+  test("an answer without a PR number: the open PR is looked up, none found is an error", () => {
     execFileSync.mockReturnValue("unexpected\n");
-    const result = createPR({ title: "T", body: "B", base: "main", head: "feat/x" });
-    expect(result.number).toBeNull();
+    expect(() => createPR({ title: "T", body: "B", base: "main", head: "feat/x" })).toThrow(/did not name the pull request/);
+    execFileSync.mockImplementation((_c, a) => (a[1] === "list" ? '[{"number":7,"url":"u","isDraft":true}]' : ""));
+    expect(createPR({ title: "T", body: "B", base: "main", head: "feat/x" })).toMatchObject({ number: 7, isDraft: true, existing: true });
   });
 
   test("passes body to gh via stdin", () => {

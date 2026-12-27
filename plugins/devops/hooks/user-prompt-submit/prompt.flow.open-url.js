@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook prompt.flow.open-url
- * @version 0.3.0
+ * @version 0.4.0
  * @event UserPromptSubmit
  * @plugin devops
  * @description Opens a local page in the default browser when the prompt is
@@ -96,6 +96,11 @@ async function handle(hook, deps = {}) {
   return { exitCode: 0, stderr: '', block: renderAck(parsed.lang) };
 }
 
+/** True when this prompt is none of this hook's business: no reply, nothing written (dispatch/idle.js). */
+function idle(hook) {
+  return !parseOpenUrlPrompt(require('../lib/prompt-text').userText(hook));
+}
+
 if (require.main === module) {
   let inputData = '';
   process.stdin.setEncoding('utf8');
@@ -118,4 +123,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { handle, renderAck, renderDeadContext, matchConcept };
+module.exports = { idle, handle, renderAck, renderDeadContext, matchConcept };

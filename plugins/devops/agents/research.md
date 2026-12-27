@@ -17,7 +17,7 @@ Deep-dive into a topic and return structured findings.
 ## Context
 
 Codex runs through `{PLUGIN_ROOT}/scripts/codex-safe.sh` only (details:
-`{PLUGIN_ROOT}/deep-knowledge/codex-integration.md` §5) — never the
+`{PLUGIN_ROOT}/deep-knowledge/codex-integration.md` §4) — never the
 `/codex:rescue` Agent call. Bash is in your tools for that wrapper and for
 read-only commands; never edit, install or commit. The wrapper returns at
 once when Codex is missing, disabled or at its usage limit (rc=75, the reset

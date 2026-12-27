@@ -2,7 +2,6 @@ import { describe, test, expect, beforeEach, afterEach } from "vitest";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { spawnSync } from "node:child_process";
 import { bridgeLive, conceptUrl, conceptCloseoutOnly, readConceptState, WIN32_NO_ENTRY_GRACE_MS } from "./mode-state.js";
 
 // #712: the card resolved the concept link from the state file alone, so a
@@ -129,7 +128,7 @@ describe("conceptUrl / readConceptState / conceptCloseoutOnly against a dead bri
   });
 
   test("dead bridge pid: no link, no close-out, even when the card asserts a concept", () => {
-    const deadPid = spawnSync(process.execPath, ["-e", "0"]).pid;
+    const deadPid = 2147483632; // a freed pid can be reused at once on Windows; this one is never handed out
     writeFileSync(join(reg, "8811.json"), JSON.stringify({ port: 8811, pid: deadPid }));
     expect(readConceptState(cwd)).toBeNull();
     expect(conceptUrl(cwd, undefined)).toBe("");

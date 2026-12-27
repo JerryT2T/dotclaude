@@ -29,7 +29,7 @@ neutral / light blue.
 html[data-theme="light"] [data-analysis] {
   --an-bg: #ffffff; --an-s1: #f6f8fa; --an-s2: #eef1f5; --an-s3: #e1e6ec;
   --an-bd: rgba(31,35,40,.1); --an-bd2: rgba(31,35,40,.22);
-  --an-tx: #1f2328; --an-tx2: #3d444d; --an-mu: #59636e; --an-mu2: #818b98;
+  --an-tx: #1f2328; --an-tx2: #3d444d; --an-mu: #59636e; --an-mu2: #656d76;
   --an-ac: #0969da; --an-ac-soft: rgba(9,105,218,.1);
   --an-ok: #1a7f37; --an-ok2: #1a7f37; --an-warn: #9a6700; --an-gold: #9a6700;
   --an-li: #0969da; --an-li-soft: rgba(9,105,218,.08);
@@ -92,6 +92,8 @@ section[data-view].an-lite { max-width: none; margin: 0; border: 0; border-radiu
 .an-bub { min-width: 0; padding: 14px 18px; border-radius: 4px 18px 18px 18px; background: var(--an-s1); cursor: default; }
 .an-edge { border-left: 3px solid var(--c); }
 .an-meta { margin-bottom: 6px; font-size: 11.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--c); }
+/* the topic colours are pastel: on a white ground as text they need the darker mix (>= 4.5:1) */
+html[data-theme="light"] :is(.an-meta, .an-tqi > b) { color: color-mix(in srgb, var(--c) 42%, #1f2328); }
 .an-dip { opacity: 0; }
 .an-pane { min-width: 0; }
 /* history: a question already answered stays in the chat above (finding + question), its answer block and foot give
@@ -284,6 +286,7 @@ html[data-theme="light"] .an-att-i { box-shadow: 0 6px 18px rgba(31,35,40,.18); 
 .an-lb > img { max-width: min(96vw, 1100px); max-height: 88vh; object-fit: contain; border-radius: 10px; background: var(--an-s1); box-shadow: 0 20px 60px rgba(0,0,0,.6); }
 .an-lb-x { position: absolute; top: 16px; right: 16px; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: rgba(255,255,255,.16); color: #fff; font-size: 24px; line-height: 1; cursor: pointer; }
 .an-lb-x:hover { background: rgba(255,255,255,.28); }
+.an-comp:has(.an-comp-ed:focus) { border-color: var(--an-ac); }
 .an-comp-ed { min-height: 22px; max-height: 66px; overflow-y: auto; font-size: 14px; line-height: 22px; color: var(--an-tx); white-space: pre-wrap; overflow-wrap: anywhere; outline: none; caret-color: var(--an-tx); }
 .an-comp-ed[data-empty="1"]::before { content: attr(data-ph); float: left; width: 100%; margin-right: -100%; color: var(--an-mu2); pointer-events: none; }
 .an-comp-ed[contenteditable="false"] { cursor: default; }

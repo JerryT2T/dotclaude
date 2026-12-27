@@ -85,6 +85,8 @@ describe("attachments pass through", () => {
 
   test("@file mention", () => {
     expect(hasAttachment("schau dir @src/components/Header.tsx an")).toBe(true);
+    expect(hasAttachment("schau dir @docs/übersicht.md an")).toBe(true);
+    expect(attachmentRefs("schau dir @docs/übersicht.md an", {})).toEqual(["docs/übersicht.md"]);
   });
 
   test("hook input carrying attachments", () => {
@@ -993,6 +995,13 @@ describe("AUD-051 — machine turns (task notifications, scheduled tasks) are ne
     // every silent-turn silence marker too, and the side-session pattern both share
     for (const rx of silent.SILENT_PATTERNS) expect(own).toContain(`${rx.source}/${rx.flags}`);
     expect(own).toContain(`${silent.SIDE_SESSION_TURN_PATTERN.source}/${silent.SIDE_SESSION_TURN_PATTERN.flags}`);
+  });
+
+  test("a subagent's hand-back that mentions collect mode neither starts it nor becomes a note", () => {
+    const back = 'Another Claude session sent a message:\n<agent-message from="a1">\nPassed: collect mode up to its start question.\n</agent-message>\n\nThat "other Claude session" is an agent working inside this same session.';
+    expect(B.isMachinePrompt(back)).toBe(true);
+    expect(silent.isMachineTurn(back)).toBe(true);
+    expect(B.isMachinePrompt(`${back.split("\n\nThat")[0]}\n\nund jetzt bau das`)).toBe(false);
   });
 
   test("a coordinator note is no machine turn in either list (batch skips it by origin, issue tracking reads it)", () => {

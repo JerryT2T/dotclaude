@@ -1,4 +1,4 @@
-import { describe, test, expect, beforeEach, afterEach } from "vitest";
+import { describe, test, expect, vi, beforeEach, afterEach } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -26,6 +26,16 @@ describe("ship-checkpoint — the ship server records every step", () => {
     expect(cp.openCheckpoint(root).steps.bump).toEqual({ bump: "minor", vOld: "1.0.0", vNew: "1.2.0" });
     cp.recordShipStep("ship_release", { cwd: root }, { success: false, rebaseRequired: true, autoRebased: { ok: true, from: "1.2.0", to: "1.2.0", bump: "none" } });
     expect(cp.openCheckpoint(root).steps.bump.vNew).toBe("1.2.0");
+  });
+
+  test("a write cut off half-way keeps the last whole checkpoint", () => {
+    preflight();
+    cp.recordShipStep("ship_version_bump", { cwd: root }, { success: true, bump: "minor", vOld: "1.0.0", vNew: "1.1.0" });
+    const write = fs.writeFileSync;
+    const spy = vi.spyOn(fs, "writeFileSync").mockImplementation((f, d, o) => { write(f, String(d).slice(0, 20), o); throw new Error("crash"); });
+    cp.recordShipStep("ship_release", { cwd: root }, { success: true, merged: "main" });
+    spy.mockRestore();
+    expect(cp.openCheckpoint(root).steps.bump.vNew).toBe("1.1.0");
   });
 
   test("preflight opens it, build/bump/release fill it, cleanup removes it", () => {
@@ -204,5 +214,28 @@ describe("ship-resume — which prompt picks the ship up", () => {
     expect(cp.branchOf({ branch: null }, root)).toBe("feat/now");
     expect(cp.branchOf({ branch: "feat/cp" }, root)).toBe("feat/cp");
     expect(cp.branchOf({ branch: null }, path.join(root, "nope"))).toBe("");
+  });
+});
+
+describe("ship-resume with a ship open on disk", () => {
+  const transcript = (text) => {
+    const f = path.join(root, "t.jsonl");
+    fs.writeFileSync(f, JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text }] } }) + "\n");
+    return f;
+  };
+  test("words that name other work resume nothing", () => {
+    preflight();
+    for (const p of ["continue with the login page", "continue without shipping", "resume the login work", "go on with the next issue", "continue, but don't ship", "mach weiter mit dem menü"]) {
+      expect(resume.shipResumeFor(p, root), p).toBeNull();
+    }
+    for (const p of ["ok weiter", "bitte weiter", "mach weiter wo du aufgehört hast", "limit ist wieder da, weiter", "continue with the ship", "yes please continue"]) {
+      expect(resume.shipResumeFor(p, root), p).not.toBeNull();
+    }
+  });
+  test("a bare yes answers the question before it", () => {
+    preflight();
+    expect(resume.shipResumeFor("ja", root, transcript("Soll ich die Login-Seite umbauen?"))).toBeNull();
+    expect(resume.shipResumeFor("ja", root, transcript("Der Ship ist offen. Fortsetzen?"))).not.toBeNull();
+    expect(resume.shipResumeFor("ja", root, transcript("You've hit your session limit"))).not.toBeNull();
   });
 });

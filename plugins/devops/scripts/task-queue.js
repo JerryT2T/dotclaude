@@ -78,7 +78,13 @@ function fileFor(cwd, { shared = SHARED, home = os.homedir() } = {}) {
   return path.join(dir, `${path.basename(root)}.json`);
 }
 
-const read = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
+/** The list, or null: none there, or none that can be worked on (cut off, by hand). */
+const read = (file) => {
+  try {
+    const q = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return q && Array.isArray(q.tasks) && q.tasks.every((t) => t && t.id !== undefined) ? q : null;
+  } catch { return null; }
+};
 function save(file, q) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${os.hostname()}.${process.pid}.tmp`; // containers share the folder, pids repeat
@@ -87,6 +93,7 @@ function save(file, q) {
 }
 
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const DELETE_PENDING = new Set(['EPERM', 'EBUSY', 'EACCES']);
 const content = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return null; } };
 
 /**
@@ -101,7 +108,10 @@ function locked(file, fn, { staleMs, waitMs } = LOCK) {
   let seen = null;
   let since = 0;
   for (;;) {
-    try { fs.writeFileSync(lock, token, { flag: 'wx' }); break; } catch (e) { if (e.code !== 'EEXIST') throw e; }
+    try { fs.writeFileSync(lock, token, { flag: 'wx' }); break; } catch (e) {
+      // Windows: a lock being deleted right now answers EPERM/EBUSY/EACCES, not EEXIST. Only one that stays is an error.
+      if (e.code !== 'EEXIST' && (!DELETE_PENDING.has(e.code) || Date.now() >= until)) throw e;
+    }
     if (Date.now() >= until) return null; // first: no failing takeover may loop past it
     const holder = content(lock);
     if (holder !== seen) { seen = holder; since = Date.now(); }
@@ -231,6 +241,8 @@ function run(argv, { file, now = Date.now(), usage = null, refused = false, sess
 
 /** One command on the list, under its lock. */
 function apply(cmd, o, { file, now, usage, refused, me }) {
+  // Locked, or the shared mount hiccups: `init` would replace the list others work on.
+  try { fs.readFileSync(file); } catch (e) { if (e.code !== 'ENOENT') return { ok: false, error: `the list ${file} cannot be read right now (${e.code}): call again` }; }
   const q = read(file);
   const task = (text, id) => ({ id, text, state: 'open', tries: 0 });
   const topId = q ? Math.max(0, ...q.tasks.map((t) => t.id)) : 0;

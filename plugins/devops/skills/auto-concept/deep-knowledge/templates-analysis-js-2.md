@@ -259,6 +259,9 @@
     zone.appendChild(wrap);
     tip(r, d.dataset.label || '');
     r.setAttribute('data-tip-key', '← →');
+    // A tooltip is no name: without this a screen reader says only "slider, 15".
+    const asks = d.querySelector('[data-question]');
+    if (!r.hasAttribute('aria-label') && !r.labels?.length) r.setAttribute('aria-label', (asks ? asks.textContent.trim() : '') || d.dataset.label || '');
     // Live consequences: data-stops='[{"at":4,"text":"…"}]' - the text of the last stop at or below the value.
     let stops = [];
     try { stops = JSON.parse(d.dataset.stops || '[]'); } catch (e) { stops = []; }

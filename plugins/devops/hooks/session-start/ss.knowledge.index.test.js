@@ -193,6 +193,20 @@ describe("ss.knowledge.index — compaction", () => {
     expect(run("resume")).toContain("[budget]"); // no run-once on resume
   });
 
+  test("starts without a session id do not share one marker: each gets the rules", () => {
+    const { spawnSync } = require("node:child_process");
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dk-noid-"));
+    fs.mkdirSync(path.join(tmp, ".claude"));
+    fs.writeFileSync(path.join(tmp, ".claude", "settings.json"), JSON.stringify({ enabledPlugins: { "devops@dotclaude": true } }));
+    const run = () => spawnSync(process.execPath, [path.join(PLUGIN_ROOT, "hooks", "session-start", "ss.knowledge.index.js")], {
+      input: JSON.stringify({ source: "startup" }),
+      env: { ...process.env, CLAUDE_PLUGIN_ROOT: PLUGIN_ROOT, HOME: tmp, USERPROFILE: tmp, TMPDIR: tmp, TEMP: tmp, TMP: tmp },
+      encoding: "utf8",
+    }).stdout;
+    expect(run()).toContain("always-on");
+    expect(run()).toContain("always-on");
+  });
+
   test("a compact start forgets the dispatched docs, so they can be pointed to again (#997)", () => {
     const { spawnSync } = require("node:child_process");
     const { sessionFile, writeSessionFile } = require("../lib/session-id.js");

@@ -460,7 +460,7 @@ function mergedFiles(cwd, sessionId) {
   const before = entries[i].sha;
   const after = entries[top].sha;
   try {
-    const names = gitRun(root, ['diff', '--name-only', before, after]);
+    const names = gitRun(root, ['-c', 'core.quotePath=false', 'diff', '--name-only', before, after]);
     return String(names).split(/\r?\n/).filter(Boolean).map(p => path.join(root, p));
   } catch {
     return [];
@@ -1061,7 +1061,7 @@ function cardContractLines(hook, scheduledTask, threadMode = 'off') {
   else if (completionDown) lines.push(`The completion MCP server is NOT running (heartbeat dead) — render offline FIRST: ${offline}.`);
   // A project thread: the render's result (stderr on the offline path) says how the card is posted.
   if (threadMode === 'on') {
-    lines.push('Project thread: the card is your result reply — post it as its result says (the visual card via mcp__hearthbot__post_widget; post_message only as its fallback; no mcp__visualize__show_widget, no wrap_up, no second summary).');
+    lines.push('Project thread: the card is your result reply — post it as its result says (the visual card via mcp__hearthbot__post_widget; post_message only as its fallback; no mcp__visualize__show_widget, no wrap_up). It is the ONLY message about the result: no "pushed, card follows" before it, no closing line after it.');
   }
   return lines;
 }
@@ -1156,6 +1156,17 @@ function editInGitRepo(hook) {
   }
 }
 
+/** False only when the edited file's repo surely has no remote: a ship has nowhere to go. */
+function editRepoHasRemote(hook) {
+  try {
+    const gitFs = require('../lib/git-fs');
+    const file = path.resolve(hook.cwd || process.cwd(), hook.tool_input.file_path);
+    return gitFs.hasRemote(gitFs.workTree(path.dirname(file))) !== false;
+  } catch {
+    return true;
+  }
+}
+
 /**
  * 2e. Edit milestones fire on the edit that reaches them — the counter stays
  * at its value on every later call, and "=== 1" / ">= 5" on the count alone
@@ -1188,7 +1199,7 @@ function editMilestoneLines(hook, isCodeEdit, editCount) {
   // B4: a file in no git repo has nothing to ship — neither the release hint nor the
   // desktop-test question (the edit still counts for the gates, as before).
   if (isCodeEdit && editCount === SHIP_NUDGE_EDITS && editInGitRepo(hook)) {
-    lines.push(
+    if (editRepoHasRemote(hook)) lines.push(
       '',
       `SHIP: ${editCount} code edits this session. Recommend /do-ship when task is done.`,
     );

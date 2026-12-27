@@ -20,7 +20,8 @@
  *   checked first, stamped only after the save), and — for unpushed commits —
  *   an upstream that is gone, a landed HEAD or a merged PR for this head.
  *   Secrets, build output, tooling state and big files are left out (and
- *   reported in the message). Dirty files that only restore an older state of
+ *   reported in the message); so are changes inside a submodule, which only a
+ *   commit there can save: named in the message, once a day. Dirty files that only restore an older state of
  *   the default branch (a stale checkout, lib/stale-revert.js) are never
  *   snapshotted: parking them preserved a pure revert of a release (#877). Global deadline 35 s (hook timeout 45 s).
  */
@@ -130,6 +131,15 @@ async function autosave(o) {
   });
 
   const { paths, skipped } = await savablePaths(top, { timeout: left() });
+  // no snapshot can hold what is uncommitted inside a submodule: say so, once a day per set
+  const inner = skipped.filter((s) => s.why === 'submodule').map((s) => s.path).sort();
+  const innerNote = () => {
+    const k = `${key}:inner:${crypto.createHash('md5').update(inner.join('\0')).digest('hex').slice(0, 8)}`;
+    if (!inner.length || now - (readState(stateFile)[k] || 0) < 24 * 3600 * 1000) return '';
+    updateState(stateFile, (st) => { st[k] = now; });
+    return `Uncommitted changes inside ${inner.join(', ')} (submodule) are NOT saved: commit them there.`;
+  };
+  const onlyInner = () => { const note = innerNote(); return note ? { message: `[devops] ${note}` } : null; };
   const def = defaultBranch(top);
   let unpushed = 0;
   let remoteExists = false;
@@ -162,7 +172,7 @@ async function autosave(o) {
 
   const vsBase = paths.length && !unpushed && def ? staleRevert(top, paths, `origin/${def}`) : null;
   // after a squash merge the old HEAD shows landed files as changes: content the base already holds is not work
-  if (vsBase && vsBase.neutral.length === paths.length) { stamp(true); return null; }
+  if (vsBase && vsBase.neutral.length === paths.length) { stamp(true); return onlyInner(); }
   if (vsBase && vsBase.stale) {
     stamp(true);
     return { message: `[devops] not autosaved: the ${paths.length} changed file(s) only restore an older origin/${def} state (stale checkout) — nothing to park.` };
@@ -192,10 +202,10 @@ async function autosave(o) {
     let sha = snapshotCommit(top, paths, 'wip(session): autosave', prev ? ['HEAD', prev] : ['HEAD'], left());
     if (!sha) { stamp(false); return null; }
     // only line endings or the inside of a submodule changed: nothing was saved
-    if (!unpushed && git(['rev-parse', `${sha}^{tree}`], top) === git(['rev-parse', 'HEAD^{tree}'], top)) { stamp(true); return null; }
+    if (!unpushed && git(['rev-parse', `${sha}^{tree}`], top) === git(['rev-parse', 'HEAD^{tree}'], top)) { stamp(true); return onlyInner(); }
     if (prev && git(['rev-parse', `${sha}^{tree}`], top) === git(['rev-parse', `${prev}^{tree}`], top)) {
       // nothing new since the last snapshot: no message, and no push unless that one never made it out
-      if (mode !== 'push' || git(['rev-parse', '--verify', '-q', marker], top) === prev) { stamp(true); return null; }
+      if (mode !== 'push' || git(['rev-parse', '--verify', '-q', marker], top) === prev) { stamp(true); return onlyInner(); }
       sha = prev;
     } else if (git(['update-ref', ref, sha], top) === null) { stamp(false); return null; }
     what.push(paths.length ? `${paths.length} changed file(s)` : `${unpushed} unpushed commit(s)`);
@@ -208,7 +218,9 @@ async function autosave(o) {
   }
 
   stamp(!failed);
-  const left_out = skipped.length ? ` ${skipped.length} file(s) left out (secrets/build output/large).` : '';
+  const files = skipped.length - inner.length;
+  const note = innerNote();
+  const left_out = `${files ? ` ${files} file(s) left out (secrets/build output/large).` : ''}${note ? ` ${note}` : ''}`;
   const where = mode === 'push' && target ? `pushed to origin as ${target}` : `saved locally as ${short}`;
   return {
     message: `[devops] autosaved session work (${what.join(', ')}); ${where}${failed ? ' (push failed)' : ''}.${left_out}`,

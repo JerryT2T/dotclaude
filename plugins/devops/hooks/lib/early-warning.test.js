@@ -258,4 +258,12 @@ describe("scan — only this branch's own, not yet landed changes count", () => 
     ew.scan(mine, { run: (cmd, args, t) => { asked.push(cmd === "gh" ? "gh" : args[0]); return real(cmd, args, t); } });
     expect(asked.filter((a) => /^(gh|fetch|ls-remote)$/.test(a))).toEqual([]);
   });
+
+  test("a file with an umlaut is compared under its own name", () => {
+    expect(ew.scan(mine, { run: ghPrs([]) })).toEqual([]);
+    commit(mine, "übersicht.css", lines(40, { 10: "mine 10" }), "mine");
+    theirPush("übersicht.css", lines(40, { 10: "theirs 10" }));
+    const out = ew.scan(mine, { run: ghPrs([{ headRefName: "alex/button", number: 7, author: null }]) });
+    expect(JSON.stringify(out)).toContain("übersicht.css");
+  });
 });

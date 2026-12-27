@@ -95,6 +95,30 @@ function viewer(store, { user = "u1", local = {}, pageVersion = "v1", elements =
   return { win, api, calls, notes, ls, post, get, draft, document, blur, local: () => JSON.parse(ls.getItem("concept-state-x") || "{}") };
 }
 
+describe("what an open view says about a stored round", () => {
+  test("the store answers instead of a bridge, and the no-reaction hint goes with the pickup", async () => {
+    const store = makeStore();
+    const v = viewer(store);
+    await tick();
+    expect(v.win.__conceptStored).toBe(true);
+    await v.post("/decisions", { submission_id: "s1", submitted: true, action: "iterate", iteration: 1 });
+    await tick(20);
+    const hint = v.document.getElementById("devops-no-wake-hint");
+    expect(hint.textContent).toMatch(/abgeschickt/);
+    hint.remove = vi.fn();
+    await store.db.doc("submissions/s1").update({ _picked_up_at: "2026-12-26T10:00:00Z" });
+    await tick(20);
+    expect(hint.remove).toHaveBeenCalled();
+  });
+
+  test("without a store the page never claims one", async () => {
+    const v = viewer(makeStore(), { db: null });
+    await tick();
+    expect(v.win.__conceptStored).toBeUndefined();
+    expect(v.win.__conceptNoStore).toBe(true);
+  });
+});
+
 describe("wrap — engine bytes unchanged", () => {
   test("inserts one block right after <head> and nothing else", () => {
     const res = wrap(PAGE);

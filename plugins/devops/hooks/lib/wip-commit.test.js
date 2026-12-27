@@ -142,3 +142,23 @@ describe('a tracked file replaced by a folder of the same name', () => {
     expect(git(wt, 'ls-tree', '-r', '--name-only', 'HEAD').split('\n')).toContain('work.txt');
   });
 });
+
+describe('SECRET_CONTENT', () => {
+  const { SECRET_CONTENT } = require('./wip-commit.js');
+  const { createHash } = require('node:crypto');
+  const r = (n) => createHash('sha512').update('k').digest('base64').replace(/\W/g, '').repeat(3).slice(0, n); // looks random, put together here so no key stands in the file
+  const jwt = (payload) => `${'ey' + 'J'}hbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify(payload)).toString('base64url')}.${r(43)}`;
+  it.each([
+    ['Anthropic', 'sk-ant-' + `api03-${r(95)}`], ['OpenAI project', 'sk-' + `proj-${r(100)}`], ['OpenAI old', 'sk-' + `${r(20)}T3Blbk${'FJ'}${r(20)}`],
+    ['GitHub OAuth', 'gho' + `_${r(36)}`], ['GitHub app', 'ghs' + `_${r(36)}`], ['GitHub user', 'ghu' + `_${r(36)}`], ['GitHub fine-grained', 'github_' + `pat_${r(22)}_${r(59)}`],
+    ['Slack', 'xox' + `b-123456789012-${r(24)}`], ['Google', 'AI' + `za${r(35)}`], ['Stripe', 'sk_' + `live_${r(24)}`],
+    ['Supabase secret', 'sb_' + `secret_${r(31)}`], ['npm', 'npm' + `_${r(36)}`], ['Vercel', 'VERCEL_' + `TOKEN=${r(24)}`],
+    ['Supabase service role', jwt({ role: 'service_role' })], ['… shifted by one', jwt({ a: 1, role: 'service_role' })], ['… by two', jwt({ a: 12, role: 'service_role' })],
+    ['private key', '-----BEGIN ' + 'OPENSSH PRIVATE KEY-----'],
+  ])('knows the key of %s', (_n, key) => { expect(SECRET_CONTENT.test(`KEY="${key}"`)).toBe(true); });
+  it.each([
+    'sk-ant-...', 'sk-ant-xxxx', `sk-ant-api03-${'x'.repeat(95)}`, 'sk-ant-api03-your-key-goes-here-and-is-long-enough-0123', 'xoxb-your-bot-token',
+    `github_pat_${'X'.repeat(40)}`, 'AIza...', `sk_live_${'x'.repeat(24)}`, 'npm_config_registry_and_a_long_name_of_a_variable', 'sk-project-overview-with-a-very-long-anchor-name-in-docs',
+    jwt({ role: 'anon' }), 'the risk-ant-hill',
+  ])('leaves alone: %s', (text) => { expect(SECRET_CONTENT.test(text)).toBe(false); });
+});

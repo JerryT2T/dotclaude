@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook prompt.frustrated.detect
- * @version 0.1.0
+ * @version 0.2.0
  * @event UserPromptSubmit
  * @plugin devops
  * @feature frustrated-mode (alpha)
@@ -104,7 +104,7 @@ function decide(hook, opts = {}) {
 
   const prev = stateIo.readState(sessionId, sOpts);
   const evidence = opts.evidence || transcriptEvidence(hook.transcript_path);
-  const res = detect(require('../lib/prompt-text').ownWords(prompt), prev, { ...evidence, nowMs });
+  const res = detect(require('../lib/prompt-clause').foldUmlauts(require('../lib/prompt-text').ownWords(prompt)), prev, { ...evidence, nowMs });
   const st = res.state;
 
   const inBand = res.rounds >= 3 && res.score >= 3 && !res.flagged;
@@ -114,6 +114,11 @@ function decide(hook, opts = {}) {
     log.appendVerdict({ sessionId, verdict: res.flagged ? 'suggest' : 'band', rounds: res.rounds, score: res.score, signals: res.signals, nowMs }, { file: opts.logFile, home: opts.home });
   }
   return res.flagged ? OFFER_TEXT : null;
+}
+
+/** True while the feature is off here: decide() returns before it reads anything (dispatch/idle.js). */
+function idle() {
+  return !require('../lib/features').featureAllowed(FEATURE);
 }
 
 if (require.main === module) {
@@ -126,4 +131,4 @@ if (require.main === module) {
   } catch { /* fail open */ }
 }
 
-module.exports = { decide, transcriptEvidence, OFFER_TEXT };
+module.exports = { idle, decide, transcriptEvidence, OFFER_TEXT };

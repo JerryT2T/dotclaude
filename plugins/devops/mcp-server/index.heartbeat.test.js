@@ -2,7 +2,6 @@ import { test, expect, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
 import { processPidFile, flatPidFile, heartbeatDir, unregister } from "./lib/heartbeat.js";
 
 // AUD-C011: the completion server lost its register() call in #93, so every
@@ -34,7 +33,7 @@ vi.mock("zod", () => {
 
 test("after connect the server writes its per-process heartbeat and prunes a dead sibling", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hb-srv-"));
-  const gone = spawnSync(process.execPath, ["-e", "0"]).pid;
+  const gone = 2147483632; // a freed pid can be reused at once on Windows; this one is never handed out
   fs.mkdirSync(heartbeatDir(dir), { recursive: true });
   fs.writeFileSync(processPidFile(NAME, gone, dir), String(gone));
   fs.writeFileSync(flatPidFile(NAME, gone, dir), String(gone));

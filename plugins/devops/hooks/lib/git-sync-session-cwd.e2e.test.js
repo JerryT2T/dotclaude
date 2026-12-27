@@ -7,9 +7,11 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
+const { JOURNAL } = require("./git-sync-land.js");
 const { resultFile, throttleFile } = require("./git-sync-bg.js");
 
 const PROMPT = fileURLToPath(new URL("../user-prompt-submit/prompt.git.sync.js", import.meta.url));
+const START = fileURLToPath(new URL("../session-start/ss.git.sync.js", import.meta.url));
 const STOP = fileURLToPath(new URL("../stop/stop.git.sync.js", import.meta.url));
 
 /**
@@ -118,4 +120,22 @@ describe("stop.git.sync — syncs the session's worktree", () => {
     expect(fs.existsSync(throttleFile(wt, tmp))).toBe(true);
     expect(fs.existsSync(throttleFile(root, tmp))).toBe(false);
   });
+});
+
+describe("a sync that was cut off while landing", () => {
+  for (const [name, hook] of [["stop.git.sync", STOP], ["ss.git.sync", START]]) {
+    test(`${name} starts the clean-up at once, without a remote`, async () => {
+      expect(run(hook).code).toBe(0);
+      expect(fs.existsSync(throttleFile(wt, tmp))).toBe(false);
+
+      const journal = path.join(wt, ".git", JOURNAL);
+      fs.writeFileSync(journal, "");
+      fs.utimesSync(journal, new Date(), new Date(Date.now() - 60_000));
+      expect(run(hook)).toEqual({ code: 0, stdout: "" });
+      expect(fs.existsSync(throttleFile(wt, tmp))).toBe(true);
+      // The detached sync drops the empty journal.
+      for (const until = Date.now() + 20_000; fs.existsSync(journal) && Date.now() < until;) await new Promise(r => setTimeout(r, 100));
+      expect(fs.existsSync(journal)).toBe(false);
+    }, 40_000);
+  }
 });

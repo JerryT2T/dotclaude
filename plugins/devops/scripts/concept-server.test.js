@@ -875,3 +875,38 @@ describe.skipIf(!PY)("concept-server never replaces an unprocessed close-out (#1
     }
   }, 30000);
 });
+
+describe.skipIf(!PY)("a store whose state.json lags behind the journal", () => {
+  const payload = (id) => JSON.stringify({ submitted: true, action: "iterate", submission_id: id, decisions: [], comments: ["für später"] });
+  const sub = (version, id) => ({ type: "submission", version, payload: payload(id) });
+  const idle = '{"submitted": false, "decisions": [], "comments": []}';
+
+  async function boot(name, journal, state) {
+    const store = path.join(STORE_ROOT, name);
+    fs.mkdirSync(store, { recursive: true });
+    fs.writeFileSync(path.join(store, "journal.jsonl"), journal.map((r) => JSON.stringify(r) + "\n").join(""));
+    if (state !== undefined) fs.writeFileSync(path.join(store, "state.json"), state);
+    const proc = spawn(PY, [SERVER, String(PORT), "--store", store], { stdio: ["ignore", "ignore", "ignore"] });
+    try {
+      await waitReady();
+      const get = async (p) => (await fetch(`http://127.0.0.1:${PORT}${p}`)).json();
+      return { pending: await get("/pending"), decisions: await get("/decisions"), marker: fs.existsSync(path.join(store, "UNPROCESSED")) };
+    } finally { await stopServer(proc); }
+  }
+
+  test("the submission is served, not lost behind a \"duplicate\" answer", async () => {
+    const old = JSON.stringify({ version: 1, decisions: idle, processed_at: "t" });
+    for (const [name, state] of [["lag", old], ["cut", '{"version": 2, "deci'], ["none", undefined]]) {
+      const r = await boot(name, [sub(1, "a"), { type: "processed", version: 1, processed_at: "t" }, sub(2, "b")], state);
+      expect(r.pending).toMatchObject({ pending: true, version: 2 });
+      expect(r.decisions.comments).toEqual(["für später"]);
+      expect(r.marker).toBe(true);
+    }
+  }, 60000);
+
+  test("a submission the journal knows as processed does not come back", async () => {
+    const state = JSON.stringify({ version: 1, decisions: payload("a") });
+    const r = await boot("done", [sub(1, "a"), { type: "processed", version: 1, processed_at: "t" }], state);
+    expect(r.pending).toMatchObject({ pending: false, version: 1 });
+  }, 60000);
+});

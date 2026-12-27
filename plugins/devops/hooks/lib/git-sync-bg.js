@@ -174,6 +174,19 @@ function remoteMoved(cwd, branch, opts = {}) {
 }
 
 /**
+ * Was a sync cut off while landing in this worktree? Its journal is still
+ * there, and maybe its index.lock, which stops every git command: that must
+ * not wait until the remote moves. A file check, no git call.
+ */
+function hasLeftover(cwd) {
+  try {
+    const tree = require('./git-fs').workTree(cwd);
+    const names = [require('./git-sync-land').JOURNAL, require('./git-sync-old-journal').OLD_JOURNAL];
+    return Boolean(tree) && names.some(name => fs.existsSync(path.join(tree.gitDir, name)));
+  } catch { return false; }
+}
+
+/**
  * Classify raw git-sync output into something worth surfacing, or null.
  *
  * git-sync.js is already silent when nothing happened, so ANY output means a
@@ -199,7 +212,7 @@ function classify(output) {
 const CONFLICT_PROCEDURE = [
   'A background git sync hit conflicts it could not resolve mechanically. Resolve them now — do not just report them:',
   '(1) Extract the source branch from the ⚠ line (format: "⚠ <source> → <target>: …").',
-  '(2) Re-run the merge: `git merge <source> --no-edit`. When the ⚠ line says uncommitted work was put back, commit that work first (only the user\'s files, no scratch or .env files) — git refuses to merge over it.',
+  '(2) Re-run the merge: `git merge <source> --no-edit`. When the ⚠ line says uncommitted changes are untouched, commit those files first (only the user\'s files, no scratch or .env files) — git refuses to merge over it.',
   '(3) For each conflicted file read the markers plus both sides: `git diff :1:<file> :2:<file>` (ours) and `git diff :1:<file> :3:<file>` (theirs).',
   '(4) Classify every hunk per `deep-knowledge/merge-safety.md` Step 3 (complementary, redundant, superseding, technical, design, delete-vs-modify).',
   '(5) Edit each file to the semantically correct merged result — keep both sides when complementary, pick the better option for technical choices.',
@@ -308,6 +321,7 @@ module.exports = {
   remoteSignature,
   readSyncedSignature,
   remoteMoved,
+  hasLeftover,
   CONFLICT_PROCEDURE,
   keyFor,
   throttleFile,

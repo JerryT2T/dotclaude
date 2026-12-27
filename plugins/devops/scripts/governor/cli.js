@@ -81,7 +81,11 @@ async function waitFor({ p, cfg, id, command, timeoutMs = 15 * 60000, pollMs = 3
 }
 
 function editConfig(p, fn) {
-  const raw = S.readJson(p.config, {});
+  let raw = {};
+  const fs = require('fs');
+  // A typo or a locked file reads as null: written back, the person's own values would be gone.
+  if (fs.existsSync(p.config)) raw = S.readJson(p.config, null);
+  if (!raw) throw new Error(`${p.config} cannot be read as JSON, nothing was changed: fix it first`);
   fn(raw);
   S.writeJson(p.config, raw);
 }
@@ -224,7 +228,7 @@ function run(argv, out = (s) => process.stdout.write(`${s}\n`)) {
 }
 
 if (require.main === module) {
-  Promise.resolve(run(process.argv.slice(2))).then((code) => { if (code !== null) process.exitCode = code; }, () => { process.exitCode = 1; });
+  Promise.resolve().then(() => run(process.argv.slice(2))).then((code) => { if (code !== null) process.exitCode = code; }, (e) => { process.stderr.write(`governor: ${e.message}\n`); process.exitCode = 1; });
 }
 
 module.exports = { registerPause, run, waitFor, parseDuration };

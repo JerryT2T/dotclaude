@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook prompt.governor.resume
- * @version 0.2.0
+ * @version 0.3.0
  * @event UserPromptSubmit
  * @plugin devops
  * @description Tells the session when deferred heavy commands can run again.
@@ -95,8 +95,13 @@ function main(hook) {
   return out.join('\n\n');
 }
 
+/** True when this prompt is none of this hook's business: no reply, nothing written (dispatch/idle.js). */
+function idle() {
+  return !require('../../scripts/governor/adapters').hasAdapter();
+}
+
 if (require.main === module) {
   try { require('../lib/hook-input').runHook(main, { event: 'UserPromptSubmit' }); } catch { /* fail open */ }
 }
 
-module.exports = { main };
+module.exports = { idle, main };

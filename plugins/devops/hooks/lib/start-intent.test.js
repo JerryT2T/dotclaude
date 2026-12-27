@@ -23,3 +23,13 @@ describe("isStartIntent", () => {
     expect(isStartIntent(p)).toBe(false);
   });
 });
+
+describe("isStartIntent on dictated orders", () => {
+  test.each(["öffne die preview", "when you are done start the app", "starte die app nicht im browser sondern lokal", "ohne zu fragen die app starten",
+    "die app bitte nochmal starten", "starte erst die app", "ok preview"])("%j", (p) => expect(isStartIntent(p)).toBe(true));
+  test.each(["when you start the app it crashes", "starte die app nicht im moment"])("no order: %j", (p) => expect(isStartIntent(p)).toBe(false));
+});
+
+test("umlauts typed as ae/oe/ue", () => {
+  expect(isStartIntent("oeffne die preview")).toBe(true);
+});

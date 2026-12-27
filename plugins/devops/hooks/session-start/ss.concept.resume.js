@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook ss.concept.resume
- * @version 0.13.0
+ * @version 0.14.0
  * @event SessionStart
  * @plugin devops
  * @description Recover an open concept session after a Claude restart, and age out
@@ -32,6 +32,10 @@
  *   A watcher of an older plugin copy records no process; then both sessions
  *   may process the same submission, and the bridge's optimistic /reset (409
  *   on version mismatch) prevents data loss but not duplicate Step 5 work.
+ *
+ *   Size: one concept takes 2.1 to 2.5 KB, and the reply shares the harness limit
+ *   (lib/context-cap.js) with every other start hook. Submissions come first and in
+ *   full, the rest as one line each with its steps in a file (`fold`).
  */
 
 const fs = require('fs');
@@ -173,13 +177,11 @@ function isClosed(state, store) {
 }
 
 /**
- * Directory of the durable store for a concept (#284). Must mirror the
- * server's own derivation in `concept-server.py` __main__ — the HTML basename
- * without its extension, under `.claude/concepts/` in the project root.
+ * Directory of the durable store for a concept (#284): the rule the server
+ * uses too (`storeName` in hooks/lib/concept-state.js).
  */
 function storeDirFor(htmlPath, root = cwd) {
-  const base = path.basename(String(htmlPath || '')).replace(/\.html$/i, '');
-  return path.join(root, '.claude', 'concepts', base);
+  return conceptState.storeDir(root, htmlPath);
 }
 
 /**
@@ -204,25 +206,25 @@ function readStore(storeDir) {
   let state = null;
   try {
     state = JSON.parse(fs.readFileSync(path.join(storeDir, 'state.json'), 'utf8'));
-  } catch {
-    return empty;
-  }
-  if (!state || typeof state !== 'object') return empty;
+  } catch { /* absent, damaged or locked */ }
+  let marker = null;
+  try {
+    marker = JSON.parse(fs.readFileSync(path.join(storeDir, 'UNPROCESSED'), 'utf8'));
+  } catch { /* absent = clean teardown */ }
+  // The marker alone still says that a submission waits: the server rebuilds it from the journal.
+  const lostState = !state || typeof state !== 'object';
+  if (lostState && !marker) return empty;
+  if (lostState) state = { version: marker.version };
 
   // `submitted: true` in the persisted payload is the authoritative signal.
   // The marker file is corroborating evidence of HOW the process died
   // (watchdog reap / crash vs. a clean exit), not the source of truth — a
   // marker write can fail on a full disk while the fsynced payload is fine.
-  let unprocessed = false;
-  try {
+  let unprocessed = lostState;
+  if (!lostState) try {
     const payload = JSON.parse(state.decisions);
     unprocessed = payload && payload.submitted === true;
   } catch { /* unparseable payload — treat as nothing pending */ }
-
-  let marker = null;
-  try {
-    marker = JSON.parse(fs.readFileSync(path.join(storeDir, 'UNPROCESSED'), 'utf8'));
-  } catch { /* absent = clean teardown */ }
 
   const progress = [];
   try {
@@ -758,6 +760,12 @@ function buildOfferHint(state, offer, statePath = STATE_PATH, { band = true } = 
 const ORPHAN_STORE_MS = 7 * 24 * 60 * 60 * 1000;
 const KEPT_SPEC_MS = 30 * 24 * 60 * 60 * 1000;
 
+/** Store names of the pages in folders below docs/concepts/: a store name alone does not lead back to its page. */
+function nestedStores(root) {
+  // Also the plain name: a store from before nested pages had their own.
+  return new Set(conceptState.nestedPages(root).flatMap((n) => [conceptState.storeName(`docs/concepts/${n}.html`), n.split('/').pop()]));
+}
+
 /**
  * The orphan sweep of auto-concept Step 6a (`step6-closeout.md` § Orphan
  * sweep), run at every session start so a kept spec's 30 days end by
@@ -773,12 +781,14 @@ function sweepConceptStores(root = cwd, now = Date.now(), activeHtml = null) {
   const removed = [];
   let names = [];
   try { names = fs.readdirSync(base, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name); } catch { return removed; }
-  const active = new Set([].concat(activeHtml || []).map((h) => path.basename(String(h), '.html')));
+  const active = new Set([].concat(activeHtml || []).map((h) => conceptState.storeName(h, root)));
+  let pages = null;
   for (const slug of names) {
     try {
       const dir = path.join(base, slug);
       if (active.has(slug)) continue;
       if (fs.existsSync(path.join(root, 'docs', 'concepts', `${slug}.html`))) continue;
+      if ((pages = pages || nestedStores(root)).has(slug)) continue;
       if (fs.existsSync(path.join(dir, 'UNPROCESSED'))) continue;
       let mtime;
       try { mtime = fs.statSync(path.join(dir, 'state.json')).mtimeMs; } catch { mtime = fs.statSync(dir).mtimeMs; }
@@ -864,7 +874,12 @@ async function buildTryItCheck(html, { probe } = {}) {
     `then POST /reload. Never leave a button whose target does not answer.`;
 }
 
+/** Room for all concepts together: with the standing rules of the start it stays under lib/context-cap's limit. */
+const FOLD_CHARS = 4000;
+
 module.exports = {
+  fold,
+  FOLD_CHARS,
   buildTryItCheck,
   findConceptRoot,
   findConceptRoots,
@@ -902,7 +917,6 @@ if (require.main === module) {
     const entries = roots.flatMap(readStates);
     for (const root of roots) sweepConceptStores(root, Date.now(), entries.filter((e) => e.root === root).map((e) => e.state.html_path));
     const artifactHints = buildArtifactHints(cwd);
-    if (artifactHints) process.stdout.write(artifactHints + '\n');
     // The read-back check died with the previous process: stop.concept.armed asks for it again.
     try {
       const sid = sessionInput.hook && sessionInput.hook.session_id;
@@ -915,14 +929,56 @@ if (require.main === module) {
     deleteResumeOffer();
     // The probes run side by side (the hook shares a 5 s budget), the texts keep the order.
     const facts = await Promise.all(entries.map((e) => inspect(e).catch(() => null)));
-    const texts = entries.map((e, i) => (facts[i] ? report(e, facts[i]) : '')).filter(Boolean);
-    if (texts.length > 1) {
-      process.stdout.write(`${texts.length} /auto-concept pages need attention here. Each has its own port, state file, bridge and watchers: ` +
-        `follow every paragraph below for its own concept, one does not replace another.\n`);
-    }
-    for (const t of texts) process.stdout.write(t + '\n');
+    const items = entries.map((e, i) => (facts[i] ? { ...label(e, facts[i]), concept: true, text: report(e, facts[i]) } : null)).filter((x) => x && x.text);
+    const hints = artifactHints ? artifactHints.split('\n').map((text) => ({ name: '', waiting: false, text })) : [];
+    const sid = sessionInput.hook && sessionInput.hook.session_id;
+    const text = fold([...items.filter((x) => x.waiting), ...hints, ...items.filter((x) => !x.waiting)], (body) => {
+      const { sessionFile, writeSessionFile } = require('../lib/session-id');
+      const file = `${sessionFile('dotclaude-devops-concept-resume', sid)}.md`;
+      writeSessionFile(file, body);
+      return file.replace(/\\/g, '/');
+    });
+    if (text) process.stdout.write(text + '\n');
     process.exit(0);
   })();
+}
+
+/** Name of a concept, and whether a submitted round of it waits for this session. */
+function label({ state }, { store, gone, elsewhere, heartbeat, pending }) {
+  const asked = !gone && !elsewhere && heartbeat;
+  return {
+    name: `${state.slug || state.html_path} (port ${state.port})`,
+    waiting: !elsewhere && Boolean(store.unprocessed || (asked && !(pending && pending.pending === false))),
+  };
+}
+
+/**
+ * One reply for all concepts. The first text and what fits after it stay whole, a further one becomes a
+ * line that names it, with its full text in the file `save` writes. No file, no folding.
+ * @param {Array<{name:string, waiting:boolean, concept?:boolean, text:string}>} items submissions first
+ * @param {(body: string) => string} save returns the path
+ */
+function fold(items, save, limit = FOLD_CHARS) {
+  const waiting = items.filter((x) => x.waiting);
+  const count = items.filter((x) => x.concept).length;
+  const head = [];
+  if (waiting.length) head.push(`SUBMITTED ROUND WAITING, process it first: ${waiting.map((x) => x.name).join(', ')}.`);
+  if (count > 1) {
+    head.push(`${count} /auto-concept pages need attention here. Each has its own port, state file, bridge and watchers: ` +
+      `follow every paragraph below for its own concept, one does not replace another.`);
+  }
+  let used = 0;
+  const later = items.filter((x, i) => {
+    if (i && x.text.length > 700 && used + x.text.length > limit) return true;
+    used += x.text.length;
+    return false;
+  });
+  let file = '';
+  if (later.length) try { file = save(later.map((x) => x.text).join('\n\n') + '\n'); } catch { /* all in full */ }
+  const line = (x) => (file && later.includes(x)
+    ? `${x.waiting ? 'SUBMITTED ROUND WAITING' : 'Also open'}: ${x.name || x.text.slice(0, 200)}. Its steps are in ${file}: read that file ${x.waiting ? 'right after the round above' : 'before you answer'} and follow them.`
+    : x.text);
+  return [...head, ...items.map(line)].join('\n');
 }
 
 /** What is true of one concept right now. Shuts the bridge of a vanished page down. */

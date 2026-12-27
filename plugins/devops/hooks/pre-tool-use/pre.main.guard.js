@@ -1,11 +1,14 @@
 #!/usr/bin/env node
 /**
  * @hook pre.main.guard
- * @version 0.9.0
+ * @version 0.10.0
  * @event PreToolUse
  * @plugin devops
  * @matcher Bash|PowerShell
  * @description Prevent accidental writes on local main/master.
+ *
+ *   origin's default branch under another name (`trunk`) counts like main
+ *   everywhere below: refs/remotes/origin/HEAD, no network; unknown → main/master only.
  *
  *   Blocks Bash commands that would mutate main when HEAD is on main/master:
  *     git commit, git merge, git rebase, git cherry-pick,
@@ -76,7 +79,7 @@
 // A lib that fails to load (half-written during a plugin update, version skew)
 // makes this hook a silent no-op instead of a hook error on every Bash call
 // (AUD-028).
-let gitOut, gitRun, hasNoCommits, isFirstCommitOnly, insideSafe, sentinelActive, isLinkedWorktree, gitCommonDir, samePath, isFastForwardOfMain, branchFix, foreignFix, threadWorktreeFor, ownWorktreeDecided, BYPASS, isCloud, gitCommandRe, gitSegments, unattributedGitWrite, WORD_END, remoteDeleteTargets, shellOfTool, harmlessWrite, discardsWork, pushDestinations, switchTarget;
+let gitOut, gitRun, hasNoCommits, isFirstCommitOnly, insideSafe, sentinelActive, isLinkedWorktree, gitCommonDir, samePath, isFastForwardOfMain, branchFix, foreignFix, threadWorktreeFor, ownWorktreeDecided, BYPASS, isCloud, gitCommandRe, gitSegments, unattributedGitWrite, WORD_END, remoteDeleteTargets, shellOfTool, harmlessWrite, discardsWork, pushDestinations, switchTarget, originDefault, isProtectedBranch, onFreeBranch;
 try {
   require('../lib/plugin-guard');
   ({ gitCommandRe, gitSegments, unattributedGitWrite, isFastForwardOfMain, WORD_END, remoteDeleteTargets } = require('../lib/ship-guard-match'));
@@ -89,6 +92,7 @@ try {
   ({ isLinkedWorktree, gitCommonDir, samePath } = require('../lib/project-root'));
   ({ branchFix, foreignFix, threadWorktreeFor, ownWorktreeDecided, BYPASS } = require('../lib/branch-fix'));
   ({ isCloud } = require('../lib/environment'));
+  ({ originDefault, isProtectedBranch, onFreeBranch } = require('../lib/git-fs'));
 } catch (err) {
   // Silent to the user and the model (exit 0), but not traceless: the line
   // lands in the hook log, so a persistent load error can be found (AUD-068).
@@ -115,14 +119,14 @@ const matches = (seg, res) => res.some(re => re.test(seg.line));
 // The setup push in its one plain shape. Allow-list, not a force-flag search: a
 // variable, `-c remote.*.push=+…`, an abbreviated option or another refspec
 // leaves a "push" behind and keeps the block.
-const SETUP_PUSH = /(^|&&|;|\n)[ \t\r]*git(?:\s+-C\s+(?:"[^"$`]*"|[\w./:\\-]+))?\s+push(?:\s+(?:-u|--set-upstream))?\s+origin\s+(?:main|master)(?:\s+2>&1)?\s*(?=$|&&|;|\n)/g;
+const SETUP_PUSH = /(^|&&|;|\n)[ \t\r]*git(?:\s+-C\s+(?:"[^"$`]*"|[\w./:\\-]+))?\s+push(?:\s+(?:-u|--set-upstream))?\s+origin\s+([\w./-]+)(?:\s+2>&1)?\s*(?=$|&&|;|\n)/g;
 // The probe sees the repo BEFORE the command runs, so a chain is bounded here:
 // at most one commit and no other write (merge, reset, pull, ...).
 const PULL_PATTERN = gitCommandRe('pull' + WORD_END);
 const isOneCommit = (segments) => !unattributedGitWrite(segments, [...WRITE_PATTERNS, PULL_PATTERN])
   && !segments.some(s => matches(s, [...WRITE_PATTERNS.slice(1), PULL_PATTERN]))
   && segments.filter(s => matches(s, WRITE_PATTERNS.slice(0, 1))).length <= 1;
-const onlySetupPush = (cmd) => !/push|\$|`/i.test(cmd.replace(SETUP_PUSH, '$1'));
+const onlySetupPush = (cmd, cwd) => !/push|\$|`/i.test(cmd.replace(SETUP_PUSH, (all, start, branch) => (isProtectedBranch(cwd, branch) ? start : all)));
 
 function currentBranch(cwd) {
   return gitOut(cwd, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
@@ -253,15 +257,17 @@ process.stdin.on('end', () => {
     if (push) pushes.push({ dir, argv: seg.argv, head });
     if (!other && !push) continue;
     // Post-ship cleanup: a pure fast-forward of main/master to its remote is no own work on main.
-    if (isFastForwardOfMain(seg.argv, remoteOf(dir))) continue;
-    const prev = targets.get(dir) || { otherWrite: false, onMain: false };
-    targets.set(dir, { otherWrite: prev.otherWrite || other, onMain: prev.onMain || isMain(head) });
+    const isDefault = (name) => name === originDefault(dir) && name === (head === undefined ? currentBranch(dir) : head);
+    if (isFastForwardOfMain(seg.argv, remoteOf(dir), isDefault)) continue;
+    const prev = targets.get(dir) || { otherWrite: false, onMain: null };
+    const switched = isMain(head) ? 'main' : isProtectedBranch(dir, head) ? head : null;
+    targets.set(dir, { otherWrite: prev.otherWrite || other, onMain: prev.onMain || switched });
   }
   // A write no attributed segment accounts for (exotic syntax): the session's folder is checked too,
   // also when other segments were attributed or a fast-forward was seen.
   const strayOther = unattributedGitWrite(segments, WRITE_PATTERNS);
   if (strayOther || unattributedGitWrite(segments, [PUSH_PATTERN])) {
-    const prev = targets.get(cwd) || { otherWrite: false, onMain: false };
+    const prev = targets.get(cwd) || { otherWrite: false, onMain: null };
     targets.set(cwd, { otherWrite: prev.otherWrite || strayOther, onMain: prev.onMain });
   }
 
@@ -336,7 +342,7 @@ function isSetup({ hook, cmd, segments, cwd, otherWrite }) {
   // A repo without any commit (or with only the setup commit, not yet pushed)
   // has nothing to branch off: project setup may create and push it (#1237).
   // Only the plain `git push [-u] origin main`: a force push or delete could hit an existing remote main.
-  return onlySetupPush(cmd) && ((isOneCommit(segments) && hasNoCommits(cwd)) || (!otherWrite && hasRemote(cwd) && isFirstCommitOnly(cwd)));
+  return onlySetupPush(cmd, cwd) && ((isOneCommit(segments) && hasNoCommits(cwd)) || (!otherWrite && hasRemote(cwd) && isFirstCommitOnly(cwd)));
 }
 
 /** Exits 2 when a push in the command lands on main or the default branch of its remote, whatever branch HEAD is on. */
@@ -354,13 +360,14 @@ function checkPush({ hook, cmd, segments, cwd, argv, head, otherWrite }) {
 
 /** Exits 2 with the reason when a write in `cmd` acting on `cwd` lands on main/master of its repo. */
 function checkDir({ hook, tool, cmd, segments, cwd, otherWrite, onMain }) {
+  if (!onMain && onFreeBranch(cwd)) return; // the usual case, read from .git without a process
   if (!isGitRepo(cwd)) return;
   if (shipCovers(hook, cwd)) return;
 
   const current = currentBranch(cwd);
-  const started = current === 'main' || current === 'master';
+  const started = isProtectedBranch(cwd, current);
   if (!started && !onMain) return;
-  const branch = started ? current : 'main';
+  const branch = started ? current : onMain; // the protected branch the command itself switched to
   if (isSetup({ hook, cmd, segments, cwd, otherWrite })) return;
   const foreign = isForeign(hook.cwd, cwd);
 

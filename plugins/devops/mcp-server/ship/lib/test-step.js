@@ -297,12 +297,10 @@ export function changedVsBase(cwd) {
     if (!base) return null;
     const files = new Set();
     const deleted = new Set();
-    for (const line of gitOut(cwd, ["diff", "--name-status", "--no-renames", base]).split(/\r?\n/)) {
-      const m = /^([A-Z])\d*\t(.+)$/.exec(line);
-      if (!m) continue;
-      (m[1] === "D" ? deleted : files).add(m[2]);
-    }
-    for (const f of gitOut(cwd, ["ls-files", "--others", "--exclude-standard"]).split(/\r?\n/).filter(Boolean)) files.add(f);
+    // -z: names verbatim; quoted ones ("gr\\303\\274n.js") match no test and no scope rule.
+    const pairs = gitOut(cwd, ["diff", "--name-status", "--no-renames", "-z", base]).split("\0");
+    for (let i = 0; i + 1 < pairs.length; i += 2) (pairs[i].trim() === "D" ? deleted : files).add(pairs[i + 1]);
+    for (const f of gitOut(cwd, ["ls-files", "--others", "--exclude-standard", "-z"]).split("\0").filter(Boolean)) files.add(f);
     return { files: [...files], deleted: [...deleted] };
   } catch {
     return null;

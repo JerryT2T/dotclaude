@@ -105,6 +105,23 @@ describe("autonomous-lockout — TTL (a crashed run must not lock forever)", () 
   });
 });
 
+describe("autonomous-lockout — a clock that was set back", () => {
+  test("a `since` in the future ages by the file, and far in the future it is stale", () => {
+    const d = mkdtemp();
+    const now = Date.now();
+    writeSentinel(d, { owner: "backlog-runner", since: new Date(now + 900 * HOUR).toISOString() });
+    expect(readLockout(d, now + HOUR)).not.toBeNull(); // the file is an hour old
+    expect(inspectLockout(d, now + 25 * HOUR).stale).toBe(true);
+    const ahead = new Date(now + 900 * HOUR);
+    fs.utimesSync(lockoutPathFor(d), ahead, ahead);
+    expect(inspectLockout(d, now).stale).toBe(true);
+    const soon = new Date(now + HOUR);
+    writeSentinel(d, { owner: "backlog-runner", since: soon.toISOString() });
+    fs.utimesSync(lockoutPathFor(d), soon, soon);
+    expect(inspectLockout(d, now).stale).toBe(false); // a run on a slightly corrected clock
+  });
+});
+
 describe("autonomous-lockout — CLI", () => {
   test("arm records owner, since and the session; check reports it active; clear removes it", () => {
     const d = mkdtemp();

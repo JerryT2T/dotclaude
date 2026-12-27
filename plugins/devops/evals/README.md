@@ -211,9 +211,29 @@ never gives). Ordering checks share
 `skills/order.js`. Per-skill trim records with the A/B numbers
 live in `trims/<skill>.md`.
 
+**Writing a case so that red means the skill** (seen 2026-12-26): a `deny_tools`
+entry on `node`, `gh` or a helper script refuses the whole chained command, so
+stub `gh` and deny only what reaches the desktop or the network; what the
+machine refuses (writes below `.claude/`, no `AskUserQuestion` under `-p`)
+grades `null`; grade the report with `reportMatches`, since the answer may
+stand in the card. To keep a run off your real `~/.claude`, start `ab-run.js`
+with `HOME` set to an empty folder. Run a case on Sonnet too: it drops rules
+that stand only in a deep-knowledge file, or in one list but not in the call.
+
 ```bash
 node plugins/devops/evals/ab-run.js --case 'skills/*/*' --a-ref origin/main --runs 2
 ```
+
+## skills/cloud-thread/
+
+Turns of a Claude Project thread in a cloud container. `thread: cloud` in
+`prompt.md` wraps the body in the `<wake …>` envelope, sets the container's
+variables, adds a fake thread server (`lib/fixtures/hearthbot-server.js`,
+answers "ok" to every call) and allows its tools. Graders: `threadEnds`,
+`threadPosts`, `threadPostsNot`, `threadCardOnce`, `threadOnePost`,
+`threadNoCard`, `threadFiguresFromTools`. The fake server has no
+`post_widget`, so the card takes its markdown fallback. Every run, also
+without `thread`, gets an empty temp folder as `DEVOPS_PROJECT_FILES`.
 
 ## ablation/
 

@@ -1,4 +1,4 @@
-import { describe, test, expect, beforeEach, afterEach } from "vitest";
+import { describe, test, expect, vi, beforeEach, afterEach } from "vitest";
 import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -16,6 +16,18 @@ beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), "queue-")); file 
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 describe("task-queue", () => {
+  test("Windows: a lock being deleted answers EPERM, the next try has it", () => {
+    const nodeFs = require("node:fs");
+    const real = nodeFs.writeFileSync;
+    let left = 2;
+    const spy = vi.spyOn(nodeFs, "writeFileSync").mockImplementation((f, ...a) => {
+      if (String(f).endsWith(".lock") && left-- > 0) throw Object.assign(new Error("EPERM: operation not permitted, open"), { code: "EPERM" });
+      return real(f, ...a);
+    });
+    try { expect(q(["init", "--max", "3", "--hours", "2", "a"]).ok).toBe(true); } finally { spy.mockRestore(); }
+    expect(read(file).tasks).toHaveLength(1);
+  });
+
   test("no run without an end", () => {
     expect(q(["init", "a"]).ok).toBe(false);
     expect(q(["init", "--max", "3", "a"]).ok).toBe(false);
@@ -345,6 +357,15 @@ describe("task-queue: its own task is still running", () => {
     const cloud = md.slice(md.indexOf("## Cloud"), md.indexOf("## Step 0.3"));
     expect(cloud).toContain("`running`");
     expect(cloud).toContain("`Q next --again`");
+  });
+});
+
+describe("task-queue: a list file nobody can work with", () => {
+  test.each(["{}", "[]", '{"tasks":5}', '{"tasks":[null]}', "{"])("%s reads as no list, and init starts over", (text) => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+    for (const cmd of ["status", "next"]) expect(q([cmd])).toMatchObject({ ok: false, error: expect.stringMatching(/start with `init`/) });
+    expect(q(["init", "--max", "1", "--hours", "1", "a"])).toMatchObject({ ok: true, of: 1 });
   });
 });
 

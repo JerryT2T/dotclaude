@@ -62,7 +62,8 @@ or `section[data-design]` carrying `data-viewports` with ≥2 entries):
 At least one `<section data-screen id="…" data-nav-label="…">` MUST exist
 inside the active design. A design iteration with zero screens can't collect
 per-screen feedback. With ≥2 `data-design` wrappers, exactly one MUST carry
-`data-design-active="true"` and the rest `hidden`.
+`data-design-active="true"` and the rest `hidden`. The gate refuses a live design
+round that opens empty (`design-round-blank`: no design, or none marked active).
 
 **Annotation layer (conditional — only when the page contains
 `[data-anno-layer]`):** the layer is optional (§ Annotation Layer

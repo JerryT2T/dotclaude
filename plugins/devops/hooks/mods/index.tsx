@@ -1631,6 +1631,24 @@ async function postCard($: EngineInterface, text: string, record: unknown): Prom
   return withText(record, postedCardResult(text, c, renamed))
 }
 
+/** A background shell run (Bash, or PowerShell on Windows) starts: remember when, and whether it is a concept watcher. */
+async function noteShellStart($: EngineInterface, e: { tool_use_id?: string }): Promise<void> {
+  const id = e.tool_use_id
+  if (id && (e as { run_in_background?: boolean }).run_in_background === true && (await open($))) {
+    const now = await $.clock.now()
+    await update($, shells, map => {
+      const keep = Object.entries(map).filter(([, t]) => now - t < 24 * 3600_000).slice(-49)
+      return { ...Object.fromEntries(keep), [id]: now }
+    })
+    if (isWatcherCommand((e as { command?: unknown }).command)) {
+      await update($, watchers, map => {
+        const live = Object.keys(map).slice(-49)
+        return { ...Object.fromEntries(live.map(k => [k, true as const])), [id]: true as const }
+      })
+    }
+  }
+}
+
 export const register: Register = on => {
   on('ui.render', { component: 'Pane', requestId: HOME_PANE }, async ($, e) => renderHome($, e, await homeCtx($)))
   on('ui.close', async ($, e, next) => {
@@ -1773,23 +1791,15 @@ export const register: Register = on => {
     return deny ? { deny: SESSION_LIST_DENY } : next(e)
   }).catch(($, e, next) => next(e)) // fail open, as the hook does
 
-  // C6 (close-out): a background Bash run starts; remember when. The call is passed on unchanged.
+  // C6 (close-out): a background shell run starts; remember when. The call is passed on unchanged.
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const result = await next(e)
-    const id = e.tool_use_id
-    if (id && (e as { run_in_background?: boolean }).run_in_background === true && (await open($))) {
-      const now = await $.clock.now()
-      await update($, shells, map => {
-        const keep = Object.entries(map).filter(([, t]) => now - t < 24 * 3600_000).slice(-49)
-        return { ...Object.fromEntries(keep), [id]: now }
-      })
-      if (isWatcherCommand((e as { command?: unknown }).command)) {
-        await update($, watchers, map => {
-          const live = Object.keys(map).slice(-49)
-          return { ...Object.fromEntries(live.map(k => [k, true as const])), [id]: true as const }
-        })
-      }
-    }
+    await noteShellStart($, e)
+    return result
+  }).catch(($, e, next) => next(e)) // display only: a failure never changes the tool call
+  on('tool.call', { tool: 'PowerShell' }, async ($, e, next) => {
+    const result = await next(e)
+    await noteShellStart($, e)
     return result
   }).catch(($, e, next) => next(e)) // display only: a failure never changes the tool call
 

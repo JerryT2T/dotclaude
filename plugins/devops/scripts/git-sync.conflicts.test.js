@@ -66,7 +66,7 @@ describe("conflict reporting", () => {
     expect(read(wt, "f.py")).toBe(py("    done(1)"));
   });
 
-  test("rolls the merge back when the auto-resolved commit cannot be made", async () => {
+  test("changes nothing when the auto-resolved commit cannot be made", async () => {
     const { root, wt, other } = await makeWorld();
     await advanceOrigin(other, "base.txt", "BASE\n", "main rewrites the line");
 
@@ -93,8 +93,9 @@ describe("conflict reporting", () => {
     });
 
     expect(report).toContain("✗ origin/main → feature");
-    expect(report).toContain("the merge was rolled back");
-    // The point of the rollback: no MERGE_HEAD survives, so the quiescence
+    expect(report).toContain("the merge commit failed");
+    expect(report).toContain("nothing was changed");
+    // No MERGE_HEAD survives, so the quiescence
     // gate does not read this worktree as busy and mute every future sync.
     expect(fs.existsSync(await git(wt, ["rev-parse", "--path-format=absolute", "--git-path", "MERGE_HEAD"]))).toBe(false);
     expect(await git(wt, ["status", "--porcelain"])).toBe("");

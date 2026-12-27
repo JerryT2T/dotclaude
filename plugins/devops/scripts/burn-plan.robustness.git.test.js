@@ -424,6 +424,29 @@ describe("AUD-C022 — parallel gate calls never claim the same task", () => {
   });
 });
 
+describe("a damaged state file", () => {
+  test("is named as damaged, and init keeps it as the previous state", () => {
+    git(repo, "checkout", "-q", "-b", "feat/x");
+    writeUsage();
+    const file = path.join(repo, "BURN-STATE.json");
+    const cut = '{"version":2,"queue":[{"id":"T1","title":"lost';
+    fs.writeFileSync(file, cut);
+    expect(run(["gate"]).stdout).toMatch(/damaged/);
+    expect(run(["init", '--queue=[{"id":"T1","title":"t"}]', "--slug=s", "--integration-branch=feat/x"]).code).toBe(0);
+    expect(fs.readFileSync(path.join(repo, "BURN-STATE.prev.json"), "utf8")).toBe(cut);
+    fs.writeFileSync(file, '{"version":2}');
+    expect(run(["gate"]).stdout).toMatch(/no task lists/);
+  });
+
+  test("of the first version is named as such, and can be closed", () => {
+    git(repo, "checkout", "-q", "-b", "feat/x");
+    writeUsage();
+    fs.writeFileSync(path.join(repo, "BURN-STATE.json"), JSON.stringify({ version: 1, slug: "s", integrationBranch: "feat/x", queue: [{ id: "T1" }], inFlight: [] }));
+    for (const args of [["gate"], ["resumed", "--trigger=manual", "--choice=continue"]]) expect(run(args).stdout).toMatch(/another version \(1\).*state finish/);
+    expect(run(["state", "finish"]).code).toBe(0);
+  });
+});
+
 describe("AUD-C049/C050 — strict CLI knobs", () => {
   const q = JSON.stringify([{ id: "p0", size: "M", priority: "P0" }]);
   test("--resume-auto accepts continue|on|off only", () => {

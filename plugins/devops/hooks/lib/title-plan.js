@@ -130,8 +130,23 @@ function freshInstruction(prefix = WORK_PREFIX, { topic = false } = {}) {
   ].join('\n');
 }
 
+/** Opens the short form of `instruction`; the full one starts with TABLE_HEAD. */
+const TABLE_HEAD = '[prompt.flow.title-work] New work in this session';
+const TABLE_REPEAT = '[prompt.flow.title-work] New work: the same title rules as before';
+
+/** One full table per prefix and kind of turn: the exceptions differ between them. */
+function tableKey(prefix, machine) {
+  return `${prefix.trim()}${machine ? '|machine' : ''}`;
+}
+
 /** Fallback when the current title is unknown: read it via get_session. */
-function instruction(prefix = WORK_PREFIX, { machine = false } = {}) {
+function instruction(prefix = WORK_PREFIX, { machine = false, sent = null } = {}) {
+  // The same table (same prefix, same kind of turn) went out earlier and is still in context.
+  if (sent && sent.includes(tableKey(prefix, machine))) {
+    return `${TABLE_REPEAT} ("${prefix}"${machine ? ', no user prompt' : ''}), before any other tool call: ` +
+      'mcp__ccd_session_mgmt__get_session {session_id:"self"}; unless they say to do nothing → ' +
+      `mcp__ccd_session_mgmt__set_session_title {session_id:"self", title: "${prefix}" + <stripped title>}.`;
+  }
   const shipping = prefix === SHIPPING_PREFIX;
   const statuses = Object.values(STATUS).join(' ');
   // Legacy single-icon forms: one "<icon> <Word> – " shape plus the words (the
@@ -167,8 +182,8 @@ function instruction(prefix = WORK_PREFIX, { machine = false } = {}) {
   ];
   return [
     shipping
-      ? '[prompt.flow.title-work] New work in this session — a ship.'
-      : '[prompt.flow.title-work] New work in this session.',
+      ? `${TABLE_HEAD} — a ship.`
+      : `${TABLE_HEAD}.`,
     'Before any other tool call, once, Desktop app only:',
     '  mcp__ccd_session_mgmt__get_session {session_id:"self"} → title.',
     ...guards,
@@ -190,7 +205,7 @@ function instruction(prefix = WORK_PREFIX, { machine = false } = {}) {
  *   `firstPrompt`: no transcript yet; `fresh`: isFreshSession of the transcript.
  * @returns {{ context: string, sessionTitle: string|null }} `context` '' = nothing to do.
  */
-function titlePlan({ prompt, current, firstPrompt, fresh, resumesShip = false, batchArmed, knownSub = false, burn, repeat = false }) {
+function titlePlan({ prompt, current, firstPrompt, fresh, resumesShip = false, batchArmed, knownSub = false, burn, repeat = false, tables = null }) {
   // `burn` (title-scheme 3.2): true while this session's burn is open → 🔥 in place of ⏳.
   const prefix = burnPrefix(prefixOf(prompt, resumesShip), burn);
   const machine = isMachineTurn(prompt);
@@ -200,7 +215,7 @@ function titlePlan({ prompt, current, firstPrompt, fresh, resumesShip = false, b
   const sub = knownSub || isLinkedBrief(prompt, firstPrompt);
   let context;
   if (current === null) {
-    context = !machine && fresh ? freshInstruction(prefix, { topic }) : instruction(prefix, { machine });
+    context = !machine && fresh ? freshInstruction(prefix, { topic }) : instruction(prefix, { machine, sent: tables });
   } else {
     const next = nextTitle(current, { prefix, machine, batchArmed, sub, burn });
     context = next === null ? '' : directInstruction(next, {
@@ -210,7 +225,8 @@ function titlePlan({ prompt, current, firstPrompt, fresh, resumesShip = false, b
       repeat,
     });
   }
-  return { context, sessionTitle: context ? earlyTitleOf({ prompt, current, firstPrompt, prefix, machine, burn }) : null };
+  const table = context.startsWith(TABLE_HEAD) ? tableKey(prefix, machine) : null;
+  return { context, table, sessionTitle: context ? earlyTitleOf({ prompt, current, firstPrompt, prefix, machine, burn }) : null };
 }
 
 /**

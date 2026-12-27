@@ -266,6 +266,85 @@ describe("the Stop gate in a thread: stuck checklist and card-less ship (#1250)"
     expect((await stop(w)).stdout).toBe("");
   });
 
+  test("a ✱ line passes while the payload lists running work or a wake-up is still due", async () => {
+    const w = await thread("payload-checklist");
+    w.append(checklist("Backlog\n\n✱ wartet auf CI"));
+    for (const type of ["shell", "subagent", "monitor"]) {
+      const background_tasks = [{ id: "b1", type, status: "running", description: "ci", command: "gh run watch" }];
+      expect((await stop(w, { background_tasks })).stdout, type).toBe("");
+    }
+    const later = (id, at) => {
+      w.append({ type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id, name: "mcp__claude-code-remote__send_later", input: { delay_minutes: 40 } }] } });
+      w.append({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: [{ type: "text", text: JSON.stringify({ fire_at: new Date(at).toISOString() }) }] }] } });
+      w.append({ type: "user", message: { role: "user", content: wake("wie lange noch?") } });
+    };
+    later("s1", Date.now() - 60_000);
+    expect((await stop(w)).stdout).toContain("block");
+    later("s2", Date.now() + 1_800_000);
+    expect((await stop(w)).stdout).toBe("");
+  });
+
+  // One tool call of the main thread and its result, `ago` ms back.
+  const call = (w, id, name, input, result, { ago = 0, is_error } = {}) => {
+    const timestamp = new Date(Date.now() - ago).toISOString();
+    w.append({ type: "assistant", timestamp, message: { role: "assistant", content: [{ type: "tool_use", id, name, input }] } });
+    w.append({ type: "user", timestamp, message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, is_error, content: [{ type: "text", text: typeof result === "string" ? result : JSON.stringify(result) }] }] } });
+  };
+  const R = "mcp__claude-code-remote__";
+  const blocked = async (w) => (await stop(w)).stdout.includes('"block"');
+
+  test("a wake-up that failed, was stopped or deleted is no wait, in the same turn or later", async () => {
+    const fire_at = new Date(Date.now() + 1_800_000).toISOString();
+    const cases = {
+      failed: (w) => call(w, "a", "ScheduleWakeup", { delaySeconds: 1200 }, "no", { is_error: true }),
+      stopped: (w) => { call(w, "a", "ScheduleWakeup", { delaySeconds: 1200 }, "ok"); call(w, "b", "ScheduleWakeup", { stop: true }, "ok"); },
+      deleted: (w) => { call(w, "a", R + "send_later", {}, { fire_at, trigger_id: "trig_1" }); call(w, "b", R + "delete_trigger", { trigger_id: "trig_1" }, "ok"); },
+      other: (w) => { call(w, "a", R + "send_later", {}, { fire_at, trigger_id: "trig_1" }); call(w, "b", R + "delete_trigger", { trigger_id: "trig_2" }, "ok"); },
+      undeleted: (w) => { call(w, "a", R + "send_later", {}, { fire_at, trigger_id: "trig_1" }); call(w, "b", R + "delete_trigger", { trigger_id: "trig_1" }, "no", { is_error: true }); },
+    };
+    for (const [name, arm] of Object.entries(cases)) {
+      const w = await thread(`void-${name}`);
+      w.append(checklist("Backlog\n\n✱ Ship läuft"));
+      arm(w);
+      const want = !["other", "undeleted"].includes(name);
+      expect(await blocked(w), name).toBe(want);
+      w.append({ type: "user", message: { role: "user", content: wake("wie lange noch?") } });
+      expect(await blocked(w), `${name}, next turn`).toBe(want);
+    }
+  });
+
+  test("a ✱ step waits for an open decision card until it is answered or closed", async () => {
+    for (const end of ["tap", "close"]) {
+      const w = await thread(`decision-${end}`);
+      w.append(checklist("Backlog\n\n✱ wartet auf Freigabe"));
+      call(w, "d", "mcp__hearthbot__request_decision", { question: "Mergen?" }, { message_id: "cmsg_1", note: "Card posted" }, { ago: 36_000_000 });
+      expect(await blocked(w)).toBe(false);
+      if (end === "tap") w.append({ type: "user", message: { role: "user", content: `${wake("Chose option A on the decision card")}\n<system-note>decision_id=cmsg_1</system-note>` } });
+      else call(w, "e", "mcp__hearthbot__close_decision", { message_id: "cmsg_1" }, "ok");
+      expect(await blocked(w), end).toBe(true);
+    }
+  });
+
+  test("a ✱ step waits for the CI of a subscribed pull request, not for ever", async () => {
+    const sub = (w, o) => call(w, "p", R + "subscribe_pr_activity", { owner: "a", repo: "b", pullNumber: 7 }, "Subscribed", o);
+    const cases = {
+      open: [false, (w) => sub(w)],
+      old: [true, (w) => sub(w, { ago: 3 * 3_600_000 })],
+      failed: [true, (w) => sub(w, { is_error: true })],
+      unsubscribed: [true, (w) => { sub(w); call(w, "u", R + "unsubscribe_pr_activity", { pullNumber: 7 }, "ok"); }],
+      merged: [true, (w) => { sub(w); call(w, "m", "Bash", { command: "gh pr merge 7 --squash" }, "ok"); }],
+      shipped: [true, (w) => { sub(w); call(w, "m", "mcp__plugin_devops_dotclaude__ship_release", {}, { merged: true }); }],
+      shipWaits: [false, (w) => { sub(w); call(w, "m", "mcp__plugin_devops_dotclaude__ship_release", {}, { merged: false }); }],
+      otherMerged: [false, (w) => { sub(w); call(w, "m", "mcp__github__merge_pull_request", { pullNumber: 8 }, "ok"); }],
+    };
+    for (const [name, [want, arm]] of Object.entries(cases)) {
+      const w = await thread(`ci-${name}`);
+      w.append(checklist("Backlog\n\n✱ wartet auf CI"));
+      arm(w);
+      expect(await blocked(w), name).toBe(want);
+    }
+  });
+
   test("a merged ship without a rendered card blocks and names render + post_message", async () => {
     const w = await thread("ship-no-card");
     setFlag(w, "dotclaude-devops-shipped");

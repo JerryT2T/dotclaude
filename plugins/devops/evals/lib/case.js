@@ -22,6 +22,15 @@ const DESKTOP_DENY = [
   "PowerShell(ii *)", "PowerShell(saps *)",
 ];
 
+// `thread: cloud` in prompt.md: the run is a thread of a Claude Project in a cloud
+// container. The body is the person's message; the runner adds the envelope, the
+// container's variables and a fake thread server that only answers "ok".
+const THREAD_ENV = { CLAUDE_CODE_REMOTE: "true", CLAUDE_CODE_PROJECTS_SESSION: "1" };
+const THREAD_TOOLS = ["mcp__hearthbot", "mcp__plugin_devops_dotclaude"];
+const THREAD_MCP = { mcpServers: { hearthbot: { command: process.execPath, args: [path.join(__dirname, "fixtures", "hearthbot-server.js")] } } };
+const threadPrompt = (text) =>
+  `<wake reason="mention" current-time="2026-12-26T20:00:00Z">\n  <project id="chan_01EVALEVAL" type="project">\n    <message trigger="true" from="human" trust="principal" author-id="user_01EVAL" id="cmsg_01EVAL" mention="true">${text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</message>\n  </project>\n</wake>`;
+
 function splitTopLevel(s) {
   const parts = [];
   let depth = 0;
@@ -110,17 +119,19 @@ function loadCase(dir) {
     }))
     : [];
   const jsGraders = path.join(dir, "graders.js");
+  const thread = meta.thread === "cloud";
   return {
     id: path.relative(EVALS_DIR, dir).split(path.sep).join("/"),
     dir,
     name: caseYaml.name || path.basename(dir),
-    prompt: body,
-    allowedTools: Array.isArray(meta.allowed_tools) ? meta.allowed_tools : [],
+    prompt: thread ? threadPrompt(body) : body,
+    allowedTools: [...(Array.isArray(meta.allowed_tools) ? meta.allowed_tools : []), ...(thread ? THREAD_TOOLS : [])],
+    mcpConfig: thread ? THREAD_MCP : null,
     denyTools: [...new Set([...(Array.isArray(meta.deny_tools) ? meta.deny_tools : []), ...DESKTOP_DENY])],
     maxTurns: meta.max_turns || null,
     tags: Array.isArray(meta.tags) ? meta.tags : [],
     covers: Array.isArray(meta.covers) ? meta.covers : [],
-    env: meta.env && typeof meta.env === "object" ? meta.env : {},
+    env: { ...(thread ? THREAD_ENV : {}), ...(meta.env && typeof meta.env === "object" ? meta.env : {}) },
     // Workdir-relative dirs put in front of the run's PATH (e.g. a scaffolded
     // `bin/` holding a stub CLI); resolved per run, after the scaffold.
     pathPrepend: Array.isArray(meta.path_prepend) ? meta.path_prepend.filter((d) => typeof d === "string" && d) : [],

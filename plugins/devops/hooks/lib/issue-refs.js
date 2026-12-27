@@ -181,8 +181,8 @@ const LEAD_VERBS = [
 const LEAD_FILLERS = [
   'on', 'at', 'with', 'the', 'up', 'now', 'please', 'also',
   'an', 'am', 'mit', 'den', 'die', 'das', 'dem', 'der', 'dir', 'dich', 'um', 'mal', 'bitte',
-  'jetzt', 'noch', 'weiter', 'auch', 'gleich', 'direkt', 'endlich',
-  'issue', 'ticket', 'bug', 'task', 'aufgabe',
+  'jetzt', 'noch', 'weiter', 'auch', 'gleich', 'direkt', 'endlich', 'dann', 'zuerst', 'erst',
+  'als', 'nächstes', 'next', 'then', 'issue', 'ticket', 'bug', 'task', 'aufgabe',
 ];
 
 /** German verb-final requests: "#12 bitte umsetzen", "kannst du #12 fixen?". */
@@ -222,7 +222,7 @@ const NOT_ISSUE_NOUNS = [
   'punkt', 'point', 'option', 'variante', 'variant', 'schritt', 'step', 'versuch', 'attempt',
   'try', 'retry', 'runde', 'round', 'frage', 'question', 'phase', 'stufe', 'level', 'welle', 'wave',
   'zeile', 'line', 'seite', 'page', 'folie', 'slide', 'bild', 'image', 'screenshot', 'platz', 'place',
-  'antwort', 'answer', 'kommentar', 'comment',
+  'antwort', 'answer', 'kommentar', 'comment', 'vorschlag', 'suggestion', 'idee', 'idea', 'befund', 'finding',
 ];
 const NOT_ISSUE_FILLERS = [
   'the', 'now', 'then', 'first', 'please', 'also',
@@ -233,6 +233,9 @@ const NOT_ISSUE_BEFORE_RE = new RegExp(
 /** "#490 mergen" — the German verb-final form of the same. */
 const NOT_ISSUE_AFTER_RE = new RegExp(
   `^(?:\\s+(?:${alt(NOT_ISSUE_FILLERS)}))?\\s+(?:mergen|rebasen|approven)${NOT_WORD_AFTER}`, 'iu');
+/** "aufgabe #2 aus deiner liste": an item of the list in the conversation. */
+const LIST_ITEM_BEFORE_RE = new RegExp(`${NOT_WORD_BEFORE}(?:aufgabe|task|todo|item|nummer|number)[ \\t]*$`, 'iu');
+const LIST_ITEM_AFTER_RE = /^\s+(?:aus|von|in|auf|from|of|on)\s+(?:deiner|meiner|der|unserer|dieser|your|my|the|this)\s+(?:\p{L}+\s+)?(?:liste|aufzählung|übersicht|list|overview)(?!\p{L})/iu;
 /** "nicht an #12 arbeiten", "don't fix #12", "schließ #15 nicht": the user
  *  takes the work away. Never a "nicht" farther off ("geht nicht, siehe #12"). */
 const REFUSED_BEFORE_RE = new RegExp(
@@ -307,13 +310,14 @@ function numberRuns(prose) {
  */
 function issueRefs(message) {
   if (typeof message !== 'string' || !message) return { track: [], ask: [] };
-  const prose = maskNonProse(message);
+  const prose = require('./prompt-clause').foldUmlauts(maskNonProse(message));
   const track = [];
   const mentioned = [];
   for (const run of numberRuns(prose)) {
     const before = prose.slice(Math.max(0, run.start - WINDOW), run.start);
     const after = prose.slice(run.end, run.end + WINDOW);
     if (NOT_ISSUE_BEFORE_RE.test(before) || NOT_ISSUE_AFTER_RE.test(after)) continue;
+    if (LIST_ITEM_BEFORE_RE.test(before) && LIST_ITEM_AFTER_RE.test(after)) continue;
     // A list of 3+ is an enumeration — unless a work verb leads it (R5).
     if (run.size >= MIN_LIST) {
       if (!LEAD_RE.test(before)) continue;

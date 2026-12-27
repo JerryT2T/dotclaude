@@ -503,6 +503,19 @@ describe('setup, disable, status', () => {
     expect(sh('git', ['log', '--format=%s'], claude).stdout).toContain('backup: 2026-10-19');
   });
 
+  it('keeps a hand-made .gitignore beside the allowlist it needs, and says so', () => {
+    const gi = path.join(claude, '.gitignore');
+    fs.writeFileSync(gi, 'mine-1\n');
+    const first = hb.setup(setupOpts());
+    expect(fs.readFileSync(gi, 'utf8')).toBe(hb.renderGitignore());
+    expect(fs.readFileSync(`${gi}.before-backup`, 'utf8')).toBe('mine-1\n');
+    expect(first.lines.join('\n')).toContain('.gitignore.before-backup');
+    fs.writeFileSync(gi, 'mine-2\n');
+    hb.setup(setupOpts());
+    expect(fs.readFileSync(`${gi}.before-backup`, 'utf8')).toBe('mine-1\n');
+    expect(fs.readFileSync(`${gi}.before-backup-1`, 'utf8')).toBe('mine-2\n');
+  });
+
   it('is idempotent: no second repo, no second job, no duplicate commit', () => {
     fs.writeFileSync(path.join(claude, 'CLAUDE.md'), 'rules\n');
     hb.setup(setupOpts());

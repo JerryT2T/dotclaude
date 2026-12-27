@@ -33,12 +33,72 @@ const isLegacy = (p) => path.basename(p).toLowerCase() === LEGACY;
 /** Is `p` a concept state file (either kind)? Accepts both slash styles. */
 const isStateFile = (p) => NAME_RE.test(String(p || '').split(/[\\/]/).pop());
 
-/** File-name key of a page: readable ASCII, plus a hash once anything had to be changed. */
+/**
+ * File-name key of a page: readable ASCII, plus a hash once anything had to be changed.
+ * A page in a folder below docs/concepts/ is named with it: `a/index.html` and `b/index.html` are two concepts.
+ */
 function keyFor(html) {
-  const base = path.posix.basename(normHtml(html)).replace(/\.html$/i, '');
+  const nested = /(?:^|\/)docs\/concepts\/(.+\/[^/]+)$/i.exec(normHtml(html));
+  const base = (nested ? nested[1] : path.posix.basename(normHtml(html))).replace(/\.html$/i, '');
   const safe = base.replace(/[^A-Za-z0-9_-]+/g, '-').slice(0, 60);
   return safe && safe === base ? safe : `${safe || 'page'}-${crypto.createHash('sha1').update(base).digest('hex').slice(0, 8)}`;
 }
+
+/** A page's name below docs/concepts/ (`a/index`), or null for a page directly in it or elsewhere. */
+const nestedOf = (html) => (/(?:^|\/)docs\/concepts\/(.+\/[^/]+)$/i.exec(pageOf(html)) || [])[1] || null;
+const pageOf = (html) => normHtml(html).replace(/\/+$/, '').replace(/(?<=[^/])\.html?$/i, '');
+
+/** Names (`a/index`) of the pages in folders below docs/concepts/. */
+function nestedPages(root) {
+  const out = [];
+  const walk = (rel, depth) => {
+    let ents = [];
+    try { ents = fs.readdirSync(path.join(root || process.cwd(), 'docs', 'concepts', rel), { withFileTypes: true }); } catch { return; }
+    for (const e of ents) {
+      if (e.isDirectory() && depth < 4) walk(`${rel}${e.name}/`, depth + 1);
+      else if (depth && /.\.html?$/i.test(e.name) && !/\.artifact\.html?$/i.test(e.name)) out.push(rel + pageOf(e.name));
+    }
+  };
+  walk('', 0);
+  return out;
+}
+
+/**
+ * Before pages in folders had a store of their own, `shop/index.html` wrote to `index`. That store is still
+ * its store when nothing else can claim it: by the page named in it (`PAGE`, artifact.json), else by the open
+ * concepts, else because no other page has this file name.
+ */
+function ownsOldStore(root, nested, base) {
+  const store = path.join(dirOf(root), 'concepts', base);
+  if (!fs.existsSync(store)) return false;
+  const me = nested.toLowerCase();
+  const same = (n) => Boolean(n) && n.toLowerCase().split('/').pop() === base.toLowerCase();
+  let named = null;
+  try { named = fs.readFileSync(path.join(store, 'PAGE'), 'utf8').trim(); } catch { /* not claimed yet */ }
+  if (!named) try { named = JSON.parse(fs.readFileSync(path.join(store, 'artifact.json'), 'utf8')).page; } catch { /* a bridge concept */ }
+  if (typeof named === 'string' && named) return (nestedOf(named) || '').toLowerCase() === me;
+  if (['.html', '.htm'].some((e) => fs.existsSync(path.join(root || process.cwd(), 'docs', 'concepts', base + e)))) return false;
+  const open = new Set(list(root, { pid: 0 }).map((s) => nestedOf(s.state.html_path)).filter(same).map((n) => n.toLowerCase()));
+  if (open.size) return open.size === 1 && open.has(me);
+  return !nestedPages(root).some((n) => same(n) && n.toLowerCase() !== me);
+}
+
+/**
+ * Folder name of a page's durable store and artifact record below `.claude/concepts/`.
+ * `_store_name` in scripts/concept-server.py is the same rule: change both. A page directly in
+ * docs/concepts/ keeps its plain file name (every store written so far), one in a folder below has its key.
+ * With `root`, a page whose store was written under the plain name keeps that one.
+ */
+function storeName(html, root) {
+  const nested = nestedOf(html);
+  const base = path.posix.basename(pageOf(html));
+  if (!nested) return base;
+  const key = keyFor(`docs/concepts/${nested}`);
+  if (root && !fs.existsSync(path.join(dirOf(root), 'concepts', key)) && ownsOldStore(root, nested, base)) return base;
+  return key;
+}
+
+const storeDir = (root, html) => path.join(dirOf(root), 'concepts', storeName(html, root || process.cwd()));
 
 const pathFor = (root, html) => path.join(dirOf(root), `concept-active.${keyFor(html)}.json`);
 
@@ -149,6 +209,17 @@ function write(statePath, state) {
   try { put(twin, state); } catch { /* next write */ }
 }
 
+/**
+ * Other own files of the same page. A plugin copy up to 0.462.0 named the file after the page alone
+ * (`shop/index.html` → `concept-active.index.json`), so the page's own name does not find it.
+ */
+function otherFiles(root, p, state) {
+  let names = [];
+  try { names = fs.readdirSync(dirOf(root)).filter((n) => NAME_RE.test(n) && !isLegacy(n)); } catch { /* none */ }
+  return names.map((n) => path.join(dirOf(root), n))
+    .filter((f) => path.basename(f) !== path.basename(p) && htmlOf(state) && sameConcept(read(f), state));
+}
+
 /** Open a concept: its own file, and the shared copy now names it. Returns its state path. */
 function open(root, state) {
   fs.mkdirSync(dirOf(root), { recursive: true });
@@ -160,6 +231,7 @@ function open(root, state) {
   const p = pathFor(root, state.html_path);
   put(p, state);
   put(legacyPath(root), state);
+  for (const f of otherFiles(root, p, state)) try { fs.unlinkSync(f); } catch { /* the release drops it */ }
   return p;
 }
 
@@ -181,7 +253,13 @@ function remove(statePath, { owner, port } = {}) {
   }
   try { fs.unlinkSync(p); } catch { /* already gone */ }
   if (state) {
-    for (const twin of htmlOf(state) ? [legacyPath(root), pathFor(root, state.html_path)] : []) {
+    const own = pathFor(root, state.html_path);
+    for (const f of otherFiles(root, p, state)) {
+      const t = path.basename(f) === path.basename(own) ? null : read(f); // the own file: below
+      // An older run of the page goes with it; a newer one belongs to a session that still runs the older copy.
+      if (t && (sameRun(t, state) || !(Date.parse(t.started_at) > Date.parse(state.started_at)))) try { fs.unlinkSync(f); } catch { /* gone */ }
+    }
+    for (const twin of htmlOf(state) ? [legacyPath(root), own] : []) {
       const t = twin === p ? null : read(twin);
       // An own file of an older run of the page goes with it: one page, one concept.
       if (t && sameConcept(t, state) && (sameRun(t, state) || isLegacy(p))) try { fs.unlinkSync(twin); } catch { /* gone */ }
@@ -206,6 +284,6 @@ function pause(statePath, { owner, port, now = Date.now() } = {}) {
 }
 
 module.exports = {
-  LEGACY, NAME_RE, isStateFile, isLegacy, legacyPath, pathFor, keyFor, rootOf, claudePid,
+  LEGACY, NAME_RE, isStateFile, isLegacy, legacyPath, pathFor, keyFor, storeName, storeDir, nestedPages, rootOf, claudePid,
   read, readBeat, list, any, resolve, open, write, remove, pause,
 };

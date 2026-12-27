@@ -249,3 +249,12 @@ describe("work the user takes away, and numbers of other things", () => {
     expect(issueRefs("#12 geht noch nicht").track).toEqual(["12"]);
   });
 });
+
+describe("an item of a list in the conversation is no issue", () => {
+  test.each(["aufgabe #2 aus deiner liste", "mach aufgabe #2 aus deiner liste", "vorschlag #2 umsetzen"])("%j", (p) => {
+    expect(issueRefs(p)).toEqual({ track: [], ask: [] });
+  });
+  test.each(["mach als nächstes #12", "mach zuerst #12", "mach aufgabe #12"])("still tracked: %j", (p) => {
+    expect(issueRefs(p).track).toEqual(["12"]);
+  });
+});

@@ -97,7 +97,7 @@ describe("ship_cleanup — session-worktree final-gate invariant", () => {
     // current === base ("main"), so the legacy checkout path is skipped — the
     // unconditional sync must still fast-forward local main to origin/main.
     await handler({ branch: "feat/topic", base: "main", cwd: CWD, keep: false });
-    expect(gitArgs).toHaveBeenCalledWith(["pull", "--ff-only", "origin", "main"], expect.objectContaining({ cwd: CWD }));
+    expect(gitArgs).toHaveBeenCalledWith(["merge", "--no-overwrite-ignore", "--ff-only", "origin/main"], expect.objectContaining({ cwd: CWD }));
   });
 
   test("local main sync: warns when local base stays behind origin after sync", async () => {

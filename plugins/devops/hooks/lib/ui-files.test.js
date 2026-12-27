@@ -1,4 +1,8 @@
 import { describe, test, expect } from "vitest";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -47,4 +51,18 @@ describe("changedCounts — one diff, code and UI counted", () => {
     const boom = () => { throw new Error("git down"); };
     expect(changedCounts(process.cwd(), "card", "main", boom)).toBeNull();
   });
+});
+
+test("changed files with an umlaut count (git quotes them by default)", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "qa-umlaut-"));
+  const git = (...a) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd: dir, stdio: "ignore" });
+  try {
+    git("init", "-q", "-b", "main");
+    git("commit", "-q", "--allow-empty", "-m", "init");
+    git("checkout", "-q", "-b", "feat/x");
+    fs.writeFileSync(path.join(dir, "größe.css"), "a{}");
+    git("add", "-A"); git("commit", "-q", "-m", "x");
+    fs.writeFileSync(path.join(dir, "menü.css"), "b{}");
+    expect(changedCounts(dir, "card", "main")).toMatchObject({ ui: 2 });
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

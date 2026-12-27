@@ -334,6 +334,13 @@ function handlerFor(tool, C) {
   return null;
 }
 
+/** True when main() would take its fast path (dispatch/idle.js); an MCP call may name a second root and always runs. */
+function idle(hook) {
+  const tool = String(hook.tool_name || '');
+  if (tool === 'AskUserQuestion' || tool === 'Skill' || tool.startsWith('mcp__')) return false;
+  return !require('../lib/run-contract-store').hasState(require('../lib/project-root').projectRoot(hook.cwd || process.cwd()));
+}
+
 /**
  * The hook: the reply runHook sends as additionalContext (`{context}`), or
  * null. Never refuses — PostToolUse only records.
@@ -396,4 +403,4 @@ if (require.main === module) {
   try { require('../lib/hook-input').runHook(main, { event: 'PostToolUse' }); } catch { /* fail open */ }
 }
 
-module.exports = { backlogFinished, recordCard, onAsk, onSkill, onShell, onRelease, onCard, onMcpMerge, main };
+module.exports = { backlogFinished, recordCard, onAsk, onSkill, onShell, onRelease, onCard, onMcpMerge, main, idle };

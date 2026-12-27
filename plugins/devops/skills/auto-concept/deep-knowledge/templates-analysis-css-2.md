@@ -48,6 +48,7 @@
 .an-mini-note { margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--an-tx2); }
 .an-tg { padding: 3px 11px; border-radius: 8px; font-size: 12.5px; font-weight: 700; background: var(--an-s2); color: var(--an-mu); box-shadow: inset 0 0 0 1px var(--an-bd2); }
 .an-tg[aria-pressed="true"] { background: rgba(121,192,255,.16); color: var(--an-b3); box-shadow: inset 0 0 0 1px rgba(121,192,255,.35); }
+html[data-theme="light"] .an-tg[aria-pressed="true"] { color: var(--an-ac); }
 .an-close .an-foot { padding-top: 18px; }
 .an-close .an-go { flex-wrap: wrap; justify-content: flex-end; }
 .an-close-body > .an-link { margin-top: 10px; }
@@ -281,6 +282,22 @@
   [data-analysis] [data-briefing-potential] .an-kpi-v, .an-big { font-size: 56px; }
   [data-analysis] [data-opt] { grid-template-columns: 22px minmax(0, 1fr); }
   [data-analysis] [data-opt-preview] { grid-column: 2; grid-row: 3; }
+  /* a phone column is ~200px inside a bubble: tabs, topic buttons and long German compounds stay inside it */
+  .an-tabs { max-width: 100%; flex-wrap: wrap; }
+  .an-tab { gap: 5px; padding: 7px 8px; }
+  .an-topic { padding: 24px 18px 22px; }
+  .an-go .an-btn, .an-go-ph { min-width: 8.5rem; }
+  .an-bub, .an-ans, .an-topic, .an-sig { overflow-wrap: break-word; hyphens: auto; hyphenate-limit-chars: 14 5 5; }
+}
+
+/* the column keeps its own 14px; the page's 2rem on top left a 390px phone about 200px of text */
+@media (max-width: 600px) {
+  .concept-content:has(section[data-analysis="full"][data-active]) { padding-inline: 1rem; }
+  [data-analysis] [data-decision-mode="yesnoalt"] [data-options] { grid-template-columns: minmax(0, 1fr); }
+  .an-oi { grid-template-columns: 28px minmax(0, 1fr) auto; gap: 8px; padding: 10px; }
+  .an-oi::before { content: none; }
+  .an-bub-me { max-width: 100%; hyphens: auto; }
+  .an-sig-n b, .an-sig-n small { white-space: normal; overflow: visible; overflow-wrap: break-word; }
 }
 
 /* data-viz="sim": controls on top, live outputs below, the formula under every value */

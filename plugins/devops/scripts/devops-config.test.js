@@ -30,6 +30,30 @@ describe("devops-config CLI — wrong-typed hand edits are named, never silent",
     }
   });
 
+  test("set never replaces a file with a typo, and list names it; a BOM is no typo", () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "dc-home-"));
+    try {
+      const file = path.join(home, ".claude", "devops-config.json");
+      fs.mkdirSync(path.dirname(file));
+      const cli = (...a) => spawnSync(process.execPath, [path.resolve(import.meta.dirname, "devops-config.js"), ...a],
+        { cwd: home, encoding: "utf8", windowsHide: true, env: { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CODE_REMOTE: "" } });
+      const broken = '{"cleanup":{"autoClean":false},}';
+      fs.writeFileSync(file, broken);
+      for (const args of [["set", "cleanup.nudgeThreshold", "80"], ["unset", "cleanup.autoClean"]]) {
+        const r = cli(...args, "--global");
+        expect(r.status).toBe(1);
+        expect(r.stderr).toMatch(/not valid JSON, so nothing was changed/);
+      }
+      expect(fs.readFileSync(file, "utf8")).toBe(broken);
+      expect(cli("list").stderr).toMatch(/ignored the whole global file/);
+      fs.writeFileSync(file, '\ufeff{"cleanup":{"autoClean":false}}');
+      expect(cli("set", "cleanup.nudgeThreshold", "80", "--global").status).toBe(0);
+      expect(JSON.parse(fs.readFileSync(file, "utf8"))).toEqual({ cleanup: { autoClean: false, nudgeThreshold: 80 } });
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   test("an unparseable value is reported without a fix", () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), "dc-home-"));
     const proj = fs.mkdtempSync(path.join(os.tmpdir(), "dc-proj-"));

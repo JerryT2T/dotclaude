@@ -3,7 +3,8 @@
     "dotclaude": {
       "command": "node",
       "args": ["${CLAUDE_PLUGIN_ROOT}/mcp-server/index.js"],
-      "cwd": "${CLAUDE_PLUGIN_ROOT}"
+      "cwd": "${CLAUDE_PLUGIN_ROOT}",
+      "timeout": 8400000
     }
   }
 }

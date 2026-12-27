@@ -103,9 +103,9 @@ a hard gate), so automatic execution carries no risk of blocking workflows.
 ### 1. /do-ship — Pre-PR Code Review (Step 2, Quality Gates)
 
 **When:** After build + lint + tests pass, before commit/push/PR.
-**Skill:** `/codex:rescue` (delegates diff review to Codex).
+**Call:** `scripts/codex-safe.sh`
 **Behavior:**
-- **Automatically run** `/codex:rescue` with the diff as context for independent code review
+- **Automatically run** `codex-safe.sh` with the diff as context for independent code review
 - Evaluate findings:
   - No findings / clean → continue pipeline
   - Auto-fixable (typos, missing imports, style) → fix inline, continue
@@ -118,10 +118,10 @@ systematically. Tests verify behavior; Codex reviews design and logic.
 ### 2. /auto-fix — Rescue on Unclear Root Cause (Step 6, Decision)
 
 **When:** Root cause analysis yields no clear result after investigation.
-**Skill:** `/codex:rescue`
+**Call:** `scripts/codex-safe.sh`
 **Behavior:**
 - After Step 5 (Root cause analysis), if root cause is unclear
-- **Automatically invoke** `/codex:rescue` — do not ask the user first
+- **Automatically invoke** `codex-safe.sh` — do not ask the user first
 - Codex investigates independently with fresh context
 - Results feed back into the decision matrix
 - Continue with hypothesis approach in parallel while Codex works
@@ -131,9 +131,9 @@ systematically. Tests verify behavior; Codex reviews design and logic.
 ### 3. QA Agent — Codex Review
 
 **When:** QA agent runs verification on changes.
-**Skill:** `/codex:rescue`
+**Call:** `scripts/codex-safe.sh`
 **Behavior:**
-- **Automatically run** `/codex:rescue` when QA detects high-risk
+- **Automatically run** `codex-safe.sh` when QA detects high-risk
   or complex changes (multi-file, architectural, security-sensitive)
 - For simple changes (single file, trivial fix) → skip Codex, standard QA only
 - Findings included in QA_RESULT output under `codex_review`
@@ -143,7 +143,7 @@ systematically. Tests verify behavior; Codex reviews design and logic.
 ### 4. Research Agent — Parallel Delegation
 
 **When:** Research topic has multiple independent angles.
-**Skill:** `/codex:rescue`
+**Call:** `scripts/codex-safe.sh`
 **Behavior:**
 - Research agent **automatically delegates** 1-2 sub-questions to Codex when
   the topic breaks into 3+ independent angles

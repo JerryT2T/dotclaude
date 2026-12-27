@@ -13,7 +13,7 @@ const mod = (name, dir) => ({ name, file: path.join(HOOKS, dir, `${name}.js`) })
 describe('dispatch/idle', () => {
   it('every IDLE_CAPABLE module exports idle()', () => {
     for (const name of IDLE_CAPABLE) {
-      const dir = name.startsWith('post.') ? 'post-tool-use' : 'pre-tool-use';
+      const dir = { post: 'post-tool-use', prompt: 'user-prompt-submit' }[name.split('.')[0]] || 'pre-tool-use';
       expect(typeof require(mod(name, dir).file).idle).toBe('function');
     }
   });

@@ -343,8 +343,27 @@ function closeoutGoButtons() {
 function closeoutGoOffered(go) {
   return typeof stageCloseoutOffers === 'function' ? stageCloseoutOffers(go) : go !== 'stage';
 }
+// The session died during the close-out: "Wird abgearbeitet …" would be untrue,
+// and the status line that says so is hidden here. Only the wording changes
+// (the state stays `running`), so it goes back once somebody answers.
+function paintCloseoutOwnerGone(sheet) {
+  if (sheet.dataset.finalizeState !== 'running') return;
+  const gone = typeof _ownerGone !== 'undefined' && _ownerGone === true;
+  if (gone === (sheet.dataset.ownerGone === '1')) return;
+  if (gone) sheet.dataset.ownerGone = '1'; else delete sheet.dataset.ownerGone;
+  sheet.querySelectorAll('.hint[data-finalize-state]').forEach(el => {
+    el.hidden = el.dataset.finalizeState !== (gone ? 'stalled' : 'running');
+  });
+  closeoutGoButtons().filter(btn => !btn.hidden).forEach(btn => {
+    const label = btn.querySelector('[data-closeout-btn-label]');
+    const icon = btn.querySelector('[data-closeout-btn-icon]');
+    if (label) label.textContent = btn.dataset[gone ? 'labelStalled' : 'labelRunning'] || '';
+    if (icon) icon.textContent = gone ? '⚠' : '⏳';
+  });
+}
 function updateCloseoutButton() {
   const sheet = document.getElementById('closeout-sheet');
+  if (sheet) paintCloseoutOwnerGone(sheet);
   if (!sheet || sheet.dataset.finalizeState) return;
   const conn = document.getElementById('connection-status');
   const offline = !!conn && conn.dataset.state === 'disconnected';
@@ -378,6 +397,7 @@ function setCloseoutButtonState(state, which) {
     return;
   }
   sheet.dataset.finalizeState = state;
+  delete sheet.dataset.ownerGone;
   if (which) sheet.dataset.go = which;
   const go = sheet.dataset.go || 'no';
   const done = document.getElementById('closeout-close');

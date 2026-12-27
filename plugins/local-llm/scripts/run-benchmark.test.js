@@ -64,4 +64,34 @@ describe('run-benchmark next to a game', () => {
     expect(seen).not.toContain('/api/v1/openai/chat/completions');
     expect(fs.existsSync(path.join(home, '.claude', 'cache', 'local-llm-benchmark.json'))).toBe(false);
   });
+
+  it('judges a reasoning model with the token limit local_generate gives it', async () => {
+    const code = [
+      'interface User { id: string; email: string; name: string; createdAt: Date }',
+      'function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }',
+      'function mergeSorted(a: number[], b: number[]): number[] { return [...a, ...b].sort((x, y) => x - y); }',
+    ];
+    server = http.createServer((req, res) => {
+      let raw = '';
+      req.on('data', (c) => { raw += c; });
+      req.on('end', () => {
+        const answer = (o) => res.end(JSON.stringify(o));
+        if (!raw) { answer({ workspace: [{ chatModel: 'm' }] }); return; }
+        const { max_tokens: max, messages } = JSON.parse(raw);
+        const text = code[['`User`', 'debounce', 'mergeSorted'].findIndex((w) => messages[1].content.includes(w))];
+        const cut = max < 2000; // 2000 tokens of thinking come first
+        answer({ choices: [{ message: { content: cut ? '<think>\nhm' : `<think>\nhm\n</think>\n${text}` }, finish_reason: cut ? 'length' : 'stop' }] });
+      });
+    });
+    await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
+    const cfg = path.join(home, '.claude', 'local-llm', 'config.json');
+    fs.mkdirSync(path.dirname(cfg), { recursive: true });
+    fs.writeFileSync(cfg, JSON.stringify({ anythingllm: { apiKey: 'k', baseUrl: `http://127.0.0.1:${server.address().port}` } }));
+    await new Promise((r) => {
+      spawn(process.execPath, [path.join(__dirname, 'run-benchmark.js')], {
+        env: { ...process.env, HOME: home, USERPROFILE: home, DOTCLAUDE_GOVERNOR_HOME: home }, cwd: home, stdio: 'ignore', windowsHide: true,
+      }).on('close', r);
+    });
+    expect(JSON.parse(fs.readFileSync(path.join(home, '.claude', 'cache', 'local-llm-benchmark.json'), 'utf8')).tier).toBe('high');
+  });
 });

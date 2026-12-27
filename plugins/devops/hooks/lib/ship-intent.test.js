@@ -52,7 +52,7 @@ describe("ship-intent", () => {
       "is resolved with `ls | head -1`, which picks the oldest cache dir. Fix: prefer the marketplace clone.")).toBe(false);
     expect(isShipIntent("Ship trotzdem — mit skipChecks, die roten Befunde landen als Issue.")).toBe(true);
     expect(isShipIntent("/do-ship " + "x".repeat(400))).toBe(true);
-    expect(isShipIntent("x".repeat(KEYWORD_MAX_CHARS - 8) + " ship it")).toBe(true);
+    expect(isShipIntent("x".repeat(KEYWORD_MAX_CHARS - 9) + ", ship it")).toBe(true);
     expect(isShipIntent("x".repeat(KEYWORD_MAX_CHARS) + " ship it")).toBe(false);
   });
 
@@ -164,8 +164,6 @@ describe("parseShipRequest — target channel", () => {
     "ship und nie auf stable",
     "ship it, never to stable",
     "ship without promoting to stable",
-    "ship to stable, not yet",
-    "ship to stable — lieber nicht",
     "/do-ship not stable",
     "/do-ship nicht stable",
   ])("negated channel → plain ship to alpha: %s", (p) => {
@@ -173,7 +171,7 @@ describe("parseShipRequest — target channel", () => {
   });
 
   test("negated channel without a ship keyword → no order at all", () => {
-    for (const p of ["nicht auf stable heben", "auf stable heben, lieber nicht", "don't promote to stable", "kein stable"]) {
+    for (const p of ["nicht auf stable heben", "auf stable heben, lieber nicht", "don't promote to stable", "kein stable", "ship to stable, not yet", "ship to stable — lieber nicht"]) {
       expect(parseShipRequest(p), p).toMatchObject({ promote: false, channel: null });
     }
     // a negated slash channel falls back to a bare promotion — do-ship asks
@@ -268,5 +266,74 @@ describe("a short prompt that talks about a ship is no order", () => {
   test("a mere \"ok\" before the ship names no work to do first", () => {
     for (const p of ["ok dann ship", "kein Problem, dann shippen"]) expect(isDeferredShip(p), p).toBe(false);
     expect(isDeferredShip("noch nicht shippen, erst den bug fixen, dann ship")).toBe(true);
+  });
+});
+
+describe("an order in dictated words is a ship", () => {
+  test.each([
+    "warum nicht gleich shippen? mach das", "why not ship it now? do it", "ship das nicht erst morgen, sondern jetzt",
+    "ship it today not tomorrow", "don't ask again just ship it", "when the tests are green ship it", "wie gestern shippen",
+    "keine fragen mehr einfach shippen", "nicht nochmal testen einfach shippen", "nein einfach shippen",
+    "bitte nicht vergessen zu shippen", "ohne zu fragen shippen", "bitte einen pr erstellen", "mach bitte einen pr", "mach /do-ship",
+    "ship und mach morgen weiter", "können wir das jetzt shippen", "I want you to ship it", "ship punkt 1, punkt 2 nicht",
+    "das kann rein, danke", "merge it into main please", "ab damit nach main", "wir shippen das jetzt",
+    "hör auf zu fragen und ship das", "wenn du fertig bist, shippen", "das kannst du raushauen",
+  ])("%j", (p) => expect(parseShipRequest(p)).toMatchObject({ ship: true, promote: false }));
+});
+
+// Each of these merged unasked: dictation drops the "?" and the comma.
+describe("asked, put off, taken back or told: no ship", () => {
+  test.each([
+    "sollen wir das shippen", "should we ship this now", "kann ich das shippen", "is it safe to ship it", "bist du bereit zu shippen",
+    "ship das, aber erst morgen", "shippen wir das nicht erst morgen", "ship it next week", "shippen, lieber doch nicht", "ship das nein warte",
+    "ship das erst wenn ich ja sage", "ship it once i say so", "wenn ich ok sage dann ship", "ship das nicht jetzt sondern heute abend",
+    "bevor wir das shippen, teste die app", "falls wir shippen sag bescheid", "tell me when you ship it", "prüf ob wir shippen können",
+    "ohne jetzt zu shippen", "fix it without having to ship", "ich wollte gerade shippen", "der andere thread soll das shippen",
+    "nichts shippen", "ship abbrechen", "stopp den ship", "ship oder nicht", "warum nicht shippen? mach das nicht",
+    "bitte nicht den anderen branch einfach shippen", "shippen bitte nicht in dem zustand",
+    "das kann rein technisch nicht funktionieren", "ab damit in den müll", "merge it into one component", "den alten code raushauen",
+    "bilder als webp ausliefern", "wir shippen zu viel javascript", "ship a smaller bundle", "hat der do-ship das gemacht",
+    "in /do-ship fehlt ein check", "add ship images",
+  ])("%j", (p) => expect(parseShipRequest(p).ship).toBe(false));
+
+  test.each(["sollen wir auf stable heben", "wann auf stable heben", "bevor wir auf stable heben teste nochmal",
+    "auf stable heben, aber erst morgen", "der agent soll auf stable heben", "erst wenn ich ok sage auf stable heben",
+    "ready to promote to stable"])("no promotion: %j", (p) => expect(parseShipRequest(p).promote).toBe(false));
+});
+
+// Words the parser does not know next to an order: the model decides, nothing is mandated.
+describe("not clearly an order: a hint, never a mandate", () => {
+  test.each(["bitte nicht /promote stable ausführen", "wieso hast du /promote stable gemacht", "auf stable heben finde ich zu früh",
+    "promote stable please don't", "auf stable heben, aber erst naechste woche", "ship uebermorgen", "ship spaeter", "muessen wir das shippen",
+    "ship heute nicht", "vergiss das shippen", "ship it when legal approves", "mach mal nen pr template",
+    "die reihenfolge ist testen dann shippen", "schreib in die readme ship it", "the app ships and we ship it with node",
+    "ship kinetiq", "noch eine woche beta dann auf stable heben", "der /promote stable knopf ist grau"])("%j", (p) => {
+    expect(parseShipRequest(p)).toMatchObject({ ship: false, promote: false, channel: null });
+  });
+  test("an unclear order carries the hint, a refusal does not", () => {
+    expect(parseShipRequest("ship it when legal approves").hint).toBe(true);
+    expect(parseShipRequest("auf stable heben finde ich zu früh").hint).toBe(true);
+    expect(parseShipRequest("fix the header, ship at the end").hint).toBe(true);
+    expect(parseShipRequest("bau das und ship am ende").hint).toBe(true);
+    expect(parseShipRequest("ship am montag").hint).toBeUndefined();
+    expect(parseShipRequest("nicht auf stable heben").hint).toBeUndefined();
+  });
+  test.each(["ship komplett durch", "ship los gehts", "nicht so lange testen einfach shippen", "ship den login fix",
+    "Ship trotzdem — mit skipChecks, die roten Befunde landen als Issue."])("order: %j", (p) => {
+    expect(parseShipRequest(p)).toMatchObject({ ship: true, promote: false });
+  });
+  test.each(["jetzt /promote stable", "bitte /promote stable ausführen", "naechster schritt: auf stable heben"])("promotion: %j", (p) => {
+    expect(parseShipRequest(p)).toMatchObject({ promote: true, channel: "stable" });
+  });
+});
+
+// A card button sends its prompt as the user's message: it must stay a mandate.
+describe("card buttons that ship", () => {
+  test("every Ship / Promote button prompt is an order", async () => {
+    const { BUTTONS } = await import("../../mcp-server/lib/card-widget.js");
+    const prompts = Object.values(BUTTONS).flatMap((l) => Object.values(l).flat()).map((b) => b.prompt || "")
+      .filter((p) => /^(?:ship|promote)\b|(?:dann|then)[^.]* ship\.$/i.test(p));
+    expect(prompts.length).toBeGreaterThan(8);
+    for (const p of prompts) expect(isShipIntent(p), p).toBe(true);
   });
 });

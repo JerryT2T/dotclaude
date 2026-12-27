@@ -78,7 +78,7 @@ const status = dir => raw(dir, ["status", "--porcelain", "--untracked-files=all"
 
 describe("restoreIncomingTree — a fast-forward that died mid-checkout", { timeout: SPAWN_TEST_MS }, () => {
   test("puts back what the merge wrote, keeps the user's work, names what matches neither side", () => {
-    const { dir, run, preHead, gitDir } = makeRepo(
+    const { dir, run, preHead } = makeRepo(
       {
         "keep.txt": "keep\n", "mod.txt": "old mod\n", "rewrite.txt": "old rewrite\n",
         "del.txt": "to delete\n", "race.txt": "old race\n", "user.txt": "user base\n",
@@ -90,15 +90,13 @@ describe("restoreIncomingTree — a fast-forward that died mid-checkout", { time
     );
     // The shape the killed merge left: written, unlinked mid-rewrite, the
     // source's deletion applied, a new file on disk, a new file not reached
-    // yet, a stale lock — plus the user's own edit elsewhere, and an incoming
+    // yet — plus the user's own edit elsewhere, and an incoming
     // path someone edited meanwhile.
     put(dir, {
       "mod.txt": "new mod\n", "rewrite.txt": null, "del.txt": null, "add.txt": "added\n",
       "nested/deep/new.txt": null, "race.txt": "typed during the merge\n", "user.txt": "user edit\n",
     });
-    fs.writeFileSync(path.join(gitDir, "index.lock"), "");
 
-    expect(R.releaseKilledIndexLock({ gitDir, startedAt: Date.now() - 1000, timedOut: true })).toBe("removed");
     const rec = R.restoreIncomingTree({ run, top: dir, preHead, source: "main" });
 
     expect(rec.error).toBeUndefined();
@@ -115,7 +113,6 @@ describe("restoreIncomingTree — a fast-forward that died mid-checkout", { time
     expect(bytes(dir, "user.txt")).toBe("user edit\n");
     expect(status(dir)).toEqual([" M race.txt", " M user.txt"]);
     expect(sh(dir, ["rev-parse", "HEAD"])).toBe(preHead);
-    expect(exists(gitDir, "index.lock")).toBe(false);
   });
 
   test("a directory the merge created for a new file goes with it", () => {
@@ -158,89 +155,6 @@ describe("restoreIncomingTree — a fast-forward that died mid-checkout", { time
   test("an unreadable source is reported, not guessed at", () => {
     const { dir, run, preHead } = makeRepo({ "a.txt": "a\n" }, { "a.txt": "A\n" });
     expect(R.restoreIncomingTree({ run, top: dir, preHead, source: "no-such-ref" }).error).toBe("incoming diff unreadable");
-  });
-});
-
-describe("releaseKilledIndexLock — only the killed child's lock", { timeout: SPAWN_TEST_MS }, () => {
-  const withLock = (mtimeMs) => {
-    const { gitDir } = makeRepo({ "a.txt": "a\n" }, { "a.txt": "A\n" });
-    const lock = path.join(gitDir, "index.lock");
-    fs.writeFileSync(lock, "");
-    if (mtimeMs) fs.utimesSync(lock, mtimeMs / 1000, mtimeMs / 1000);
-    return { gitDir, lock };
-  };
-
-  test("a lock written after the merge started, after a timeout → removed", () => {
-    const { gitDir, lock } = withLock();
-    expect(R.releaseKilledIndexLock({ gitDir, startedAt: Date.now() - 500, timedOut: true })).toBe("removed");
-    expect(fs.existsSync(lock)).toBe(false);
-  });
-
-  test("a lock older than the merge is someone else's", () => {
-    const startedAt = Date.now();
-    const { gitDir, lock } = withLock(startedAt - 60_000);
-    expect(R.releaseKilledIndexLock({ gitDir, startedAt, timedOut: true })).toBe("held");
-    expect(fs.existsSync(lock)).toBe(true);
-  });
-
-  test("git cleans its own lock on a normal failure — a lock then is someone else's", () => {
-    const { gitDir, lock } = withLock();
-    expect(R.releaseKilledIndexLock({ gitDir, startedAt: Date.now() - 500, timedOut: false })).toBe("held");
-    expect(fs.existsSync(lock)).toBe(true);
-  });
-
-  test("no lock → absent", () => {
-    const { gitDir } = makeRepo({ "a.txt": "a\n" }, { "a.txt": "A\n" });
-    expect(R.releaseKilledIndexLock({ gitDir, startedAt: Date.now(), timedOut: true })).toBe("absent");
-  });
-
-  // AUD-039: a lock the session's own git took in the kill gap is newer than
-  // the merge start too — only one that sits still is the killed child's.
-  // The live writer acts inside the settle wait itself (the injected `sleep`):
-  // a child process writing on a timer lost that race on a loaded machine.
-  test("a lock still being written during the settle window → held, left in place (AUD-039)", () => {
-    const { gitDir, lock } = withLock();
-    const sleep = () => fs.appendFileSync(lock, "x");
-    expect(R.releaseKilledIndexLock({ gitDir, startedAt: Date.now() - 500, timedOut: true, sleep })).toBe("held");
-    expect(fs.existsSync(lock)).toBe(true);
-  });
-
-  test("a lock that vanishes during the settle window → held, not reported free (AUD-039)", () => {
-    const { gitDir, lock } = withLock();
-    const sleep = () => fs.unlinkSync(lock);
-    expect(R.releaseKilledIndexLock({ gitDir, startedAt: Date.now() - 500, timedOut: true, sleep })).toBe("held");
-  });
-
-  test("a lock replaced during the settle window (same size, new inode) → held (AUD-039)", () => {
-    const { gitDir, lock } = withLock();
-    const sleep = () => { fs.unlinkSync(lock); fs.writeFileSync(lock, ""); };
-    expect(R.releaseKilledIndexLock({ gitDir, startedAt: Date.now() - 500, timedOut: true, sleep })).toBe("held");
-    expect(fs.existsSync(lock)).toBe(true);
-  });
-
-  test("the default settle window is ~1.5 s and a still lock is removed after it (AUD-039)", () => {
-    expect(R.LOCK_SETTLE_MS).toBe(1500);
-    const { gitDir, lock } = withLock();
-    const t0 = Date.now();
-    expect(R.releaseKilledIndexLock({ gitDir, startedAt: Date.now() - 500, timedOut: true })).toBe("removed");
-    expect(Date.now() - t0).toBeGreaterThanOrEqual(1400);
-    expect(fs.existsSync(lock)).toBe(false);
-  });
-});
-
-describe("headState", { timeout: SPAWN_TEST_MS }, () => {
-  test("unchanged, completed (the merge landed before it was stopped), moved", () => {
-    const { dir, run, preHead } = makeRepo({ "a.txt": "a\n" }, { "a.txt": "A\n" });
-    expect(R.headState(run, preHead, "main")).toBe("unchanged");
-
-    sh(dir, ["merge", "-q", "--ff-only", "main"]);
-    expect(R.headState(run, preHead, "main")).toBe("completed");
-
-    sh(dir, ["reset", "-q", "--hard", preHead]);
-    put(dir, { "own.txt": "own\n" });
-    sh(dir, ["add", "-A"]);
-    sh(dir, ["commit", "-q", "-m", "own work, not the source"]);
-    expect(R.headState(run, preHead, "main")).toBe("moved");
   });
 });
 

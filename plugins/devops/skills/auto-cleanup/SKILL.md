@@ -204,7 +204,7 @@ is excluded from ALL subsequent steps — classification, recommendations, AND c
      squash).
    - For a `clean` session that is ahead, additionally run the **own-content
      check** Step 3 already prescribes for branches (two-dot diff, status `A`
-     files — `deep-knowledge/investigation.md` § Worktrees): `own_content: true`
+     files — `deep-knowledge/investigation.md` § Aktive Session): `own_content: true`
      when the commits carry files main does not have, else `false` (content is
      fully in main via squash). Display it as an informational badge, never as a lock.
    - For `has-changes`: collect counts (modified, added, untracked files) and
@@ -358,8 +358,10 @@ delete here. Record every removal (name, kind, proof) — the completion card
 lists them all.
 
 **8b — Ambiguous items → ONE page.** Zero ambiguous items → no page, go to
-Step 11. Otherwise invoke `Skill("devops:auto-concept")` once, with the repo
-context and the items; read `deep-knowledge/page-structure.md` first for the
+Step 11. One or more, **also a single branch** → invoke
+`Skill("devops:auto-concept")` once before the card, with the repo context and
+the items: an `open` question on the card is no substitute, a yes to it never
+reaches the gate. Read `deep-knowledge/page-structure.md` first for the
 shape (one topic per branch: a short analysis, the facts, a recommendation and
 the decision options `Integrieren` / `Neu umsetzen` / `Entfernen` / `Behalten`,
 the verdict's option recommended). Never a second page per group, never a repo-health
@@ -405,7 +407,8 @@ delete and no worktree removal before it is in context:
 ## Step 11 — Completion Card
 
 Trigger this step when the run is **done** — the autonomous removal finished
-and, if a page exists, the user closed it or the last submit was processed.
+and, if a page exists, the user closed it or the last submit was processed. Ambiguous items and
+no page yet → back to Step 8b, no card.
 
 Call `mcp__plugin_devops_dotclaude__render_completion_card`:
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook prompt.issue.detect
- * @version 0.6.0
+ * @version 0.7.0
  * @event UserPromptSubmit
  * @plugin devops
  * @description Detect issue references in user messages. Only a request to
@@ -36,6 +36,25 @@ const BRANCH_ISSUE_RE = /^(?:feat|fix|chore|docs)\/(?!\d{4}-\d{2}-)(\d+)[-/]/;
 /** A branch named in the prose — its own token, not a path segment
  *  (plugins/devops/docs/…) and not a date (docs/2026-09-26-plan.md). */
 const PROMPT_BRANCH_RE = /(?<![\p{L}\p{N}_./\\-])((?:feat|fix|chore|docs)\/(?!\d{4}-\d{2}-)([1-9]\d*)[-/][\p{L}\p{N}_./-]*)/iu;
+
+/** Hosts with no GitHub issues behind them; an own GitHub Enterprise host stays in. */
+const OTHER_FORGE_RE = /(?:^|[@/.])(?:gitlab|bitbucket|codeberg|gitea|dev\.azure|visualstudio|sr\.ht)\b/i;
+
+/** Can this remote have GitHub issues? A local path or another forge cannot. */
+function mayHaveGithubIssues(remote) {
+  const host = /^(?:[a-z][a-z+]*:\/\/)([^/]+)/i.exec(remote) || /^((?:[^@/\s]+@)?[\w-]+(?:\.[\w-]+)*[\w-]):(?![\\/])/.exec(remote);
+  // A one-letter "host" is a Windows drive, file:// has none.
+  return Boolean(host) && !/^file:/i.test(remote) && host[1].length > 1 && !OTHER_FORGE_RE.test(host[1]);
+}
+
+/** The question in the language this prompt is answered in, quotes included. */
+function question(hook, issues) {
+  let lang = 'en';
+  try {
+    lang = require('../lib/locale').promptLocale(hook.session_id, hook.prompt || '', { cwd: hook.cwd });
+  } catch { /* English */ }
+  return lang === 'de' ? `"Arbeitest du an Issue ${issues}?"` : `"Are you working on issue ${issues}?"`;
+}
 
 function readList(file) {
   try {
@@ -130,7 +149,8 @@ process.stdin.on('end', () => {
       } catch { remote = ''; }
       // No git or no remote: there is no issue list to match against, so the
       // match_issues instruction would only cost context (#996).
-      if (!remote) return;
+      // The same for a remote that is no GitHub repository.
+      if (!remote || !mayHaveGithubIssues(remote)) return;
       let issues = null;
       try { issues = readCache(remote); } catch { /* unreadable cache: fall back to the tool */ }
       if (issues) {
@@ -139,7 +159,7 @@ process.stdin.on('end', () => {
           process.stdout.write(
             `No explicit issue reference in the prompt, but open issue #${best.number} ` +
             `("${best.title}") matches it (confidence ${best.confidence.toFixed(2)}). ` +
-            `Ask the user: "Arbeitest du an Issue #${best.number} (${best.title})?" ` +
+            `Ask the user: ${question(hook, `#${best.number} (${best.title})`)} ` +
             `If confirmed, set it to "In Progress" on the project board and, when the ` +
             `work is complete, update it like a tracked issue in the completion flow. ` +
             `If declined, proceed without issue context.\n`
@@ -155,7 +175,7 @@ process.stdin.on('end', () => {
         `MCP tool with the user's message as query and cwd ` +
         `"${hook.cwd || process.cwd()}" to find potentially ` +
         `related open issues. If a match with high confidence is found, ` +
-        `ask the user: "Arbeitest du an Issue #N (Title)?" ` +
+        `ask the user: ${question(hook, '#N (Title)')} ` +
         `If confirmed, set to "In Progress" on the project board. ` +
         `If no match or low confidence, proceed without issue context.\n`
       );
@@ -208,7 +228,7 @@ process.stdin.on('end', () => {
       : `Current branch references issue ${unaskedList}.`;
   process.stdout.write(
     `${lead} ` +
-    `Ask the user: "Arbeitest du an Issue ${unaskedList}?" ` +
+    `Ask the user: ${question(hook, unaskedList)} ` +
     `If confirmed, set to "In Progress" on the project board and, when the ` +
     `work is complete, update it like a tracked issue in the completion flow. ` +
     `If declined, do not track and do not ask again.\n`

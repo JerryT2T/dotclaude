@@ -131,7 +131,13 @@ function installConceptArtifact(win, opts) {
   // Published from a Claude Project thread: no wake reaches a thread, not even a
   // comment wake that reports `sent` (2026-12-18), so the hint shows after every submit.
   var THREAD = Boolean(opts && opts.thread);
-  if (!claude || typeof claude.use !== 'function' || typeof win.fetch !== 'function') return null;
+  // Tells the engine that no answer can be stored here, so it never says
+  // "connecting" or "please send again" (`panel.submit_no_store`).
+  function noStore() {
+    win.__conceptNoStore = true;
+    try { if (typeof win.renderPanelStatus === 'function') win.renderPanelStatus(); } catch (e) { /* the next beat paints it */ }
+  }
+  if (!claude || typeof claude.use !== 'function' || typeof win.fetch !== 'function') { noStore(); return null; }
   var doc = win.document || null;
   var realFetch = win.fetch.bind(win);
   var SUBS = 'submissions';
@@ -155,7 +161,7 @@ function installConceptArtifact(win, opts) {
   function getDb() {
     if (!dbPromise) {
       dbPromise = Promise.resolve().then(function () { return claude.use('db'); })
-        .then(function (d) { db = d || null; if (db) startLive(); return db; }, function () { return null; });
+        .then(function (d) { db = d || null; if (db) startLive(); else noStore(); return db; }, function () { noStore(); return null; });
     }
     return dbPromise;
   }
@@ -223,6 +229,34 @@ function installConceptArtifact(win, opts) {
         doc.body.appendChild(el);
       }
       el.textContent = NO_WAKE_HINT;
+      placeHint();
+      if (!hintWatch && typeof win.MutationObserver === 'function') {
+        hintWatch = new win.MutationObserver(function () { placeHint(); setTimeout(placeHint, 400); });   // 400: the panel slides
+        hintWatch.observe(doc.body, { attributes: true, attributeFilter: ['class'] });
+        win.addEventListener('resize', placeHint);
+      }
+    } catch (e) { /* display only */ }
+  }
+  // Never over the run bar: a design page and an open panel show it at the very bottom.
+  var hintWatch = null;
+  function placeHint() {
+    try {
+      var el = doc.getElementById('devops-no-wake-hint');
+      if (!el || typeof el.getBoundingClientRect !== 'function') return;
+      el.style.bottom = '16px';
+      ['#panel-status', '#journey', '#submitted-toast'].forEach(function (sel) {
+        var o = doc.querySelector(sel);
+        var a = el.getBoundingClientRect();
+        var b = o && o.getBoundingClientRect();
+        if (!b || !b.height || b.right <= a.left || b.left >= a.right || b.bottom <= a.top || b.top >= a.bottom) return;
+        el.style.bottom = Math.round(win.innerHeight - b.top + 8) + 'px';
+      });
+    } catch (e) { /* display only */ }
+  }
+  function hideNoWakeHint() {
+    try {
+      var el = doc && typeof doc.getElementById === 'function' ? doc.getElementById('devops-no-wake-hint') : null;
+      if (el && typeof el.remove === 'function') el.remove();
     } catch (e) { /* display only */ }
   }
   function reply(status, body) {
@@ -537,6 +571,8 @@ function installConceptArtifact(win, opts) {
     var list = (snap.docs || []).map(function (x) { return x.data(); });
     var before = subsCache;
     subsCache = list;
+    // Picked up: "no reaction?" has its answer.
+    if (!list.some(function (d) { return d && d.submitted !== false && !d._picked_up_at && !d._processed_at; })) hideNoWakeHint();
     if (subsBoot) {
       subsBoot = false;
       // A reload while a sent round waits: the hint stays while nobody picked it up and no wake was confirmed.
@@ -612,6 +648,8 @@ function installConceptArtifact(win, opts) {
   function startLive() {
     if (started || !db) return;
     started = true;
+    win.__conceptStored = true;   // the engine: saved in the store, there is no bridge to wait for
+    try { if (typeof win.renderPanelStatus === 'function') win.renderPanelStatus(); } catch (e) { /* the next beat paints it */ }
     subscribeDrafts();
     subscribeSubs();
     subscribeLegacy();

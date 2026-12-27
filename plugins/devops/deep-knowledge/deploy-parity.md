@@ -36,7 +36,7 @@ that failure in front of the merge.
    other worktrees that merely look stale (an unmounted drive).
 
 One budget covers install + build: `deployParity.timeoutSec` (default 600 s),
-separate from `ship_build`'s 120 s per-step ceiling. On timeout the whole
+separate from `ship_build`'s 300 s per-step ceiling. On timeout the whole
 process tree is killed.
 
 ## Detector table (first match wins)

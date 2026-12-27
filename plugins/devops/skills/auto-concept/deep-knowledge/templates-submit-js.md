@@ -11,6 +11,10 @@ let _submittedAt = 0;
 // and the user sees re-enabled buttons on the still-active old iteration.
 let _submittedReloadCounter = null;
 let _submitInFlight = false;
+let _emptyRefused = false;   // the unchanged-submit question could not be asked in a dialog
+// The sent round never reached the bridge and waits in the local queue: the
+// page then says so instead of "Rethinking" (nobody is thinking about it yet).
+let _submitQueued = false;
 // Action picked at submit time ("iterate" | "implement"). Drives whether
 // the third progress step ("Implementierung abgeschlossen") is shown.
 // Reset on restorePanelToReady.
@@ -55,8 +59,20 @@ async function submitWithAction(action, extra) {
   // the point of the click (its start control / "Nächste Etappe ›" is the
   // one deliberate step).
   if (!_userInteracted && action !== 'implement' && action !== 'next-stage') {
-    if (!window.confirm('{{panel.empty_iterate_confirm}}')) return;
+    const asked = Date.now();
+    if (!_emptyRefused && !window.confirm('{{panel.empty_iterate_confirm}}')) {
+      // A frame that may not open dialogs (artifact viewer) answers "no" at
+      // once, unasked: the button then did nothing at all. Ask on the page
+      // instead; the second click sends.
+      if (Date.now() - asked < 40) {
+        _emptyRefused = true;
+        showSubmitWarning('{{panel.empty_iterate_again}}', true);
+      }
+      return;
+    }
   }
+  // Outside the block: the first click may count as an interaction by now.
+  if (typeof _emptyRefused !== 'undefined' && _emptyRefused) { _emptyRefused = false; clearSubmitWarning(); }
 
   _submitInFlight = true;
 
@@ -138,15 +154,17 @@ async function submitWithAction(action, extra) {
     // Not queued: the bridge would refuse it on every retry. The user's input
     // stays in the page's draft; hand the panel back and say why.
     restorePanelToReady();
-    showSubmitWarning('{{panel.submit_closeout_running}}');
+    showSubmitWarning('{{panel.submit_closeout_running}}', true);
   } else if (!durable) {
     // Keep a local copy first, whatever went wrong.
     _guardedSetItem(STORAGE_KEY + '-pending', JSON.stringify(data));
-    if (transportFailed) {
+    if (transportFailed && !window.__conceptNoStore) {
       // Offline / bridge down. This case self-heals — retryPendingSubmission()
       // fires on reconnect — so the submitted panel stays up and we only
       // explain the delay.
+      _submitQueued = true;
       showSubmitWarning('{{panel.submit_queued_offline}}');
+      if (typeof renderPanelStatus === 'function') renderPanelStatus();
     } else {
       // The bridge answered but could not persist (disk full, store gone).
       // The heartbeat retry keeps offering the local copy, but nothing says
@@ -154,7 +172,7 @@ async function submitWithAction(action, extra) {
       // over it: hand control back and say why (a later delivery veils the
       // round again, _pendingDelivered()).
       restorePanelToReady();
-      showSubmitWarning('{{panel.submit_not_durable}}');
+      showSubmitWarning(window.__conceptNoStore ? '{{panel.submit_no_store}}' : '{{panel.submit_not_durable}}', true);
     }
   }
 
@@ -222,6 +240,8 @@ async function restoreInFlightRound() {
   _submittedAt = Date.now();
   _submittedReloadCounter = _bootReloadCounter;
   _submittedAction = data.action;
+  _submitQueued = bridgeThrew;
+  if (_submitQueued && typeof showSubmitWarning === 'function') showSubmitWarning('{{panel.submit_queued_offline}}');
   if (typeof resetStatusSteps === 'function') resetStatusSteps(data.action);
   if (typeof updateStatusSteps === 'function') updateStatusSteps(data);
   if (typeof renderPanelStatus === 'function') renderPanelStatus();
@@ -308,21 +328,28 @@ if (document.readyState === 'loading') {
 //                                        nicht sichern (Speicherproblem).
 //                                        Nichts ist verloren — deine Eingaben
 //                                        liegen lokal. Bitte erneut absenden."
+//   {{panel.submit_no_store}}         — an artifact copy without its store
+//                                        (__conceptNoStore): sending again
+//                                        cannot work, so it names the way out
 //   {{panel.attachments_not_synced}}  — "Ein Bild liegt noch nur lokal vor und
 //                                        wird automatisch nachgereicht."
 //   {{panel.submit_collect_failed}}   — "Entscheidungen konnten nicht
 //                                        eingesammelt werden — nichts wurde
 //                                        gesendet. …" (+ the error message)
-function showSubmitWarning(msg) {
-  // Host = whichever panel is ON SCREEN. Both panels exist at all times and
-  // only `display` flips between them; a warning raised while the ready
-  // panel is up (collector threw, restorePanelToReady() ran first) must not
-  // land in the hidden submitted panel where nobody sees it.
-  const submitted = document.getElementById('panel-submitted');
-  const host = (submitted && submitted.style.display !== 'none') ? submitted
-            : (document.getElementById('panel-ready') || submitted);
+// `open`: the click may come from the page (the analysis' closing stage) with
+// the panel closed. A submit that did not go through then opens it, or the
+// button looks dead.
+function showSubmitWarning(msg, open) {
+  if (open && typeof openPanel === 'function' && !document.body.classList.contains('panel-open')) openPanel();
+  // Host = what is ON SCREEN: the ready panel, else the foot around it.
+  // #panel-submitted is never painted (§ Journey row), and a final report has
+  // no ready panel — a warning in either was a warning nobody saw.
+  const ready = document.getElementById('panel-ready');
+  const foot = document.querySelector('.concept-decision-panel .panel-cta');
+  const host = (ready && ready.style.display !== 'none') ? ready : (foot || ready);
   if (!host) return;
-  let strip = host.querySelector('.submit-warning');
+  let strip = host.querySelector(':scope > .submit-warning');
+  if (!strip) document.querySelectorAll('.submit-warning').forEach(el => el.remove());
   if (!strip) {
     strip = document.createElement('div');
     strip.className = 'submit-warning';

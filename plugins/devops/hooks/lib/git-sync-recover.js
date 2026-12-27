@@ -1,38 +1,31 @@
 'use strict';
 /**
  * @module git-sync-recover
- * @version 0.3.0
+ * @version 0.4.0
  * @plugin devops
  * @description Undo what a failed background merge already wrote, for
  *   scripts/git-sync.js.
  *
- *   `git merge` writes the working tree first, then the index, then HEAD. A
- *   merge that dies in between — killed by git-sync's own timeout, or failing
- *   by itself on a file it cannot write (a smudge filter, a Windows file lock)
- *   — leaves HEAD and the index on the old commit while part of the incoming
- *   tree is already on disk: modified files, files unlinked on the way to a
- *   rewrite, new files, and on Windows (TerminateProcess, no cleanup) a stale
- *   `index.lock` that fails every later git write in that worktree. Observed
+ *   git writes the working tree first, then the index. A checkout that dies in
+ *   between — killed by git-sync's own timeout, or failing by itself on a file
+ *   it cannot write (a smudge filter, a Windows file lock) — leaves part of
+ *   the incoming tree on disk: modified files, files unlinked on the way to a
+ *   rewrite, new files. HEAD and the live index have not moved then
+ *   (git-sync-land.js checks out against a private index). Observed
  *   2026-09-26 on a loaded machine: a fast-forward killed by the 15 s budget,
  *   reported only as "merge refused, no conflicted files".
  *
  *   Everything here is conservative. A path is put back only when its content
  *   is exactly what the merge would have written (the source's blob), or when
  *   it is gone while preHead has it (nothing is lost: preHead holds it).
- *   git-sync merges only when no incoming path is dirty (dirtyOverlap), so any
- *   other deviation — content matching neither side — may be the user's and is
- *   left alone and reported. A lock is removed only when the merge child this
- *   process killed is the one that can have left it.
+ *   Any other deviation — content matching neither side — may be the user's and
+ *   is left alone and reported.
  */
 
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
-/** Filesystem timestamp slack when telling "created during the merge" from "older". */
-const LOCK_SLACK_MS = 2000;
-/** How long a lock must sit unchanged before it counts as the killed child's leftover. */
-const LOCK_SETTLE_MS = 1500;
 /** Paths per `git checkout` / `git rm` call — stays far below Windows' command-line limit. */
 const PATH_CHUNK = 100;
 const WRITE_TIMEOUT_DEFAULT_MS = 5 * 60_000;
@@ -73,7 +66,7 @@ function gitRunner({ cwd, timeoutMs, env }) {
       const out = execFileSync('git', args, {
         cwd,
         env: env || process.env,
-        encoding: 'utf8',
+        encoding: o.encoding || 'utf8',
         timeout: timeoutMs,
         input: o.input,
         // Node's 1 MB default is a path list of some 10,000 files; past it the
@@ -91,6 +84,7 @@ function gitRunner({ cwd, timeoutMs, env }) {
         out: String((e && e.stdout) || ''),
         err: String((e && e.stderr) || ''),
         timedOut,
+        status: e && Number.isInteger(e.status) ? e.status : null,
       };
     }
   };
@@ -164,57 +158,6 @@ function refusedFiles(stderr) {
 }
 
 /**
- * Where HEAD stands after a failed merge: 'unchanged' (still preHead — the
- * case to repair), 'completed' (the merge landed before it was stopped: HEAD
- * moved and contains the source), 'moved' (something else moved it — hands
- * off) or 'unknown'.
- */
-function headState(run, preHead, source) {
-  const head = run(['rev-parse', '--verify', '--quiet', 'HEAD']);
-  const now = head.ok ? head.out.trim() : '';
-  if (!now) return 'unknown';
-  if (now === preHead) return 'unchanged';
-  return run(['merge-base', '--is-ancestor', source, 'HEAD']).ok ? 'completed' : 'moved';
-}
-
-/**
- * Remove the index.lock the killed merge child left behind — and no other.
- * git removes its own lock on every exit it gets to run (an error, and on
- * POSIX a SIGTERM too); only a child killed without cleanup (Windows
- * TerminateProcess) leaves one. So: only after a timeout, and only a lock
- * written after the merge started — an older one belongs to someone else (the
- * merge could not have run past it).
- *
- * A newer lock is not proof enough (AUD-039): the session's own git (a status
- * refresh, a `git add`) may have taken the lock in the gap after the kill and
- * still be writing through it. So the lock must also sit unchanged — same
- * inode, mtime and size — across a settle window. One that changed or
- * vanished in that window had a live writer: left alone, reported 'held', and
- * the recovery ends in "manual repair".
- * `sleep` is the settle wait — tests replace it to act as the live writer at
- * exactly that point instead of racing a child process against the clock.
- * @param {{gitDir:string, startedAt:number, timedOut:boolean, settleMs?:number, sleep?:(ms:number)=>void}} o
- * @returns {'absent'|'removed'|'held'}
- */
-function releaseKilledIndexLock({ gitDir, startedAt, timedOut, settleMs = LOCK_SETTLE_MS, sleep = sleepSync }) {
-  const lock = path.join(gitDir, 'index.lock');
-  let st;
-  try { st = fs.statSync(lock); } catch { return 'absent'; }
-  if (!timedOut || st.mtimeMs < startedAt - LOCK_SLACK_MS) return 'held';
-  if (settleMs > 0) sleep(settleMs);
-  let again;
-  try { again = fs.statSync(lock); } catch { return 'held'; }
-  if (again.ino !== st.ino || again.mtimeMs !== st.mtimeMs || again.size !== st.size) return 'held';
-  try { fs.unlinkSync(lock); return 'removed'; } catch { return 'held'; }
-}
-
-/** Block the (background, console-less) git-sync process for `ms`. */
-function sleepSync(ms) {
-  try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); }
-  catch { const end = Date.now() + ms; while (Date.now() < end) { /* spin */ } }
-}
-
-/**
  * The paths the merge can have written, each with its blob at preHead and at
  * the source. Three-dot names the source side's changes since the merge base
  * (what a merge writes — a fast-forward's whole diff); two-dot only supplies
@@ -275,7 +218,8 @@ function dirtyAgainst(run, preHead) {
 
 /**
  * Put every incoming path the failed merge already wrote back to preHead.
- * HEAD must still be preHead (headState 'unchanged') and the index lock free.
+ * `run` works on an index whose lock is free and whose entries are preHead's.
+ * `keep`: added files that lay there before the merge; never deleted.
  *
  * - content equal to the source's blob → the merge's write: restored from
  *   preHead, or deleted when the source added the file;
@@ -288,12 +232,12 @@ function dirtyAgainst(run, preHead) {
  * @param {{run:Function, top:string, preHead:string, source:string}} o
  * @returns {{restored:string[], removed:string[], manual:string[], error?:string}}
  */
-function restoreIncomingTree({ run, top, preHead, source }) {
+function restoreIncomingTree({ run, top, preHead, source, keep = new Set() }) {
   const result = { restored: [], removed: [], manual: [] };
   const incoming = incomingPaths(run, preHead, source);
   if (!incoming) return { ...result, error: 'incoming diff unreadable' };
   // A merge never rewrites a submodule's checkout, only its gitlink entry.
-  const relevant = incoming.filter(c => c.headMode !== GITLINK && c.srcMode !== GITLINK);
+  const relevant = incoming.filter(c => c.headMode !== GITLINK && c.srcMode !== GITLINK && !keep.has(c.file));
   if (!relevant.length) return result;
 
   const dirty = dirtyAgainst(run, preHead);
@@ -362,16 +306,12 @@ function restoreIncomingTree({ run, top, preHead, source }) {
 
 module.exports = {
   killDescendants,
-  LOCK_SLACK_MS,
-  LOCK_SETTLE_MS,
   WRITE_TIMEOUT_DEFAULT_MS,
   WRITE_TIMEOUT_MAX_MS,
   writeTimeoutMs,
   gitRunner,
   firstErrorLine,
   refusedFiles,
-  headState,
-  releaseKilledIndexLock,
   incomingPaths,
   restoreIncomingTree,
 };

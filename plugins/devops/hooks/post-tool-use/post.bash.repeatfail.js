@@ -8,7 +8,9 @@
  * @description The SAME shell command failing a second time in a row gets one
  *   short additionalContext line: stop retrying it unchanged, read the error,
  *   state its cause before the next attempt. At most one note per distinct
- *   command per session; a different command starts the count fresh. The audit
+ *   command per session; a different command starts the count fresh, and so
+ *   does a pass in between (read from the transcript, this event sees only
+ *   failures). The audit
  *   counted 360 repeated Bash failures. State: one os.tmpdir() file per session
  *   (lib/session-id.js). Fail open.
  */
@@ -38,13 +40,31 @@ function readState(file) {
   return { last: null, noted: [] };
 }
 
+/** Did the command's latest earlier run in the transcript tail pass? Unreadable → false. */
+function passedSince(hook, cmd) {
+  const { safeReadTranscript, TRANSCRIPT_TAIL_BYTES } = require('../lib/card-guard');
+  const runs = new Set();
+  let passed = false;
+  for (const line of safeReadTranscript(hook.transcript_path, TRANSCRIPT_TAIL_BYTES).split('\n')) {
+    let content;
+    try { content = JSON.parse(line).message.content; } catch { continue; }
+    if (!Array.isArray(content)) continue;
+    for (const b of content) {
+      if (!b) continue;
+      if (b.type === 'tool_use' && b.id !== hook.tool_use_id && normalize((b.input || {}).command) === cmd) runs.add(b.id);
+      else if (b.type === 'tool_result' && runs.has(b.tool_use_id)) passed = b.is_error !== true;
+    }
+  }
+  return passed;
+}
+
 function main(hook, deps = {}) {
   if (hook.tool_name !== 'Bash' && hook.tool_name !== 'PowerShell') return null;
   const cmd = normalize((hook.tool_input || {}).command);
   if (!cmd) return null;
   const file = deps.file || sessionFile(PREFIX, hook.session_id);
   const st = readState(file);
-  const repeat = st.last === cmd;
+  const repeat = st.last === cmd && !passedSince(hook, cmd);
   const fire = repeat && !st.noted.includes(cmd);
   const noted = fire ? [...st.noted, cmd].slice(-MAX_NOTED) : st.noted;
   try { writeSessionFile(file, JSON.stringify({ last: cmd, noted, updatedAt: Date.now() })); } catch { /* fail open */ }
