@@ -24,7 +24,8 @@ const { execFileSync } = require('child_process');
 const { existsSync, writeFileSync } = require('fs');
 const { join } = require('path');
 const { writeTimeoutMs, gitRunner, firstErrorLine } = require('../hooks/lib/git-sync-recover');
-const { parkCommit, mergeCommits, land, recoverKilled } = require('../hooks/lib/git-sync-land');
+const { parkCommit, mergeCommits, land, recoverKilled, isRunning } = require('../hooks/lib/git-sync-land');
+const { recoverOldJournal } = require('../hooks/lib/git-sync-old-journal');
 const { guardIgnored } = require('../hooks/lib/git-ignored-overlap');
 
 let cwd = process.cwd();
@@ -242,6 +243,11 @@ if (recovered && recovered.report) leftover = `✗ index-lock → ${branch || 'H
 if (recovered && recovered.running) quit(recovered.why);
 if (recovered) leftover = `${recovered.ok ? '✓' : '✗'} earlier-sync → ${branch || 'HEAD'}: ${recovered.note}`;
 if (recovered && recovered.stop) quit('an earlier sync is not cleaned up yet');
+// The same for a sync of a version before the plugin update.
+const older = recoverOldJournal(LAND, { isBusy: repoBusy, isRunning });
+if (older && older.running) quit(older.why);
+if (older) leftover = [leftover, `${older.ok ? '✓' : '✗'} earlier-sync → ${branch || 'HEAD'}: ${older.note}`].filter(Boolean).join(' | ');
+if (older && older.stop) quit('an earlier sync is not cleaned up yet');
 
 const remotes = (git(['remote']) || '').split('\n').filter(Boolean);
 if (!remotes.length) quit('no remote configured', { nothingToDo: true });

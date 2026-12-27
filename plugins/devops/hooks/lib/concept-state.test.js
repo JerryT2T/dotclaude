@@ -127,3 +127,30 @@ describe("write / remove / pause", () => {
     expect(CS.resolve(a, { port: 9999, owner: "aa" })).toBe(a);
   });
 });
+
+describe("a page in a folder, opened by a plugin copy that named its file after the page alone", () => {
+  const shop = (port, owner, min) => mk("shop/index", port, owner, min);
+
+  test("reopened and released: nothing is left that a session start would resume", () => {
+    raw("concept-active.index.json", shop(8801, "old", 0));
+    raw("concept-active.json", shop(8801, "old", 0));
+    const own = CS.open(root, shop(8802, "new", 5));
+    expect(names()).toEqual([path.basename(own), "concept-active.json"].sort());
+    expect(CS.remove(own, { owner: "new" })).toEqual({ removed: true });
+    expect(names()).toEqual([]);
+  });
+
+  test("release alone drops its older run, too; another page and a newer run stay", () => {
+    const own = CS.open(root, shop(8802, "new", 5));
+    raw("concept-active.index.json", shop(8801, "old", 0));
+    raw("concept-active.other.json", mk("blog/index", 8803, "oo", 1));
+    CS.remove(own, { owner: "new" });
+    expect(names()).toEqual(["concept-active.json", "concept-active.other.json"]);
+    expect(CS.read(p("concept-active.json")).port).toBe(8803);
+
+    const again = CS.open(root, shop(8804, "new", 5));
+    raw("concept-active.index.json", shop(8805, "older-copy", 9));
+    CS.remove(again, { owner: "new" });
+    expect(names()).toContain("concept-active.index.json");
+  });
+});
