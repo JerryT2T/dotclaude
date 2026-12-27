@@ -48,7 +48,7 @@ const path = require('path');
 // A lib that fails to load (half-written during a plugin update, version skew)
 // makes this hook a silent no-op instead of a hook error on every edit
 // (AUD-028).
-let gitOut, hasNoCommits, sentinelActive, isLinkedWorktree, findRepoRoot, gitCommonDir, samePath, branchFix, threadWorktreeFor, ownWorktreeDecided, BYPASS, isCloud, insideSafe, isProtectedBranch;
+let gitOut, hasNoCommits, sentinelActive, isLinkedWorktree, findRepoRoot, gitCommonDir, samePath, branchFix, threadWorktreeFor, ownWorktreeDecided, BYPASS, isCloud, insideSafe, isProtectedBranch, onFreeBranch;
 try {
   require('../lib/plugin-guard');
   ({ gitOut } = require('../lib/git-timeout'));
@@ -58,12 +58,13 @@ try {
   ({ branchFix, threadWorktreeFor, ownWorktreeDecided, BYPASS } = require('../lib/branch-fix'));
   ({ isCloud } = require('../lib/environment'));
   ({ insideSafe } = require('../lib/thread-rights'));
-  ({ isProtectedBranch } = require('../lib/git-fs'));
+  ({ isProtectedBranch, onFreeBranch } = require('../lib/git-fs'));
 } catch (err) {
   // Silent to the user and the model (exit 0), but not traceless: the line
   // lands in the hook log, so a persistent load error can be found (AUD-068).
   process.stderr.write(`[pre.edit.branch] off — a lib failed to load: ${(err && err.message) || err}\n`);
-  process.exit(0);
+  if (require.main === module) process.exit(0);
+  throw err; // loaded for idle(): the dispatcher then runs this hook on its own
 }
 
 function currentBranch(cwd) {
@@ -153,10 +154,19 @@ function foreignRepoOf(target) {
   }
 }
 
-let inputData = '';
-process.stdin.setEncoding('utf8');
-process.stdin.on('data', d => { inputData += d; });
-process.stdin.on('end', () => {
+/**
+ * True when the edit would pass (dispatch/idle.js), without a git call: every path below judges the
+ * branch of the target's own work tree, and that one is no protected branch, or there is no work tree.
+ */
+function idle(hook) {
+  const target = extractTargetPath(hook.tool_name || '', hook.tool_input || {});
+  if (!target) return true;
+  const { dir } = realTargetOf(target);
+  const root = dir && findRepoRoot(dir);
+  return !root || onFreeBranch(root);
+}
+
+function run(inputData) {
   let hook;
   try { hook = JSON.parse(inputData); } catch { process.exit(0); }
 
@@ -227,4 +237,13 @@ process.stdin.on('end', () => {
     `${BYPASS}\n`
   );
   process.exit(2);
-});
+}
+
+if (require.main === module) {
+  let inputData = '';
+  process.stdin.setEncoding('utf8');
+  process.stdin.on('data', d => { inputData += d; });
+  process.stdin.on('end', () => run(inputData));
+}
+
+module.exports = { idle };

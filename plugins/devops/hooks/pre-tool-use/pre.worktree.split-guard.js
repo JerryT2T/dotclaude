@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook pre.worktree.split-guard
- * @version 0.2.1
+ * @version 0.3.0
  * @event PreToolUse
  * @plugin devops
  * @matcher Bash|PowerShell
@@ -30,11 +30,15 @@
 
 require('../lib/plugin-guard');
 
+const fs = require('node:fs');
+const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { isActive: sentinelActive } = require('../lib/ship-sentinel');
 const { gitCommandRe, matchesGitCommand, WORD_END } = require('../lib/ship-guard-match');
 const { shellOfTool } = require('../lib/shell-scan');
 const { isLinkedWorktree } = require('../lib/linked-worktree');
+const { certainTree } = require('../lib/git-fs');
+const { samePath } = require('../lib/project-root');
 
 // Mutating commands that create the limbo state when run from the main root.
 // Conservative set per spec: commit, checkout -b, merge.
@@ -76,6 +80,14 @@ function activeSessionWorktrees(cwd) {
   return paths;
 }
 
+/** Read from `.git` without a process: nothing to warn about here (a linked worktree, or a clone without any). */
+function nothingToSplit(cwd) {
+  const tree = certainTree(cwd);
+  if (!tree) return false;
+  if (!samePath(tree.gitDir, tree.commonDir)) return true;
+  return !fs.existsSync(path.join(tree.commonDir, 'worktrees')) && !tree.root.replace(/\\/g, '/').includes(SESSION_WORKTREE_MARKER);
+}
+
 let inputData = '';
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', d => { inputData += d; });
@@ -92,6 +104,7 @@ process.stdin.on('end', () => {
 
   const cwd = hook.cwd || process.cwd();
 
+  if (nothingToSplit(cwd)) process.exit(0);
   if (!isGitRepo(cwd)) process.exit(0);
   // Ship runs git from main legitimately — its own gates cover the worktree.
   if (sentinelActive(cwd)) process.exit(0);
