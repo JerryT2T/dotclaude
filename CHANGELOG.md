@@ -11,7 +11,7 @@
 - The long title table is sent once per context instead of on every prompt.
 
 ### Fixed
-- Ship: a ship cut off at any step ends with one merge, one PR and the right tag; later commits never go out under a released version; a ship longer than a minute no longer times out in the cloud.
+- Ship: a ship cut off at any step ends with one merge, one PR and the right tag; later commits never go out under a released version.
 - "sollen wir das shippen?" no longer starts a ship or a promotion, and a subagent's report never starts collect mode.
 - Session start: the standing rules arrive on a loaded PC too, and a cloud start stays under the 10,000 character limit.
 - Git sync lands its result in one step and recovers a cut at any point; staged and unsaved work stays.
@@ -21,6 +21,11 @@
 - Concept pages: choices of a second tab survive, pages with the same file name keep separate stores, tabs and buttons fit a phone.
 - Web guide: the panel stays usable on small windows, on pages with their own CSS and above native dialogs.
 - Twelve commands and paths in the docs that did not work.
+
+## [0.462.1] — 2026-12-27
+
+### Fixed
+- Cloud threads: a ship no longer breaks off after 60 seconds. A long step goes on in the background, the next call picks up its result and never starts a second ship. Ships on your computer are unchanged.
 
 ## [0.462.0] — 2026-12-26
 
