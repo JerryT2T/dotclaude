@@ -517,7 +517,8 @@ async function runStages(params, deps, held) {
         out.warnings.push(`checkpoint bump to ${steps.bump.vNew} was missing in ${drifted.join(", ")} — synced`);
       }
     }
-    // The process died after the version files were raised and before the checkpoint said so.
+    // The process died after the version files were raised and before the checkpoint said so. A version the base
+    // this branch stands on has as well is another ship's.
     const intent = run.bumpIntent;
     if (!done && !steps.bump && intent && intent.vNew) {
       const current = (() => { try { return readVersion(cwd, params.versionFiles || []); } catch { return {}; } })();

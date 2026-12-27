@@ -170,6 +170,17 @@ describe("ship_run: resuming an interrupted ship", { timeout: 60_000 }, () => {
     expect(r.built[0]).toBe(git(bare(), "rev-parse", "main^{tree}"));
   });
 
+  test("killed before the files were raised, another ship took that version: an own bump on top of it", async () => {
+    await ship(cwd, { bumpTool: async () => { state.dead = true; throw new Error("gone"); } });
+    git(cwd, "checkout", "-q", "--", "CHANGELOG.md");
+    serverCommit("package.json", '{\n  "name": "a",\n  "version": "1.1.0"\n}\n');
+    serverCommit("CHANGELOG.md", "# Changelog\n\n## [1.1.0] — 2026-02-01\n\n- theirs\n\n## [1.0.0] — 2026-01-01\n\n- first\n");
+    git(cwd, "pull", "-q", "--no-rebase", "--no-edit", "origin", "main");
+    const r = await ship(cwd);
+    expect(r).toMatchObject({ ok: true, version: "1.2.0", tag: "alpha/v1.2.0", tagVerified: true });
+    expect(r.built).toHaveLength(1);
+  });
+
   test.each([["the version stays", "1.0.0", null], ["the branch raised it itself", "1.5.0", "alpha/v1.5.0"]])(
     "bump none, killed after the merge, other ships landed since (%s): finished, not shipped again", async (_n, version, tag) => {
       if (tag) commit(cwd, "CHANGELOG.md", "# Changelog\n\n## [1.5.0] — 2026-02-01\n\n- own\n\n## [1.0.0] — 2026-01-01\n\n- first\n", "docs: log");
