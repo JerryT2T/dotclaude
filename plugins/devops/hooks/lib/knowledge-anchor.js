@@ -40,6 +40,7 @@
 const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
+const gitFs = require('./git-fs');
 
 const ANCHOR_FILE = path.join('.claude', 'knowledge-anchor.json');
 const SHA_RE = /^[0-9a-f]{7,64}$/;
@@ -55,7 +56,12 @@ function git(args, cwd) {
 
 const isoNow = (now) => new Date(now == null ? Date.now() : now).toISOString();
 const commitOf = (cwd, rev) => (rev ? git(['rev-parse', '--verify', '--quiet', `${rev}^{commit}`], cwd) : null);
-const rootOf = (cwd) => git(['rev-parse', '--show-toplevel'], cwd) || cwd;
+/** The work-tree root, from the files of `.git` where they are certain (every prompt asks). */
+function rootOf(cwd) {
+  const tree = gitFs.certainTree(cwd);
+  if (tree) return tree.root;
+  return (!gitFs.outsideGit(cwd) && git(['rev-parse', '--show-toplevel'], cwd)) || cwd;
+}
 
 function anchorPath(cwd) {
   return path.join(rootOf(cwd), ANCHOR_FILE);

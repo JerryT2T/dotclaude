@@ -79,7 +79,7 @@
 // A lib that fails to load (half-written during a plugin update, version skew)
 // makes this hook a silent no-op instead of a hook error on every Bash call
 // (AUD-028).
-let gitOut, gitRun, hasNoCommits, isFirstCommitOnly, insideSafe, sentinelActive, isLinkedWorktree, gitCommonDir, samePath, isFastForwardOfMain, branchFix, foreignFix, threadWorktreeFor, ownWorktreeDecided, BYPASS, isCloud, gitCommandRe, gitSegments, unattributedGitWrite, WORD_END, remoteDeleteTargets, shellOfTool, harmlessWrite, discardsWork, pushDestinations, switchTarget, originDefault, isProtectedBranch;
+let gitOut, gitRun, hasNoCommits, isFirstCommitOnly, insideSafe, sentinelActive, isLinkedWorktree, gitCommonDir, samePath, isFastForwardOfMain, branchFix, foreignFix, threadWorktreeFor, ownWorktreeDecided, BYPASS, isCloud, gitCommandRe, gitSegments, unattributedGitWrite, WORD_END, remoteDeleteTargets, shellOfTool, harmlessWrite, discardsWork, pushDestinations, switchTarget, originDefault, isProtectedBranch, onFreeBranch;
 try {
   require('../lib/plugin-guard');
   ({ gitCommandRe, gitSegments, unattributedGitWrite, isFastForwardOfMain, WORD_END, remoteDeleteTargets } = require('../lib/ship-guard-match'));
@@ -92,7 +92,7 @@ try {
   ({ isLinkedWorktree, gitCommonDir, samePath } = require('../lib/project-root'));
   ({ branchFix, foreignFix, threadWorktreeFor, ownWorktreeDecided, BYPASS } = require('../lib/branch-fix'));
   ({ isCloud } = require('../lib/environment'));
-  ({ originDefault, isProtectedBranch } = require('../lib/git-fs'));
+  ({ originDefault, isProtectedBranch, onFreeBranch } = require('../lib/git-fs'));
 } catch (err) {
   // Silent to the user and the model (exit 0), but not traceless: the line
   // lands in the hook log, so a persistent load error can be found (AUD-068).
@@ -360,6 +360,7 @@ function checkPush({ hook, cmd, segments, cwd, argv, head, otherWrite }) {
 
 /** Exits 2 with the reason when a write in `cmd` acting on `cwd` lands on main/master of its repo. */
 function checkDir({ hook, tool, cmd, segments, cwd, otherWrite, onMain }) {
+  if (!onMain && onFreeBranch(cwd)) return; // the usual case, read from .git without a process
   if (!isGitRepo(cwd)) return;
   if (shipCovers(hook, cwd)) return;
 

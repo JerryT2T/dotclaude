@@ -1,6 +1,6 @@
 /**
  * @module anchor-recording
- * @version 0.1.0
+ * @version 0.2.0
  * @description The hook-side glue of the knowledge anchor (knowledge-anchor.js):
  *   which base the anchor tracks, who a fresh worktree inherits from, and the
  *   one entry point `ensureAnchor` that prompt.knowledge.anchor calls on user
@@ -27,6 +27,7 @@
 const path = require('path');
 const { execFileSync } = require('child_process');
 const anchorLib = require('./knowledge-anchor.js');
+const gitFs = require('./git-fs');
 
 function git(args, cwd) {
   try {
@@ -38,25 +39,36 @@ function git(args, cwd) {
   }
 }
 
-const refExists = (cwd, ref) => Boolean(git(['rev-parse', '--verify', '--quiet', ref], cwd));
+// Both read the files of `.git` and ask git only for what those cannot tell (lib/git-fs.js).
+function refExists(cwd, ref, tree) {
+  const known = gitFs.hasRef(tree, ref);
+  return known === null ? Boolean(git(['rev-parse', '--verify', '--quiet', ref], cwd)) : known;
+}
+function symbolicRef(cwd, name, tree) {
+  const known = gitFs.symbolicRef(tree, name);
+  return known ? known.name : git(['symbolic-ref', '--quiet', '--short', name], cwd);
+}
 
-function defaultBranch(cwd) {
-  const head = git(['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD'], cwd);
+function defaultBranch(cwd, tree = gitFs.certainTree(cwd)) {
+  if (!tree && gitFs.outsideGit(cwd)) return null;
+  const head = symbolicRef(cwd, 'refs/remotes/origin/HEAD', tree);
   const candidates = [];
   if (head && head.startsWith('origin/')) candidates.push(head.slice('origin/'.length));
   candidates.push('main', 'master');
-  return candidates.find((c) => refExists(cwd, `refs/remotes/origin/${c}`)) || null;
+  return candidates.find((c) => refExists(cwd, `refs/remotes/origin/${c}`, tree)) || null;
 }
 
 /** Base the branch integrates: the deepest path-segment parent that exists on the remote, else the default branch. */
 function baseFor(cwd, branch) {
-  const br = branch || git(['symbolic-ref', '--quiet', '--short', 'HEAD'], cwd);
-  const dflt = defaultBranch(cwd);
+  const tree = gitFs.certainTree(cwd);
+  if (!tree && gitFs.outsideGit(cwd)) return null;
+  const br = branch || symbolicRef(cwd, 'HEAD', tree);
+  const dflt = defaultBranch(cwd, tree);
   if (!br) return dflt;
   const parts = br.split('/');
   for (let i = parts.length - 1; i >= 1; i--) {
     const p = parts.slice(0, i).join('/');
-    if (refExists(cwd, `refs/remotes/origin/${p}`)) return p;
+    if (refExists(cwd, `refs/remotes/origin/${p}`, tree)) return p;
   }
   return dflt;
 }
@@ -95,16 +107,27 @@ function parentWorktree(cwd) {
   }
 }
 
+/** Is the stored anchor this session's own (or of an unnamed one)? Then it stays, whatever the branch is. */
+const isOwn = (anchor, session) => !(session && anchor.session && anchor.session !== session);
+
+/** True when ensureAnchor() would change nothing, told without a git call (dispatch/idle.js). */
+function settled(cwd, session) {
+  if (!gitFs.certainTree(cwd)) return gitFs.outsideGit(cwd);
+  const existing = anchorLib.readAnchor(cwd);
+  return !!existing && isOwn(existing, session);
+}
+
 function ensureAnchor(cwd, { session, now } = {}) {
   try {
     const existing = anchorLib.readAnchor(cwd);
+    if (existing && isOwn(existing, session)) return { action: 'exists', anchor: existing };
     const base = baseFor(cwd);
     if (existing) {
       // A worktree the Desktop app reuses for a NEW session: the user's knowledge
       // starts at this session's first prompt — unless the branch still carries
       // unshipped commits of an earlier session, whose intent predates this one
       // (earliest anchor stays, the conservative side).
-      const stale = session && existing.session && existing.session !== session && base
+      const stale = base
         && git(['rev-list', '--count', `refs/remotes/origin/${base}..HEAD`], cwd) === '0';
       if (!stale) return { action: 'exists', anchor: existing };
       try { require('fs').unlinkSync(anchorLib.anchorPath(cwd)); } catch { return { action: 'exists', anchor: existing }; }
@@ -122,4 +145,4 @@ function ensureAnchor(cwd, { session, now } = {}) {
   }
 }
 
-module.exports = { baseFor, defaultBranch, parentWorktree, ensureAnchor };
+module.exports = { baseFor, defaultBranch, parentWorktree, ensureAnchor, settled };

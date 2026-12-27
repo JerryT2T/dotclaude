@@ -343,6 +343,14 @@ function gateRefusal(call, { croot, contract }, RC, countFor, armed, sessionId) 
   return null;
 }
 
+/** True when main() would take its fast path (dispatch/idle.js); an MCP call may name a second root and always runs. */
+function idle(hook) {
+  const { disabled, hasState } = require('../lib/run-contract-store');
+  if (disabled()) return true;
+  if (String(hook.tool_name || '').startsWith('mcp__')) return false;
+  return !hasState(require('../lib/project-root').projectRoot(hook.cwd || process.cwd()), { pending: true, batch: true });
+}
+
 /**
  * The hook: the reply runHook sends — `{block}` (exit 2), `{context}` or
  * null (exit 0).
@@ -440,4 +448,4 @@ if (require.main === module) {
   try { require('../lib/hook-input').runHook(main, { event: 'PreToolUse' }); } catch { /* fail open */ }
 }
 
-module.exports = { armFromPending };
+module.exports = { armFromPending, idle };
