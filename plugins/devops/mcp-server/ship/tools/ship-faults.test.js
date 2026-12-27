@@ -170,6 +170,21 @@ describe("ship_run: resuming an interrupted ship", { timeout: 60_000 }, () => {
     expect(r.built[0]).toBe(git(bare(), "rev-parse", "main^{tree}"));
   });
 
+  test.each([["the version stays", "1.0.0", null], ["the branch raised it itself", "1.5.0", "alpha/v1.5.0"]])(
+    "bump none, killed after the merge, other ships landed since (%s): finished, not shipped again", async (_n, version, tag) => {
+      if (tag) commit(cwd, "CHANGELOG.md", "# Changelog\n\n## [1.5.0] — 2026-02-01\n\n- own\n\n## [1.0.0] — 2026-01-01\n\n- first\n", "docs: log");
+      if (tag) commit(cwd, "package.json", `{\n  "name": "a",\n  "version": "${version}"\n}\n`, "feat: raise");
+      fault(/^gh pr merge/, { kill: true });
+      await ship(cwd, { bump: "none" });
+      const own = git(bare(), "rev-parse", "main");
+      serverCommit("o.js"); serverCommit("p.js");
+      const r = await ship(cwd, { bump: "none" });
+      expect(r).toMatchObject({ ok: true, merged: "main", mergeSha: own.slice(0, 8), built: [], cleanup: { success: true } });
+      expect(r.tag || null).toBe(tag);
+      if (tag) expect(tagCommit(tag)).toBe(own);
+      expect(merges()).toBe(1);
+    });
+
   test("the branch goes on after its merge, a fix sat behind the bump: the released heading stays", async () => {
     teardown();
     const manifest = (version, extra = "") => `{\n  "name": "a",\n  "version": "${version}",\n  "a": 1,\n  "b": 2,\n  "c": 3,\n  "d": 4${extra}\n}\n`;

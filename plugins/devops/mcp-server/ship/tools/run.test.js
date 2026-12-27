@@ -55,6 +55,7 @@ function harness(over = {}, initial = null) {
     recordDecisions: vi.fn(() => ({ written: false, count: 0, committed: false })),
     probe: vi.fn(() => ({ status: "healthy" })),
     treeHash: async () => "T1",
+    landed: vi.fn(() => null),
     recordTiming: (e) => timings.push(e.tool),
     summarize: () => ({ totalMs: 300_000, perTool: { ship_build: 120_000 }, repeats: {}, calls: 6 }),
     now: () => Date.parse("2026-10-26T12:00:00Z"),
