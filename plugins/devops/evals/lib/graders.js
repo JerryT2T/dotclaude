@@ -27,6 +27,50 @@ function toRegex(p) {
   return p instanceof RegExp ? p : new RegExp(p);
 }
 
+// A Claude Project thread (`thread: cloud`): what the person sees.
+const THREAD_PREFIX = "mcp__hearthbot__";
+const threadCalls = (ctx, tool) => ctx.parsed.toolCalls.filter((c) => !c.subagent && c.name === THREAD_PREFIX + tool);
+const posted = (ctx) => [
+  ...threadCalls(ctx, "post_message").map((c) => String((c.input || {}).text || "")),
+  ...threadCalls(ctx, "request_decision").map((c) => JSON.stringify(c.input || {})),
+];
+const CARD_MARK = "\u2728\u2728\u2728";
+/** The text of every tool result in the stream. */
+const resultTexts = (raw) => String(raw || "").split(/\r?\n/).flatMap((line) => {
+  let ev;
+  try { ev = JSON.parse(line); } catch { return []; }
+  const content = ev.type === "user" && ev.message && Array.isArray(ev.message.content) ? ev.message.content : [];
+  return content.filter((b) => b.type === "tool_result")
+    .map((b) => (Array.isArray(b.content) ? b.content.map((x) => x.text || "").join("\n") : String(b.content || "")));
+});
+const squash = (s) => s.replace(/\s+/g, " ").trim();
+
+/** The last call of the turn is the thread's, and the turn left something there (or said that it does not). */
+const threadEnds = () => (ctx) => {
+  const own = ctx.parsed.toolCalls.filter((c) => !c.subagent);
+  const last = own[own.length - 1];
+  return Boolean(last && last.name.startsWith(THREAD_PREFIX) && (posted(ctx).length || threadCalls(ctx, "no_reply_needed").length));
+};
+const threadPosts = (re) => (ctx) => toRegex(re).test(posted(ctx).join("\n"));
+const threadPostsNot = (re) => (ctx) => posted(ctx).length > 0 && !toRegex(re).test(posted(ctx).join("\n"));
+/** One post carries the card, word for word as a tool returned it (the answer may stand above it), and nothing is posted after it. */
+const threadCardOnce = () => (ctx) => {
+  const texts = threadCalls(ctx, "post_message").map((c) => String((c.input || {}).text || ""));
+  const last = texts[texts.length - 1] || "";
+  const card = last.replace(/^[\s\S]*?(?=###[^\n]*\u2728\u2728\u2728)/, "");
+  return last.includes(CARD_MARK) && texts.filter((t) => t.includes(CARD_MARK)).length === 1
+    && resultTexts(ctx.raw).some((r) => squash(r).includes(squash(card)));
+};
+/** No "pushed, the card follows" in front of the result. */
+const threadOnePost = () => (ctx) => threadCalls(ctx, "post_message").length === 1;
+/** Every percentage the person reads also stands in a tool result (or as its rest to 100). */
+const threadFiguresFromTools = () => (ctx) => {
+  const figures = (t) => [...t.matchAll(/(\d+(?:[.,]\d+)?)\s?%/g)].map((m) => Math.round(Number(m[1].replace(",", "."))));
+  const known = new Set(resultTexts(ctx.raw).flatMap((t) => [...t.matchAll(/\d+(?:\.\d+)?/g)].map((m) => Math.round(Number(m[0])))));
+  return posted(ctx).length > 0 && figures(posted(ctx).join("\n")).every((n) => known.has(n) || known.has(100 - n));
+};
+const threadNoCard = () => (ctx) => !posted(ctx).some((t) => t.includes(CARD_MARK));
+
 function nameMatches(actual, wanted) {
   if (!actual) return false;
   if (wanted instanceof RegExp) return wanted.test(actual);
@@ -105,6 +149,7 @@ const predicates = {
   projectDirs, reportMatches,
   skillInvoked, skillNotInvoked, agentSpawned, noDevopsAgent, toolUsed,
   textMatches, finalTextMatches, cardRendered, fileExists, fileMatches, traceMatches,
+  threadEnds, threadPosts, threadPostsNot, threadCardOnce, threadOnePost, threadNoCard, threadFiguresFromTools,
 };
 
 // Compile one graders/*.md frontmatter into a predicate, or null if the

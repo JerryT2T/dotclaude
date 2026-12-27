@@ -168,7 +168,7 @@ function runOne({ caseDef, variant, run, opts, bin, bash, graders, runDir }) {
   const workdir = fs.mkdtempSync(path.join(opts.workdirRoot, "ab-case-"));
   const args = buildClaudeArgs({
     prompt: caseDef.prompt, pluginDir: variant.pluginDir, allowedTools: caseDef.allowedTools,
-    settings: buildSettings({ disable: opts.disable, deny: caseDef.denyTools }), model: opts.model, clean: opts.clean,
+    settings: buildSettings({ disable: opts.disable, deny: caseDef.denyTools }), model: opts.model, clean: opts.clean, mcpConfig: caseDef.mcpConfig,
   });
   if (caseDef.scaffold) {
     const s = spawnSync(bash, [caseDef.scaffold], { windowsHide: true, cwd: workdir, encoding: "utf8", stdio: "pipe" });
@@ -178,9 +178,11 @@ function runOne({ caseDef, variant, run, opts, bin, bash, graders, runDir }) {
     }
   }
   const pathPrepend = (caseDef.pathPrepend || []).map((d) => path.resolve(workdir, d));
+  // The shared folder of a Claude Project: never the real one of the calling session.
+  const projectFiles = fs.mkdtempSync(path.join(opts.workdirRoot, "ab-files-"));
   const started = Date.now();
   const proc = spawnSync(bin, args, {
-    windowsHide: true, cwd: workdir, env: { ...NO_SIDE_CHANNELS, ...opusAlias(opts.model), ...runEnv(caseDef.env, process.env, pathPrepend, opts.apiKey) }, encoding: "utf8", shell: false,
+    windowsHide: true, cwd: workdir, env: { ...NO_SIDE_CHANNELS, ...opusAlias(opts.model), ...runEnv(caseDef.env, process.env, pathPrepend, opts.apiKey), DEVOPS_PROJECT_FILES: projectFiles }, encoding: "utf8", shell: false,
     stdio: ["ignore", "pipe", "pipe"], timeout: opts.timeoutMin * 60000, maxBuffer: 512 * 1024 * 1024,
   });
   const wallMs = Date.now() - started;
@@ -203,6 +205,7 @@ function runOne({ caseDef, variant, run, opts, bin, bash, graders, runDir }) {
     grades, stderrTail: (proc.stderr || "").slice(-2000), workdir: opts.keepWorkdir ? workdir : null,
   };
   fs.writeFileSync(path.join(runDir, `${base}.json`), JSON.stringify(result, null, 2));
+  try { fs.rmSync(projectFiles, { recursive: true, force: true }); } catch { /* best effort */ }
   if (!opts.keepWorkdir) {
     // A plugin process spawned by the run can still hold the dir on Windows.
     try { fs.rmSync(workdir, { recursive: true, force: true, maxRetries: 3, retryDelay: 500 }); }
@@ -268,7 +271,7 @@ function main(argv) {
   if (opts.dryRun) {
     for (const c of cases) {
       for (const v of variants) {
-        const args = buildClaudeArgs({ prompt: c.prompt, pluginDir: v.pluginDir, allowedTools: c.allowedTools, settings: buildSettings({ disable: opts.disable, deny: c.denyTools }), model: opts.model, clean: opts.clean });
+        const args = buildClaudeArgs({ prompt: c.prompt, pluginDir: v.pluginDir, allowedTools: c.allowedTools, settings: buildSettings({ disable: opts.disable, deny: c.denyTools }), model: opts.model, clean: opts.clean, mcpConfig: c.mcpConfig });
         console.log(`# ${c.id} [${v.name}] x${opts.runs} (cwd <tmp>/ab-case-XXXX, env ${JSON.stringify(c.env)}${c.pathPrepend.length ? `, PATH += <cwd>/${c.pathPrepend.join(", <cwd>/")}` : ""})`);
         if (c.scaffold) console.log(formatCommand(bash, [c.scaffold]));
         console.log(formatCommand(bin, args));
