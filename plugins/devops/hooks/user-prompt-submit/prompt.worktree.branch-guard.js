@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 /**
  * @hook prompt.worktree.branch-guard
- * @version 0.3.0
+ * @version 0.4.0
  * @event UserPromptSubmit
  * @plugin devops
  * @description Prevents working without a dedicated branch inside a linked
  *   worktree. Only fires when the session is inside a git worktree (.git is a
  *   file, not a directory). Outputs a BLOCKING instruction telling Claude to
  *   create a new branch first when the worktree sits on:
- *     - main or master (shared mainline), OR
+ *     - main, master or origin's default branch (shared mainline), OR
  *     - a detached HEAD (no branch at all — `--abbrev-ref HEAD` returns "HEAD").
  *   Does nothing if not in a worktree — the user intentionally works on main.
  */
@@ -18,6 +18,7 @@ require('../lib/plugin-guard');
 const { execSync } = require('child_process');
 const path = require('path');
 const { isLinkedWorktree } = require('../lib/linked-worktree');
+const { workTree, isProtectedBranch } = require('../lib/git-fs');
 
 const cwd = process.cwd();
 
@@ -40,9 +41,9 @@ function git(cmd) {
  * unreadable HEAD) goes to git as before.
  */
 function idle() {
-  const tree = require('../lib/git-fs').workTree(cwd);
+  const tree = workTree(cwd);
   if (!tree) return false;
-  return !tree.linked || (!!tree.branch && tree.branch !== 'main' && tree.branch !== 'master');
+  return !tree.linked || (!!tree.branch && !isProtectedBranch(cwd, tree.branch));
 }
 
 function run() {
@@ -66,7 +67,7 @@ function run() {
   // "HEAD" from --abbrev-ref means a detached HEAD: the worktree is on a
   // commit/tag, not a branch — so commits would be unreachable once HEAD moves.
   const isDetached = branch === 'HEAD';
-  const isMainline = branch === 'main' || branch === 'master';
+  const isMainline = isProtectedBranch(cwd, branch);
 
   if (isMainline || isDetached) {
     const worktreeName = path.basename(cwd);

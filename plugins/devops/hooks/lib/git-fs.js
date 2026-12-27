@@ -1,7 +1,7 @@
 'use strict';
 /**
  * @module git-fs
- * @version 0.1.0
+ * @version 0.2.0
  * @plugin devops
  * @description Answers the git questions SessionStart modules ask on every
  *   start from the files in `.git`, without a process. A `git` spawn costs about
@@ -73,4 +73,21 @@ function hasRemote(tree) {
   return /^\s*\[include/im.test(config) ? null : false;
 }
 
-module.exports = { workTree, hasCommit, hasRemote, ownGitDir };
+/**
+ * The default branch the clone knows for `origin` (refs/remotes/origin/HEAD), or
+ * null when it knows none (no origin, HEAD never fetched, reftable). No network.
+ */
+function originDefault(cwd) {
+  const tree = workTree(cwd);
+  const head = tree && read(path.join(tree.commonDir, 'refs', 'remotes', 'origin', 'HEAD'));
+  const m = head ? /^ref:\s*refs\/remotes\/origin\/(\S+)/.exec(head) : null;
+  return m ? m[1] : null;
+}
+
+/** Is `branch` one nobody works on directly in the repo at `cwd`: main, master or origin's default branch? */
+function isProtectedBranch(cwd, branch) {
+  if (!branch) return false;
+  return branch === 'main' || branch === 'master' || branch === originDefault(cwd);
+}
+
+module.exports = { workTree, hasCommit, hasRemote, ownGitDir, originDefault, isProtectedBranch };

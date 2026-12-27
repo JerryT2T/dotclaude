@@ -232,26 +232,28 @@ function gitDirTarget(base, value) {
  * main — the post-ship "local main up to date" step. Everything else (another
  * branch, no --ff-only, extra options) is not.
  * @param {string[]} argv the git call from its subcommand on (gitSegments' `argv`)
+ * @param {(name: string) => boolean} [isRemote]
+ * @param {(name: string) => boolean} [isDefault] is this the checked-out default branch of a repo that names it otherwise?
  * @returns {boolean}
  */
-function isFastForwardOfMain(argv, isRemote) {
+function isFastForwardOfMain(argv, isRemote, isDefault = () => false) {
   const [sub, ...rest] = argv || [];
   if (sub !== 'merge' && sub !== 'pull') return false;
   if (!rest.includes('--ff-only')) return false;
   const args = rest.filter(t => !t.startsWith('-'));
   if (rest.some(t => t.startsWith('-') && !['--ff-only', '-q', '--quiet', '-v', '--verbose'].includes(t))) return false;
   const NAME = /^[A-Za-z0-9._-]+$/;
-  const BRANCH = /^(?:main|master)$/i;
+  const isTarget = (name) => /^(?:main|master)$/i.test(name) || isDefault(name) === true;
   if (sub === 'merge') {
     const full = args.length === 1 ? /^refs\/remotes\/([A-Za-z0-9._-]+)\/(.+)$/.exec(args[0]) : null;
-    if (full) return BRANCH.test(full[2]);
+    if (full) return isTarget(full[2]);
     const m = args.length === 1 ? /^([A-Za-z0-9._-]+)\/(.+)$/.exec(args[0]) : null;
     // `<x>/main` is a fast-forward of the remote's main only when <x> IS a remote: a local branch
     // `feature/main` carrying own commits is not. No answer from the caller means not one.
-    return Boolean(m) && NAME.test(m[1]) && BRANCH.test(m[2]) && typeof isRemote === 'function' && isRemote(m[1]) === true;
+    return Boolean(m) && NAME.test(m[1]) && isTarget(m[2]) && typeof isRemote === 'function' && isRemote(m[1]) === true;
   }
   if (args.length > 2 || args.some(a => !NAME.test(a))) return false;
-  return args.length < 2 || BRANCH.test(args[1]);
+  return args.length < 2 || isTarget(args[1]);
 }
 
 /**
