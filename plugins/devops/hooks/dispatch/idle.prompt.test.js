@@ -92,7 +92,7 @@ describe("dispatch/idle — UserPromptSubmit", () => {
           cwd: d.cwd, env, encoding: "utf8",
           input: JSON.stringify({ session_id: "same", cwd: d.cwd, hook_event_name: "UserPromptSubmit", prompt }),
         });
-        return `${r.status} ${r.stdout}${r.stderr}`.replaceAll(d.dir, "DIR");
+        return `${r.status} ${r.stdout}${r.stderr}`.replaceAll(path.basename(d.dir), "DIR"); // the name alone: a path may come back with / or JSON-escaped
       });
       fs.rmSync(d.dir, { recursive: true, force: true });
       return out;
