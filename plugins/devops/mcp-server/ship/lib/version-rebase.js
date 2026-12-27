@@ -99,7 +99,9 @@ export function resolveVersionConflicts(content, file) {
     } else if (isChangelog && base.join("").trim() === "" && isEntryBlock(upText) && isEntryBlock(oursText)) {
       const trimmed = [...ours];
       while (trimmed.length && trimmed[trimmed.length - 1].trim() === "") trimmed.pop();
-      out.push(...trimmed, "", ...up);
+      // Our entry is in the base already (its ship merged): once is enough.
+      if (upText.includes(trimmed.join(eol))) out.push(...up);
+      else out.push(...trimmed, "", ...up);
     } else {
       return null;
     }

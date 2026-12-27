@@ -170,6 +170,21 @@ describe("ship_run: resuming an interrupted ship", { timeout: 60_000 }, () => {
     expect(r.built[0]).toBe(git(bare(), "rev-parse", "main^{tree}"));
   });
 
+  test("the branch goes on after its merge, a fix sat behind the bump: the released heading stays", async () => {
+    teardown();
+    const manifest = (version, extra = "") => `{\n  "name": "a",\n  "version": "${version}",\n  "a": 1,\n  "b": 2,\n  "c": 3,\n  "d": 4${extra}\n}\n`;
+    cwd = setup({ files: { "package.json": manifest("1.0.0"), "CHANGELOG.md": "# Changelog\n\n## [1.0.0] — 2026-01-01\n\n- first\n" } });
+    fault(/^gh pr create/, { before: "HTTP 500" });
+    await ship(cwd);
+    commit(cwd, "work.js", "// fixed\n", "fix: work");
+    expect((await ship(cwd, crash())).detail).toMatchObject({ merged: "main" });
+    commit(cwd, "package.json", manifest("1.1.0", ',\n  "private": true'), "chore: private");
+    serverCommit("package.json", manifest("1.1.1"));
+    serverCommit("CHANGELOG.md", git(bare(), "show", "main:CHANGELOG.md").replace("## [1.1.0]", "## [1.1.1] — 2026-12-26\n\n- theirs\n\n## [1.1.0]") + "\n");
+    const r = await ship(cwd, { title: "feat: more", changelogEntry: "- more" });
+    expect(r).toMatchObject({ ok: true, version: "1.2.0", tag: "alpha/v1.2.0" });
+    expect(git(bare(), "show", "main:CHANGELOG.md").match(/^## \[[^\]]+/gm)).toEqual(["## [1.2.0", "## [1.1.1", "## [1.1.0", "## [1.0.0"]);
+  });
 });
 
 describe("ship_run: odd files and a dead network", { timeout: 60_000 }, () => {

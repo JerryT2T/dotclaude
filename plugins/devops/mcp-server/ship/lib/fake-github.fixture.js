@@ -59,7 +59,8 @@ export function serverCommit(file, text = "x\n", base = "main") {
   fs.writeFileSync(blobFile, text);
   const blob = run(b, "hash-object", "-w", blobFile);
   const main = run(b, "rev-parse", `refs/heads/${base}`);
-  const tree = S.real.execFileSync("git", ["mktree"], { cwd: b, encoding: "utf8", input: `${run(b, "ls-tree", main)}\n100644 blob ${blob}\t${file}\n` }).trim();
+  const others = run(b, "ls-tree", main).split("\n").filter((l) => !l.endsWith(`\t${file}`)).join("\n");
+  const tree = S.real.execFileSync("git", ["mktree"], { cwd: b, encoding: "utf8", input: `${others}\n100644 blob ${blob}\t${file}\n` }).trim();
   const sha = run(b, "commit-tree", tree, "-p", main, "-m", `other: ${file}`);
   run(b, "update-ref", `refs/heads/${base}`, sha);
   return sha;

@@ -122,8 +122,9 @@ export function mergeOnto(base, cwd, { push = true, fetch = true, upstream = nul
       mbVersion = sourceFile && mb ? versionAt(mb, sourceFile, opts) : null;
       kind = mbVersion ? bumpKind(mbVersion, ourVersion) : "none";
       // The branch went on after its own squash merge: that bump is released, only the new work is not.
-      const bumpedBy = kind !== "none" && gitTry(["log", "-1", "--format=%H", `${mb}..HEAD`, "--", sourceFile], opts);
-      if (bumpedBy && landedIn(bumpedBy, up, opts)) kind = "none";
+      // What landed is the state it was merged in, maybe with fixes behind the bump: any commit that carries it.
+      const own = kind === "none" ? "" : gitTry(["log", "--format=%H", `${mb}..HEAD`], opts) || "";
+      if (own.split("\n").some((c) => c && versionAt(c, sourceFile, opts) === ourVersion && landedIn(c, up, opts))) kind = "none";
       upVersion = sourceFile ? versionAt(up, sourceFile, opts) : null;
     } catch { /* no version file: nothing to re-bump */ }
 
