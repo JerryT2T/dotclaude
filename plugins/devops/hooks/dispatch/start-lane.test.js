@@ -57,6 +57,16 @@ describe("standing rules a start did not deliver", () => {
     expect(dispatch("UserPromptSubmit", { prompt: "weiter" }).additionalContext).not.toContain(RULES);
   });
 
+  test("a prompt that do-batch collects never reaches the model: they wait for the next one", { timeout: 60_000 }, () => {
+    lose();
+    const batch = require("../lib/batch-state.js");
+    batch.activate(repo);
+    dispatch("UserPromptSubmit", { prompt: "rename the folders" });
+    expect(fs.existsSync(owedFile())).toBe(true);
+    batch.deactivate(repo);
+    expect(dispatch("UserPromptSubmit", { prompt: "hallo" }).additionalContext).toContain(RULES);
+  });
+
   test("a resume hands them in", { timeout: 60_000 }, () => {
     lose();
     expect(dispatch("SessionStart", { source: "resume" }).additionalContext).toContain(RULES);

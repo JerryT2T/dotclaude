@@ -518,7 +518,8 @@ function withOwed(event, payload, modules, manifest) {
     }
     const sid = event === 'UserPromptSubmit' && payload ? payload.session_id : '';
     const owed = sid ? startLane.readOwed(sid) : null;
-    if (!owed) return plain;
+    // A prompt that do-batch collects is blocked: its reply never reaches the model, so the debt waits.
+    if (!owed || require('../lib/batch-state').willBeCollected(payload)) return plain;
     const raw = JSON.stringify(startLane.replayPayload(owed, sid));
     // Noted before the run: a replay that was killed is not tried again.
     const direct = !startLane.noteReplay(sid, owed);
