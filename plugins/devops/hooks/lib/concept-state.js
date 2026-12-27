@@ -209,6 +209,17 @@ function write(statePath, state) {
   try { put(twin, state); } catch { /* next write */ }
 }
 
+/**
+ * Other own files of the same page. A plugin copy up to 0.462.0 named the file after the page alone
+ * (`shop/index.html` → `concept-active.index.json`), so the page's own name does not find it.
+ */
+function otherFiles(root, p, state) {
+  let names = [];
+  try { names = fs.readdirSync(dirOf(root)).filter((n) => NAME_RE.test(n) && !isLegacy(n)); } catch { /* none */ }
+  return names.map((n) => path.join(dirOf(root), n))
+    .filter((f) => path.basename(f) !== path.basename(p) && htmlOf(state) && sameConcept(read(f), state));
+}
+
 /** Open a concept: its own file, and the shared copy now names it. Returns its state path. */
 function open(root, state) {
   fs.mkdirSync(dirOf(root), { recursive: true });
@@ -220,6 +231,7 @@ function open(root, state) {
   const p = pathFor(root, state.html_path);
   put(p, state);
   put(legacyPath(root), state);
+  for (const f of otherFiles(root, p, state)) try { fs.unlinkSync(f); } catch { /* the release drops it */ }
   return p;
 }
 
@@ -241,7 +253,13 @@ function remove(statePath, { owner, port } = {}) {
   }
   try { fs.unlinkSync(p); } catch { /* already gone */ }
   if (state) {
-    for (const twin of htmlOf(state) ? [legacyPath(root), pathFor(root, state.html_path)] : []) {
+    const own = pathFor(root, state.html_path);
+    for (const f of otherFiles(root, p, state)) {
+      const t = path.basename(f) === path.basename(own) ? null : read(f); // the own file: below
+      // An older run of the page goes with it; a newer one belongs to a session that still runs the older copy.
+      if (t && (sameRun(t, state) || !(Date.parse(t.started_at) > Date.parse(state.started_at)))) try { fs.unlinkSync(f); } catch { /* gone */ }
+    }
+    for (const twin of htmlOf(state) ? [legacyPath(root), own] : []) {
       const t = twin === p ? null : read(twin);
       // An own file of an older run of the page goes with it: one page, one concept.
       if (t && sameConcept(t, state) && (sameRun(t, state) || isLegacy(p))) try { fs.unlinkSync(twin); } catch { /* gone */ }
