@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook prompt.plugin.scope
- * @version 0.1.1
+ * @version 0.2.0
  * @event UserPromptSubmit
  * @plugin devops
  * @description Inject the scope-routing rule when a consumer project's session
@@ -64,6 +64,11 @@ function hasPluginSignal(message) {
   return PLUGIN_SIGNALS.some(re => re.test(message));
 }
 
+/** True when this prompt is none of this hook's business: no reply, nothing written (dispatch/idle.js). */
+function idle(hook) {
+  return !hasPluginSignal(require('../lib/prompt-text').userText(hook));
+}
+
 // Guarded so prompt.skill.enforce can require hasPluginSignal without a
 // second stdin consumer.
 if (require.main === module) {
@@ -109,4 +114,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { hasPluginSignal, PLUGIN_SIGNALS };
+module.exports = { idle, hasPluginSignal, PLUGIN_SIGNALS };

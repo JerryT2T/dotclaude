@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook prompt.thread.notices
- * @version 0.7.0
+ * @version 0.8.0
  * @event UserPromptSubmit
  * @plugin devops
  * @description Five things at the first prompts of a Claude Projects thread.
@@ -222,6 +222,11 @@ function nameProject({ seen, projectId, remote, cwd, home }) {
   } catch { return ''; }
 }
 
+/** True when this prompt is none of this hook's business: no reply, nothing written (dispatch/idle.js). */
+function idle(hook) {
+  return require('../lib/project-thread').threadMode(hook, { deep: true }) !== 'on';
+}
+
 if (require.main === module) {
   let input = '';
   process.stdin.setEncoding('utf8');
@@ -277,4 +282,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { decide, prNotice, PR_LINE, PR_LINE_CLOUD, PR_FLAG, hint, blockCheck, nameProject, LINE, FLAG, HINT_TEXT, BLOCK_TEXT, SENT_TEXT, setupSentText };
+module.exports = { idle, decide, prNotice, PR_LINE, PR_LINE_CLOUD, PR_FLAG, hint, blockCheck, nameProject, LINE, FLAG, HINT_TEXT, BLOCK_TEXT, SENT_TEXT, setupSentText };

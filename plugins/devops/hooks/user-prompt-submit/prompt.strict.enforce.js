@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook prompt.strict.enforce
- * @version 0.2.0
+ * @version 0.3.0
  * @event UserPromptSubmit
  * @plugin devops
  * @description Arms and enforces strict mode — literal scope, discretionary
@@ -46,58 +46,69 @@ function emit(text) {
   }));
 }
 
-let inputData = '';
-process.stdin.setEncoding('utf8');
-process.stdin.on('data', d => { inputData += d; });
-process.stdin.on('end', () => {
-  let hook;
-  try { hook = JSON.parse(inputData); } catch { process.exit(0); }
+/** True when this prompt is none of this hook's business: no reply, nothing written (dispatch/idle.js). */
+function idle(hook) {
+  return !S.detectCommand(require('../lib/prompt-text').userText(hook)).mentioned && S.readMode(hook.cwd || process.cwd()) === null;
+}
 
-  const text = require('../lib/prompt-text').userText(hook);
-  const cwd  = hook.cwd || process.cwd();
+function run() {
+  let inputData = '';
+  process.stdin.setEncoding('utf8');
+  process.stdin.on('data', d => { inputData += d; });
+  process.stdin.on('end', () => {
+    let hook;
+    try { hook = JSON.parse(inputData); } catch { process.exit(0); }
 
-  try {
-    if (willBeCollected(hook)) process.exit(0);
+    const text = require('../lib/prompt-text').userText(hook);
+    const cwd  = hook.cwd || process.cwd();
 
-    const command = S.detectCommand(text);
-    if (command.mentioned) {
-      if (command.route === 'off') {
-        S.deactivate(cwd);
-        emit('[claude-strict] strict mode is off for this worktree. Confirm that in one line; nothing else changes.');
-        process.exit(0);
-      }
-      if (command.route === 'on') {
-        S.activate(cwd, { reason: 'on', sessionId: hook.session_id });
-      } else if (command.route === 'task') {
-        // A branch mode already covers this turn — never downgrade it to inline.
-        S.armInline(cwd, { sessionId: hook.session_id });
-      } else if (command.route === 'status') {
-        const ev = S.evaluate(cwd);
-        if (!ev.active) {
-          emit(`[claude-strict] strict status: off${ev.why && ev.why !== 'off' ? ` (${ev.why})` : ''}. Tell the user in one line; \`strict on\` arms it for this worktree + branch.`);
+    try {
+      if (willBeCollected(hook)) process.exit(0);
+
+      const command = S.detectCommand(text);
+      if (command.mentioned) {
+        if (command.route === 'off') {
+          S.deactivate(cwd);
+          emit('[claude-strict] strict mode is off for this worktree. Confirm that in one line; nothing else changes.');
           process.exit(0);
         }
+        if (command.route === 'on') {
+          S.activate(cwd, { reason: 'on', sessionId: hook.session_id });
+        } else if (command.route === 'task') {
+          // A branch mode already covers this turn — never downgrade it to inline.
+          S.armInline(cwd, { sessionId: hook.session_id });
+        } else if (command.route === 'status') {
+          const ev = S.evaluate(cwd);
+          if (!ev.active) {
+            emit(`[claude-strict] strict status: off${ev.why && ev.why !== 'off' ? ` (${ev.why})` : ''}. Tell the user in one line; \`strict on\` arms it for this worktree + branch.`);
+            process.exit(0);
+          }
+        }
+        // An active mode shows its state in the status line injected below.
       }
-      // An active mode shows its state in the status line injected below.
-    }
 
-    const branch = S.currentBranch(cwd);
-    const ev = S.evaluate(cwd, { branch });
-    if (ev.active) {
-      emit(S.contractText({ mode: ev.mode, branch }));
-      process.exit(0);
-    }
+      const branch = S.currentBranch(cwd);
+      const ev = S.evaluate(cwd, { branch });
+      if (ev.active) {
+        emit(S.contractText({ mode: ev.mode, branch }));
+        process.exit(0);
+      }
 
-    if (ev.why === 'branch-mismatch' && ev.mode && branch && !S.branchNoticed(cwd, branch)) {
-      S.markBranchNoticed(cwd, branch);
-      emit(
-        `[claude-strict] strict was armed on branch \`${ev.mode.branch}\`; this worktree is now on ` +
-        `\`${branch}\`, so strict is inactive here. Tell the user in one line. ` +
-        '`strict on` re-arms for this branch, `strict off` clears the old mode.',
-      );
+      if (ev.why === 'branch-mismatch' && ev.mode && branch && !S.branchNoticed(cwd, branch)) {
+        S.markBranchNoticed(cwd, branch);
+        emit(
+          `[claude-strict] strict was armed on branch \`${ev.mode.branch}\`; this worktree is now on ` +
+          `\`${branch}\`, so strict is inactive here. Tell the user in one line. ` +
+          '`strict on` re-arms for this branch, `strict off` clears the old mode.',
+        );
+      }
+    } catch {
+      // Advisory hook — a bug here must never cost the user a turn.
     }
-  } catch {
-    // Advisory hook — a bug here must never cost the user a turn.
-  }
-  process.exit(0);
-});
+    process.exit(0);
+  });
+}
+
+if (require.main === module) run();
+
+module.exports = { idle };

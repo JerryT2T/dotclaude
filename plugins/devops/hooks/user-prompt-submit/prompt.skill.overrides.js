@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook prompt.skill.overrides
- * @version 0.1.0
+ * @version 0.2.0
  * @event UserPromptSubmit
  * @plugin devops
  * @description Two jobs of the override loader (lib/skill-overrides.js) on a
@@ -18,7 +18,7 @@
 require('../lib/plugin-guard');
 
 const { runHook } = require('../lib/hook-input');
-const { overrideBlock, recordOverrides, clearRendered, textOnce } = require('../lib/skill-overrides');
+const { overrideBlock, recordOverrides, clearRendered, hasRendered, textOnce } = require('../lib/skill-overrides');
 const { commandsIn } = require('./prompt.run.contract');
 
 /**
@@ -45,6 +45,11 @@ function main(hook, opts = {}) {
   return texts.length ? { context: texts.join('\n\n') } : null;
 }
 
+/** True when this prompt is none of this hook's business: no reply, nothing written (dispatch/idle.js). */
+function idle(hook, opts = {}) {
+  return !commandsIn(require('../lib/prompt-text').userText(hook)).length && !hasRendered(hook.session_id, { dir: opts.dir });
+}
+
 if (require.main === module) runHook(main, { event: 'UserPromptSubmit' });
 
-module.exports = { main };
+module.exports = { idle, main };
