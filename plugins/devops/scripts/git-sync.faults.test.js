@@ -128,6 +128,18 @@ describe("killed between index and HEAD, the lock deleted by hand", { timeout: 1
     expect(litter(w.gitDir)).toEqual([]);
   });
 
+  test("its pid is given to a new process during the recovery: its files go all the same", async () => {
+    for (const lock of [false, true]) {
+      const w = await world();
+      await rewind(w);
+      expect(await die(w, 6)).toBe(true);
+      if (!lock) fs.unlinkSync(w.lock);
+      expect(litter(w.gitDir).filter(f => /\d\.(index|old|lock)$/.test(f))).toHaveLength(3);
+      expect(await runSync(w.wt, w.result, fault({ reused: true }))).toContain("✓ origin/main → feature");
+      expect(litter(w.gitDir)).toEqual([]);
+    }
+  });
+
   test("everything unstaged with `git reset`: the files go back, the sync merges again", async () => {
     const w = await world();
     await cut(w);

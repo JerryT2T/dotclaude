@@ -70,6 +70,8 @@ const JOURNAL = 'devops-git-sync.json';
 const LANDING_MAX_MS = 11 * 60_000;
 /** git empties its lock for a moment at most; from then on an empty one is worth a word. */
 const EMPTY_LOCK_MS = 60_000;
+/** Longer than any sync: a private file this old is not its pid's current owner's. */
+const PRIVATE_MAX_MS = 2 * 60 * 60_000;
 /** An undo that keeps failing is given up (the state gets a ref) after this. */
 const RETRY_MAX_MS = 24 * 60 * 60_000;
 const LOCK_MARK = 'devops git-sync ';
@@ -151,7 +153,7 @@ function sameFile(a, b) {
 /** An index of our own: nobody else reads or locks it. */
 function privateIndex(ctx) {
   const file = path.join(ctx.gitDir, privateIndexName(process.pid));
-  const clear = () => { drop(file); drop(`${file}.lock`); };
+  const clear = () => { remove(file); remove(`${file}.lock`); };
   clear();
   const git = ctx.runner({ GIT_INDEX_FILE: file });
   // submodule.recurse=true would let read-tree and checkout switch submodules, too.
@@ -369,7 +371,7 @@ function land(ctx, { head, ours, target, overlap, identical, source, isBusy }) {
   const index = privateIndex(ctx);
   /** `keep`: the state is not clean, the next sync needs the journal; `replaced`: and the live index is new. */
   const done = (r, { keep = false, replaced = false } = {}) => {
-    if (!replaced) drop(old); // before the private index: see oldIndex
+    if (!replaced) remove(old); // before the private index: see oldIndex
     index.clear();
     const left = lock.release();
     if (left) return { ...r, lockLeft: lockLeftNote(live, left) };
@@ -463,7 +465,11 @@ function sweepFiles(dir) {
   for (const name of names) {
     const m = PRIVATE_FILE.exec(name);
     const pid = m && Number(m[1]);
-    if (pid && pid !== process.pid && !isAlive(pid)) drop(path.join(dir, name));
+    if (!pid || pid === process.pid) continue;
+    const file = path.join(dir, name);
+    let age = 0;
+    try { age = Date.now() - fs.statSync(file).ctimeMs; } catch { /* gone */ }
+    if (!isAlive(pid) || age > PRIVATE_MAX_MS) drop(file);
   }
 }
 
@@ -490,7 +496,7 @@ function inspectLock(live) {
   for (const name of names) {
     const m = /^devops-git-sync-(\d+)\.lock$/.exec(name);
     const side = path.join(path.dirname(live), name);
-    if (m && sameFile(lock, side)) return { owner: { pid: Number(m[1]), at }, notes: null, held: () => sameFile(lock, side) };
+    if (m && sameFile(lock, side)) return { owner: { pid: Number(m[1]), at }, notes: null, side, held: () => sameFile(lock, side) };
   }
   return { foreign: true };
 }
@@ -555,7 +561,7 @@ function recoverKilled(ctx, { isBusy }) {
     return null;
   }
   const another = { running: true, why: 'another sync is running in this worktree' };
-  if ((j && isRunning(ctx, j)) || (lock && isRunning(ctx, lock.owner))) return another;
+  if ((j && isRunning(ctx, j)) || (lock && !(j && j.pid === lock.owner.pid) && isRunning(ctx, lock.owner))) return another;
   if (found.lock && !lock) {
     const why = `another git command holds the index (${live}.lock is not from a sync)`;
     return { running: true, why, ...(isAbandoned(live) ? { report: `an earlier sync was cut off, and an empty ${live}.lock stops every git command here. It may be that sync's, which cannot be proven: delete it if no git is running` } : {}) };
@@ -576,8 +582,19 @@ function recoverKilled(ctx, { isBusy }) {
   const index = privateIndex(ctx);
   const done = (r, { keep = false } = {}) => {
     index.clear();
+    // The dead sync's files go by name: Windows gives its pid away at once, and
+    // sweepFiles() takes that process for their owner. No living sync has files
+    // of this name yet: it meets this journal or lock first and steps aside.
+    const dead = j ? j.pid : lock.owner.pid;
+    const side = sideName(live, dead);
+    if (!keep) {
+      const file = path.join(ctx.gitDir, privateIndexName(dead));
+      for (const f of [oldIndex(ctx, dead), file, `${file}.lock`]) remove(f);
+      if (!lock || !lock.side) remove(side); // else it still proves whose the lock is
+    }
     const left = own ? own.release() : remove(`${live}.lock`, lock.held);
     if (left) { release(); return { ok: false, stop: true, note: `${r ? `${r.note}; ` : ''}${lockLeftNote(live, left)}` }; }
+    if (!keep && j) remove(side);
     if (!keep) remove(journal);
     release();
     if (!keep) for (const dir of new Set([ctx.gitDir, path.dirname(live)])) sweepFiles(dir);
