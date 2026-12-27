@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook prompt.poweroff.hint
- * @version 0.1.0
+ * @version 0.2.0
  * @event UserPromptSubmit
  * @plugin devops
  * @description The person writes in the session whose autonomous run armed a power-off: they are back,
@@ -55,6 +55,11 @@ function main(hook, { now = Date.now() } = {}) {
     + '. Tell them in ONE line, in their language, what is armed, when it fires and that you can cancel it. Run the command only when they ask for it; the run and its other work go on.' };
 }
 
+/** True when this prompt is none of this hook's business: no reply, nothing written (dispatch/idle.js). */
+function idle(hook, { now = Date.now() } = {}) {
+  return !hook.session_id || !armedBy(hook.session_id, now).length;
+}
+
 if (require.main === module) {
   try {
     require('../lib/plugin-guard');
@@ -62,4 +67,4 @@ if (require.main === module) {
   } catch { /* never block a prompt */ }
 }
 
-module.exports = { main, armedBy };
+module.exports = { idle, main, armedBy };

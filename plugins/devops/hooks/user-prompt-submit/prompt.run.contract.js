@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook prompt.run.contract
- * @version 0.3.1
+ * @version 0.4.0
  * @event UserPromptSubmit
  * @plugin devops
  * @description Arm, refresh or pre-arm the do-run RUN CONTRACT from the prompt
@@ -83,6 +83,16 @@ function commandsIn(text) {
   return out;
 }
 
+/**
+ * True when main() would return at once (dispatch/idle.js): no slash command and no
+ * `NAME:` machine opener. Wider than MACHINE_ARM_RE, so that lib stays unloaded here.
+ */
+function idle(hook) {
+  const text = hook.prompt || hook.user_message || hook.message || '';
+  if (typeof text !== 'string') return true;
+  return doRunSlashArgs(text) === null && !commandsIn(text).length && !/^\s*[A-Z_]+AUTOSTART/i.test(text);
+}
+
 function main(hook) {
   const text = hook.prompt || hook.user_message || hook.message || '';
   if (typeof text !== 'string') return;
@@ -94,7 +104,7 @@ function main(hook) {
   // run-contract lib — so the fast path stays free of that load (AUD-029). Required inside main (the
   // stdin handler's try/catch), like the pre / post hooks (H-B17).
   const { MACHINE_ARM_RE } = require('../lib/run-contract-calls');
-  if (slashArgs === null && !hasAutoConcept && !recorded.length && !MACHINE_ARM_RE.test(text)) return;
+  if (slashArgs === null && !hasAutoConcept && !recorded.length && !MACHINE_ARM_RE.test(text)) return; // the same rule as idle()
   const RC = require('../lib/run-contract');
   if (RC.disabled()) return;
   const { projectRoot } = require('../lib/project-root');
@@ -140,4 +150,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { doRunSlashArgs, commandsIn };
+module.exports = { idle, doRunSlashArgs, commandsIn };

@@ -210,7 +210,7 @@ function checkWorkspace(dir) {
     // Detached HEAD in repo root — always high severity (risky state).
     return { type: 'detached-no-worktree', branch: 'detached HEAD', severity: 'high' };
   }
-  const onMain = branch === 'main' || branch === 'master';
+  const onMain = gitFs.isProtectedBranch(dir, branch);
   // DEVOPS_ALLOW_MAIN scopes to the main-branch case only — its semantic
   // meaning is "I'm allowed to work on main", not a global mute.
   if (onMain && process.env.DEVOPS_ALLOW_MAIN === '1') return null;

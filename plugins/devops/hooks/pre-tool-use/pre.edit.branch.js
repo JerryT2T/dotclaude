@@ -1,18 +1,19 @@
 #!/usr/bin/env node
 /**
  * @hook pre.edit.branch
- * @version 0.4.0
+ * @version 0.5.0
  * @event PreToolUse
  * @plugin devops
  * @matcher Edit|Write|NotebookEdit
- * @description Prevent Edit/Write tool calls while HEAD is on local main/master.
+ * @description Prevent Edit/Write tool calls while HEAD is on local main/master
+ *   or on origin's default branch (refs/remotes/origin/HEAD, no network; unknown → main/master only).
  *
  *   Policy: new work always happens on a branch derived from origin/main.
  *   Editing files directly on main is almost always an accident.
  *
  *   Bypass conditions (any one of them → exit 0):
  *     - Not inside a git repo
- *     - HEAD is NOT main/master
+ *     - HEAD is NOT main/master/the default branch
  *     - Sentinel file .claude/.ship-in-progress exists (ship pipeline active)
  *     - DEVOPS_ALLOW_MAIN=1 in environment
  *     - The repo has no commit at all (project setup, lib/empty-repo.js)
@@ -47,7 +48,7 @@ const path = require('path');
 // A lib that fails to load (half-written during a plugin update, version skew)
 // makes this hook a silent no-op instead of a hook error on every edit
 // (AUD-028).
-let gitOut, hasNoCommits, sentinelActive, isLinkedWorktree, findRepoRoot, gitCommonDir, samePath, branchFix, threadWorktreeFor, ownWorktreeDecided, BYPASS, isCloud, insideSafe;
+let gitOut, hasNoCommits, sentinelActive, isLinkedWorktree, findRepoRoot, gitCommonDir, samePath, branchFix, threadWorktreeFor, ownWorktreeDecided, BYPASS, isCloud, insideSafe, isProtectedBranch;
 try {
   require('../lib/plugin-guard');
   ({ gitOut } = require('../lib/git-timeout'));
@@ -57,6 +58,7 @@ try {
   ({ branchFix, threadWorktreeFor, ownWorktreeDecided, BYPASS } = require('../lib/branch-fix'));
   ({ isCloud } = require('../lib/environment'));
   ({ insideSafe } = require('../lib/thread-rights'));
+  ({ isProtectedBranch } = require('../lib/git-fs'));
 } catch (err) {
   // Silent to the user and the model (exit 0), but not traceless: the line
   // lands in the hook log, so a persistent load error can be found (AUD-068).
@@ -192,7 +194,7 @@ process.stdin.on('end', () => {
 
   const branch = currentBranch(repoRoot);
   if (!branch) process.exit(0);
-  if (branch !== 'main' && branch !== 'master') process.exit(0);
+  if (!isProtectedBranch(repoRoot, branch)) process.exit(0);
   // Nothing to branch off yet: the setup scaffold is written on main (#1237).
   if (hasNoCommits(repoRoot)) process.exit(0);
 

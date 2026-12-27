@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook prompt.hook.hardend
- * @version 0.1.0
+ * @version 0.2.0
  * @event UserPromptSubmit
  * @plugin devops
  * @description Fallback of stop.hook.hardend (#1151): when a hard dispatcher
@@ -21,6 +21,11 @@ function main(hook, deps = {}) {
   return { context: H.promptText(rec) };
 }
 
+/** True when this prompt is none of this hook's business: no reply, nothing written (dispatch/idle.js). */
+function idle(hook) {
+  return !require('../lib/hook-hardend').pending(hook.session_id);
+}
+
 if (require.main === module) {
   try {
     require('../lib/hook-input').runHook(main, { event: 'UserPromptSubmit' });
@@ -29,4 +34,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { main };
+module.exports = { idle, main };

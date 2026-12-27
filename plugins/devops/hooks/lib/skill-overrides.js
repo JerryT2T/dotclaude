@@ -1,7 +1,7 @@
 'use strict';
 /**
  * @module skill-overrides
- * @version 0.1.0
+ * @version 0.2.0
  * @plugin devops
  * @description The ONE override loader for every devops skill (replaces the
  *   per-skill "Step 0 — Load Extensions" prose). When a skill starts, the
@@ -418,6 +418,12 @@ function markRendered(file, now) {
   try { fs.writeFileSync(file, JSON.stringify({ ...data, renderedAt: now || Date.now() }), 'utf8'); } catch { /* advisory */ }
 }
 
+/** Would clearRendered() remove something? */
+function hasRendered(sessionId, { dir } = {}) {
+  const data = readRecordFile(recordPath(sessionId, dir));
+  return !!(data && data.renderedAt);
+}
+
 /** A new user prompt: drop a record the card already showed. */
 function clearRendered(sessionId, { dir } = {}) {
   const file = recordPath(sessionId, dir);
@@ -495,5 +501,6 @@ module.exports = {
   recordOverrides,
   markRendered,
   clearRendered,
+  hasRendered,
   cardLine,
 };

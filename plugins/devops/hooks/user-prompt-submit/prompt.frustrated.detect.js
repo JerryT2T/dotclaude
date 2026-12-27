@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook prompt.frustrated.detect
- * @version 0.1.0
+ * @version 0.2.0
  * @event UserPromptSubmit
  * @plugin devops
  * @feature frustrated-mode (alpha)
@@ -116,6 +116,11 @@ function decide(hook, opts = {}) {
   return res.flagged ? OFFER_TEXT : null;
 }
 
+/** True while the feature is off here: decide() returns before it reads anything (dispatch/idle.js). */
+function idle() {
+  return !require('../lib/features').featureAllowed(FEATURE);
+}
+
 if (require.main === module) {
   try {
     if (!require('../lib/features').featureAllowed(FEATURE)) process.exit(0);
@@ -126,4 +131,4 @@ if (require.main === module) {
   } catch { /* fail open */ }
 }
 
-module.exports = { decide, transcriptEvidence, OFFER_TEXT };
+module.exports = { idle, decide, transcriptEvidence, OFFER_TEXT };

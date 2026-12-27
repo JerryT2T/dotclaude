@@ -1,6 +1,6 @@
 /**
  * @module hook-hardend
- * @version 0.1.0
+ * @version 0.2.0
  * @description The trace a hard dispatcher end leaves for the session (#1151).
  *
  *   When a hook module is stuck in a call that cannot be ended, the
@@ -71,6 +71,12 @@ function consume(sessionId, { now = Date.now(), env = process.env } = {}) {
   return rec;
 }
 
+/** Does the session have a marker file? Reads and removes nothing. */
+function pending(sessionId, env = process.env) {
+  const file = fileFor(sessionId, env);
+  return !!file && fs.existsSync(file);
+}
+
 /** One line naming what hung, for both consumers. */
 function describe(rec) {
   const what = [rec.event, rec.tool].filter(Boolean).join(' · ');
@@ -89,4 +95,4 @@ function promptText(rec) {
     'A "The user doesn\'t want to take this action" result in it was no refusal; if that turn stopped because of it, pick its work up again.';
 }
 
-module.exports = { write, consume, describe, stopText, promptText, dir, MAX_AGE_MS };
+module.exports = { write, pending, consume, describe, stopText, promptText, dir, MAX_AGE_MS };

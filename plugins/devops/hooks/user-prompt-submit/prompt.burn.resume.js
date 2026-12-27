@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook prompt.burn.resume
- * @version 0.2.0
+ * @version 0.3.0
  * @event UserPromptSubmit
  * @plugin devops
  * @description After a usage limit stopped a burn: ask on a manual nudge, apply the run's policy on an automatic resume.
@@ -194,6 +194,11 @@ function decide({ prompt, state, evidence, sessionId, root, nowMs, askedThisSess
   return null;
 }
 
+/** True when this prompt is none of this hook's business: no reply, nothing written (dispatch/idle.js). */
+function idle(hook) {
+  return !BURN_PREFIX.test(String(hook.prompt || '')) && !require('fs').existsSync(statePath(projectRoot(hook.cwd || process.cwd())));
+}
+
 if (require.main === module) {
   let inputData = '';
   process.stdin.setEncoding('utf8');
@@ -233,4 +238,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { decide, AUTO_PREFIX, STALE_HEARTBEAT_MIN };
+module.exports = { idle, decide, AUTO_PREFIX, STALE_HEARTBEAT_MIN };
