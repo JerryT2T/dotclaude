@@ -169,6 +169,68 @@ describe("ship_run: resuming an interrupted ship", { timeout: 60_000 }, () => {
     expect(r.built).toHaveLength(1);
     expect(r.built[0]).toBe(git(bare(), "rev-parse", "main^{tree}"));
   });
+
+  test("killed in the bump, a fix committed after it: the fix is built before it is merged", async () => {
+    await ship(cwd, { bumpTool: async (p) => { await bump(p); state.dead = true; throw new Error("gone"); } });
+    commit(cwd, "work.js", "// fixed\n", "fix: work");
+    const r = await ship(cwd);
+    expect(r).toMatchObject({ ok: true, merged: "main", tag: "alpha/v1.1.0" });
+    expect(r.built).toEqual([git(bare(), "rev-parse", "main^{tree}")]);
+  });
+
+  test("killed before the files were raised, another ship took that version: an own bump on top of it", async () => {
+    await ship(cwd, { bumpTool: async () => { state.dead = true; throw new Error("gone"); } });
+    git(cwd, "checkout", "-q", "--", "CHANGELOG.md");
+    serverCommit("package.json", '{\n  "name": "a",\n  "version": "1.1.0"\n}\n');
+    serverCommit("CHANGELOG.md", "# Changelog\n\n## [1.1.0] — 2026-02-01\n\n- theirs\n\n## [1.0.0] — 2026-01-01\n\n- first\n");
+    git(cwd, "pull", "-q", "--no-rebase", "--no-edit", "origin", "main");
+    const r = await ship(cwd);
+    expect(r).toMatchObject({ ok: true, version: "1.2.0", tag: "alpha/v1.2.0", tagVerified: true });
+    expect(r.built).toHaveLength(1);
+  });
+
+  test.each([["the version stays", "1.0.0", null], ["the branch raised it itself", "1.5.0", "alpha/v1.5.0"]])(
+    "bump none, killed after the merge, other ships landed since (%s): finished, not shipped again", async (_n, version, tag) => {
+      if (tag) commit(cwd, "CHANGELOG.md", "# Changelog\n\n## [1.5.0] — 2026-02-01\n\n- own\n\n## [1.0.0] — 2026-01-01\n\n- first\n", "docs: log");
+      if (tag) commit(cwd, "package.json", `{\n  "name": "a",\n  "version": "${version}"\n}\n`, "feat: raise");
+      fault(/^gh pr merge/, { kill: true });
+      await ship(cwd, { bump: "none" });
+      const own = git(bare(), "rev-parse", "main");
+      serverCommit("o.js"); serverCommit("p.js");
+      const r = await ship(cwd, { bump: "none" });
+      expect(r).toMatchObject({ ok: true, merged: "main", mergeSha: own.slice(0, 8), built: [], cleanup: { success: true } });
+      expect(r.tag || null).toBe(tag);
+      if (tag) expect(tagCommit(tag)).toBe(own);
+      expect(merges()).toBe(1);
+    });
+
+  test.each([["recorded", () => crash()], ["not recorded", () => { fault(/^gh pr merge/, { kill: true }); return {}; }]])(
+    "edited but not committed after the merge (%s): never reported as merged", async (_n, first) => {
+      await ship(cwd, first());
+      fs.appendFileSync(path.join(cwd, ".gitignore"), "edited\n");
+      const r = await ship(cwd, { commitMessage: "feat: edit" });
+      expect(r).toMatchObject({ ok: false, needs: "uncommitted-work", detail: { files: [".gitignore"] } });
+      expect(tagCommit("alpha/v1.1.0")).toBe(git(bare(), "rev-parse", "main"));
+      git(cwd, "commit", "-qam", "feat: edit");
+      expect(await ship(cwd, { changelogEntry: "- edit" })).toMatchObject({ ok: true, version: "1.2.0", tag: "alpha/v1.2.0", tagVerified: true });
+      expect(git(bare(), "show", "main:.gitignore")).toMatch(/edited/);
+    });
+
+  test("the branch goes on after its merge, a fix sat behind the bump: the released heading stays", async () => {
+    teardown();
+    const manifest = (version, extra = "") => `{\n  "name": "a",\n  "version": "${version}",\n  "a": 1,\n  "b": 2,\n  "c": 3,\n  "d": 4${extra}\n}\n`;
+    cwd = setup({ files: { "package.json": manifest("1.0.0"), "CHANGELOG.md": "# Changelog\n\n## [1.0.0] — 2026-01-01\n\n- first\n" } });
+    fault(/^gh pr create/, { before: "HTTP 500" });
+    await ship(cwd);
+    commit(cwd, "work.js", "// fixed\n", "fix: work");
+    expect((await ship(cwd, crash())).detail).toMatchObject({ merged: "main" });
+    commit(cwd, "package.json", manifest("1.1.0", ',\n  "private": true'), "chore: private");
+    serverCommit("package.json", manifest("1.1.1"));
+    serverCommit("CHANGELOG.md", git(bare(), "show", "main:CHANGELOG.md").replace("## [1.1.0]", "## [1.1.1] — 2026-12-26\n\n- theirs\n\n## [1.1.0]") + "\n");
+    const r = await ship(cwd, { title: "feat: more", changelogEntry: "- more" });
+    expect(r).toMatchObject({ ok: true, version: "1.2.0", tag: "alpha/v1.2.0" });
+    expect(git(bare(), "show", "main:CHANGELOG.md").match(/^## \[[^\]]+/gm)).toEqual(["## [1.2.0", "## [1.1.1", "## [1.1.0", "## [1.0.0"]);
+  });
 });
 
 describe("ship_run: odd files and a dead network", { timeout: 60_000 }, () => {
@@ -181,6 +243,17 @@ describe("ship_run: odd files and a dead network", { timeout: 60_000 }, () => {
     expect(await ship(cwd)).toMatchObject({ ok: true, version: "1.1.0", tag: "alpha/v1.1.0" });
     expect(fs.readFileSync(path.join(cwd, "package.json"), "utf8")).toBe('\uFEFF{\r\n    "name": "a",\r\n    "version": "1.1.0"\r\n}\r\n');
     expect(fs.readFileSync(path.join(cwd, "CHANGELOG.md"), "utf8")).not.toMatch(/[^\r]\n/);
+  });
+
+  test("one stray CRLF line does not turn the whole file", async () => {
+    teardown();
+    cwd = setup({ files: {
+      "package.json": '{\n  "name": "a",\r\n  "version": "1.0.0"\n}\n',
+      "CHANGELOG.md": "# Changelog\n\n## [1.0.0] — 2026-01-01\n\n- first\r\n- second\n",
+    } });
+    expect(await ship(cwd)).toMatchObject({ ok: true, version: "1.1.0" });
+    expect(fs.readFileSync(path.join(cwd, "CHANGELOG.md"), "utf8").match(/.*\r\n/g)).toEqual(["- first\r\n"]);
+    expect(fs.readFileSync(path.join(cwd, "package.json"), "utf8")).not.toMatch(/\r/);
   });
 
   test("a local file git ignores survives the cleanup when the base brings one of that name", async () => {

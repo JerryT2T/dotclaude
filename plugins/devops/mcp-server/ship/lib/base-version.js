@@ -1,13 +1,13 @@
 import { isAbsolute, join, relative, sep } from "node:path";
 import { gitTry } from "./git.js";
 
-/** The version in `file` (a readVersion() result) as `origin/<base>` holds it; null when it cannot be told. */
-export function baseVersionOf(cwd, base, file) {
+/** The version in `file` (a readVersion() result) as `origin/<base>` (or `ref`) holds it; null when it cannot be told. */
+export function baseVersionOf(cwd, base, file, ref = `origin/${base}`) {
   try {
     if (!file) return null;
     const root = gitTry(["rev-parse", "--show-toplevel"], { cwd }) || cwd;
     const rel = relative(root, isAbsolute(file) ? file : join(cwd, file)).split(sep).join("/");
-    const text = gitTry(["show", `origin/${base}:${rel}`], { cwd });
+    const text = gitTry(["show", `${ref}:${rel}`], { cwd });
     if (!text) return null;
     try {
       const j = JSON.parse(text);

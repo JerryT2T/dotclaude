@@ -36,6 +36,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gitArgs, gitTry, dirtyState, NETWORK_TIMEOUT } from "./git.js";
 import { landedIn } from "./remote-branch.js";
+import { eolOf } from "./eol.js";
 import { resolveVersionConflicts, unmergedFiles, exactly, VERSION_FILE_RE, bumpKind } from "./version-rebase.js";
 import { readVersion, bumpVersion, updateVersionFiles, verifyVersionFiles } from "./version.js";
 
@@ -52,7 +53,7 @@ const { gitRunner } = require("../../../hooks/lib/git-sync-recover.js");
  * Null when a hunk cannot be told apart (a `=======` underline in its text): then nobody may resolve it by rule.
  */
 export function swapConflictSides(content) {
-  const eol = content.includes("\r\n") ? "\r\n" : "\n";
+  const eol = eolOf(content);
   const parts = splitHunks(content.split(/\r?\n/));
   return parts && parts.flatMap((p) => (typeof p === "string" ? [p]
     : [p.open, ...p.theirs, ...(p.base ? ["|||||||", ...p.base] : []), "=======", ...p.ours, p.close])).join(eol);
@@ -121,8 +122,9 @@ export function mergeOnto(base, cwd, { push = true, fetch = true, upstream = nul
       mbVersion = sourceFile && mb ? versionAt(mb, sourceFile, opts) : null;
       kind = mbVersion ? bumpKind(mbVersion, ourVersion) : "none";
       // The branch went on after its own squash merge: that bump is released, only the new work is not.
-      const bumpedBy = kind !== "none" && gitTry(["log", "-1", "--format=%H", `${mb}..HEAD`, "--", sourceFile], opts);
-      if (bumpedBy && landedIn(bumpedBy, up, opts)) kind = "none";
+      // What landed is the state it was merged in, maybe with fixes behind the bump: any commit that carries it.
+      const own = kind === "none" ? "" : gitTry(["log", "--format=%H", `${mb}..HEAD`], opts) || "";
+      if (own.split("\n").some((c) => c && versionAt(c, sourceFile, opts) === ourVersion && landedIn(c, up, opts))) kind = "none";
       upVersion = sourceFile ? versionAt(up, sourceFile, opts) : null;
     } catch { /* no version file: nothing to re-bump */ }
 
