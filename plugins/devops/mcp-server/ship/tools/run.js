@@ -345,7 +345,7 @@ function buildTests(build, lang) {
 
 /**
  * The checkpoint this call may resume: it belongs to the branch checked out now, and when its release already
- * merged, nothing was committed or edited since. Otherwise the call would report an earlier ship's merge for work that
+ * merged, nothing was committed since. Otherwise the call would report an earlier ship's merge for work that
  * never left this branch.
  */
 function openOwnCheckpoint(cwd, deps) {
@@ -358,7 +358,7 @@ function openOwnCheckpoint(cwd, deps) {
     if (any && branch && mergedIn(any) === branch) cp = any;
   }
   const at = mergedIn(cp) && cp.branch === branch && cp.steps.release.commit;
-  if (at && (Number(gitTry(["rev-list", "--count", "--no-merges", "HEAD", `^${at}`, `^origin/${mergedIn(cp)}`], { cwd })) > 0 || dirtyState({ cwd }).modified.length)) {
+  if (at && Number(gitTry(["rev-list", "--count", "--no-merges", "HEAD", `^${at}`, `^origin/${mergedIn(cp)}`], { cwd })) > 0) {
     cp = { ...cp, steps: {}, run: {}, startedAt: deps.now() };
     delete cp.lastError;
     deps.checkpoint.write(cwd, cp);
@@ -785,16 +785,12 @@ async function runStages(params, deps, held) {
           return needs("merge-decisions", { ...rel.mergeDecisionsRequired, prLeftOpen: rel.prLeftOpen || null }, decisionsResume);
         }
         if (rel.rebaseRequired) {
+          let raised = rel.autoRebased;
           if (!rel.autoRebased) {
             const rb = deps.rebase(pre.base, cwd);
             if (!rb.ok) return needs("conflict", { base: pre.base, files: rb.files || [], reason: rb.reason, method: "merge", ...(rb.generatedFiles ? { generatedFiles: rb.generatedFiles } : {}), prLeftOpen: rel.prLeftOpen || null },
               ignoredHint(rb, pre.base) ? { hint: ignoredHint(rb, pre.base) } : undefined);
-          let raised = rel.autoRebased;
             out.rebased = { ...(out.rebased || {}), afterRelease: rb };
-          }
-          if (pre.mode === "git") {
-            const blocked = contentGate("after-integration", pre.base, pre.branch, { prLeftOpen: rel.prLeftOpen || null });
-            if (blocked) return blocked;
             raised = rb.versionRebase;
           }
           // The merge raised the version above the other ship's: recorded before anything can end the call, or the
@@ -804,6 +800,10 @@ async function runStages(params, deps, held) {
             bumpResult = { ...bumpResult, vNew: version };
             const now = deps.checkpoint.open(cwd);
             if (now) deps.checkpoint.write(cwd, { ...now, steps: { ...now.steps, bump: { ...now.steps.bump, vNew: version } } });
+          }
+          if (pre.mode === "git") {
+            const blocked = contentGate("after-integration", pre.base, pre.branch, { prLeftOpen: rel.prLeftOpen || null });
+            if (blocked) return blocked;
           }
           const b = await buildCall(buildParams); // retest the rebased tree
           if (!b.success) return needs("build-red", { steps: (b.steps || []).filter((s) => s && !s.success), afterRebase: true });
@@ -830,10 +830,12 @@ async function runStages(params, deps, held) {
     // Landed: the next ship of this repo may start now, cleanup and hygiene need no turn.
     if (turn && turn.held && rel && rel.merged) turn.leave();
 
-    const late = earlier ? dirtyState({ cwd }).modified : [];
-    if (late.length) {
-      return needs("uncommitted-work", { files: late, merged: rel.merged, mergeSha: rel.mergeSha, tag: rel.tag || null },
-        { hint: `the earlier work IS merged into ${rel.merged}; the listed changes were made after it and are not. Commit them, then call ship_run again: they become a ship of their own` });
+    // An earlier call merged: what lies in the tree now was made after it, if this is still the ship's branch.
+    const late = done && gitTry(["rev-parse", "--abbrev-ref", "HEAD"], { cwd }) === pre.branch ? dirtyState({ cwd }) : null;
+    if (late && late.untracked.length) out.warnings.push(`not part of the merged ship, still untracked here: ${late.untracked.slice(0, 5).join(", ")}${late.untracked.length > 5 ? ` and ${late.untracked.length - 5} more` : ""}`);
+    if (late && late.modified.length) {
+      return needs("uncommitted-work", { files: late.modified, merged: rel.merged, mergeSha: rel.mergeSha, tag: rel.tag || null },
+        { hint: `the earlier work IS merged into ${rel.merged}; the listed changes were made after it and are not. Commit them and call ship_run again (they become a ship of their own), or drop them and call again to finish this one` });
     }
 
     // ── cleanup ──────────────────────────────────────────────────────────────

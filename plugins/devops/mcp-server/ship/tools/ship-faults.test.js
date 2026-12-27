@@ -274,6 +274,24 @@ describe("ship_run: dead right after its tag was pushed, then new commits", { ti
 });
 
 describe("ship_run: what changed between two calls", { timeout: 60_000 }, () => {
+  test("edits made after the merge and dropped again: the ship is finished, no empty one follows", async () => {
+    await ship(cwd, crash());
+    const main = git(bare(), "rev-parse", "main");
+    fs.appendFileSync(path.join(cwd, ".gitignore"), "edited\n");
+    expect(await ship(cwd)).toMatchObject({ ok: false, needs: "uncommitted-work", detail: { files: [".gitignore"], merged: "main", tag: "alpha/v1.1.0" } });
+    git(cwd, "checkout", "-q", "--", ".gitignore");
+    expect(await ship(cwd)).toMatchObject({ ok: true, version: "1.1.0", tag: "alpha/v1.1.0", mergeSha: main.slice(0, 8) });
+    expect(git(bare(), "rev-parse", "main")).toBe(main);
+  });
+
+  test("a new file nobody added since the merge is named", async () => {
+    await ship(cwd, crash());
+    fs.writeFileSync(path.join(cwd, "later.js"), "// later\n");
+    const r = await ship(cwd);
+    expect(r).toMatchObject({ ok: true, merged: "main" });
+    expect(r.warnings.join("\n")).toMatch(/not part of.*later\.js/);
+  });
+
   test("the parent branch is gone and the ship goes to main now: no question about the old base", async () => {
     git(cwd, "push", "-q", "origin", "origin/main:refs/heads/feat/parent");
     fault(/^gh pr create/, { before: "HTTP 500" });
