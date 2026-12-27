@@ -170,6 +170,14 @@ describe("ship_run: resuming an interrupted ship", { timeout: 60_000 }, () => {
     expect(r.built[0]).toBe(git(bare(), "rev-parse", "main^{tree}"));
   });
 
+  test("killed in the bump, a fix committed after it: the fix is built before it is merged", async () => {
+    await ship(cwd, { bumpTool: async (p) => { await bump(p); state.dead = true; throw new Error("gone"); } });
+    commit(cwd, "work.js", "// fixed\n", "fix: work");
+    const r = await ship(cwd);
+    expect(r).toMatchObject({ ok: true, merged: "main", tag: "alpha/v1.1.0" });
+    expect(r.built).toEqual([git(bare(), "rev-parse", "main^{tree}")]);
+  });
+
   test("killed before the files were raised, another ship took that version: an own bump on top of it", async () => {
     await ship(cwd, { bumpTool: async () => { state.dead = true; throw new Error("gone"); } });
     git(cwd, "checkout", "-q", "--", "CHANGELOG.md");

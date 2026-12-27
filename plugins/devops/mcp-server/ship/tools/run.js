@@ -662,6 +662,7 @@ async function runStages(params, deps, held) {
         deps.checkpoint.record("ship_version_bump", { bump: params.bump, cwd }, bumpResult);
         out.bump = bumpResult;
         out.warnings.push(`branch already carries the release commit for v${landed.vNew} (${String(landed.commit).slice(0, 7)}) — bump reused, not repeated`);
+        await noteTested();
       }
     }
     if (!done && finalShip && !bumpResult && params.bump !== "none") {
@@ -700,17 +701,14 @@ async function runStages(params, deps, held) {
     // A re-call answering merge-decisions after the bump: the branch changed since the build
     // (restored hunks, ledger commit) — gate + record, then retest before the release pushes it.
     // The same after any other fix committed between two calls (red checks, a conflict by hand): the green
-    // build this ship reports must be the one of the tree it merges.
-    if (!merged && bumped && pre.mode === "git") {
+    // build this ship reports must be the one of the tree it merges. No tested tree on record: build.
+    if (!done && bumped && pre.mode === "git") {
       const answered = !!(params.mergeDecisions && params.mergeDecisions.resolved && params.mergeDecisions.resolved.length);
       if (answered) {
         const blocked = contentGate("resume", pre.base, pre.branch);
         if (blocked) return blocked;
       }
-      const changed = run.bumpTree
-        ? (await deps.treeHash(cwd, { exclude: [LEDGER_PATH] })) !== run.bumpTree
-        : answered && (await deps.treeHash(cwd)) !== run.buildTree;
-      if (changed) {
+      if (!run.bumpTree || (await deps.treeHash(cwd, { exclude: [LEDGER_PATH] })) !== run.bumpTree) {
         const b = await buildCall(buildParams);
         if (!b.success) return needs("build-red", { steps: (b.steps || []).filter((s) => s && !s.success), ...(answered ? { afterMergeDecisions: true } : { afterChange: true }) });
         await noteTested();

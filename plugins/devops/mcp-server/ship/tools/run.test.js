@@ -213,12 +213,12 @@ describe("ship_run — decision points", () => {
 describe("ship_run — resume", () => {
   test("a landed bump skips preflight, build and bump; a landed merge skips release too", async () => {
     ver.current = "1.3.0"; // the branch carries the bump
-    const h = harness({}, { steps: { preflight: true, build: {}, bump: { bump: "minor", vNew: "1.3.0" } }, base: "main", branch: "feat/x", run: { preflight: { base: "main", branch: "feat/x", mode: "git", inWorktree: true } } });
+    const h = harness({}, { steps: { preflight: true, build: {}, bump: { bump: "minor", vNew: "1.3.0" } }, base: "main", branch: "feat/x", run: { preflight: { base: "main", branch: "feat/x", mode: "git", inWorktree: true }, bumpTree: "T1" } });
     const res = await handler(P(), h.deps);
     expect(h.names()).toEqual(["ship_release", "ship_cleanup", "ship_hygiene"]);
     expect(res.version).toBe("1.3.0");
 
-    const h2 = harness({}, { steps: { preflight: true, bump: { vNew: "1.3.0" }, release: { pr: 42, merged: "main", tag: "alpha/v1.3.0", tagVerified: true } }, base: "main", branch: "feat/x", run: { preflight: { base: "main", branch: "feat/x", mode: "git", inWorktree: true } } });
+    const h2 = harness({}, { steps: { preflight: true, bump: { vNew: "1.3.0" }, release: { pr: 42, merged: "main", tag: "alpha/v1.3.0", tagVerified: true } }, base: "main", branch: "feat/x", run: { preflight: { base: "main", branch: "feat/x", mode: "git", inWorktree: true }, bumpTree: "T1" } });
     const res2 = await handler(P(), h2.deps);
     expect(h2.names()).toEqual(["ship_cleanup", "ship_hygiene"]);
     expect(res2).toMatchObject({ merged: "main", pr: 42 });
@@ -227,7 +227,7 @@ describe("ship_run — resume", () => {
 
   test("a recorded bump the branch no longer carries is redone, not trusted (#1027)", async () => {
     // A conflict rebase dropped the release commit: checkpoint says 1.3.0, the tree is still on 1.2.3.
-    const h = harness({}, { steps: { preflight: true, build: {}, bump: { bump: "minor", vNew: "1.3.0" } }, base: "main", branch: "feat/x", run: { preflight: { base: "main", branch: "feat/x", mode: "git", inWorktree: true } } });
+    const h = harness({}, { steps: { preflight: true, build: {}, bump: { bump: "minor", vNew: "1.3.0" } }, base: "main", branch: "feat/x", run: { preflight: { base: "main", branch: "feat/x", mode: "git", inWorktree: true }, bumpTree: "T1" } });
     const res = await handler(P(), h.deps);
     expect(h.names()).toContain("ship_version_bump");
     expect(h.names().indexOf("ship_version_bump")).toBeLessThan(h.names().indexOf("ship_release"));
@@ -237,7 +237,7 @@ describe("ship_run — resume", () => {
 });
 
 describe("ship_run — bump drift in secondary targets", () => {
-  const resumed = () => harness({}, { steps: { preflight: true, build: {}, bump: { bump: "minor", vNew: "1.3.0" } }, base: "main", branch: "feat/x", run: { preflight: { base: "main", branch: "feat/x", mode: "git", inWorktree: true } } });
+  const resumed = () => harness({}, { steps: { preflight: true, build: {}, bump: { bump: "minor", vNew: "1.3.0" } }, base: "main", branch: "feat/x", run: { preflight: { base: "main", branch: "feat/x", mode: "git", inWorktree: true }, bumpTree: "T1" } });
 
   test("source carries the bump but a plugin.json lags: synced in place, no second bump, no second CHANGELOG entry", async () => {
     ver.current = "1.3.0";
