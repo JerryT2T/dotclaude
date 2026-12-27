@@ -273,6 +273,28 @@ describe("ship_run: dead right after its tag was pushed, then new commits", { ti
   });
 });
 
+describe("ship_run: what changed between two calls", { timeout: 60_000 }, () => {
+  test("bumped again behind another ship, build red: the next call keeps that bump", async () => {
+    teardown();
+    const shared = (top, end) => `${top}\n1\n2\n3\n4\n5\n6\n${end}\n`;
+    cwd = setup({ files: { "package.json": '{\n  "name": "a",\n  "version": "1.0.0"\n}\n', "CHANGELOG.md": "# Changelog\n\n## [1.0.0] — 2026-01-01\n\n- first\n", "shared.txt": shared("a", "z") } });
+    commit(cwd, "shared.txt", shared("a", "ours"), "feat: shared");
+    let builds = 0;
+    const buildTool = async () => {
+      if (++builds === 1) {
+        serverCommit("shared.txt", shared("theirs", "z"));
+        serverCommit("package.json", '{\n  "name": "a",\n  "version": "1.1.0"\n}\n');
+        serverCommit("CHANGELOG.md", "# Changelog\n\n## [1.1.0] — 2026-02-01\n\n- theirs\n\n## [1.0.0] — 2026-01-01\n\n- first\n");
+      }
+      return { success: builds === 1, steps: [{ step: "test", success: builds === 1 }], testScope: "full", fullSuiteVia: "local" };
+    };
+    expect(await ship(cwd, { buildTool })).toMatchObject({ ok: false, needs: "build-red" });
+    expect(await ship(cwd)).toMatchObject({ ok: true, version: "1.2.0", tag: "alpha/v1.2.0", tagVerified: true });
+    expect(mainVersion()).toBe("1.2.0");
+    expect(git(bare(), "show", "main:CHANGELOG.md").match(/^## \[[^\]]+/gm)).toEqual(["## [1.2.0", "## [1.1.0", "## [1.0.0"]);
+  });
+});
+
 describe("ship_run: odd files and a dead network", { timeout: 60_000 }, () => {
   test("a manifest and a changelog with CRLF, BOM and 4 spaces keep their form: one line changes", async () => {
     teardown();

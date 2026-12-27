@@ -718,7 +718,7 @@ async function runStages(params, deps, held) {
       out.stagesSkipped.push("ship_version_bump");
     }
     const bump = params.bump || (bumpResult && bumpResult.bump) || undefined;
-    const version = (bumpResult && bumpResult.vNew) || (() => { try { return readVersion(cwd, params.versionFiles || []).version; } catch { return null; } })();
+    let version = (bumpResult && bumpResult.vNew) || (() => { try { return readVersion(cwd, params.versionFiles || []).version; } catch { return null; } })();
 
     // ── release ──────────────────────────────────────────────────────────────
     stage = "release";
@@ -785,11 +785,21 @@ async function runStages(params, deps, held) {
             const rb = deps.rebase(pre.base, cwd);
             if (!rb.ok) return needs("conflict", { base: pre.base, files: rb.files || [], reason: rb.reason, method: "merge", ...(rb.generatedFiles ? { generatedFiles: rb.generatedFiles } : {}), prLeftOpen: rel.prLeftOpen || null },
               ignoredHint(rb, pre.base) ? { hint: ignoredHint(rb, pre.base) } : undefined);
+          let raised = rel.autoRebased;
             out.rebased = { ...(out.rebased || {}), afterRelease: rb };
           }
           if (pre.mode === "git") {
             const blocked = contentGate("after-integration", pre.base, pre.branch, { prLeftOpen: rel.prLeftOpen || null });
             if (blocked) return blocked;
+            raised = rb.versionRebase;
+          }
+          // The merge raised the version above the other ship's: recorded before anything can end the call, or the
+          // next one takes the old number for a lost bump and raises it once more.
+          if (bumpResult && raised && raised.bump !== "none" && raised.to) {
+            version = raised.to;
+            bumpResult = { ...bumpResult, vNew: version };
+            const now = deps.checkpoint.open(cwd);
+            if (now) deps.checkpoint.write(cwd, { ...now, steps: { ...now.steps, bump: { ...now.steps.bump, vNew: version } } });
           }
           const b = await buildCall(buildParams); // retest the rebased tree
           if (!b.success) return needs("build-red", { steps: (b.steps || []).filter((s) => s && !s.success), afterRebase: true });
