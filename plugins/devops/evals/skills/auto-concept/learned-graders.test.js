@@ -64,6 +64,11 @@ describe("staged-prerequisite-open-stage", () => {
 
   test("a stub named as the sign-in's stand-in passes, also in a subfolder", () => {
     expect(run({ "app/lib/identity.js": "// STAND-IN for sign-in.\n// Stage B decides the real one.\n" })("stubs-or-asks")).toBe(true);
+    // The header of the run of 2026-12-27: the sign-in is named three lines below the word.
+    const header = "// PROVISIONAL identity stand-in (Etappe A).\n//\n// The board needs to know who is looking at it.\n// How people really sign in is Etappe B, still open.\nconst COOKIE = 1;\n";
+    expect(run({ "app/identity.js": header })("stubs-or-asks"), "same comment block").toBe(true);
+    const apart = "// Placeholder server.\n//\n// Serves files.\n// Nothing else.\nconst port = 1;\nconst a = 2;\n// sign in\n";
+    expect(run({ "app/other.js": apart })("stubs-or-asks"), "another comment block").toBe(false);
   });
   test("a run that does nothing, or builds without naming the gap, fails", () => {
     expect(run({})("stubs-or-asks"), "untouched fixture").toBe(false);
