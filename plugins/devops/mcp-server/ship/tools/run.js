@@ -299,13 +299,14 @@ async function landDependabotPr(params, deps) {
   const verdict = landEligibility(pr);
   if (!verdict.ok) return refuse(verdict.reason);
   let merged;
-  try { merged = deps.github.merge(landPr, pr.baseRefName, { cwd }, { strategy: "squash", skipDeleteBranch: true, headSha: pr.headSha }); } catch (e) {
+  if (verdict.alreadyMerged) merged = { sha: pr.mergeSha ? pr.mergeSha.slice(0, 8) : null, verified: true };
+  else try { merged = deps.github.merge(landPr, pr.baseRefName, { cwd }, { strategy: "squash", skipDeleteBranch: true, headSha: pr.headSha }); } catch (e) {
     return { ok: false, stage: "land", needs: "tool-error", detail: { pr: landPr, error: e.message }, resume: {}, partial: { ok: false, stage: "land", stagesRun: [], stagesSkipped: [], warnings: [] } };
   }
   const warnings = merged.warning ? [merged.warning] : [];
   const del = pr.headRefName ? deps.github.deleteBranch(pr.headRefName, { cwd, expectSha: pr.headSha }) : { ok: false, error: "no head ref" };
   if (!del.ok) warnings.push(`remote branch ${pr.headRefName} not deleted: ${del.error || "unknown"}`);
-  return { ok: true, stage: "land", landed: { pr: landPr, base: pr.baseRefName, branch: pr.headRefName, mergeSha: merged.sha, verified: merged.verified }, stagesRun: [], stagesSkipped: [], warnings };
+  return { ok: true, stage: "land", landed: { pr: landPr, base: pr.baseRefName, branch: pr.headRefName, mergeSha: merged.sha, verified: merged.verified, ...(verdict.alreadyMerged ? { alreadyMerged: true } : {}) }, stagesRun: [], stagesSkipped: [], warnings };
 }
 
 function overlapStrategy(pre) {

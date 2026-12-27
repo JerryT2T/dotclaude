@@ -305,6 +305,13 @@ describe("ship_run — landPr (#955)", () => {
   });
 
   test("refuses a PR with a pending check", async () => {
+  test("a PR an earlier call merged without hearing back is finished, not refused", async () => {
+    const { github, run } = land({ ...prData, state: "MERGED", mergeable: "UNKNOWN", mergeSha: "abc1234def" });
+    expect(await run()).toMatchObject({ ok: true, landed: { pr: 37, mergeSha: "abc1234d", alreadyMerged: true } });
+    expect(github.merge).not.toHaveBeenCalled();
+    expect(github.deleteBranch).toHaveBeenCalled();
+  });
+
     const { github, run } = land({ ...prData, statusCheckRollup: [{ status: "IN_PROGRESS", conclusion: "", name: "t" }] });
     expect((await run()).needs).toBe("land-refused");
     expect(github.merge).not.toHaveBeenCalled();
