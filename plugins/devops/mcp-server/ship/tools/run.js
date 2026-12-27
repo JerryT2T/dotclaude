@@ -497,13 +497,21 @@ async function runStages(params, deps, held) {
     const steps = cp.steps || {};
     const merged = !!(steps.release && steps.release.merged);
     let pre = run.preflight || null;
+    const forget = () => {
+      for (const o of [steps, run]) for (const k of Object.keys(o)) delete o[k];
+      pre = null;
+      cp = { ...cp, steps, run, startedAt: deps.now() };
+      deps.checkpoint.write(cwd, cp);
+    };
+    // Another base than last time is another ship; the old one may not even exist any more.
+    if (!merged && pre && params.base && params.base !== pre.base) forget();
     // The last call sent this ship to its release and never said how that ended. Asked before anything else:
     // merging the base in, bumping or committing would make HEAD unknown to the PR that landed.
     const earlier = !merged && run.releasing && pre && pre.mode === "git" ? deps.landed(cwd, { branch: pre.branch, base: pre.base }) : null;
     if (earlier && earlier.unknown) {
       stage = "release";
       return needs("release-failed", { reason: "merge-unconfirmed", prLeftOpen: null, error: `cannot tell whether an earlier call merged this ship (${earlier.unknown}). This call changed nothing` },
-        { hint: "call ship_run again with the same params once GitHub answers: a merge that landed is finished, never repeated" });
+        { hint: "call ship_run again with the same params once GitHub answers: a merge that landed is finished, never repeated. If origin has that base no longer, pass the new `base`" });
     }
     const done = merged || !!earlier;
     // Released, and the branch went on since: the newer commits are a ship of their own, never a second v<vNew>.
@@ -512,11 +520,7 @@ async function runStages(params, deps, held) {
     if (gone) {
       out.earlierShip = gone;
       out.warnings.push(`the earlier ship IS merged into ${gone.merged} (${gone.mergeSha}, ${gone.tag}); the commits made since are a new ship`);
-      for (const k of Object.keys(steps)) delete steps[k];
-      for (const k of Object.keys(run)) delete run[k];
-      pre = null;
-      cp = { ...cp, steps, run, startedAt: deps.now() };
-      deps.checkpoint.write(cwd, cp);
+      forget();
       if (!params.bump || isReleasedEntry(cwd, params.changelogEntry)) {
         stage = "bump";
         return needs("bump-required", { earlierShip: gone, hint: "decide the bump of the newer commits (versioning.md § When to bump) and pass their own title, body, bump and changelogEntry; the ones passed belong to the merged ship" });

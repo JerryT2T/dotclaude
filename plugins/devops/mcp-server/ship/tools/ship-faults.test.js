@@ -274,6 +274,14 @@ describe("ship_run: dead right after its tag was pushed, then new commits", { ti
 });
 
 describe("ship_run: what changed between two calls", { timeout: 60_000 }, () => {
+  test("the parent branch is gone and the ship goes to main now: no question about the old base", async () => {
+    git(cwd, "push", "-q", "origin", "origin/main:refs/heads/feat/parent");
+    fault(/^gh pr create/, { before: "HTTP 500" });
+    expect((await ship(cwd, { base: "feat/parent" })).needs).toBe("release-failed");
+    git(bare(), "update-ref", "-d", "refs/heads/feat/parent");
+    expect(await ship(cwd, { base: "main" })).toMatchObject({ ok: true, merged: "main", version: "1.1.0", tag: "alpha/v1.1.0", tagVerified: true });
+  });
+
   test("bumped again behind another ship, build red: the next call keeps that bump", async () => {
     teardown();
     const shared = (top, end) => `${top}\n1\n2\n3\n4\n5\n6\n${end}\n`;
