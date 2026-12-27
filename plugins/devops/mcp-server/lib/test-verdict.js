@@ -63,6 +63,9 @@ const BAD = `${FAIL}|${ERROR}|crash\\p{L}*|absturz|timeouts?|konflikt\\p{L}*|con
 const ABSENT = re(`${BEFORE}(?:(?:${NEGATION}|0)(?:\\s+\\p{L}[\\p{L}-]*){0,2}\\s+(?:\\p{L}+-)?(?:${BAD}|aborted|killed|interrupted)${AFTER}` +
   `|(?:\\d+\\s+)?(?:${BAD})(?!\\s+(?:not|nicht)\\s)${MID3}\\s+(?:${FIXED})${AFTER}` +
   `|(?:${FIXED})\\s+(?:\\d+\\s+)?(?:\\p{L}+\\s+)?(?:${BAD})${AFTER}|fehlerfrei|fehlerlos)`, "gu");
+/** "2 von 2 schlagen fehl, wie erwartet": the counter-check without the fix. Says so itself, right after the red. */
+const EXPECTED_RED = re(`(?:${BEFORE}\\d+(?:\\s*(?:/|of|von|out of)\\s*\\d+)?${MID3}\\s+)?${BEFORE}(?:${FAIL}|${ERROR})${AFTER}[\\s,(:–-]*(?:genau |exactly |just )?` +
+  "(?:wie (?:erwartet|gewollt|vorgesehen)|erwartungsgemäß|as (?:expected|intended))(?=\\s*(?:$|[),.;:·•\\n]))", "gu");
 const NEGATED_PASS = word(`(?:not|nicht|n't)\\s+(?:(?:all|alles?|every(?:thing)?|yet|ganz|komplett|vollständig|noch|tests?|fully)\\s+){0,3}(?:${PASS})`);
 
 const EXIT = /(?<!\p{L})(?:(?:process\s+)?(?:exit(?:ed|s|ing)?|beendet)(?:\s+(?:with|mit))?[\s-]*(code|status)|(exitcode|return\s?code|rc|errorlevel)|exit(?:ed)?)\s*[:=]?\s*(-?\d+)(?![\d.])/gu;
@@ -192,7 +195,7 @@ export function classifyResult(text) {
     return " ";
   });
   const absent = [];
-  const cleaned = t.replace(ABSENT, (m) => { absent.push(m); return " , "; });
+  const cleaned = t.replace(EXPECTED_RED, (m) => { absent.push(m); return " , "; }).replace(ABSENT, (m) => { absent.push(m); return " , "; });
 
   const c = countsOf(cleaned);
   const green = (c.passed ?? 0) > 0;
