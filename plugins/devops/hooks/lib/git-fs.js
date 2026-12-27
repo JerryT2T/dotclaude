@@ -15,6 +15,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { fileURLToPath } = require('url');
 const { findRepoRoot, gitCommonDir, isLinkedWorktree } = require('./project-root');
 
 function read(file) {
@@ -74,12 +75,30 @@ function hasRemote(tree) {
 }
 
 /**
+ * Is `origin` a checkout on this machine (a clone of a local work tree)? Its HEAD is
+ * whatever branch was checked out there at clone time, no default branch.
+ */
+function originIsCheckout(tree) {
+  const section = /^\s*\[remote "origin"\]([^[]*)/m.exec(read(path.join(tree.commonDir, 'config')) || '');
+  const m = section && /^\s*url\s*=\s*"?([^"\r\n]+?)"?\s*$/m.exec(section[1]);
+  if (!m) return false;
+  let dir = m[1].replace(/\\\\/g, '\\');
+  if (/^file:/i.test(dir)) { try { dir = fileURLToPath(dir); } catch { return false; } }
+  else if (!/^(?:[\\/.]|[A-Za-z]:[\\/])/.test(dir)) return false; // https://, ssh://, git@host:path
+  if (/^[\\/]{2}/.test(dir)) return false; // a network share: no lookup there
+  dir = path.resolve(path.dirname(tree.commonDir), dir);
+  return path.basename(dir) === '.git' || fs.existsSync(path.join(dir, '.git'));
+}
+
+/**
  * The default branch the clone knows for `origin` (refs/remotes/origin/HEAD), or
- * null when it knows none (no origin, HEAD never fetched, reftable). No network.
+ * null when it knows none (no origin, HEAD never fetched, reftable, a clone of a
+ * local checkout). No network.
  */
 function originDefault(cwd) {
   const tree = workTree(cwd);
-  const head = tree && read(path.join(tree.commonDir, 'refs', 'remotes', 'origin', 'HEAD'));
+  if (!tree || originIsCheckout(tree)) return null;
+  const head = read(path.join(tree.commonDir, 'refs', 'remotes', 'origin', 'HEAD'));
   const m = head ? /^ref:\s*refs\/remotes\/origin\/(\S+)/.exec(head) : null;
   return m ? m[1] : null;
 }

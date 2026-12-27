@@ -258,7 +258,8 @@ if (require.main === module) {
         const seen = require('../lib/thread-seen');
         const id = P.projectId(typeof hook.prompt_raw === 'string' ? hook.prompt_raw : hook.prompt);
         let lang = 'de';
-        try { lang = require('../lib/locale').getLocale(hook.session_id); } catch { /* default */ }
+        // Not the stored one: on a first prompt prompt.knowledge.dispatch writes it at the same moment.
+        try { lang = require('../lib/locale').promptLocale(hook.session_id, hook.prompt, { cwd: hook.cwd }); } catch { /* default */ }
         const remote = process.env.CLAUDE_CODE_REMOTE === 'true';
         nameProject({ seen, projectId: id, remote, cwd: hook.cwd });
         const TL = require('../lib/thread-location');
