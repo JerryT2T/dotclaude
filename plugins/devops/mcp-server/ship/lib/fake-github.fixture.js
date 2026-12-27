@@ -60,7 +60,7 @@ export function serverCommit(file, text = "x\n", base = "main") {
   const blob = run(b, "hash-object", "-w", blobFile);
   const main = run(b, "rev-parse", `refs/heads/${base}`);
   const others = run(b, "ls-tree", main).split("\n").filter((l) => !l.endsWith(`\t${file}`)).join("\n");
-  const tree = S.real.execFileSync("git", ["mktree"], { cwd: b, encoding: "utf8", input: `${others}\n100644 blob ${blob}\t${file}\n` }).trim();
+  const tree = S.real.execFileSync("git", ["mktree"], { cwd: b, encoding: "utf8", windowsHide: true, input: `${others}\n100644 blob ${blob}\t${file}\n` }).trim();
   const sha = run(b, "commit-tree", tree, "-p", main, "-m", `other: ${file}`);
   run(b, "update-ref", `refs/heads/${base}`, sha);
   return sha;
@@ -118,19 +118,20 @@ export function mockChildProcess(real) {
 }
 
 /** A bare origin plus one clone on `branch` with one work commit. */
-export function setup({ branch = "feat/x", name = "work", files = null } = {}) {
+export function setup({ branch = "feat/x", name = "work", files = null, autocrlf = process.env.SHIP_TEST_AUTOCRLF === "1" } = {}) {
   S.dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "ship-faults-"));
   Object.assign(S, { prs: [], faults: [], log: [], dead: false });
   const seed = path.join(S.dir, "seed");
   fs.mkdirSync(seed);
-  run(seed, "init", "-q", "-b", "main");
+  run(seed, "init", "-q", "-b", "main"); run(seed, "config", "core.autocrlf", "false");
   const base = files || { "package.json": '{\n  "name": "a",\n  "version": "1.0.0"\n}\n', "CHANGELOG.md": "# Changelog\n\n## [1.0.0] — 2026-01-01\n\n- first\n" };
   for (const [f, text] of Object.entries({ ".gitignore": ".claude/\n", ...base })) fs.writeFileSync(path.join(seed, f), text);
   run(seed, "add", "-A"); run(seed, "commit", "-qm", "init");
   run(S.dir, "clone", "-q", "--bare", seed, bare());
   const cwd = path.join(S.dir, name);
-  run(S.dir, "clone", "-q", bare(), cwd);
-  for (const [k, v] of [["user.name", "t"], ["user.email", "t@t"], ["core.autocrlf", "false"], ["merge.conflictstyle", "zdiff3"]]) run(cwd, "config", k, v);
+  // Set for the clone already: the runner may have autocrlf on, and files checked out as CRLF read as edited later.
+  run(S.dir, "clone", "-q", "-c", `core.autocrlf=${autocrlf}`, bare(), cwd);
+  for (const [k, v] of [["user.name", "t"], ["user.email", "t@t"], ["merge.conflictstyle", "zdiff3"]]) run(cwd, "config", k, v);
   run(cwd, "checkout", "-qb", branch);
   commit(cwd, "work.js", "// work\n", "feat: work");
   return cwd;
