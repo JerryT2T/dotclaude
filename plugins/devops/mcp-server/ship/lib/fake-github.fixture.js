@@ -41,12 +41,12 @@ function faulted(line, real) {
 }
 
 /** Somebody merges PR `n` on GitHub: squash of the branch's present tip. */
-export function serverMerge(n, message = null) {
+export function serverMerge(n, message = null, mergeCommit = false) {
   const p = S.prs[n - 1];
   const tip = run(bare(), "rev-parse", `refs/heads/${p.head}`);
   const main = run(bare(), "rev-parse", `refs/heads/${p.base}`);
   const tree = run(bare(), "merge-tree", "--write-tree", main, tip).split("\n")[0];
-  const sha = run(bare(), "commit-tree", tree, "-p", main, "-m", message || p.title);
+  const sha = run(bare(), "commit-tree", tree, "-p", main, ...(mergeCommit ? ["-p", tip] : []), "-m", message || p.title);
   run(bare(), "update-ref", `refs/heads/${p.base}`, sha);
   Object.assign(p, { state: "MERGED", mergeSha: sha, headSha: tip });
   return sha;
@@ -111,7 +111,7 @@ function gh(a, input) {
     const pin = opt("--match-head-commit");
     if (pin && pin !== tipOf(p)) throw failure("GraphQL: Head branch was modified. Review and try the merge again.");
     if (a.includes("--rebase")) serverRebase(p);
-    else serverMerge(p.number);
+    else serverMerge(p.number, null, a.includes("--merge"));
     return "";
   }
   if (a[0] === "api" && a[2] === "DELETE") { run(bare(), "update-ref", "-d", `refs/heads/${decodeURIComponent(a[3].split("/git/refs/heads/")[1])}`); return ""; }

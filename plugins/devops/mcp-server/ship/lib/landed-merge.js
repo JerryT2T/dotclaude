@@ -42,8 +42,12 @@ export function releasedEarlier(cwd, { branch, base, version }) {
   const out = gitTry(["ls-remote", "--tags", "origin", tag, `${tag}^{}`], { cwd, timeout: NETWORK_TIMEOUT });
   const at = out && parseLsRemoteTagOutput(out, tag);
   if (!at || gitTry(["merge-base", "--is-ancestor", at, `origin/${base}`], opts) === null) return null;
+  // A merge commit brings the shipped commits themselves into the base: its second parent is that head. On the
+  // first-parent line of HEAD it is this branch's; another ship's came in through a merge of the base.
+  const merged = gitTry(["rev-parse", "--verify", "--quiet", `${at}^2`], opts);
+  const line = merged ? gitTry(["rev-list", "--first-parent", "HEAD"], opts) || "" : "";
   const own = gitTry(["rev-list", "--max-count=50", "HEAD", `^origin/${base}`], opts) || "";
-  const headSha = own.split("\n").find((c) => c && landedIn(c, at, opts));
+  const headSha = line.split("\n").includes(merged) ? merged : own.split("\n").find((c) => c && landedIn(c, at, opts));
   if (!headSha) return null;
   let pr = null;
   try { pr = findMergedPR({ base, head: branch, headSha }, opts); } catch { /* the tag is proof enough, the number stays unknown */ }

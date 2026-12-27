@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { state, setup, teardown, fault, commit, git, bare, serverMerge, serverCommit, timeoutError } from "../lib/fake-github.fixture.js";
+import { releasedEarlier } from "../lib/landed-merge.js";
 import { handler as run } from "./run.js";
 import { handler as preflight } from "./preflight.js";
 import { handler as bump } from "./version-bump.js";
@@ -235,9 +236,9 @@ describe("ship_run: resuming an interrupted ship", { timeout: 60_000 }, () => {
 
 describe("ship_run: dead right after its tag was pushed, then new commits", { timeout: 60_000 }, () => {
   let first;
-  const die = async () => {
+  const die = async (over = {}) => {
     fault(/^git push .*alpha\//, { kill: true });
-    await ship(cwd);
+    await ship(cwd, over);
     first = git(bare(), "rev-parse", "main");
     expect(tagCommit("alpha/v1.1.0")).toBe(first);
     commit(cwd, "new.js", "// new\n", "feat: new");
@@ -250,12 +251,21 @@ describe("ship_run: dead right after its tag was pushed, then new commits", { ti
     expect(r.built).toHaveLength(1);
   };
 
-  test("the same params again: the first ship is reported as landed, the new commits need a bump of their own", async () => {
-    await die();
-    const r = await ship(cwd);
+  test.each(["squash", "merge", "rebase"])("the same params again (%s): the first ship is reported as landed, the new commits need a bump of their own", async (mergeStrategy) => {
+    await die({ mergeStrategy });
+    const r = await ship(cwd, { mergeStrategy });
     expect(r).toMatchObject({ ok: false, needs: "bump-required", built: [], detail: { earlierShip: { pr: { number: 1 }, merged: "main", mergeSha: first.slice(0, 8), tag: "alpha/v1.1.0" } } });
     expect(git(bare(), "rev-parse", "main")).toBe(first);
-    shipped(await ship(cwd, { title: "feat: new", changelogEntry: "- new" }));
+    shipped(await ship(cwd, { title: "feat: new", changelogEntry: "- new", mergeStrategy }));
+  });
+
+  test("the released merge commit of another branch, merged in here, is not called the own ship", async () => {
+    git(cwd, "checkout", "-q", "-b", "feat/other", "origin/main");
+    commit(cwd, "o.js", "// o\n", "feat: o");
+    await ship(cwd, { mergeStrategy: "merge" });
+    git(cwd, "checkout", "-q", "feat/x");
+    git(cwd, "merge", "-q", "--no-edit", "origin/main");
+    expect(releasedEarlier(cwd, { branch: "feat/x", base: "main", version: "1.1.0" })).toBe(null);
   });
 
   test("params of the new work: it is shipped at once, as a ship of its own", async () => {
