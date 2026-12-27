@@ -5,6 +5,7 @@
  *           that write, links, renames and unlinks from the journal on (a kill
  *           before a read is the same as one before the next write).
  *   fail: { call, file, times }  the fs call throws EBUSY for files matching `file`.
+ *   reused  a dead pid is found dead once and then alive: given to a new process.
  */
 const fs = require("fs");
 const cp = require("child_process");
@@ -22,6 +23,14 @@ const failing = (call, args) => {
   if (!f || f.call !== call || !args.some(a => new RegExp(f.file).test(String(a))) || f.times-- <= 0) return;
   throw Object.assign(new Error(`EBUSY: ${call}`), { code: "EBUSY" });
 };
+if (fault.reused) {
+  const { kill } = process;
+  const dead = new Set();
+  process.kill = (pid, signal) => {
+    if (dead.has(pid)) return true;
+    try { return kill.call(process, pid, signal); } catch (e) { dead.add(pid); throw e; }
+  };
+}
 const fds = new Map();
 const { openSync, writeSync } = fs;
 fs.openSync = (file, ...rest) => { const fd = openSync(file, ...rest); fds.set(fd, file); return fd; };
