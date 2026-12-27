@@ -207,7 +207,7 @@ function main() {
         fs.unlinkSync(path.join(require('../../scripts/governor/config').paths().home, 'explained', sid)); // pre.governor.gate explainedFile()
       } catch { /* none sent yet */ }
       // The standing title and issue-status rules, too (prompt.flow.title-work, post.flow.completion).
-      for (const key of ['titleRulesSent', 'issueStatusSent']) {
+      for (const key of ['titleRulesSent', 'titleTablesSent', 'issueStatusSent']) {
         try { require('../lib/turn-state').del(hook.session_id, key); } catch { /* unwritable */ }
       }
       // The dispatched docs and pointers left context with the compaction too.

@@ -24,6 +24,7 @@
  *     interruptTitle       stop.flow.guard F5 — Interrupted rename asked
  *     notificationCardSig  stop.flow.guard § 5.5 — last notification card
  *     titleRulesSent       prompt.flow.title-work — standing title rules in context
+ *     titleTablesSent      prompt.flow.title-work — tables for an unknown title in context
  *     issueStatusSent      post.flow.completion — issue-status rules in context
  *     workspaceRuleSent    ss.git.check — workspace rule text in context
  *     cloudRulesSent       ss.cloud.rules — cloud block in context
