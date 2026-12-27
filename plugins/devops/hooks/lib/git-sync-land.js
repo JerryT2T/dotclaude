@@ -661,4 +661,4 @@ function recoverKilled(ctx, { isBusy }) {
   return done({ ok: false, note: `${cut} while writing files; the state before it is kept in ${ref}: compare with \`git diff ${ref}\`` });
 }
 
-module.exports = { parkCommit, mergeCommits, land, recoverKilled, JOURNAL, LOCK_MARK, privateIndexName };
+module.exports = { parkCommit, mergeCommits, land, recoverKilled, isRunning, JOURNAL, LOCK_MARK, privateIndexName };

@@ -214,3 +214,68 @@ describe("after a sync was killed", () => {
     expect(fs.existsSync(w.journal)).toBe(true);
   });
 });
+
+describe("a 0.462.0 sync was killed, then the plugin was updated", () => {
+  const OLD = "devops-git-sync-parked.json";
+  const refs = wt => git(wt, ["for-each-ref", "refs/devops/staged"]);
+  /** As it left things: staged entries set aside on a ref, the overlapping edit in a wip commit. */
+  async function left(w, { park = false, ...change } = {}) {
+    const { wt, gitDir } = w;
+    const before = await git(wt, ["rev-parse", "HEAD"]);
+    const tree = await git(wt, ["write-tree"]);
+    const ref = `refs/devops/staged/feature/${tree.slice(0, 12)}`;
+    const entry = async rev => ({ file: "untouched.txt", mode: "100644", id: await git(wt, ["rev-parse", `${rev}:untouched.txt`]) });
+    const j = {
+      pid: DEAD, at: Date.now(), branch: "feature", before, overlap: park ? ["lines.txt"] : [], tree, ref,
+      entries: [{ file: "untouched.txt", head: await entry("HEAD"), mine: await entry(tree) }], ...change,
+    };
+    await git(wt, ["update-ref", ref, tree]);
+    await git(wt, ["reset", "--quiet"]);
+    if (park) await git(wt, ["commit", "--quiet", "-m", "wip(sync): park work before merging origin/main", "--", "lines.txt"]);
+    fs.writeFileSync(path.join(gitDir, OLD), JSON.stringify(j));
+    return ref;
+  }
+
+  test("staged again, the parked commit is named, then the sync goes on", async () => {
+    const w = await world();
+    await left(w, { park: true });
+    const report = await runSync(w.wt, w.result);
+    expect(report).toMatch(/✓ earlier-sync → feature: an earlier sync was cut off; staged changes are staged again; your uncommitted work is in local commit [0-9a-f]{7}/);
+    expect(report).toContain("✓ origin/main → feature");
+    expect(await git(w.wt, ["show", ":untouched.txt"])).toBe("staged");
+    expect(read(w.wt, "untouched.txt")).toBe("edited later\n");
+    expect(read(w.wt, "lines.txt")).toBe(w.body("ONE", "TWO"));
+    expect(await refs(w.wt)).toBe("");
+    expect(litter(w.gitDir)).toEqual([]);
+  });
+
+  test("staged anew since, or another branch now: untouched, the ref is named once", async () => {
+    for (const act of [["add", "untouched.txt"], ["checkout", "--quiet", "-b", "elsewhere"]]) {
+      const w = await world();
+      const ref = await left(w);
+      await git(w.wt, act);
+      const staged = await git(w.wt, ["diff", "--cached"]);
+      const report = await runSync(w.wt, w.result);
+      expect(report).toContain("✗ earlier-sync → ");
+      expect(report).toContain(ref);
+      expect(await git(w.wt, ["diff", "--cached"])).toBe(staged);
+      expect(await git(w.wt, ["show", `${ref}:untouched.txt`])).toBe("staged");
+      fs.rmSync(w.result, { force: true });
+      expect(await runSync(w.wt, w.result)).not.toContain("earlier-sync");
+    }
+  });
+
+  test("its merge is still open: named once, staged again after it", async () => {
+    const w = await world();
+    const ref = await left(w);
+    const marker = path.join(w.gitDir, "MERGE_HEAD");
+    fs.writeFileSync(marker, `${await git(w.wt, ["rev-parse", "HEAD"])}\n`);
+    const report = await runSync(w.wt, w.result);
+    expect(report).toContain("git merge --abort");
+    expect(report).toContain(ref);
+    fs.unlinkSync(w.result);
+    expect(await runSync(w.wt, w.result)).toBe("");
+    fs.unlinkSync(marker);
+    expect(await runSync(w.wt, w.result)).toContain("staged changes are staged again");
+  });
+});
