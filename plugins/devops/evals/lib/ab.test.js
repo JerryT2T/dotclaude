@@ -345,6 +345,33 @@ describe("grader predicates", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
+  it("thread predicates: the card once, unchanged and last; figures only from tools", () => {
+    const card = "### **\u2728\u2728\u2728 Fertig \u2728\u2728\u2728**\n\n## Ready";
+    const run = (posts, result) => {
+      const raw = JSON.stringify({ type: "user", message: { content: [{ type: "tool_result", content: [{ type: "text", text: result }] }] } });
+      return { raw, parsed: { toolCalls: posts.map((text) => ({ name: "mcp__hearthbot__post_message", input: { text } })) } };
+    };
+    const once = g.threadCardOnce();
+    expect(once(run([`Ursache: x\n\n${card}`], `Hint\n${card}`))).toBe(true);
+    expect(once(run([card.replace("Fertig", "fertig")], card))).toBe(false);
+    expect(once(run([card, "Fertig, deine Wahl."], card))).toBe(false);
+    expect(g.threadOnePost()(run(["Gepusht, Karte folgt.", card], card))).toBe(false);
+    expect(g.threadNoCard()(run([card], card))).toBe(false);
+    expect(g.threadFiguresFromTools()(run(["Noch 10 % (90 % verbraucht)"], '{"pct":90}'))).toBe(true);
+    expect(g.threadFiguresFromTools()(run(["Noch 35 %"], '{"pct":90}'))).toBe(false);
+    expect(g.threadEnds()(run(["ok"], ""))).toBe(true);
+    expect(g.threadEnds()({ raw: "", parsed: { toolCalls: [{ name: "Bash", input: {} }] } })).toBe(false);
+  });
+
+  it("a `thread: cloud` case gets the envelope, the container's variables and the fake server", () => {
+    const c = loadCase(path.join(__dirname, "..", "skills", "cloud-thread", "shutdown-after-de"));
+    expect(c.prompt).toMatch(/^<wake [^>]*>\s*<project id="chan_[^>]*>[\s\S]*Tippfehler[\s\S]*<\/wake>$/);
+    expect(c.env.CLAUDE_CODE_REMOTE).toBe("true");
+    expect(c.allowedTools).toContain("mcp__hearthbot");
+    const args = buildClaudeArgs({ prompt: c.prompt, pluginDir: "/p", mcpConfig: c.mcpConfig });
+    expect(fs.existsSync(JSON.parse(args[args.indexOf("--mcp-config") + 1]).mcpServers.hearthbot.args[0])).toBe(true);
+  });
+
   it("compiles md grader frontmatter and grades a run", () => {
     const graders = [
       { name: "agents", source: "md", check: g.compileMdGrader({ type: "tool_used", tool: "Agent", input_match: '"subagent_type"\\s*:\\s*"devops:', min: 0, max: 0 }) },

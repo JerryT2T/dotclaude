@@ -31,7 +31,7 @@ function buildSettings({ disable = [INSTALLED_PLUGIN_KEY, SYNCED_PLUGIN_KEY], de
   return deny.length ? { enabledPlugins, permissions: { deny } } : { enabledPlugins };
 }
 
-function buildClaudeArgs({ prompt, pluginDir, allowedTools = [], settings = buildSettings(), model = null, clean = false }) {
+function buildClaudeArgs({ prompt, pluginDir, allowedTools = [], settings = buildSettings(), model = null, clean = false, mcpConfig = null }) {
   if (!prompt) throw new Error("buildClaudeArgs: prompt is required");
   if (!pluginDir) throw new Error("buildClaudeArgs: pluginDir is required");
   const args = [
@@ -47,6 +47,7 @@ function buildClaudeArgs({ prompt, pluginDir, allowedTools = [], settings = buil
   const allowed = clean ? [...allowedTools, "mcp__plugin_devops_dotclaude"] : allowedTools;
   if (allowed.length) args.push("--allowedTools", allowed.join(","));
   if (model) args.push("--model", model);
+  if (mcpConfig) args.push("--mcp-config", JSON.stringify(mcpConfig));
   // Leaves the user's own settings, output style and plugins out of the run.
   if (clean) args.push("--setting-sources", "project,local", "--permission-mode", "acceptEdits");
   return args;
