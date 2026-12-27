@@ -1061,7 +1061,7 @@ function cardContractLines(hook, scheduledTask, threadMode = 'off') {
   else if (completionDown) lines.push(`The completion MCP server is NOT running (heartbeat dead) — render offline FIRST: ${offline}.`);
   // A project thread: the render's result (stderr on the offline path) says how the card is posted.
   if (threadMode === 'on') {
-    lines.push('Project thread: the card is your result reply — post it as its result says (the visual card via mcp__hearthbot__post_widget; post_message only as its fallback; no mcp__visualize__show_widget, no wrap_up, no second summary).');
+    lines.push('Project thread: the card is your result reply — post it as its result says (the visual card via mcp__hearthbot__post_widget; post_message only as its fallback; no mcp__visualize__show_widget, no wrap_up). It is the ONLY message about the result: no "pushed, card follows" before it, no closing line after it.');
   }
   return lines;
 }
