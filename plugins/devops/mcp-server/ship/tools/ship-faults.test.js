@@ -204,6 +204,18 @@ describe("ship_run: resuming an interrupted ship", { timeout: 60_000 }, () => {
       expect(merges()).toBe(1);
     });
 
+  test.each([["recorded", () => crash()], ["not recorded", () => { fault(/^gh pr merge/, { kill: true }); return {}; }]])(
+    "edited but not committed after the merge (%s): never reported as merged", async (_n, first) => {
+      await ship(cwd, first());
+      fs.appendFileSync(path.join(cwd, ".gitignore"), "edited\n");
+      const r = await ship(cwd, { commitMessage: "feat: edit" });
+      expect(r).toMatchObject({ ok: false, needs: "uncommitted-work", detail: { files: [".gitignore"] } });
+      expect(tagCommit("alpha/v1.1.0")).toBe(git(bare(), "rev-parse", "main"));
+      git(cwd, "commit", "-qam", "feat: edit");
+      expect(await ship(cwd, { changelogEntry: "- edit" })).toMatchObject({ ok: true, version: "1.2.0", tag: "alpha/v1.2.0", tagVerified: true });
+      expect(git(bare(), "show", "main:.gitignore")).toMatch(/edited/);
+    });
+
   test("the branch goes on after its merge, a fix sat behind the bump: the released heading stays", async () => {
     teardown();
     const manifest = (version, extra = "") => `{\n  "name": "a",\n  "version": "${version}",\n  "a": 1,\n  "b": 2,\n  "c": 3,\n  "d": 4${extra}\n}\n`;

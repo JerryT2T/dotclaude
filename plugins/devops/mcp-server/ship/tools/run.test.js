@@ -12,7 +12,7 @@ vi.mock("node:fs", async (orig) => {
   const real = await orig();
   return { ...real, existsSync: vi.fn(() => true), readFileSync: vi.fn(() => "# Changelog\n\n## [1.2.3] — 2026-10-01\n\n- old\n"), writeFileSync: vi.fn() };
 });
-vi.mock("../lib/git.js", () => ({ gitTry: vi.fn(() => "/repo"), NETWORK_TIMEOUT: 60_000 }));
+vi.mock("../lib/git.js", () => ({ gitTry: vi.fn(() => "/repo"), dirtyState: () => ({ modified: [] }), NETWORK_TIMEOUT: 60_000 }));
 
 import * as fs from "node:fs";
 
@@ -305,7 +305,6 @@ describe("ship_run — landPr (#955)", () => {
     expect(github.merge).not.toHaveBeenCalled();
   });
 
-  test("refuses a PR with a pending check", async () => {
   test("a PR an earlier call merged without hearing back is finished, not refused", async () => {
     const { github, run } = land({ ...prData, state: "MERGED", mergeable: "UNKNOWN", mergeSha: "abc1234def" });
     expect(await run()).toMatchObject({ ok: true, landed: { pr: 37, mergeSha: "abc1234d", alreadyMerged: true } });
@@ -313,6 +312,7 @@ describe("ship_run — landPr (#955)", () => {
     expect(github.deleteBranch).toHaveBeenCalled();
   });
 
+  test("refuses a PR with a pending check", async () => {
     const { github, run } = land({ ...prData, statusCheckRollup: [{ status: "IN_PROGRESS", conclusion: "", name: "t" }] });
     expect((await run()).needs).toBe("land-refused");
     expect(github.merge).not.toHaveBeenCalled();
