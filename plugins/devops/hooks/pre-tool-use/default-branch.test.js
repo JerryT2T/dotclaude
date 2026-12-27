@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync, realpathSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 /** A default branch that is not called main (`trunk`) is guarded like main; an unknown one is not. */
 const HOOKS = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -120,6 +120,23 @@ describe("the exceptions of main hold", () => {
     expect(sh(at("unknown"), "git commit -m x").status).toBe(0);
     expect(edit(at("main")).status).toBe(2);
     expect(sh(at("main"), "git commit -m x").status).toBe(2);
+  }, TIMEOUT);
+});
+
+describe("a clone of a checkout on this machine", () => {
+  test("the branch checked out there is no default branch, by path, file URL or .git", () => {
+    const src = repo("src", { branch: "main", head: null });
+    git(["switch", "-q", "-c", "feat/z"], src);
+    git(["clone", "-q", "--bare", src, at("bare.git")], root);
+    const clone = (from, name) => { git(["clone", "-q", from, at(name)], root); return at(name); };
+    for (const dir of [clone(src, "c1"), clone(pathToFileURL(src).href, "c2"), clone(join(src, ".git"), "c3")]) {
+      expect(edit(dir).status).toBe(0);
+      expect(sh(dir, "git commit -m x").status).toBe(0);
+    }
+    // a bare repo's HEAD is a default branch
+    expect(edit(clone(at("bare.git"), "c4")).status).toBe(2);
+    git(["switch", "-q", "main"], at("c1"));
+    expect(edit(at("c1")).status).toBe(2);
   }, TIMEOUT);
 });
 
