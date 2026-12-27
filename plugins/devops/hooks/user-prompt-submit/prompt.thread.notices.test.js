@@ -151,3 +151,15 @@ describe("process", () => {
     expect(r.stdout).toBe("");
   });
 });
+
+test("the setup hint of a first prompt comes in the person's language, before any module stored it", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "thread-lang-"));
+  try {
+    fs.mkdirSync(path.join(dir, ".claude", "plugins"), { recursive: true });
+    fs.writeFileSync(path.join(dir, ".claude", "plugins", ".channels.json"), JSON.stringify({ dotclaude: "alpha" }));
+    const env = { ...process.env, HOME: dir, USERPROFILE: dir, TMPDIR: dir, TEMP: dir, TMP: dir, DOTCLAUDE_OS_LOCALE: "de", CLAUDE_CODE_REMOTE: "" };
+    const prompt = '<wake reason="mention">\n<project id="chan_L1" type="project">\n<message trigger="true" from="human" trust="principal" id="cmsg_1">mach weiter</message>\n</project>\n</wake>';
+    const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ session_id: "lang-1", cwd: dir, prompt }), encoding: "utf8", env });
+    expect(r.stdout).toContain("Einrichtung für dieses Projekt");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
