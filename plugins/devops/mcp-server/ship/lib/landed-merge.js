@@ -9,7 +9,7 @@ import { parseLsRemoteTagOutput } from "./remote-tags.js";
 /**
  * The PR that merged exactly this HEAD, or null. git says first whether the base holds it (cheap, no network),
  * GitHub then names the PR. `unknown`: the base holds it, GitHub did not answer.
- * `baseBefore` is the base as it was before that merge.
+ * `baseBefore` is the base this HEAD was merged onto, also when a rebase merge added several commits.
  */
 export function landedEarlier({ branch, base, opts }) {
   const headSha = gitTry(["rev-parse", "HEAD"], opts)?.trim() || null;
@@ -21,7 +21,7 @@ export function landedEarlier({ branch, base, opts }) {
   if (!pr?.mergeSha || gitTry(["merge-base", "--is-ancestor", pr.mergeSha, baseRef], opts) === null) return null;
   return {
     number: pr.number, url: pr.url, headSha,
-    baseBefore: gitTry(["rev-parse", "--verify", "--quiet", `${pr.mergeSha}^`], opts)?.trim() || null,
+    baseBefore: gitTry(["merge-base", headSha, `${pr.mergeSha}^`], opts)?.trim() || null,
     merge: { sha: pr.mergeSha.slice(0, 8), fullSha: pr.mergeSha, verified: true },
   };
 }

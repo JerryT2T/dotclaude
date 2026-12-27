@@ -301,6 +301,16 @@ describe("ship_run: what changed between two calls", { timeout: 60_000 }, () => 
     expect(mainVersion()).toBe("1.2.0");
     expect(git(bare(), "show", "main:CHANGELOG.md").match(/^## \[[^\]]+/gm)).toEqual(["## [1.2.0", "## [1.1.0", "## [1.0.0"]);
   });
+
+  test("bump none, own version in an earlier commit, rebase merge, killed after it: tagged on the re-call", async () => {
+    commit(cwd, "CHANGELOG.md", "# Changelog\n\n## [1.5.0] — 2026-02-01\n\n- own\n\n## [1.0.0] — 2026-01-01\n\n- first\n", "docs: log");
+    commit(cwd, "package.json", '{\n  "name": "a",\n  "version": "1.5.0"\n}\n', "feat: raise");
+    commit(cwd, "z.js", "// z\n", "feat: z");
+    fault(/^gh pr merge/, { kill: true });
+    await ship(cwd, { bump: "none", mergeStrategy: "rebase" });
+    expect(await ship(cwd, { bump: "none", mergeStrategy: "rebase" })).toMatchObject({ ok: true, tag: "alpha/v1.5.0", tagVerified: true });
+    expect(tagCommit("alpha/v1.5.0")).toBe(git(bare(), "rev-parse", "main"));
+  });
 });
 
 describe("ship_run: odd files and a dead network", { timeout: 60_000 }, () => {

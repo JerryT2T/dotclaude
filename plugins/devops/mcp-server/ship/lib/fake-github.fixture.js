@@ -52,6 +52,18 @@ export function serverMerge(n, message = null) {
   return sha;
 }
 
+/** GitHub's rebase merge: every commit replayed on the base with a new sha, also when nothing moved. */
+function serverRebase(p) {
+  const tip = run(bare(), "rev-parse", `refs/heads/${p.head}`);
+  let sha = run(bare(), "rev-parse", `refs/heads/${p.base}`);
+  for (const c of run(bare(), "rev-list", "--reverse", "--no-merges", `${sha}..${tip}`).split("\n")) {
+    const tree = run(bare(), "merge-tree", "--write-tree", `--merge-base=${c}^`, sha, c).split("\n")[0];
+    sha = run(bare(), "-c", "user.name=GitHub", "commit-tree", tree, "-p", sha, "-m", run(bare(), "log", "-1", "--format=%s", c));
+  }
+  run(bare(), "update-ref", `refs/heads/${p.base}`, sha);
+  Object.assign(p, { state: "MERGED", mergeSha: sha, headSha: tip });
+}
+
 /** Another ship lands `file` on the base. */
 export function serverCommit(file, text = "x\n", base = "main") {
   const b = bare();
@@ -98,7 +110,8 @@ function gh(a, input) {
     if (p.state !== "OPEN") throw failure(`Pull request #${p.number} is ${p.state.toLowerCase()}`);
     const pin = opt("--match-head-commit");
     if (pin && pin !== tipOf(p)) throw failure("GraphQL: Head branch was modified. Review and try the merge again.");
-    serverMerge(p.number);
+    if (a.includes("--rebase")) serverRebase(p);
+    else serverMerge(p.number);
     return "";
   }
   if (a[0] === "api" && a[2] === "DELETE") { run(bare(), "update-ref", "-d", `refs/heads/${decodeURIComponent(a[3].split("/git/refs/heads/")[1])}`); return ""; }
