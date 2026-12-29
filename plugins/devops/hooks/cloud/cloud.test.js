@@ -125,6 +125,43 @@ describe("cloud profile in the repo", () => {
   });
 });
 
+describe("cloud: effort of a new thread", () => {
+  const profile = (v) => ({ ".claude/devops-cloud.json": JSON.stringify({ channel: "alpha", ...v }) });
+  const on = world({ files: profile({ threadEffort: "by-task" }) });
+  const off = world({ files: profile({}) });
+  const bare = world({ repos: [] });
+  const local = world({ remote: false, files: profile({ threadEffort: "by-task" }) });
+  const project = { env: { CLAUDE_CODE_PROJECTS_SESSION: "1" } };
+  const ask = (w, o = project) => w.run("UserPromptSubmit", { prompt: wake("ok") }, o).context;
+
+  test("switched on: said once with the distribution and its ground, again after a compaction", () => {
+    expect(ask(on, {})).not.toContain("[thread-effort]");
+    const c = ask(on);
+    expect(c).toContain("`threadEffort: by-task`");
+    expect(c).toContain("`high` for a feature across several areas");
+    expect(c).toContain("wins, for that task");
+    expect(ask(on)).not.toContain("[thread-effort]");
+    on.run("SessionStart", { source: "compact" }, project);
+    expect(ask(on)).toContain("[thread-effort]");
+  });
+  test("not switched on: not a word", () => {
+    expect(ask(off)).not.toContain("[thread-effort]");
+  });
+  test("no clone: the file decides, nothing is assumed", () => {
+    const c = ask(bare);
+    expect(c).toContain("the setting is unknown");
+    expect(c).toContain("leave `effort` unset");
+  });
+  test("on the person's computer: nothing", () => {
+    expect(ask(local, { ...project, cwd: local.repo })).not.toContain("[thread-effort]");
+  });
+  test("the setting and the cloud profile know the same values", () => {
+    const { VALUES } = require("../lib/thread-effort.js");
+    expect([...require("../lib/devops-config.js").SCHEMA.threadEffort.mode.values]).toEqual([...VALUES]);
+    expect([...require("../lib/cloud-profile.js").KEYS.threadEffort]).toEqual([...VALUES]);
+  });
+});
+
 describe("cloud: later", () => {
   const w = world();
   const cron = (prompt) => w.run("PreToolUse", { tool_name: "CronCreate", tool_input: { cron: "0 0 1 1 *", recurring: false, prompt } });

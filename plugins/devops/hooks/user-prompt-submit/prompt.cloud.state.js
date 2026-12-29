@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook prompt.cloud.state
- * @version 0.1.0
+ * @version 0.2.0
  * @event UserPromptSubmit
  * @plugin devops
  * @description Cloud container only (manifest `only: "cloud"`).
@@ -12,6 +12,9 @@
  *      ten-percent step of the week changed. Only the stored reading: a prompt never waits for a
  *      model call (lib/budget.js maybeRefreshUsage starts it detached).
  *   4. "devops status" → scripts/cloud-status.js.
+ *   5. A project session: how much effort a new thread gets, when the setting is on
+ *      (lib/thread-effort.js). Once per session and again after a compaction. Here, not at the
+ *      session start: that reply is at its size limit, one more line pushes the rules into a file.
  */
 
 const path = require('path');
@@ -42,6 +45,17 @@ function usageLine(sessionId, S) {
     if (last && last.content === key) return null;
     S.writeSessionFile(S.sessionFile(FLAG, sessionId), key);
     return B.budgetLine(b);
+  } catch { return null; }
+}
+
+function effortLine(hook) {
+  try {
+    if (!require('../lib/environment').isProjectSession()) return null;
+    const T = require('../lib/turn-state');
+    const text = require('../lib/thread-effort').line({ cwd: hook.cwd });
+    if (!text || T.get(hook.session_id, 'threadEffortSent') === text) return null;
+    try { T.set(hook.session_id, 'threadEffortSent', text); } catch { /* it comes once more */ }
+    return text;
   } catch { return null; }
 }
 
@@ -84,6 +98,8 @@ function main(hook, { now = Date.now(), read = prState } = {}) {
   }
   const usage = usageLine(hook.session_id, S);
   if (usage) out.push(usage);
+  const effort = effortLine(hook);
+  if (effort) out.push(effort);
   return out.length ? { context: out.join('\n') } : null;
 }
 

@@ -220,6 +220,14 @@ const SCHEMA = Object.freeze({
       doc: 'Per-project exceptions to threadLocation.default: comma-separated chan_<id>=<value> entries (value as in threadLocation.default). Entries with an unknown value or a malformed id are ignored. Write with scripts/thread-location.js set <value> --project <id>.',
     }),
   }),
+  // Same values as VALUES in ./thread-effort.js and the cloud profile (a test keeps them in step).
+  threadEffort: Object.freeze({
+    mode: Object.freeze({
+      type: 'enum', default: 'off', globalOnly: true,
+      values: Object.freeze(['off', 'by-task']),
+      doc: 'Effort of a new Claude Project thread: off = the model default; by-task = the project chat is asked to choose high, medium or low by the task. Reaches the project chat only through the repo (.claude/devops-cloud.json, scripts/cloud-profile.js write, then commit). A request, not enforced.',
+    }),
+  }),
   frustratedMode: Object.freeze({
     suggest: Object.freeze({
       type: 'boolean', default: true,

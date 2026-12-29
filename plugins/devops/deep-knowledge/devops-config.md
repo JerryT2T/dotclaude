@@ -23,7 +23,7 @@ When the words do not say which, ask with `AskUserQuestion` ("Nur dieses
 Projekt" / "Alle Projekte") — never pick silently.
 
 In a cloud container (`CLAUDE_CODE_REMOTE=true`) both files are lost with it: only
-`threadLocation.default --global` is stored (the repo's `.claude/devops-cloud.json`, commit it), every
+`threadLocation.default --global` and `threadEffort.mode --global` are stored (the repo's `.claude/devops-cloud.json`, commit it), every
 other write is refused. Say so; the person sets it on the computer.
 
 ## Commands
@@ -185,6 +185,14 @@ chan_…` (`set inherit --project chan_…` removes the exception; without
 source: `deep-knowledge/project-instructions-snippet.md`). The script belongs
 to the alpha feature `project-threads` and exits 126 on another channel; the
 blocks themselves are in that doc either way.
+
+### `threadEffort` — how hard a new Claude Project thread thinks (global only)
+
+| Key | Default | Meaning |
+|---|---|---|
+| `mode` | `off` | `off` = every thread starts at the model's default effort. `by-task` = the project chat is asked to choose per task: high for features across areas, rebuilds, unclear bugs, audits, backlog runs; medium for clear fixes and ordinary work; low for lookups and small text changes. The model stays, an effort the person names wins. |
+
+Set it only when the user asks for it. The project chat runs in the cloud and sees only the repo, so it takes two steps: `node "{PLUGIN_ROOT}/scripts/devops-config.js" set threadEffort.mode by-task --global`, then per repo `node "{PLUGIN_ROOT}/scripts/cloud-profile.js" write` and commit `.claude/devops-cloud.json`. A request to the project chat, not enforced: `project-threads.md` § Effort of a new thread.
 
 ### `deployParity` — the deploy-parity build before a ship merges
 
