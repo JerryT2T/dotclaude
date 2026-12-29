@@ -1293,6 +1293,7 @@ function main(argv) {
 }
 
 module.exports = {
+  appDataRoots,
   validateStep,
   validateInput,
   validateCopy,

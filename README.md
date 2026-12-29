@@ -26,7 +26,7 @@ keep git clean, block risky moves and stop context waste.
 - **Runs while you are away** — `/do-run` works off a backlog, a task or the leftover weekly budget, and ships each item
 - **Per-project tuning** — extend any skill with a `reference.md`, no fork
 
-<!--devops:count:hooks-->138<!--/devops:count:hooks--> hooks ·
+<!--devops:count:hooks-->139<!--/devops:count:hooks--> hooks ·
 <!--devops:count:skills-->15<!--/devops:count:skills--> skills ·
 <!--devops:count:agents-->12<!--/devops:count:agents--> agents ·
 ~0.7M tokens/week overhead (1–4 % of a Max plan), paid back 1.5–6× by the
@@ -544,7 +544,7 @@ A different stack: extend the skills per project — see [Customize](#customize)
 </details>
 
 <details>
-<summary><strong>Hooks</strong> — <!--devops:count:hooks-->138<!--/devops:count:hooks--> hooks by lifecycle and by category</summary>
+<summary><strong>Hooks</strong> — <!--devops:count:hooks-->139<!--/devops:count:hooks--> hooks by lifecycle and by category</summary>
 
 ```
 SessionStart  ──>  UserPromptSubmit  ──>  PreToolUse  ──>  PostToolUse  ──>  Stop
@@ -575,6 +575,7 @@ SessionStart  ──>  UserPromptSubmit  ──>  PreToolUse  ──>  PostToolU
 - `ss.git.sync` — Starts ONE detached background git sync for this worktree.
 - `ss.orphan.nudge` — One-line nudge when the current repo has unlanded work, worktrees with uncommitted ch…
 - `ss.backup.stale` — One context line about the opt-in backup of ~/.claude: an info while files were left…
+- `ss.routines.check` — Names scheduled work that silently stopped: desktop routines, devops OS jobs, schedul…
 - `ss.ship.verify` — Surface results from the post-merge watcher (post-ship CI + optional deploy verify).
 - `ss.ship.resume` — Keep a running /do-ship stable across a compaction or a resume.
 - `ss.run.task` — Keep a running do-run's task verbatim across a compaction or a resume.
@@ -850,6 +851,7 @@ SessionStart  ──>  UserPromptSubmit  ──>  PreToolUse  ──>  PostToolU
 - `ss.catalog.remote` *(SessionStart)*
 - `ss.setup.firstrun` *(SessionStart)*
 - `ss.backup.stale` *(SessionStart)*
+- `ss.routines.check` *(SessionStart)*
 - `ss.ci.workflows.sweep` *(SessionStart)*
 - `prompt.poweroff.hint` *(UserPromptSubmit)*
 - `prompt.thread.notices` *(UserPromptSubmit)*
@@ -911,11 +913,11 @@ plugins/
 │   ├── .claude-plugin/plugin.json ← Plugin manifest (SemVer, tags v0.x.y)
 │   ├── .mcp.json                  ← MCP servers: completion card, ship, issues
 │   ├── CONVENTIONS.md             ← Naming, versioning, extension rules
-│   ├── hooks/                     ← <!--devops:count:hooks-->138<!--/devops:count:hooks--> hooks (JS) registered in hooks/dispatch/manifest.json
+│   ├── hooks/                     ← <!--devops:count:hooks-->139<!--/devops:count:hooks--> hooks (JS) registered in hooks/dispatch/manifest.json
 │   ├── skills/                    ← <!--devops:count:skills-->15<!--/devops:count:skills--> skill definitions (SKILL.md)
 │   ├── agents/                    ← <!--devops:count:agents-->12<!--/devops:count:agents--> agent definitions
 │   ├── mcp-server/                ← Card renderer + Desktop widget, ship tools, issue matching
-│   ├── deep-knowledge/            ← Cross-cutting reference docs (<!--devops:count:dk-->63<!--/devops:count:dk--> topics)
+│   ├── deep-knowledge/            ← Cross-cutting reference docs (<!--devops:count:dk-->64<!--/devops:count:dk--> topics)
 │   ├── scheduled-tasks/           ← Runbooks for opt-in background jobs
 │   ├── evals/                     ← Behavioral evals and skill A/B runs (ab-run.js)
 │   ├── templates/                 ← Output style, changelog and release templates

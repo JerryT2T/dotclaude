@@ -54,6 +54,7 @@ Quick-reference for all deep-knowledge topics. Read this FIRST to find the right
 | [prompt-cache.md](prompt-cache.md) | Prompt Cache — rules for code that calls the Claude API | Applies to any project code that sends requests to the Claude API |
 | [readme-standards.md](readme-standards.md) | README Standards | How to create, rewrite or substantially update a README.md: a polished, moder... |
 | [responsive-testing.md](responsive-testing.md) | Responsive Testing — Multi-Viewport Verification | Multi-device web apps require verification at phone, tablet, and desktop |
+| [routine-check.md](routine-check.md) | Routine Check | Names scheduled work that silently stopped. Always on, pure node, no model to... |
 | [run-contract.md](run-contract.md) | Run Contract — what the user chose in do-run is enforced, not hoped for | A hook records the answers to `do-run`'s questions and refuses the tool call ... |
 | [session-grader.md](session-grader.md) | Session Grader (weekly rule check) | Do recent sessions keep missing the same plugin rules after a skill change? |
 | [session-title-scheme.md](session-title-scheme.md) | Session Title Scheme | The session-title prefixes the devops plugin sets in the Desktop app sidebar,... |
