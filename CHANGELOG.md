@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.464.0] — 2026-12-29
+
+### Added
+- Web guide: a countdown to your next turn (from ten minutes on a clock time), the progress of the whole guide and of Claude's own stretch, also in the tab's title.
+- Web guide: "Anhalten" stops Claude before its next step.
+
+### Changed
+- Web guide: Claude does the steps on the website itself. It calls you only for a login, a code, a payment, a secret, a blocked page or a real decision, and takes over again as soon as the page shows that your step is done.
+- Web guide: accounts, keys, terms, access grants and deletions are clicked only with your yes from the chat.
+- Web guide: new look. One dark card with separate states for sent, checking, working, active, thinking and paused.
+
 ## [0.463.2] — 2026-12-29
 
 ### Fixed
