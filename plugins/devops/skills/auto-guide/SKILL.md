@@ -23,9 +23,11 @@ allowed-tools: Read, Glob, Bash(node *), AskUserQuestion, mcp__claude-in-chrome_
 # Web Guide
 
 Get `$ARGUMENTS` done on a website, inside **one** tab of the user's own Edge.
-**Claude operates the site.** While it does, the page shows a small work display:
-what Claude is doing and roughly how far it is to the next stop. The panel
-bottom-right comes up only at a step Claude must not or cannot do.
+**Claude operates the site.** One card bottom-right leads through all of it: while
+Claude works it shows what is happening and roughly how far it is to the next stop;
+at a step Claude must not or cannot do it turns into the panel; the moment the page
+shows that the user has done it, it turns back and Claude carries on. At no point is
+the user left without knowing whose turn it is and what comes next.
 
 ## Step 0 — Load Extensions
 
@@ -181,13 +183,15 @@ compaction): recovery.md § Resuming in a new turn.
 One `browser_batch` per look at the page, built from what the last look showed:
 
 ```
-computer left_click ref_12 · computer type "web-guide-test" · computer wait 1 · MARK "4" · read_page interactive
+computer left_click ref_12 · computer type "web-guide-test" · computer wait 1 · MARK "4", "Trage Name und Rechte ein" · read_page interactive
 ```
 
 - **MARK goes in front of the actions of each new step and after every page change**
   (ID = the step Claude is at from now on). It puts the display back into a new
   document, shows the step, and is Claude's sign of life: without one for two minutes
-  the display says that Claude is silent.
+  the display says that Claude is silent. Its third argument (optional, up to 80
+  characters, the user's language) tells what Claude does right now; use it when a step
+  takes more than one batch, so the card keeps talking.
 - **MARK is also the user's brake.** „Anhalten" makes the next MARK fail with
   `GUIDE {…}`, which ends the batch before its next click. Then no further action:
   `pause` → LISTEN until `resume` or `abort`; `abort` → Step 7. So a batch never
@@ -241,8 +245,8 @@ into **one** `browser_batch`, reply first:
 
 | Event | Reply (all take the token as last argument) |
 |---|---|
-| `next` whose `now` is a step of Claude's | Claude's turn again: the display is already up. MARK, look at the page, 5a. |
-| `next` of a gate (`hold`, `secret`, `choice`) | Check (5d), store a secret (5e), then `claudeGuide.go("",T)` for the next planned step, or first `claudeGuide.setStep({…},T)` when that step depends on the answer. |
+| `next` whose `now` is a step of Claude's, gates included | Claude's turn again, and the card already says so: act in the very next call, no text and no other tool before it (except `store` for a secret). MARK, look at the page, 5a. Not what was needed → `setStep` the same id, corrected. |
+| `next` of a gate without `now` | Check (5d), store a secret (5e), then `claudeGuide.go("",T)` for the next planned step, or first `claudeGuide.setStep({…},T)` when that step depends on the answer. |
 | `next` with `unmet` | The signal did not appear. Look at `page`: a wrong label in the plan → `go("",T)`; the user is elsewhere → `setStep` the same id, corrected to what the page really shows. |
 | `next` with `forced` | The user went on without the signal. Check once with a sync probe; only when it is really missing, send a corrective step. |
 | `comment`, `help` | `claudeGuide.note("answer",T)`: it appears on whatever step the user is on now. A stuck user (`help`) usually needs the step rewritten: `setStep`, same id (authoring.md § Handling `help`). |
@@ -307,7 +311,9 @@ was the *right* one, in the background, without holding the user:
   Only `stored <KEY> → <path>` is reported.
 
 When `$GOAL` is reached and verified and Claude did the last step, nobody is called
-back for a „Fertig“: Step 6 at once, the report goes to the chat. Only when the user's
+back for a „Fertig“: `claudeGuide.finish("what now exists, in one sentence",T)` turns the
+card into „Alles erledigt“ (it goes away by itself and has already done the `destroy` of Step
+6.1), then Step 6. Only when the user's
 own step was the last (they are at the tab), `setStep` the final step with `done: true`
 — what was created, where each value went, and as its last line the info
 `🔐 Im Secret-Inventar eingetragen: <project> → <portal>` (one per recorded
@@ -316,7 +322,7 @@ portal; the user sees there where the secret is listed) — and LISTEN for `next
 
 ## Step 6 — Wrap up
 
-1. If the tab is still alive: run
+1. If the tab is still alive and `finish` did not run: run
    `node "{PLUGIN_ROOT}/scripts/web-guide.js" payload destroy` and paste stdout
    into `javascript_tool`. Leave the tab open — closing it is the user's call.
 2. `node "{PLUGIN_ROOT}/scripts/web-guide.js" guide clear` (#526): clears the

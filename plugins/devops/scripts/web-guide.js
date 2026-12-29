@@ -400,7 +400,7 @@ function buildBundle(src, plan, links) {
     .trim();
   return `(function (WG_TOKEN, WG_AT, WG_ACK, WG_N) {\nvar r = ${body}\n`
     + 'if (WG_N === undefined && WG_AT && /injected$|^replan:ok$/.test(r)) {\n'
-    + 'var m = window.claudeGuide.mark(WG_AT, WG_TOKEN);\nif (m !== "ok") throw new Error("GUIDE " + m);\n}\n'
+    + 'var m = window.claudeGuide.mark(WG_AT, WG_TOKEN, WG_ACK);\nif (m !== "ok") throw new Error("GUIDE " + m);\n}\n'
     + `return WG_N === undefined || !/injected$|^replan:ok$/.test(r) ? r : window.claudeGuide.poll(${POLL_MS}, WG_TOKEN, WG_ACK, WG_N);\n})\n`;
 }
 

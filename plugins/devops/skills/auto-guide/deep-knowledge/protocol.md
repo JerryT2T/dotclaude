@@ -42,7 +42,7 @@ and the snapshot function as one expression that evaluates to a function
 LOAD    navigate → loader (a file input) → read_page (its ref) → file_upload → LISTEN chain,
         or MARK + read_page when the first step is Claude's
 LISTEN  3 × await (0,eval)(sessionStorage.wgS)(token, "", ack, n), one second apart
-MARK    (0,eval)(sessionStorage.wgS)(token, id), one action inside Claude's own batches
+MARK    (0,eval)(sessionStorage.wgS)(token, id, say?), one action inside Claude's own batches
 ```
 
 The eval has to run synchronously inside the CDP evaluation: only there the
@@ -63,16 +63,31 @@ to settle).
 | Weiter, signal missing | stays: „noch nicht zu sehen – Claude schaut nach …" and **Trotzdem weiter**; moves on by itself when the signal appears | `next` with `unmet` |
 | Trotzdem weiter | next step | `next` with `forced` |
 | Weiter, a later step is proven | behind that one | `next` with `skipped` |
-| gate (`hold`, `secret`, `choice`), end of the route | stays, „Claude prüft den Schritt …" | `next` |
+| gate in front of a step of Claude's | hands over at once (§ Claude's own steps) | `next` with `now` |
+| any other gate (`hold`, `secret`, `choice`), end of the route | stays, „Claude prüft den Schritt …" | `next` |
 | question, „Ich komme nicht weiter" | stays usable, the user may go on | `comment` / `help` |
 | Zurück | an earlier step, without any effect | nothing |
 
 ### Claude's own steps (2.1.0)
 
 A step with `by: "claude"` has no panel. The overlay shows the **work display**
-instead: a small box bottom-right with a moving compass, what Claude is doing, a bar
-and the distance to the next step of the user, with the name DevOps in its corner. It lets
+instead: a small card bottom-right with a moving compass, what Claude is doing, the
+route and the distance to the next step of the user, with the name DevOps in its corner. It lets
 every click through except the one on its button „Anhalten“.
+
+- **One card, two faces.** Work display and panel share place, width and the route
+  strip (a piece per step, the user's in amber, the current one moving). The face changes with
+  one short movement; a page change alone moves nothing. The round button stays away while
+  the panel is open.
+- **To the user:** the panel rises in with „Du bist dran“ and what Claude has done since the
+  last stop.
+- **Back to Claude, without waiting for a model turn:** as soon as the page proves the
+  step, or on **Weiter**, also at a gate (`hold`, `secret`, `choice`) in front of a step of
+  Claude's. The card says „Danke, ich übernehme wieder.“ and runs while Claude reads the
+  event. A reload before Claude has read a secret brings the field back.
+- **Where Claude clicks** a ring flashes on the page.
+- **The end:** `finish(text)` turns the card into „Alles erledigt“, clears everything stored and
+  removes the card after 20 s.
 
 - **The distance is an estimate and says so.** Counted are the steps up to the next
   one that is not Claude's („Noch etwa 3 Schritte, dann brauche ich dich:
@@ -80,7 +95,7 @@ every click through except the one on its button „Anhalten“.
   average so far. Inside a step the bar slows down and never reaches the end by itself.
 - **It never claims work that is not happening.** Two minutes without a sign of
   Claude → the animation stops: „Claude meldet sich gerade nicht“.
-- **MARK** `(0,eval)(sessionStorage.wgS)(token, id)` = mount if needed, then
+- **MARK** `(0,eval)(sessionStorage.wgS)(token, id, say?)` = mount if needed, then
   `mark(id)`. It never turns the route back. When the user wants something first (an
   unread event, paused, an abort) it **throws** `GUIDE <poll answer>`: a failing
   action ends the running `browser_batch`, so nothing after it is clicked (checked
@@ -223,7 +238,8 @@ interface WG {
   version: string;                              // overlay build version, e.g. "1.11.0"
   setPlan(steps: Step[], token: string, at?: string): "ok" | "invalid-plan" | "bad-token";
   go(id: string, token: string): "ok" | "no-such-step" | "bad-token"; // "" = the next planned step
-  mark(id: string, token: string): "ok" | "no-such-step" | "bad-token" | string; // § Claude's own steps; else a poll answer
+  finish(text: string, token: string): "ok" | "invalid-text" | "bad-token"; // last word, then unmount
+  mark(id: string, token: string, say?: string): "ok" | "no-such-step" | "bad-token" | string; // § Claude's own steps; else a poll answer
   note(text: string, token: string): "ok" | "invalid-note" | "bad-token"; // on the step shown now
   poll(ms: number, token: string, ack: number, n: number): Promise<string>; // § poll
   setStep(step: Step, token: string): "ok" | "patched" | "invalid-step" | "bad-token";

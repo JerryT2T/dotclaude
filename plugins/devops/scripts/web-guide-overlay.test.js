@@ -36,8 +36,8 @@ const SRC = fs.readFileSync(SRC_PATH, "utf8");
 // Raised to 100 KB for the planned route (2.0.0). The normal way in no longer
 // types the source at all: `web-guide.js plan` writes a file the browser loads.
 // Raised to 104 KB for following a site's native modal dialog (dock()).
-// Raised to 120 KB for the work display: Claude operates the site itself (2.1.0).
-const MAX_BYTES = 120 * 1024;
+// Raised to 128 KB for the work display: Claude operates the site itself (2.1.0).
+const MAX_BYTES = 128 * 1024;
 const MAX_LINE_LENGTH = 200;
 
 // ---- minimal fake DOM, just enough to execute the overlay source ----

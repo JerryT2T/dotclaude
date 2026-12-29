@@ -13,6 +13,10 @@ Claude's own; everything from "One step = one action" on is about the steps of t
   keep „Noch etwa 3 Schritte“ honest. A longer route than thought → `setStep` the extra
   step; do not let one step stand for five.
 - `expect` where the page shows the result; without it the step ends with the next MARK.
+- After every step of the user's comes one of Claude's, even if it is only a check
+  („Key prüfen und ablegen“): then the card takes over at once and the user sees that it
+  goes on. `expect` on the user's step wherever possible: nobody should have to click
+  **Weiter** for something the page shows.
 - No `text` needed. No `target` unless it helps the user to see what Claude is about to use.
 
 ## A step of the user's says why

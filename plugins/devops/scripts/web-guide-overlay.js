@@ -145,6 +145,7 @@
   // A step with `by: "claude"` is one Claude does on the page itself: no panel,
   // only the small work display with the distance to the next step of the person.
   var paused = false, lastTouch = Date.now(), workTimer = null, attention = false;
+  var saying = "", thanksUntil = 0, lastMode = "", secretLostStep = "";
   // How long Claude's own steps took so far: the only basis for the time shown.
   var stepAt = Date.now(), tookMs = 0, tookN = 0;
   var WORK_STALE_MS = 120000; // no sign of Claude for this long: stop claiming it works
@@ -307,7 +308,8 @@
       var q = JSON.parse(sessionStorage.getItem(QUEUE_STORAGE_KEY) || "[]");
       if (Array.isArray(q)) {
         eventQueue = q.filter((e) => e && typeof e === "object" && typeof e.type === "string" && typeof e.stepId === "string");
-        secretLost = eventQueue.some((e) => e.secretDropped === true);
+        eventQueue.forEach((e) => { if (e.secretDropped === true) secretLostStep = e.stepId; });
+        secretLost = !!secretLostStep;
         eventQueue = eventQueue.filter((e) => e.secretDropped !== true && e.encoding === undefined);
         eventQueue.forEach((e) => { e.restored = true; });
       }
@@ -465,7 +467,7 @@
     ".spin{width:12px;height:12px;border-radius:50%;border:2px solid #ccc;border-top-color:#6d28d9;animation:wgs .8s linear infinite}",
     "@keyframes wgs{to{transform:rotate(360deg)}}",
     // Claude at work: no panel, nothing to click but "Anhalten". The box itself lets every click through.
-    ".work{position:fixed;width:320px;max-width:calc(100vw - 16px);pointer-events:none;background:#fff;color:#111;border-radius:14px;",
+    ".work{position:fixed;width:340px;max-width:calc(100vw - 16px);pointer-events:none;background:#fff;color:#111;border-radius:14px;",
     "  box-shadow:0 0 0 1px rgba(109,40,217,.25),0 8px 28px rgba(0,0,0,.28);padding:12px 14px;display:flex;gap:12px;",
     "  font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:13px;line-height:1.4;overflow-wrap:anywhere}",
     ".work .orb{position:relative;width:36px;height:36px;border-radius:50%;background:#6d28d9;color:#fff;flex:none;display:flex;align-items:center;justify-content:center}",
@@ -475,16 +477,34 @@
     ".work .main{flex:1;min-width:0}",
     ".work .now{font-weight:700;margin:0}",
     ".work .left{color:#666;font-size:12px;margin:0}",
-    // Only transforms move here: they cost the page nothing, on a busy computer too.
-    ".work .track{position:relative;overflow:hidden;height:4px;border-radius:2px;background:#e9d5ff;margin:7px 0}",
-    ".work .track i{display:block;height:100%;border-radius:2px;background:#6d28d9;transform-origin:0 0;transform:scaleX(.02);transition:transform 1s linear}",
-    ".work .track::after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent,#a855f7,transparent);animation:wgb 1.8s ease-in-out infinite}",
+    ".work .say{margin:0}",
+    ".work .say:empty{display:none}",
+    ".work .orb.ok{background:#15803d;font-size:18px;font-weight:700}",
+    ".work .orb.ok::after{display:none}",
+    // The whole route, the same strip in the work display and in the panel: a piece per step, amber = the person's.
+    // Only transforms and opacity move: they cost the page nothing, on a busy computer too.
+    ".route{display:flex;align-items:center;gap:3px;margin:8px 0}",
+    ".body .route{margin:0 0 10px}",
+    ".route>span{position:relative;overflow:hidden;flex:1;height:5px;border-radius:3px;background:#e9d5ff}",
+    ".route>.you{height:9px;border-radius:5px;background:#fde68a}",
+    ".route>.ok{background:#6d28d9}",
+    ".route>.you.ok{background:#f59e0b}",
+    ".route>.you.on{background:#f59e0b;animation:wgp 1.4s ease-in-out infinite}",
+    "@keyframes wgp{50%{opacity:.45}}",
+    ".route i{position:absolute;inset:0;border-radius:3px;background:#6d28d9;transform-origin:0 0;transform:scaleX(.05);transition:transform 1s linear}",
+    ".work .route .on::after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent,#a855f7,transparent);animation:wgb 1.8s ease-in-out infinite}",
     "@keyframes wgb{from{transform:translateX(-100%)}to{transform:translateX(100%)}}",
+    // One card that changes, not two that swap: the new face rises in from where the old one was.
+    ".work[data-in='1'],.panel[data-in='1']{animation:wgi .3s cubic-bezier(.2,.8,.2,1)}",
+    "@keyframes wgi{from{opacity:0;transform:translateY(12px) scale(.97)}}",
+    ".tap{position:fixed;width:36px;height:36px;margin:-18px 0 0 -18px;border-radius:50%;border:3px solid #a855f7;pointer-events:none;animation:wgt .6s ease-out forwards}",
+    "@keyframes wgt{from{transform:scale(.3);opacity:1}to{transform:scale(1.4);opacity:0}}",
     ".work .end{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px}",
-    ".work .brand{margin-left:auto;font-size:10px;font-weight:700;letter-spacing:.08em;color:#6d28d9}",
+    ".brand{flex:none;margin-left:auto;font-style:normal;font-size:10px;font-weight:700;letter-spacing:.08em;color:#6d28d9}",
     ".work button.btn{pointer-events:auto;padding:4px 10px;font-size:12px;border-radius:6px}",
-    ".work.still .orb::after,.work.still .needle{animation:none}.work.still .track::after{display:none}",
-    "@media(prefers-reduced-motion:reduce){.spin,.work .orb::after,.work .needle{animation:none}.work .track::after{display:none}.prog i,.work .track i{transition:none}}",
+    ".work.still .orb::after,.work.still .needle{animation:none}.work.still .route .on::after{display:none}",
+    "@media(prefers-reduced-motion:reduce){.spin,.work .orb::after,.work .needle,.work[data-in],.panel[data-in],.route>.you.on{animation:none!important}",
+    "  .work .route .on::after,.tap{display:none}.prog i,.route i{transition:none}}",
     ".tip{position:fixed;max-width:260px;padding:6px 10px;border-radius:8px;background:#fff;color:#111;border:1px solid #ddd;",
     "  box-shadow:0 6px 20px rgba(0,0,0,.25);font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:13px;line-height:1.45;pointer-events:auto}",
     ".tip[hidden]{display:none}",
@@ -504,8 +524,11 @@
     "  .tip{background:#1e1e24;color:#eee;border-color:#333}",
     "  .work{background:#1e1e24;color:#eee}",
     "  .work .left{color:#aaa}",
-    "  .work .brand{color:#c4b5fd}",
-    "  .work .track{background:#2e1065}",
+    "  .brand{color:#c4b5fd}",
+    "  .route>span{background:#3b2a63}",
+    "  .route>.you{background:#78531a}",
+    "  .route>.ok,.route i{background:#a855f7}",
+    "  .route>.you.ok,.route>.you.on{background:#f59e0b}",
     "  .foot{border-top-color:#333}",
     "  .secondary{background:#333;color:#eee}",
     "  input.f,textarea.f{background:#2a2a31;color:#eee;border-color:#444}",
@@ -704,12 +727,41 @@
   shadow.appendChild(work);
   var workNow = null, workLeft = null, workBar = null;
 
-  // The stretch of Claude's own steps around the current one.
+  // Where Claude's own steps end: the next step of the person, if there is one.
   function leg() {
-    var from = planPos, to = planPos;
-    while (from > 0 && plan[from - 1].by) from--;
+    var to = planPos;
     while (to < plan.length && plan[to].by) to++;
-    return { from: from, to: to, next: plan[to] || null };
+    return { to: to, next: plan[to] || null };
+  }
+  // A route in which Claude and the person take turns.
+  function guided() {
+    return !!plan && plan.some((x) => x.by);
+  }
+  function routeStrip() {
+    var strip = mk("div", "route");
+    strip.setAttribute("aria-hidden", "true");
+    workBar = null;
+    (plan || [currentStep]).forEach(function (x, i) {
+      var at = plan ? planPos : 0;
+      var piece = mk("span", (x.by ? "" : "you ") + (i < at || x.done ? "ok" : i === at ? "on" : ""));
+      if (i === at && x.by) piece.appendChild((workBar = mk("i")));
+      strip.appendChild(piece);
+    });
+    return strip;
+  }
+  // The card changes its face with a movement; a page change alone moves nothing.
+  function enter(el, mode) {
+    el.setAttribute("data-in", lastMode && lastMode !== mode ? "1" : "0");
+    lastMode = mode;
+  }
+  // Shows where Claude just clicked, so that the person can follow along.
+  function onPagePointer(e) {
+    if (!inWork() || paused || e.composedPath().indexOf(host) !== -1) return;
+    var dot = mk("div", "tap");
+    dot.style.left = e.clientX + "px";
+    dot.style.top = e.clientY + "px";
+    shadow.appendChild(dot);
+    setTimeout(function () { if (dot.parentNode) dot.parentNode.removeChild(dot); }, 700);
   }
   function inWork() {
     return !!(currentStep && currentStep.by);
@@ -723,7 +775,7 @@
     clearTimeout(workTimer);
     workTimer = null;
     if (!inWork() || !workLeft || destroyed) return;
-    var l = plan ? leg() : { from: 0, to: 1, next: null };
+    var l = plan ? leg() : { to: 1, next: null };
     var at = plan ? planPos : 0;
     var spent = Date.now() - stepAt;
     var pace = tookN ? tookMs / tookN : 0;
@@ -731,7 +783,7 @@
     var aborted = sentFlag && lastSentType === "abort";
     var stale = !paused && workStale();
     var goal = l.next ? "dann brauche ich dich: " + l.next.title : "dann ist alles erledigt";
-    var rest = open > 1 ? "Noch etwa " + open + " Schritte" : "Letzter Schritt";
+    var rest = open > 1 ? "Noch etwa " + open + " Schritte" : "Nur noch dieser Schritt";
     if (pace) {
       var ms = pace * open - Math.min(spent, pace * 0.9);
       rest += ms < 45000 ? " (unter 1 Min.)" : " (ca. " + Math.ceil(ms / 60000) + " Min.)";
@@ -742,8 +794,10 @@
       : rest + ", " + goal;
     if (workLeft.textContent !== text) workLeft.textContent = text;
     work.className = "work" + (paused || stale || aborted ? " still" : "");
-    var share = (at - l.from + 0.9 * (1 - Math.exp(-spent / (pace || 15000)))) / (l.to - l.from);
-    if (!paused && !stale && !aborted) workBar.style.transform = "scaleX(" + Math.max(0.02, share).toFixed(3) + ")";
+    var now = thanksUntil > Date.now() ? "Danke, ich übernehme wieder." : "Claude arbeitet: " + currentStep.title;
+    if (workNow.textContent !== now) workNow.textContent = now;
+    var share = 0.9 * (1 - Math.exp(-spent / (pace || 15000)));
+    if (workBar && !paused && !stale && !aborted) workBar.style.transform = "scaleX(" + Math.max(0.05, share).toFixed(3) + ")";
     workTimer = setTimeout(tickWork, 1000);
   }
   function tellClaude(type) {
@@ -758,19 +812,16 @@
     orb.appendChild(dial);
     work.appendChild(orb);
     var main = mk("div", "main");
-    workNow = mk("p", "now", "Claude arbeitet: " + currentStep.title);
+    workNow = mk("p", "now");
     workNow.setAttribute("role", "status");
     main.appendChild(workNow);
+    main.appendChild(mk("p", "say", saying));
     if (currentStep.note) {
       var noteEl = mk("p", "left");
       appendFormatted(noteEl, "💬 " + currentStep.note);
       main.appendChild(noteEl);
     }
-    var track = mk("div", "track");
-    track.setAttribute("aria-hidden", "true");
-    workBar = mk("i");
-    track.appendChild(workBar);
-    main.appendChild(track);
+    main.appendChild(routeStrip());
     workLeft = mk("p", "left");
     main.appendChild(workLeft);
     var end = mk("div", "end");
@@ -800,12 +851,13 @@
     end.appendChild(mk("span", "brand", "DevOps"));
     main.appendChild(end);
     work.appendChild(main);
+    enter(work, "work");
     work.style.display = "flex";
     applyPosition();
     tickWork();
   }
   function positionWork() {
-    var w = work.offsetWidth || 320, h = work.offsetHeight || 110;
+    var w = work.offsetWidth || 340, h = work.offsetHeight || 110;
     work.style.right = Math.round(clampNum(pos.right, 8, (window.innerWidth || 800) - w - 8)) + "px";
     work.style.bottom = Math.round(clampNum(pos.bottom, 8, (window.innerHeight || 600) - h - 8)) + "px";
   }
@@ -818,6 +870,8 @@
       tookN++;
     }
     stepAt = Date.now();
+    saying = "";
+    thanksUntil = prev && !prev.by && next && next.by ? Date.now() + 2600 : 0;
     attention = !!(prev && prev.by && next && !next.by);
     markTitle();
   }
@@ -950,6 +1004,13 @@
   function positionPanel() {
     var vw = window.innerWidth || 800;
     var vh = window.innerHeight || 600;
+    if (guided() && !collapsed) { // no button below it: the card stays where the work display was
+      panel.style.top = panel.style.left = "";
+      panel.style.bottom = Math.round(clampNum(pos.bottom, 8, vh - (panel.offsetHeight || 200) - 8)) + "px";
+      panel.style.right = Math.round(clampNum(pos.right, 8, vw - (panel.offsetWidth || 340) - 8)) + "px";
+      panel.style.maxHeight = Math.max(0, vh - 16) + "px";
+      return;
+    }
     var M = 8, GAP = 12, FAB = 56;
     var panelW = Math.min(340, Math.max(120, vw - M * 2));
     var fabTop = vh - pos.bottom - FAB;
@@ -1273,7 +1334,13 @@
     metTicks = 0;
     targetEl = null;
     // The panel comes back into view when the person is needed after Claude's own steps.
-    openStep(plan[p], auto && !(currentStep && currentStep.by && !plan[p].by));
+    var toPerson = !!(currentStep && currentStep.by && !plan[p].by);
+    if (toPerson) {
+      var from = p;
+      while (from > 0 && plan[from - 1].by) from--;
+      doneNotice = "✓ Claude hat erledigt: " + plan.slice(from, p).map((x) => x.title).join(", ");
+    }
+    openStep(plan[p], auto && !toPerson);
     findTarget();
     placeRing();
     uncoverTarget();
@@ -1309,6 +1376,14 @@
       var on = planPos + 1;
       while (on < maxPos && plan[on].by) on++;
       showPos(on);
+      return;
+    }
+    var then = plan[planPos + 1];
+    if (isGate(currentStep) && then && then.by && !currentStep.done) {
+      // Claude is next anyway: it checks what came in while its own display runs.
+      setOwn(evt, "now", then.id);
+      showPos(planPos + 1);
+      queueEvent(evt);
       return;
     }
     if (isGate(currentStep)) {
@@ -1525,8 +1600,9 @@
     edgeTabBtn.style.display = "none";
     applyPosition();
 
-    fabButton.style.display = "flex";
+    fabButton.style.display = guided() && !collapsed ? "none" : "flex";
     badge.textContent = currentStep.index + "/" + currentStep.total;
+    enter(panel, "panel");
     panel.style.display = collapsed ? "none" : "flex";
     fabButton.setAttribute("aria-expanded", String(!collapsed));
 
@@ -1536,7 +1612,7 @@
     panel.setAttribute("aria-labelledby", titleId);
 
     var head = mk("div", "head");
-    var headTitle = mk("b", null, "Claude Guide · " + currentStep.index + "/" + currentStep.total);
+    var headTitle = mk("b", null, guided() ? (currentStep.done ? "Geschafft" : "👉 Du bist dran") : "Claude Guide · " + currentStep.index + "/" + currentStep.total);
     // flex:1 keeps » and – together at the right edge; with space-between
     // alone a third child floated » into the middle of the header.
     headTitle.style.flex = "1";
@@ -1598,7 +1674,11 @@
     var focusTarget = null;
     var input = null;
     var foot = mk("div", "foot");
-    if (plan) {
+    if (guided()) {
+      var strip = routeStrip();
+      strip.appendChild(mk("em", "brand", "DevOps"));
+      body.appendChild(strip);
+    } else if (plan) {
       var prog = mk("div", "prog");
       var bar = mk("i");
       bar.style.width = Math.round(((currentStep.done ? currentStep.total : currentStep.index - 1) / currentStep.total) * 100) + "%";
@@ -1886,6 +1966,7 @@
     waitLabelEl = mk("span", null, "Warte auf Claude…");
     statusEl.appendChild(waitLabelEl);
     panel.appendChild(statusEl);
+    if (guided()) positionPanel(); // its height is only known now
 
     // Fix 2 (AUD-C008 heuristic replaced): sentFlag is the explicit source of
     // truth for "this step's click is shown as sent" — set only by
@@ -2053,6 +2134,7 @@
     document.documentElement.addEventListener("focusout", onRootFocusOut);
     window.addEventListener("resize", onResize);
     window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("pointerdown", onPagePointer, true);
     window.addEventListener("toggle", dock, true); // a dialog opened (not every engine) …
     window.addEventListener("close", dock, true); // … or closed; the loop sees the rest
     dockLoop();
@@ -2250,7 +2332,7 @@
     // the route back (the page may have proven more already). An answer other than
     // "ok" means the person wants something first - the bundle throws it, which
     // ends the running browser_batch before its next click.
-    mark: function (id, token) {
+    mark: function (id, token, say) {
       if (!authorized(token)) return "bad-token";
       var p = plan ? plan.findIndex((x) => x.id === id) : -1;
       if (p < 0) return "no-such-step";
@@ -2260,7 +2342,53 @@
         doneNotice = "";
         maxPos = p;
         showPos(p);
-      } else if (inWork()) tickWork();
+      }
+      if (inWork()) {
+        saying = typeof say === "string" ? say.slice(0, 80) : "";
+        var line = shadow.querySelector(".say");
+        if (line && line.textContent !== saying) line.textContent = saying;
+        applyPosition();
+        tickWork();
+      }
+      return "ok";
+    },
+    // Claude did the last step: say so where the person was led all along, then go.
+    finish: function (text, token) {
+      if (!authorized(token)) return "bad-token";
+      if (typeof text !== "string" || !text || text.length > 200) return "invalid-text";
+      var steps = plan, last = pos;
+      api.destroy(token);
+      pos = last;
+      fabButton.style.display = panel.style.display = edgeTabBtn.style.display = "none";
+      ring.hidden = true;
+      clearEl(work);
+      work.className = "work";
+      var orb = mk("div", "orb ok", "✓");
+      orb.setAttribute("aria-hidden", "true");
+      work.appendChild(orb);
+      var main = mk("div", "main");
+      var head = mk("p", "now", "Alles erledigt");
+      head.setAttribute("role", "status");
+      main.appendChild(head);
+      var line = mk("p", "left");
+      appendFormatted(line, text);
+      main.appendChild(line);
+      if (steps) {
+        var strip = mk("div", "route");
+        steps.forEach((x) => strip.appendChild(mk("span", x.by ? "ok" : "you ok")));
+        main.appendChild(strip);
+      }
+      var end = mk("div", "end");
+      var gone = function () { if (destroyed && host.parentNode) host.parentNode.removeChild(host); };
+      end.appendChild(makeButton("Schließen", "secondary", gone));
+      end.appendChild(mk("span", "brand", "DevOps"));
+      main.appendChild(end);
+      work.appendChild(main);
+      enter(work, "finish");
+      work.style.display = "flex";
+      document.documentElement.appendChild(host);
+      positionWork();
+      setTimeout(gone, 20000);
       return "ok";
     },
     // Claude's answer to a question, on whatever step the person is now.
@@ -2516,6 +2644,7 @@
       document.documentElement.removeEventListener("focusout", onRootFocusOut);
       window.removeEventListener("resize", onResize);
       window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("pointerdown", onPagePointer, true);
       window.removeEventListener("toggle", dock, true);
       window.removeEventListener("close", dock, true);
       clearTimeout(dockTimer);
@@ -2576,6 +2705,12 @@
     loadQueue();
     // Fix 2: a restored, still-undelivered click must render as "sent"
     // immediately, before any setStep() call re-establishes sentFlag.
+    var lostAt = plan && secretLost ? plan.findIndex((x) => x.id === secretLostStep) : -1;
+    if (lostAt !== -1 && lostAt !== planPos) { // Claude never got the value: back to the field
+      planPos = maxPos = lostAt;
+      currentStep = plan[lostAt];
+      collapsed = edgeTab = false;
+    }
     sentFlag = !!currentStep && eventQueue.some((e) => e.stepId === currentStep.id && (!plan || e.type === "next"));
     if (plan) lastTs = eventQueue.reduce((m, e) => Math.max(m, e.ts || 0), 0);
     applyPosition();

@@ -351,7 +351,7 @@ describe("Claude's own steps", () => {
     expect(shown(p.shadow().querySelector(".panel"))).toBe(false);
     expect(shown(p.shadow().querySelector(".fab"))).toBe(false);
     expect(work(p).textContent).toContain("Claude arbeitet: Claude 1");
-    expect(work(p).textContent).toContain("Letzter Schritt, dann brauche ich dich: Einloggen");
+    expect(work(p).textContent).toContain("Nur noch dieser Schritt, dann brauche ich dich: Einloggen");
     expect(work(p).querySelector(".brand").textContent).toBe("DevOps");
     expect(p.api.state().working).toBe(true);
     MARK(p, "3");
@@ -441,6 +441,54 @@ describe("Claude's own steps", () => {
     expect(work(p).className).toContain("still");
     MARK(p, "4");
     expect(work(p).className).not.toContain("still");
+  });
+
+  test("a step of the person hands back at once, a secret with it, and thanks", async () => {
+    const plan = [...ROUTE.slice(2), own("6")];
+    const p = page({ plan });
+    MARK(p, "5");
+    expect(p.shadow().querySelector(".status").textContent).toBe("✓ Claude hat erledigt: Claude 3, Claude 4");
+    const field = p.shadow().querySelector("input.f");
+    field.value = "sk-x";
+    field.dispatchEvent(new p.w.Event("input"));
+    p.btn("Weiter").click();
+    expect(p.id()).toBe("6");
+    expect(work(p).textContent).toContain("Danke, ich übernehme wieder.");
+    // a reload before Claude read it: the value is gone, so the field comes back
+    const again = page({ plan, session: p.session() });
+    expect(again.id()).toBe("5");
+    expect(again.status()).toContain("erneut eingeben");
+    const r = await p.poll();
+    expect(r.type).toBe("events");
+    expect(r.events[0]).toMatchObject({ stepId: "5", now: "6", encoding: "base64" });
+  });
+
+  test("both faces carry the same route strip; the person's steps stand out", () => {
+    const p = page({ plan: ROUTE });
+    const strip = (sel) => [...p.shadow().querySelectorAll(`${sel} .route > span`)].map((e) => e.className.trim());
+    expect(strip(".work")).toEqual(["on", "you", "", "", "you"]);
+    MARK(p, "2");
+    expect(strip(".panel")).toEqual(["ok", "you on", "", "", "you"]);
+    expect(p.shadow().querySelector(".panel .head").textContent).toContain("Du bist dran");
+    expect(shown(p.shadow().querySelector(".fab"))).toBe(false);
+  });
+
+  test("MARK can say what Claude is doing right now", () => {
+    const p = page({ plan: ROUTE.slice(2) });
+    p.start(TOKEN, "3", "Trage den Namen ein");
+    expect(work(p).querySelector(".say").textContent).toBe("Trage den Namen ein");
+    MARK(p, "4");
+    expect(work(p).querySelector(".say").textContent).toBe("");
+  });
+
+  test("finish() closes the guide with a last word and leaves no trace", () => {
+    const p = page({ plan: ROUTE.slice(2) });
+    expect(p.api.finish("Key liegt in **.env**.", "nope")).toBe("bad-token");
+    expect(p.api.finish("Key liegt in **.env**.", TOKEN)).toBe("ok");
+    expect(work(p).textContent).toContain("Alles erledigt");
+    expect(p.session().__wg).toBeUndefined();
+    p.btn("Schließen").click();
+    expect([...p.w.document.documentElement.children].some((e) => e.id.startsWith("wg-host"))).toBe(false);
   });
 
   test("Zurück skips Claude's steps", () => {
