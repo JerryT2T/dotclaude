@@ -558,7 +558,7 @@
     ".work.busy .r2{animation-duration:1.1s}",
     ".work.still .k{color:var(--a)}",
     // Readings: the whole guide, the current stretch, the time to the next turn of the person.
-    ".hud{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:5px;margin:2px 0 8px}",
+    ".hud{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(min-content,1fr);gap:5px;margin:2px 0 8px}",
     ".hud .m{display:flex;flex-direction:column;justify-content:space-between;gap:1px;padding:6px 8px;",
     "  background:rgba(110,168,255,.08);border-left:2px solid var(--v);border-radius:0 7px 0 0;corner-shape:bevel}",
     ".hud .you{border-color:var(--a);background:rgba(255,180,84,.1)}",
