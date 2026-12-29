@@ -152,6 +152,23 @@ describe('checkSurvival — deletions, renames, versions', () => {
     expect(r.lost).toEqual([]);
   });
 
+  test('a version line in any file: the own higher bump is no loss, a lower one is', () => {
+    const files = (v) => ({ 'Cargo.toml': `[package]\nname = "x"\nversion = "${v}"\n`, 'mod.py': `import time\nMOD_VERSION = '${v}'\n` });
+    const anchor = setup(files('0.4.0'));
+    commit('main', files('0.5.0'), 'chore(release): v0.5.0');
+    const own = commit('feat', files('0.5.1'), 'chore: bump');
+    expect(S.checkSurvival({ cwd: repo, anchor, upstream: 'main', candidate: takeOurs(), own }).lost).toEqual([]);
+    const low = commit('feat', files('0.4.1'), 'chore: wrong bump');
+    expect(S.checkSurvival({ cwd: repo, anchor, upstream: 'main', candidate: low, own: low }).lost.map((h) => h.file).sort()).toEqual(['Cargo.toml', 'mod.py']);
+  });
+
+  test('a line that names a version but lost its other text is still a loss', () => {
+    const anchor = setup({ 'Cargo.toml': 'serde = "1"\n' });
+    commit('main', { 'Cargo.toml': 'serde = { version = "1.0.3", features = ["derive"] }\n' }, 'feat: derive');
+    const own = commit('feat', { 'Cargo.toml': 'serde = { version = "1.0.4" }\n' }, 'chore: serde');
+    expect(S.checkSurvival({ cwd: repo, anchor, upstream: 'main', candidate: takeOurs(), own }).lost).toHaveLength(1);
+  });
+
   test('a bumped plain VERSION file is not a loss (#1398)', () => {
     const anchor = setup({ VERSION: '0.12.0\n', 'a.js': 'a();\n' });
     commit('main', { VERSION: '0.13.0\n' }, 'chore(release): v0.13.0');
