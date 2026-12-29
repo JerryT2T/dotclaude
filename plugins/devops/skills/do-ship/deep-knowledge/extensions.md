@@ -28,6 +28,7 @@ Capture, if present in the merged `reference.md`, for use later in this run:
   bump writes them and `version-consistent` checks them. A prose "Version files"
   list without that shape → turn each entry into one of the two forms; a file
   you cannot express that way is named in the card's `open`, never dropped.
+  Never needed for `package-lock.json` / `npm-shrinkwrap.json`: the bump writes them with `package.json`.
   **Fallback (#1017):** when the repo has no plugin.json / package.json /
   marketplace.json, the first `versionFiles` entry is the version source (read for
   the bump base and the default ring tag `alpha/v<version>`). With none declared,
