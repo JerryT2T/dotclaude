@@ -49,8 +49,8 @@ run below normal priority (Flow 5a). Concept:
    timeout skips the tick and is logged once per streak (`tick-skipped` /
    `tick-resumed`). Attribution is **claude ancestry only**
    (no session job object): Claude's processes are the descendants of the
-   Claude Code CLI; processes that start with a session (and MCP servers) are
-   infrastructure (a vitest/jest run over files in an `mcp-server/` folder is
+   Claude Code CLI; processes that start with **their own** session's process (and
+   MCP servers) are infrastructure (a vitest/jest run over files in an `mcp-server/` folder is
    not). **Lost parents** (`lineage.js`, 2026-12-29): Git Bash starts `npm` and
    `npx` through a stub that exits, so Windows names a dead parent and the whole
    run counted as a foreign app: never throttled, and not in the build/test slot,
@@ -134,13 +134,15 @@ run below normal priority (Flow 5a). Concept:
    change anywhere reset, while git's priority and a permanently "busy"
    NVMe kept the resources pressed — 1 relax vs 23 job-gone in 24 h.)
    **5a. Below normal under a CPU priority app.** Everything of Claude's (CLI,
-   MCP servers, jobs; not the app in front of the user) goes to below normal
+   MCP servers, jobs, and the Desktop app; not the app in front of the user) goes to below normal
    priority once, and back when the priority ends. Children inherit the class, so
    the short-lived git, node and hook processes no scan sees step back too: they
    were a quarter of the CPU under a game (2026-12-29) and no per-job cap reached
    them. No cap: with a free core nothing is slower. A process already at a lower
    class keeps it; one above normal (the GPU process of a headless Chromium,
    ahead of the game) is lowered too. Recorded in `state.yielded` and reversed like a throttle.
+   GPU time is not covered: an open Claude window that redraws took 17 % of the GPU
+   beside a game at 80 % (2026-12-29). Only minimizing the window ends that.
 6. Every throttle is written to `state.json` **before** the OS call, keyed by
    job. A record is removed **only after a successful release** — a crash or a
    failed release leaves it for the next start to reverse. The adapter reverts

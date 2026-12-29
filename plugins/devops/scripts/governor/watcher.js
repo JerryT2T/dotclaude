@@ -71,7 +71,7 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
     pid: process.pid, throttles: {}, tracked: {}, prio: {}, budget: {}, last: {}, kinds: {}, notified: {},
     prevSample: null, procsAt: 0, lib: { roots: [], dirs: [], exes: [] }, libAt: 0, startedAt: now(), summaryAt: now(),
     pressure: { priority: [], over: [] }, priorityBy: null, sys: {}, liveSessions: 0, liveIds: new Set(), culprit: {}, hogAt: {},
-    yielded: {}, yieldSeen: new Set(),
+    yielded: {}, yieldSeen: new Map(),
   };
 
   const save = () => S.writeState(p, {
@@ -101,32 +101,39 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
   // processes no scan ever sees step back too (2026-12-29: a quarter of the CPU under a game). Nothing is
   // capped here: with a free core Claude is as fast as before. Recorded before the OS call, like a throttle;
   // the helper leaves a class below that alone and names the processes it changed.
-  const yieldCpu = async (procs, attributed, userPids) => {
+  // The Claude Desktop app steps back as well while it is not the window in front: its GPU process runs
+  // above normal priority, ahead of the game.
+  const yieldCpu = async (procs, attributed, userPids, fgPid) => {
     if (!adapter.yieldPriority) return;
     const byId = new Map(procs.map((x) => [idOf(x), x]));
     for (const id of Object.keys(st.yielded)) if (!byId.has(id)) delete st.yielded[id];
-    st.yieldSeen = new Set([...st.yieldSeen].filter((id) => byId.has(id)));
+    st.yieldSeen = new Map([...st.yieldSeen].filter(([id]) => byId.has(id)));
     const on = st.pressure.priority.includes('cpu');
     if (!on) return void await unyield('priority-over');
     // The app in front of the user never stays low, also when it inherited that from the Claude that opened it.
-    const raise = procs.filter((x) => userPids.has(x.pid) && !st.yieldSeen.has(idOf(x)));
-    const lower = procs.filter((x) => attributed.has(x.pid) && !userPids.has(x.pid) && !st.yieldSeen.has(idOf(x)) && !st.yielded[idOf(x)]);
+    const desktop = new Set(procs.filter((x) => P.isClaudeDesktop(x)).map((x) => x.pid));
+    const front = new Set([...userPids, ...(desktop.has(fgPid) ? desktop : [])]);
+    const raise = procs.filter((x) => front.has(x.pid) && st.yieldSeen.get(idOf(x)) !== 'up');
+    const lower = procs.filter((x) => (attributed.has(x.pid) || desktop.has(x.pid)) && !front.has(x.pid) && st.yieldSeen.get(idOf(x)) !== 'low');
     const refs = (xs) => xs.map((x) => ({ pid: x.pid, startMs: x.startMs || 0 }));
     try {
-      if (raise.length) await adapter.yieldPriority(false, refs(raise));
+      if (raise.length) {
+        await adapter.yieldPriority(false, refs(raise));
+        for (const x of raise) { delete st.yielded[idOf(x)]; st.yieldSeen.set(idOf(x), 'up'); }
+      }
       if (lower.length) {
-        const first = !Object.keys(st.yielded).length;
+        const had = new Set(Object.keys(st.yielded)); // a retry after a failed call: maybe lowered already
+        const first = !had.size;
         for (const x of lower) st.yielded[idOf(x)] = { pid: x.pid, startMs: x.startMs || 0 };
         save();
         const changed = new Set(await adapter.yieldPriority(true, refs(lower)));
-        for (const x of lower) if (!changed.has(x.pid)) delete st.yielded[idOf(x)];
+        for (const x of lower) { if (!changed.has(x.pid) && !had.has(idOf(x))) delete st.yielded[idOf(x)]; st.yieldSeen.set(idOf(x), 'low'); }
         if (first && changed.size) ev('yield', { on: true, count: changed.size, by: st.priorityBy });
       }
-      for (const x of [...raise, ...lower]) st.yieldSeen.add(idOf(x));
     } catch (e) { ev('yield-failed', { error: e.message }, 'error'); } // still recorded: the release reverses it
   };
   const unyield = async (reason) => {
-    st.yieldSeen = new Set();
+    st.yieldSeen = new Map();
     const capped = new Set(Object.values(st.throttles).flatMap((t) => t.pids.map((x) => x.pid)));
     const pids = Object.values(st.yielded).filter((x) => !capped.has(x.pid)); // a throttle's own release restores its pids
     if (!Object.keys(st.yielded).length) return;
@@ -247,7 +254,14 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
       liveSessions++;
       sessionPids[data.sessionId] = c.pid;
     }
-    const sessionStarts = sessions.map((x) => x.data.startedAt).filter(Number.isFinite);
+    // What starts with a session (its servers and hooks) is infrastructure, but only its own: with 20 sessions
+    // some session always starts, and a browser run begun in those seconds was never throttled (2026-12-29).
+    // A later SessionStart (compaction, resume) is no start of the process.
+    const startsOf = new Map();
+    for (const { data } of sessions) {
+      const c = byPid.get(sessionPids[data.sessionId]);
+      if (c) startsOf.set(data.sessionId, [c.startMs, ...(data.startedAt - c.startMs < 5 * 60000 ? [data.startedAt] : [])]);
+    }
 
     const scopePid = Number(process.env.DOTCLAUDE_GOVERNOR_SCOPE_PID) || 0; // smoke/test scope: only this tree is Claude's
     const attributed = scopePid ? P.attributedPids(procs, { extraRoots: [scopePid], claudeRoots: false }) : P.attributedPids(procs, { extraRoots: lineage.orphanPids(procs) });
@@ -270,7 +284,7 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
     const hostTree = P.hostPids(procs, (x) => P.isOsProcess(x, env));
     const classes = new Map();
     for (const x of procs) {
-      let c = P.classify({ ...x, os: P.isOsProcess(x, env) }, { selfPids, attributed, sessionStarts, graceMs: cfg.infraGraceMs, activeServices });
+      let c = P.classify({ ...x, os: P.isOsProcess(x, env) }, { selfPids, attributed, sessionStarts: startsOf.get(sessionOf.get(x.pid)), graceMs: cfg.infraGraceMs, activeServices });
       // The app hosting Claude and everything it started (Desktop app, VS Code, terminal): never priority, never learned.
       if (c === 'foreign' && (hostTree.has(x.pid) || (x.path && hosts.has(keyOf(x))))) c = 'host';
       classes.set(x.pid, c);
@@ -323,7 +337,7 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
     for (const r of before.over) if (!st.pressure.over.includes(r)) ev('budget-ok', { resource: r });
     st.sys = { freeMB: sm.sys.freeMB, totalMB: sm.sys.totalMB, cpuPct: sm.sys.cpuPct, gpuPct: sm.sys.gpuPct };
 
-    await yieldCpu(procs, attributed, userPids);
+    await yieldCpu(procs, attributed, userPids, sm.fg && sm.fg.pid);
 
     // Culprit per pressed resource (state.json → gate message, `governor wait`); a foreign app hogging a
     // resource over budget gets one toast per hour.

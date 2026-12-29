@@ -113,6 +113,38 @@ describe('below normal priority while an app has CPU priority', () => {
     expect(yields(adapter)).toEqual([['yield', false, [app.pid]], ['yield', true, [100]]]);
   });
 
+  it('the Claude app steps back behind the game and comes back when it is the window in front', async () => {
+    const clock = { t: 100000 };
+    manual(true);
+    const app = { pid: 11720, ppid: 1, name: 'claude.exe', path: 'C:\\Program Files\\WindowsApps\\AnthropicPBC.Claude_19.1_x64__f\\app\\Claude.exe', cmd: '', startMs: 10 };
+    const gpu = { ...app, pid: 20632, ppid: 11720, cmd: 'Claude.exe --type=gpu-process' };
+    const adapter = createFakeAdapter();
+    const w = mk(adapter, clock);
+    await w.init(null);
+    const at = async (fgPid) => { clock.t += 16000; adapter.samples = [sample(clock.t, [app, gpu, GAME], { pid: fgPid, fullscreen: false, idleMs: 0 })]; await w.tick(); };
+    await at(GAME.pid);
+    await at(app.pid);
+    await at(app.pid);
+    await at(GAME.pid);
+    expect(yields(adapter)).toEqual([['yield', true, [11720, 20632]], ['yield', false, [11720, 20632]], ['yield', true, [11720, 20632]]]);
+  });
+
+  it('a run begun while another session starts, or its own compacts, is a job; what starts with its session is not', async () => {
+    const clock = { t: 9000000 };
+    manual(true);
+    const HOUR = 3600000;
+    const other = { ...CLAUDE, pid: 300, startMs: HOUR };
+    const server = { pid: 101, ppid: 100, name: 'node.exe', path: 'C:\\n\\node.exe', cmd: 'node server.js', startMs: 3000 };
+    const shots = { pid: 102, ppid: 100, name: 'node.exe', path: 'C:\\n\\node.exe', cmd: 'node scripts/stage-shots.mjs', startMs: HOUR + 6000 };
+    const late = { ...shots, pid: 103, startMs: 2 * HOUR + 1000 };
+    S.writeJson(path.join(p.sessions, 'a.json'), { sessionId: 'a', claudePid: 100, startedAt: 2 * HOUR });
+    S.writeJson(path.join(p.sessions, 'b.json'), { sessionId: 'b', claudePid: 300, startedAt: HOUR + 1000 });
+    const w = mk(createFakeAdapter({ samples: [sample(clock.t, [CLAUDE, other, server, shots, late])] }), clock);
+    await w.init(null);
+    await w.tick();
+    expect(Object.values(w.st.tracked).map((j) => j.rootPid).sort()).toEqual([102, 103]);
+  });
+
   it('raises what a crashed watcher left low', async () => {
     const adapter = createFakeAdapter({ samples: [sample(0, [CLAUDE])] });
     const w = mk(adapter, { t: 100000 });

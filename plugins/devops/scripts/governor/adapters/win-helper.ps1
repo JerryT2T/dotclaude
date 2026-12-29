@@ -62,7 +62,7 @@ public static class Gov {
 $PROC_ACCESS = 0x0001 -bor 0x0040 -bor 0x0100 -bor 0x0200 -bor 0x0800 -bor 0x1000
 $script:jobs = @{}        # key -> cap job handle
 $script:throttles = @{}   # key -> @{ pid(int) -> @{ startMs; suspended; capped } }
-$script:yielded = @{}     # pid -> startMs, lowered by Op-Yield
+$script:yielded = @{}     # pid -> @{ startMs; cls }, lowered by Op-Yield
 $script:tick = 0
 $script:listening = @()
 $totalMB = [math]::Round((Get-CimInstance Win32_ComputerSystem -Property TotalPhysicalMemory).TotalPhysicalMemory / 1MB)
@@ -228,21 +228,23 @@ function Op-Release($a) {
 
 # Below normal priority while an app has CPU priority (children inherit it), and back to normal. Normal and
 # above is lowered (headless Chromium runs its GPU process above normal, ahead of the game), a lower class
-# a process chose itself stays; only a process at below normal is raised.
+# a process chose itself stays; only a process at below normal is raised, to the class it had.
 function Op-Yield($a) {
   $from = @(0x4000); $to = [uint32]0x20
   if ($a.on) { $from = @(0x20, 0x8000, 0x80); $to = [uint32]0x4000 }   # normal, above normal, high
   $changed = New-Object System.Collections.ArrayList
   foreach ($p in $a.pids) {
     $id = [int]$p.pid
-    if (-not $a.on) { $script:yielded.Remove($id) }
+    $back = $to
+    if (-not $a.on) { if ($script:yielded.ContainsKey($id)) { $back = [uint32]$script:yielded[$id].cls }; $script:yielded.Remove($id) }
     if (-not (Same $p)) { continue }
     $h = OpenProc $id
     if ($h -eq [IntPtr]::Zero) { continue }
     try {
-      if ($from -contains [int][Gov]::GetPriorityClass($h) -and [Gov]::SetPriorityClass($h, $to)) {
+      $cls = [int][Gov]::GetPriorityClass($h)
+      if ($from -contains $cls -and [Gov]::SetPriorityClass($h, $back)) {
         [void]$changed.Add($id)
-        if ($a.on) { $script:yielded[$id] = [double]$p.startMs }
+        if ($a.on) { $script:yielded[$id] = @{ startMs = [double]$p.startMs; cls = $cls } }
       }
     } finally { [void][Gov]::CloseHandle($h) }
   }
@@ -269,7 +271,7 @@ function Cleanup {
     if ($script:jobs.ContainsKey($key)) { [void](SetRate $script:jobs[$key] 0 0); [void][Gov]::CloseHandle($script:jobs[$key]) }
   }
   $script:throttles = @{}; $script:jobs = @{}
-  $low = @($script:yielded.Keys | ForEach-Object { @{ pid = $_; startMs = $script:yielded[$_] } })
+  $low = @($script:yielded.Keys | ForEach-Object { @{ pid = $_; startMs = $script:yielded[$_].startMs } })
   if ($low.Count) { [void](Op-Yield @{ on = $false; pids = $low }) }
 }
 
