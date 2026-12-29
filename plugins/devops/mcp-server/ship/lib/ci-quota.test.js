@@ -21,9 +21,23 @@ describe("repoKey / quotaKey / reset", () => {
     expect(repoKey("x", { remoteUrl: "" })).toBeNull();
   });
   test("the store key is the account: every repo of an owner shares it", () => {
-    expect(quotaKey("x", { remoteUrl: "https://github.com/Foo/App.git" })).toBe("foo");
-    expect(quotaKey("x", { remoteUrl: "git@github.com:foo/web" })).toBe("foo");
-    expect(quotaKey("x", { remoteUrl: "" })).toBeNull();
+    const api = () => { throw new Error("not asked without a block"); };
+    expect(quotaKey("x", { file, api, remoteUrl: "https://github.com/Foo/App.git" })).toBe("foo");
+    expect(quotaKey("x", { file, api, remoteUrl: "git@github.com:foo/web" })).toBe("foo");
+    expect(quotaKey("x", { file, api, remoteUrl: "" })).toBeNull();
+  });
+  test("a blocked account does not block its public repos", () => {
+    recordBlock("mix", { file, now: NOW });
+    const key = (name, api) => quotaKey("x", { file, now: NOW, api, remoteUrl: `https://github.com/Mix/${name}.git` });
+    const pub = key("Open", () => ({ visibility: "public" }));
+    expect(pub).toBe("mix#open");
+    expect(readRecord(pub, { file, now: NOW })).toBeNull();
+    expect(key("closed", () => ({ visibility: "private" }))).toBe("mix");
+    expect(key("offline", () => { throw new Error("no gh"); })).toBe("mix");
+    // Its own record stays apart: the account's is neither replaced nor cleared by it.
+    recordBlock(pub, { file, now: NOW });
+    clearRecord(pub, { file });
+    expect(readRecord("mix", { file, now: NOW })).not.toBeNull();
   });
   test("unknown reset is the 1st of next month UTC", () => {
     expect(nextMonthResetUtc(NOW)).toBe("2026-11-01T00:00:00.000Z");

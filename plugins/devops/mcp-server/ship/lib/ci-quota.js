@@ -8,7 +8,9 @@
  * `~/.claude/devops-ci-quota.json` (override: env DEVOPS_CI_QUOTA_FILE, or the
  * `file` option), keyed by the GitHub ACCOUNT (`owner` of origin, lower-case):
  * minutes and spending limit are shared by every private repo of that account,
- * so one answer covers all of its projects, sessions and worktrees.
+ * so one answer covers all of its projects, sessions and worktrees. A PUBLIC repo
+ * pays no minutes: its CI goes on while the account is blocked, so it never reads
+ * the account's record and has a key of its own (`owner#repo`).
  *
  * Detection is NOT done here: ci-account-limits.js (#768) is the single detector.
  * A record is only ever created when it reports kind "actions-minutes" for every
@@ -57,9 +59,32 @@ function accountOf(key) {
   return key ? key.split("/")[0] : null;
 }
 
-/** Store key: the GitHub account (owner, lower-case) of the origin remote, or null. */
-export function quotaKey(cwd, opts) {
-  return accountOf(repoKey(cwd, opts));
+/** Is the repo public? Asked once per process; no answer (offline, no gh) is remembered as "no". */
+const publicRepos = new Map();
+function isPublic(repo, cwd, api) {
+  if (!publicRepos.has(repo)) {
+    let visibility = null;
+    try { visibility = api(`repos/${repo}`, cwd)?.visibility; } catch { /* the account's record applies, as before */ }
+    publicRepos.set(repo, visibility === "public");
+  }
+  return publicRepos.get(repo);
+}
+
+function ghApi(path, cwd) {
+  return JSON.parse(execFileSync("gh", ["api", path], {
+    windowsHide: true, cwd, encoding: "utf8", timeout: 20_000, stdio: ["pipe", "pipe", "pipe"],
+  }));
+}
+
+/**
+ * Store key: the GitHub account (owner, lower-case) of the origin remote, or null.
+ * `owner#repo` for a public repo, asked only while a block of the account is recorded.
+ */
+export function quotaKey(cwd, { remoteUrl, file, now, api = ghApi } = {}) {
+  const repo = repoKey(cwd, { remoteUrl });
+  const account = accountOf(repo);
+  if (!account || !readRecord(account, { now, file })) return account;
+  return isPublic(repo, cwd, api) ? repo.replace("/", "#") : account;
 }
 
 /** 1st of the next month 00:00 UTC (the documented fallback when the reset date is unknown). */

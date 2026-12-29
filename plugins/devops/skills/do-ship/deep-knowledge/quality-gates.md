@@ -176,6 +176,9 @@ wait. `mcp-server/ship/lib/ci-quota-probe.js` (`probeCiQuota`) runs as the first
   block, the block is cleared: CI comes back on its own (the monthly reset in
   `ci-quota.js` still applies too).
 - **unknown** → `gh` missing, offline, no runs, any API error: never a block.
+- A public repo pays no Actions minutes: a block recorded for its account by a private
+  repo does not apply to it (`quotaKey` answers `owner#repo`), so its CI keeps running
+  the full suite.
 - The verdict is cached 10 minutes per account (`readProbe` / `writeProbe`).
   `DEVOPS_CI_QUOTA_PROBE=0` switches the probe off.
 - **Early-push re-probe.** When the build ran related-only tests
