@@ -143,6 +143,13 @@ block says which case applies:
   `"Burn abschalten"` · `"Run beenden"` — unless the prompt already answers
   it. The user is present, so the autonomous post-confirmation lockout does
   not forbid this question.
+- **The week is over** (the block says so, #1439): no question. The first reply
+  carries the block's line for the user word for word, then the commands it
+  names: the burn is off, no new rounds, what is open from the user's prompt is
+  finished as a normal run. A gate result with `userLine` is the same news.
+- **The session was gone without a limit** (the app restarted): the block asks
+  like a manual nudge; the agents of that session no longer run, so step 2
+  below always applies.
 - **Automatic resume** (`BURN_RESUME:` / `BURN_TICK:` / `AUTONOMOUS_RESUME:`):
   no question. The block names the policy — continue, unless the run was
   started with the resume off, or the week has reset.
@@ -350,9 +357,13 @@ asked: not how hard, not which sources, not the plan.
    powers the PC off once no session works any more and no burn waits for
    its window, and it survives this session being cut off. It is one watcher
    per PC — a second burn session only extends its cap.
-5. **Watchdog** — `autonomous-watchdog.js register "<flag path>"
-   <watchdog.hours> <watchdog.action>` (autonomous Step 4d, with these
-   values instead of its 8 h).
+5. **Watchdog** — `watchdog.action: "guard"` (the PC stays on) → nothing to
+   register: `init` armed the burn guard. It looks every `everyMin` minutes
+   whether the run still lives, leaves a beating run alone however long it
+   takes, and starts a dead one again (`scripts/burn-guard.js`). Any other
+   action → `autonomous-watchdog.js register "<flag path>" <watchdog.hours>
+   <watchdog.action>` (autonomous Step 4d, with these values instead of its
+   8 h).
 6. **Keep the PC awake** while the burn runs, where the app offers it
    (`mcp__ccd_host__request_keep_awake`); without the tool, go on.
 
@@ -407,6 +418,9 @@ the card:
   (`week-target`, `horizon`, `week-reset`, `nothing-left`, `user-ended`),
   never because the prompt is done, the queue is empty, or it "feels like
   enough". An empty queue is the gate's `refill`.
+- **The end of the burn is not the end of the order** — what `finish` names in
+  `leftover.order` is the user's own work and is built afterwards as a normal
+  run (conveyor step 6); `leftover.proposals` are report text.
 - **The script decides, the model executes** — targets, plan, spawn, refill,
   window, fit, resume action and prune safety come from `burn-plan.js`;
   never compute or override them by hand.

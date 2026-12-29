@@ -30,6 +30,7 @@
 const fs = require('fs');
 const path = require('path');
 const { projectRoot } = require('./project-root');
+const { noteOffer } = require('./setup-offer');
 const { writeFileAtomic } = require('./atomic-write');
 
 const CHECKPOINT_REL = path.join('.claude', '.ship-checkpoint.json');
@@ -171,6 +172,7 @@ function recordShipStep(tool, params, result, { now = Date.now() } = {}) {
       if (result.success) clearCheckpoint(cwd);
       return;
     }
+    if (tool === 'ship_release') noteOffer(cwd, result, now);
     const root = projectRoot(cwd);
     if (tool === 'ship_preflight') {
       if (!result.ready) return;

@@ -1123,6 +1123,18 @@
         ]
       }
     ],
+    "plugins/devops/deep-knowledge/project-threads.md›card post without an answer›behaviour": [
+      {
+        "ship": "claude/project-thread-fnkwax",
+        "by": "JerryT2T",
+        "value": "look into the thread before posting again (#1438)",
+        "decided": true,
+        "at": "2026-12-29T17:47:23.039Z",
+        "hunks": [
+          "af7fcbc595f7"
+        ]
+      }
+    ],
     "plugins/devops/deep-knowledge/project-threads.md›cloud thread rules paragraph›how an established repo gets the file": [
       {
         "ship": "claude/project-thread-vgcsb7",

@@ -429,7 +429,7 @@ async function main(argv) {
 }
 
 module.exports = {
-  check, waitUntilQuiet, verdictFor, parseTail, cronFireAt, readRecords, indexTranscripts, transcriptOf, shortName, projectOf, cwdOfTail, selfIdsFrom,
+  check, waitUntilQuiet, verdictFor, parseTail, cronFireAt, pidAlive, readRecords, indexTranscripts, transcriptOf, shortName, projectOf, cwdOfTail, selfIdsFrom,
   EXIT_ACTIVE, STALL_MS, TASK_QUIET_MS, ASK_GRACE_MS, SOON_MS, FRESH_MS, WAITER_RE,
 };
 

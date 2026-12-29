@@ -24,6 +24,8 @@ alone as a merge, `rebaseRequired` / `autoRebased`) stay in the skill.
   "Promotion ausgesetzt". The block's format and rules: `release-flow.md` § owner hand-off.
   Cloud (#1212): `tagVerified: true` + `tagCreatedBy: "ci"` → no item, the tag is on the card.
   `tagHandoff.setupOffer` → put it BEFORE the tag item, it also sets the missing tag: open item `{ text: setupOffer.text, reply: setupOffer.reply }`;
+  A `ship-successful` card that leaves the offer out is refused (`hooks/lib/setup-offer.js`).
+  `tagHandoff.setupRefused` → the reason in the tag item, no setup item.
   `tagHandoff.workflowNote` → name it in the first item. See `release-flow.md` § CI creates the tag.
 
 ## Other return shapes

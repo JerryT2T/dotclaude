@@ -75,6 +75,9 @@ is not an end either — the limits are the job.
      (the week is at its keep), `horizon` (the PC goes off), `week-reset`,
      `nothing-left` (every source and the last call came back empty),
      `user-ended`, `usage-unknown`, `queue-empty` (a run without refill).
+     `leftover` present → the queue was not empty: `order` are tasks from the
+     user's prompt or backlog selection, `proposals` came from a round. The
+     burn ends the search for work, never the user's order — step 6.
    - `stop` — the run was closed before (`reason: "finished"`): a leftover
      cron or a late agent. Nothing to do, no second `state finish`; delete
      leftover crons as in step 5 and end the turn.
@@ -86,7 +89,8 @@ is not an end either — the limits are the job.
    - `retarget` present — the PC decision of the evening changed after this
      run started (another burn session asked, or the user answered after
      the default was taken): the run follows it. Register the watchdog again
-     with `retarget.watchdog` (`hours`, `action`). `target.pc: "off"` → `node
+     with `retarget.watchdog` (`hours`, `action`; `guard` → `autonomous-watchdog.js
+     unregister` instead, the burn guard is armed). `target.pc: "off"` → `node
      "{PLUGIN_ROOT}/scripts/bedtime-shutdown.js" start --cap-min
      <watchdog.shutdownCapMin>` (one watcher per PC — this only extends its
      cap). `target.pc: "on"` → `node
@@ -135,6 +139,14 @@ is not an end either — the limits are the job.
    cron left behind would fire into the closed run. `ok: false, reason:
    "paused"` means the loop was left too early — the run waits for its
    window; end the turn instead.
+
+6. **`leftover.order` is built after the burn is closed**, as a normal run: no
+   burn overrides, no refill, the budget class of the current week, the usual
+   lanes, each task landed like any other. Say it in one line ("Der Burn ist
+   zu Ende, {n} Aufgaben aus deinem Auftrag baue ich jetzt normal fertig").
+   Not after `user-ended` (the user's word ended the run) and not when the PC
+   goes off now (`horizon` with `target.pc: "off"`): then the report names
+   them as open. `leftover.proposals` go into the report as proposals.
 
 A usage limit that stops this session mid-loop is not handled here: the next
 prompt carries a `[burn-resume]` block from `prompt.burn.resume` (question

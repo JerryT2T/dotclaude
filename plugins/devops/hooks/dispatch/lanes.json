@@ -413,9 +413,7 @@
         "prompt.flow.title-work"
       ],
       [
-        "prompt.knowledge.dispatch",
-        "prompt.skill.enforce",
-        "prompt.cloud.state"
+        "prompt.knowledge.dispatch"
       ],
       [
         "prompt.knowledge.anchor",
@@ -426,6 +424,9 @@
       ],
       [
         "prompt.plugin.scope"
+      ],
+      [
+        "prompt.skill.enforce"
       ],
       [
         "prompt.skill.overrides"
@@ -456,6 +457,9 @@
       ],
       [
         "prompt.cloud.wake"
+      ],
+      [
+        "prompt.cloud.state"
       ]
     ]
   },
@@ -480,10 +484,6 @@
       "hooks/lib/git-sync-land.js",
       "hooks/lib/knowledge-anchor.js"
     ],
-    "prompt.knowledge.dispatch": [
-      "scripts/bedtime-shutdown.js",
-      "scripts/burn-plan.js"
-    ],
     "prompt.knowledge.anchor": [
       "hooks/lib/knowledge-anchor.js"
     ],
@@ -494,13 +494,9 @@
       "hooks/lib/merge-queue.js"
     ],
     "prompt.skill.enforce": [
-      "scripts/bedtime-shutdown.js",
-      "scripts/burn-plan.js",
       "scripts/lib/concept-watcher.js"
     ],
     "prompt.cloud.state": [
-      "scripts/bedtime-shutdown.js",
-      "scripts/burn-plan.js",
       "scripts/statusline-usage.js",
       "scripts/task-queue.js"
     ]

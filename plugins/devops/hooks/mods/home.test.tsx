@@ -2,7 +2,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { agoText, batchPrompt, bedFrom, cleanupAllPrompt, sessionKind, bedLines, bedText, cleanupFrom, prereqSummary, homeModel, infoTiles, isBatchTitle, kindOf, needsConfirm, paceWord, projectOf, ringSvgSource, ringsFrom, resetText, sessionsFrom } from './home'
-import { apiCreditFrom, apiCreditLabel, barLabel, barPct, bedChipSvg, bedControl, bedSvg, costDetail, costShare, newestOf, offText, pctText, prereqWord, signedPct, signedTokens, statModel, styleFrom, styleLabel, tourDone, TOUR_STEPS } from './home'
+import { cardSizeFrom, cardSizeLabel, apiCreditFrom, apiCreditLabel, barLabel, barPct, bedChipSvg, bedControl, bedSvg, costDetail, costShare, newestOf, offText, pctText, prereqWord, signedPct, signedTokens, statModel, styleFrom, styleLabel, tourDone, TOUR_STEPS } from './home'
 import { blankLabel, chipSvg, deepLinkCommands, gearSvg, refreshSvg, scopeText, switchSvg, textSvg } from './home'
 import { SETTING_ROWS, settingArgs, settingScope, settingsFrom } from './home'
 import { browserNote, browsersFrom, prereqRows, THREAD_REQUEST_NOTE, threadCopyFrom, threadCopyNote, threadMeaning, threadProjectLabel, threadProjectName, threadsFrom, versionAtLeast, versionFrom } from './home'
@@ -363,6 +363,13 @@ test('home r2: prerequisites as keywords, output style answer, tour marker, newe
   const m = homeModel(sessionsFrom(JSON.stringify(rows)), {}, {})
   expect(newestOf(m.waiting, 'P:/Projects/scc')?.id).toBe('local_b')
   expect(newestOf(m.waiting, 'P:/Projects/none')).toBe(undefined)
+})
+
+test('home: the Abschlusskarte row reads devops-config get output; unreadable stays null', () => {
+  expect(cardSizeFrom('card.size = minimal  (global)\n')).toBe('minimal')
+  expect(cardSizeFrom('card.size = full  (default)\n')).toBe('full')
+  expect(cardSizeFrom('card.size = off')).toBe(null)
+  expect([cardSizeLabel('full'), cardSizeLabel('minimal')]).toEqual(['Voll', 'Klein'])
 })
 
 test('home: the API-Guthaben row reads devops-config get output; unreadable stays null (default off is the config default)', () => {

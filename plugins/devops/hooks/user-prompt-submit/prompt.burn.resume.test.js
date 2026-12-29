@@ -156,12 +156,70 @@ describe("another session opens the worktree of a quiet open run", () => {
   });
 });
 
+describe("a burn whose session went away without a limit (#1439)", () => {
+  const DAY = 24 * 3600_000;
+  const gone = (o = {}) => state({ heartbeatAt: new Date(NOW - 5 * DAY).toISOString(), ...o });
+  const lastWeek = { weekResetAt: new Date(NOW - 2 * DAY).toISOString() };
+
+  test("back in the same session, the week has reset: no question, a line for the user, nothing burned", () => {
+    const out = decide({ state: gone(lastWeek) });
+    expect(out).toMatch(/Reset am 23\.09\./);
+    expect(out).toMatch(/Zeig dem Nutzer zuerst diese Zeile, wörtlich: Die Woche dieses Burns wurde am 23\.09\..* Der Burn ist vorbei/);
+    expect(out).not.toMatch(/AskUserQuestion/);
+    expect(out).toMatch(/resumed --trigger=manual --choice=off --session=S1/);
+    expect(out).toMatch(/resume-check --apply/);
+    // from another session and after a limit stop it is the same news
+    expect(decide({ state: gone(lastWeek), sessionId: "S2" })).toMatch(/Der Burn ist vorbei/);
+    expect(decide({ state: gone(lastWeek), evidence: limited })).toMatch(/Der Burn ist vorbei/);
+    // the user's own end stands
+    expect(decide({ state: gone({ ...lastWeek, status: "draining", drained: true, drainReason: "user-ended" }) })).toMatch(/--choice=end/);
+  });
+
+  test("the week still runs: the manual question, once per standstill", () => {
+    const out = decide({ state: gone() });
+    expect(out).toMatch(/AskUserQuestion/);
+    expect(out).toMatch(/ohne Limit-Stopp/);
+    expect(decide({ state: gone(), askedThisSession: true })).toBeNull();
+  });
+
+  test("a working burn, one that only finishes and a normal run are left alone", () => {
+    expect(decide({ state: state({ heartbeatAt: new Date(NOW - 90 * 60000).toISOString() }) })).toBeNull();
+    expect(decide({ state: gone({ drained: true, drainReason: "week-target", status: "draining" }) })).toBeNull();
+    expect(decide({ state: gone({ burn: { active: false }, ...lastWeek }) })).toBeNull();
+  });
+
+  test("a new session relaunched into it applies the policy: the old lanes are gone", () => {
+    const out = decide({ prompt: "BURN_RESUME: x", state: gone(), sessionId: "S2" });
+    expect(out).toMatch(/seine Session ist weg/);
+    expect(out).toMatch(/resumed --trigger=auto --choice=continue --session=S2/);
+    expect(decide({ prompt: "BURN_RESUME: x", state: gone(lastWeek), sessionId: "S2" })).toMatch(/--choice=off/);
+    // the burn's own cron in its own session stays a tick
+    expect(decide({ prompt: "BURN_RESUME: x", state: gone() })).toMatch(/^\[burn-tick\]/);
+  });
+});
+
+describe("the session's process never ended (#1439)", () => {
+  const quiet = { heartbeatAt: new Date(NOW - 150 * 60_000).toISOString() };
+  const beat = NOW - 150 * 60_000;
+
+  test("a lane may still work: nothing is taken from it; a week that is over goes through the gate", () => {
+    expect(decide({ state: state(quiet), processStartedAt: beat - 1000 })).toBeNull();
+    const over = state({ ...quiet, weekResetAt: new Date(NOW - 60_000).toISOString() });
+    expect(decide({ state: over, processStartedAt: beat - 1000 })).toMatch(/^\[burn-tick\]/);
+  });
+
+  test("started again since, or no lane busy: the resume as before", () => {
+    expect(decide({ state: state(quiet), processStartedAt: beat + 1000 })).toMatch(/^\[burn-resume\]/);
+    expect(decide({ state: state({ ...quiet, inFlight: [] }), processStartedAt: beat - 1000 })).toMatch(/^\[burn-resume\]/);
+  });
+});
+
 describe("end to end — the hook process", () => {
   let tmp;
   beforeEach(() => { tmp = fs.mkdtempSync(path.join(os.tmpdir(), "burn-hook-")); });
   afterEach(() => { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* temp cleanup is best effort */ } });
 
-  const runHook = (payload) => spawnSync(process.execPath, [HOOK], { input: JSON.stringify(payload), encoding: "utf8", cwd: tmp });
+  const runHook = (payload, env = {}) => spawnSync(process.execPath, [HOOK], { input: JSON.stringify(payload), encoding: "utf8", cwd: tmp, env: { ...process.env, ...env } });
 
   test("reads BURN-STATE.json and the transcript's rate-limit line", () => {
     fs.writeFileSync(path.join(tmp, "BURN-STATE.json"), JSON.stringify(state()));
@@ -170,7 +228,7 @@ describe("end to end — the hook process", () => {
       JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: "working" }] } }),
       JSON.stringify({ type: "assistant", error: "rate_limit", isApiErrorMessage: true, timestamp: "2026-09-25T09:55:00.000Z", message: { model: "<synthetic>", content: [{ type: "text", text: "You've hit your session limit · resets 10:50pm" }] } }),
     ].join("\n"));
-    const r = runHook({ prompt: "weiter", cwd: tmp, session_id: `S1-${Date.now()}`, transcript_path: transcript });
+    const r = runHook({ prompt: "weiter", cwd: tmp, session_id: `S1-${Date.now()}`, transcript_path: transcript }, { DEVOPS_BURN_NOW: new Date(NOW).toISOString() });
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(/Burn fortsetzen \(Recommended\)/);
     expect(r.stdout).toContain(path.join(tmp, "BURN-STATE.json"));

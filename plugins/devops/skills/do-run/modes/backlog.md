@@ -240,7 +240,9 @@ timeout is real only where a turn has ended:
    node "{PLUGIN_ROOT}/hooks/lib/run-contract.js" items <n,n,...>
    ```
    Call it again whenever the queue changes later (Step 2 sub-issues, a
-   dropped item).
+   dropped item, a late issue). Note in `BACKLOG-LOG.md` when the
+   issue list of Step 1 was **fetched** (`issues fetched <ISO time>`, not when the user
+   had chosen): the late look before the last ship counts from it.
 
 `$ARGUMENTS`, if present, is a filter (e.g. `only bugs`, a milestone name) —
 apply it when listing before presenting choices.
@@ -430,7 +432,7 @@ Batch lane, differences to the loop below:
   is started and then cancelled by a follow-up push.
 - **Step 3b passes only report out-of-scope, pre-existing findings** (open items
   on the card, follow-up issue); they never fix code the branch did not change.
-- **Step 4 SHIP runs once, after the last item**, over the whole batch:
+- **Step 4 SHIP runs once, after the last item and the late look** (§ Late issues), over the whole batch:
   `Skill("devops:do-ship", "--batch=<M> --keep")` (see do-ship SKILL.md,
   composed ships). It lands as a merge commit, so every per-issue commit stays
   in the base's history (log, blame and revert per issue) even after git-sync
@@ -481,6 +483,33 @@ for each issue in queue:
     (satisfies every open obligation of this item and ends its segment — no
     per-obligation skips); continue with the next issue
 ```
+
+### Late issues
+
+An issue that comes in while the run works is done in this run when that is
+possible and makes sense (user's request, 2026-12-29). Look **once the queue is
+empty and before the last ship** (batch lane: before the one ship; `--per-item`
+and Ship manuell: after the last issue), never in between:
+
+```bash
+gh issue list --state open --limit 1000 --json number,title,labels,assignees,author,createdAt,milestone \
+  | node "{PLUGIN_ROOT}/skills/do-run/modes/backlog/late-issues.js" --since <issues fetched> \
+    --trusted <logins of the trust gate> --queued <every number of that list and since> --me <gh login> --round <1|2>
+```
+
+- `late` passed the trust gate and the in-progress filter again. Keep of it what
+  the user's selection covers: a filter or a partial milestone choice holds for
+  late issues too; "everything" takes all.
+- Triage each (`Triage #<N> — <title>`). `ready` → to the END of the queue,
+  `run-contract.js items` with the new list, refined while the user is present,
+  then the loop above. `needs-decision` / `oversized` → stays open as a
+  `⏸ Rückfrage`, never guessed and never a reason to hold the ship.
+- An issue another running session or thread filed for work it is doing itself
+  stays with it: no mark on it → ask that thread, or leave it and name it.
+- **The run ends:** at most two looks. The second comes after the issues of the
+  first are done; what arrives later, or once the ship has started, waits for
+  the next run. A failed list (`error`) is no reason to stay: ship, and say it.
+- The report names the late issues taken in and those left, each with its reason.
 
 Step 2's triage (pre-triage agents) and refine (`/auto-issue` per issue) are
 gated too: the first `auto-agents` call of the contract is refused without a

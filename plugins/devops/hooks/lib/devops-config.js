@@ -81,6 +81,13 @@ const SCHEMA = Object.freeze({
       doc: 'Days of silence after a suggestion (0 = suggest after every ship above the threshold).',
     }),
   }),
+  // The user's own way of reading, the same in every project.
+  card: Object.freeze({
+    size: Object.freeze({
+      type: 'enum', values: Object.freeze(['full', 'minimal']), default: 'full', globalOnly: true,
+      doc: 'Completion card: "full" (default) = result, checks, budget and decision; "minimal" = title, a pointer to the chat text above, what waits for you, and the buttons. The answer is then written as chat text (for reading aloud). A card always ends the work. Also in the devops Home pane (Einstellungen).',
+    }),
+  }),
   concept: Object.freeze({
     roundAgent: Object.freeze({
       type: 'boolean', default: true,

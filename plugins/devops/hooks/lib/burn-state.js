@@ -157,11 +157,25 @@ const FINISH_WINDOW_MS = 3 * 60 * 60 * 1000;
 /** Statuses of a run that still works (a limit stop, `paused`, shows 🔋 instead). */
 const RUNNING = new Set(['running', 'draining']);
 
+/** The one line that tells the user their burn's week is over (the resume hook and the gate say the same). */
+function weekOverLine(state) {
+  const d = new Date((state && state.weekResetAt) || NaN);
+  const p = (n) => String(n).padStart(2, '0');
+  const when = Number.isFinite(d.getTime()) ? ` am ${p(d.getDate())}.${p(d.getMonth() + 1)}. um ${p(d.getHours())}:${p(d.getMinutes())}` : '';
+  return `Die Woche dieses Burns wurde${when} zurückgesetzt: Der Burn ist vorbei, ich suche nichts Neues mehr und mache nur fertig, was aus deinem Auftrag offen ist.`;
+}
+
+/** The run only finishes: its week is over. */
+function weekOver(state, now) {
+  if (state.burn && state.burn.active === false) return false;
+  return state.drainReason === 'week-reset' || (!!state.weekResetAt && now >= Date.parse(state.weekResetAt));
+}
+
 /**
  * The burn phase of `sessionId` in the project of `cwd`: 'running' while its
  * run is open and working, 'finished' for up to FINISH_WINDOW_MS after the run
  * finished, null otherwise — no state, another session's run, a paused run,
- * or a finish long past. A state without `sessionId` belongs to whoever asks.
+ * a run whose week is over (it no longer burns, #1439), or a finish long past. A state without `sessionId` belongs to whoever asks.
  * Never throws.
  *
  * @param {string} cwd
@@ -179,7 +193,7 @@ function burnPhase(cwd, sessionId, { now = Date.now(), root } = {}) {
       const at = Date.parse(state.finishedAt || '');
       return Number.isFinite(at) && now - at >= 0 && now - at <= FINISH_WINDOW_MS ? 'finished' : null;
     }
-    return RUNNING.has(state.status) && isOpenRun(state) ? 'running' : null;
+    return RUNNING.has(state.status) && isOpenRun(state) && !weekOver(state, now) ? 'running' : null;
   } catch {
     return null;
   }
@@ -189,6 +203,7 @@ module.exports = {
   STATE_FILE,
   FINISH_WINDOW_MS,
   burnPhase,
+  weekOverLine,
   isBurnPrompt,
   PREV_STATE_FILE,
   LIMIT_TEXT_RX,

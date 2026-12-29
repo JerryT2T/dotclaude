@@ -98,10 +98,12 @@ const PLUGIN_ROOT = resolve(__dirname, '..');
 // injected the `[budget]` line). Loaded lazily and never fatal: a missing or
 // dangling lib turns the block into null, not the tool into an MCP error.
 const cjsRequire = createRequire(import.meta.url);
+const cardSizeLib = cjsRequire("../hooks/lib/card-size.js");
 // Which requirements are still Claude's own work (waitsOn) — shared with
 // stop.flow.guard and ship_release so all three read the status the same way.
 const validationGaps = cjsRequire(join(PLUGIN_ROOT, 'hooks', 'lib', 'validation-gaps.js'));
 const cardPregate = cjsRequire(join(PLUGIN_ROOT, 'hooks', 'lib', 'card-pregate.js'));
+const { offerRefusal } = cjsRequire(join(PLUGIN_ROOT, 'hooks', 'lib', 'setup-offer.js'));
 const shipCardData = cjsRequire(join(PLUGIN_ROOT, 'hooks', 'lib', 'ship-carddata.js'));
 // A deliberate verification skip (#612): read from the card's `verification`
 // field, handed to stop.flow.browsertest through the light-skipped flag.
@@ -2663,7 +2665,9 @@ function renderCard(input, usageData, delta5h, deltaWk, healthLine, buildId, { t
   const parts = ['&nbsp;', '', '---', '', renderTitle(title)];
 
   const resultLines = buildResultLines(input, lang);
-  if (body) {
+  if (body && input._small) {
+    parts.push('› ' + cardSizeLib.POINTER[lang === 'en' ? 'en' : 'de']);
+  } else if (body) {
     for (const l of resultLines) parts.push('› ' + mdText(l));
     const evidenceLine = renderEvidenceRowMd(buildEvidencePosts(input, lang, key));
     if (evidenceLine) parts.push(mdText(evidenceLine));
@@ -3361,6 +3365,8 @@ function buildCompletionCard(params) {
   // card even inside the Desktop app: it is posted, not drawn as a widget.
   params._threadCard = projectThreadMode(params.session_id, params.cwd) === 'on';
   const titleOnly = isDesktopSession() && !params._threadCard && hasBody(params.variant);
+  // #1443: the user's size setting. The gates above and the flags below are the same for both sizes.
+  params._small = hasBody(params.variant) && cardSizeLib.cardSize() === 'minimal';
   const cardMarkdown = renderCard(params, usageData, delta5h, deltaWk, healthLine, buildId, { titleOnly });
   params._repoUrl = repoUrl;
   params._cardModel = buildCardModel(
@@ -3368,6 +3374,7 @@ function buildCompletionCard(params) {
     usageData, delta5h, deltaWk, healthLine,
     params.delivery || {}, params.state || {},
   );
+  if (params._small) params._cardModel = cardSizeLib.smallModel(params._cardModel);
   // Local wall-clock time the card was built, drawn top-right on the widget.
   const now = new Date();
   params._cardModel.builtAt = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
@@ -3428,7 +3435,7 @@ function buildCompletionCard(params) {
   // title-only markdown is just the failed-call fallback there), as plain
   // markdown in front of the card everywhere else.
   const answer = normalizeAnswer(params.answer);
-  return answer && !titleOnly ? `${answer}\n\n${cardMarkdown}` : cardMarkdown;
+  return answer && !titleOnly && !params._small ? `${answer}\n\n${cardMarkdown}` : cardMarkdown;
 }
 
 // ---------------------------------------------------------------------------
@@ -3499,6 +3506,11 @@ function runRenderCardCli(source) {
   // rendered a card + widget that stop.flow.guard then refused, and the card
   // was drawn a second time. Exit 3, not 2 — the payload is valid, the call
   // only needs fixing as the refusal says.
+  const unnamedOffer = offerRefusal(params);
+  if (unnamedOffer) {
+    process.stderr.write(unnamedOffer + '\n');
+    process.exit(3);
+  }
   const pre = cardPregate.check(params);
   if (pre.refuse) {
     process.stderr.write(pre.text + '\n');
@@ -3520,6 +3532,7 @@ function runRenderCardCli(source) {
     const widget = threadCardWidget(params._cardModel || null, params._repoUrl || '');
     process.stderr.write((widget ? threadWidgetInstruction(widget).replace('the fallback markdown below', 'the fallback markdown on stdout') : THREAD_RELAY_INSTRUCTION) + '\n');
   }
+  if (params._small) process.stderr.write(cardSizeLib.smallNote(params) + '\n');
   if (titleNote) process.stderr.write(titleNote + '\n');
   if (threadCard) {
     const statusNote = coordinatorStatusInstruction(coordinatorSession(params.session_id, params.cwd));
@@ -3974,6 +3987,8 @@ server.registerTool(
     // stop.flow.guard's payload gates, before anything renders — a refused
     // call costs one short tool result instead of a second card + widget
     // (hooks/lib/card-pregate.js). The Stop gate itself is unchanged.
+    const unnamedOffer = offerRefusal(params);
+    if (unnamedOffer) return { isError: true, content: [{ type: 'text', text: unnamedOffer }] };
     const pre = cardPregate.check(params);
     if (pre.refuse) return { isError: true, content: [{ type: 'text', text: pre.text }] };
     let cardMarkdown = buildCompletionCard(params);
@@ -3989,7 +4004,7 @@ server.registerTool(
     // from the result text: the full card data rides as its own block.
     const dataBlock = params._cardMinimal ? cardDataBlock(params._cardModel, params._repoUrl || '') : '';
 
-    return { content: cardResultBlocks(cardMarkdown, titleNote, actionsNote, archiveNote, [openDropNote(params), openRefuseNote(params)].filter(Boolean).join("\n"), dataBlock, { thread: isThreadCard(params), statusNote: isThreadCard(params) ? coordinatorStatusInstruction(coordinatorSession(params.session_id, params.cwd)) : '', resolveNote: threadResolveNote(params), decisionNote: threadDecisionNote(params), threadWidget: isThreadCard(params) ? threadCardWidget(params._cardModel || null, params._repoUrl || '') : null }) };
+    return { content: cardResultBlocks(cardMarkdown, titleNote, actionsNote, archiveNote, [openDropNote(params), openRefuseNote(params), params._small ? cardSizeLib.smallNote(params) : ''].filter(Boolean).join("\n"), dataBlock, { thread: isThreadCard(params), statusNote: isThreadCard(params) ? coordinatorStatusInstruction(coordinatorSession(params.session_id, params.cwd)) : '', resolveNote: threadResolveNote(params), decisionNote: threadDecisionNote(params), threadWidget: isThreadCard(params) ? threadCardWidget(params._cardModel || null, params._repoUrl || '') : null }) };
   }
 );
 
