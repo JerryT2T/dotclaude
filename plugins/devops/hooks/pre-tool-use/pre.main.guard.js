@@ -42,6 +42,9 @@
  *     - Sentinel file .claude/.ship-in-progress exists (ship pipeline active)
  *     - DEVOPS_ALLOW_MAIN=1 in environment
  *
+ *   Allowed on main: a push that names tags only (`git push origin refs/tags/v1`,
+ *   lib/git-reach.js pushesTagsOnly).
+ *
  *   Allowed on main: deleting remote branches that are not the default
  *   branch (`git push <remote> --delete|-d <ref>...`, `git push <remote>
  *   :<ref>`) — it writes neither local nor remote main. Protected
@@ -79,12 +82,12 @@
 // A lib that fails to load (half-written during a plugin update, version skew)
 // makes this hook a silent no-op instead of a hook error on every Bash call
 // (AUD-028).
-let gitOut, gitRun, hasNoCommits, isFirstCommitOnly, insideSafe, sentinelActive, isLinkedWorktree, gitCommonDir, samePath, isFastForwardOfMain, branchFix, foreignFix, threadWorktreeFor, ownWorktreeDecided, BYPASS, isCloud, gitCommandRe, gitSegments, unattributedGitWrite, WORD_END, remoteDeleteTargets, shellOfTool, harmlessWrite, discardsWork, pushDestinations, switchTarget, originDefault, isProtectedBranch, onFreeBranch;
+let gitOut, gitRun, hasNoCommits, isFirstCommitOnly, insideSafe, sentinelActive, isLinkedWorktree, gitCommonDir, samePath, isFastForwardOfMain, branchFix, foreignFix, threadWorktreeFor, ownWorktreeDecided, BYPASS, isCloud, gitCommandRe, gitSegments, unattributedGitWrite, WORD_END, remoteDeleteTargets, shellOfTool, harmlessWrite, discardsWork, pushDestinations, pushesTagsOnly, switchTarget, originDefault, isProtectedBranch, onFreeBranch;
 try {
   require('../lib/plugin-guard');
   ({ gitCommandRe, gitSegments, unattributedGitWrite, isFastForwardOfMain, WORD_END, remoteDeleteTargets } = require('../lib/ship-guard-match'));
   ({ shellOfTool } = require('../lib/shell-scan'));
-  ({ harmlessWrite, discardsWork, pushDestinations, switchTarget } = require('../lib/git-reach'));
+  ({ harmlessWrite, discardsWork, pushDestinations, pushesTagsOnly, switchTarget } = require('../lib/git-reach'));
   ({ gitOut, gitRun } = require('../lib/git-timeout'));
   ({ hasNoCommits, isFirstCommitOnly } = require('../lib/empty-repo'));
   ({ insideSafe } = require('../lib/thread-rights'));
@@ -251,7 +254,7 @@ process.stdin.on('end', () => {
   const pushes = [];
   for (const seg of segments) {
     const dir = seg.dir || cwd;
-    const push = matches(seg, [PUSH_PATTERN]);
+    const push = matches(seg, [PUSH_PATTERN]) && !pushesTagsOnly(seg.argv);
     const other = (matches(seg, WRITE_PATTERNS) && !harmlessWrite(seg.argv)) || discardsWork(seg.argv, (word) => isTrackedFile(dir, word));
     const head = heads.step(seg, dir);
     if (push) pushes.push({ dir, argv: seg.argv, head });

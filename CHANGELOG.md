@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.463.2] — 2026-12-29
+
+### Fixed
+- Ship: a private repo that ran out of GitHub Actions minutes no longer blocks the CI of public repos. Their ships test on GitHub again instead of running the full suite on your PC.
+- Ship: `package-lock.json` and `npm-shrinkwrap.json` get the new version together with `package.json`; before, npm ships left them behind.
+- Ship: a version mismatch names the version found and the one expected.
+- Ship: no more questions about version lines the ship raised itself, or about long-landed work after a branch was cut next to an old finished worktree.
+- Pushing only tags is allowed on the default branch.
+- In threads, deleting below `$TEMP` counts as the temp folder.
+- Threads: the request to update outdated project instructions uses the route that reaches the coordinator.
+- Run docs name the full path of `run-contract.js`.
+
+## [0.463.1] — 2026-12-29
+
+### Fixed
+- Bedtime shutdown: noise of an untouched joystick no longer counts as somebody at the PC; the PC powers off once no key, mouse or stick was used for five minutes.
+
 ## [0.463.0] — 2026-12-27
 
 ### Added

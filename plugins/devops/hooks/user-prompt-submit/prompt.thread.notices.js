@@ -104,8 +104,8 @@ const SENT_TEXT = {
  */
 function sendRule(pluginRoot, projectId) {
   return `run \`${requestCmd(pluginRoot, projectId)}\` and send its plain output VERBATIM to this project's coordinator yourself, ` +
-    'over the coordinator route your thread instructions name (send_message to "@parent" with visibility "sent_to_shared_agent", ' +
-    'or message_coordinator; never a project-chat post by the person). This is a request to a colleague, not a progress note.';
+    'over the coordinator route your thread instructions name (SendMessage to the "bridge:…" address they give, and then never send_message; ' +
+    'else send_message to "@parent" with visibility "sent_to_shared_agent", or message_coordinator; never a project-chat post by the person). This is a request to a colleague, not a progress note.';
 }
 
 /** The setup note when no coordinator route works. */

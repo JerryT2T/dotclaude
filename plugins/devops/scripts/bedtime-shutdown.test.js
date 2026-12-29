@@ -101,12 +101,13 @@ describe("run", () => {
     let t = NOW;
     let i = 0;
     const written = [];
-    const calls = { idle: 0, busy: 0, shutdown: 0 };
+    const calls = { idle: 0, human: 0, busy: 0, shutdown: 0 };
     const state = await bed.run({ capMin: extra.capMin || 600 }, {
       now: () => t,
       sleep: async (ms) => { t += ms; },
       check: () => ({ active: polls[Math.min(i++, polls.length - 1)] }),
       idleSec: () => { calls.idle++; return extra.idleSec ? extra.idleSec(t - NOW) : 3600; },
+      human: (ms, cursor) => { calls.human++; const from = t - NOW; t += ms; return extra.human ? extra.human(from, cursor) : { by: "mouse", cursor: "" }; },
       busy: () => { calls.busy++; return extra.busy ? extra.busy(t - NOW) : []; },
       shutdown: (now) => { calls.shutdown++; return extra.shutdownFails ? { ok: false, error: "boom" } : { ok: true, shutdownAt: now + 60_000 }; },
       write: (s) => written.push({ ...s }),
@@ -140,6 +141,38 @@ describe("run", () => {
     const { state, calls } = await drive([[]], { idleSec: (ms) => 30 + Math.max(0, (ms - bed.QUIET_MS) / 1000) });
     expect(state.phase).toBe("shutdown");
     expect(calls.idle).toBe(2);
+  });
+
+  // 2026-12-29: an untouched HOTAS reset Windows' idle time every 0.1 s, all night; the PC stayed on.
+  test("device noise is not a person: the PC powers off after the away time without human input", async () => {
+    const { state, elapsed } = await drive([[]], { idleSec: () => 0, human: () => ({ by: "", cursor: "5,5" }) });
+    expect(state).toMatchObject({ phase: "shutdown", inputNoise: true });
+    expect(elapsed).toBeGreaterThanOrEqual(bed.QUIET_MS + bed.AWAY_MS);
+    expect(elapsed).toBeLessThan(bed.QUIET_MS + bed.AWAY_MS + 2 * MIN);
+  });
+
+  test("a person heard between the noise restarts the away time", async () => {
+    const at = bed.QUIET_MS + 3 * MIN;
+    const { state, elapsed } = await drive([[]], { idleSec: () => 0, human: (ms) => ({ by: ms >= at && ms < at + MIN ? "keyboard" : "", cursor: "5,5" }) });
+    expect(state.phase).toBe("shutdown");
+    expect(elapsed).toBeGreaterThanOrEqual(at + bed.AWAY_MS);
+  });
+
+  test("a person who keeps using the PC, or listening that fails, never leads to a shutdown", async () => {
+    for (const human of [() => ({ by: "joystick", cursor: "" }), () => null]) {
+      const { state, calls } = await drive([[]], { capMin: 60, idleSec: () => 0, human });
+      expect(state.phase).toBe("expired");
+      expect(calls.shutdown).toBe(0);
+    }
+  });
+
+  test("silent windows with work in between do not add up", async () => {
+    const a = [{ name: "A", why: "working", detail: "" }];
+    // quiet from the start, a session works for 3 min in the middle of the silence, quiet again
+    const polls = [...Array(12).fill([]), ...Array(6).fill(a), []];
+    const { state, elapsed } = await drive(polls, { idleSec: () => 0, human: () => ({ by: "", cursor: "5,5" }) });
+    expect(state.phase).toBe("shutdown");
+    expect(elapsed).toBeGreaterThanOrEqual(18 * 30_000 + bed.QUIET_MS + bed.AWAY_MS);
   });
 
   test("a busy job holds it and is re-checked only every few minutes; the cap leaves the PC on", async () => {

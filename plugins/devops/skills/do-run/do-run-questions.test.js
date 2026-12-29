@@ -185,7 +185,7 @@ describe("base call: empty multi-select answer", () => {
   test("nothing ticked in Q4 = the recommended option only; a pass skip goes through the contract", () => {
     const reading = section(questions, "**Reading Q4", "## Resume question");
     expect(reading).toMatch(/Nothing ticked\*\* → every option whose label carries/);
-    expect(reading).toMatch(/run-contract\.js skip harden\|polish --reason/);
+    expect(reading).toMatch(/run-contract\.js" skip harden\|polish --reason/);
   });
 
   test("Harden always, Polish on UI changes — Q4 dropped when neither extra applies", () => {
