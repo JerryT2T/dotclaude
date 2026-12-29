@@ -209,7 +209,7 @@ describe("the bedtime round is text with an autostart — never a dialog", () =>
     expect(prompt[1]).toMatch(/gate=bedtime\./);
     expect(prompt[1]).toMatch(/shutdown=no, autoResume=yes/);
     // a reply has no machine prompt behind it: the router arms through the CLI
-    expect(round).toMatch(/run-contract\.js arm --mode <prompt\|audit\|backlog>\s+--flow autonomous --ship <auto\|manual> --passes harden,polish/);
+    expect(round).toMatch(/run-contract\.js" arm --mode <prompt\|audit\|backlog>\s+--flow autonomous --ship <auto\|manual> --passes harden,polish/);
   });
 
   test("autonomous mode asks nothing under sleep: handler, permission audit, start gate", () => {

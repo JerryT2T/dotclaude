@@ -140,4 +140,5 @@ Details: `agent-orchestration.md` (roster, models, waves, QA, budget),
 
 Next step = "user, go to `<site>` and do X" (marketplace, API key, OAuth,
 account, terms, cron-job.org) → start `auto-guide` first, never a step
-list (#519) — also for a step left on the card (#617).
+list (#519) — also for a step left on the card (#617). The guide does the clicks
+itself and calls the user only for a login, a code, a payment or a secret.

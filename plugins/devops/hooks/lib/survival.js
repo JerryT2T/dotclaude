@@ -18,7 +18,9 @@
  *     line also exists elsewhere in the upstream file).
  *   Trivial lines (brackets, punctuation, < 3 chars) and project-version lines
  *   (`"version":`, version badges, lock files) are ignored: a re-bump is not
- *   a loss. Files the ship rewrites itself (lib/generated-files: the project
+ *   a loss. The same holds for any other line that names a version (`version = "0.5.0"`,
+ *   `MOD_VERSION = '0.20.1'`) when the candidate has that line with a higher x.y.z.
+ *   Files the ship rewrites itself (lib/generated-files: the project
  *   map, hooks.json, anything marked `devops-generated` in .gitattributes) are
  *   skipped whole: the base's re-generation is not a loss either (#1278).
  *
@@ -97,6 +99,31 @@ const isTrivialLine = (n) => n.length < 3 || TRIVIAL_RE.test(n);
 // A plain `VERSION` file holds nothing but the version: its bump is never a lost hunk (#1398).
 const ignoredLine = (file, n) => /(^|\/)VERSION$/.test(file) || (/\.json$/.test(file) && /^"version"\s*:/.test(n)) || VERSION_LINE_RE.test(n);
 const significant = (file, lines) => lines.map(normalizeLine).filter((n) => !isTrivialLine(n) && !ignoredLine(file, n));
+
+const SEMVER_RE = /(?<![\d.])(\d+)\.(\d+)\.(\d+)(?![\d.])/g;
+
+/** `{ text, version }` of a line that names a version and holds exactly one x.y.z, else null. */
+function versionLine(n) {
+  if (!/version/i.test(n)) return null;
+  const found = [...n.matchAll(SEMVER_RE)];
+  return found.length === 1 ? { text: n.replace(SEMVER_RE, 'x.y.z'), version: found[0].slice(1).map(Number) } : null;
+}
+
+const isHigher = (a, b) => {
+  const i = a.findIndex((v, k) => v !== b[k]);
+  return i !== -1 && a[i] > b[i];
+};
+
+/** Did the candidate only bump the version in this line (every ship does)? A lower one stays a loss. */
+function isRebump(n, candSet) {
+  const lost = versionLine(n);
+  if (!lost) return false;
+  for (const c of candSet) {
+    const own = versionLine(c);
+    if (own && own.text === lost.text && isHigher(own.version, lost.version)) return true;
+  }
+  return false;
+}
 
 /** Parse `git diff -U0` output into files and hunks. */
 function parseDiff(text) {
@@ -287,7 +314,7 @@ function checkSurvival({ cwd, anchor, upstream, candidate = 'HEAD', own = null }
           missing = same ? [] : ['<binary content>'];
           resurrected = [];
         } else {
-          missing = significant(file, h.added).filter((n) => !candSet.has(n));
+          missing = significant(file, h.added).filter((n) => !candSet.has(n) && !isRebump(n, candSet));
           resurrected = significant(file, h.removed).filter((n) => !upSet.has(n) && candSet.has(n));
         }
         if (!missing.length && !resurrected.length) { base.survived.push(id); continue; }

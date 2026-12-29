@@ -1,6 +1,6 @@
 /**
  * @script web-guide-overlay
- * @version 2.0.0
+ * @version 2.2.0
  * @plugin devops
  * @description In-page overlay for /auto-guide. Injected verbatim via the
  *   Claude-in-Chrome javascript_tool into a third-party page. Renders a
@@ -11,7 +11,7 @@
  *   imports/eval/network — last expression is the IIFE call, so
  *   Runtime.evaluate returns "injected"/"already-injected".
  */
-/* global window, document, CSSStyleSheet */
+/* global window, document, CSSStyleSheet, ResizeObserver */
 (function () {
   "use strict";
 
@@ -27,7 +27,7 @@
   var nativeObjectCreate = Object.create;
   var nativeDefineProperty = Object.defineProperty;
 
-  var VERSION = "2.0.0";
+  var VERSION = "2.2.0";
   // AUD-C007: per-guide channel token, substituted by `web-guide.js payload
   // inject` (32 hex chars). setStep()/wait() must pass it and every event
   // echoes it, so a page script can neither push steps nor steal events.
@@ -103,7 +103,7 @@
 
   var currentStep = null, collapsed = true, edgeTab = false, pos = { right: 24, bottom: 24 };
   var eventQueue = [], pendingWaiter = null, abortConfirm = false;
-  var heartbeatTimer = null, activeBtns = [];
+  var headTitle = null, heartbeatTimer = null, activeBtns = [];
   var statusEl = null, spinnerEl = null, waitLabelEl = null, lastPoll = Date.now();
   // #529: a pendingWaiter belongs to a `javascript_tool`/CDP eval that has its
   // own ~45s hard limit (protocol.md § spike). The page has no signal when
@@ -141,6 +141,26 @@
   // Set when the page starts to go away: a poll() then ends cleanly instead of
   // dying with the document, and the next one in the chain brings the panel back.
   var leavingAt = 0, LEAVING_MS = 8000;
+
+  // A step with `by: "claude"` is one Claude does on the page itself: no panel,
+  // only the small work display with the distance to the next step of the person.
+  var paused = false, lastTouch = Date.now(), workTimer = null, attention = false;
+  var saying = "", thanksUntil = 0, lastMode = "", secretLostStep = "";
+  // How long Claude's own steps took so far: the only basis for the time shown.
+  var stepAt = Date.now(), tookMs = 0, tookPlan = 0;
+  var STEP_SECS = 20; // a step of Claude's without an estimate of its own
+  var takenOver = false, lastAct = Date.now(), act = "", actUntil = 0, titleMark = "";
+  var WORK_STALE_MS = 120000; // no sign of Claude for this long: stop claiming it works
+  var TITLE_YOU = "👉 Du bist dran";
+  // Why a step cannot be Claude's. Shown to the person above the instruction.
+  var WHY_TEXT = Object.assign(nativeObjectCreate(null), {
+    login: "Zugangsdaten gibt Claude nie ein – das machst nur du.",
+    code: "Codes und Mensch-Prüfungen sind nur für dich.",
+    payment: "Zahlungsdaten und Käufe bleiben bei dir.",
+    secret: "Schlüssel kopierst nur du – Claude liest sie nicht von der Seite.",
+    blocked: "Diese Stelle ist für Claude gesperrt.",
+    decision: "Das entscheidest du.",
+  });
 
   function isNum(n) {
     return typeof n === "number" && isFinite(n);
@@ -182,7 +202,9 @@
     if (typeof step.id !== "string" || !step.id) return null;
     if (!Number.isInteger(step.index) || step.index < 1) return null;
     if (!Number.isInteger(step.total) || step.total < 1) return null;
-    if (typeof step.title !== "string" || typeof step.text !== "string") return null;
+    if (step.by !== undefined && step.by !== "claude") return null;
+    if (step.why !== undefined && !WHY_TEXT[step.why]) return null;
+    if (typeof step.title !== "string" || (typeof step.text !== "string" && !(step.by && step.text === undefined))) return null;
     if (step.done !== undefined && typeof step.done !== "boolean") return null;
     if (step.location !== undefined && typeof step.location !== "string") return null;
     if (step.note !== undefined && (typeof step.note !== "string" || step.note.length > 400)) return null;
@@ -191,7 +213,10 @@
     if (step.expect !== undefined && !isValidExpect(step.expect)) return null;
     if (step.hold !== undefined && typeof step.hold !== "boolean") return null;
     if (step.target !== undefined && !isValidTarget(step.target)) return null;
-    var out = { id: step.id, index: step.index, total: step.total, title: step.title, text: step.text };
+    var out = { id: step.id, index: step.index, total: step.total, title: step.title, text: step.text || "" };
+    if (step.by) out.by = step.by;
+    if (isNum(step.secs) && step.secs > 0) out.secs = step.secs;
+    if (step.why) out.why = step.why;
     if (step.done !== undefined) out.done = step.done;
     if (step.location !== undefined) out.location = step.location;
     if (step.note !== undefined) out.note = step.note;
@@ -249,6 +274,13 @@
         }
         collapsed = !!saved.collapsed;
         edgeTab = !!saved.edgeTab; // #516: "Guide ausblenden" edge-tab state
+        paused = !!saved.paused;
+        if (isNum(saved.stepAt)) stepAt = Math.min(saved.stepAt, Date.now());
+        if (isNum(saved.tookMs) && isNum(saved.tookPlan)) {
+          tookMs = Math.max(0, saved.tookMs);
+          tookPlan = Math.max(0, saved.tookPlan);
+        }
+        takenOver = !!saved.takenOver;
       }
     } catch {}
     try {
@@ -261,6 +293,7 @@
     try {
       sessionStorage.setItem(STORAGE_KEY, JSON.stringify({
         step: currentStep, collapsed, edgeTab, pos, ts: Date.now(),
+        paused, stepAt, tookMs, tookPlan, takenOver,
         plan: plan || undefined, planPos, maxPos, rev: planRev, unmet: Object.keys(seenUnmet).map((k) => k.slice(1)),
       }));
     } catch {}
@@ -279,7 +312,8 @@
       var q = JSON.parse(sessionStorage.getItem(QUEUE_STORAGE_KEY) || "[]");
       if (Array.isArray(q)) {
         eventQueue = q.filter((e) => e && typeof e === "object" && typeof e.type === "string" && typeof e.stepId === "string");
-        secretLost = eventQueue.some((e) => e.secretDropped === true);
+        eventQueue.forEach((e) => { if (e.secretDropped === true) secretLostStep = e.stepId; });
+        secretLost = !!secretLostStep;
         eventQueue = eventQueue.filter((e) => e.secretDropped !== true && e.encoding === undefined);
         eventQueue.forEach((e) => { e.restored = true; });
       }
@@ -375,103 +409,196 @@
     // rule; an !important one inside the shadow tree beats even the page's !important. `all` leaves
     // direction alone, and the panel's text is German on an RTL page too.
     ":host{all:initial!important;position:fixed!important;inset:0!important;z-index:2147483647!important;",
-    "  pointer-events:none!important;color-scheme:light dark!important;direction:ltr!important;zoom:var(--wg-zoom,1)!important}",
+    "  pointer-events:none!important;color-scheme:dark!important;direction:ltr!important;zoom:var(--wg-zoom,1)!important}",
     // Inside a site dialog the host is a popover (see dock()): no backdrop of its own.
     ":host::backdrop{display:none!important}",
-    "*{box-sizing:border-box}",
-    ".fab,.panel{pointer-events:auto;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:14px;color:#111;overflow-wrap:anywhere}",
-    ".fab{position:fixed;width:56px;height:56px;border-radius:50%;background:#6d28d9;color:#fff;",
-    "  display:flex;align-items:center;justify-content:center;box-shadow:0 4px 14px rgba(0,0,0,.35);",
+    // One look on every site and in every scheme: a dark instrument panel. Ice blue = Claude,
+    // amber = the person, mint = done; --k is the accent of the state an element is in.
+    "*,*::before,*::after{box-sizing:border-box;--v:#6ea8ff;--c:#67e8f9;--a:#ffb454;--g:#5eead4;--ink:#e8f1ff;--dim:#9db2d8;--deep:#070c1a;--line:rgba(120,190,255,.28)}",
+    ".fab,.panel{pointer-events:auto;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:14px;color:var(--ink);overflow-wrap:anywhere}",
+    ".fab{position:fixed;width:56px;height:56px;border-radius:50%;background:radial-gradient(circle at 50% 40%,#17408f,#070c1a 72%);color:#fff;",
+    "  display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 1px var(--v),0 0 22px rgba(56,140,255,.6);",
     "  cursor:grab;touch-action:none;border:none;font-weight:700}",
+    ".fab::before,.fab::after{content:'';position:absolute;inset:5px;border-radius:50%;border:2px solid transparent;border-top-color:var(--c);animation:wgs 2.2s linear infinite}",
+    ".fab::after{inset:-5px;border-top-color:transparent;border-right-color:var(--v);animation-duration:3.4s;animation-direction:reverse}",
     ".fab-icon{display:flex;align-items:center;justify-content:center;pointer-events:none}",
-    ".badge{position:absolute;top:-4px;right:-4px;background:#fff;color:#6d28d9;border-radius:10px;font-size:10px;font-weight:700;padding:2px 5px;box-shadow:0 1px 3px rgba(0,0,0,.35)}",
-    ".panel{position:fixed;width:340px;max-width:calc(100vw - 16px);max-height:70vh;overflow:auto;background:#fff;",
-    "  border-radius:12px;box-shadow:0 10px 40px rgba(0,0,0,.4);display:flex;flex-direction:column}",
-    ".head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;background:#6d28d9;color:#fff;border-radius:12px 12px 0 0;cursor:grab}",
-    ".collapse{background:transparent;border:1px solid rgba(255,255,255,.6);color:#fff;border-radius:6px;width:22px;height:22px;cursor:pointer;line-height:1}",
+    ".badge{position:absolute;top:-6px;right:-6px;z-index:1;background:var(--deep);color:var(--c);border:1px solid var(--c);border-radius:10px;font-size:10px;font-weight:700;padding:1px 5px}",
+    // The card. Its glowing rim is .halo, one element for both faces: it grows and shrinks between them.
+    ".panel,.work{position:fixed;width:340px;max-width:calc(100vw - 16px);border-radius:22px 5px;corner-shape:bevel;",
+    "  background:linear-gradient(160deg,rgba(38,98,200,.34),transparent 45%),linear-gradient(340deg,rgba(20,110,140,.22),transparent 40%),#070c1a}",
+    ".panel{max-height:70vh;overflow:auto;display:flex;flex-direction:column;scrollbar-width:thin;scrollbar-color:#38558c transparent}",
+    ".panel::-webkit-scrollbar{width:8px}",
+    ".panel::-webkit-scrollbar-thumb{background:#38558c;border-radius:4px}",
+    ".panel::-webkit-scrollbar-track{background:transparent}",
+    ".halo{--k:var(--v);position:fixed;margin:-2px;border-radius:23px 6px;corner-shape:bevel;overflow:hidden;pointer-events:none;",
+    "  box-shadow:0 14px 44px rgba(2,6,20,.55),0 0 26px color-mix(in srgb,var(--k) 55%,transparent)}",
+    ".halo[hidden]{display:none}",
+    ".halo.you{--k:var(--a)}",
+    ".halo.ok{--k:var(--g)}",
+    ".halo::before{content:'';position:absolute;left:50%;top:50%;width:900px;height:900px;margin:-450px;",
+    "  background:conic-gradient(var(--k),#15264d 18%,#15264d 38%,var(--c) 50%,#15264d 62%,#15264d 82%,var(--k));animation:wgs 5s linear infinite}",
+    ".halo.you::before{background:conic-gradient(var(--a),#3a2606 25%,#ffe9c7 50%,#3a2606 75%,var(--a));animation-duration:3s}",
+    ".halo.still::before{background:#3d4a66;animation:none}",
+    ".halo[data-morph='1']{transition:width .38s cubic-bezier(.2,.9,.2,1),height .38s cubic-bezier(.2,.9,.2,1),right .38s,bottom .38s}",
+    ".work[data-in='1'],.panel[data-in='1']{animation:wgi .42s cubic-bezier(.2,.9,.2,1)}",
+    "@keyframes wgi{0%{opacity:0;transform:scaleY(.06);filter:brightness(3)}55%{opacity:1;filter:brightness(1.7)}100%{transform:none;filter:none}}",
+    ".head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 14px 8px;color:#fff;cursor:grab}",
+    ".head b{font-size:15px;letter-spacing:.02em}",
+    ".collapse{background:rgba(110,168,255,.1);border:1px solid var(--line);color:var(--ink);border-radius:7px 2px;corner-shape:bevel;width:24px;height:24px;cursor:pointer;line-height:1}",
     ".collapse:disabled{opacity:.5;cursor:not-allowed}",
     // Session links in the header: same box as » / ×, as anchors.
     "a.collapse{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;font-size:13px;flex:none}",
-    ".prog{height:4px;background:#e9d5ff;flex:none}",
-    ".prog i{display:block;height:100%;background:#a855f7;transition:width .25s}",
-    ".auto{font-size:12px;color:#666;margin:0 0 10px}",
-    ".ring{position:fixed;pointer-events:none;border:3px solid #a855f7;border-radius:8px;box-shadow:0 0 0 4px rgba(168,85,247,.35)}",
+    ".prog{height:3px;background:#1b2c55;flex:none}",
+    ".prog i{display:block;height:100%;background:linear-gradient(90deg,var(--v),var(--c));box-shadow:0 0 10px var(--c);transition:width .25s}",
+    ".auto{font-size:12px;color:var(--dim);margin:0 0 10px}",
+    // The frame around a control on the page: a lock-on, corners only, breathing.
+    ".ring{position:fixed;pointer-events:none;border-radius:10px;box-shadow:0 0 0 2px rgba(251,191,36,.55),0 0 18px 4px rgba(251,191,36,.5);animation:wgr 1.5s ease-in-out infinite}",
+    ".ring::before,.ring::after{content:'';position:absolute;width:12px;height:12px;border:3px solid #f59e0b}",
+    ".ring::before{left:-6px;top:-6px;border-right:0;border-bottom:0;border-top-left-radius:10px}",
+    ".ring::after{right:-6px;bottom:-6px;border-left:0;border-top:0;border-bottom-right-radius:10px}",
     ".ring[hidden]{display:none}",
-    ".body{padding:12px}",
-    ".t{font-weight:700;margin:0 0 6px}",
-    ".x{line-height:1.4;margin:0 0 10px}",
+    "@keyframes wgr{50%{transform:scale(1.03);opacity:.7}}",
+    ".body{padding:4px 14px 10px}",
+    ".t{font-weight:700;font-size:16px;margin:0 0 6px}",
+    ".x{line-height:1.45;margin:0 0 10px}",
+    ".x code,.left code{font-family:ui-monospace,Consolas,monospace;font-size:.92em;color:#a5eefb}",
     // #514: location breadcrumb, copy chips, local checklist.
-    ".loc{background:#f3e8ff;color:#5b21b6;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:700;margin:0 0 10px}",
+    ".loc{background:rgba(103,232,249,.09);border:1px solid rgba(103,232,249,.35);color:#a5eefb;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:700;margin:0 0 10px}",
     ".copylist{display:flex;flex-direction:column;gap:6px;margin:0 0 10px}",
-    ".chip{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;background:#f5f5f7;border-radius:8px;padding:6px 8px}",
+    ".chip{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;",
+    "  background:#111c37;border:1px solid var(--line);border-radius:9px 2px;corner-shape:bevel;padding:6px 8px}",
     ".chip code{flex:1 1 140px;font-family:ui-monospace,Consolas,monospace;font-size:12px;overflow-wrap:anywhere}",
-    ".chipbtn{background:#eee;color:#333;border:none;border-radius:6px;padding:4px 8px;font-size:12px;cursor:pointer;flex:none}",
+    ".chipbtn{flex:none}",
     ".checklist{list-style:none;margin:0 0 10px;padding:0;display:flex;flex-direction:column;gap:6px}",
     ".checklist label{display:flex;gap:6px;align-items:flex-start;font-size:13px}",
-    ".foot{padding:10px 12px;border-top:1px solid #eee;display:flex;flex-wrap:wrap;gap:8px;align-items:center}",
-    "button.btn{font:inherit;border:none;border-radius:8px;padding:8px 12px;cursor:pointer}",
+    "input[type=checkbox]{accent-color:#3b82f6}",
+    ".foot{padding:10px 14px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:8px;align-items:center}",
+    "button.btn{font:inherit;border:1px solid transparent;border-radius:10px 3px;corner-shape:bevel;padding:8px 14px;cursor:pointer;color:var(--ink)}",
     // button.btn outranks .chipbtn — the copy button keeps its compact size.
-    "button.btn.chipbtn{padding:4px 8px;font-size:12px;border-radius:6px}",
-    ".primary{background:#6d28d9;color:#fff}",
+    "button.btn.chipbtn{padding:4px 8px;font-size:12px;border-radius:7px 2px}",
+    "button.btn.primary{background:linear-gradient(120deg,#1d5fd8,#0e7490);border-color:#7cc4ff;color:#fff;font-weight:700}",
+    "button.btn.primary:not(:disabled){box-shadow:0 0 16px rgba(40,130,255,.6)}",
+    "button.btn.secondary,button.btn.chipbtn{background:rgba(110,168,255,.12);border-color:var(--line)}",
+    "button.btn.danger{background:#b91c1c;color:#fff}",
     "button.btn:disabled{opacity:.5;cursor:not-allowed}",
     // Hover only where a pointer hovers — a tap must not leave the look behind.
-    "@media(hover:hover){button.btn:not(:disabled):hover,.fab:hover,.edgetab:hover{filter:brightness(.93)}",
-    "  .collapse:hover{background:rgba(255,255,255,.15)}}",
+    "@media(hover:hover){button.btn:not(:disabled):hover,.fab:hover,.edgetab:hover{filter:brightness(1.25)}",
+    "  .collapse:hover{background:rgba(110,168,255,.3)}}",
     "button.btn:not(:disabled):active{filter:brightness(.85)}",
-    ":focus-visible{outline:2px solid #6d28d9;outline-offset:2px}",
-    ".head :focus-visible{outline-color:#fff}",
-    ".secondary{background:#eee;color:#333}",
-    ".lbl{display:block;font-size:12px;font-weight:700;margin:0 0 4px}",
+    ":focus-visible{outline:2px solid var(--c);outline-offset:2px}",
+    ".lbl{display:block;font-size:12px;font-weight:700;margin:0 0 7px}",
     // Free question/comment row below the step buttons, and Claude's answer note.
-    ".comment{display:flex;gap:6px;padding:0 12px 10px;align-items:center}",
+    ".comment{display:flex;gap:6px;padding:0 14px 10px;align-items:center}",
     ".comment input.f{margin:0;flex:1;min-width:0;padding:6px 8px;font-size:13px}",
-    ".note{background:#eef2ff;color:#1e1b4b;border-radius:8px;padding:8px 10px;font-size:13px;line-height:1.4;margin:0 0 10px}",
+    ".note{background:rgba(103,232,249,.09);border-left:3px solid var(--c);color:#d5f7fd;border-radius:4px 8px 8px 4px;padding:8px 10px;font-size:13px;line-height:1.4;margin:0 0 10px}",
     // Abort confirmation: a modal layer over the panel, opened by the header ×.
-    ".confirm{position:absolute;inset:0;background:rgba(17,17,17,.45);display:flex;align-items:flex-start;overflow:auto;justify-content:center;padding:16px;border-radius:12px;z-index:1}",
+    ".confirm{position:absolute;inset:0;background:rgba(3,7,18,.8);display:flex;align-items:flex-start;overflow:auto;justify-content:center;padding:16px;z-index:1}",
     // A panel lower than the card scrolls inside the layer; the auto margin keeps the card's top reachable.
-    ".confirm .card{background:#fff;border-radius:10px;padding:14px;box-shadow:0 8px 30px rgba(0,0,0,.35);width:100%;margin:auto 0}",
+    ".confirm .card{background:#111c37;border:1px solid var(--line);border-radius:16px 4px;corner-shape:bevel;padding:14px;box-shadow:0 8px 30px rgba(0,0,0,.5);width:100%;margin:auto 0}",
     ".confirm .row{display:flex;gap:8px;justify-content:flex-end;margin-top:10px;flex-wrap:wrap}",
-    ".danger{background:#b91c1c;color:#fff}",
-    "input.f,textarea.f{width:100%;font:inherit;padding:8px;border:1px solid #ccc;border-radius:8px;margin-bottom:8px}",
-    ".status{font-size:12px;color:#666;display:flex;align-items:center;gap:6px;padding:0 12px 10px}",
-    ".spin{width:12px;height:12px;border-radius:50%;border:2px solid #ccc;border-top-color:#6d28d9;animation:wgs .8s linear infinite}",
+    "input.f,textarea.f{width:100%;font:inherit;padding:8px 10px;color:var(--ink);background:#0b1428;border:1px solid #54709f;border-radius:9px 2px;corner-shape:bevel;margin-bottom:8px}",
+    "input.f::placeholder{color:#8fa3ca;opacity:1}",
+    ".status{font-size:12px;color:var(--dim);display:flex;align-items:center;gap:6px;padding:0 14px 12px}",
+    ".spin{flex:none;width:12px;height:12px;border-radius:50%;border:2px solid #22365f;border-top-color:var(--c);animation:wgs .8s linear infinite}",
     "@keyframes wgs{to{transform:rotate(360deg)}}",
-    "@media(prefers-reduced-motion:reduce){.spin{animation:none}.prog i{transition:none}}",
-    ".tip{position:fixed;max-width:260px;padding:6px 10px;border-radius:8px;background:#fff;color:#111;border:1px solid #ddd;",
-    "  box-shadow:0 6px 20px rgba(0,0,0,.25);font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:13px;line-height:1.45;pointer-events:auto}",
+    // The core: Claude's sign of life. Rings turn, the nucleus beats, a satellite orbits.
+    ".orb{--k:var(--v);position:relative;width:var(--s,46px);height:var(--s,46px);flex:none}",
+    ".orb i{position:absolute;inset:0;border-radius:50%;border:2px solid transparent}",
+    ".orb .r1{border-top-color:var(--c);border-bottom-color:var(--c);animation:wgs 1.7s linear infinite}",
+    ".orb .r2{inset:14%;border-left-color:var(--k);border-right-color:var(--k);animation:wgs 2.6s linear infinite reverse}",
+    ".orb .r3{inset:-9%;border:1px dashed color-mix(in srgb,var(--k) 55%,transparent);animation:wgs 9s linear infinite}",
+    ".orb .r3::after{content:'';position:absolute;left:50%;top:-3px;width:5px;height:5px;margin-left:-2px;border-radius:50%;background:#fff;box-shadow:0 0 8px 2px var(--c)}",
+    ".orb .core{position:absolute;inset:31%;border-radius:50%;",
+    "  background:radial-gradient(circle,#fff,var(--k) 55%,color-mix(in srgb,var(--k) 55%,#070c1a));box-shadow:0 0 14px 2px var(--k);animation:wgc 1.5s ease-in-out infinite}",
+    "@keyframes wgc{50%{transform:scale(1.25);opacity:.75}}",
+    ".orb.you{--k:var(--a)}",
+    ".orb.you .r1{border:2px solid var(--a);animation:wgping 1.8s ease-out infinite}",
+    ".orb.you .r3{animation:wgping 1.8s .9s ease-out infinite;border:2px solid var(--a)}",
+    ".orb.you .r3::after{display:none}",
+    "@keyframes wgping{0%{transform:scale(.45);opacity:1}100%{transform:scale(1.25);opacity:0}}",
+    ".orb.ok{--k:var(--g)}",
+    ".orb.ok .core{inset:20%;display:flex;align-items:center;justify-content:center;background:#0f766e;color:#fff;font-size:15px;font-weight:700;animation:none}",
+    ".orb.ok .r1,.orb.ok .r3{border-color:var(--g);animation:wgping 1.6s ease-out 2 forwards}",
+    ".orb .spark{inset:auto;left:50%;top:50%;width:4px;height:4px;margin:-2px;border:0;background:var(--h,#fff);animation:wgx .9s cubic-bezier(.1,.7,.3,1) forwards}",
+    "@keyframes wgx{from{transform:rotate(var(--r)) translateX(10px)}to{transform:rotate(var(--r)) translateX(58px) scale(.2);opacity:0}}",
+    // The route as a conduit: a node per step, a diamond where the person comes in, light running to where we are.
+    ".route{display:flex;align-items:center;margin:10px 0 8px}",
+    ".body .route{margin:2px 0 12px}",
+    ".route>span{position:relative;flex:1;height:14px}",
+    ".route>span::before{content:'';position:absolute;left:0;right:0;top:6px;height:2px;background:#23365f}",
+    ".route>span::after{content:'';position:absolute;right:0;top:3px;width:8px;height:8px;border-radius:3px;corner-shape:bevel;background:#0f1b38;border:2px solid #54709f}",
+    ".route>.you::after{border-radius:0;border-color:#b9803a;transform:rotate(45deg)}",
+    ".route>.ok::before{background:linear-gradient(90deg,var(--v),var(--c));box-shadow:0 0 7px var(--c)}",
+    ".route>.ok::after{background:var(--c);border-color:var(--c);box-shadow:0 0 8px var(--c)}",
+    ".route>.you.ok::after,.route>.you.on::after{background:var(--a);border-color:var(--a);box-shadow:0 0 9px var(--a)}",
+    ".route>.you.on::after{animation:wgd 1.1s ease-in-out infinite}",
+    ".route>.you.on::before{background:linear-gradient(90deg,var(--c),var(--a))}",
+    ".route i{position:absolute;left:0;right:0;top:6px;height:2px;background:linear-gradient(90deg,var(--v),var(--c));box-shadow:0 0 7px var(--c);",
+    "  transform-origin:0 0;transform:scaleX(.05);transition:transform 1s linear}",
+    ".route u{position:absolute;left:0;right:0;top:4px;height:6px;animation:wgb 1.5s cubic-bezier(.5,0,.4,1) infinite}",
+    ".route u::after{content:'';position:absolute;left:-3px;width:6px;height:6px;border-radius:50%;background:#fff;box-shadow:0 0 10px 3px var(--c)}",
+    "@keyframes wgb{0%{transform:none;opacity:0}15%,80%{opacity:1}100%{transform:translateX(100%);opacity:0}}",
+    "@keyframes wgd{50%{transform:rotate(45deg) scale(1.45)}}",
+    // Claude at work: no panel, nothing to click but "Anhalten". The box itself lets every click through.
+    ".work{pointer-events:none;color:var(--ink);padding:14px;display:flex;flex-wrap:wrap;gap:0 14px;",
+    "  font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:13px;line-height:1.4;overflow-wrap:anywhere}",
+    ".work .main{flex:1;min-width:0}",
+    ".work .now{font-size:15px;font-weight:700;margin:0}",
+    ".work>:not(.orb,.main){flex:1 0 100%}",
+    ".work .k{margin:0;display:flex;align-items:center;gap:6px;font-size:10px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--c)}",
+    ".work .k::before{content:'';width:6px;height:6px;background:currentColor;transform:rotate(45deg);box-shadow:0 0 8px currentColor;animation:wgc 1s ease-in-out infinite}",
+    // The states differ in colour and tempo, not only in the word.
+    ".work.sent .k,.work.sent .now{color:var(--g)}",
+    ".work.sent .orb{--k:var(--g)}",
+    ".work.think .k,.work.load .k{color:var(--v)}",
+    ".work.think .r1{animation-duration:4s}",
+    ".work.think .core{animation-duration:3.2s}",
+    ".work.busy .k{color:#fff}",
+    ".work.busy .r1{animation-duration:.7s}",
+    ".work.busy .r2{animation-duration:1.1s}",
+    ".work.still .k{color:var(--a)}",
+    // Readings: the whole guide, the current stretch, the time to the next turn of the person.
+    ".hud{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(min-content,1fr);gap:5px;margin:2px 0 8px}",
+    ".hud .m{display:flex;flex-direction:column;justify-content:space-between;gap:1px;padding:6px 8px;",
+    "  background:rgba(110,168,255,.08);border-left:2px solid var(--v);border-radius:0 7px 0 0;corner-shape:bevel}",
+    ".hud .you{border-color:var(--a);background:rgba(255,180,84,.1)}",
+    ".hud small{font-size:9px;line-height:1.25;letter-spacing:.07em;text-transform:uppercase;color:var(--dim)}",
+    ".hud b{font:700 16px/1.25 ui-monospace,Consolas,monospace;white-space:nowrap}",
+    ".hud .you b{color:var(--a)}",
+    // A new line writes itself in behind a point of light.
+    ".work .d{display:inline-block;animation:wgw .5s steps(22) both}",
+    "@keyframes wgw{from{clip-path:inset(0 100% 0 0);text-shadow:0 0 14px var(--c)}to{clip-path:inset(0 -2px 0 0)}}",
+    ".work .left{color:var(--dim);font-size:12px;margin:0}",
+    ".work .say{color:#a5eefb;margin:0}",
+    ".work .say:empty{display:none}",
+    ".work .end{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px}",
+    ".brand{flex:none;margin-left:auto;padding-left:10px;font-style:normal;font-size:10px;font-weight:700;letter-spacing:.14em;color:var(--v)}",
+    ".work button.btn{pointer-events:auto;padding:4px 10px;font-size:12px;border-radius:8px 2px}",
+    ".work.still .orb{filter:grayscale(1) brightness(.75)}",
+    ".work.still .orb *,.work.still .k::before,.work.still .route u{animation:none}",
+    ".work.still .route u{display:none}",
+    // The page while Claude flies: a breathing edge, a sweep at every takeover, a lock-on where it clicks.
+    ".aura{position:fixed;inset:0;pointer-events:none;box-shadow:inset 0 0 0 1px rgba(70,150,255,.55),inset 0 0 44px rgba(40,120,255,.32);animation:wga 3.6s ease-in-out infinite}",
+    ".aura[hidden]{display:none}",
+    "@keyframes wga{50%{opacity:.4}}",
+    ".beam{position:fixed;top:0;bottom:0;left:0;width:26vw;pointer-events:none;",
+    "  background:linear-gradient(90deg,transparent,rgba(40,120,255,.14) 60%,rgba(103,232,249,.42) 97%,#fff);animation:wgm .95s cubic-bezier(.45,0,.4,1) both}",
+    "@keyframes wgm{from{transform:translateX(-100%)}to{transform:translateX(105vw)}}",
+    ".tap{position:fixed;width:44px;height:44px;margin:-22px 0 0 -22px;pointer-events:none}",
+    ".tap::before{content:'';position:absolute;inset:0;border:2px solid #1d6bff;border-radius:50%;box-shadow:0 0 12px #22d3ee;animation:wgt .7s ease-out both}",
+    ".tap::after{content:'';position:absolute;inset:6px;border:2px dashed #0891b2;border-radius:50%;animation:wgl .7s ease-out both}",
+    "@keyframes wgt{from{transform:scale(.25);opacity:1}to{transform:scale(1.5);opacity:0}}",
+    "@keyframes wgl{from{transform:scale(1.7) rotate(-120deg);opacity:0}50%{transform:none;opacity:1}to{opacity:0}}",
+    ".tip{position:fixed;max-width:260px;padding:6px 10px;border-radius:8px;background:#111c37;color:var(--ink);border:1px solid var(--line);",
+    "  box-shadow:0 6px 20px rgba(0,0,0,.45);font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:13px;line-height:1.45;pointer-events:auto}",
     ".tip[hidden]{display:none}",
-    // #516: "Guide ausblenden" docks the FAB to the nearest screen edge as a
-    // small tab — same purple as .fab, which already reads fine unscheme'd.
-    ".edgetab{position:fixed;width:32px;height:32px;background:#6d28d9;color:#fff;",
-    "  border:none;border-radius:8px;align-items:center;justify-content:center;",
-    "  cursor:pointer;font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.35);pointer-events:auto}",
-    ".panel{scrollbar-width:thin;scrollbar-color:#ccc transparent}",
-    ".panel::-webkit-scrollbar{width:8px}",
-    ".panel::-webkit-scrollbar-thumb{background:#ccc;border-radius:4px}",
-    ".panel::-webkit-scrollbar-track{background:transparent}",
-    "@media(prefers-color-scheme:dark){",
-    "  .fab,.panel{color:#eee}",
-    "  .panel{background:#1e1e24;scrollbar-color:#444 transparent}",
-    "  .panel::-webkit-scrollbar-thumb{background:#444}",
-    "  .tip{background:#1e1e24;color:#eee;border-color:#333}",
-    "  .foot{border-top-color:#333}",
-    "  .secondary{background:#333;color:#eee}",
-    "  input.f,textarea.f{background:#2a2a31;color:#eee;border-color:#444}",
-    // #514 blocks: their light backgrounds would carry the panel's light
-    // dark-mode text, which left a copy chip's value near-invisible.
-    "  .loc{background:#2e1065;color:#e9d5ff}",
-    "  .note{background:#1e1b4b;color:#e0e7ff}",
-    "  .confirm .card{background:#26262d}",
-    "  .chip{background:#2a2a31}",
-    "  .chipbtn{background:#3a3a44;color:#eee}",
-    "  .status,.auto{color:#aaa}",
-    "  .prog{background:#2e1065}",
-    "  :focus-visible{outline-color:#e9d5ff}",
-    "  .head :focus-visible{outline-color:#fff}",
-    "}",
-    "@media(prefers-color-scheme:dark) and (hover:hover){",
-    "  button.btn:not(:disabled):hover,.fab:hover,.edgetab:hover{filter:brightness(1.15)}",
-    "}",
+    // #516: "Guide ausblenden" docks the FAB to the nearest screen edge as a small tab.
+    ".edgetab{position:fixed;width:32px;height:32px;background:#070c1a;color:var(--c);",
+    "  border:1px solid var(--v);border-radius:9px 3px;corner-shape:bevel;align-items:center;justify-content:center;",
+    "  cursor:pointer;font-weight:700;box-shadow:0 0 14px rgba(56,140,255,.6);pointer-events:auto}",
+    "@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.beam,.tap,.route u,.spark{display:none}}",
+    // Forced colours (Windows contrast themes) drop backgrounds and glow: keep the outlines.
+    "@media(forced-colors:active){.panel,.work,.fab,.edgetab,button.btn{border:1px solid}.halo,.aura{display:none}}",
   ].join("\n");
   // CSP hardening: a page with a style-src that omits 'unsafe-inline' blocks
   // a plain <style> element. Constructable stylesheets (adoptedStyleSheets)
@@ -500,23 +627,26 @@
   // Built with createElementNS — Trusted Types blocks an innerHTML SVG string.
   var SVG_NS = "http://www.w3.org/2000/svg";
   var fabIcon = mk("span", "fab-icon");
-  var iconSvg = document.createElementNS(SVG_NS, "svg");
-  iconSvg.setAttribute("width", "24");
-  iconSvg.setAttribute("height", "24");
-  iconSvg.setAttribute("viewBox", "0 0 24 24");
-  iconSvg.setAttribute("fill", "none");
-  iconSvg.setAttribute("stroke", "currentColor");
-  iconSvg.setAttribute("stroke-width", "1.8");
-  iconSvg.setAttribute("aria-hidden", "true");
-  var iconCircle = document.createElementNS(SVG_NS, "circle");
-  iconCircle.setAttribute("cx", "12");
-  iconCircle.setAttribute("cy", "12");
-  iconCircle.setAttribute("r", "9");
-  iconSvg.appendChild(iconCircle);
-  var iconPoly = document.createElementNS(SVG_NS, "polygon");
-  iconPoly.setAttribute("points", "14.5,9.5 12,12 9.5,14.5 12,12");
-  iconSvg.appendChild(iconPoly);
-  fabIcon.appendChild(iconSvg);
+  function compass() {
+    var iconSvg = document.createElementNS(SVG_NS, "svg");
+    iconSvg.setAttribute("width", "24");
+    iconSvg.setAttribute("height", "24");
+    iconSvg.setAttribute("viewBox", "0 0 24 24");
+    iconSvg.setAttribute("fill", "none");
+    iconSvg.setAttribute("stroke", "currentColor");
+    iconSvg.setAttribute("stroke-width", "1.8");
+    iconSvg.setAttribute("aria-hidden", "true");
+    var iconCircle = document.createElementNS(SVG_NS, "circle");
+    iconCircle.setAttribute("cx", "12");
+    iconCircle.setAttribute("cy", "12");
+    iconCircle.setAttribute("r", "9");
+    iconSvg.appendChild(iconCircle);
+    var iconPoly = document.createElementNS(SVG_NS, "polygon");
+    iconPoly.setAttribute("points", "14.5,9.5 12,12 9.5,14.5 12,12");
+    iconSvg.appendChild(iconPoly);
+    return iconSvg;
+  }
+  fabIcon.appendChild(compass());
   fabButton.appendChild(fabIcon);
   var badge = mk("span", "badge");
   fabButton.appendChild(badge);
@@ -644,6 +774,309 @@
   shadow.appendChild(edgeTabBtn);
 
 
+  // Behind everything: the breathing edge of the page while Claude works, and
+  // the glowing rim that both faces of the card share.
+  var aura = mk("div", "aura"), halo = mk("div", "halo");
+  [aura, halo].forEach(function (el) {
+    el.hidden = true;
+    el.setAttribute("aria-hidden", "true");
+    if (shadow.insertBefore) shadow.insertBefore(el, fabButton);
+    else shadow.appendChild(el);
+  });
+  var work = mk("div", "work");
+  work.style.display = "none";
+  shadow.appendChild(work);
+  function placeHalo() {
+    var el = work.style.display !== "none" ? work : panel.style.display !== "none" ? panel : null;
+    halo.hidden = !el;
+    if (!el) return;
+    var ok = !!currentStep && currentStep.done;
+    halo.className = "halo" + (el === work ? work.className.slice(4) : ok ? " ok" : guided() ? " you" : "");
+    halo.style.width = el.offsetWidth + 4 + "px";
+    halo.style.height = el.offsetHeight + 4 + "px";
+    ["top", "right", "bottom"].forEach(function (k) { halo.style[k] = el.style[k] || ""; });
+  }
+  if (typeof ResizeObserver === "function") {
+    var sizes = new ResizeObserver(placeHalo);
+    sizes.observe(work);
+    sizes.observe(panel);
+  }
+  function reactor(kind, glyph) {
+    var orb = mk("div", "orb" + (kind ? " " + kind : ""));
+    orb.setAttribute("aria-hidden", "true");
+    ["r3", "r1", "r2"].forEach((c) => orb.appendChild(mk("i", c)));
+    orb.appendChild(mk("b", "core", glyph || ""));
+    return orb;
+  }
+  // Something that flashes by once and leaves nothing behind.
+  function flash(el, ms) {
+    if (document.hidden) return;
+    el.setAttribute("aria-hidden", "true");
+    shadow.appendChild(el);
+    setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, ms);
+  }
+  // Heading of the work display: a small label and the line that writes itself in.
+  var nowKey = "";
+  function setNow(label, title) {
+    if (workState.textContent !== label) workState.textContent = label;
+    if (nowKey === title) return;
+    nowKey = title;
+    clearEl(workNow);
+    workNow.appendChild(mk("span", "d", title));
+  }
+  var workNow = null, workLeft = null, workBar = null, workHud = null, workState = null, workSay = null;
+
+  // Where Claude's own steps end: the next step of the person, if there is one.
+  function leg() {
+    var to = planPos;
+    while (to < plan.length && plan[to].by) to++;
+    return { to: to, next: plan[to] || null };
+  }
+  // A route in which Claude and the person take turns.
+  function guided() {
+    return !!plan && plan.some((x) => x.by);
+  }
+  function routeStrip() {
+    var strip = mk("div", "route");
+    strip.setAttribute("aria-hidden", "true");
+    workBar = null;
+    (plan || [currentStep]).forEach(function (x, i) {
+      var at = plan ? planPos : 0;
+      var piece = mk("span", (x.by ? "" : "you ") + (i < at || x.done ? "ok" : i === at ? "on" : ""));
+      if (i === at && x.by) {
+        piece.appendChild((workBar = mk("i")));
+        piece.appendChild(mk("u"));
+      }
+      strip.appendChild(piece);
+    });
+    return strip;
+  }
+  // The card changes its face with a movement; a page change alone moves nothing.
+  function enter(el, mode) {
+    var turn = !!lastMode && lastMode !== mode;
+    el.setAttribute("data-in", turn ? "1" : "0");
+    lastMode = mode;
+    if (!turn) return;
+    halo.setAttribute("data-morph", "1");
+    setTimeout(function () { halo.setAttribute("data-morph", "0"); }, 450);
+  }
+  // Shows where Claude just clicked, so that the person can follow along.
+  function onPagePointer(e) {
+    if (!inWork() || paused || e.composedPath().indexOf(host) !== -1) return;
+    var dot = mk("div", "tap");
+    dot.style.left = e.clientX + "px";
+    dot.style.top = e.clientY + "px";
+    flash(dot, 750);
+    doing("Klickt gerade", e.composedPath()[0]);
+  }
+  function inWork() {
+    return !!(currentStep && currentStep.by);
+  }
+  function workStale() {
+    if (listenerLive()) return false;
+    if (noListenerAtClick && unread()) return true; // sent, and nobody there to read it
+    return Date.now() - lastTouch > Math.max(WORK_STALE_MS, (currentStep.secs || 0) * 1000 + 60000);
+  }
+  function unread() {
+    return eventQueue.some((e) => !e.quiet && !e.handed);
+  }
+  function secsOf(step) {
+    return step.secs || STEP_SECS;
+  }
+  // Time Claude needs for the steps [from, to): its own estimate per step, corrected by how
+  // it has kept to it so far. A long wait (a check of the site's) has nothing to do with pace.
+  function timeFor(from, to) {
+    var pace = tookPlan ? clampNum(tookMs / tookPlan, 0.3, 4) : 1;
+    return plan.slice(from, to).reduce((ms, x) => ms + (x.by ? secsOf(x) * 1000 * (x.secs > 120 ? 1 : pace) : 0), 0);
+  }
+  // A countdown for what is near, a clock time for what is far off.
+  function when(ms) {
+    if (ms <= 0) return "gleich";
+    if (ms >= 600000) {
+      var at = new Date(Date.now() + ms);
+      return "~" + at.getHours() + ":" + ("0" + at.getMinutes()).slice(-2) + " Uhr";
+    }
+    var sec = Math.ceil(ms / 1000);
+    return "~" + Math.floor(sec / 60) + ":" + ("0" + (sec % 60)).slice(-2);
+  }
+  function hud(cells) {
+    var box = mk("div", "hud");
+    cells.forEach(function (c) {
+      var cell = mk("span", "m" + (c[2] ? " " + c[2] : ""));
+      cell.appendChild(mk("small", null, c[0]));
+      cell.appendChild(mk("b", null, c[1]));
+      box.appendChild(cell);
+    });
+    return box;
+  }
+  function setCell(i, label, value) {
+    if (!workHud || !workHud.children[i]) return;
+    [label, value].forEach(function (text, k) {
+      var el = workHud.children[i].children[k];
+      if (el.textContent !== text) el.textContent = text;
+    });
+  }
+  // What Claude's hand does on the page this very moment. Names of controls only,
+  // never what is typed. The page sees and shows these names anyway.
+  function nameOf(el) {
+    var c = el && el.closest ? el.closest(CONTROLS) || el : el;
+    var t = !c ? "" : (c.labels && c.labels[0] && c.labels[0].textContent) || c.getAttribute("aria-label") || c.placeholder
+      || (c.matches(CONTROLS) ? c.innerText || c.textContent : "");
+    t = String(t || "").replace(/\s+/g, " ").trim().replace(/[A-Za-z0-9_-]{20,}/g, "***");
+    return t.length > 40 ? t.slice(0, 39) + "…" : t;
+  }
+  function doing(verb, el) {
+    var name = nameOf(el);
+    act = verb + (name ? ": " + name : " …");
+    lastAct = Date.now();
+    actUntil = lastAct + 2500;
+    tickWork();
+  }
+  function onPageKey(e) {
+    if (e.isTrusted && inWork() && !paused && e.composedPath().indexOf(host) === -1) doing("Tippt gerade", e.composedPath()[0]);
+  }
+  // Which of the states the display is in, as [class, label, heading].
+  function phase() {
+    var now = Date.now();
+    if (sentFlag && lastSentType === "abort") return ["still", "Abbruch", "Guide wird beendet"];
+    if (paused) return ["still", "Angehalten", currentStep.title];
+    if (workStale()) return ["still", "Unterbrochen", currentStep.title];
+    if (leavingAt && now - leavingAt < LEAVING_MS) return ["load", "Seite lädt", currentStep.title];
+    if (thanksUntil > now || (takenOver && unread())) return ["sent", "Abgeschickt", "Danke, ich übernehme wieder."];
+    if (takenOver) return ["think", "Claude prüft", "Ich sehe mir an, was sich getan hat."];
+    if (actUntil > now) return ["busy", "Claude ist aktiv", currentStep.title];
+    if (currentStep.secs > 120 && now - lastAct > 6000) return ["think", "Claude wartet", currentStep.title];
+    if (now - lastAct > 6000) return ["think", "Claude überlegt", currentStep.title];
+    return ["", "Claude arbeitet", currentStep.title];
+  }
+  // Three readings: the whole guide, Claude's own stretch, and when the person is
+  // needed. The time is an estimate and carries its "~"; run over, it says "gleich".
+  function tickWork() {
+    clearTimeout(workTimer);
+    workTimer = null;
+    if (!inWork() || !workLeft || destroyed) return;
+    var at = plan ? planPos : 0;
+    var l = plan ? leg() : { to: 1, next: null };
+    var from = at;
+    while (plan && from > 0 && plan[from - 1].by) from--;
+    var spent = Date.now() - stepAt;
+    var own = plan ? timeFor(at, at + 1) : secsOf(currentStep) * 1000;
+    var ms = Math.max(0, own - spent) + (plan ? timeFor(at + 1, l.to) : 0);
+    var share = 0.92 * (1 - Math.exp((-1.6 * spent) / own));
+    var p = phase(), still = p[0] === "still";
+    work.className = "work" + (p[0] ? " " + p[0] : "");
+    setNow(p[1], p[2]);
+    aura.hidden = still;
+    var say = still ? "" : actUntil > Date.now() ? act : saying;
+    if (workSay.textContent !== say) workSay.textContent = say;
+    setCell(0, "Gesamt", Math.round(((at + share) / (plan ? plan.length : 1)) * 100) + " %");
+    setCell(1, "Claudes Etappe", at - from + 1 + " / " + (l.to - from));
+    setCell(2, l.next ? (ms >= 600000 ? "Du bist dran" : "Du bist dran in") : ms >= 600000 ? "Fertig" : "Fertig in", still ? "–" : when(ms));
+    var text = p[1] === "Abbruch" ? "Abbruch gesendet – Claude beendet den Guide."
+      : paused ? "Claude macht nichts, bis du auf „Weiter“ klickst."
+      : still ? "Claude meldet sich gerade nicht – schreib im Chat „weiter“."
+      : l.next ? "Dann brauche ich dich: " + l.next.title : "Dann ist alles erledigt.";
+    if (workLeft.textContent !== text) workLeft.textContent = text;
+    if (workBar && !still) workBar.style.transform = "scaleX(" + Math.max(0.05, share).toFixed(3) + ")";
+    markTitle(still ? "⏸ Claude steht" : "⏳ " + (ms >= 60000 && ms < 600000 ? "~" + Math.ceil(ms / 60000) + " Min." : ms > 0 && ms < 60000 ? "unter 1 Min." : when(ms)));
+    placeHalo();
+    workTimer = setTimeout(tickWork, 1000);
+  }
+  function tellClaude(type) {
+    queueEvent({ type: type, stepId: currentStep.id, url: window.location.href, ts: Date.now() });
+  }
+  function renderWork() {
+    clearEl(work);
+    work.appendChild(reactor());
+    var main = mk("div", "main");
+    workState = mk("p", "k");
+    workNow = mk("p", "now");
+    nowKey = "";
+    workNow.setAttribute("role", "status");
+    workSay = mk("p", "say", saying);
+    main.appendChild(workState);
+    main.appendChild(workNow);
+    main.appendChild(workSay);
+    if (currentStep.note) {
+      var noteEl = mk("p", "left");
+      appendFormatted(noteEl, "💬 " + currentStep.note);
+      main.appendChild(noteEl);
+    }
+    work.appendChild(main);
+    work.appendChild(routeStrip());
+    workHud = hud([["", ""], ["", ""], ["", "", "you"]]);
+    work.appendChild(workHud);
+    workLeft = mk("p", "left");
+    work.appendChild(workLeft);
+    var end = mk("div", "end");
+    if (paused) {
+      end.appendChild(makeButton("Weiter", "primary", function () {
+        paused = false;
+        tellClaude("resume");
+        render();
+        saveState();
+      }));
+      end.appendChild(makeButton("Guide abbrechen", "secondary", function () {
+        paused = false;
+        lastSentType = "abort";
+        sentFlag = true;
+        tellClaude("abort");
+        render();
+        saveState();
+      }));
+    } else if (!sentFlag) {
+      end.appendChild(makeButton("Anhalten", "secondary", function () {
+        paused = true;
+        tellClaude("pause");
+        render();
+        saveState();
+      }));
+    }
+    end.appendChild(mk("span", "brand", "DevOps"));
+    work.appendChild(end);
+    enter(work, "work");
+    work.style.display = "flex";
+    applyPosition();
+    tickWork();
+  }
+  function positionWork() {
+    var w = work.offsetWidth || 340, h = work.offsetHeight || 110;
+    work.style.right = Math.round(clampNum(pos.right, 8, (window.innerWidth || 800) - w - 8)) + "px";
+    work.style.bottom = Math.round(clampNum(pos.bottom, 8, (window.innerHeight || 600) - h - 8)) + "px";
+    placeHalo();
+  }
+  // Books the time of a finished step of Claude's and marks the tab's title when
+  // the person is needed: while Claude works they are usually somewhere else.
+  function handOver(prev, next) {
+    if (prev && next && prev.id === next.id) return;
+    if (prev && prev.by) {
+      if (!(prev.secs > 120)) {
+        tookPlan += secsOf(prev) * 1000;
+        tookMs += Math.max(0, Date.now() - stepAt);
+      }
+    }
+    stepAt = Date.now();
+    saying = "";
+    thanksUntil = prev && !prev.by && next && next.by ? Date.now() + 1500 : 0;
+    takenOver = !!thanksUntil;
+    act = "";
+    lastAct = Date.now();
+    if (thanksUntil) flash(mk("div", "beam"), 1100);
+    attention = !!(prev && prev.by && next && !next.by);
+    markTitle();
+  }
+  // The tab says it as well: whose turn it is, or how long Claude still needs.
+  function markTitle(away) {
+    if (attention && !document.hidden && document.hasFocus()) attention = false;
+    var mark = attention ? TITLE_YOU : away || "";
+    var title = String(document.title ?? "");
+    if (titleMark && title.indexOf(titleMark) === 0) title = title.slice(titleMark.length).replace(/^ ·\s*/, "");
+    else if (mark === titleMark) return;
+    titleMark = mark;
+    var want = mark ? mark + " · " + title : title;
+    if (document.title !== want) document.title = want;
+  }
+
   // A frame around the control the step names, so nobody has to search for it.
   // It only marks: the overlay never clicks, and an ambiguous label marks nothing.
   var ring = mk("div", "ring");
@@ -672,7 +1105,7 @@
     if (hits.length === 1) targetEl = hits[0];
   }
   function placeRing() {
-    var r = targetEl && targetEl.isConnected && !edgeTab ? targetEl.getBoundingClientRect() : null;
+    var r = targetEl && targetEl.isConnected && (!edgeTab || inWork()) ? targetEl.getBoundingClientRect() : null;
     var vh = window.innerHeight || 600;
     var where = !r ? "" : r.bottom < 0 ? "↑ Weiter oben auf der Seite" : r.top > vh ? "↓ Weiter unten auf der Seite" : "";
     if (whereEl) {
@@ -693,7 +1126,7 @@
     if (ring.hidden || !targetEl || movedFor === currentStep.id) return;
     var t = targetEl.getBoundingClientRect();
     var covered = function () {
-      return [panel, fabButton].some(function (el) {
+      return [panel, fabButton, work].some(function (el) {
         var r = el.getBoundingClientRect();
         return r.width > 0 && r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top;
       });
@@ -732,6 +1165,7 @@
   // #516: dock the edge tab to whichever screen edge the FAB's current
   // position is closest to, using the FAB's own on-screen center.
   function applyEdgeTabPosition() {
+    placeHalo();
     var vw = window.innerWidth || 800;
     var vh = window.innerHeight || 600;
     var cx = vw - pos.right - 28, cy = vh - pos.bottom - 28;
@@ -766,6 +1200,13 @@
   function positionPanel() {
     var vw = window.innerWidth || 800;
     var vh = window.innerHeight || 600;
+    if (guided() && !collapsed) { // no button below it: the card stays where the work display was
+      panel.style.top = panel.style.left = "";
+      panel.style.bottom = Math.round(clampNum(pos.bottom, 8, vh - (panel.offsetHeight || 200) - 8)) + "px";
+      panel.style.right = Math.round(clampNum(pos.right, 8, vw - (panel.offsetWidth || 340) - 8)) + "px";
+      panel.style.maxHeight = Math.max(0, vh - 16) + "px";
+      return;
+    }
     var M = 8, GAP = 12, FAB = 56;
     var panelW = Math.min(340, Math.max(120, vw - M * 2));
     var fabTop = vh - pos.bottom - FAB;
@@ -809,6 +1250,7 @@
     fabButton.style.right = pos.right + "px";
     fabButton.style.bottom = pos.bottom + "px";
     positionPanel();
+    positionWork();
   }
 
   var INTERACTIVE_TAGS = ["BUTTON", "INPUT", "TEXTAREA", "SELECT", "A"];
@@ -869,7 +1311,7 @@
   }
   function onResize() {
     onScroll();
-    if (edgeTab) applyEdgeTabPosition();
+    if (edgeTab && !inWork()) applyEdgeTabPosition();
     else applyPosition();
   }
 
@@ -918,6 +1360,10 @@
       + " – Claude antwortet hier. Du kannst schon weitermachen.";
   }
   function tickHeartbeat() {
+    if (headTitle && guided() && currentStep && !currentStep.done) {
+      var turn = !sentFlag ? "Du bist dran" : unread() ? "Abgeschickt" : "Claude prüft";
+      if (headTitle.textContent !== turn) headTitle.textContent = turn;
+    }
     if (waitLabelEl) {
       var mine = currentStep ? eventQueue.filter((e) => (plan ? !e.quiet : e.stepId === currentStep.id) && !e.handed) : [];
       var undelivered = mine.length > 0;
@@ -1087,7 +1533,14 @@
     maxPos = Math.max(maxPos, p);
     metTicks = 0;
     targetEl = null;
-    openStep(plan[p], auto);
+    // The panel comes back into view when the person is needed after Claude's own steps.
+    var toPerson = !!(currentStep && currentStep.by && !plan[p].by);
+    if (toPerson) {
+      var from = p;
+      while (from > 0 && plan[from - 1].by) from--;
+      doneNotice = "✓ Claude hat erledigt: " + plan.slice(from, p).map((x) => x.title).join(", ");
+    }
+    openStep(plan[p], auto && !toPerson);
     findTarget();
     placeRing();
     uncoverTarget();
@@ -1100,12 +1553,19 @@
     var skipped = [];
     while (to < plan.length && !isGate(plan[to]) && provenDone(plan[to], text)) skipped.push(plan[to++].id);
     if (skipped.length) setOwn(evt, "skipped", skipped);
+    if (to >= plan.length && currentStep.by) { // Claude's own last step: it knows, nobody has to be told
+      setOwn(evt, "quiet", true);
+      queueEvent(evt);
+      return;
+    }
     if (isGate(plan[planPos]) || to >= plan.length) {
       deliverEvent(evt);
       return;
     }
     setOwn(evt, "now", plan[to].id);
-    if (auto || (!evt.forced && isMet(plan[from], text))) setOwn(evt, "quiet", true);
+    // Claude takes over again: that has to wake it, however clear the proof is.
+    var takesOver = plan[to].by && !currentStep.by;
+    if (!takesOver && (auto || (!evt.forced && isMet(plan[from], text)))) setOwn(evt, "quiet", true);
     doneNotice = "✓ Erledigt: " + currentStep.title;
     showPos(to, auto);
     queueEvent(evt); // last: a waiting poll() answers with the new step as `at`
@@ -1113,7 +1573,17 @@
 
   function planNext(evt) {
     if (planPos < maxPos) { // looking back: Weiter only turns the page
+      var on = planPos + 1;
+      while (on < maxPos && plan[on].by) on++;
+      showPos(on);
+      return;
+    }
+    var then = plan[planPos + 1];
+    if (isGate(currentStep) && then && then.by && !currentStep.done) {
+      // Claude is next anyway: it checks what came in while its own display runs.
+      setOwn(evt, "now", then.id);
       showPos(planPos + 1);
+      queueEvent(evt);
       return;
     }
     if (isGate(currentStep)) {
@@ -1145,6 +1615,7 @@
     clearTimeout(watchTimer);
     watchTimer = null;
     if (!plan || destroyed) return;
+    if (!inWork()) markTitle();
     var cost = 0;
     if (!document.hidden && currentStep && planPos === maxPos) {
       var began = Date.now();
@@ -1284,6 +1755,9 @@
     confirmBtns = [];
     if (collapsed || edgeTab) abortConfirm = false;
     clearHeartbeat();
+    clearTimeout(workTimer);
+    work.style.display = "none";
+    aura.hidden = halo.hidden = true;
 
     // #608: no step yet — a fresh inject, above all on a new origin where the
     // per-origin sessionStorage has nothing to restore. The FAB stays visible
@@ -1303,6 +1777,13 @@
       fabTip.textContent = FAB_LOADING_TEXT;
       return;
     }
+    if (currentStep.by) {
+      hideFabTip();
+      hideLinkTip();
+      fabButton.style.display = panel.style.display = edgeTabBtn.style.display = "none";
+      renderWork();
+      return;
+    }
     fabButton.setAttribute("aria-label", "Claude Guide");
     fabButton.setAttribute("aria-disabled", "false");
     fabButton.style.opacity = "";
@@ -1320,8 +1801,9 @@
     edgeTabBtn.style.display = "none";
     applyPosition();
 
-    fabButton.style.display = "flex";
+    fabButton.style.display = guided() && !collapsed ? "none" : "flex";
     badge.textContent = currentStep.index + "/" + currentStep.total;
+    enter(panel, "panel");
     panel.style.display = collapsed ? "none" : "flex";
     fabButton.setAttribute("aria-expanded", String(!collapsed));
 
@@ -1331,7 +1813,10 @@
     panel.setAttribute("aria-labelledby", titleId);
 
     var head = mk("div", "head");
-    var headTitle = mk("b", null, "Claude Guide · " + currentStep.index + "/" + currentStep.total);
+    var sign = reactor(currentStep.done ? "ok" : guided() ? "you" : "", currentStep.done ? "✓" : "");
+    sign.style.setProperty && sign.style.setProperty("--s", "28px");
+    head.appendChild(sign);
+    headTitle = mk("b", null, guided() ? (currentStep.done ? "Geschafft" : "Du bist dran") : "Claude Guide · " + currentStep.index + "/" + currentStep.total);
     // flex:1 keeps » and – together at the right edge; with space-between
     // alone a third child floated » into the middle of the header.
     headTitle.style.flex = "1";
@@ -1393,7 +1878,19 @@
     var focusTarget = null;
     var input = null;
     var foot = mk("div", "foot");
-    if (plan) {
+    if (guided()) {
+      var strip = routeStrip();
+      strip.appendChild(mk("em", "brand", "DevOps"));
+      body.appendChild(strip);
+      var mine = plan.filter((x) => !x.by), after = planPos + 1;
+      while (after < plan.length && plan[after].by) after++;
+      var alone = timeFor(planPos + 1, after);
+      if (!currentStep.done) {
+        var cells = [["Gesamt", Math.round((planPos / plan.length) * 100) + " %"], ["Dein Einsatz", mine.indexOf(plan[planPos]) + 1 + " / " + mine.length, "you"]];
+        if (alone) cells.push(["Danach Pause", when(alone)]);
+        body.appendChild(hud(cells));
+      }
+    } else if (plan) {
       var prog = mk("div", "prog");
       var bar = mk("i");
       bar.style.width = Math.round(((currentStep.done ? currentStep.total : currentStep.index - 1) / currentStep.total) * 100) + "%";
@@ -1425,6 +1922,8 @@
       var titleEl = mk("p", "t", currentStep.title || "");
       titleEl.id = titleId;
       body.appendChild(titleEl);
+
+      if (currentStep.why) body.appendChild(mk("p", "auto", WHY_TEXT[currentStep.why]));
 
       var textEl = mk("p", "x");
       appendFormatted(textEl, currentStep.text || "");
@@ -1533,7 +2032,7 @@
         body.appendChild(whereEl);
       }
       var coming = plan && plan[planPos + 1];
-      if (coming) body.appendChild(mk("p", "auto", "Danach: " + coming.title));
+      if (coming) body.appendChild(mk("p", "auto", (coming.by ? "Danach macht Claude weiter: " : "Danach: ") + coming.title));
 
       input = currentStep.input;
       var readValue = function () {
@@ -1655,10 +2154,12 @@
       }
       foot.appendChild(helpBtn);
       activeBtns.push(helpBtn);
-      if (plan && planPos > 0) {
+      var back = plan ? planPos - 1 : -1;
+      while (back >= 0 && plan[back].by) back--; // Claude's steps have no page to turn back to
+      if (back >= 0) {
         foot.appendChild(makeButton("Zurück", "secondary", function () {
           doneNotice = "";
-          showPos(planPos - 1);
+          showPos(back);
         }));
       }
     }
@@ -1677,6 +2178,8 @@
     waitLabelEl = mk("span", null, "Warte auf Claude…");
     statusEl.appendChild(waitLabelEl);
     panel.appendChild(statusEl);
+    positionPanel(); // its height is only known now
+    placeHalo();
 
     // Fix 2 (AUD-C008 heuristic replaced): sentFlag is the explicit source of
     // truth for "this step's click is shown as sent" — set only by
@@ -1726,7 +2229,7 @@
   }
 
   function toggleFab() {
-    if (!currentStep) return; // #608: loading FAB — nothing to expand yet
+    if (!currentStep || currentStep.by) return; // #608: loading FAB — nothing to expand yet
     collapsed = !collapsed;
     abortConfirm = false;
     render(!collapsed);
@@ -1831,6 +2334,7 @@
 
   function onLeave() {
     leavingAt = Date.now();
+    if (inWork()) tickWork();
     if (!pendingWaiter || !pendingWaiter.poll) return;
     var waiter = pendingWaiter;
     pendingWaiter = null;
@@ -1844,6 +2348,8 @@
     document.documentElement.addEventListener("focusout", onRootFocusOut);
     window.addEventListener("resize", onResize);
     window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("pointerdown", onPagePointer, true);
+    window.addEventListener("keydown", onPageKey, true);
     window.addEventListener("toggle", dock, true); // a dialog opened (not every engine) …
     window.addEventListener("close", dock, true); // … or closed; the loop sees the rest
     dockLoop();
@@ -1943,6 +2449,7 @@
     if (!auto) collapsed = edgeTab = false;
     savedValues = {};
     savedChecklist = [];
+    handOver(currentStep, step);
     currentStep = step;
     clearHeartbeat();
     render(!auto && focusIsFreeForOverlay());
@@ -1978,6 +2485,7 @@
     var ans = nativeObjectCreate(null);
     setOwn(ans, "type", wake ? "events" : "timeout");
     setOwn(ans, "at", currentStep ? currentStep.id : null);
+    if (paused) setOwn(ans, "paused", true);
     if (targetState && targetState !== "found") setOwn(ans, "target", targetState);
     if (list.length) {
       setOwn(ans, "events", list);
@@ -2027,9 +2535,83 @@
       if (!authorized(token)) return "bad-token";
       var p = !plan ? -1 : id ? plan.findIndex((x) => x.id === id) : planPos + 1;
       if (p < 0 || p >= plan.length) return "no-such-step";
+      lastTouch = Date.now();
+      // Already there and nothing sent: keep what the person typed.
+      if (p === planPos && p === maxPos && currentStep.id === plan[p].id && !sentFlag) return "ok";
       doneNotice = "✓ Geprüft: " + currentStep.title;
       planPos = maxPos = p;
       showPos(p);
+      return "ok";
+    },
+    // Between two of Claude's own actions: "I am at this step now". Never turns
+    // the route back (the page may have proven more already). An answer other than
+    // "ok" means the person wants something first - the bundle throws it, which
+    // ends the running browser_batch before its next click.
+    mark: function (id, token, say) {
+      if (!authorized(token)) return "bad-token";
+      var p = plan ? plan.findIndex((x) => x.id === id) : -1;
+      if (p < 0) return "no-such-step";
+      lastTouch = Date.now();
+      if (paused || eventQueue.some((e) => !e.quiet && (!e.handed || e.type === "abort"))) return pollAnswer(false);
+      if (p > planPos) {
+        doneNotice = "";
+        maxPos = p;
+        showPos(p);
+      }
+      if (inWork()) {
+        takenOver = false;
+        lastAct = Date.now();
+        saying = typeof say === "string" ? say.slice(0, 80) : "";
+        applyPosition();
+        tickWork();
+      }
+      return "ok";
+    },
+    // Claude did the last step: say so where the person was led all along, then go.
+    finish: function (text, token) {
+      if (!authorized(token)) return "bad-token";
+      if (typeof text !== "string" || !text || text.length > 200) return "invalid-text";
+      var steps = plan, last = pos;
+      api.destroy(token);
+      pos = last;
+      fabButton.style.display = panel.style.display = edgeTabBtn.style.display = "none";
+      ring.hidden = true;
+      clearEl(work);
+      workHud = null;
+      work.className = "work ok";
+      aura.hidden = true;
+      var orb = reactor("ok", "✓");
+      for (var n = 0; n < 16; n++) {
+        var spark = mk("i", "spark");
+        spark.style.setProperty("--r", n * 22.5 + "deg");
+        spark.style.setProperty("--h", ["#67e8f9", "#6ea8ff", "#ffb454", "#ffffff"][n % 4]);
+        orb.appendChild(spark);
+      }
+      work.appendChild(orb);
+      var main = mk("div", "main");
+      var head = mk("p", "now", "Alles erledigt");
+      head.setAttribute("role", "status");
+      main.appendChild(head);
+      var line = mk("p", "left");
+      appendFormatted(line, text);
+      main.appendChild(line);
+      if (steps) {
+        var strip = mk("div", "route");
+        steps.forEach((x) => strip.appendChild(mk("span", x.by ? "ok" : "you ok")));
+        main.appendChild(strip);
+      }
+      var end = mk("div", "end");
+      var gone = function () { if (destroyed && host.parentNode) host.parentNode.removeChild(host); };
+      end.appendChild(makeButton("Schließen", "secondary", gone));
+      end.appendChild(mk("span", "brand", "DevOps"));
+      main.appendChild(end);
+      work.appendChild(main);
+      enter(work, "finish");
+      work.style.display = "flex";
+      document.documentElement.appendChild(host);
+      positionWork();
+      flash(mk("div", "beam"), 1100);
+      setTimeout(gone, 20000);
       return "ok";
     },
     // Claude's answer to a question, on whatever step the person is now.
@@ -2052,7 +2634,7 @@
       if (!authorized(token)) return Promise.resolve('{"type":"bad-token"}');
       noListenerAtClick = sleeping = awaitingResponse = false;
       pingedAt = 0;
-      lastPoll = Date.now();
+      lastPoll = lastTouch = Date.now();
       if (pendingWaiter) {
         var stale = pendingWaiter;
         pendingWaiter = null;
@@ -2075,7 +2657,7 @@
         var timer = null;
         var waiter = function (raw) {
           clearTimeout(timer);
-          lastPoll = Date.now();
+          lastPoll = lastTouch = Date.now();
           resolve(typeof raw === "string" ? raw : raw ? nativeStringify(raw) : pollAnswer(n));
         };
         waiter.poll = true;
@@ -2089,6 +2671,7 @@
     },
     setStep: function (step, token) {
       if (!authorized(token)) return "bad-token"; // AUD-C007
+      lastTouch = Date.now();
       if (plan) {
         step = sanitizeStep(step);
         if (!step) return "invalid-step";
@@ -2129,6 +2712,7 @@
       awaitingResponse = false; // Claude just sent us something — it isn't waiting any more
       sleeping = false;
       pingedAt = 0;
+      handOver(currentStep, step);
       currentStep = step;
       if (isNewStep) {
         noListenerAtClick = false;
@@ -2250,6 +2834,8 @@
         stepId: currentStep ? currentStep.id : null,
         collapsed,
         edgeTab, // #516
+        working: inWork(),
+        paused,
         queued: eventQueue.length,
         url: window.location.href,
         // #529: lets the skill detect and drain a stranded event after a CDP
@@ -2281,6 +2867,8 @@
       document.documentElement.removeEventListener("focusout", onRootFocusOut);
       window.removeEventListener("resize", onResize);
       window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("pointerdown", onPagePointer, true);
+      window.removeEventListener("keydown", onPageKey, true);
       window.removeEventListener("toggle", dock, true);
       window.removeEventListener("close", dock, true);
       clearTimeout(dockTimer);
@@ -2291,6 +2879,11 @@
       });
       clearHeartbeat();
       clearTimeout(watchTimer);
+      clearTimeout(workTimer);
+      attention = paused = false;
+      markTitle();
+      tookMs = tookPlan = 0;
+      takenOver = false;
       plan = null;
       planPos = maxPos = -1;
       seenUnmet = {};
@@ -2337,6 +2930,12 @@
     loadQueue();
     // Fix 2: a restored, still-undelivered click must render as "sent"
     // immediately, before any setStep() call re-establishes sentFlag.
+    var lostAt = plan && secretLost ? plan.findIndex((x) => x.id === secretLostStep) : -1;
+    if (lostAt !== -1 && lostAt !== planPos) { // Claude never got the value: back to the field
+      planPos = maxPos = lostAt;
+      currentStep = plan[lostAt];
+      collapsed = edgeTab = false;
+    }
     sentFlag = !!currentStep && eventQueue.some((e) => e.stepId === currentStep.id && (!plan || e.type === "next"));
     if (plan) lastTs = eventQueue.reduce((m, e) => Math.max(m, e.ts || 0), 0);
     applyPosition();

@@ -12,11 +12,14 @@
  *       construction, and a longer-lived anchor is the conservative one);
  *     - a fresh worktree / agent / side session INHERITS the earliest anchor of
  *       its chain: the nearest other worktree it was branched from (its HEAD is
- *       an ancestor of ours) that has an anchor — never its own start.
+ *       an ancestor of ours) that has an anchor — never its own start. A worktree
+ *       whose HEAD already lies on origin/<base> is a parent only while ours stands
+ *       on the same commit: every branch cut from the base later descends from it too,
+ *       and a finished worktree left on disk would hand on its weeks-old anchor.
  *
  *   Interface (CommonJS):
  *     baseFor(cwd, branch?) -> string | null     deepest parent branch on the remote, else the default branch
- *     parentWorktree(cwd) -> string | null       path of the worktree this one descends from, with an anchor
+ *     parentWorktree(cwd, base?) -> string | null       path of the worktree this one descends from, with an anchor
  *     ensureAnchor(cwd, { session?, now? }) -> { action: 'exists'|'inherited'|'recorded'|'none', anchor }
  *
  *   Never throws.
@@ -88,7 +91,7 @@ function worktrees(cwd) {
 const same = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
 
 /** The nearest other worktree this one descends from that carries an anchor. */
-function parentWorktree(cwd) {
+function parentWorktree(cwd, base) {
   try {
     const top = git(['rev-parse', '--show-toplevel'], cwd) || cwd;
     const ourHead = git(['rev-parse', 'HEAD'], cwd);
@@ -97,6 +100,7 @@ function parentWorktree(cwd) {
     for (const wt of worktrees(cwd)) {
       if (!wt.head || same(wt.path, top) || !anchorLib.readAnchor(wt.path)) continue;
       if (git(['merge-base', '--is-ancestor', wt.head, ourHead], cwd) === null) continue;
+      if (base && wt.head !== ourHead && git(['merge-base', '--is-ancestor', wt.head, `refs/remotes/origin/${base}`], cwd) !== null) continue;
       const distance = Number(git(['rev-list', '--count', `${wt.head}..${ourHead}`], cwd));
       if (!Number.isFinite(distance)) continue;
       if (!best || distance < best.distance) best = { path: wt.path, distance };
@@ -133,7 +137,7 @@ function ensureAnchor(cwd, { session, now } = {}) {
       try { require('fs').unlinkSync(anchorLib.anchorPath(cwd)); } catch { return { action: 'exists', anchor: existing }; }
     }
     if (!base) return { action: 'none', anchor: null };
-    const parent = parentWorktree(cwd);
+    const parent = parentWorktree(cwd, base);
     if (parent) {
       const a = anchorLib.inheritFrom(cwd, parent, { base, now });
       if (a) return { action: 'inherited', anchor: a };

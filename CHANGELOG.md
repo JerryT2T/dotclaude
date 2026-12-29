@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.464.0] — 2026-12-29
+
+### Added
+- Web guide: a countdown to your next turn (from ten minutes on a clock time), the progress of the whole guide and of Claude's own stretch, also in the tab's title.
+- Web guide: "Anhalten" stops Claude before its next step.
+
+### Changed
+- Web guide: Claude does the steps on the website itself. It calls you only for a login, a code, a payment, a secret, a blocked page or a real decision, and takes over again as soon as the page shows that your step is done.
+- Web guide: accounts, keys, terms, access grants and deletions are clicked only with your yes from the chat.
+- Web guide: new look. One dark card with separate states for sent, checking, working, active, thinking and paused.
+
+## [0.463.2] — 2026-12-29
+
+### Fixed
+- Ship: a private repo that ran out of GitHub Actions minutes no longer blocks the CI of public repos. Their ships test on GitHub again instead of running the full suite on your PC.
+- Ship: `package-lock.json` and `npm-shrinkwrap.json` get the new version together with `package.json`; before, npm ships left them behind.
+- Ship: a version mismatch names the version found and the one expected.
+- Ship: no more questions about version lines the ship raised itself, or about long-landed work after a branch was cut next to an old finished worktree.
+- Pushing only tags is allowed on the default branch.
+- In threads, deleting below `$TEMP` counts as the temp folder.
+- Threads: the request to update outdated project instructions uses the route that reaches the coordinator.
+- Run docs name the full path of `run-contract.js`.
+
 ## [0.463.1] — 2026-12-29
 
 ### Fixed

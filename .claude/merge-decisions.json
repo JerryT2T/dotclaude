@@ -724,6 +724,18 @@
         ]
       }
     ],
+    "plugins/devops/deep-knowledge/agent-proactivity.md›Web hand-offs›wording": [
+      {
+        "ship": "#1452",
+        "by": "Jerry",
+        "value": "auto-guide first (Claude does it on the site, the user only logs in etc.), never a step list",
+        "decided": true,
+        "at": "2026-12-29T14:15:21.022Z",
+        "hunks": [
+          "2220b37da1ce"
+        ]
+      }
+    ],
     "plugins/devops/deep-knowledge/completion-card-design.md›Close beside promote›thread close label": [
       {
         "ship": "claude/awesome-spence-d46074",

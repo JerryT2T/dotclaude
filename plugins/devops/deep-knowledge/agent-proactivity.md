@@ -30,4 +30,4 @@ Implementing skills (do-run, auto-concept implement, auto-fix, auto-harden, auto
 
 **Claude Projects thread:** subagents yes, `start_session` no (report the split to the coordinator); no budget question, class applies silently (`agent-proactivity-details.md` § Thread).
 
-**Web hand-offs.** Next step = "user, go to `<site>` and do X" (API key, OAuth, account, terms) → `auto-guide` first, never a step list.
+**Web hand-offs.** Next step = "user, go to `<site>` and do X" (API key, OAuth, account, terms) → `auto-guide` first (Claude does it on the site, the user only logs in etc.), never a step list.
