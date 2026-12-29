@@ -382,6 +382,16 @@ stable?`, `🟩 🎊 Stable — v0.179.0 — done.`, `⏳ 🤖 Team — not done
 
 Moved to [completion-card-widget.md](completion-card-widget.md): the Desktop card-body widget, its buttons, links and tooltips, and the terminal markdown fallback.
 
+### Small card (`card.size: minimal`, #1443)
+
+A setting of the user, not of a project (`~/.claude/devops-config.json`; devops Home → Einstellungen →
+Abschlusskarte). For people who read, or listen to, the answer as chat text: it is written before the card,
+and the card shows the title, "Das Ergebnis steht oben im Text.", the heading, its context and points, and
+the buttons. No answer, result lines, evidence, pipeline, ladder or budget. `hooks/lib/card-size.js` prunes
+the finished model, so gates, flags, title and buttons are those of the full card. There is no `off`: the
+stop guard owes a card in both sizes. The turn's card contract tells the model beforehand; an answer passed
+anyway is named in a `[CARD SIZE]` block, so it is written as text and not lost.
+
 ## 5. Guards (stop.flow.guard / card-guard)
 
 1. Title: no status words (`läuft`, `laufen`, `wartet`, `pending`, `noch

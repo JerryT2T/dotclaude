@@ -1032,8 +1032,10 @@ export function cardWidgetInstruction(model, repoUrl, env = process.env, { widge
     wrapUpLine(model) +
     "Stop/check background tasks before the render, no tool call after the widget. The widget REPLACES wrap_up's \"write your closing message now\" " +
     "(also in side sessions: the wrap_up recap already reaches the parent) — no closing message, no recap under it.\n" +
-    "The answer to the user's question belongs in render_completion_card's `answer` field (#757) — drawn inside this widget; " +
-    "prose before the widget can be collapsed by the app; no recap of the card.\n" +
+    (model.small
+      ? "The card is the small one (setting card.size): the result stands in your own text before this widget, not in the card.\n"
+      : "The answer to the user's question belongs in render_completion_card's `answer` field (#757) — drawn inside this widget; " +
+        "prose before the widget can be collapsed by the app; no recap of the card.\n") +
     `Only if the call fails or the tool is missing (no retry): output \`### **✨✨✨ ${model.title || ""} ✨✨✨**\`.\n` +
     (widgetFile ? `Copy: ${widgetFile} — if the block below is cut off, Read it.\n` : "") +
     "----- widget_code -----\n" +

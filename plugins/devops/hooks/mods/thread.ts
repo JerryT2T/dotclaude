@@ -82,6 +82,7 @@ export function postedCardResult(result: string, card: ThreadCard, renamed: bool
       'Do not post it again: no post_widget, no post_message with the card, no second summary. Still yours, only where it applies: ' +
       'bring the progress checklist to its end state; files the turn delivers go in one post_message with attached_outputs and a one-line text; ' +
       'then the blocks below. End the turn with set_thread_resolved or no_reply_needed.',
+    block(result, 'CARD SIZE'),
     renamed ? '' : block(result, 'THREAD TITLE'),
     block(result, 'CARD DECISION'),
     block(result, 'COORDINATOR STATUS'),
