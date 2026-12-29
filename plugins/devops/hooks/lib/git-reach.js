@@ -9,6 +9,7 @@
  *   discardsWork(argv)       a checkout / switch that overwrites files like `checkout -- <path>`
  *   switchTarget(argv)       the branch a `switch` / `checkout` moves HEAD to
  *   pushDestinations(argv)   the branches a `push` writes to
+ *   pushesTagsOnly(argv)     a `push` that names tags and nothing else
  */
 
 'use strict';
@@ -147,4 +148,18 @@ function pushDestinations(argv, head) {
   return { remote: words[0] || repo, all, refs, dryRun, bare: !all && !tags && !specs.length };
 }
 
-module.exports = { harmlessWrite, discardsWork, switchTarget, pushDestinations };
+/** `refs/tags/x` or `refs/tags/x:refs/tags/x`, plain names; a `$VAR` may stand in the tag's name. */
+const TAG_REF = String.raw`refs/tags/(?:[\w./-]|\$\w+|\$\{\w+\})+`;
+const TAG_SPEC = new RegExp(`^${TAG_REF}(?::${TAG_REF})?$`);
+
+/**
+ * `git push [-q] <remote> refs/tags/v1 …`: no branch is written, here or on
+ * the remote. An allow-list: another option, a force or a delete is not one.
+ * @param {string[]} argv
+ */
+function pushesTagsOnly(argv) {
+  const words = argv.slice(1).filter((a) => !/^(?:-q|--quiet|-v|--verbose|--porcelain|--progress|--no-progress)$/.test(a));
+  return argv[0] === 'push' && words.length > 1 && /^[\w.-]+$/.test(words[0]) && !words[0].startsWith('-') && words.slice(1).every((a) => TAG_SPEC.test(a));
+}
+
+module.exports = { harmlessWrite, discardsWork, switchTarget, pushDestinations, pushesTagsOnly };

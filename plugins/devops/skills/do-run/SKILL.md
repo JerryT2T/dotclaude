@@ -86,7 +86,7 @@ It never reorders the options that remain.
 | `sleep`, or a first-person bedtime phrase ("gute Nacht", "ich gehe ins Bett", "geh schlafen", "going to bed") | Q2 only its ship half (the flow is Autonom), Q3 dropped (Flexibel), F6 always part of the round. **The round is text, never a dialog**: the user may be gone already, and only a turn that ended lets the 3-minute autostart fire. Nothing left to do → F6 alone, in text. Details: `deep-knowledge/questions.md` § Bedtime round. |
 | a ship wish in the task ("inkl. ship", "und shippen", "ship it when green", "ship when done") | Q2 shows only its `… · Ship automatisch` options. |
 | a shutdown, resume or desktop-takeover wish | F6 / F5 dropped → the named option; phrases: `deep-knowledge/questions.md` § Follow-up questions. |
-| literal `burn` (`/do-run burn`, `/run-burn`) | The whole base call and the follow-up are dropped — the user is leaving: Prompt umsetzen · Autonom · Flexibel (Strikt when armed) · Budget verbrennen; Ship automatisch only with a ship wish in the task, else manuell. One line names it; no base call arms the run contract, so arm it (`run-contract.js arm --mode prompt --flow autonomous --ship <auto|manual> --passes harden,polish`, Step 5b). `modes/burn.md` Step 1 asks the one question that is left, with its one-minute autostart. This row wins over the `backlog` row: a backlog phrase is then the prompt, and the burn queues the open trusted issues itself (`modes/burn.md` Step 2). An open burn in this worktree is continued with the burn, without the Step 2 question. |
+| literal `burn` (`/do-run burn`, `/run-burn`) | The whole base call and the follow-up are dropped — the user is leaving: Prompt umsetzen · Autonom · Flexibel (Strikt when armed) · Budget verbrennen; Ship automatisch only with a ship wish in the task, else manuell. One line names it; no base call arms the run contract, so arm it (`node "{PLUGIN_ROOT}/hooks/lib/run-contract.js" arm --mode prompt --flow autonomous --ship <auto|manual> --passes harden,polish`, Step 5b). `modes/burn.md` Step 1 asks the one question that is left, with its one-minute autostart. This row wins over the `backlog` row: a backlog phrase is then the prompt, and the burn queues the open trusted issues itself (`modes/burn.md` Step 2). An open burn in this worktree is continued with the burn, without the Step 2 question. |
 | strict already armed for this branch (`node "{PLUGIN_ROOT}/hooks/lib/strict-state.js" status` → `active: true, reason: "on"`) | Q3 dropped → Strikt (`strict off` lifts it, not this question). |
 
 **Channel extras.** Where a channel feature adds to this router, a gated
@@ -118,8 +118,8 @@ re-injects it after a compaction. Constraints in it ("Y nicht anfassen",
 "inkl. ship") bind the whole run; no answer, no one-sentence goal label and
 no later summary overrides them. Under `sleep`, or once the user is away,
 no clarifying question about it: decide, log the choice as an open point,
-move on. Every mode deletes the file when the run closes (`run-contract.js
-done` / `abort`) — except an INTERRUPTED autonomous run, whose resume
+move on. Every mode deletes the file when the run closes (`node
+"{PLUGIN_ROOT}/hooks/lib/run-contract.js" done` / `abort`) — except an INTERRUPTED autonomous run, whose resume
 reads it again.
 
 ## Step 2 — Resume before anything else
@@ -283,7 +283,7 @@ before the ship: `deep-knowledge/execution.md` § auto-agents hand-off.
   (`modes/backlog.md` § Landing lane).
 - Ship authority lives in this router (Q2) and in backlog mode's loop. The autonomous engine itself still never ships.
 - Harden always, Polish on every UI change — never asked, never silently
-  dropped: a conscious skip goes through `run-contract.js skip <ob> --reason`
+  dropped: a conscious skip goes through `node "{PLUGIN_ROOT}/hooks/lib/run-contract.js" skip <ob> --reason`
   and shows on the card (Step 5b, `{PLUGIN_ROOT}/deep-knowledge/run-contract.md`).
 - When the request fits no mode and is not an implementation task, say so
   and stop.

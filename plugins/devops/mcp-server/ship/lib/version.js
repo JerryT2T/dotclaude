@@ -157,6 +157,31 @@ export function updateVersionFiles(oldVersion, newVersion, cwd = process.cwd(), 
     }
   };
 
+  // npm keeps the project's version twice in its lock file; left behind, it drifts with every
+  // ship and a later ship that declares the lock file fails preflight on it.
+  const updateNpmLock = (relPath) => {
+    const absPath = join(cwd, relPath);
+    try {
+      const raw = readFileSync(absPath, "utf8");
+      const obj = parseJson(raw);
+      let changed = false;
+      for (const target of [obj, obj.packages?.[""]]) {
+        if (typeof target?.version !== "string" || target.version === newVersion) continue;
+        target.version = newVersion;
+        changed = true;
+      }
+      if (!changed) return;
+      writeFileSync(absPath, jsonLike(raw, obj));
+      results.push({ file: relPath, updated: true });
+    } catch { /* no lock file, or none npm wrote */ }
+  };
+
+  const updatePackageJson = () => {
+    updateJson("package.json");
+    updateNpmLock("package-lock.json");
+    updateNpmLock("npm-shrinkwrap.json");
+  };
+
   const updateReadme = () => {
     const absPath = join(cwd, "README.md");
     try {
@@ -217,9 +242,9 @@ export function updateVersionFiles(oldVersion, newVersion, cwd = process.cwd(), 
     updateJson(".claude-plugin/plugin.json");
     updateJson(".claude-plugin/marketplace.json", "metadata.version");
     updateMarketplacePlugins();
-    updateJson("package.json");
+    updatePackageJson();
   } else if (type === "npm") {
-    updateJson("package.json");
+    updatePackageJson();
   } else if (type === "marketplace") {
     updateJson(".claude-plugin/marketplace.json", "metadata.version");
     updateMarketplacePlugins();

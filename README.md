@@ -1,6 +1,6 @@
 # dotclaude
 
-**Version: 0.463.0**
+**Version: 0.464.0**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 
@@ -136,7 +136,7 @@ new skill, and project extensions under an old name keep loading.
 | `/auto-polish` | Hidden · Router + `/do-ship` | UI refinement and the standing UI rules (`deep-knowledge/ui-defaults.md`) |
 | `/auto-cleanup` (trigger: "branch cleanup") | Hidden · Card hint + Router | Branch/worktree/PR hygiene page; open PRs land one after another via `/do-ship` |
 | `/auto-issue` | Hidden · Hook | GitHub issue creation and refinement — the single owner of every issue write |
-| `/auto-guide` | Hidden · Hook | Live step-by-step overlay in your browser for logins, API keys and settings Claude cannot do itself |
+| `/auto-guide` | Hidden · Hook | Claude does the website task itself in your browser and calls you, through a panel, only for logins, codes, payments and secrets |
 | `/auto-extend` | Hidden | Scaffold or adapt project-level skill extensions |
 | `/auto-update` | Hidden | Update the plugin ("devops update") |
 | `/auto-setup` | Hidden · Hook | First-run guide: Quiet style, plan, API credit, agents, language ("devops setup") |

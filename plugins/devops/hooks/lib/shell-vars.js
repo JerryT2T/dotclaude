@@ -6,7 +6,9 @@
  *   as a statement of its own that always runs. `S=/tmp/x; ls $S/a` is then
  *   readable. Everything else (a condition, a loop, a pipe, `read`, `export`,
  *   `eval`, a second assignment) leaves the variable unread, and the caller
- *   treats it as unsafe.
+ *   treats it as unsafe. The temp folder's own variables (TEMP, TMP, TMPDIR)
+ *   have the value of the environment while the command never names them
+ *   otherwise.
  */
 
 const { eachCommand } = require('./shell-inner');
@@ -16,6 +18,8 @@ const PLAIN_PATH = /^\/[\w./@+-]*$/;
 const FRESH_DIR = /^\$\(\s*mktemp\s+-d\s*\)$/;
 /** Bash gives these their value itself. */
 const SPECIAL = /^(?:_|RANDOM|SRANDOM|SECONDS|LINENO|E?UID|PPID|GROUPS|PWD|OLDPWD|SHELLOPTS|HISTCMD|DIRSTACK|FUNCNAME|REPLY|MAPFILE|COPROC|OPTARG|OPTIND|EPOCH\w*|BASH\w*|COMP_\w*)$/;
+/** Set by the system: the shell of the tool call gets them from the same environment as the hook. */
+const TEMP_VARS = ['TEMP', 'TMP', 'TMPDIR'];
 /** Words after which a statement may not run, or runs in a scope of its own. */
 const BLOCK = /^(?:if|then|elif|else|while|until|do|for|select|case|function|coproc|\{|!)$/;
 /** Commands that can set any variable unseen. */
@@ -71,6 +75,7 @@ function certainVars(src) {
   if (unseen) return new Map();
   const count = mentions(src);
   for (const name of [...found.keys()]) if (count.get(name) !== 1) found.delete(name);
+  for (const name of TEMP_VARS) if (process.env[name] && !count.has(name)) found.set(name, { at: -1, value: process.env[name], fresh: false });
   return found;
 }
 

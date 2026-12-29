@@ -90,6 +90,21 @@ describe("C — from a feature branch, a push that lands on main is blocked", ()
     expect(r.stderr).toContain("BLOCKED");
   }, TIMEOUT);
 
+  test.each([
+    ["git tag -a alpha/v0.36.0 -m x HEAD && git push -q origin refs/tags/alpha/v0.36.0", 0],
+    ["v=0.36.0; git push origin refs/tags/alpha/v$v", 0],
+    ["git push origin refs/tags/v1:refs/tags/v1 refs/tags/v2", 0],
+    ["git push origin refs/tags/v1 main", 2],
+    ["git push origin refs/tags/v1:refs/heads/main", 2],
+    ["git push origin refs/tags/v1:main", 2],
+    ["git push --force origin refs/tags/v1", 2],
+    ["git push origin +refs/tags/v1", 2],
+    ["git push origin refs/tags/v1 && git commit -am x", 2],
+    ["git push origin", 2],
+  ])("tags only, on main: %j -> %i", (command, status) => {
+    expect(sh(command, m).status).toBe(status);
+  }, TIMEOUT);
+
   test("the default branch of the remote counts like main", () => {
     expect(sh("git push origin HEAD:trunk", t).status).toBe(2);
     expect(sh("git push origin trunk", t).status).toBe(2);

@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: claude-operates-the-site
+context:
+  scaffold_script: scaffold.sh

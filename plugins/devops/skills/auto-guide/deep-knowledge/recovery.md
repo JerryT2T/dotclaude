@@ -34,6 +34,19 @@ than two minutes), so it is the last resort. Then `claudeGuide.setPlan([…],T)`
 and polls of the form `await claudeGuide.poll(30000,T,ACK,0)`; after every page
 change the same again.
 
+## Working (5a) — every failure
+
+| Result | Action |
+|---|---|
+| MARK fails with `GUIDE {…}` | The user wants something: read the answer as in 5c. `paused` → LISTEN, no action on the page. An `abort` in it → Step 7. |
+| MARK fails with `GUIDE no-such-step` | The id is not in the route: `W plan --tab <id>` prints the calls of the stored one. |
+| MARK fails with `GUIDE bad-token` | § Listening, same row. |
+| MARK fails with `… is not a function` | § Another origin: LOAD there without `navigate`, `--at` the current step. |
+| an action is refused (extension, site permission, auto mode) | Not another way. A permission the user can give → „Frage im Chat". Otherwise `setStep` it as the user's, `why: "blocked"`. |
+| "a JavaScript alert, confirm or prompt box opened" | `screenshot` on its own reads it, `key` Return / Escape answers it. |
+| a click changed nothing | Look once (`read_page`), once more by a fresh ref. Then § stuck in SKILL.md 5a. |
+| the page asks for a login in the middle of the route | `setStep` a `login` step in front, LISTEN. |
+
 ## Page changes
 
 - **Same site:** nothing to do. The running poll ends with `"leaving"`, the next
@@ -63,7 +76,7 @@ for a moment.
 
 ## Companion panel
 
-Some pages may never be opened by Claude, whatever the permission setting: the
+Here every step is the user's (`why: "blocked"`). Some pages may never be opened by Claude, whatever the permission setting: the
 Claude-in-Chrome `navigate` to claude.ai Settings, Customize or Plugins is
 refused as left to the user. The block stands; the panel just lives elsewhere:
 
@@ -220,5 +233,5 @@ as the last chat text of the end report.
 |-----|-----------|
 | **done** | `next` from the Fertig button, or the tab closed after the done step was shown. Step 6. |
 | **closed** | The tab closed before the done step and § Tab lost mid-guide could not bring it back. Clear the marker (Step 6.2), report per Step 6.3: which step was last, what is still missing — never claim the goal is reached. |
-| **aborted** | The user pressed × and confirmed „Ja, abbrechen" (the panel says „Abbruch gesendet – Claude beendet den Guide …"), or a tool failed twice. `W payload destroy` if possible, clear the marker, report incl. the error. |
+| **aborted** | The user pressed × and confirmed „Ja, abbrechen", or „Guide abbrechen" in the work display (the panel says „Abbruch gesendet – Claude beendet den Guide …"), or a tool failed twice. `W payload destroy` if possible, clear the marker, report incl. the error. |
 | **paused** | 20 min without a real event when the guide cannot sleep (§ Sleeping: `ping-unavailable`), or a sleeping guide's listener timed out after 24 h. Send a step with the current `index`, a new `id`, title „Guide pausiert", text „Ich warte gerade nicht aktiv. Schreib im Chat „weiter", wenn du weitermachen willst." — keep the overlay and the marker (its token stays valid), run `W guide pause` (sets `paused` on the marker so the stop guard lets the turn end), report in chat at which step the guide paused and how to resume, end the turn. „weiter" later resumes via § Resuming in a new turn. |

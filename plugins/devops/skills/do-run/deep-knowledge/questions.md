@@ -83,7 +83,7 @@ answer runs. The rules below are the multi-select case.
   the user is leaving).
 - **Anything ticked** → exactly the ticked options, nothing added.
 - **A pass that should not run** → not an answer here: a conscious skip goes
-  through `run-contract.js skip harden|polish --reason "<why>"` and shows
+  through `node "{PLUGIN_ROOT}/hooks/lib/run-contract.js" skip harden|polish --reason "<why>"` and shows
   on the card as ⚠.
 
 ## Resume question
@@ -284,7 +284,7 @@ did not ask for — no shutdown, no desktop takeover, no burn.
      `CronDelete` the autostart. What it names is taken, everything else
      keeps its Standard; what else it says belongs to the task: append it to
      `.claude/run-task.md`. No base call arms the run contract, so arm it
-     (SKILL.md Step 5b): `run-contract.js arm --mode <prompt|audit|backlog>
+     (SKILL.md Step 5b): `node "{PLUGIN_ROOT}/hooks/lib/run-contract.js" arm --mode <prompt|audit|backlog>
      --flow autonomous --ship <auto|manual> --passes harden,polish
      [--strict]`. Then Step 4's follow-up only for Audit (F1 + F2) or Backlog
      (F3 / F4) — the user just answered, so that one dialog is theirs — and

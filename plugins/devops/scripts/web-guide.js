@@ -109,8 +109,8 @@ const USAGE = `usage:
   node web-guide.js plan <plan.json>|- --tab <id> [--url <start>] [--at <id>]
                                                        (validates the route,
                                                         writes the panel file,
-                                                        prints the two
-                                                        browser_batch calls;
+                                                        prints LOAD, LISTEN
+                                                        and MARK;
                                                         without a file: prints
                                                         them for the stored
                                                         route)
@@ -370,9 +370,12 @@ function validatePlan(steps) {
     ids.add(step.id);
     if (step.index < index) errors.push(`step ${i + 1}: index must not go down`);
     index = step.index;
+    if (step.by === undefined && step.why === undefined) {
+      errors.push(`step ${i + 1}: by: "claude" (Claude does it on the page) or why (${WHY.join('|')}): what keeps Claude from doing it`);
+    }
     if (step.done) errors.push(`step ${i + 1}: the done step is never planned - send it after Claude verified the goal`);
     const last = i === steps.length - 1;
-    if (!last && !step.expect && !step.hold && !step.input) {
+    if (!last && !step.by && !step.expect && !step.hold && !step.input) {
       errors.push(`step ${i + 1}: needs expect (the signal that it is done) or hold: true`);
     }
   });
@@ -383,7 +386,9 @@ function validatePlan(steps) {
  * The bundle: overlay + route as ONE expression that evaluates to a function
  * (token, at, ack, n). It mounts the panel where the document has none and,
  * with `n`, returns the poll() promise - so the same short call works on every
- * document of the site. The token is no part of the file: the page can see the
+ * document of the site. With `at` and without `n` it is MARK: it shows that step
+ * and throws when the person wants something first, which stops a running batch.
+ * The token is no part of the file: the page can see the
  * file, so it arrives as an argument only.
  */
 function buildBundle(src, plan, links) {
@@ -394,6 +399,8 @@ function buildBundle(src, plan, links) {
     .replace('var SNAPSHOT = "__WG_SNAPSHOT__";', () => `var SNAPSHOT = ${pageSnapshot.toString()};`)
     .trim();
   return `(function (WG_TOKEN, WG_AT, WG_ACK, WG_N) {\nvar r = ${body}\n`
+    + 'if (WG_N === undefined && WG_AT && /injected$|^replan:ok$/.test(r)) {\n'
+    + 'var m = window.claudeGuide.mark(WG_AT, WG_TOKEN, WG_ACK);\nif (m !== "ok") throw new Error("GUIDE " + m);\n}\n'
     + `return WG_N === undefined || !/injected$|^replan:ok$/.test(r) ? r : window.claudeGuide.poll(${POLL_MS}, WG_TOKEN, WG_ACK, WG_N);\n})\n`;
 }
 
@@ -411,7 +418,7 @@ const LOADER = '(()=>{let i=document.createElement("input");i.type="file";i.styl
  * with "leaving" and the next one puts the panel into the new document, without
  * a model turn in between.
  */
-function batches({ tab, url, at, token, file }) {
+function batches({ tab, url, at, token, file, first }) {
   const js = (text) => ({ name: 'javascript_tool', input: { action: 'javascript_exec', tabId: tab, text } });
   const chain = (len, ack, first) => Array.from({ length: len }, (_, n) => [
     js(`await(0,eval)(sessionStorage.wgS)("${token}",${JSON.stringify(n ? '' : first || '')},${ack},${n})`),
@@ -421,10 +428,27 @@ function batches({ tab, url, at, token, file }) {
     js(LOADER),
     { name: 'read_page', input: { tabId: tab, filter: 'interactive', max_chars: 60 } },
     { name: 'file_upload', input: { tabId: tab, ref: 'ref_1', paths: [file] } },
-    ...chain(POLL_CHAIN - 1, 0, at),
+    // Claude's own step first: show it and hand over the controls of the page.
+    ...(first
+      ? [js(markCall(token, first)), { name: 'read_page', input: { tabId: tab, filter: 'interactive', max_chars: 8000 } }]
+      : chain(POLL_CHAIN - 1, 0, at)),
   ];
   if (url) load.unshift({ name: 'navigate', input: { tabId: tab, url } });
-  return { load, listen: chain(POLL_CHAIN, 'ACK') };
+  return { load, listen: chain(POLL_CHAIN, 'ACK'), mark: js(markCall(token, 'ID')) };
+}
+
+function markCall(token, id) {
+  return `(0,eval)(sessionStorage.wgS)("${token}",${JSON.stringify(id)})`;
+}
+
+// The route inside a stored bundle: `plan --tab <id>` prints its calls again.
+function storedSteps(file) {
+  const m = /^var BOOT = \{ rev: "[0-9a-f]+", at: WG_AT, plan: (\[.*\]) \};$/m.exec(fs.readFileSync(file, 'utf8'));
+  try {
+    return m ? JSON.parse(m[1]) : [];
+  } catch {
+    return [];
+  }
 }
 
 function readOpts(args) {
@@ -451,8 +475,8 @@ function planCmd(args) {
   if (!token) return fail('no active guide marker - run `web-guide.js guide active` first');
   const file = planFilePath(cwd);
 
+  let steps;
   if (opts._.length) {
-    let steps;
     try {
       steps = JSON.parse(readStepArg(opts._[0]));
     } catch (err) {
@@ -471,11 +495,15 @@ function planCmd(args) {
     fs.writeFileSync(file, buildBundle(src, steps, sessionLinks()));
   } else if (!fs.existsSync(file)) {
     return fail('no stored plan - pass one');
+  } else {
+    steps = storedSteps(file);
   }
 
-  const b = batches({ tab, url: opts.url, at: opts.at, token, file });
+  const start = steps.find((x) => x.id === opts.at) || steps[0];
+  const b = batches({ tab, url: opts.url, at: opts.at, token, file, first: start && start.by ? start.id : undefined });
   process.stdout.write(`LOAD (browser_batch actions; again on another origin: without navigate, the shown step's id as 2nd argument of the first eval):\n${JSON.stringify(b.load)}\n\n`
-    + `LISTEN (browser_batch actions; ACK = highest ts you have read, 0 before the first):\n${JSON.stringify(b.listen)}\n`);
+    + `LISTEN (browser_batch actions; ACK = highest ts you have read, 0 before the first):\n${JSON.stringify(b.listen)}\n\n`
+    + `MARK (one action inside your own batches; ID = the step you are at now; it stops the batch when the person wants something):\n${JSON.stringify(b.mark)}\n`);
 }
 
 // ---------------------------------------------------------------------------
@@ -483,7 +511,10 @@ function planCmd(args) {
 // ---------------------------------------------------------------------------
 
 const INPUT_TYPES = ['text', 'secret', 'choice', 'confirm'];
-const STEP_KEYS = new Set(['id', 'index', 'total', 'title', 'text', 'input', 'done', 'location', 'note', 'copy', 'checklist', 'expect', 'hold', 'target']);
+const STEP_KEYS = new Set(['id', 'index', 'total', 'title', 'text', 'input', 'done', 'location', 'note', 'copy', 'checklist', 'expect', 'hold', 'target', 'by', 'why', 'secs']);
+// Why a step is the person's (protocol.md § Step). The overlay has a sentence for each.
+const WHY = ['login', 'code', 'payment', 'secret', 'blocked', 'decision'];
+const NOT_FOR_CLAUDE = ['input', 'hold', 'done', 'copy', 'checklist', 'location', 'why'];
 const INPUT_KEYS = new Set(['type', 'name', 'label', 'placeholder', 'options', 'required']);
 const NAME_RE = /^[a-z][a-z0-9_]{0,39}$/;
 const COPY_KEYS = new Set(['label', 'value']);
@@ -526,7 +557,18 @@ function validateStep(step) {
     errors.push('title must be a string of 1-40 chars');
   }
 
-  if (typeof step.text !== 'string' || step.text.length === 0) {
+  if (step.by !== undefined) {
+    if (step.by !== 'claude') errors.push('by must be "claude" (leave it out for a step of the person)');
+    for (const key of NOT_FOR_CLAUDE) if (step[key] !== undefined) errors.push(`${key} has no place on a step of Claude's`);
+  }
+  if (step.secs !== undefined && !(step.by && Number.isInteger(step.secs) && step.secs >= 1 && step.secs <= 86400)) {
+    errors.push('secs is Claude\'s own estimate for a step of its own: whole seconds, 1-86400');
+  }
+  if (step.why !== undefined && !WHY.includes(step.why)) errors.push(`why must be one of ${WHY.join(', ')}`);
+
+  if (step.by === 'claude' && step.text === undefined) {
+    // the work display shows the title only
+  } else if (typeof step.text !== 'string' || step.text.length === 0) {
     errors.push('text must be a non-empty string');
   } else if (step.text.includes('<') || step.text.includes('>')) {
     errors.push('text must not contain < or > (no HTML allowed)');
