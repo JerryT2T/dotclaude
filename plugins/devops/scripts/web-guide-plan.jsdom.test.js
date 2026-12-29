@@ -408,12 +408,20 @@ describe("Claude's own steps", () => {
 
   test("the panel comes up by itself when the person is needed, and says why", () => {
     const p = page({ plan: ROUTE });
+    p.w.document.hasFocus = () => false; // the person is in another tab; jsdom versions differ on the default
     MARK(p, "2");
     expect(shown(work(p))).toBe(false);
     expect(shown(p.shadow().querySelector(".panel"))).toBe(true);
     expect(p.shadow().querySelector(".panel").textContent).toContain("Zugangsdaten gibt Claude nie ein");
     expect(p.shadow().querySelector(".panel").textContent).toContain("Danach macht Claude weiter: Claude 3");
     expect(p.w.document.title).toContain("Du bist dran");
+  });
+
+  test("the tab's title does not call a person who is already looking at the page", () => {
+    const p = page({ plan: ROUTE });
+    p.w.document.hasFocus = () => true;
+    MARK(p, "2");
+    expect(p.w.document.title).not.toContain("Du bist dran");
   });
 
   test("a step of the person that the page proves done wakes Claude", async () => {
