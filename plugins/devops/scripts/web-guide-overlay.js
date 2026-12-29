@@ -789,12 +789,16 @@
       rest += ms < 45000 ? " (unter 1 Min.)" : " (ca. " + Math.ceil(ms / 60000) + " Min.)";
     }
     var text = aborted ? "Abbruch gesendet – Claude beendet den Guide."
-      : paused ? "Angehalten. Claude macht nichts, bis du auf „Weiter“ klickst."
+      : paused ? "Claude macht nichts, bis du auf „Weiter“ klickst."
       : stale ? "Claude meldet sich gerade nicht – schreib im Chat „weiter“."
       : rest + ", " + goal;
     if (workLeft.textContent !== text) workLeft.textContent = text;
     work.className = "work" + (paused || stale || aborted ? " still" : "");
-    var now = thanksUntil > Date.now() ? "Danke, ich übernehme wieder." : "Claude arbeitet: " + currentStep.title;
+    var now = aborted ? "Guide wird beendet"
+      : paused ? "Angehalten: " + currentStep.title
+      : stale ? "Unterbrochen: " + currentStep.title
+      : thanksUntil > Date.now() ? "Danke, ich übernehme wieder."
+      : "Claude arbeitet: " + currentStep.title;
     if (workNow.textContent !== now) workNow.textContent = now;
     var share = 0.9 * (1 - Math.exp(-spent / (pace || 15000)));
     if (workBar && !paused && !stale && !aborted) workBar.style.transform = "scaleX(" + Math.max(0.05, share).toFixed(3) + ")";

@@ -117,6 +117,7 @@ every click through except the one on its button „Anhalten“.
 | `confirm()` box | stops the batch; `screenshot` reads it, Return / Escape answers it |
 | password field | value redacted in `read_page`, grey in the screenshot |
 | a key shown as text on the page | **in clear text** in `read_page`, `javascript_tool` and the screenshot |
+| a failing action in a `browser_batch` | the answer brings **a screenshot unasked**: no batch while a secret is on the screen |
 | claude.ai Settings, Customize, Plugins | refused under any permission setting |
 
 Further limits come from Claude's own rules, not from the extension: passwords, codes,
