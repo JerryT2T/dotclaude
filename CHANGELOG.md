@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.467.0] — 2026-12-29
+
+### Added
+- Routine check: once a day the session start names scheduled work that silently stopped, such as desktop routines, the plugin's own jobs and scheduled GitHub workflows of the repo. Silent when all is fine (#1445).
+
+### Fixed
+- Home backup and WIP watch: a run missed while the PC was off is caught up five minutes after the logon. Existing installations get this by themselves (#1447).
+- Web guide: it stays on one tab when that tab stops answering, pauses and says where the panel is, instead of opening a second one (#1451).
+- CI pause: a green run in a public repo no longer ends the pause of the account, and workflows left switched off are named (#1446).
+- Cloud: a scheduled run whose order rules out the completion card may end without one when it changed nothing (#1448).
+
 ## [0.466.2] — 2026-12-29
 
 ### Fixed
