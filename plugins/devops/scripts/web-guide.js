@@ -511,7 +511,7 @@ function planCmd(args) {
 // ---------------------------------------------------------------------------
 
 const INPUT_TYPES = ['text', 'secret', 'choice', 'confirm'];
-const STEP_KEYS = new Set(['id', 'index', 'total', 'title', 'text', 'input', 'done', 'location', 'note', 'copy', 'checklist', 'expect', 'hold', 'target', 'by', 'why']);
+const STEP_KEYS = new Set(['id', 'index', 'total', 'title', 'text', 'input', 'done', 'location', 'note', 'copy', 'checklist', 'expect', 'hold', 'target', 'by', 'why', 'secs']);
 // Why a step is the person's (protocol.md § Step). The overlay has a sentence for each.
 const WHY = ['login', 'code', 'payment', 'secret', 'blocked', 'decision'];
 const NOT_FOR_CLAUDE = ['input', 'hold', 'done', 'copy', 'checklist', 'location', 'why'];
@@ -560,6 +560,9 @@ function validateStep(step) {
   if (step.by !== undefined) {
     if (step.by !== 'claude') errors.push('by must be "claude" (leave it out for a step of the person)');
     for (const key of NOT_FOR_CLAUDE) if (step[key] !== undefined) errors.push(`${key} has no place on a step of Claude's`);
+  }
+  if (step.secs !== undefined && !(step.by && Number.isInteger(step.secs) && step.secs >= 1 && step.secs <= 86400)) {
+    errors.push('secs is Claude\'s own estimate for a step of its own: whole seconds, 1-86400');
   }
   if (step.why !== undefined && !WHY.includes(step.why)) errors.push(`why must be one of ${WHY.join(', ')}`);
 

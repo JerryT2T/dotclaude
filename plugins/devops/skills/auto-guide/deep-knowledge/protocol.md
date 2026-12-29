@@ -68,7 +68,7 @@ to settle).
 | question, „Ich komme nicht weiter" | stays usable, the user may go on | `comment` / `help` |
 | Zurück | an earlier step, without any effect | nothing |
 
-### Claude's own steps (2.1.0)
+### Claude's own steps (2.2.0)
 
 A step with `by: "claude"` has no panel. The overlay shows the **work display**
 instead: a small card bottom-right with a beating core, what Claude is doing, the
@@ -93,12 +93,20 @@ every click through except the one on its button „Anhalten“.
 - **The end:** `finish(text)` turns the card into „Alles erledigt“, clears everything stored and
   removes the card after 20 s.
 
-- **The distance is an estimate and says so.** Counted are the steps up to the next
-  one that is not Claude's („Noch etwa 3 Schritte, dann brauche ich dich:
-  Einloggen“). Minutes appear only after Claude's first finished step, from its own
-  average so far. Inside a step the bar slows down and never reaches the end by itself.
+- **Three readings.** „Gesamt“ (the whole guide in percent), „Claudes Etappe“ (2 / 3 up to the
+  next stop) and when the user is needed: a countdown („~1:40“), from ten minutes on a
+  clock time („~11:52 Uhr“). In the panel: whole guide, „Dein Einsatz“ (1 / 2) and „Danach Pause“, how
+  long Claude works alone afterwards.
+- **The time is an estimate and says so** with its „~“. It adds up `secs` of the steps (20 without one),
+  corrected by how Claude has kept to it so far; steps over 120 s count as waits and stay
+  as given. Used up → „gleich“, never a negative count. The tab's title shows it too („⏳ ~2 Min.“).
+- **States**, each with its own label, colour and tempo: „Abgeschickt“ (the user's step went
+  out, not read yet), „Claude prüft“ (read, no action yet), „Claude arbeitet“ (a MARK in the last
+  6 s), „Claude ist aktiv“ (a click or a key on the page this moment, with the name of the
+  control, never what is typed), „Claude überlegt“ (nothing for 6 s; „Claude wartet“ in a
+  step over 120 s), „Seite lädt“, „Angehalten“, „Unterbrochen“, „Abbruch“.
 - **It never claims work that is not happening.** Two minutes without a sign of
-  Claude → the animation stops: „Claude meldet sich gerade nicht“.
+  Claude (or a minute past a longer `secs`) → the animation stops: „Claude meldet sich gerade nicht“.
 - **MARK** `(0,eval)(sessionStorage.wgS)(token, id, say?)` = mount if needed, then
   `mark(id)`. It never turns the route back. When the user wants something first (an
   unread event, paused, an abort) it **throws** `GUIDE <poll answer>`: a failing
@@ -324,6 +332,7 @@ page without the overlay (it navigated between two calls) they return
 | `expect` | The signal that proves the step done: `url` (part of host + path + query, without `https://`) and/or `text` (visible text, case ignored; a list = any of them). Both given = both must hold. Every planned step but the last needs `expect`, `hold` or an `input`. Writing rules: authoring.md § `expect`. |
 | `target` | Exact label (or alternatives) of the one control the step is about: the panel frames it, and moves to a free corner (once per step) when it would cover it. It never clicks it. |
 | `by` | `"claude"` = Claude does it on the page. Then only `title`, `expect`, `target` and an unshown `text` are allowed besides the numbers. |
+| `secs` | Claude's own estimate for its step in whole seconds; feeds the countdown. |
 | `why` | What keeps Claude from it: `login`, `code`, `payment`, `secret`, `blocked`, `decision`. A planned step has either `by` or `why`; the panel shows a sentence for it. |
 | `hold` | `true` = a gate: the panel waits for Claude's `go`. `secret` and `choice` steps are gates by themselves. |
 | `done` | `true` on the final step: panel shows a ✅ state, primary button reads **Fertig**, the hint says „Klicke **Fertig** — danach kannst du den Tab schließen." |

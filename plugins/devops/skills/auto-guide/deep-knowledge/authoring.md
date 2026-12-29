@@ -10,8 +10,12 @@ Claude's own; everything from "One step = one action" on is about the steps of t
   phrase or infinitive („API-Keys öffnen“, „Workspace \"devops\" anlegen“), never a label path.
 - One step = one result on the page (a page opened, a form filled in and sent), about
   10–60 s of work. Single clicks are no steps: the display counts steps, so equal-sized ones
-  keep „Noch etwa 3 Schritte“ honest. A longer route than thought → `setStep` the extra
+  keep „Gesamt“ and „Claudes Etappe“ honest. A longer route than thought → `setStep` the extra
   step; do not let one step stand for five.
+- `secs` = how long the step will really take, model turns included (one look and act ≈ 10 s):
+  a page opened 10, a form 30–40. It drives „Du bist dran in ~1:40“, so think, do not
+  copy. A wait for the site (DNS, a review, a build) gets its real length, e.g. 1800; the
+  user then sees a clock time and can leave. Longer than thought → `setStep` with new `secs`.
 - `expect` where the page shows the result; without it the step ends with the next MARK.
 - After every step of the user's comes one of Claude's, even if it is only a check
   („Key prüfen und ablegen“): then the card takes over at once and the user sees that it

@@ -1,6 +1,6 @@
 /**
  * @script web-guide-overlay
- * @version 2.1.0
+ * @version 2.2.0
  * @plugin devops
  * @description In-page overlay for /auto-guide. Injected verbatim via the
  *   Claude-in-Chrome javascript_tool into a third-party page. Renders a
@@ -27,7 +27,7 @@
   var nativeObjectCreate = Object.create;
   var nativeDefineProperty = Object.defineProperty;
 
-  var VERSION = "2.1.0";
+  var VERSION = "2.2.0";
   // AUD-C007: per-guide channel token, substituted by `web-guide.js payload
   // inject` (32 hex chars). setStep()/wait() must pass it and every event
   // echoes it, so a page script can neither push steps nor steal events.
@@ -103,7 +103,7 @@
 
   var currentStep = null, collapsed = true, edgeTab = false, pos = { right: 24, bottom: 24 };
   var eventQueue = [], pendingWaiter = null, abortConfirm = false;
-  var heartbeatTimer = null, activeBtns = [];
+  var headTitle = null, heartbeatTimer = null, activeBtns = [];
   var statusEl = null, spinnerEl = null, waitLabelEl = null, lastPoll = Date.now();
   // #529: a pendingWaiter belongs to a `javascript_tool`/CDP eval that has its
   // own ~45s hard limit (protocol.md § spike). The page has no signal when
@@ -147,9 +147,11 @@
   var paused = false, lastTouch = Date.now(), workTimer = null, attention = false;
   var saying = "", thanksUntil = 0, lastMode = "", secretLostStep = "";
   // How long Claude's own steps took so far: the only basis for the time shown.
-  var stepAt = Date.now(), tookMs = 0, tookN = 0;
+  var stepAt = Date.now(), tookMs = 0, tookPlan = 0;
+  var STEP_SECS = 20; // a step of Claude's without an estimate of its own
+  var takenOver = false, lastAct = Date.now(), act = "", actUntil = 0, titleMark = "";
   var WORK_STALE_MS = 120000; // no sign of Claude for this long: stop claiming it works
-  var TITLE_MARK = "👉 Du bist dran";
+  var TITLE_YOU = "👉 Du bist dran";
   // Why a step cannot be Claude's. Shown to the person above the instruction.
   var WHY_TEXT = Object.assign(nativeObjectCreate(null), {
     login: "Zugangsdaten gibt Claude nie ein – das machst nur du.",
@@ -213,6 +215,7 @@
     if (step.target !== undefined && !isValidTarget(step.target)) return null;
     var out = { id: step.id, index: step.index, total: step.total, title: step.title, text: step.text || "" };
     if (step.by) out.by = step.by;
+    if (isNum(step.secs) && step.secs > 0) out.secs = step.secs;
     if (step.why) out.why = step.why;
     if (step.done !== undefined) out.done = step.done;
     if (step.location !== undefined) out.location = step.location;
@@ -273,10 +276,11 @@
         edgeTab = !!saved.edgeTab; // #516: "Guide ausblenden" edge-tab state
         paused = !!saved.paused;
         if (isNum(saved.stepAt)) stepAt = Math.min(saved.stepAt, Date.now());
-        if (isNum(saved.tookMs) && isNum(saved.tookN)) {
+        if (isNum(saved.tookMs) && isNum(saved.tookPlan)) {
           tookMs = Math.max(0, saved.tookMs);
-          tookN = Math.max(0, saved.tookN);
+          tookPlan = Math.max(0, saved.tookPlan);
         }
+        takenOver = !!saved.takenOver;
       }
     } catch {}
     try {
@@ -289,7 +293,7 @@
     try {
       sessionStorage.setItem(STORAGE_KEY, JSON.stringify({
         step: currentStep, collapsed, edgeTab, pos, ts: Date.now(),
-        paused, stepAt, tookMs, tookN,
+        paused, stepAt, tookMs, tookPlan, takenOver,
         plan: plan || undefined, planPos, maxPos, rev: planRev, unmet: Object.keys(seenUnmet).map((k) => k.slice(1)),
       }));
     } catch {}
@@ -536,12 +540,31 @@
     "@keyframes wgb{0%{transform:none;opacity:0}15%,80%{opacity:1}100%{transform:translateX(100%);opacity:0}}",
     "@keyframes wgd{50%{transform:rotate(45deg) scale(1.45)}}",
     // Claude at work: no panel, nothing to click but "Anhalten". The box itself lets every click through.
-    ".work{pointer-events:none;color:var(--ink);padding:14px;display:flex;gap:14px;",
+    ".work{pointer-events:none;color:var(--ink);padding:14px;display:flex;flex-wrap:wrap;gap:0 14px;",
     "  font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:13px;line-height:1.4;overflow-wrap:anywhere}",
     ".work .main{flex:1;min-width:0}",
     ".work .now{font-size:15px;font-weight:700;margin:0}",
-    ".work .k{display:block;font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--c)}",
-    ".work .sr{position:absolute;opacity:0}",
+    ".work>:not(.orb,.main){flex:1 0 100%}",
+    ".work .k{margin:0;display:flex;align-items:center;gap:6px;font-size:10px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--c)}",
+    ".work .k::before{content:'';width:6px;height:6px;background:currentColor;transform:rotate(45deg);box-shadow:0 0 8px currentColor;animation:wgc 1s ease-in-out infinite}",
+    // The states differ in colour and tempo, not only in the word.
+    ".work.sent .k,.work.sent .now{color:var(--g)}",
+    ".work.sent .orb{--k:var(--g)}",
+    ".work.think .k,.work.load .k{color:var(--v)}",
+    ".work.think .r1{animation-duration:4s}",
+    ".work.think .core{animation-duration:3.2s}",
+    ".work.busy .k{color:#fff}",
+    ".work.busy .r1{animation-duration:.7s}",
+    ".work.busy .r2{animation-duration:1.1s}",
+    ".work.still .k{color:var(--a)}",
+    // Readings: the whole guide, the current stretch, the time to the next turn of the person.
+    ".hud{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:5px;margin:2px 0 8px}",
+    ".hud .m{display:flex;flex-direction:column;justify-content:space-between;gap:1px;padding:6px 8px;",
+    "  background:rgba(110,168,255,.08);border-left:2px solid var(--v);border-radius:0 7px 0 0;corner-shape:bevel}",
+    ".hud .you{border-color:var(--a);background:rgba(255,180,84,.1)}",
+    ".hud small{font-size:9px;line-height:1.25;letter-spacing:.07em;text-transform:uppercase;color:var(--dim)}",
+    ".hud b{font:700 16px/1.25 ui-monospace,Consolas,monospace;white-space:nowrap}",
+    ".hud .you b{color:var(--a)}",
     // A new line writes itself in behind a point of light.
     ".work .d{display:inline-block;animation:wgw .5s steps(22) both}",
     "@keyframes wgw{from{clip-path:inset(0 100% 0 0);text-shadow:0 0 14px var(--c)}to{clip-path:inset(0 -2px 0 0)}}",
@@ -552,7 +575,7 @@
     ".brand{flex:none;margin-left:auto;padding-left:10px;font-style:normal;font-size:10px;font-weight:700;letter-spacing:.14em;color:var(--v)}",
     ".work button.btn{pointer-events:auto;padding:4px 10px;font-size:12px;border-radius:8px 2px}",
     ".work.still .orb{filter:grayscale(1) brightness(.75)}",
-    ".work.still .orb *,.work.still .route u{animation:none}",
+    ".work.still .orb *,.work.still .k::before,.work.still .route u{animation:none}",
     ".work.still .route u{display:none}",
     // The page while Claude flies: a breathing edge, a sweep at every takeover, a lock-on where it clicks.
     ".aura{position:fixed;inset:0;pointer-events:none;box-shadow:inset 0 0 0 1px rgba(70,150,255,.55),inset 0 0 44px rgba(40,120,255,.32);animation:wga 3.6s ease-in-out infinite}",
@@ -795,14 +818,13 @@
   // Heading of the work display: a small label and the line that writes itself in.
   var nowKey = "";
   function setNow(label, title) {
-    if (nowKey === label + title) return;
-    nowKey = label + title;
+    if (workState.textContent !== label) workState.textContent = label;
+    if (nowKey === title) return;
+    nowKey = title;
     clearEl(workNow);
-    workNow.appendChild(mk("span", "k", label));
-    workNow.appendChild(mk("span", "sr", ": "));
     workNow.appendChild(mk("span", "d", title));
   }
-  var workNow = null, workLeft = null, workBar = null;
+  var workNow = null, workLeft = null, workBar = null, workHud = null, workState = null, workSay = null;
 
   // Where Claude's own steps end: the next step of the person, if there is one.
   function leg() {
@@ -845,47 +867,119 @@
     dot.style.left = e.clientX + "px";
     dot.style.top = e.clientY + "px";
     flash(dot, 750);
+    doing("Klickt gerade", e.composedPath()[0]);
   }
   function inWork() {
     return !!(currentStep && currentStep.by);
   }
   function workStale() {
-    return !listenerLive() && Date.now() - lastTouch > WORK_STALE_MS;
+    if (listenerLive()) return false;
+    if (noListenerAtClick && unread()) return true; // sent, and nobody there to read it
+    return Date.now() - lastTouch > Math.max(WORK_STALE_MS, (currentStep.secs || 0) * 1000 + 60000);
   }
-  // An estimate and worded as one: steps are counted, minutes only appear once
-  // Claude's own pace in this guide is known, and the bar never fills up early.
+  function unread() {
+    return eventQueue.some((e) => !e.quiet && !e.handed);
+  }
+  function secsOf(step) {
+    return step.secs || STEP_SECS;
+  }
+  // Time Claude needs for the steps [from, to): its own estimate per step, corrected by how
+  // it has kept to it so far. A long wait (a check of the site's) has nothing to do with pace.
+  function timeFor(from, to) {
+    var pace = tookPlan ? clampNum(tookMs / tookPlan, 0.3, 4) : 1;
+    return plan.slice(from, to).reduce((ms, x) => ms + (x.by ? secsOf(x) * 1000 * (x.secs > 120 ? 1 : pace) : 0), 0);
+  }
+  // A countdown for what is near, a clock time for what is far off.
+  function when(ms) {
+    if (ms <= 0) return "gleich";
+    if (ms >= 600000) {
+      var at = new Date(Date.now() + ms);
+      return "~" + at.getHours() + ":" + ("0" + at.getMinutes()).slice(-2) + " Uhr";
+    }
+    var sec = Math.ceil(ms / 1000);
+    return "~" + Math.floor(sec / 60) + ":" + ("0" + (sec % 60)).slice(-2);
+  }
+  function hud(cells) {
+    var box = mk("div", "hud");
+    cells.forEach(function (c) {
+      var cell = mk("span", "m" + (c[2] ? " " + c[2] : ""));
+      cell.appendChild(mk("small", null, c[0]));
+      cell.appendChild(mk("b", null, c[1]));
+      box.appendChild(cell);
+    });
+    return box;
+  }
+  function setCell(i, label, value) {
+    if (!workHud || !workHud.children[i]) return;
+    [label, value].forEach(function (text, k) {
+      var el = workHud.children[i].children[k];
+      if (el.textContent !== text) el.textContent = text;
+    });
+  }
+  // What Claude's hand does on the page this very moment. Names of controls only,
+  // never what is typed. The page sees and shows these names anyway.
+  function nameOf(el) {
+    var c = el && el.closest ? el.closest(CONTROLS) || el : el;
+    var t = !c ? "" : (c.labels && c.labels[0] && c.labels[0].textContent) || c.getAttribute("aria-label") || c.placeholder
+      || (c.matches(CONTROLS) ? c.innerText || c.textContent : "");
+    t = String(t || "").replace(/\s+/g, " ").trim().replace(/[A-Za-z0-9_-]{20,}/g, "***");
+    return t.length > 40 ? t.slice(0, 39) + "…" : t;
+  }
+  function doing(verb, el) {
+    var name = nameOf(el);
+    act = verb + (name ? ": " + name : " …");
+    lastAct = Date.now();
+    actUntil = lastAct + 2500;
+    tickWork();
+  }
+  function onPageKey(e) {
+    if (e.isTrusted && inWork() && !paused && e.composedPath().indexOf(host) === -1) doing("Tippt gerade", e.composedPath()[0]);
+  }
+  // Which of the states the display is in, as [class, label, heading].
+  function phase() {
+    var now = Date.now();
+    if (sentFlag && lastSentType === "abort") return ["still", "Abbruch", "Guide wird beendet"];
+    if (paused) return ["still", "Angehalten", currentStep.title];
+    if (workStale()) return ["still", "Unterbrochen", currentStep.title];
+    if (leavingAt && now - leavingAt < LEAVING_MS) return ["load", "Seite lädt", currentStep.title];
+    if (thanksUntil > now || (takenOver && unread())) return ["sent", "Abgeschickt", "Danke, ich übernehme wieder."];
+    if (takenOver) return ["think", "Claude prüft", "Ich sehe mir an, was sich getan hat."];
+    if (actUntil > now) return ["busy", "Claude ist aktiv", currentStep.title];
+    if (currentStep.secs > 120 && now - lastAct > 6000) return ["think", "Claude wartet", currentStep.title];
+    if (now - lastAct > 6000) return ["think", "Claude überlegt", currentStep.title];
+    return ["", "Claude arbeitet", currentStep.title];
+  }
+  // Three readings: the whole guide, Claude's own stretch, and when the person is
+  // needed. The time is an estimate and carries its "~"; run over, it says "gleich".
   function tickWork() {
     clearTimeout(workTimer);
     workTimer = null;
     if (!inWork() || !workLeft || destroyed) return;
-    var l = plan ? leg() : { to: 1, next: null };
     var at = plan ? planPos : 0;
+    var l = plan ? leg() : { to: 1, next: null };
+    var from = at;
+    while (plan && from > 0 && plan[from - 1].by) from--;
     var spent = Date.now() - stepAt;
-    var pace = tookN ? tookMs / tookN : 0;
-    var open = l.to - at;
-    var aborted = sentFlag && lastSentType === "abort";
-    var stale = !paused && workStale();
-    var goal = l.next ? "dann brauche ich dich: " + l.next.title : "dann ist alles erledigt";
-    var rest = open > 1 ? "Noch etwa " + open + " Schritte" : "Nur noch dieser Schritt";
-    if (pace) {
-      var ms = pace * open - Math.min(spent, pace * 0.9);
-      rest += ms < 45000 ? " (unter 1 Min.)" : " (ca. " + Math.ceil(ms / 60000) + " Min.)";
-    }
-    var text = aborted ? "Abbruch gesendet – Claude beendet den Guide."
+    var own = plan ? timeFor(at, at + 1) : secsOf(currentStep) * 1000;
+    var ms = Math.max(0, own - spent) + (plan ? timeFor(at + 1, l.to) : 0);
+    var share = 0.92 * (1 - Math.exp((-1.6 * spent) / own));
+    var p = phase(), still = p[0] === "still";
+    work.className = "work" + (p[0] ? " " + p[0] : "");
+    setNow(p[1], p[2]);
+    aura.hidden = still;
+    var say = still ? "" : actUntil > Date.now() ? act : saying;
+    if (workSay.textContent !== say) workSay.textContent = say;
+    setCell(0, "Gesamt", Math.round(((at + share) / (plan ? plan.length : 1)) * 100) + " %");
+    setCell(1, "Claudes Etappe", at - from + 1 + " / " + (l.to - from));
+    setCell(2, l.next ? (ms >= 600000 ? "Du bist dran" : "Du bist dran in") : ms >= 600000 ? "Fertig" : "Fertig in", still ? "–" : when(ms));
+    var text = p[1] === "Abbruch" ? "Abbruch gesendet – Claude beendet den Guide."
       : paused ? "Claude macht nichts, bis du auf „Weiter“ klickst."
-      : stale ? "Claude meldet sich gerade nicht – schreib im Chat „weiter“."
-      : rest + ", " + goal;
+      : still ? "Claude meldet sich gerade nicht – schreib im Chat „weiter“."
+      : l.next ? "Dann brauche ich dich: " + l.next.title : "Dann ist alles erledigt.";
     if (workLeft.textContent !== text) workLeft.textContent = text;
-    work.className = "work" + (paused || stale || aborted ? " still" : "");
-    if (aborted) setNow("Abbruch", "Guide wird beendet");
-    else if (paused) setNow("Angehalten", currentStep.title);
-    else if (stale) setNow("Unterbrochen", currentStep.title);
-    else if (thanksUntil > Date.now()) setNow("Übernahme", "Danke, ich übernehme wieder.");
-    else setNow("Claude arbeitet", currentStep.title);
-    aura.hidden = paused || stale || aborted;
+    if (workBar && !still) workBar.style.transform = "scaleX(" + Math.max(0.05, share).toFixed(3) + ")";
+    markTitle(still ? "⏸ Claude steht" : "⏳ " + (ms >= 60000 && ms < 600000 ? "~" + Math.ceil(ms / 60000) + " Min." : ms > 0 && ms < 60000 ? "unter 1 Min." : when(ms)));
     placeHalo();
-    var share = 0.9 * (1 - Math.exp(-spent / (pace || 15000)));
-    if (workBar && !paused && !stale && !aborted) workBar.style.transform = "scaleX(" + Math.max(0.05, share).toFixed(3) + ")";
     workTimer = setTimeout(tickWork, 1000);
   }
   function tellClaude(type) {
@@ -895,19 +989,25 @@
     clearEl(work);
     work.appendChild(reactor());
     var main = mk("div", "main");
+    workState = mk("p", "k");
     workNow = mk("p", "now");
     nowKey = "";
     workNow.setAttribute("role", "status");
+    workSay = mk("p", "say", saying);
+    main.appendChild(workState);
     main.appendChild(workNow);
-    main.appendChild(mk("p", "say", saying));
+    main.appendChild(workSay);
     if (currentStep.note) {
       var noteEl = mk("p", "left");
       appendFormatted(noteEl, "💬 " + currentStep.note);
       main.appendChild(noteEl);
     }
-    main.appendChild(routeStrip());
+    work.appendChild(main);
+    work.appendChild(routeStrip());
+    workHud = hud([["", ""], ["", ""], ["", "", "you"]]);
+    work.appendChild(workHud);
     workLeft = mk("p", "left");
-    main.appendChild(workLeft);
+    work.appendChild(workLeft);
     var end = mk("div", "end");
     if (paused) {
       end.appendChild(makeButton("Weiter", "primary", function () {
@@ -933,8 +1033,7 @@
       }));
     }
     end.appendChild(mk("span", "brand", "DevOps"));
-    main.appendChild(end);
-    work.appendChild(main);
+    work.appendChild(end);
     enter(work, "work");
     work.style.display = "flex";
     applyPosition();
@@ -951,21 +1050,31 @@
   function handOver(prev, next) {
     if (prev && next && prev.id === next.id) return;
     if (prev && prev.by) {
-      tookMs += Math.max(0, Date.now() - stepAt);
-      tookN++;
+      if (!(prev.secs > 120)) {
+        tookPlan += secsOf(prev) * 1000;
+        tookMs += Math.max(0, Date.now() - stepAt);
+      }
     }
     stepAt = Date.now();
     saying = "";
-    thanksUntil = prev && !prev.by && next && next.by ? Date.now() + 2600 : 0;
+    thanksUntil = prev && !prev.by && next && next.by ? Date.now() + 1500 : 0;
+    takenOver = !!thanksUntil;
+    act = "";
+    lastAct = Date.now();
     if (thanksUntil) flash(mk("div", "beam"), 1100);
     attention = !!(prev && prev.by && next && !next.by);
     markTitle();
   }
-  function markTitle() {
+  // The tab says it as well: whose turn it is, or how long Claude still needs.
+  function markTitle(away) {
     if (attention && !document.hidden && document.hasFocus()) attention = false;
-    var marked = String(document.title).indexOf(TITLE_MARK) === 0;
-    if (attention && !marked) document.title = TITLE_MARK + " · " + document.title;
-    else if (!attention && marked) document.title = document.title.slice(TITLE_MARK.length).replace(/^ ·\s*/, "");
+    var mark = attention ? TITLE_YOU : away || "";
+    var title = String(document.title ?? "");
+    if (titleMark && title.indexOf(titleMark) === 0) title = title.slice(titleMark.length).replace(/^ ·\s*/, "");
+    else if (mark === titleMark) return;
+    titleMark = mark;
+    var want = mark ? mark + " · " + title : title;
+    if (document.title !== want) document.title = want;
   }
 
   // A frame around the control the step names, so nobody has to search for it.
@@ -1251,6 +1360,10 @@
       + " – Claude antwortet hier. Du kannst schon weitermachen.";
   }
   function tickHeartbeat() {
+    if (headTitle && guided() && currentStep && !currentStep.done) {
+      var turn = !sentFlag ? "Du bist dran" : unread() ? "Abgeschickt" : "Claude prüft";
+      if (headTitle.textContent !== turn) headTitle.textContent = turn;
+    }
     if (waitLabelEl) {
       var mine = currentStep ? eventQueue.filter((e) => (plan ? !e.quiet : e.stepId === currentStep.id) && !e.handed) : [];
       var undelivered = mine.length > 0;
@@ -1502,7 +1615,7 @@
     clearTimeout(watchTimer);
     watchTimer = null;
     if (!plan || destroyed) return;
-    markTitle();
+    if (!inWork()) markTitle();
     var cost = 0;
     if (!document.hidden && currentStep && planPos === maxPos) {
       var began = Date.now();
@@ -1703,7 +1816,7 @@
     var sign = reactor(currentStep.done ? "ok" : guided() ? "you" : "", currentStep.done ? "✓" : "");
     sign.style.setProperty && sign.style.setProperty("--s", "28px");
     head.appendChild(sign);
-    var headTitle = mk("b", null, guided() ? (currentStep.done ? "Geschafft" : "Du bist dran") : "Claude Guide · " + currentStep.index + "/" + currentStep.total);
+    headTitle = mk("b", null, guided() ? (currentStep.done ? "Geschafft" : "Du bist dran") : "Claude Guide · " + currentStep.index + "/" + currentStep.total);
     // flex:1 keeps » and – together at the right edge; with space-between
     // alone a third child floated » into the middle of the header.
     headTitle.style.flex = "1";
@@ -1769,6 +1882,14 @@
       var strip = routeStrip();
       strip.appendChild(mk("em", "brand", "DevOps"));
       body.appendChild(strip);
+      var mine = plan.filter((x) => !x.by), after = planPos + 1;
+      while (after < plan.length && plan[after].by) after++;
+      var alone = timeFor(planPos + 1, after);
+      if (!currentStep.done) {
+        var cells = [["Gesamt", Math.round((planPos / plan.length) * 100) + " %"], ["Dein Einsatz", mine.indexOf(plan[planPos]) + 1 + " / " + mine.length, "you"]];
+        if (alone) cells.push(["Danach Pause", when(alone)]);
+        body.appendChild(hud(cells));
+      }
     } else if (plan) {
       var prog = mk("div", "prog");
       var bar = mk("i");
@@ -2213,6 +2334,7 @@
 
   function onLeave() {
     leavingAt = Date.now();
+    if (inWork()) tickWork();
     if (!pendingWaiter || !pendingWaiter.poll) return;
     var waiter = pendingWaiter;
     pendingWaiter = null;
@@ -2227,6 +2349,7 @@
     window.addEventListener("resize", onResize);
     window.addEventListener("scroll", onScroll, true);
     window.addEventListener("pointerdown", onPagePointer, true);
+    window.addEventListener("keydown", onPageKey, true);
     window.addEventListener("toggle", dock, true); // a dialog opened (not every engine) …
     window.addEventListener("close", dock, true); // … or closed; the loop sees the rest
     dockLoop();
@@ -2436,9 +2559,9 @@
         showPos(p);
       }
       if (inWork()) {
+        takenOver = false;
+        lastAct = Date.now();
         saying = typeof say === "string" ? say.slice(0, 80) : "";
-        var line = shadow.querySelector(".say");
-        if (line && line.textContent !== saying) line.textContent = saying;
         applyPosition();
         tickWork();
       }
@@ -2454,6 +2577,7 @@
       fabButton.style.display = panel.style.display = edgeTabBtn.style.display = "none";
       ring.hidden = true;
       clearEl(work);
+      workHud = null;
       work.className = "work ok";
       aura.hidden = true;
       var orb = reactor("ok", "✓");
@@ -2744,6 +2868,7 @@
       window.removeEventListener("resize", onResize);
       window.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("pointerdown", onPagePointer, true);
+      window.removeEventListener("keydown", onPageKey, true);
       window.removeEventListener("toggle", dock, true);
       window.removeEventListener("close", dock, true);
       clearTimeout(dockTimer);
@@ -2757,7 +2882,8 @@
       clearTimeout(workTimer);
       attention = paused = false;
       markTitle();
-      tookMs = tookN = 0;
+      tookMs = tookPlan = 0;
+      takenOver = false;
       plan = null;
       planPos = maxPos = -1;
       seenUnmet = {};

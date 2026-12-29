@@ -37,8 +37,8 @@ const SRC = fs.readFileSync(SRC_PATH, "utf8");
 // types the source at all: `web-guide.js plan` writes a file the browser loads.
 // Raised to 104 KB for following a site's native modal dialog (dock()).
 // Raised to 128 KB for the work display: Claude operates the site itself (2.1.0).
-// Raised to 140 KB for its look: one dark instrument panel, core, conduit, halo.
-const MAX_BYTES = 140 * 1024;
+// Raised to 150 KB for its look and readings: core, conduit, halo, states, countdown.
+const MAX_BYTES = 150 * 1024;
 const MAX_LINE_LENGTH = 200;
 
 // ---- minimal fake DOM, just enough to execute the overlay source ----
@@ -231,8 +231,8 @@ describe("web-guide-overlay — shape", () => {
     expect(() => new vm.Script(SRC)).not.toThrow();
   });
 
-  test("defines VERSION 2.1.0, setStep/wait/state/destroy, and touches sessionStorage", () => {
-    expect(SRC).toMatch(/VERSION\s*=\s*["']2.1.0["']/);
+  test("defines VERSION 2.2.0, setStep/wait/state/destroy, and touches sessionStorage", () => {
+    expect(SRC).toMatch(/VERSION\s*=\s*["']2.2.0["']/);
     expect(SRC).toMatch(/defineProperty\(window, "claudeGuide"/);
     expect(SRC).toMatch(/setStep\s*:/);
     expect(SRC).toMatch(/wait\s*:/);
@@ -263,7 +263,7 @@ describe("web-guide-overlay — execution", () => {
     const result = run(sandbox);
     expect(result).toBe("injected");
     expect(sandbox.window.claudeGuide).toBeTruthy();
-    expect(sandbox.window.claudeGuide.version).toBe("2.1.0");
+    expect(sandbox.window.claudeGuide.version).toBe("2.2.0");
     expect(typeof sandbox.window.claudeGuide.setStep).toBe("function");
     expect(typeof sandbox.window.claudeGuide.wait).toBe("function");
     expect(typeof sandbox.window.claudeGuide.state).toBe("function");
@@ -280,7 +280,7 @@ describe("web-guide-overlay — execution", () => {
   test("state() reports version, stepId, collapsed, queued, url", () => {
     run(sandbox);
     const s = sandbox.window.claudeGuide.state();
-    expect(s).toMatchObject({ version: "2.1.0", stepId: null, queued: 0 });
+    expect(s).toMatchObject({ version: "2.2.0", stepId: null, queued: 0 });
     expect(s.url).toBe("https://example.test/page");
   });
 

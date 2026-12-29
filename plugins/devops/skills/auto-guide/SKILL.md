@@ -93,7 +93,8 @@ when the page shows the final state. A click in the panel is never such a yes: t
 page could forge it.
 
 **The route.** A JSON array of steps per `deep-knowledge/authoring.md`, all of them
-now. A step of Claude's is `{"id","index","total","title","by":"claude"}`, plus
+now. A step of Claude's is `{"id","index","total","title","by":"claude","secs"}`
+(`secs` = its honest duration, for the countdown to the user's next turn), plus
 `expect` where the page shows that it is done. A step of the user's carries `why`,
 `text`, and `expect` (the panel then moves on by itself) or a gate: `hold: true`,
 a `secret` or `choice` input. Put the user's steps next to each other where the site
@@ -144,7 +145,7 @@ never used (`{PLUGIN_ROOT}/deep-knowledge/browser-tool-strategy.md` § Edge rule
 
 ```bash
 node "{PLUGIN_ROOT}/scripts/web-guide.js" plan - --tab $TAB_ID --url "$START_URL" <<'PLAN'
-[{"id":"1","index":1,"total":6,"title":"API-Keys öffnen","by":"claude","expect":{"url":"/settings/keys"}},
+[{"id":"1","index":1,"total":6,"title":"API-Keys öffnen","by":"claude","secs":10,"expect":{"url":"/settings/keys"}},
  {"id":"2","index":2,"total":6,"title":"Einloggen","why":"login","text":"…","expect":{"url":"/settings/keys"}}, …]
 PLAN
 ```

@@ -344,28 +344,66 @@ describe("Claude's own steps", () => {
   const work = (p) => p.shadow().querySelector(".work");
   const shown = (el) => el.style.display !== "none";
   const MARK = (p, id) => p.start(TOKEN, id);
+  const cells = (p, sel = ".work") => [...p.shadow().querySelectorAll(`${sel} .hud .m`)].map((m) => [...m.children].map((c) => c.textContent).join("|"));
+  const label = (p) => work(p).querySelector(".k").textContent;
 
   test("show the work display instead of the panel, with the distance to the next stop", () => {
     const p = page({ plan: ROUTE });
     expect(shown(work(p))).toBe(true);
     expect(shown(p.shadow().querySelector(".panel"))).toBe(false);
     expect(shown(p.shadow().querySelector(".fab"))).toBe(false);
-    expect(work(p).textContent).toContain("Claude arbeitet: Claude 1");
-    expect(work(p).textContent).toContain("Nur noch dieser Schritt, dann brauche ich dich: Einloggen");
+    expect(work(p).textContent).toContain("Claude arbeitet");
+    expect(work(p).querySelector(".now").textContent).toBe("Claude 1");
+    expect(work(p).textContent).toContain("Dann brauche ich dich: Einloggen");
+    expect(cells(p)).toEqual(["Gesamt|0 %", "Claudes Etappe|1 / 1", "Du bist dran in|~0:20"]);
     expect(work(p).querySelector(".brand").textContent).toBe("DevOps");
     expect(p.api.state().working).toBe(true);
     MARK(p, "3");
-    expect(work(p).textContent).toContain("Noch etwa 2 Schritte");
-    expect(work(p).textContent).toContain("dann brauche ich dich: Key kopieren");
+    expect(cells(p)).toEqual(["Gesamt|40 %", "Claudes Etappe|1 / 2", expect.stringMatching(/^Du bist dran in\|~0:/)]);
+    expect(work(p).textContent).toContain("Dann brauche ich dich: Key kopieren");
   });
 
-  test("minutes appear only once Claude's own pace is known", () => {
-    const p = page({ plan: ROUTE.slice(2) });
-    expect(work(p).textContent).not.toMatch(/Min\./);
+  test("the countdown follows Claude's estimate, then its real pace, and never claims to be exact", () => {
+    const p = page({ plan: [own("1", { secs: 30 }), own("2", { secs: 60 }), step("3", { why: "login", hold: true })] });
+    const time = () => cells(p)[2];
+    expect(time()).toBe("Du bist dran in|~1:30");
     const at = Date.now();
-    p.w.Date.now = () => at + 100_000;
-    MARK(p, "4");
-    expect(work(p).textContent).toContain("(ca. 2 Min.)");
+    p.w.Date.now = () => at + 60_000; // twice as long as thought
+    MARK(p, "2");
+    expect(time()).toMatch(/~(2:0[0-3]|1:59)$/);
+    p.w.Date.now = () => at + 60_000 + 110_000;
+    MARK(p, "2");
+    expect(time()).toMatch(/~0:(09|10)$/);
+    p.w.Date.now = () => at + 60_000 + 130_000;
+    MARK(p, "2");
+    expect(time()).toBe("Du bist dran in|gleich");
+  });
+
+  test("what is far off gets a clock time, and a long wait is no sign of a dead Claude", async () => {
+    const p = page({ plan: [own("1", { secs: 1800 }), step("2", { why: "login", hold: true })] });
+    expect(cells(p)[2]).toMatch(/^Du bist dran\|~\d{1,2}:\d\d Uhr$/);
+    const at = Date.now();
+    p.w.Date.now = () => at + 600_000;
+    await until(() => label(p) === "Claude wartet");
+    expect(p.w.document.title).toMatch(/^⏳ ~\d{1,2}:\d\d Uhr/);
+  });
+
+  test("the states tell sent, read, at work and thinking apart", async () => {
+    const p = page({ plan: ROUTE });
+    MARK(p, "2");
+    expect(cells(p, ".panel").slice(0, 2)).toEqual(["Gesamt|20 %", "Dein Einsatz|1 / 2"]);
+    expect(cells(p, ".panel")[2]).toMatch(/^Danach Pause\|~0:/);
+    p.btn("Weiter").click();
+    p.btn("Trotzdem weiter").click();
+    expect(label(p)).toBe("Abgeschickt");
+    const at = Date.now();
+    p.w.Date.now = () => at + 2_000;
+    await p.poll();
+    await until(() => label(p) === "Claude prüft");
+    MARK(p, "3");
+    expect(label(p)).toBe("Claude arbeitet");
+    p.w.Date.now = () => at + 12_000;
+    await until(() => label(p) === "Claude überlegt");
   });
 
   test("the panel comes up by itself when the person is needed, and says why", () => {
@@ -505,6 +543,7 @@ describe("Claude's own steps", () => {
     expect(validatePlan([step("1", { why: undefined, hold: true })]).join()).toContain("what keeps Claude from doing it");
     expect(validatePlan([step("1", { why: "bequem", hold: true })]).join()).toContain("why must be one of");
     expect(validatePlan([own("1", { hold: true })]).join()).toContain("hold has no place");
+    expect(validatePlan([own("1", { secs: 90 }), step("2", { secs: 5, hold: true })]).join()).toContain("secs is Claude's own estimate");
     expect(validatePlan([{ ...own("1"), by: "user" }]).join()).toContain('by must be "claude"');
   });
 
