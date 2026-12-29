@@ -1,6 +1,6 @@
 /**
  * @script web-guide-overlay
- * @version 2.0.0
+ * @version 2.1.0
  * @plugin devops
  * @description In-page overlay for /auto-guide. Injected verbatim via the
  *   Claude-in-Chrome javascript_tool into a third-party page. Renders a
@@ -27,7 +27,7 @@
   var nativeObjectCreate = Object.create;
   var nativeDefineProperty = Object.defineProperty;
 
-  var VERSION = "2.0.0";
+  var VERSION = "2.1.0";
   // AUD-C007: per-guide channel token, substituted by `web-guide.js payload
   // inject` (32 hex chars). setStep()/wait() must pass it and every event
   // echoes it, so a page script can neither push steps nor steal events.
@@ -142,6 +142,23 @@
   // dying with the document, and the next one in the chain brings the panel back.
   var leavingAt = 0, LEAVING_MS = 8000;
 
+  // A step with `by: "claude"` is one Claude does on the page itself: no panel,
+  // only the small work display with the distance to the next step of the person.
+  var paused = false, lastTouch = Date.now(), workTimer = null, attention = false;
+  // How long Claude's own steps took so far: the only basis for the time shown.
+  var stepAt = Date.now(), tookMs = 0, tookN = 0;
+  var WORK_STALE_MS = 120000; // no sign of Claude for this long: stop claiming it works
+  var TITLE_MARK = "👉 Du bist dran";
+  // Why a step cannot be Claude's. Shown to the person above the instruction.
+  var WHY_TEXT = Object.assign(nativeObjectCreate(null), {
+    login: "Zugangsdaten gibt Claude nie ein – das machst nur du.",
+    code: "Codes und Mensch-Prüfungen sind nur für dich.",
+    payment: "Zahlungsdaten und Käufe bleiben bei dir.",
+    secret: "Schlüssel kopierst nur du – Claude liest sie nicht von der Seite.",
+    blocked: "Diese Stelle ist für Claude gesperrt.",
+    decision: "Das entscheidest du.",
+  });
+
   function isNum(n) {
     return typeof n === "number" && isFinite(n);
   }
@@ -182,7 +199,9 @@
     if (typeof step.id !== "string" || !step.id) return null;
     if (!Number.isInteger(step.index) || step.index < 1) return null;
     if (!Number.isInteger(step.total) || step.total < 1) return null;
-    if (typeof step.title !== "string" || typeof step.text !== "string") return null;
+    if (step.by !== undefined && step.by !== "claude") return null;
+    if (step.why !== undefined && !WHY_TEXT[step.why]) return null;
+    if (typeof step.title !== "string" || (typeof step.text !== "string" && !(step.by && step.text === undefined))) return null;
     if (step.done !== undefined && typeof step.done !== "boolean") return null;
     if (step.location !== undefined && typeof step.location !== "string") return null;
     if (step.note !== undefined && (typeof step.note !== "string" || step.note.length > 400)) return null;
@@ -191,7 +210,9 @@
     if (step.expect !== undefined && !isValidExpect(step.expect)) return null;
     if (step.hold !== undefined && typeof step.hold !== "boolean") return null;
     if (step.target !== undefined && !isValidTarget(step.target)) return null;
-    var out = { id: step.id, index: step.index, total: step.total, title: step.title, text: step.text };
+    var out = { id: step.id, index: step.index, total: step.total, title: step.title, text: step.text || "" };
+    if (step.by) out.by = step.by;
+    if (step.why) out.why = step.why;
     if (step.done !== undefined) out.done = step.done;
     if (step.location !== undefined) out.location = step.location;
     if (step.note !== undefined) out.note = step.note;
@@ -249,6 +270,12 @@
         }
         collapsed = !!saved.collapsed;
         edgeTab = !!saved.edgeTab; // #516: "Guide ausblenden" edge-tab state
+        paused = !!saved.paused;
+        if (isNum(saved.stepAt)) stepAt = Math.min(saved.stepAt, Date.now());
+        if (isNum(saved.tookMs) && isNum(saved.tookN)) {
+          tookMs = Math.max(0, saved.tookMs);
+          tookN = Math.max(0, saved.tookN);
+        }
       }
     } catch {}
     try {
@@ -261,6 +288,7 @@
     try {
       sessionStorage.setItem(STORAGE_KEY, JSON.stringify({
         step: currentStep, collapsed, edgeTab, pos, ts: Date.now(),
+        paused, stepAt, tookMs, tookN,
         plan: plan || undefined, planPos, maxPos, rev: planRev, unmet: Object.keys(seenUnmet).map((k) => k.slice(1)),
       }));
     } catch {}
@@ -436,7 +464,26 @@
     ".status{font-size:12px;color:#666;display:flex;align-items:center;gap:6px;padding:0 12px 10px}",
     ".spin{width:12px;height:12px;border-radius:50%;border:2px solid #ccc;border-top-color:#6d28d9;animation:wgs .8s linear infinite}",
     "@keyframes wgs{to{transform:rotate(360deg)}}",
-    "@media(prefers-reduced-motion:reduce){.spin{animation:none}.prog i{transition:none}}",
+    "@media(prefers-reduced-motion:reduce){.spin,.work .orb::after,.work .needle,.work .track i{animation:none}.prog i,.work .track i{transition:none}}",
+    // Claude at work: no panel, nothing to click but "Anhalten". The box itself lets every click through.
+    ".work{position:fixed;width:320px;max-width:calc(100vw - 16px);pointer-events:none;background:#fff;color:#111;border-radius:14px;",
+    "  box-shadow:0 0 0 1px rgba(109,40,217,.25),0 8px 28px rgba(0,0,0,.28);padding:12px 14px;display:flex;gap:12px;",
+    "  font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:13px;line-height:1.4;overflow-wrap:anywhere}",
+    ".work .orb{position:relative;width:36px;height:36px;border-radius:50%;background:#6d28d9;color:#fff;flex:none;display:flex;align-items:center;justify-content:center}",
+    ".work .orb::after{content:'';position:absolute;inset:-4px;border-radius:50%;border:2px solid transparent;border-top-color:#a855f7;border-right-color:#a855f7;animation:wgs 1.4s linear infinite}",
+    ".work .needle{transform-origin:12px 12px;animation:wgn 2.8s ease-in-out infinite}",
+    "@keyframes wgn{0%,100%{transform:rotate(-35deg)}50%{transform:rotate(145deg)}}",
+    ".work .main{flex:1;min-width:0}",
+    ".work .now{font-weight:700;margin:0}",
+    ".work .left{color:#666;font-size:12px;margin:0}",
+    ".work .track{height:4px;border-radius:2px;background:#e9d5ff;margin:7px 0}",
+    ".work .track i{display:block;height:100%;min-width:4px;border-radius:2px;background:linear-gradient(90deg,#6d28d9,#a855f7,#6d28d9);background-size:200% 100%;",
+    "  transition:width 1s linear;animation:wgb 2s linear infinite}",
+    "@keyframes wgb{to{background-position:-200% 0}}",
+    ".work .end{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px}",
+    ".work .brand{margin-left:auto;font-size:10px;font-weight:700;letter-spacing:.08em;color:#6d28d9}",
+    ".work button.btn{pointer-events:auto;padding:4px 10px;font-size:12px;border-radius:6px}",
+    ".work.still .orb::after,.work.still .needle,.work.still .track i{animation:none}",
     ".tip{position:fixed;max-width:260px;padding:6px 10px;border-radius:8px;background:#fff;color:#111;border:1px solid #ddd;",
     "  box-shadow:0 6px 20px rgba(0,0,0,.25);font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:13px;line-height:1.45;pointer-events:auto}",
     ".tip[hidden]{display:none}",
@@ -454,6 +501,10 @@
     "  .panel{background:#1e1e24;scrollbar-color:#444 transparent}",
     "  .panel::-webkit-scrollbar-thumb{background:#444}",
     "  .tip{background:#1e1e24;color:#eee;border-color:#333}",
+    "  .work{background:#1e1e24;color:#eee}",
+    "  .work .left{color:#aaa}",
+    "  .work .brand{color:#c4b5fd}",
+    "  .work .track{background:#2e1065}",
     "  .foot{border-top-color:#333}",
     "  .secondary{background:#333;color:#eee}",
     "  input.f,textarea.f{background:#2a2a31;color:#eee;border-color:#444}",
@@ -500,23 +551,27 @@
   // Built with createElementNS — Trusted Types blocks an innerHTML SVG string.
   var SVG_NS = "http://www.w3.org/2000/svg";
   var fabIcon = mk("span", "fab-icon");
-  var iconSvg = document.createElementNS(SVG_NS, "svg");
-  iconSvg.setAttribute("width", "24");
-  iconSvg.setAttribute("height", "24");
-  iconSvg.setAttribute("viewBox", "0 0 24 24");
-  iconSvg.setAttribute("fill", "none");
-  iconSvg.setAttribute("stroke", "currentColor");
-  iconSvg.setAttribute("stroke-width", "1.8");
-  iconSvg.setAttribute("aria-hidden", "true");
-  var iconCircle = document.createElementNS(SVG_NS, "circle");
-  iconCircle.setAttribute("cx", "12");
-  iconCircle.setAttribute("cy", "12");
-  iconCircle.setAttribute("r", "9");
-  iconSvg.appendChild(iconCircle);
-  var iconPoly = document.createElementNS(SVG_NS, "polygon");
-  iconPoly.setAttribute("points", "14.5,9.5 12,12 9.5,14.5 12,12");
-  iconSvg.appendChild(iconPoly);
-  fabIcon.appendChild(iconSvg);
+  function compass(needleCls) {
+    var iconSvg = document.createElementNS(SVG_NS, "svg");
+    iconSvg.setAttribute("width", "24");
+    iconSvg.setAttribute("height", "24");
+    iconSvg.setAttribute("viewBox", "0 0 24 24");
+    iconSvg.setAttribute("fill", "none");
+    iconSvg.setAttribute("stroke", "currentColor");
+    iconSvg.setAttribute("stroke-width", "1.8");
+    iconSvg.setAttribute("aria-hidden", "true");
+    var iconCircle = document.createElementNS(SVG_NS, "circle");
+    iconCircle.setAttribute("cx", "12");
+    iconCircle.setAttribute("cy", "12");
+    iconCircle.setAttribute("r", "9");
+    iconSvg.appendChild(iconCircle);
+    var iconPoly = document.createElementNS(SVG_NS, "polygon");
+    iconPoly.setAttribute("points", "14.5,9.5 12,12 9.5,14.5 12,12");
+    if (needleCls) iconPoly.setAttribute("class", needleCls);
+    iconSvg.appendChild(iconPoly);
+    return iconSvg;
+  }
+  fabIcon.appendChild(compass());
   fabButton.appendChild(fabIcon);
   var badge = mk("span", "badge");
   fabButton.appendChild(badge);
@@ -644,6 +699,133 @@
   shadow.appendChild(edgeTabBtn);
 
 
+  var work = mk("div", "work");
+  work.style.display = "none";
+  shadow.appendChild(work);
+  var workNow = null, workLeft = null, workBar = null;
+
+  // The stretch of Claude's own steps around the current one.
+  function leg() {
+    var from = planPos, to = planPos;
+    while (from > 0 && plan[from - 1].by) from--;
+    while (to < plan.length && plan[to].by) to++;
+    return { from: from, to: to, next: plan[to] || null };
+  }
+  function inWork() {
+    return !!(currentStep && currentStep.by);
+  }
+  function workStale() {
+    return !listenerLive() && Date.now() - lastTouch > WORK_STALE_MS;
+  }
+  // An estimate and worded as one: steps are counted, minutes only appear once
+  // Claude's own pace in this guide is known, and the bar never fills up early.
+  function tickWork() {
+    clearTimeout(workTimer);
+    workTimer = null;
+    if (!inWork() || !workLeft || destroyed) return;
+    var l = plan ? leg() : { from: 0, to: 1, next: null };
+    var at = plan ? planPos : 0;
+    var spent = Date.now() - stepAt;
+    var pace = tookN ? tookMs / tookN : 0;
+    var open = l.to - at;
+    var aborted = sentFlag && lastSentType === "abort";
+    var stale = !paused && workStale();
+    var goal = l.next ? "dann brauche ich dich: " + l.next.title : "dann ist alles erledigt";
+    var rest = open > 1 ? "Noch etwa " + open + " Schritte" : "Letzter Schritt";
+    if (pace) {
+      var ms = pace * open - Math.min(spent, pace * 0.9);
+      rest += ms < 45000 ? " (unter 1 Min.)" : " (ca. " + Math.ceil(ms / 60000) + " Min.)";
+    }
+    var text = aborted ? "Abbruch gesendet – Claude beendet den Guide."
+      : paused ? "Angehalten. Claude macht nichts, bis du auf „Weiter“ klickst."
+      : stale ? "Claude meldet sich gerade nicht – schreib im Chat „weiter“."
+      : rest + ", " + goal;
+    if (workLeft.textContent !== text) workLeft.textContent = text;
+    work.className = "work" + (paused || stale || aborted ? " still" : "");
+    var share = (at - l.from + 0.9 * (1 - Math.exp(-spent / (pace || 15000)))) / (l.to - l.from);
+    if (!paused && !stale && !aborted) workBar.style.width = Math.round(share * 100) + "%";
+    workTimer = setTimeout(tickWork, 1000);
+  }
+  function tellClaude(type) {
+    queueEvent({ type: type, stepId: currentStep.id, url: window.location.href, ts: Date.now() });
+  }
+  function renderWork() {
+    clearEl(work);
+    var orb = mk("div", "orb");
+    orb.setAttribute("aria-hidden", "true");
+    orb.appendChild(compass("needle"));
+    work.appendChild(orb);
+    var main = mk("div", "main");
+    workNow = mk("p", "now", "Claude arbeitet: " + currentStep.title);
+    workNow.setAttribute("role", "status");
+    main.appendChild(workNow);
+    if (currentStep.note) {
+      var noteEl = mk("p", "left");
+      appendFormatted(noteEl, "💬 " + currentStep.note);
+      main.appendChild(noteEl);
+    }
+    var track = mk("div", "track");
+    track.setAttribute("aria-hidden", "true");
+    workBar = mk("i");
+    track.appendChild(workBar);
+    main.appendChild(track);
+    workLeft = mk("p", "left");
+    main.appendChild(workLeft);
+    var end = mk("div", "end");
+    if (paused) {
+      end.appendChild(makeButton("Weiter", "primary", function () {
+        paused = false;
+        tellClaude("resume");
+        render();
+        saveState();
+      }));
+      end.appendChild(makeButton("Guide abbrechen", "secondary", function () {
+        paused = false;
+        lastSentType = "abort";
+        sentFlag = true;
+        tellClaude("abort");
+        render();
+        saveState();
+      }));
+    } else if (!sentFlag) {
+      end.appendChild(makeButton("Anhalten", "secondary", function () {
+        paused = true;
+        tellClaude("pause");
+        render();
+        saveState();
+      }));
+    }
+    end.appendChild(mk("span", "brand", "DevOps"));
+    main.appendChild(end);
+    work.appendChild(main);
+    work.style.display = "flex";
+    applyPosition();
+    tickWork();
+  }
+  function positionWork() {
+    var w = work.offsetWidth || 320, h = work.offsetHeight || 110;
+    work.style.right = Math.round(clampNum(pos.right, 8, (window.innerWidth || 800) - w - 8)) + "px";
+    work.style.bottom = Math.round(clampNum(pos.bottom, 8, (window.innerHeight || 600) - h - 8)) + "px";
+  }
+  // Books the time of a finished step of Claude's and marks the tab's title when
+  // the person is needed: while Claude works they are usually somewhere else.
+  function handOver(prev, next) {
+    if (prev && next && prev.id === next.id) return;
+    if (prev && prev.by) {
+      tookMs += Math.max(0, Date.now() - stepAt);
+      tookN++;
+    }
+    stepAt = Date.now();
+    attention = !!(prev && prev.by && next && !next.by);
+    markTitle();
+  }
+  function markTitle() {
+    if (attention && !document.hidden && document.hasFocus()) attention = false;
+    var marked = String(document.title).indexOf(TITLE_MARK) === 0;
+    if (attention && !marked) document.title = TITLE_MARK + " · " + document.title;
+    else if (!attention && marked) document.title = document.title.slice(TITLE_MARK.length).replace(/^ ·\s*/, "");
+  }
+
   // A frame around the control the step names, so nobody has to search for it.
   // It only marks: the overlay never clicks, and an ambiguous label marks nothing.
   var ring = mk("div", "ring");
@@ -672,7 +854,7 @@
     if (hits.length === 1) targetEl = hits[0];
   }
   function placeRing() {
-    var r = targetEl && targetEl.isConnected && !edgeTab ? targetEl.getBoundingClientRect() : null;
+    var r = targetEl && targetEl.isConnected && (!edgeTab || inWork()) ? targetEl.getBoundingClientRect() : null;
     var vh = window.innerHeight || 600;
     var where = !r ? "" : r.bottom < 0 ? "↑ Weiter oben auf der Seite" : r.top > vh ? "↓ Weiter unten auf der Seite" : "";
     if (whereEl) {
@@ -693,7 +875,7 @@
     if (ring.hidden || !targetEl || movedFor === currentStep.id) return;
     var t = targetEl.getBoundingClientRect();
     var covered = function () {
-      return [panel, fabButton].some(function (el) {
+      return [panel, fabButton, work].some(function (el) {
         var r = el.getBoundingClientRect();
         return r.width > 0 && r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top;
       });
@@ -809,6 +991,7 @@
     fabButton.style.right = pos.right + "px";
     fabButton.style.bottom = pos.bottom + "px";
     positionPanel();
+    positionWork();
   }
 
   var INTERACTIVE_TAGS = ["BUTTON", "INPUT", "TEXTAREA", "SELECT", "A"];
@@ -869,7 +1052,7 @@
   }
   function onResize() {
     onScroll();
-    if (edgeTab) applyEdgeTabPosition();
+    if (edgeTab && !inWork()) applyEdgeTabPosition();
     else applyPosition();
   }
 
@@ -1087,7 +1270,8 @@
     maxPos = Math.max(maxPos, p);
     metTicks = 0;
     targetEl = null;
-    openStep(plan[p], auto);
+    // The panel comes back into view when the person is needed after Claude's own steps.
+    openStep(plan[p], auto && !(currentStep && currentStep.by && !plan[p].by));
     findTarget();
     placeRing();
     uncoverTarget();
@@ -1100,12 +1284,19 @@
     var skipped = [];
     while (to < plan.length && !isGate(plan[to]) && provenDone(plan[to], text)) skipped.push(plan[to++].id);
     if (skipped.length) setOwn(evt, "skipped", skipped);
+    if (to >= plan.length && currentStep.by) { // Claude's own last step: it knows, nobody has to be told
+      setOwn(evt, "quiet", true);
+      queueEvent(evt);
+      return;
+    }
     if (isGate(plan[planPos]) || to >= plan.length) {
       deliverEvent(evt);
       return;
     }
     setOwn(evt, "now", plan[to].id);
-    if (auto || (!evt.forced && isMet(plan[from], text))) setOwn(evt, "quiet", true);
+    // Claude takes over again: that has to wake it, however clear the proof is.
+    var takesOver = plan[to].by && !currentStep.by;
+    if (!takesOver && (auto || (!evt.forced && isMet(plan[from], text)))) setOwn(evt, "quiet", true);
     doneNotice = "✓ Erledigt: " + currentStep.title;
     showPos(to, auto);
     queueEvent(evt); // last: a waiting poll() answers with the new step as `at`
@@ -1113,7 +1304,9 @@
 
   function planNext(evt) {
     if (planPos < maxPos) { // looking back: Weiter only turns the page
-      showPos(planPos + 1);
+      var on = planPos + 1;
+      while (on < maxPos && plan[on].by) on++;
+      showPos(on);
       return;
     }
     if (isGate(currentStep)) {
@@ -1145,6 +1338,7 @@
     clearTimeout(watchTimer);
     watchTimer = null;
     if (!plan || destroyed) return;
+    markTitle();
     var cost = 0;
     if (!document.hidden && currentStep && planPos === maxPos) {
       var began = Date.now();
@@ -1284,6 +1478,8 @@
     confirmBtns = [];
     if (collapsed || edgeTab) abortConfirm = false;
     clearHeartbeat();
+    clearTimeout(workTimer);
+    work.style.display = "none";
 
     // #608: no step yet — a fresh inject, above all on a new origin where the
     // per-origin sessionStorage has nothing to restore. The FAB stays visible
@@ -1301,6 +1497,13 @@
       fabButton.style.opacity = ".7"; // muted: waiting, not actionable
       badge.textContent = "…";
       fabTip.textContent = FAB_LOADING_TEXT;
+      return;
+    }
+    if (currentStep.by) {
+      hideFabTip();
+      hideLinkTip();
+      fabButton.style.display = panel.style.display = edgeTabBtn.style.display = "none";
+      renderWork();
       return;
     }
     fabButton.setAttribute("aria-label", "Claude Guide");
@@ -1426,6 +1629,8 @@
       titleEl.id = titleId;
       body.appendChild(titleEl);
 
+      if (currentStep.why) body.appendChild(mk("p", "auto", WHY_TEXT[currentStep.why]));
+
       var textEl = mk("p", "x");
       appendFormatted(textEl, currentStep.text || "");
       body.appendChild(textEl);
@@ -1533,7 +1738,7 @@
         body.appendChild(whereEl);
       }
       var coming = plan && plan[planPos + 1];
-      if (coming) body.appendChild(mk("p", "auto", "Danach: " + coming.title));
+      if (coming) body.appendChild(mk("p", "auto", (coming.by ? "Danach macht Claude weiter: " : "Danach: ") + coming.title));
 
       input = currentStep.input;
       var readValue = function () {
@@ -1655,10 +1860,12 @@
       }
       foot.appendChild(helpBtn);
       activeBtns.push(helpBtn);
-      if (plan && planPos > 0) {
+      var back = plan ? planPos - 1 : -1;
+      while (back >= 0 && plan[back].by) back--; // Claude's steps have no page to turn back to
+      if (back >= 0) {
         foot.appendChild(makeButton("Zurück", "secondary", function () {
           doneNotice = "";
-          showPos(planPos - 1);
+          showPos(back);
         }));
       }
     }
@@ -1726,7 +1933,7 @@
   }
 
   function toggleFab() {
-    if (!currentStep) return; // #608: loading FAB — nothing to expand yet
+    if (!currentStep || currentStep.by) return; // #608: loading FAB — nothing to expand yet
     collapsed = !collapsed;
     abortConfirm = false;
     render(!collapsed);
@@ -1943,6 +2150,7 @@
     if (!auto) collapsed = edgeTab = false;
     savedValues = {};
     savedChecklist = [];
+    handOver(currentStep, step);
     currentStep = step;
     clearHeartbeat();
     render(!auto && focusIsFreeForOverlay());
@@ -1978,6 +2186,7 @@
     var ans = nativeObjectCreate(null);
     setOwn(ans, "type", wake ? "events" : "timeout");
     setOwn(ans, "at", currentStep ? currentStep.id : null);
+    if (paused) setOwn(ans, "paused", true);
     if (targetState && targetState !== "found") setOwn(ans, "target", targetState);
     if (list.length) {
       setOwn(ans, "events", list);
@@ -2027,9 +2236,29 @@
       if (!authorized(token)) return "bad-token";
       var p = !plan ? -1 : id ? plan.findIndex((x) => x.id === id) : planPos + 1;
       if (p < 0 || p >= plan.length) return "no-such-step";
+      lastTouch = Date.now();
+      // Already there and nothing sent: keep what the person typed.
+      if (p === planPos && p === maxPos && currentStep.id === plan[p].id && !sentFlag) return "ok";
       doneNotice = "✓ Geprüft: " + currentStep.title;
       planPos = maxPos = p;
       showPos(p);
+      return "ok";
+    },
+    // Between two of Claude's own actions: "I am at this step now". Never turns
+    // the route back (the page may have proven more already). An answer other than
+    // "ok" means the person wants something first - the bundle throws it, which
+    // ends the running browser_batch before its next click.
+    mark: function (id, token) {
+      if (!authorized(token)) return "bad-token";
+      var p = plan ? plan.findIndex((x) => x.id === id) : -1;
+      if (p < 0) return "no-such-step";
+      lastTouch = Date.now();
+      if (paused || eventQueue.some((e) => !e.quiet && (!e.handed || e.type === "abort"))) return pollAnswer(false);
+      if (p > planPos) {
+        doneNotice = "";
+        maxPos = p;
+        showPos(p);
+      } else if (inWork()) tickWork();
       return "ok";
     },
     // Claude's answer to a question, on whatever step the person is now.
@@ -2052,7 +2281,7 @@
       if (!authorized(token)) return Promise.resolve('{"type":"bad-token"}');
       noListenerAtClick = sleeping = awaitingResponse = false;
       pingedAt = 0;
-      lastPoll = Date.now();
+      lastPoll = lastTouch = Date.now();
       if (pendingWaiter) {
         var stale = pendingWaiter;
         pendingWaiter = null;
@@ -2075,7 +2304,7 @@
         var timer = null;
         var waiter = function (raw) {
           clearTimeout(timer);
-          lastPoll = Date.now();
+          lastPoll = lastTouch = Date.now();
           resolve(typeof raw === "string" ? raw : raw ? nativeStringify(raw) : pollAnswer(n));
         };
         waiter.poll = true;
@@ -2089,6 +2318,7 @@
     },
     setStep: function (step, token) {
       if (!authorized(token)) return "bad-token"; // AUD-C007
+      lastTouch = Date.now();
       if (plan) {
         step = sanitizeStep(step);
         if (!step) return "invalid-step";
@@ -2129,6 +2359,7 @@
       awaitingResponse = false; // Claude just sent us something — it isn't waiting any more
       sleeping = false;
       pingedAt = 0;
+      handOver(currentStep, step);
       currentStep = step;
       if (isNewStep) {
         noListenerAtClick = false;
@@ -2250,6 +2481,8 @@
         stepId: currentStep ? currentStep.id : null,
         collapsed,
         edgeTab, // #516
+        working: inWork(),
+        paused,
         queued: eventQueue.length,
         url: window.location.href,
         // #529: lets the skill detect and drain a stranded event after a CDP
@@ -2291,6 +2524,10 @@
       });
       clearHeartbeat();
       clearTimeout(watchTimer);
+      clearTimeout(workTimer);
+      attention = paused = false;
+      markTitle();
+      tookMs = tookN = 0;
       plan = null;
       planPos = maxPos = -1;
       seenUnmet = {};

@@ -36,7 +36,8 @@ const SRC = fs.readFileSync(SRC_PATH, "utf8");
 // Raised to 100 KB for the planned route (2.0.0). The normal way in no longer
 // types the source at all: `web-guide.js plan` writes a file the browser loads.
 // Raised to 104 KB for following a site's native modal dialog (dock()).
-const MAX_BYTES = 104 * 1024;
+// Raised to 120 KB for the work display: Claude operates the site itself (2.1.0).
+const MAX_BYTES = 120 * 1024;
 const MAX_LINE_LENGTH = 200;
 
 // ---- minimal fake DOM, just enough to execute the overlay source ----
@@ -229,8 +230,8 @@ describe("web-guide-overlay — shape", () => {
     expect(() => new vm.Script(SRC)).not.toThrow();
   });
 
-  test("defines VERSION 2.0.0, setStep/wait/state/destroy, and touches sessionStorage", () => {
-    expect(SRC).toMatch(/VERSION\s*=\s*["']2.0.0["']/);
+  test("defines VERSION 2.1.0, setStep/wait/state/destroy, and touches sessionStorage", () => {
+    expect(SRC).toMatch(/VERSION\s*=\s*["']2.1.0["']/);
     expect(SRC).toMatch(/defineProperty\(window, "claudeGuide"/);
     expect(SRC).toMatch(/setStep\s*:/);
     expect(SRC).toMatch(/wait\s*:/);
@@ -261,7 +262,7 @@ describe("web-guide-overlay — execution", () => {
     const result = run(sandbox);
     expect(result).toBe("injected");
     expect(sandbox.window.claudeGuide).toBeTruthy();
-    expect(sandbox.window.claudeGuide.version).toBe("2.0.0");
+    expect(sandbox.window.claudeGuide.version).toBe("2.1.0");
     expect(typeof sandbox.window.claudeGuide.setStep).toBe("function");
     expect(typeof sandbox.window.claudeGuide.wait).toBe("function");
     expect(typeof sandbox.window.claudeGuide.state).toBe("function");
@@ -278,7 +279,7 @@ describe("web-guide-overlay — execution", () => {
   test("state() reports version, stepId, collapsed, queued, url", () => {
     run(sandbox);
     const s = sandbox.window.claudeGuide.state();
-    expect(s).toMatchObject({ version: "2.0.0", stepId: null, queued: 0 });
+    expect(s).toMatchObject({ version: "2.1.0", stepId: null, queued: 0 });
     expect(s.url).toBe("https://example.test/page");
   });
 
@@ -1159,7 +1160,7 @@ describe("web-guide-overlay — loading FAB without a step (#608)", () => {
 
 describe("web-guide-overlay — app-styled FAB tooltip (ui-defaults.md R0/R1)", () => {
   test("the FAB has no native title, but a role=tooltip bubble in the overlay's own style", () => {
-    expect(SRC).not.toMatch(/\.title\s*=(?!=)/);
+    expect(SRC).not.toMatch(/(?<!document)\.title\s*=(?!=)/);
     expect(SRC).not.toMatch(/setAttribute\("title"/);
     expect(SRC).toMatch(/fabTip\.setAttribute\("role", "tooltip"\)/);
     expect(SRC, "Label tier: the tip is the FAB's only visible name").toMatch(/setTimeout\(showFabTip, 500\)/);

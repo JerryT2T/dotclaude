@@ -18,7 +18,7 @@ const CLI = path.join(__dirname, "web-guide.js");
 const SRC = fs.readFileSync(path.join(__dirname, "web-guide-overlay.js"), "utf8");
 const TOKEN = "0123456789abcdef0123456789abcdef";
 
-const step = (id, extra) => ({ id, index: Number(id), total: 5, title: `Schritt ${id}`, text: `Mach **${id}**.`, ...extra });
+const step = (id, extra) => ({ id, index: Number(id), total: 5, title: `Schritt ${id}`, text: `Mach **${id}**.`, why: "decision", ...extra });
 const PLAN = [
   step("1", { expect: { url: "/settings" } }),
   step("2", { expect: { text: ["Neuer Key", "New key"] } }),
@@ -331,6 +331,142 @@ describe("page changes", () => {
   });
 });
 
+// Claude operates the site; the panel only comes up for what is the person's.
+describe("Claude's own steps", () => {
+  const own = (id, extra) => ({ id, index: Number(id), total: 5, title: `Claude ${id}`, by: "claude", ...extra });
+  const ROUTE = [
+    own("1", { expect: { url: "/login" } }),
+    step("2", { why: "login", title: "Einloggen", expect: { url: "/home" } }),
+    own("3"),
+    own("4", { expect: { text: "Key created" } }),
+    step("5", { why: "secret", title: "Key kopieren", input: { type: "secret", name: "api_key", label: "API-Key" } }),
+  ];
+  const work = (p) => p.shadow().querySelector(".work");
+  const shown = (el) => el.style.display !== "none";
+  const MARK = (p, id) => p.start(TOKEN, id);
+
+  test("show the work display instead of the panel, with the distance to the next stop", () => {
+    const p = page({ plan: ROUTE });
+    expect(shown(work(p))).toBe(true);
+    expect(shown(p.shadow().querySelector(".panel"))).toBe(false);
+    expect(shown(p.shadow().querySelector(".fab"))).toBe(false);
+    expect(work(p).textContent).toContain("Claude arbeitet: Claude 1");
+    expect(work(p).textContent).toContain("Letzter Schritt, dann brauche ich dich: Einloggen");
+    expect(work(p).querySelector(".brand").textContent).toBe("DevOps");
+    expect(p.api.state().working).toBe(true);
+    MARK(p, "3");
+    expect(work(p).textContent).toContain("Noch etwa 2 Schritte");
+    expect(work(p).textContent).toContain("dann brauche ich dich: Key kopieren");
+  });
+
+  test("minutes appear only once Claude's own pace is known", () => {
+    const p = page({ plan: ROUTE.slice(2) });
+    expect(work(p).textContent).not.toMatch(/Min\./);
+    const at = Date.now();
+    p.w.Date.now = () => at + 100_000;
+    MARK(p, "4");
+    expect(work(p).textContent).toContain("(ca. 2 Min.)");
+  });
+
+  test("the panel comes up by itself when the person is needed, and says why", () => {
+    const p = page({ plan: ROUTE });
+    MARK(p, "2");
+    expect(shown(work(p))).toBe(false);
+    expect(shown(p.shadow().querySelector(".panel"))).toBe(true);
+    expect(p.shadow().querySelector(".panel").textContent).toContain("Zugangsdaten gibt Claude nie ein");
+    expect(p.shadow().querySelector(".panel").textContent).toContain("Danach macht Claude weiter: Claude 3");
+    expect(p.w.document.title).toContain("Du bist dran");
+  });
+
+  test("a step of the person that the page proves done wakes Claude", async () => {
+    const p = page({ plan: ROUTE, url: "https://site.example/home" });
+    MARK(p, "2");
+    p.btn("Weiter").click();
+    expect(p.id()).toBe("3");
+    expect(shown(work(p))).toBe(true);
+    const r = await p.poll();
+    expect(r.type).toBe("events");
+    expect(r.events[0]).toMatchObject({ type: "next", stepId: "2", now: "3" });
+    expect(p.w.document.title).not.toContain("Du bist dran");
+  });
+
+  test("Claude's step proven by the page moves on without waking it, MARK never turns back", async () => {
+    const p = page({ plan: ROUTE.slice(2) });
+    MARK(p, "4");
+    await unmetOnRecord(p, "4");
+    p.show("<h2>Key created</h2>");
+    await until(() => p.id() === "5");
+    expect((await p.poll()).type).toBe("timeout");
+    const field = p.shadow().querySelector("input.f");
+    field.value = "halb";
+    field.dispatchEvent(new p.w.Event("input"));
+    expect(MARK(p, "4")).toBe("already-injected");
+    expect(MARK(p, "5")).toBe("already-injected");
+    expect(p.api.go("5", TOKEN)).toBe("ok");
+    expect(p.shadow().querySelector("input.f").value).toBe("halb");
+  });
+
+  test("Anhalten stops the running batch at the next MARK, also after a page change", async () => {
+    const p = page({ plan: ROUTE.slice(2) });
+    p.btn("Anhalten").click();
+    expect(work(p).textContent).toContain("Angehalten");
+    expect(() => MARK(p, "4")).toThrow(/GUIDE .*"pause"/);
+    expect(p.id()).toBe("3");
+    const r = await p.poll();
+    const next = page({ plan: ROUTE.slice(2), session: p.session() });
+    await next.poll(0, r.events[0].ts);
+    expect(() => MARK(next, "4")).toThrow(/"paused":true/);
+    next.btn("Weiter").click();
+    const on = await next.poll();
+    expect(on.events.map((e) => e.type)).toEqual(["resume"]);
+    MARK(next, "4");
+    expect(next.id()).toBe("4");
+  });
+
+  test("an abort keeps stopping Claude, however often it was read", async () => {
+    const p = page({ plan: ROUTE.slice(2) });
+    p.btn("Anhalten").click();
+    p.btn("Guide abbrechen").click();
+    expect((await p.poll()).events.map((e) => e.type)).toEqual(["pause", "abort"]);
+    expect(() => MARK(p, "4")).toThrow(/"abort"/);
+    expect(() => MARK(p, "4")).toThrow(/"abort"/);
+    expect(p.btn("Anhalten")).toBeUndefined();
+  });
+
+  test("the display does not claim work when Claude has gone silent", async () => {
+    const p = page({ plan: ROUTE.slice(2) });
+    const at = Date.now();
+    p.w.Date.now = () => at + 130_000;
+    await until(() => work(p).textContent.includes("meldet sich gerade nicht"));
+    expect(work(p).className).toContain("still");
+    MARK(p, "4");
+    expect(work(p).className).not.toContain("still");
+  });
+
+  test("Zurück skips Claude's steps", () => {
+    const p = page({ plan: ROUTE });
+    MARK(p, "5");
+    p.btn("Zurück").click();
+    expect(p.id()).toBe("2");
+    p.btn("Weiter").click();
+    expect(p.id()).toBe("5");
+  });
+
+  test("the plan names what keeps Claude from a step, and Claude's steps carry no panel fields", () => {
+    expect(validatePlan(ROUTE)).toEqual([]);
+    expect(validatePlan([step("1", { why: undefined, hold: true })]).join()).toContain("what keeps Claude from doing it");
+    expect(validatePlan([step("1", { why: "bequem", hold: true })]).join()).toContain("why must be one of");
+    expect(validatePlan([own("1", { hold: true })]).join()).toContain("hold has no place");
+    expect(validatePlan([{ ...own("1"), by: "user" }]).join()).toContain('by must be "claude"');
+  });
+
+  test("LOAD does not listen when Claude has the first step", () => {
+    const names = (o) => batches({ tab: 7, token: TOKEN, file: "f", ...o }).load.map((a) => a.name);
+    expect(names({ first: "1" })).toEqual(["javascript_tool", "read_page", "file_upload", "javascript_tool", "read_page"]);
+    expect(batches({ tab: 7, token: TOKEN, file: "f" }).mark.input.text).toBe(`(0,eval)(sessionStorage.wgS)("${TOKEN}","ID")`);
+  });
+});
+
 describe("web-guide.js plan", () => {
   test("validatePlan: every step says how it is recognised as done", () => {
     expect(validatePlan(PLAN)).toEqual([]);
@@ -357,7 +493,7 @@ describe("web-guide.js plan", () => {
       const token = /"([0-9a-f]{32})"/.exec(listen[0].input.text)[1];
       expect(fs.readFileSync(file, "utf8")).not.toContain(token);
       expect(JSON.stringify(load).length).toBeLessThan(2200); // 48 KB before
-      expect(run(["plan", "--tab", "7"]).stdout).toContain("LISTEN"); // the stored route again
+      expect(run(["plan", "--tab", "7"]).stdout).toBe(r.stdout.replace(JSON.stringify(load[0]) + ",", "")); // the stored route again
       expect(run(["plan", "-", "--tab", "x"], "[]").status).toBe(1);
       run(["guide", "clear"]);
       expect(fs.existsSync(file)).toBe(false);

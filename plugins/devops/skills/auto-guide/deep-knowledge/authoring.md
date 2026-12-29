@@ -1,7 +1,26 @@
 # Authoring Guide Steps
 
 How `/auto-guide` writes the route it puts into the panel, all steps at once. The Step schema itself
-is in [protocol.md](protocol.md); this file is about *content*.
+is in [protocol.md](protocol.md); this file is about *content*. Most steps are
+Claude's own; everything from "One step = one action" on is about the steps of the user's.
+
+## Claude's own steps
+
+- `title` is all the user reads while Claude works: what happens, as a short noun
+  phrase or infinitive („API-Keys öffnen“, „Workspace \"devops\" anlegen“), never a label path.
+- One step = one result on the page (a page opened, a form filled in and sent), about
+  10–60 s of work. Single clicks are no steps: the display counts steps, so equal-sized ones
+  keep „Noch etwa 3 Schritte“ honest. A longer route than thought → `setStep` the extra
+  step; do not let one step stand for five.
+- `expect` where the page shows the result; without it the step ends with the next MARK.
+- No `text` needed. No `target` unless it helps the user to see what Claude is about to use.
+
+## A step of the user's says why
+
+`why` is one of `login`, `code`, `payment`, `secret`, `blocked`, `decision` (SKILL.md
+Step 2). Can Claude do part of the screen? Then it does that part first: it fills in the
+name and scopes, the user only copies the key. Never let a stop begin with work Claude
+could have done before it.
 
 ## One step = one action = one verification
 
@@ -73,10 +92,8 @@ reason to drop the chip: order the actions instead — paste the secret first,
 then copy the key name — or put the chip values in the step before the secret
 is copied.
 
-**The user always submits.** Enter, Submit, Create and every other page-side
-commit action belongs to the user. `copy` chips save a retype, never a click;
-Claude never fills or submits a form field on the target site (SKILL.md §
-Rules).
+**In a step of the user's the user submits.** Claude does not act on the page while
+that step is open. `copy` chips save a retype, never a click.
 
 ## Inputs — ask only for what the project needs
 
@@ -127,7 +144,7 @@ A question or remark from the comment field ("Brauche ich hier Admin-Rechte?",
 
 ## Login and redirects
 
-- Login is a normal step: "Logge dich ein.", `expect` = the address or the
+- Login is a step of the user's (`why: "login"`), shown only when the start page really asks for it: "Logge dich ein.", `expect` = the address or the
   account element after it. On the same site the panel comes back by itself; a
   login on **another origin** needs LOAD again there and once more on the way back
   (recovery.md § Another origin).
@@ -154,6 +171,8 @@ one step. Never ask what the page shows and never tell the user to click a butto
 whose dialog is already open.
 
 ## Final step
+
+Only when the user's own step was the last one (SKILL.md 5e).
 
 ```json
 { "id": "done", "index": 6, "total": 6, "title": "Fertig",
