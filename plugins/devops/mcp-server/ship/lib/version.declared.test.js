@@ -30,6 +30,26 @@ const DECLARED = [
   { path: "app.json", key: "expo.version" },
 ];
 
+describe("npm lock files", () => {
+  const lock = (v) => ({ name: "app", version: v, lockfileVersion: 3, packages: { "": { name: "app", version: v }, "node_modules/dep": { version: "0.85.0" } } });
+
+  test("the bump takes package-lock.json along, also one an earlier ship left behind", () => {
+    write("package-lock.json", JSON.stringify(lock("0.85.0"), null, 2) + "\n");
+    expect(updateVersionFiles("0.86.0", "0.86.1", dir)).toContainEqual({ file: "package-lock.json", updated: true });
+    const want = lock("0.86.1");
+    expect(read("package-lock.json")).toBe(JSON.stringify(want, null, 2) + "\n");
+  });
+
+  test("a lock file without a version, and a project without one, stay as they are", () => {
+    updateVersionFiles("0.86.0", "0.86.1", dir);
+    expect(fs.existsSync(path.join(dir, "package-lock.json"))).toBe(false);
+    const bare = '{"lockfileVersion":3,"packages":{"":{"name":"app"}}}';
+    write("package-lock.json", bare);
+    updateVersionFiles("0.86.1", "0.86.2", dir);
+    expect(read("package-lock.json")).toBe(bare);
+  });
+});
+
 describe("declared version files (#941)", () => {
   test("bump writes a pattern file and a JSON key; nothing else in the file moves", () => {
     const res = updateVersionFiles("0.86.0", "0.86.1", dir, DECLARED);

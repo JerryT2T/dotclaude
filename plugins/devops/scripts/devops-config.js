@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @script devops-config
- * @version 0.2.0
+ * @version 0.3.0
  * @plugin devops
  * @description Read and change the user-tunable plugin settings
  *   (hooks/lib/devops-config.js) — the tool Claude uses when a user says in
@@ -25,10 +25,12 @@ const cfg = require('../hooks/lib/devops-config');
 const { isCloud } = require('../hooks/lib/environment');
 const { lost } = require('../hooks/lib/cloud-profile');
 
-/** Cloud container: only the global thread location has a place that survives (the repo's cloud profile). */
+/** Cloud container: the global settings that have a place that survives (key in the repo's cloud profile). */
+const CLOUD_KEYS = { 'threadLocation.default': 'threadLocation', 'threadEffort.mode': 'threadEffort' };
+
 function cloudStore(key, value, args) {
-  if (key !== 'threadLocation.default' || args.scope !== 'global') fail(lost(`${key} (${args.scope})`));
-  process.stdout.write(require('./cloud-profile').save(`threadLocation=${value}`, { cwd: args.cwd }) + '\n');
+  if (!CLOUD_KEYS[key] || args.scope !== 'global') fail(lost(`${key} (${args.scope})`));
+  process.stdout.write(require('./cloud-profile').save(`${CLOUD_KEYS[key]}=${value}`, { cwd: args.cwd }) + '\n');
 }
 
 /**

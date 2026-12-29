@@ -537,7 +537,7 @@ export async function handler(params) {
       versionOk = result.consistent;
       versionMismatches = result.mismatches;
       if (!versionOk) {
-        errors.push(`Version mismatch: ${versionMismatches.map(m => m.file).join(", ")}`);
+        errors.push(`Version mismatch: ${versionMismatches.map(m => `${m.file} (${m.found ?? "no version"}, expected ${m.expected})`).join(", ")}`);
       }
     }
     checks.push({ name: "version-consistent", ok: versionOk, version: versionInfo.version, mismatches: versionMismatches });

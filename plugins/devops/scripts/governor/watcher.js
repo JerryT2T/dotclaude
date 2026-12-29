@@ -27,6 +27,7 @@ const R = require('./resume');
 const T = require('./turn');
 const Runs = require('./runs');
 const { derive } = require('./sample');
+const { createLineage, idOf } = require('./lineage');
 const libraries = require('./libraries');
 
 const sanitize = (jobId) => String(jobId).replace(/[^A-Za-z0-9_@-]/g, '-');
@@ -64,16 +65,18 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
   const spawnResume = deps.spawnResume || R.spawnResume;
   const spawnWake = deps.spawnWake || R.spawnWake;
   const transcriptMtime = deps.transcriptMtime || R.transcriptMtime;
+  const lineage = createLineage(adapter);
 
   const st = {
     pid: process.pid, throttles: {}, tracked: {}, prio: {}, budget: {}, last: {}, kinds: {}, notified: {},
     prevSample: null, procsAt: 0, lib: { roots: [], dirs: [], exes: [] }, libAt: 0, startedAt: now(), summaryAt: now(),
     pressure: { priority: [], over: [] }, priorityBy: null, sys: {}, liveSessions: 0, liveIds: new Set(), culprit: {}, hogAt: {},
+    yielded: {}, yieldSeen: new Map(), yieldAt: null,
   };
 
   const save = () => S.writeState(p, {
     pid: st.pid, version, heartbeat: now(), helperPid: adapter.selfPids[1] || null, logFile: logger.name || null,
-    throttles: Object.values(st.throttles), pressure: st.pressure, priorityBy: st.priorityBy, culprit: st.culprit, sys: st.sys, kinds: st.kinds,
+    throttles: Object.values(st.throttles), yielded: Object.values(st.yielded), pressure: st.pressure, priorityBy: st.priorityBy, culprit: st.culprit, sys: st.sys, kinds: st.kinds,
     budget: { over: st.budget.over },
     // cmdKind + cpuPct: the gate's build/test slot counts only jobs that are a known build/test
     // command or actually burn CPU — never an idle `governor wait`, shell or `tail -f` (#1115).
@@ -93,6 +96,69 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
     } catch (e) { ev('release-failed', { key: t.key, reason, error: e.message }, 'error'); return false; }
   };
 
+  // While an app has CPU priority everything of Claude's runs below normal priority, the CLI included.
+  // Windows hands that class on to every child, so the thousands of short-lived git, node and hook
+  // processes no scan ever sees step back too (2026-12-29: a quarter of the CPU under a game). Nothing is
+  // capped here: with a free core Claude is as fast as before. Recorded before the OS call, like a throttle;
+  // the helper leaves a class below that alone and names the processes it changed.
+  // The Claude Desktop app steps back as well while it is not the window in front: its GPU process runs
+  // above normal priority, ahead of the game.
+  const yieldCpu = async (procs, attributed, userPids, fgPid) => {
+    if (!adapter.yieldPriority) return;
+    const byId = new Map(procs.map((x) => [idOf(x), x]));
+    for (const id of Object.keys(st.yielded)) if (!byId.has(id)) delete st.yielded[id];
+    st.yieldSeen = new Map([...st.yieldSeen].filter(([id]) => byId.has(id)));
+    const on = st.pressure.priority.includes('cpu');
+    const desktop = new Set(procs.filter((x) => P.isClaudeDesktop(x)).map((x) => x.pid));
+    const ours = (x) => attributed.has(x.pid) || desktop.has(x.pid);
+    // Started while its parent was low: it inherited that class and has to come back up as well, or an MCP
+    // server or a session opened during a game stays slow for good.
+    const inherited = (x) => st.yieldAt !== null && (x.startMs || 0) >= st.yieldAt;
+    if (!on) {
+      for (const x of procs) if (ours(x) && inherited(x) && !st.yielded[idOf(x)]) st.yielded[idOf(x)] = { pid: x.pid, startMs: x.startMs || 0 };
+      return void await unyield('priority-over');
+    }
+    st.yieldAt = st.yieldAt ?? now();
+    // The app in front of the user never stays low, also when it inherited that from the Claude that opened it.
+    const front = new Set([...userPids, ...(desktop.has(fgPid) ? desktop : [])]);
+    const raise = procs.filter((x) => front.has(x.pid) && st.yieldSeen.get(idOf(x)) !== 'up');
+    const lower = procs.filter((x) => ours(x) && !front.has(x.pid) && st.yieldSeen.get(idOf(x)) !== 'low');
+    const refs = (xs) => xs.map((x) => ({ pid: x.pid, startMs: x.startMs || 0 }));
+    try {
+      if (raise.length) {
+        await adapter.yieldPriority(false, refs(raise));
+        for (const x of raise) { delete st.yielded[idOf(x)]; st.yieldSeen.set(idOf(x), 'up'); }
+      }
+      if (lower.length) {
+        const had = new Set(Object.keys(st.yielded)); // a retry after a failed call: maybe lowered already
+        const first = !had.size;
+        for (const x of lower) st.yielded[idOf(x)] = { pid: x.pid, startMs: x.startMs || 0 };
+        save();
+        const changed = new Map((await adapter.yieldPriority(true, refs(lower))).map((c) => [c.pid, c.cls]));
+        for (const x of lower) {
+          const id = idOf(x);
+          if (changed.has(x.pid)) st.yielded[id].cls = changed.get(x.pid); // kept here too: a restarted helper no longer knows it
+          else if (!had.has(id) && !inherited(x)) delete st.yielded[id]; // low by its own choice
+          st.yieldSeen.set(id, 'low');
+        }
+        if (first && changed.size) ev('yield', { on: true, count: changed.size, by: st.priorityBy });
+      }
+    } catch (e) { ev('yield-failed', { error: e.message }, 'error'); } // still recorded: the release reverses it
+  };
+  const unyield = async (reason) => {
+    st.yieldSeen = new Map();
+    st.yieldAt = null;
+    const capped = new Set(Object.values(st.throttles).flatMap((t) => t.pids.map((x) => x.pid)));
+    const pids = Object.values(st.yielded).filter((x) => !capped.has(x.pid)); // a throttle's own release restores its pids
+    if (!Object.keys(st.yielded).length) return;
+    try {
+      if (pids.length) await adapter.yieldPriority(false, pids);
+      st.yielded = {};
+      save();
+      ev('yield', { on: false, count: pids.length, reason });
+    } catch (e) { ev('yield-failed', { error: e.message }, 'error'); }
+  };
+
   // Housekeeping (stale tmp/foreground/session/queue files), then orphan reversal: adopt every
   // recorded throttle, then release it; failures stay recorded.
   const init = async (prevState) => {
@@ -100,12 +166,14 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
     if (swept.total) ev('sweep', swept);
     st.kinds = (prevState && prevState.kinds) || {};
     for (const t of (prevState && prevState.throttles) || []) st.throttles[t.jobId] = t;
+    for (const x of (prevState && prevState.yielded) || []) st.yielded[idOf(x)] = x;
     save();
     for (const id of Object.keys(st.throttles)) await release(id, 'orphan');
+    if (adapter.yieldPriority) await unyield('orphan');
   };
 
   // After a helper restart the new helper knows nothing: release every record again (idempotent).
-  const reapply = async () => { for (const id of Object.keys(st.throttles)) await release(id, 'helper-restart'); };
+  const reapply = async () => { for (const id of Object.keys(st.throttles)) await release(id, 'helper-restart'); if (adapter.yieldPriority) await unyield('helper-restart'); };
 
   // #1295: a ready entry whose session ended → start that session once more (resume.js decides).
   // resumedAt is saved BEFORE the spawn: a crash between the two never resumes twice.
@@ -180,6 +248,7 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
     const raw = await adapter.sample({ gpu: Boolean(busy), procs: fullScan });
     if (fullScan && Array.isArray(raw.procs)) st.procsAt = t;
     const sm = derive(st.prevSample, raw);
+    if (sm.freshProcs) sm.procs = await lineage.relink(sm.procs); // reused as is until the next full scan
     st.prevSample = sm;
     const procs = sm.procs;
     const byPid = new Map(procs.map((x) => [x.pid, x]));
@@ -199,10 +268,18 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
       liveSessions++;
       sessionPids[data.sessionId] = c.pid;
     }
-    const sessionStarts = sessions.map((x) => x.data.startedAt).filter(Number.isFinite);
+    // What starts with a session (its servers and hooks) is infrastructure, but only its own: with 20 sessions
+    // some session always starts, and a browser run begun in those seconds was never throttled (2026-12-29).
+    // A later SessionStart (compaction, resume) is no start of the process.
+    const startsOf = new Map();
+    for (const { data } of sessions) {
+      const c = byPid.get(sessionPids[data.sessionId]);
+      if (c) startsOf.set(data.sessionId, [c.startMs, ...(data.startedAt - c.startMs < 5 * 60000 ? [data.startedAt] : [])]);
+    }
 
     const scopePid = Number(process.env.DOTCLAUDE_GOVERNOR_SCOPE_PID) || 0; // smoke/test scope: only this tree is Claude's
-    const attributed = scopePid ? P.attributedPids(procs, { extraRoots: [scopePid], claudeRoots: false }) : P.attributedPids(procs);
+    const attributed = scopePid ? P.attributedPids(procs, { extraRoots: [scopePid], claudeRoots: false }) : P.attributedPids(procs, { extraRoots: lineage.orphanPids(procs) });
+    if (sm.freshProcs) lineage.remember(procs, attributed);
     const sessionOf = scopePid ? new Map() : P.sessionMap(procs, sessionPids);
 
     const markers = {};
@@ -221,7 +298,7 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
     const hostTree = P.hostPids(procs, (x) => P.isOsProcess(x, env));
     const classes = new Map();
     for (const x of procs) {
-      let c = P.classify({ ...x, os: P.isOsProcess(x, env) }, { selfPids, attributed, sessionStarts, graceMs: cfg.infraGraceMs, activeServices });
+      let c = P.classify({ ...x, os: P.isOsProcess(x, env) }, { selfPids, attributed, sessionStarts: startsOf.get(sessionOf.get(x.pid)), graceMs: cfg.infraGraceMs, activeServices });
       // The app hosting Claude and everything it started (Desktop app, VS Code, terminal): never priority, never learned.
       if (c === 'foreign' && (hostTree.has(x.pid) || (x.path && hosts.has(keyOf(x))))) c = 'host';
       classes.set(x.pid, c);
@@ -273,6 +350,8 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
     for (const r of st.pressure.over) if (!before.over.includes(r)) ev('budget-over', { resource: r });
     for (const r of before.over) if (!st.pressure.over.includes(r)) ev('budget-ok', { resource: r });
     st.sys = { freeMB: sm.sys.freeMB, totalMB: sm.sys.totalMB, cpuPct: sm.sys.cpuPct, gpuPct: sm.sys.gpuPct };
+
+    await yieldCpu(procs, attributed, userPids, sm.fg && sm.fg.pid);
 
     // Culprit per pressed resource (state.json → gate message, `governor wait`); a foreign app hogging a
     // resource over budget gets one toast per hour.
@@ -370,6 +449,7 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
       resumeEnded(t, cfg);
     }
     for (const id of Object.keys(st.throttles)) await release(id, 'shutdown');
+    if (adapter.yieldPriority) await unyield('shutdown');
   };
 
   // Stay alive while anything could still need us: a session, a job, a throttle, or a waiting entry whose session
@@ -389,7 +469,7 @@ async function main(argv = process.argv.slice(2)) {
   const cfg = loadConfig(p);
   const revertOnly = argv.includes('--revert-only') || !cfg.enabled;
   const prevState = S.readState(p);
-  if (revertOnly && !(prevState && (prevState.throttles || []).length)) return; // nothing to undo
+  if (revertOnly && !(prevState && ((prevState.throttles || []).length || (prevState.yielded || []).length))) return; // nothing to undo
   let logger = null;
   const ev = (name, fields, level) => logger && logger.event(name, fields, level);
   const adapter = createAdapter(process.platform, cfg, { onEvent: (n, f) => ev(n, f, 'error') });

@@ -53,6 +53,13 @@ describe("settings scripts in a cloud container", () => {
     expect(homeFiles()).toEqual([]);
   });
 
+  test("threadEffort goes into the repo, set and unset", () => {
+    expect(run("devops-config.js", ["set", "threadEffort.mode", "by-task", "--global"]).out).toContain("commit it");
+    expect(P.readFile(repo)).toEqual({ channel: "alpha", threadEffort: "by-task" });
+    expect(run("devops-config.js", ["unset", "threadEffort.mode", "--global"]).code).toBe(0);
+    expect(P.readFile(repo)).toEqual({ channel: "alpha" });
+  });
+
   test.each([
     ["devops-config.js", ["set", "cleanup.autoClean", "false", "--global"]],
     ["devops-config.js", ["set", "cleanup.autoClean", "false", "--project"]],

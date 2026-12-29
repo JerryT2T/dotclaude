@@ -50,8 +50,8 @@ function buildPendingHint(service) {
   return [
     `[stop.guide.handoff] Your last answer handed the user manual web steps for ${service}.`,
     'If the user is doing those steps now (or asks about them), offer the devops',
-    '`auto-guide` skill to guide them live in their browser',
-    'tab. Offer only — do not invoke it unasked, and ignore this note if unrelated.',
+    '`auto-guide` skill: Claude does the steps itself in their browser',
+    'tab and calls them only where it must not. Offer only — do not invoke it unasked, and ignore this note if unrelated.',
   ].join('\n') + '\n';
 }
 

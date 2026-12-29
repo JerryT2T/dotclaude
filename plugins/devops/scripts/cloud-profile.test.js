@@ -30,6 +30,12 @@ describe("cloud-profile", () => {
     expect(main(["check", repo], { home, log })).toBe(0);
   });
 
+  test("the thread effort is written only when the person set it", () => {
+    fs.writeFileSync(path.join(home, ".claude", "devops-config.json"), '{"threadEffort":{"mode":"off"}}');
+    expect(main(["write", repo], { home, log })).toBe(0);
+    expect(P.readFile(repo).threadEffort).toBe("off");
+  });
+
   test("only the closed list of keys and values gets in or out", () => {
     expect(() => applyArgs({}, ["mail=x@example.com"])).toThrow(/unknown key/);
     expect(() => applyArgs({}, ["channel=nightly"])).toThrow(/invalid value/);

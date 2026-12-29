@@ -97,6 +97,21 @@ describe("ensureAnchor", () => {
     expect(res.anchor.inheritedFrom.sha).toBe(early);
   });
 
+  test("a finished worktree left on an old base commit is no parent of a branch cut from the base later", () => {
+    const old = g(main, "rev-parse", "HEAD");
+    const done = path.join(root, "done");
+    g(main, "worktree", "add", "-q", "-b", "done-branch", done, "HEAD");
+    anchors.writeAnchor(done, { version: 1, base: "main", sha: old, reason: "after-ship", at: new Date().toISOString(), history: [] });
+    commit(main, "a.txt", "2\n", "two");
+    g(main, "update-ref", "refs/remotes/origin/main", "HEAD");
+
+    const fresh = path.join(root, "fresh");
+    g(main, "worktree", "add", "-q", "-b", "fresh-branch", fresh, "origin/main");
+    const res = rec.ensureAnchor(fresh, { session: "s2" });
+    expect(res.action).toBe("recorded");
+    expect(res.anchor.sha).toBe(g(main, "rev-parse", "origin/main"));
+  });
+
   test("never throws outside a repo", () => {
     expect(rec.ensureAnchor(path.join(root, "nope"), {}).action).toBe("none");
   });

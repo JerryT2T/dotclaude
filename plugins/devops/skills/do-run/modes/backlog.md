@@ -464,7 +464,7 @@ for each issue in queue:
                  only when the diff holds UI files (ui-defaults.md § UI file
                  detection) (+ --strict under "Strikt") — both gated by the run
                  contract, Polish only on UI; a conscious skip via
-                 `run-contract.js skip harden|polish --reason "<why>"`
+                 `node "{PLUGIN_ROOT}/hooks/lib/run-contract.js" skip harden|polish --reason "<why>"`
   4. SHIP      → (`--per-item` only; batch lane ships once after the loop) $SHIP=auto: Skill("devops:do-ship", "--queued=<n>/<N>
                  --keep") — NEVER the ship_* MCP tools directly; the
                  run-contract `do-ship` obligation refuses `ship_release`

@@ -76,6 +76,10 @@ describe('attribution', () => {
     expect(m.get(103)).toBe('s1');
     expect(m.has(200)).toBe(false);
   });
+  it('a test run over files of an mcp-server folder is work, not a server', () => {
+    expect(P.isInfra({ name: 'node.exe', cmd: '"node" "P:\\r\\node_modules\\.bin\\\\..\\vitest\\vitest.mjs" run plugins/devops/mcp-server/index.test.js' })).toBe(false);
+    expect(P.isInfra({ name: 'node.exe', cmd: 'node C:/x/mcp-server/index.js' })).toBe(true);
+  });
   it('MCP servers and session-start processes are infra', () => {
     const attributed = P.attributedPids(procs);
     const ctx = { attributed, sessionStarts: [0], graceMs: 20 * S, selfPids: new Set([999]) };

@@ -30,6 +30,7 @@ public static class Gov {
   [DllImport("kernel32.dll", SetLastError=true)] public static extern bool DuplicateHandle(IntPtr srcProc, IntPtr src, IntPtr dstProc, out IntPtr dst, uint access, bool inherit, uint options);
   [DllImport("kernel32.dll", SetLastError=true)] public static extern bool SetInformationJobObject(IntPtr job, int cls, ref CpuRate info, int len);
   [DllImport("kernel32.dll", SetLastError=true)] public static extern bool SetPriorityClass(IntPtr h, uint cls);
+  [DllImport("kernel32.dll", SetLastError=true)] public static extern uint GetPriorityClass(IntPtr h);
   [DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr h);
   [DllImport("ntdll.dll")] public static extern int NtResumeProcess(IntPtr h);
   [DllImport("ntdll.dll")] public static extern int NtSetInformationProcess(IntPtr h, int cls, ref int info, int len);
@@ -61,6 +62,7 @@ public static class Gov {
 $PROC_ACCESS = 0x0001 -bor 0x0040 -bor 0x0100 -bor 0x0200 -bor 0x0800 -bor 0x1000
 $script:jobs = @{}        # key -> cap job handle
 $script:throttles = @{}   # key -> @{ pid(int) -> @{ startMs; suspended; capped } }
+$script:yielded = @{}     # pid -> @{ startMs; cls }, lowered by Op-Yield
 $script:tick = 0
 $script:listening = @()
 $totalMB = [math]::Round((Get-CimInstance Win32_ComputerSystem -Property TotalPhysicalMemory).TotalPhysicalMemory / 1MB)
@@ -224,6 +226,31 @@ function Op-Release($a) {
   return '{"released":true}'
 }
 
+# Below normal priority while an app has CPU priority (children inherit it), and back to normal. Normal and
+# above is lowered (headless Chromium runs its GPU process above normal, ahead of the game), a lower class
+# a process chose itself stays; only a process at below normal is raised, to the class it had.
+function Op-Yield($a) {
+  $from = @(0x4000); $to = [uint32]0x20
+  if ($a.on) { $from = @(0x20, 0x8000, 0x80); $to = [uint32]0x4000 }   # normal, above normal, high
+  $changed = New-Object System.Collections.ArrayList
+  foreach ($p in $a.pids) {
+    $id = [int]$p.pid
+    $back = $to
+    if (-not $a.on) { if ($script:yielded.ContainsKey($id)) { $back = [uint32]$script:yielded[$id].cls } elseif ($p.cls) { $back = [uint32]$p.cls }; $script:yielded.Remove($id) }
+    if (-not (Same $p)) { continue }
+    $h = OpenProc $id
+    if ($h -eq [IntPtr]::Zero) { continue }
+    try {
+      $cls = [int][Gov]::GetPriorityClass($h)
+      if ($from -contains $cls -and [Gov]::SetPriorityClass($h, $back)) {
+        [void]$changed.Add('{"pid":' + $id + ',"cls":' + $cls + '}')
+        if ($a.on) { $script:yielded[$id] = @{ startMs = [double]$p.startMs; cls = $cls } }
+      }
+    } finally { [void][Gov]::CloseHandle($h) }
+  }
+  return ('{"changed":[' + ($changed -join ',') + ']}')
+}
+
 function Op-Notify($a) {
   try {
     [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
@@ -244,6 +271,8 @@ function Cleanup {
     if ($script:jobs.ContainsKey($key)) { [void](SetRate $script:jobs[$key] 0 0); [void][Gov]::CloseHandle($script:jobs[$key]) }
   }
   $script:throttles = @{}; $script:jobs = @{}
+  $low = @($script:yielded.Keys | ForEach-Object { @{ pid = $_; startMs = $script:yielded[$_].startMs } })
+  if ($low.Count) { [void](Op-Yield @{ on = $false; pids = $low }) }
 }
 
 [Console]::Out.WriteLine('{"id":0,"ok":true,"data":{"ready":true,"pid":' + $PID + '}}'); [Console]::Out.Flush()
@@ -260,6 +289,7 @@ try {
         'sample'  { Op-Sample $req }
         'apply'   { Op-Apply $req }
         'release' { Op-Release $req }
+        'yield'   { Op-Yield $req }
         'notify'  { Op-Notify $req }
         'ping'    { '{"pong":true}' }
         'exit'    { Cleanup; '{"bye":true}' }

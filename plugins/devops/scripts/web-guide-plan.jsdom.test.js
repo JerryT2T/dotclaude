@@ -18,7 +18,7 @@ const CLI = path.join(__dirname, "web-guide.js");
 const SRC = fs.readFileSync(path.join(__dirname, "web-guide-overlay.js"), "utf8");
 const TOKEN = "0123456789abcdef0123456789abcdef";
 
-const step = (id, extra) => ({ id, index: Number(id), total: 5, title: `Schritt ${id}`, text: `Mach **${id}**.`, ...extra });
+const step = (id, extra) => ({ id, index: Number(id), total: 5, title: `Schritt ${id}`, text: `Mach **${id}**.`, why: "decision", ...extra });
 const PLAN = [
   step("1", { expect: { url: "/settings" } }),
   step("2", { expect: { text: ["Neuer Key", "New key"] } }),
@@ -331,6 +331,237 @@ describe("page changes", () => {
   });
 });
 
+// Claude operates the site; the panel only comes up for what is the person's.
+describe("Claude's own steps", () => {
+  const own = (id, extra) => ({ id, index: Number(id), total: 5, title: `Claude ${id}`, by: "claude", ...extra });
+  const ROUTE = [
+    own("1", { expect: { url: "/login" } }),
+    step("2", { why: "login", title: "Einloggen", expect: { url: "/home" } }),
+    own("3"),
+    own("4", { expect: { text: "Key created" } }),
+    step("5", { why: "secret", title: "Key kopieren", input: { type: "secret", name: "api_key", label: "API-Key" } }),
+  ];
+  const work = (p) => p.shadow().querySelector(".work");
+  const shown = (el) => el.style.display !== "none";
+  const MARK = (p, id) => p.start(TOKEN, id);
+  const cells = (p, sel = ".work") => [...p.shadow().querySelectorAll(`${sel} .hud .m`)].map((m) => [...m.children].map((c) => c.textContent).join("|"));
+  const label = (p) => work(p).querySelector(".k").textContent;
+
+  test("show the work display instead of the panel, with the distance to the next stop", () => {
+    const p = page({ plan: ROUTE });
+    expect(shown(work(p))).toBe(true);
+    expect(shown(p.shadow().querySelector(".panel"))).toBe(false);
+    expect(shown(p.shadow().querySelector(".fab"))).toBe(false);
+    expect(work(p).textContent).toContain("Claude arbeitet");
+    expect(work(p).querySelector(".now").textContent).toBe("Claude 1");
+    expect(work(p).textContent).toContain("Dann brauche ich dich: Einloggen");
+    expect(cells(p)).toEqual(["Gesamt|0 %", "Claudes Etappe|1 / 1", "Du bist dran in|~0:20"]);
+    expect(work(p).querySelector(".brand").textContent).toBe("DevOps");
+    expect(p.api.state().working).toBe(true);
+    MARK(p, "3");
+    expect(cells(p)).toEqual(["Gesamt|40 %", "Claudes Etappe|1 / 2", expect.stringMatching(/^Du bist dran in\|~0:/)]);
+    expect(work(p).textContent).toContain("Dann brauche ich dich: Key kopieren");
+  });
+
+  test("the countdown follows Claude's estimate, then its real pace, and never claims to be exact", () => {
+    const at = Date.now(); // a clock that only moves when the test says so
+    const p = page({ now: at, plan: [own("1", { secs: 30 }), own("2", { secs: 60 }), step("3", { why: "login", hold: true })] });
+    const time = () => cells(p)[2];
+    expect(time()).toBe("Du bist dran in|~1:30");
+    p.w.Date.now = () => at + 60_000; // twice as long as thought
+    MARK(p, "2");
+    expect(time()).toBe("Du bist dran in|~2:00");
+    p.w.Date.now = () => at + 60_000 + 110_000;
+    MARK(p, "2");
+    expect(time()).toBe("Du bist dran in|~0:10");
+    p.w.Date.now = () => at + 60_000 + 130_000;
+    MARK(p, "2");
+    expect(time()).toBe("Du bist dran in|gleich");
+  });
+
+  test("what is far off gets a clock time, and a long wait is no sign of a dead Claude", async () => {
+    const p = page({ plan: [own("1", { secs: 1800 }), step("2", { why: "login", hold: true })] });
+    expect(cells(p)[2]).toMatch(/^Du bist dran\|~\d{1,2}:\d\d Uhr$/);
+    const at = Date.now();
+    p.w.Date.now = () => at + 600_000;
+    await until(() => label(p) === "Claude wartet");
+    expect(p.w.document.title).toMatch(/^⏳ ~\d{1,2}:\d\d Uhr/);
+  });
+
+  test("the states tell sent, read, at work and thinking apart", async () => {
+    const p = page({ plan: ROUTE });
+    MARK(p, "2");
+    expect(cells(p, ".panel").slice(0, 2)).toEqual(["Gesamt|20 %", "Dein Einsatz|1 / 2"]);
+    expect(cells(p, ".panel")[2]).toMatch(/^Danach Pause\|~0:/);
+    p.btn("Weiter").click();
+    p.btn("Trotzdem weiter").click();
+    expect(label(p)).toBe("Abgeschickt");
+    const at = Date.now();
+    p.w.Date.now = () => at + 2_000;
+    await p.poll();
+    await until(() => label(p) === "Claude prüft");
+    MARK(p, "3");
+    expect(label(p)).toBe("Claude arbeitet");
+    p.w.Date.now = () => at + 12_000;
+    await until(() => label(p) === "Claude überlegt");
+  });
+
+  test("the panel comes up by itself when the person is needed, and says why", () => {
+    const p = page({ plan: ROUTE });
+    p.w.document.hasFocus = () => false; // the person is in another tab; jsdom versions differ on the default
+    MARK(p, "2");
+    expect(shown(work(p))).toBe(false);
+    expect(shown(p.shadow().querySelector(".panel"))).toBe(true);
+    expect(p.shadow().querySelector(".panel").textContent).toContain("Zugangsdaten gibt Claude nie ein");
+    expect(p.shadow().querySelector(".panel").textContent).toContain("Danach macht Claude weiter: Claude 3");
+    expect(p.w.document.title).toContain("Du bist dran");
+  });
+
+  test("the tab's title does not call a person who is already looking at the page", () => {
+    const p = page({ plan: ROUTE });
+    p.w.document.hasFocus = () => true;
+    MARK(p, "2");
+    expect(p.w.document.title).not.toContain("Du bist dran");
+  });
+
+  test("a step of the person that the page proves done wakes Claude", async () => {
+    const p = page({ plan: ROUTE, url: "https://site.example/home" });
+    MARK(p, "2");
+    p.btn("Weiter").click();
+    expect(p.id()).toBe("3");
+    expect(shown(work(p))).toBe(true);
+    const r = await p.poll();
+    expect(r.type).toBe("events");
+    expect(r.events[0]).toMatchObject({ type: "next", stepId: "2", now: "3" });
+    expect(p.w.document.title).not.toContain("Du bist dran");
+  });
+
+  test("Claude's step proven by the page moves on without waking it, MARK never turns back", async () => {
+    const p = page({ plan: ROUTE.slice(2) });
+    MARK(p, "4");
+    await unmetOnRecord(p, "4");
+    p.show("<h2>Key created</h2>");
+    await until(() => p.id() === "5");
+    expect((await p.poll()).type).toBe("timeout");
+    const field = p.shadow().querySelector("input.f");
+    field.value = "halb";
+    field.dispatchEvent(new p.w.Event("input"));
+    expect(MARK(p, "4")).toBe("already-injected");
+    expect(MARK(p, "5")).toBe("already-injected");
+    expect(p.api.go("5", TOKEN)).toBe("ok");
+    expect(p.shadow().querySelector("input.f").value).toBe("halb");
+  });
+
+  test("Anhalten stops the running batch at the next MARK, also after a page change", async () => {
+    const p = page({ plan: ROUTE.slice(2) });
+    p.btn("Anhalten").click();
+    expect(work(p).textContent).toContain("Angehalten");
+    expect(() => MARK(p, "4")).toThrow(/GUIDE .*"pause"/);
+    expect(p.id()).toBe("3");
+    const r = await p.poll();
+    const next = page({ plan: ROUTE.slice(2), session: p.session() });
+    await next.poll(0, r.events[0].ts);
+    expect(() => MARK(next, "4")).toThrow(/"paused":true/);
+    next.btn("Weiter").click();
+    const on = await next.poll();
+    expect(on.events.map((e) => e.type)).toEqual(["resume"]);
+    MARK(next, "4");
+    expect(next.id()).toBe("4");
+  });
+
+  test("an abort keeps stopping Claude, however often it was read", async () => {
+    const p = page({ plan: ROUTE.slice(2) });
+    p.btn("Anhalten").click();
+    p.btn("Guide abbrechen").click();
+    expect((await p.poll()).events.map((e) => e.type)).toEqual(["pause", "abort"]);
+    expect(() => MARK(p, "4")).toThrow(/"abort"/);
+    expect(() => MARK(p, "4")).toThrow(/"abort"/);
+    expect(p.btn("Anhalten")).toBeUndefined();
+  });
+
+  test("the display does not claim work when Claude has gone silent", async () => {
+    const p = page({ plan: ROUTE.slice(2) });
+    const at = Date.now();
+    p.w.Date.now = () => at + 130_000;
+    await until(() => work(p).textContent.includes("meldet sich gerade nicht"));
+    expect(work(p).className).toContain("still");
+    MARK(p, "4");
+    expect(work(p).className).not.toContain("still");
+  });
+
+  test("a step of the person hands back at once, a secret with it, and thanks", async () => {
+    const plan = [...ROUTE.slice(2), own("6")];
+    const p = page({ plan });
+    MARK(p, "5");
+    expect(p.shadow().querySelector(".status").textContent).toBe("✓ Claude hat erledigt: Claude 3, Claude 4");
+    const field = p.shadow().querySelector("input.f");
+    field.value = "sk-x";
+    field.dispatchEvent(new p.w.Event("input"));
+    p.btn("Weiter").click();
+    expect(p.id()).toBe("6");
+    expect(work(p).textContent).toContain("Danke, ich übernehme wieder.");
+    // a reload before Claude read it: the value is gone, so the field comes back
+    const again = page({ plan, session: p.session() });
+    expect(again.id()).toBe("5");
+    expect(again.status()).toContain("erneut eingeben");
+    const r = await p.poll();
+    expect(r.type).toBe("events");
+    expect(r.events[0]).toMatchObject({ stepId: "5", now: "6", encoding: "base64" });
+  });
+
+  test("both faces carry the same route strip; the person's steps stand out", () => {
+    const p = page({ plan: ROUTE });
+    const strip = (sel) => [...p.shadow().querySelectorAll(`${sel} .route > span`)].map((e) => e.className.trim());
+    expect(strip(".work")).toEqual(["on", "you", "", "", "you"]);
+    MARK(p, "2");
+    expect(strip(".panel")).toEqual(["ok", "you on", "", "", "you"]);
+    expect(p.shadow().querySelector(".panel .head").textContent).toContain("Du bist dran");
+    expect(shown(p.shadow().querySelector(".fab"))).toBe(false);
+  });
+
+  test("MARK can say what Claude is doing right now", () => {
+    const p = page({ plan: ROUTE.slice(2) });
+    p.start(TOKEN, "3", "Trage den Namen ein");
+    expect(work(p).querySelector(".say").textContent).toBe("Trage den Namen ein");
+    MARK(p, "4");
+    expect(work(p).querySelector(".say").textContent).toBe("");
+  });
+
+  test("finish() closes the guide with a last word and leaves no trace", () => {
+    const p = page({ plan: ROUTE.slice(2) });
+    expect(p.api.finish("Key liegt in **.env**.", "nope")).toBe("bad-token");
+    expect(p.api.finish("Key liegt in **.env**.", TOKEN)).toBe("ok");
+    expect(work(p).textContent).toContain("Alles erledigt");
+    expect(p.session().__wg).toBeUndefined();
+    p.btn("Schließen").click();
+    expect([...p.w.document.documentElement.children].some((e) => e.id.startsWith("wg-host"))).toBe(false);
+  });
+
+  test("Zurück skips Claude's steps", () => {
+    const p = page({ plan: ROUTE });
+    MARK(p, "5");
+    p.btn("Zurück").click();
+    expect(p.id()).toBe("2");
+    p.btn("Weiter").click();
+    expect(p.id()).toBe("5");
+  });
+
+  test("the plan names what keeps Claude from a step, and Claude's steps carry no panel fields", () => {
+    expect(validatePlan(ROUTE)).toEqual([]);
+    expect(validatePlan([step("1", { why: undefined, hold: true })]).join()).toContain("what keeps Claude from doing it");
+    expect(validatePlan([step("1", { why: "bequem", hold: true })]).join()).toContain("why must be one of");
+    expect(validatePlan([own("1", { hold: true })]).join()).toContain("hold has no place");
+    expect(validatePlan([own("1", { secs: 90 }), step("2", { secs: 5, hold: true })]).join()).toContain("secs is Claude's own estimate");
+    expect(validatePlan([{ ...own("1"), by: "user" }]).join()).toContain('by must be "claude"');
+  });
+
+  test("LOAD does not listen when Claude has the first step", () => {
+    const names = (o) => batches({ tab: 7, token: TOKEN, file: "f", ...o }).load.map((a) => a.name);
+    expect(names({ first: "1" })).toEqual(["javascript_tool", "read_page", "file_upload", "javascript_tool", "read_page"]);
+    expect(batches({ tab: 7, token: TOKEN, file: "f" }).mark.input.text).toBe(`(0,eval)(sessionStorage.wgS)("${TOKEN}","ID")`);
+  });
+});
+
 describe("web-guide.js plan", () => {
   test("validatePlan: every step says how it is recognised as done", () => {
     expect(validatePlan(PLAN)).toEqual([]);
@@ -357,7 +588,7 @@ describe("web-guide.js plan", () => {
       const token = /"([0-9a-f]{32})"/.exec(listen[0].input.text)[1];
       expect(fs.readFileSync(file, "utf8")).not.toContain(token);
       expect(JSON.stringify(load).length).toBeLessThan(2200); // 48 KB before
-      expect(run(["plan", "--tab", "7"]).stdout).toContain("LISTEN"); // the stored route again
+      expect(run(["plan", "--tab", "7"]).stdout).toBe(r.stdout.replace(JSON.stringify(load[0]) + ",", "")); // the stored route again
       expect(run(["plan", "-", "--tab", "x"], "[]").status).toBe(1);
       run(["guide", "clear"]);
       expect(fs.existsSync(file)).toBe(false);

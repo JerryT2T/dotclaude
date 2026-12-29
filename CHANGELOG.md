@@ -1,5 +1,47 @@
 # Changelog
 
+## [0.465.1] — 2026-12-29
+
+### Fixed
+- Load governor: runs started from Git Bash (npm, npx, scripts) are recognised as Claude's work again. They counted as a foreign app, so they were never throttled under a game and the next test run was let in on top.
+- Load governor: a run that begins while another session starts, and a test run over files in an `mcp-server/` folder, are throttled like any other.
+
+### Changed
+- Load governor: while a game or another app has CPU priority, everything of Claude's runs below normal priority, short-lived processes and headless browsers included. The Claude app itself steps back while it is not the window in front.
+
+## [0.465.0] — 2026-12-29
+
+### Added
+- Claude Projects: the project chat is asked to choose the effort of a new thread by the task (high, medium or low) instead of always starting at the default. On in every project without setup; an effort you name wins, `threadEffort` = `off` in `.claude/devops-cloud.json` turns it off. A request, not enforced.
+
+## [0.464.0] — 2026-12-29
+
+### Added
+- Web guide: a countdown to your next turn (from ten minutes on a clock time), the progress of the whole guide and of Claude's own stretch, also in the tab's title.
+- Web guide: "Anhalten" stops Claude before its next step.
+
+### Changed
+- Web guide: Claude does the steps on the website itself. It calls you only for a login, a code, a payment, a secret, a blocked page or a real decision, and takes over again as soon as the page shows that your step is done.
+- Web guide: accounts, keys, terms, access grants and deletions are clicked only with your yes from the chat.
+- Web guide: new look. One dark card with separate states for sent, checking, working, active, thinking and paused.
+
+## [0.463.2] — 2026-12-29
+
+### Fixed
+- Ship: a private repo that ran out of GitHub Actions minutes no longer blocks the CI of public repos. Their ships test on GitHub again instead of running the full suite on your PC.
+- Ship: `package-lock.json` and `npm-shrinkwrap.json` get the new version together with `package.json`; before, npm ships left them behind.
+- Ship: a version mismatch names the version found and the one expected.
+- Ship: no more questions about version lines the ship raised itself, or about long-landed work after a branch was cut next to an old finished worktree.
+- Pushing only tags is allowed on the default branch.
+- In threads, deleting below `$TEMP` counts as the temp folder.
+- Threads: the request to update outdated project instructions uses the route that reaches the coordinator.
+- Run docs name the full path of `run-contract.js`.
+
+## [0.463.1] — 2026-12-29
+
+### Fixed
+- Bedtime shutdown: noise of an untouched joystick no longer counts as somebody at the PC; the PC powers off once no key, mouse or stick was used for five minutes.
+
 ## [0.463.0] — 2026-12-27
 
 ### Added
