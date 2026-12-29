@@ -100,7 +100,7 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
   // Windows hands that class on to every child, so the thousands of short-lived git, node and hook
   // processes no scan ever sees step back too (2026-12-29: a quarter of the CPU under a game). Nothing is
   // capped here: with a free core Claude is as fast as before. Recorded before the OS call, like a throttle;
-  // the helper only touches a process at normal priority and names the ones it changed.
+  // the helper leaves a class below that alone and names the processes it changed.
   const yieldCpu = async (procs, attributed, userPids) => {
     if (!adapter.yieldPriority) return;
     const byId = new Map(procs.map((x) => [idOf(x), x]));

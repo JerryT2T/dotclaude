@@ -226,11 +226,12 @@ function Op-Release($a) {
   return '{"released":true}'
 }
 
-# Below normal priority while an app has CPU priority (children inherit it), and back. Only a process at
-# normal priority is lowered and only one at below normal is raised: a class it chose itself stays.
+# Below normal priority while an app has CPU priority (children inherit it), and back to normal. Normal and
+# above is lowered (headless Chromium runs its GPU process above normal, ahead of the game), a lower class
+# a process chose itself stays; only a process at below normal is raised.
 function Op-Yield($a) {
-  $from = [uint32]0x4000; $to = [uint32]0x20
-  if ($a.on) { $from = [uint32]0x20; $to = [uint32]0x4000 }
+  $from = @(0x4000); $to = [uint32]0x20
+  if ($a.on) { $from = @(0x20, 0x8000, 0x80); $to = [uint32]0x4000 }   # normal, above normal, high
   $changed = New-Object System.Collections.ArrayList
   foreach ($p in $a.pids) {
     $id = [int]$p.pid
@@ -239,7 +240,7 @@ function Op-Yield($a) {
     $h = OpenProc $id
     if ($h -eq [IntPtr]::Zero) { continue }
     try {
-      if ([Gov]::GetPriorityClass($h) -eq $from -and [Gov]::SetPriorityClass($h, $to)) {
+      if ($from -contains [int][Gov]::GetPriorityClass($h) -and [Gov]::SetPriorityClass($h, $to)) {
         [void]$changed.Add($id)
         if ($a.on) { $script:yielded[$id] = [double]$p.startMs }
       }

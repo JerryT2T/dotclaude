@@ -138,8 +138,9 @@ run below normal priority (Flow 5a). Concept:
    priority once, and back when the priority ends. Children inherit the class, so
    the short-lived git, node and hook processes no scan sees step back too: they
    were a quarter of the CPU under a game (2026-12-29) and no per-job cap reached
-   them. No cap: with a free core nothing is slower. A process that chose its own
-   class keeps it. Recorded in `state.yielded` and reversed like a throttle.
+   them. No cap: with a free core nothing is slower. A process already at a lower
+   class keeps it; one above normal (the GPU process of a headless Chromium,
+   ahead of the game) is lowered too. Recorded in `state.yielded` and reversed like a throttle.
 6. Every throttle is written to `state.json` **before** the OS call, keyed by
    job. A record is removed **only after a successful release** — a crash or a
    failed release leaves it for the next start to reverse. The adapter reverts
