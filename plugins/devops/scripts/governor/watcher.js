@@ -71,7 +71,7 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
     pid: process.pid, throttles: {}, tracked: {}, prio: {}, budget: {}, last: {}, kinds: {}, notified: {},
     prevSample: null, procsAt: 0, lib: { roots: [], dirs: [], exes: [] }, libAt: 0, startedAt: now(), summaryAt: now(),
     pressure: { priority: [], over: [] }, priorityBy: null, sys: {}, liveSessions: 0, liveIds: new Set(), culprit: {}, hogAt: {},
-    yielded: {}, yieldSeen: new Map(),
+    yielded: {}, yieldSeen: new Map(), yieldAt: null,
   };
 
   const save = () => S.writeState(p, {
@@ -109,12 +109,20 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
     for (const id of Object.keys(st.yielded)) if (!byId.has(id)) delete st.yielded[id];
     st.yieldSeen = new Map([...st.yieldSeen].filter(([id]) => byId.has(id)));
     const on = st.pressure.priority.includes('cpu');
-    if (!on) return void await unyield('priority-over');
-    // The app in front of the user never stays low, also when it inherited that from the Claude that opened it.
     const desktop = new Set(procs.filter((x) => P.isClaudeDesktop(x)).map((x) => x.pid));
+    const ours = (x) => attributed.has(x.pid) || desktop.has(x.pid);
+    // Started while its parent was low: it inherited that class and has to come back up as well, or an MCP
+    // server or a session opened during a game stays slow for good.
+    const inherited = (x) => st.yieldAt !== null && (x.startMs || 0) >= st.yieldAt;
+    if (!on) {
+      for (const x of procs) if (ours(x) && inherited(x) && !st.yielded[idOf(x)]) st.yielded[idOf(x)] = { pid: x.pid, startMs: x.startMs || 0 };
+      return void await unyield('priority-over');
+    }
+    st.yieldAt = st.yieldAt ?? now();
+    // The app in front of the user never stays low, also when it inherited that from the Claude that opened it.
     const front = new Set([...userPids, ...(desktop.has(fgPid) ? desktop : [])]);
     const raise = procs.filter((x) => front.has(x.pid) && st.yieldSeen.get(idOf(x)) !== 'up');
-    const lower = procs.filter((x) => (attributed.has(x.pid) || desktop.has(x.pid)) && !front.has(x.pid) && st.yieldSeen.get(idOf(x)) !== 'low');
+    const lower = procs.filter((x) => ours(x) && !front.has(x.pid) && st.yieldSeen.get(idOf(x)) !== 'low');
     const refs = (xs) => xs.map((x) => ({ pid: x.pid, startMs: x.startMs || 0 }));
     try {
       if (raise.length) {
@@ -126,14 +134,20 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
         const first = !had.size;
         for (const x of lower) st.yielded[idOf(x)] = { pid: x.pid, startMs: x.startMs || 0 };
         save();
-        const changed = new Set(await adapter.yieldPriority(true, refs(lower)));
-        for (const x of lower) { if (!changed.has(x.pid) && !had.has(idOf(x))) delete st.yielded[idOf(x)]; st.yieldSeen.set(idOf(x), 'low'); }
+        const changed = new Map((await adapter.yieldPriority(true, refs(lower))).map((c) => [c.pid, c.cls]));
+        for (const x of lower) {
+          const id = idOf(x);
+          if (changed.has(x.pid)) st.yielded[id].cls = changed.get(x.pid); // kept here too: a restarted helper no longer knows it
+          else if (!had.has(id) && !inherited(x)) delete st.yielded[id]; // low by its own choice
+          st.yieldSeen.set(id, 'low');
+        }
         if (first && changed.size) ev('yield', { on: true, count: changed.size, by: st.priorityBy });
       }
     } catch (e) { ev('yield-failed', { error: e.message }, 'error'); } // still recorded: the release reverses it
   };
   const unyield = async (reason) => {
     st.yieldSeen = new Map();
+    st.yieldAt = null;
     const capped = new Set(Object.values(st.throttles).flatMap((t) => t.pids.map((x) => x.pid)));
     const pids = Object.values(st.yielded).filter((x) => !capped.has(x.pid)); // a throttle's own release restores its pids
     if (!Object.keys(st.yielded).length) return;

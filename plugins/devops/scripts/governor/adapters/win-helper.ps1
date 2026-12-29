@@ -236,14 +236,14 @@ function Op-Yield($a) {
   foreach ($p in $a.pids) {
     $id = [int]$p.pid
     $back = $to
-    if (-not $a.on) { if ($script:yielded.ContainsKey($id)) { $back = [uint32]$script:yielded[$id].cls }; $script:yielded.Remove($id) }
+    if (-not $a.on) { if ($script:yielded.ContainsKey($id)) { $back = [uint32]$script:yielded[$id].cls } elseif ($p.cls) { $back = [uint32]$p.cls }; $script:yielded.Remove($id) }
     if (-not (Same $p)) { continue }
     $h = OpenProc $id
     if ($h -eq [IntPtr]::Zero) { continue }
     try {
       $cls = [int][Gov]::GetPriorityClass($h)
       if ($from -contains $cls -and [Gov]::SetPriorityClass($h, $back)) {
-        [void]$changed.Add($id)
+        [void]$changed.Add('{"pid":' + $id + ',"cls":' + $cls + '}')
         if ($a.on) { $script:yielded[$id] = @{ startMs = [double]$p.startMs; cls = $cls } }
       }
     } finally { [void][Gov]::CloseHandle($h) }

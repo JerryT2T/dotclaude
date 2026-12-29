@@ -140,7 +140,8 @@ run below normal priority (Flow 5a). Concept:
    were a quarter of the CPU under a game (2026-12-29) and no per-job cap reached
    them. No cap: with a free core nothing is slower. A process already at a lower
    class keeps it; one above normal (the GPU process of a headless Chromium,
-   ahead of the game) is lowered too. Recorded in `state.yielded` and reversed like a throttle.
+   ahead of the game) is lowered too. What started meanwhile inherited the low
+   class and is raised with the rest. Recorded in `state.yielded` (with the former class) and reversed like a throttle.
    GPU time is not covered: an open Claude window that redraws took 17 % of the GPU
    beside a game at 80 % (2026-12-29). Only minimizing the window ends that.
 6. Every throttle is written to `state.json` **before** the OS call, keyed by

@@ -98,7 +98,8 @@ function createWin32Adapter(cfg, opts = {}) {
     // Key-based: the helper keeps key -> {pid -> {startMs, suspended, capped}} and merges pids.
     apply: (key, level, pids) => h.call('apply', { key, level, pids, cpuPct: cfg.cap.cpuPct }),
     release: (key, pids) => h.call('release', { key, pids: pids || [] }),
-    // Normal and above → below normal priority (on), below normal → normal (off); answers the pids it changed.
+    // Normal and above → below normal priority (on), below normal → normal or the `cls` given (off);
+    // answers [{pid, cls}] of what it changed, cls = the class before.
     yieldPriority: (on, pids) => h.call('yield', { on, pids }).then((d) => [].concat((d && d.changed) || [])),
     // Git Bash's own process table: it knows the parents Windows has lost (governor/lineage.js).
     msysTable: (root) => new Promise((resolve) => {

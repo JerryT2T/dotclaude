@@ -81,7 +81,7 @@ describe('below normal priority while an app has CPU priority', () => {
     let recorded = null;
     const adapter = createFakeAdapter({
       msysTable: () => TABLE,
-      yieldChanged: (on, pids) => { if (on && !recorded) recorded = S.readState(p).yielded.map((x) => x.pid); return pids.map((x) => x.pid).filter((x) => x !== 24304); },
+      yieldChanged: (on, pids) => { if (on && !recorded) recorded = S.readState(p).yielded.map((x) => x.pid); return pids.filter((x) => x.pid !== 24304 && x.pid !== 777).map((x) => ({ pid: x.pid, cls: x.pid === 100 ? 0x8000 : 0x20 })); },
     });
     const w = mk(adapter, clock);
     await w.init(null);
@@ -94,11 +94,14 @@ describe('below normal priority while an app has CPU priority', () => {
     adapter.samples = [sample(clock.t, [CLAUDE, SHELL, NPM, VITEST, { ...VITEST, pid: 777, startMs: 110000 }])];
     await w.tick();
     expect(yields(adapter)[1]).toEqual(['yield', true, [777]]);
+    expect(S.readState(p).yielded.find((x) => x.pid === 100).cls).toBe(0x8000); // survives a helper restart
     manual(false);
     clock.t += 16000;
-    adapter.samples = [sample(clock.t, [CLAUDE, SHELL, NPM, VITEST])];
+    // 777 and 778 began under the game and inherited the low class: 777 was seen by a scan, 778 was not.
+    const born = [{ ...VITEST, pid: 777, startMs: 110000 }, { ...VITEST, pid: 778, startMs: 117000 }];
+    adapter.samples = [sample(clock.t, [CLAUDE, SHELL, NPM, VITEST, ...born])];
     await w.tick();
-    expect(yields(adapter)[2]).toEqual(['yield', false, [100, 28980, 36344]]);
+    expect(yields(adapter)[2]).toEqual(['yield', false, [100, 28980, 36344, 777, 778]]);
     expect(S.readState(p).yielded).toEqual([]);
   });
 
