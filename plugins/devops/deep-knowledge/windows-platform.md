@@ -31,6 +31,10 @@ real, but too rare to justify a role of its own.)
   cover them; name that test in the completion card's `userFinalTest`.
 - **Child processes:** `windowsHide: true` for every spawned console process,
   so no console window flashes.
+- **"Is somebody at the PC?" is not `GetLastInputInfo` alone:** every HID report
+  resets it, also the sensor noise of an untouched joystick. Before a decision
+  that waits for the person to be away, confirm a short idle time with
+  `scripts/lib/human-input.js`.
 
 ## Collaboration
 
