@@ -89,7 +89,8 @@ is not an end either — the limits are the job.
    - `retarget` present — the PC decision of the evening changed after this
      run started (another burn session asked, or the user answered after
      the default was taken): the run follows it. Register the watchdog again
-     with `retarget.watchdog` (`hours`, `action`). `target.pc: "off"` → `node
+     with `retarget.watchdog` (`hours`, `action`; `guard` → `autonomous-watchdog.js
+     unregister` instead, the burn guard is armed). `target.pc: "off"` → `node
      "{PLUGIN_ROOT}/scripts/bedtime-shutdown.js" start --cap-min
      <watchdog.shutdownCapMin>` (one watcher per PC — this only extends its
      cap). `target.pc: "on"` → `node

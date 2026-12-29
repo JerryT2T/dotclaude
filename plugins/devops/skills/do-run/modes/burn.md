@@ -357,9 +357,13 @@ asked: not how hard, not which sources, not the plan.
    powers the PC off once no session works any more and no burn waits for
    its window, and it survives this session being cut off. It is one watcher
    per PC — a second burn session only extends its cap.
-5. **Watchdog** — `autonomous-watchdog.js register "<flag path>"
-   <watchdog.hours> <watchdog.action>` (autonomous Step 4d, with these
-   values instead of its 8 h).
+5. **Watchdog** — `watchdog.action: "guard"` (the PC stays on) → nothing to
+   register: `init` armed the burn guard. It looks every `everyMin` minutes
+   whether the run still lives, leaves a beating run alone however long it
+   takes, and starts a dead one again (`scripts/burn-guard.js`). Any other
+   action → `autonomous-watchdog.js register "<flag path>" <watchdog.hours>
+   <watchdog.action>` (autonomous Step 4d, with these values instead of its
+   8 h).
 6. **Keep the PC awake** while the burn runs, where the app offers it
    (`mcp__ccd_host__request_keep_awake`); without the tool, go on.
 

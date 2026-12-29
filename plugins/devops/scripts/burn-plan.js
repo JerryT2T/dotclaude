@@ -2637,9 +2637,9 @@ function cli(argv) {
       const target = targetFor(opts, usage, now, knobs);
       const plan = derivePlan({ usage, queue, calibration: readJson(CALIBRATION_FILE()), laneCap: knobs.laneCap, reservePct: knobs.reservePct, target, refill: knobs.refill, nowMs: now });
       if (!plan.ok) { print({ ok: false, plan, target }); return 1; }
-      // A burn comes back by itself after a window reset unless told otherwise;
-      // without a 5-hour window nothing resets, so there is nothing to arm.
-      const autoArmed = autoArmedOpt === undefined ? (usage.ok && usage.hasWindow !== false && resumeAuto === 'continue') : autoArmedOpt;
+      // A burn comes back by itself unless told otherwise: after a window reset by its crons, and with or without
+      // a 5-hour window when its session died (the burn guard, #1440).
+      const autoArmed = autoArmedOpt === undefined ? (usage.ok && resumeAuto === 'continue') : autoArmedOpt;
       return withStateLock(file, () => {
         const existing = readStateFile(file);
         if (existing && isOpenRun(existing) && !opts.force) {
@@ -2658,7 +2658,8 @@ function cli(argv) {
         if (ba && sessionOf(opts)) {
           try { ba.join({ session: sessionOf(opts), state: file, project: path.dirname(file), now }); } catch { /* alone on the account */ }
         }
-        print({ ok: true, state: file, plan, target, autoArmed, watchdog: watchdogFor(target, now), startLine: startLine(plan, target, usage) });
+        const guard = armGuard(target);
+        print({ ok: true, state: file, plan, target, autoArmed, ...(guard ? { guard } : {}), watchdog: watchdogFor(target, now, guard), startLine: startLine(plan, target, usage) });
         return 0;
       });
     }
@@ -2683,7 +2684,7 @@ function cli(argv) {
           ...withoutState(result),
           ...(env.burnSessions > 1 ? { burnSessions: env.burnSessions } : {}),
           ...(env.foreign ? { foreignNames: env.foreignNames } : {}),
-          ...(moved ? { retarget: { target: moved.target, watchdog: watchdogFor(moved.target, now), startLine: startLine(result.state.plan, moved.target, usage) } } : {}),
+          ...(moved ? { retarget: { target: moved.target, watchdog: watchdogFor(moved.target, now, armGuard(moved.target)), startLine: startLine(result.state.plan, moved.target, usage) } } : {}),
         });
         return 0;
       };
@@ -2852,9 +2853,12 @@ function targetFor(opts, usage, now, knobs) {
 /**
  * The external watchdog of a burn: with the PC going off it is the last net
  * (the session wedged, the shutdown watcher died) and fires a while after the
- * horizon; with the PC staying on it only leaves a note.
+ * horizon. With the PC staying on nothing measures the length of the run: the
+ * burn guard (scripts/burn-guard.js) checks that it lives (`action: "guard"`,
+ * #1440); only where it could not be armed the watchdog leaves a note.
  */
-function watchdogFor(target, now) {
+function watchdogFor(target, now, guard = null) {
+  if (guard && guard.armed && !(target && target.pc === 'off')) return { action: 'guard', hours: null, shutdownCapMin: null, everyMin: guard.everyMin };
   if (!target || !target.horizonAt) return { action: 'notify', hours: 12, shutdownCapMin: null };
   const toHorizon = (Date.parse(target.horizonAt) - now) / 3600000;
   const off = target.pc === 'off';
@@ -2867,6 +2871,16 @@ function watchdogFor(target, now) {
     hours: Math.max(2, round1(off ? shutdownCapMin / 60 + 0.5 : toHorizon + 1.5)),
     shutdownCapMin,
   };
+}
+
+/** Arm the burn guard for a run that keeps the PC on; null when the PC goes off or this is a dry run. */
+function armGuard(target) {
+  try {
+    const bg = require('./burn-guard.js');
+    return (target && target.pc === 'off') || bg.isDryEnv() ? null : bg.arm();
+  } catch {
+    return null;
+  }
 }
 
 const KEEP_WHY_TEXT = {

@@ -3,7 +3,7 @@
  * @module scripts/lib/scheduler
  * @version 0.1.0
  * @plugin devops
- * @description Register and remove a recurring or one-shot (`kind: 'once'`, `at`) OS job that runs a plain node
+ * @description Register and remove a recurring (`daily`, `weekly`, `every` N minutes) or one-shot (`kind: 'once'`, `at`) OS job that runs a plain node
  *   script — Windows Task Scheduler, crontab on Linux/macOS. Used by the
  *   machine-level opt-ins (home-backup, wip-watch): their runs are pure node,
  *   no `claude` invocation, no Claude Code cron, no cloud routine — zero model
@@ -36,6 +36,12 @@ const SPAWN_TIMEOUT = 30_000;
 /** Validated `{kind, time, day}`; throws on nonsense so a bad call never registers a broken job. */
 function normalizeSchedule(schedule) {
   const kind = schedule && schedule.kind;
+  if (kind === 'every') {
+    // Minutes that divide an hour, so cron and Task Scheduler mean the same.
+    const minutes = Number(schedule.minutes);
+    if (!Number.isInteger(minutes) || minutes < 5 || minutes > 30 || 60 % minutes) throw new Error(`schedule.minutes must be 5 to 30 and divide 60, got ${schedule.minutes}`);
+    return { ...normalizeSchedule({ kind: 'once', at: schedule.at }), kind, minutes };
+  }
   if (kind === 'once') {
     const t = new Date(schedule.at);
     if (!Number.isFinite(t.getTime())) throw new Error(`schedule.at must be a date for kind once, got ${schedule.at}`);
@@ -44,7 +50,7 @@ function normalizeSchedule(schedule) {
     const time = `${p2(t.getHours())}:${p2(t.getMinutes())}`;
     return { kind, hour: t.getHours(), minute: t.getMinutes(), time, date, day: null, month: t.getMonth() + 1, dom: t.getDate() };
   }
-  if (kind !== 'daily' && kind !== 'weekly') throw new Error(`schedule.kind must be daily, weekly or once, got ${kind}`);
+  if (kind !== 'daily' && kind !== 'weekly') throw new Error(`schedule.kind must be daily, weekly, every or once, got ${kind}`);
   const time = (schedule.time || '12:00').trim();
   const m = /^(\d{1,2}):(\d{2})$/.exec(time);
   if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) throw new Error(`schedule.time must be HH:MM, got ${time}`);
@@ -82,6 +88,8 @@ function windowsRegisterScript(name, schedule, command) {
   const argLine = ['--headless', winArg(exe), ...args.map(winArg)].join(' ');
   const trigger = s.kind === 'once'
     ? `New-ScheduledTaskTrigger -Once -At ([datetime]${psQuote(`${s.date}T${s.time}:00`)})`
+    : s.kind === 'every'
+    ? `New-ScheduledTaskTrigger -Once -At ([datetime]${psQuote(`${s.date}T${s.time}:00`)}) -RepetitionInterval (New-TimeSpan -Minutes ${s.minutes})`
     : s.kind === 'daily'
     ? `New-ScheduledTaskTrigger -Daily -At ${psQuote(s.time)}`
     : `New-ScheduledTaskTrigger -Weekly -DaysOfWeek ${PS_DAYS[s.day]} -At ${psQuote(s.time)}`;
@@ -104,6 +112,7 @@ function cronLine(name, schedule, command) {
     const year = Number(s.date.slice(0, 4));
     return `${s.minute} ${s.hour} ${s.dom} ${s.month} * [ "$(date +\\%Y)" = "${year}" ] && ${command.map(shQuote).join(' ')} >/dev/null 2>&1 # devops:${name}`;
   }
+  if (s.kind === 'every') return `*/${s.minutes} * * * * ${command.map(shQuote).join(' ')} >/dev/null 2>&1 # devops:${name}`;
   const dow = s.kind === 'daily' ? '*' : String(DAYS.indexOf(s.day));
   return `${s.minute} ${s.hour} * * ${dow} ${command.map(shQuote).join(' ')} >/dev/null 2>&1 # devops:${name}`;
 }

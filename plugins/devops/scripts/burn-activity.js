@@ -172,6 +172,18 @@ function fresh(now) {
   return { version: VERSION, id: `ba-${iso(now).replace(/[:.]/g, '').slice(0, 15)}`, startedAt: iso(now), updatedAt: iso(now), pc: null, ask: null, hardness: null, sessions: {} };
 }
 
+/** A new activity that still names the runs the old one left open: the burn guard looks after them (#1440). */
+function follow(a, now) {
+  const { readStateFile, isOpenRun } = require('../hooks/lib/burn-state');
+  const leftOpen = new Map();
+  for (const s of a ? [...Object.values(a.sessions), ...(Array.isArray(a.leftOpen) ? a.leftOpen : [])] : []) {
+    if (!s || !s.state || leftOpen.has(s.state)) continue;
+    const state = readStateFile(s.state);
+    if (state && state.status !== 'finished' && isOpenRun(state)) leftOpen.set(s.state, { state: s.state, project: s.project || null });
+  }
+  return { ...fresh(now), ...(leftOpen.size ? { leftOpen: [...leftOpen.values()] } : {}) };
+}
+
 /**
  * A decision (`pc`, `hardness`): the stronger source wins. At the same
  * strength the user's own later word replaces the earlier one ("doch
@@ -210,7 +222,7 @@ function join({ session, state, project, now = clockMs(), file = activityFile(),
   return locked(file, (write) => {
     let a = read(file);
     const isFresh = !activityLive(a, now, alive);
-    if (isFresh) a = fresh(now);
+    if (isFresh) a = follow(a, now);
     const prev = a.sessions[session] || {};
     a.sessions[session] = {
       ...prev,
@@ -306,7 +318,7 @@ function beat({ session, status, lanes, lanesBusy, queue, resumeAt, state, now =
   try {
     return locked(file, (write) => {
       let a = read(file);
-      if (!activityLive(a, now, alive)) a = fresh(now);
+      if (!activityLive(a, now, alive)) a = follow(a, now);
       const prev = a.sessions[session] || { joinedAt: iso(now) };
       const done = status === 'finished';
       a.sessions[session] = {
@@ -568,7 +580,7 @@ function cli(argv) {
 module.exports = {
   VERSION, BEAT_FRESH_MS, BEAT_BUSY_MS, RESUME_OVERDUE_MS, GRACE_MS, ASK_CLAIM_MS,
   KEEP_ON_RE, quotesKeepOn, activityFile, read, sessionLive, liveSessions, activityLive, decide,
-  join, pc, hardness, armResume, armResumeOs, clearResume, windowResetIso, resumeJobName, resumeArmed, beat, leave, burnSessionIds, pendingBurns, foreignSessions, status, cli,
+  liveSessionIds, join, pc, hardness, armResume, armResumeOs, clearResume, windowResetIso, resumeJobName, resumeArmed, beat, leave, burnSessionIds, pendingBurns, foreignSessions, status, cli,
 };
 
 if (require.main === module) {
