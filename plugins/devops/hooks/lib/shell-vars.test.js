@@ -41,6 +41,9 @@ describe("the temp folder's own variables", () => {
   it.each([
     'TEMP=/home/u; rm -rf $TEMP/a',
     'read TEMP; rm -rf $TEMP/a',
+    'if false; then TEMP=/home/u; fi; rm -rf "$TEMP/a"',
+    'for TEMP in /home/u; do rm -rf $TEMP/a; done',
+    'export TEMP=/home/u; rm -rf $TEMP/a',
     'rm -rf "$TEMP"',
     'rm -rf "$TEMP/../x"',
     'rm -rf "$TEMP/a" "$HOME/b"',
