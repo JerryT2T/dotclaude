@@ -128,13 +128,13 @@ describe("cloud profile in the repo", () => {
 describe("cloud: effort of a new thread", () => {
   const profile = (v) => ({ ".claude/devops-cloud.json": JSON.stringify({ channel: "alpha", ...v }) });
   const on = world({ files: profile({ threadEffort: "by-task" }) });
-  const off = world({ files: profile({}) });
+  const off = world({ files: profile({ threadEffort: "off" }) });
   const bare = world({ repos: [] });
   const local = world({ remote: false, files: profile({ threadEffort: "by-task" }) });
   const project = { env: { CLAUDE_CODE_PROJECTS_SESSION: "1" } };
   const ask = (w, o = project) => w.run("UserPromptSubmit", { prompt: wake("ok") }, o).context;
 
-  test("switched on: said once with the distribution and its ground, again after a compaction", () => {
+  test("set in the repo: said once with the distribution and its ground, again after a compaction", () => {
     expect(ask(on, {})).not.toContain("[thread-effort]");
     const c = ask(on);
     expect(c).toContain("`threadEffort: by-task`");
@@ -144,13 +144,14 @@ describe("cloud: effort of a new thread", () => {
     on.run("SessionStart", { source: "compact" }, project);
     expect(ask(on)).toContain("[thread-effort]");
   });
-  test("not switched on: not a word", () => {
+  test("switched off in the repo: not a word", () => {
     expect(ask(off)).not.toContain("[thread-effort]");
   });
-  test("no clone: the file decides, nothing is assumed", () => {
+  test("no file: the plugin's default, named as such and never as the person's wish", () => {
     const c = ask(bare);
-    expect(c).toContain("the setting is unknown");
-    expect(c).toContain("leave `effort` unset");
+    expect(c).toContain("`high` for a feature across several areas");
+    expect(c).toContain("a default of the devops plugin");
+    expect(c).toContain("no message of the person");
   });
   test("on the person's computer: nothing", () => {
     expect(ask(local, { ...project, cwd: local.repo })).not.toContain("[thread-effort]");

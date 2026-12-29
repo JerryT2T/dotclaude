@@ -32,9 +32,9 @@ function localValues({ home = os.homedir(), root } = {}) {
   const lang = require('../hooks/lib/locale').configuredLocale({ home });
   if (lang) out.language = lang;
   out.threadLocation = require('../hooks/lib/thread-location').read({ home, cwd: root }).global;
-  // Only when switched on: the default stays out of the file.
-  const effort = require('../hooks/lib/devops-config').load(root, { home }).values.threadEffort.mode;
-  if (effort !== 'off') out.threadEffort = effort;
+  // Only a value the person set: the default needs no file.
+  const config = require('../hooks/lib/devops-config').load(root, { home });
+  if (config.sources['threadEffort.mode'] === 'global') out.threadEffort = config.values.threadEffort.mode;
   return P.clean(out);
 }
 

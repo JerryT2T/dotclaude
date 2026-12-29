@@ -75,11 +75,11 @@ Limits, not to be claimed away:
 
 ## Effort of a new thread
 
-The coordinator starts threads with `start_thread`; its `effort` field is meant only for an effort the person asked for, so every thread started at the model's default. The setting `threadEffort.mode` = `by-task` (default `off`) is that wish, made once: `prompt.cloud.state` then says the distribution (`hooks/lib/thread-effort.js`, the one source) at the first prompt of a cloud project session and again after a compaction. Not at the session start: that reply is at its size limit. Without the setting nothing is said, and the line names the file as its ground, never a message of the person: other people use the plugin too.
+The coordinator starts threads with `start_thread`; its `effort` field is meant only for an effort the person asked for, so every thread started at the model's default. The setting `threadEffort.mode` (default `by-task`) closes that gap: `prompt.cloud.state` says the distribution (`hooks/lib/thread-effort.js`, the one source) at the first prompt of a cloud project session and again after a compaction. Not at the session start: that reply is at its size limit.
 
-The way there: the computer's setting → `scripts/cloud-profile.js write` → `threadEffort` in the repo's `.claude/devops-cloud.json`, committed on the default branch → the coordinator's container. Without a clone in the container the line asks the coordinator to read that file on GitHub first. Needs devops enabled for the claude.ai account and synced to a version that has this.
+It works in every project without a file in the repo. The line says what it is: a default of the plugin, or, when the repo's `.claude/devops-cloud.json` carries `threadEffort: by-task`, a setting made there. It never claims a message of the person. `off` in that file (on any clone in reach) silences it. Needs devops enabled for the claude.ai account and synced to a version that has this.
 
-Not enforced and not observed live yet: whether the coordinator accepts the setting as the person's wish, and whether its container holds a clone.
+Not enforced and not observed live yet: whether the coordinator follows a plugin default, given that its tool asks for the person's wish.
 
 ## What differs in a thread
 

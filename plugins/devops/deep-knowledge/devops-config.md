@@ -190,9 +190,9 @@ blocks themselves are in that doc either way.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `mode` | `off` | `off` = every thread starts at the model's default effort. `by-task` = the project chat is asked to choose per task: high for features across areas, rebuilds, unclear bugs, audits, backlog runs; medium for clear fixes and ordinary work; low for lookups and small text changes. The model stays, an effort the person names wins. |
+| `mode` | `by-task` | `by-task` = the project chat is asked to choose per task: high for features across areas, rebuilds, unclear bugs, audits, backlog runs; medium for clear fixes and ordinary work; low for lookups and small text changes. The model stays, an effort the person names wins. `off` = every thread starts at the model's default effort. |
 
-Set it only when the user asks for it. The project chat runs in the cloud and sees only the repo, so it takes two steps: `node "{PLUGIN_ROOT}/scripts/devops-config.js" set threadEffort.mode by-task --global`, then per repo `node "{PLUGIN_ROOT}/scripts/cloud-profile.js" write` and commit `.claude/devops-cloud.json`. A request to the project chat, not enforced: `project-threads.md` § Effort of a new thread.
+The default works in every project without a file. Switching it off takes two steps, because the project chat runs in the cloud and sees only the repo: `node "{PLUGIN_ROOT}/scripts/devops-config.js" set threadEffort.mode off --global`, then per repo `node "{PLUGIN_ROOT}/scripts/cloud-profile.js" write` and commit `.claude/devops-cloud.json`. A request to the project chat, not enforced: `project-threads.md` § Effort of a new thread.
 
 ### `deployParity` — the deploy-parity build before a ship merges
 

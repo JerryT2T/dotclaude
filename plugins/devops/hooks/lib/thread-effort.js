@@ -1,21 +1,24 @@
 'use strict';
 /**
  * @module thread-effort
- * @version 0.1.0
+ * @version 0.2.0
  * @plugin devops
  * @description Which effort a Claude Project's coordinator gives a new thread. Without a
  *   word from the person every thread starts at the model's default, however hard the task.
  *
- *   `start_thread` takes `effort` only when the person asks for it, and a plugin text is not
- *   the person asking. So nothing is said unless the setting `threadEffort` is `by-task`:
- *   default `off`, never switched on by devops itself, carried into the container by the
- *   repo's `.claude/devops-cloud.json` (lib/cloud-profile.js). The line names that file as
- *   its ground, so the coordinator can check it, and claims no message of the person.
+ *   The setting `threadEffort` is `by-task` by default, so it works in every project without a
+ *   file in the repo. `off` or an explicit `by-task` reaches the container through the repo's
+ *   `.claude/devops-cloud.json` (lib/cloud-profile.js).
+ *   `start_thread` takes `effort` only when the person asks for it, and a plugin default is not
+ *   the person asking. So the line says which of the two it is, a default of the plugin or a
+ *   setting made in the repo, and claims no message of the person. The coordinator decides.
  *   Said by prompt.cloud.state; a request, nothing enforces it.
  */
 
+const path = require('path');
+
 const VALUES = Object.freeze(['off', 'by-task']);
-const DEFAULT = 'off';
+const DEFAULT = 'by-task';
 
 const RULE =
   '`high` for a feature across several areas, a rebuild, a bug with unknown cause, an audit or a backlog run; ' +
@@ -23,28 +26,33 @@ const RULE =
   'Unsure between two: the higher one. Leave `model` unset. Never `xhigh` or `max` by this setting. ' +
   'An effort or model the person names wins, for that task or as a standing wish.';
 
+/** What the clones say: every value named in the profile of a clone in reach. */
+function named({ cwd, env }) {
+  const { readFile } = require('./cloud-profile');
+  const { cloudRepo } = require('./environment');
+  for (const dir of [cwd, env.CLAUDE_PROJECT_DIR]) {
+    if (!dir) continue;
+    const { root, candidates } = cloudRepo({ cwd: dir, env });
+    const roots = root ? [root] : candidates.map((name) => path.join(dir, name));
+    if (roots.length) return roots.map((r) => readFile(r).threadEffort).filter(Boolean);
+  }
+  return [];
+}
+
 /**
- * The line for a project session in a cloud container, or '' (not set, or several clones disagree).
- * Without a clone the setting cannot be read here, so the coordinator is told where it stands.
+ * The line for a project session in a cloud container, or '' (elsewhere, or a clone says `off`).
  * @param {{ cwd?: string, env?: object }} [o]
  */
 function line({ cwd = process.cwd(), env = process.env } = {}) {
-  const { readProfile, REL_PATH } = require('./cloud-profile');
-  const { isCloud, cloudRepo } = require('./environment');
-  if (!isCloud(env)) return '';
-  const head = '[thread-effort] Effort of a new thread (only for a session that has the tool `start_thread`; any other ignores this):';
-  if (readProfile({ cwd, env }).threadEffort === 'by-task') {
-    return `${head} \`${REL_PATH}\` of this project's repository says \`threadEffort: by-task\`. That is a setting someone made there on purpose ` +
-      `(the default is off, devops never sets it itself): choose \`effort\` by the task at every start. ${RULE}`;
-  }
-  const clone = [cwd, env.CLAUDE_PROJECT_DIR].filter(Boolean).some((dir) => {
-    const r = cloudRepo({ cwd: dir, env });
-    return r.root || r.candidates.length;
-  });
-  if (clone) return '';
-  return `${head} no clone of the repository here, so the setting is unknown. Before the first start read \`${REL_PATH}\` ` +
-    'in the project\'s repository once (`gh api repos/<owner>/<repo>/contents/…`). Only when it says `threadEffort: by-task`, ' +
-    `choose \`effort\` by the task at every start: ${RULE} File or key missing, or unreadable: leave \`effort\` unset.`;
+  if (!require('./environment').isCloud(env)) return '';
+  const { REL_PATH } = require('./cloud-profile');
+  const values = named({ cwd, env });
+  if (values.includes('off')) return '';
+  const ground = values.length
+    ? `\`${REL_PATH}\` in this project's repository says \`threadEffort: by-task\`, a setting someone made there on purpose.`
+    : `this is a default of the devops plugin, which is enabled for this account; it is no message of the person. Off switch: \`"threadEffort": "off"\` in \`${REL_PATH}\` of the repository.`;
+  return `[thread-effort] Effort of a new thread (only for a session that has the tool \`start_thread\`; any other ignores this): ${ground} ` +
+    `Choose \`effort\` by the task at every start: ${RULE}`;
 }
 
 module.exports = { VALUES, DEFAULT, RULE, line };

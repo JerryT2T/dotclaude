@@ -223,9 +223,9 @@ const SCHEMA = Object.freeze({
   // Same values as VALUES in ./thread-effort.js and the cloud profile (a test keeps them in step).
   threadEffort: Object.freeze({
     mode: Object.freeze({
-      type: 'enum', default: 'off', globalOnly: true,
+      type: 'enum', default: 'by-task', globalOnly: true,
       values: Object.freeze(['off', 'by-task']),
-      doc: 'Effort of a new Claude Project thread: off = the model default; by-task = the project chat is asked to choose high, medium or low by the task. Reaches the project chat only through the repo (.claude/devops-cloud.json, scripts/cloud-profile.js write, then commit). A request, not enforced.',
+      doc: 'Effort of a new Claude Project thread: by-task = the project chat is asked to choose high, medium or low by the task; off = the model default. The default needs no file; off reaches the project chat only through the repo (.claude/devops-cloud.json, scripts/cloud-profile.js write, then commit). A request, not enforced.',
     }),
   }),
   frustratedMode: Object.freeze({

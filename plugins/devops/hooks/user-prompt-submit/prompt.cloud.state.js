@@ -12,7 +12,7 @@
  *      ten-percent step of the week changed. Only the stored reading: a prompt never waits for a
  *      model call (lib/budget.js maybeRefreshUsage starts it detached).
  *   4. "devops status" → scripts/cloud-status.js.
- *   5. A project session: how much effort a new thread gets, when the setting is on
+ *   5. A project session: how much effort a new thread gets, unless the setting is off
  *      (lib/thread-effort.js). Once per session and again after a compaction. Here, not at the
  *      session start: that reply is at its size limit, one more line pushes the rules into a file.
  */
