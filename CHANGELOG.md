@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.466.1] — 2026-12-29
+
+### Fixed
+- Git sync: after a sync was cut off, the next one no longer steps aside for up to 11 minutes because Windows gave the old process number to another program. This also ends the random failure of one CI test.
+
 ## [0.466.0] — 2026-12-29
 
 ### Added
