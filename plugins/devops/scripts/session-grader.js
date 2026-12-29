@@ -540,9 +540,10 @@ async function run(argv, {
     }
     try {
       const day = opts.day || 'mon';
+      const schedule = { kind: 'weekly', day, time: JOB_TIME };
       const r = scheduler.registerJob({
-        name: JOB_NAME, schedule: { kind: 'weekly', day, time: JOB_TIME },
-        command: scheduler.launcherCommand({ name: JOB_NAME, script: 'scripts/session-grader.js', args: [], home, pluginRoot: path.resolve(__dirname, '..') }),
+        name: JOB_NAME, schedule,
+        command: scheduler.launcherCommand({ name: JOB_NAME, script: 'scripts/session-grader.js', args: [], home, pluginRoot: path.resolve(__dirname, '..'), schedule }),
       }, io);
       out(`session-grader: ${r.ok ? `weekly ${day} ${JOB_TIME} (${r.method}: ${r.detail})` : `schedule failed: ${r.detail}`}\n`);
       return r.ok ? 0 : 1;

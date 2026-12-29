@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook prompt.flow.silent-turn
- * @version 0.5.0
+ * @version 0.6.0
  * @event UserPromptSubmit
  * @plugin devops
  * @description Detects background/cron-injected prompts and marks the turn
@@ -25,6 +25,9 @@
  *   arrives wrapped in `<scheduled-task name="…" file="…">` and the routine may
  *   do real work that owes a card. `dotclaude-devops-scheduled-task` only lets
  *   stop.flow.guard waive the card for an idle tick (clean tree, no ship).
+ *   A scheduled CLOUD task has no wrapper and nothing in its environment tells
+ *   it from a session a person started, so there the task's own words count:
+ *   "no completion card" in the prompt sets the same flag (#1448).
  */
 
 require('../lib/plugin-guard');
@@ -64,6 +67,19 @@ function isScheduledTask(prompt) {
   return typeof prompt === 'string' && SCHEDULED_TASK_PATTERN.test(prompt);
 }
 
+/** "No completion card", "do not render a completion card", "ohne Abschlusskarte", "Abschlusskarte weglassen".
+ * A bare "no …" / "keine …" counts only as an order of its own, not in "why is there no completion card". */
+const CARD = "(?:devops[ -])?(?:completion[ -]?cards?|abschluss-?karten?)";
+const NO_CARD_PATTERN = new RegExp(
+  `(?:(?:^|[.!;:,(\\n-]\\s*|\\b(?:and|und|zeige?|rendere?) )(?:no|keine?)|\\b(?:without(?: an?| the)?|(?:do not|don['’]t|never|not) (?:render|show|post|output|print|add|create)(?: an?| the| any)?|ohne(?: eine)?))\\s+${CARD}\\b`
+  + `|\\b${CARD}\\s+(?:weglassen|nicht (?:rendern|zeigen|posten|ausgeben)|is not (?:needed|wanted))\\b`, 'i');
+
+/** A prompt in a cloud container that rules the card out itself. A Claude Projects thread is never one. */
+function waivesCard(prompt, origin, env = process.env) {
+  const { isCloud, isProjectSession } = require('../lib/environment');
+  return origin === 'typed' && isCloud(env) && !isProjectSession(env) && typeof prompt === 'string' && NO_CARD_PATTERN.test(prompt);
+}
+
 /** A machine turn: a background task / agent result, a message from another session or a channel message
  *  arrives through UserPromptSubmit too, but nobody typed it. Not silent —
  *  such a turn may do real work — just not the user's own prompt. "Read-back
@@ -94,7 +110,7 @@ if (require.main === module) {
     // envelope): leave the marker the Stop hook and the card renderer read.
     try { require('../lib/project-thread').isThread(hook); } catch { /* advisory */ }
 
-    if (isScheduledTask(prompt)) {
+    if (isScheduledTask(prompt) || waivesCard(prompt, origin)) {
       try {
         writeSessionFile(sessionFile('dotclaude-devops-scheduled-task', hook.session_id), '1');
       } catch {}
@@ -126,4 +142,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { isSilent, isScheduledTask, isMachineTurn, SILENT_PATTERNS, SCHEDULED_TASK_PATTERN, MACHINE_TURN_PATTERN, SIDE_SESSION_TURN_PATTERN, AGENT_MESSAGE_TURN_PATTERN };
+module.exports = { isSilent, isScheduledTask, waivesCard, isMachineTurn, SILENT_PATTERNS, SCHEDULED_TASK_PATTERN, MACHINE_TURN_PATTERN, SIDE_SESSION_TURN_PATTERN, AGENT_MESSAGE_TURN_PATTERN };

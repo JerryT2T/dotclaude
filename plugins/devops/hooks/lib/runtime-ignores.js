@@ -165,6 +165,11 @@ function toLine(entry) {
   return `**/${entry}`;
 }
 
+/** Pathspec for `git status -- …`: everything but the local state, for a repo whose `.gitignore` lacks the block. */
+function workPathspec() {
+  return [':/', ...allEntries().map((e) => `:(top,exclude,glob)**/${e.endsWith('/') ? `${e}**` : e}`)];
+}
+
 /** The marked block as it is written into `.gitignore`. */
 function renderBlock() {
   return [
@@ -591,7 +596,7 @@ module.exports = {
   isRuntimeState,
   CLAUDE_CODE_STATE, LOCAL_SETTINGS, PLUGIN_STATE, VERSIONED,
   BLOCK_START, BLOCK_END, LEGACY_START, LEGACY_END,
-  allEntries, renderBlock, applyBlock, normalizePattern, isBlockEntry,
+  allEntries, workPathspec, renderBlock, applyBlock, normalizePattern, isBlockEntry,
   migrateGitignore, stripExclude, check, policyDeviations, touchesIgnorePolicy,
   applyExcludeFallback, trackedUnderBlock, untrackCommand, shellQuote,
 };

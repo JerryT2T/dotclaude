@@ -21,7 +21,7 @@
 
 import { execFileSync } from "node:child_process";
 import {
-  readRecord, readDisabled, recordDisabled, setDisabledState, dropDisabled, listDisabled,
+  readRecord, readDisabled, recordDisabled, setDisabledState, dropDisabled, listDisabled, lastPauseReset, claimHandDisabled,
 } from "./ci-quota.js";
 
 /** The real gh CLI; throws on a non-zero exit. */
@@ -220,6 +220,27 @@ export function restoreWorkflows(repo, { gh = realGh, cwd, file } = {}) {
   return res;
 }
 
+/**
+ * Workflows of a private repo that are switched off, would run on a pull request or push, and are in no record,
+ * during a pause and up to 45 days after it (#1446): a lost record would leave them off for good. Only reported,
+ * each one once per pause: the user may have switched it off on purpose, so nothing here enables it.
+ * @returns {{id:number, name:string, path:string}[]}
+ */
+export function unrecordedDisabled(repo, { gh = realGh, cwd, file, now = Date.now() } = {}) {
+  const period = repo ? lastPauseReset(repo.split("/")[0], { now, file }) : null;
+  if (!period || !isPrivate(repo, { gh, cwd })) return [];
+  const recorded = new Set((readDisabled(repo, { file })?.ids || []).map((w) => w.id));
+  const off = [];
+  for (const w of listWorkflows(repo, { gh, cwd })) {
+    if (w.state !== "disabled_manually" || recorded.has(w.id) || !String(w.path || "").startsWith(".github/workflows/")) continue;
+    let src;
+    try { src = workflowSource(repo, w.path, { gh, cwd }); } catch { continue; } // deleted from the default branch
+    if (triggersOf(src).some(t => RUNNING_TRIGGERS.includes(t))) off.push({ id: w.id, name: w.name, path: w.path });
+  }
+  const fresh = new Set(claimHandDisabled(repo, period, off.map((w) => w.id), { file }));
+  return off.filter((w) => fresh.has(w.id));
+}
+
 /** Whether the record may stay disabled: not overdue and the account still has a live skip-checks decision. */
 export function stillCovered(repo, rec, { now = Date.now(), file } = {}) {
   if (rec.state === "pending-enable") return false;
@@ -252,3 +273,6 @@ export function overdueRepos({ file, now = Date.now() } = {}) {
 /** Card texts (release-results.md § Account-limited CI). */
 export function pausedLine(repo, n, until) { return `${n} Workflows in ${repo} bis ${until} deaktiviert (Minutenlimit)`; }
 export function resumedLine(repo, n) { return `${n} Workflows in ${repo} wieder aktiviert`; }
+export function handDisabledLine(repo, workflows) {
+  return `Abgeschaltet ohne Eintrag in ${repo}: ${workflows.map((w) => w.name || w.path).join(", ")} - fragen, ob wieder an`;
+}

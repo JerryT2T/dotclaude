@@ -59,15 +59,15 @@ function accountOf(key) {
   return key ? key.split("/")[0] : null;
 }
 
-/** Is the repo public? Asked once per process; no answer (offline, no gh) is remembered as "no". */
-const publicRepos = new Map();
-function isPublic(repo, cwd, api) {
-  if (!publicRepos.has(repo)) {
+/** "public" | "private" | "internal", or null without an answer (offline, no gh). Asked once per process. */
+const visibilities = new Map();
+function visibilityOf(repo, cwd, api) {
+  if (!visibilities.has(repo)) {
     let visibility = null;
-    try { visibility = api(`repos/${repo}`, cwd)?.visibility; } catch { /* the account's record applies, as before */ }
-    publicRepos.set(repo, visibility === "public");
+    try { visibility = api(`repos/${repo}`, cwd)?.visibility || null; } catch { /* the account's record applies */ }
+    visibilities.set(repo, visibility);
   }
-  return publicRepos.get(repo);
+  return visibilities.get(repo);
 }
 
 function ghApi(path, cwd) {
@@ -84,7 +84,19 @@ export function quotaKey(cwd, { remoteUrl, file, now, api = ghApi } = {}) {
   const repo = repoKey(cwd, { remoteUrl });
   const account = accountOf(repo);
   if (!account || !readRecord(account, { now, file })) return account;
-  return isPublic(repo, cwd, api) ? repo.replace("/", "#") : account;
+  return visibilityOf(repo, cwd, api) === "public" ? repo.replace("/", "#") : account;
+}
+
+/**
+ * May a run of this repo end the block stored under `key`? A public repo runs without paid minutes, so its green run
+ * says nothing about the account (#1446): only a repo known to be private does. Without an answer the block stays.
+ */
+export function mayEndBlock(cwd, key, { remoteUrl, api = ghApi } = {}) {
+  if (!key) return false;
+  if (key.includes("#")) return true; // a public repo's own record
+  const repo = repoKey(cwd, { remoteUrl });
+  if (!repo) return false;
+  return ["private", "internal"].includes(visibilityOf(repo, cwd, api));
 }
 
 /** 1st of the next month 00:00 UTC (the documented fallback when the reset date is unknown). */
@@ -188,6 +200,7 @@ export function recordBlock(key, { now = Date.now(), file, resetAt } = {}) {
     detectedAt: prev?.detectedAt || new Date(now).toISOString(),
     resetAt: resetAt || nextMonthResetUtc(now),
   };
+  data.lastBlocks = { ...(data.lastBlocks || {}), [key]: data.repos[key].resetAt };
   const [decision] = activeDecision(data, key, now);
   save(data, file);
   return { key, ...data.repos[key], ...(decision ? { decision } : {}) };
@@ -309,6 +322,34 @@ export function dropDisabled(repo, { file } = {}) {
   delete data.disabledWorkflows[repo];
   save(data, file);
   return true;
+}
+
+/** How long after a period's reset a workflow that is still off is worth a question. */
+export const PAUSE_ECHO_MS = 45 * 86_400_000;
+
+/**
+ * The reset date of the account's current or last pause, or null when there was none lately. Outlives the block
+ * itself (`clearRecord`): a workflow the pause left off shows only afterwards (#1446).
+ */
+export function lastPauseReset(account, { now = Date.now(), file } = {}) {
+  if (!account) return null;
+  const data = load(file);
+  const dates = [data.repos[account]?.resetAt, data.lastBlocks?.[account], data.decisions[account]?.validUntil]
+    .filter((d) => Number.isFinite(Date.parse(d))).sort();
+  const last = dates.pop();
+  return last && Date.parse(last) + PAUSE_ECHO_MS > now ? last : null;
+}
+
+/** The ids of `ids` not yet reported for this pause; marks them as reported. */
+export function claimHandDisabled(repo, period, ids, { file } = {}) {
+  const data = load(file);
+  const prev = data.reportedDisabled?.[repo];
+  const known = prev?.period === period ? prev.ids : [];
+  const fresh = ids.filter((id) => !known.includes(id));
+  if (!fresh.length) return [];
+  data.reportedDisabled = { ...(data.reportedDisabled || {}), [repo]: { period, ids: [...known, ...fresh] } };
+  save(data, file);
+  return fresh;
 }
 
 /** Compact, JSON-safe view for ship tool results. */

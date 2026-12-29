@@ -94,7 +94,7 @@ vi.mock("node:fs", async (importOriginal) => {
 // #752: repo key is test-controlled; the store is a temp file (DEVOPS_CI_QUOTA_FILE).
 vi.mock("../lib/ci-quota.js", async (importOriginal) => {
   const orig = await importOriginal();
-  return { ...orig, quotaKey: vi.fn(() => null), repoKey: vi.fn(() => null), clearRecord: vi.fn(orig.clearRecord), setDecision: vi.fn(orig.setDecision) };
+  return { ...orig, quotaKey: vi.fn(() => null), repoKey: vi.fn(() => null), mayEndBlock: vi.fn(() => true), clearRecord: vi.fn(orig.clearRecord), setDecision: vi.fn(orig.setDecision) };
 });
 
 // #949: no real gh from the release tests.
@@ -1757,6 +1757,15 @@ describe("ship_release — #752 shared CI-quota block (on top of the #768 detect
     const res = await handler(params());
     expect(res.checks.quotaCleared).toBe(true);
     expect(quotaLib.readRecord("o")).toBeNull();
+  });
+
+  test("checks of a repo that is not known to be private leave the account's block (#1446)", async () => {
+    quotaLib.recordBlock("o");
+    quotaLib.mayEndBlock.mockReturnValueOnce(false);
+    ghLib.watchPRChecks.mockReturnValue({ status: "passed", checks: [], failed: [], pending: [] });
+    const res = await handler(params());
+    expect(res.checks.quotaCleared).toBeUndefined();
+    expect(quotaLib.readRecord("o")).not.toBeNull();
   });
 
   test("ship review: a record never merges on a short probe that saw no checks yet", async () => {

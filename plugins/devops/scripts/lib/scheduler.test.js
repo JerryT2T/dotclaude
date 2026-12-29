@@ -58,6 +58,8 @@ describe("scheduler — schedules and job lines", () => {
     expect(ps).toContain("-StartWhenAvailable");
     expect(ps).toContain("-Weekly -DaysOfWeek Sunday -At '10:00'");
     expect(ps).toContain("-TaskPath '\\devops\\' -TaskName 'wip-watch'");
+    // #1447: a delayed start at the user's own logon, and the plain job where that is forbidden
+    expect(ps).toMatch(/-AtLogOn -User [\s\S]*Delay = 'PT5M'[\s\S]*-Trigger @\(\$trigger, \$logon\)[\s\S]*catch \{ Register-ScheduledTask .*-Trigger \$trigger /);
     expect(() => s.windowsRegisterScript("bad name;rm", { kind: "daily" }, ["n"])).toThrow();
   });
 });
@@ -135,6 +137,25 @@ describe("scheduler — the launcher survives plugin updates", () => {
       plugins: { "devops@m": [{ scope: "user", installPath: newRoot, lastUpdated: "2026-10-19T00:00:00Z" }], "other@m": [{ scope: "user", installPath: oldRoot }] },
     }));
     expect(run().stdout).toBe("new:run");
+  });
+
+  test("a scheduled job runs once per due time: a later start does nothing, a failed run is repeated (#1447)", () => {
+    const home = mk();
+    const code = path.join(home, "code");
+    fs.mkdirSync(path.join(home, "scripts"));
+    fs.writeFileSync(path.join(home, "scripts", "job.js"), `process.stdout.write("ran"); process.exitCode = Number(require("fs").readFileSync(${JSON.stringify(code)}, "utf8"));`);
+    // Due an hour ago, on the clock of this machine, also right after midnight.
+    const due = new Date(Date.now() - 3600_000);
+    const time = `${String(due.getHours()).padStart(2, "0")}:${String(due.getMinutes()).padStart(2, "0")}`;
+    const cmd = s.launcherCommand({ name: "test-job", script: "scripts/job.js", home, pluginRoot: home, schedule: { kind: "daily", time } });
+    const last = path.join(home, ".claude", "devops-jobs", "test-job.last.json");
+    const run = (exit) => { fs.writeFileSync(code, String(exit)); return spawnSync(cmd[0], cmd.slice(1), { encoding: "utf8" }); };
+    expect(run(1)).toMatchObject({ stdout: "ran", status: 1 });
+    expect(JSON.parse(fs.readFileSync(last, "utf8"))).toMatchObject({ code: 1 });
+    expect(run(0)).toMatchObject({ stdout: "ran", status: 0 });
+    expect(run(0)).toMatchObject({ stdout: "", status: 0 });
+    fs.writeFileSync(last, JSON.stringify({ okAt: new Date(due.getTime() - 120_000).toISOString() })); // before it was last due
+    expect(run(0).stdout).toBe("ran");
   });
 });
 

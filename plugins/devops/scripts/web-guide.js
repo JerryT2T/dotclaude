@@ -66,7 +66,7 @@ const os = require('os');
 const { execFileSync, spawnSync } = require('child_process');
 const crypto = require('crypto');
 const {
-  guideActiveFilePath, markGuideActive, clearGuideActive, pauseGuide, touchGuideToken, readGuideToken, recordGuideStep, getGuideStatus,
+  guideActiveFilePath, markGuideActive, clearGuideActive, pauseGuide, touchGuideToken, readGuideToken, recordGuideStep, getGuideStatus, readGuideTab, recordGuideTab,
   sleepGuide, readPingKey,
 } = require('./guide-active-state');
 const ping = require('./web-guide-ping');
@@ -106,7 +106,7 @@ const PAUSE_MIN_S = 1;
 const PAUSE_MAX_S = 55;
 
 const USAGE = `usage:
-  node web-guide.js plan <plan.json>|- --tab <id> [--url <start>] [--at <id>]
+  node web-guide.js plan <plan.json>|- --tab <id> [--url <start>] [--at <id>] [--old-tab-closed]
                                                        (validates the route,
                                                         writes the panel file,
                                                         prints LOAD, LISTEN
@@ -455,12 +455,13 @@ function readOpts(args) {
   const opts = { _: [] };
   for (let i = 0; i < args.length; i++) {
     if (/^--(tab|url|at)$/.test(args[i])) opts[args[i].slice(2)] = args[++i];
+    else if (args[i] === '--old-tab-closed') opts.oldTabClosed = true;
     else opts._.push(args[i]);
   }
   return opts;
 }
 
-/** `plan <file>|- --tab <id> [--url <start>] [--at <id>]`; without a file: print the calls of the stored plan. */
+/** `plan <file>|- --tab <id> [--url <start>] [--at <id>] [--old-tab-closed]`; without a file: print the calls of the stored plan. */
 function planCmd(args) {
   const opts = readOpts(args);
   const fail = (lines) => {
@@ -473,6 +474,11 @@ function planCmd(args) {
   if (opts.url !== undefined && !/^https?:\/\/\S+$/.test(opts.url)) return fail('--url must be an http(s) address');
   const token = touchGuideTokenSafe();
   if (!token) return fail('no active guide marker - run `web-guide.js guide active` first');
+  const oldTab = readGuideTab(cwd);
+  if (oldTab !== null && oldTab !== tab && !opts.oldTabClosed) {
+    return fail([`the panel of this guide is in tab ${oldTab}: one guide, one tab (recovery.md § Tab stops answering)`,
+      `only when tabs_context_mcp no longer lists tab ${oldTab}: run this again with --old-tab-closed`]);
+  }
   const file = planFilePath(cwd);
 
   let steps;
@@ -499,6 +505,7 @@ function planCmd(args) {
     steps = storedSteps(file);
   }
 
+  recordGuideTab(cwd, tab);
   const start = steps.find((x) => x.id === opts.at) || steps[0];
   const b = batches({ tab, url: opts.url, at: opts.at, token, file, first: start && start.by ? start.id : undefined });
   process.stdout.write(`LOAD (browser_batch actions; again on another origin: without navigate, the shown step's id as 2nd argument of the first eval):\n${JSON.stringify(b.load)}\n\n`
@@ -1286,6 +1293,7 @@ function main(argv) {
 }
 
 module.exports = {
+  appDataRoots,
   validateStep,
   validateInput,
   validateCopy,

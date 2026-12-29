@@ -39,6 +39,7 @@
  *   `<scheduled-task …>` wrapper (flag from prompt.flow.silent-turn), the tree
  *   is clean and ship_release merged nothing this turn (flag from
  *   post.flow.completion), the routine's one-line status suffices — no card.
+ *   A cloud prompt that says "no completion card" sets the same flag (#1448).
  *
  *   Notification-turn exemption (design § 5.5): when the turn's last user-role
  *   transcript entry is a `<task-notification>` (a background subagent / task
@@ -175,6 +176,15 @@ function titleMismatchReason(demanded, current) {
 const { readCardData, renderFromFileInstruction } = require('../lib/ship-carddata');
 const { ANSWER_ASKED_FLAG, shouldAskForAnswer, buildAnswerMissingReason } = require('../lib/card-guard-answer');
 
+/** A container belongs to one session: a commit in its reflog is this session's work, also once it is pushed. */
+function committedInContainer(cwd) {
+  if (!require('../lib/environment').isCloud()) return false;
+  const log = execFileSync('git', ['reflog', '--format=%gs', 'HEAD'], {
+    cwd: cwd || process.cwd(), encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true,
+  });
+  return /^commit\b/m.test(log);
+}
+
 /**
  * Did this turn change any file? `git status --porcelain` is the truth when
  * the project is a repo (it also sees Bash-driven writes, which the Edit/Write
@@ -184,10 +194,11 @@ const { ANSWER_ASKED_FLAG, shouldAskForAnswer, buildAnswerMissingReason } = requ
  */
 function isTreeClean(cwd, sessionId) {
   try {
-    const out = execFileSync('git', ['status', '--porcelain', '--untracked-files=normal'], {
+    // The hooks' own state files under .claude/ are no work of the turn: a fresh clone does not ignore them.
+    const out = execFileSync('git', ['status', '--porcelain', '--untracked-files=normal', '--', ...require('../lib/runtime-ignores').workPathspec()], {
       cwd: cwd || process.cwd(), encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true,
     });
-    return out.trim().length === 0;
+    return out.trim().length === 0 && !committedInContainer(cwd);
   } catch {}
   const edits = readSessionFile('dotclaude-devops-edits', sessionId, { exact: true });
   if (edits === null) return true;

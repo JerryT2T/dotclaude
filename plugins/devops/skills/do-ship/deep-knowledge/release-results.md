@@ -153,6 +153,13 @@ So the plugin pauses them itself — no question, no card button:
   without a ship. A failed enable keeps state `pending-enable`, shows as a
   warning (`workflowGuard.reenableFailed` / `workflowsReenableFailed`) and is
   retried by the next ship or session.
+- **Off without a record** (#1446): during a pause and up to 45 days after its reset, `ship_preflight` names a
+  private repo's `pull_request` / `push` workflows that are `disabled_manually` but in no record, each once per
+  pause: `workflowGuard.handDisabled { repo, workflows }`. Never enabled on its own, the user may have switched
+  them off on purpose. Card: one `open` item with `optional: true`,
+  `{ text: "Workflow <name> in <repo> ist abgeschaltet. Wieder einschalten?", reply: "Ja, schalte <name> in <repo> wieder ein (gh workflow enable <id> -R <repo>)." }`.
+- **A green run ends the pause only in a repo known to be private** (`mayEndBlock`). Public repos need no minutes,
+  and without an answer about the visibility the block stays.
 
 ## bump "none" — no ring tag
 

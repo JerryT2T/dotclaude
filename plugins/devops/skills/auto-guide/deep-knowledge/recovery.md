@@ -118,7 +118,7 @@ Count **time**, not calls: note when the last real event or page change arrived.
 | `{"type":"bad-token"}` | The marker was cleared or deleted (an expired one keeps its token). `W guide active`, reload the tab, `W plan --tab <id>` (prints both calls anew), LOAD. |
 | `browser_batch` did not respond in time | Nothing is lost: LISTEN again with the same ACK. |
 | `navigated or closed` | `tabs_context_mcp`: the tab is gone → § Tab lost mid-guide (after the done step: done). Present → LISTEN again. |
-| `Runtime.evaluate timed out` | The tab is covered or minimised and its timers sleep. Nothing is lost: LISTEN again with the same ACK. |
+| `Runtime.evaluate timed out` | The tab is covered or minimised and its timers sleep. Nothing is lost: LISTEN again with the same ACK. **Third in a row** without an answer in between → § Tab stops answering. |
 | `… is not a function` | § Another origin. |
 | any other tool error | Retry once; on the second failure Step 7 · aborted with the error. |
 
@@ -171,6 +171,27 @@ A turn can end mid-guide (an interrupted poll, a card, a chat question):
 3. LISTEN with the last ACK, or 0 when it is lost: everything not acknowledged
    comes again, `at` names the shown step. Any failure → the tables above.
 
+## Tab stops answering
+
+Three `Runtime.evaluate timed out` in a row, in any mode, while
+`tabs_context_mcp` still lists `$TAB_ID` (#1451). The tab is slow, not lost, and
+its panel is the only one the user knows: **never open a second tab**, never
+`tabs_create_mcp`, no LOAD elsewhere.
+
+1. `node "{PLUGIN_ROOT}/scripts/governor/cli.js" status` — is the computer
+   overloaded, and by what?
+2. `W guide pause`.
+3. One chat message ends the turn. It names the browser and the title of the tab
+   (from `tabs_context_mcp`), the load when there is one, and what to do:
+   „Der Tab „<Titel>" in Edge antwortet gerade nicht (<Programm> lastet den PC
+   aus). Dort ist auch das Panel. Hol den Tab bitte nach vorn und schreib
+   „weiter"."
+
+„weiter" → § Resuming in a new turn, in the same tab. Still no answer there: ask
+the user to close that tab. Only when `tabs_context_mcp` no longer lists it does
+§ Tab lost mid-guide apply; a `tabs_close_mcp` that reports the tab still open
+is no proof.
+
 ## Tab lost mid-guide
 
 Claude in Chrome can dissolve its tab group on its own: twice right after the
@@ -181,8 +202,8 @@ the done step this is not the user ending the guide, so bring it back:
 
 1. `tabs_context_mcp({ createIfEmpty: true })`; the new tab becomes `$TAB_ID`
    (Step 3.1 rules).
-2. `W guide active`, then `W plan --tab <new id> --url <last URL the guide saw>
-   --at <shown id>` and LOAD (the last event's `url`, else the current step's
+2. `W guide active`, then `W plan --tab <new id> --old-tab-closed --url <last URL
+   the guide saw> --at <shown id>` and LOAD (the last event's `url`, else the current step's
    page).
 3. `claudeGuide.note("Claude hat den Tab neu geöffnet – bitte hier weitermachen
    und den alten Tab schließen.",T)`, then LISTEN.

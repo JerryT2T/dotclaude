@@ -9,11 +9,12 @@ const BILLING = [{ annotation_level: "failure", message: "The job was not starte
 const REAL = [{ annotation_level: "failure", message: "Process completed with exit code 1." }];
 
 /** A fake `gh api` over one run with the given conclusion and annotations. */
-function fakeApi({ status = "completed", conclusion = "failure", annotations = BILLING, created = "2026-10-26T10:00:00Z", jobs } = {}) {
+function fakeApi({ status = "completed", conclusion = "failure", annotations = BILLING, created = "2026-10-26T10:00:00Z", jobs, visibility = "private" } = {}) {
   return (p) => {
     if (p.includes("/actions/runs?")) return { workflow_runs: [{ id: 1, status, conclusion, created_at: created }] };
     if (p.endsWith("/jobs")) return { jobs: jobs || [{ id: 11, status, conclusion, steps: [] }] };
     if (p.endsWith("/annotations")) return annotations;
+    if (/^repos\/[^/]+\/[^/]+$/.test(p)) return { visibility };
     throw new Error(`unexpected ${p}`);
   };
 }
@@ -37,10 +38,20 @@ describe("early CI-quota probe", () => {
     expect(readRecord("a1", { file, now })).toBeNull();
 
     recordBlock("a2", { file, now: Date.parse("2026-10-26T09:00:00Z") });
-    const res = probeCiQuota("/repo", { key: "a2", file, now, api: fakeApi({ conclusion: "failure", annotations: REAL }) });
+    const res = probeCiQuota("/repo", { key: "a2", remoteUrl: "https://github.com/a2/app.git", file, now, api: fakeApi({ conclusion: "failure", annotations: REAL }) });
     expect(res.status).toBe("healthy");
     expect(res.cleared).toBe(true);
     expect(readRecord("a2", { file, now })).toBeNull();
+  });
+
+  test("a green run of a public repo, or of one nobody could ask about, leaves the account's block (#1446)", () => {
+    const now = Date.parse("2026-10-26T12:00:00Z");
+    recordBlock("pub", { file, now: Date.parse("2026-10-26T09:00:00Z") });
+    const probe = (name, api) => probeCiQuota("/repo", { key: "pub", remoteUrl: `https://github.com/pub/${name}.git`, file, now, force: true, api });
+    expect(probe("open", fakeApi({ conclusion: "success", visibility: "public" })).cleared).toBeUndefined();
+    expect(probe("unknown", (p) => { if (p === "repos/pub/unknown") throw new Error("offline"); return fakeApi({ conclusion: "success" })(p); }).cleared).toBeUndefined();
+    expect(readRecord("pub", { file, now })).not.toBeNull();
+    expect(probe("closed", fakeApi({ conclusion: "success" })).cleared).toBe(true);
   });
 
   test("a healthy run OLDER than the block never clears it", () => {

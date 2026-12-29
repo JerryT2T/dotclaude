@@ -22,7 +22,7 @@ import { claudeIgnoreCheck, touchesIgnorePolicy } from "../lib/claude-ignore.js"
 import { cloudRulesStep } from "../lib/cloud-rules.js";
 import { scanWorkflows } from "../lib/workflow-hygiene.js";
 import { quotaKey, repoKey, readRecord, describeRecord } from "../lib/ci-quota.js";
-import { pauseWorkflows, sweepOverdue, pausedLine, resumedLine } from "../lib/ci-workflow-guard.js";
+import { pauseWorkflows, sweepOverdue, unrecordedDisabled, pausedLine, resumedLine, handDisabledLine } from "../lib/ci-workflow-guard.js";
 import { createPR, findExistingPR } from "../lib/github.js";
 import { createRequire } from "node:module";
 
@@ -680,6 +680,11 @@ export async function handler(params) {
           workflowGuard.pauseErrors = p.errors;
           warnings.push(`Workflows in ${repo}: ${p.errors[0]} - Ship läuft trotzdem weiter`);
         }
+      }
+      const off = repo ? unrecordedDisabled(repo, { cwd }) : [];
+      if (off.length) {
+        workflowGuard.handDisabled = { repo, workflows: off };
+        warnings.push(handDisabledLine(repo, off));
       }
       if (!Object.keys(workflowGuard).length) workflowGuard = null;
     } catch (e) {
