@@ -11,7 +11,7 @@ Back up the allowlisted part of `~/.claude` (settings, agents, own skills/comman
 
 ## What it does
 
-A daily OS-scheduler job (Task Scheduler on Windows, crontab elsewhere; 12:30, catches up after a missed run on Windows) runs `home-backup.js run`. That is a plain node script: **zero model tokens**. It
+A daily OS-scheduler job (Task Scheduler on Windows, crontab elsewhere; 12:30; on Windows it also starts 5 minutes after you log on and does nothing there when the backup already succeeded since 12:30 was last due) runs `home-backup.js run`. That is a plain node script: **zero model tokens**. It
 
 1. stages only what the generated `~/.claude/.gitignore` allows (deny by default; credentials, `*.jsonl` transcripts, caches, plugin dirs, anything named `*token*`/`*secret*`/`*credential*`, `*.env` are never staged — enforced again in code, symlinks/junctions are skipped),
 2. does nothing, silently, when nothing changed,

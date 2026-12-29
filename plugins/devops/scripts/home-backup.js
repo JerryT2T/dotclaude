@@ -954,6 +954,24 @@ function resolveTarget(ctx, opts) {
   return { error: `--target must be one of github, folder, drive, rclone, command (or --repo for github)` };
 }
 
+/** Register the daily job, or bring it up to date. */
+function registerDailyJob(ctx) {
+  const schedule = { kind: 'daily', time: JOB_TIME };
+  return scheduler.registerJob({
+    name: JOB_NAME,
+    schedule,
+    command: scheduler.launcherCommand({
+      name: JOB_NAME, script: 'scripts/home-backup.js', args: ['run'], home: ctx.home, pluginRoot: path.resolve(__dirname, '..'), schedule,
+    }),
+  }, schedulerIo(ctx));
+}
+
+/** An enabled backup gets the current form of its job; null while it is off. */
+function refreshJob(opts = {}) {
+  const ctx = makeContext(opts);
+  return readSettings(ctx).enabled ? registerDailyJob(ctx) : null;
+}
+
 /** One-time, idempotent setup; ends with the first run. */
 function setup(opts = {}) {
   const ctx = makeContext(opts);
@@ -966,13 +984,7 @@ function setup(opts = {}) {
   let kept;
   try { kept = replaceGitignore(ctx); } catch (e) { return stop(`could not replace ~/.claude/.gitignore: ${e.message}`); }
 
-  const job = scheduler.registerJob({
-    name: JOB_NAME,
-    schedule: { kind: 'daily', time: JOB_TIME },
-    command: scheduler.launcherCommand({
-      name: JOB_NAME, script: 'scripts/home-backup.js', args: ['run'], home: ctx.home, pluginRoot: path.resolve(__dirname, '..'),
-    }),
-  }, schedulerIo(ctx));
+  const job = registerDailyJob(ctx);
   if (!job.ok) return stop(`could not register the daily job: ${job.detail}`);
 
   const set = (key, value) => config.setValue(`homeBackup.${key}`, value, 'global', ctx.home, { home: ctx.home });
@@ -1087,6 +1099,6 @@ if (require.main === module) process.exit(main());
 
 module.exports = {
   JOB_NAME, JOB_TIME, LOCK_STALE_MS, FOLDER_MARKER, REPORT_JSON, REPORT_TXT, LOG_FILE, STATE_FILE, TARGETS, DRIVE_FOLDER,
-  renderGitignore, isDenied, defaultRun, runBackup, scanDryRun, setup, disable, status, main,
+  renderGitignore, isDenied, defaultRun, runBackup, scanDryRun, setup, refreshJob, disable, status, main,
   dayKey, findDriveFolder, parseArgs, resolveTarget,
 };

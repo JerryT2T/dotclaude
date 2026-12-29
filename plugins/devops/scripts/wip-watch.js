@@ -472,18 +472,31 @@ function scan(io = {}) {
   return report;
 }
 
+/** Register the weekly job, or bring it up to date. */
+function registerWeeklyJob(home, day, io) {
+  const schedule = { kind: 'weekly', day, time: JOB_TIME };
+  return scheduler.registerJob({
+    name: JOB, schedule,
+    command: scheduler.launcherCommand({
+      name: JOB, script: 'scripts/wip-watch.js', args: ['run'], home, pluginRoot: path.resolve(__dirname, '..'), schedule,
+    }),
+  }, { platform: io.platform, run: io.run });
+}
+
+/** An enabled watch gets the current form of its job; null while it is off. */
+function refreshJob(io = {}) {
+  const home = homeOf(io);
+  const c = cfg.load(home, { home }).values.wipWatch;
+  return c.enabled ? registerWeeklyJob(home, c.day, io) : null;
+}
+
 function enable(io = {}, args = {}) {
   const home = homeOf(io);
   try {
     if (args.roots) cfg.setValue('wipWatch.roots', args.roots, 'global', home, { home });
     if (args.day) cfg.setValue('wipWatch.day', args.day, 'global', home, { home });
     const day = cfg.load(home, { home }).values.wipWatch.day;
-    const job = scheduler.registerJob({
-      name: JOB, schedule: { kind: 'weekly', day, time: JOB_TIME },
-      command: scheduler.launcherCommand({
-        name: JOB, script: 'scripts/wip-watch.js', args: ['run'], home, pluginRoot: path.resolve(__dirname, '..'),
-      }),
-    }, { platform: io.platform, run: io.run });
+    const job = registerWeeklyJob(home, day, io);
     if (!job.ok) return { ok: false, detail: `job registration failed: ${job.detail}` };
     cfg.setValue('wipWatch.enabled', true, 'global', home, { home });
     return { ok: true, detail: `enabled — weekly ${day} ${JOB_TIME} (${job.method})` };
@@ -525,7 +538,7 @@ function main(argv = process.argv.slice(2), io = {}) {
   const cmd = argv[0];
   const say = io.out || ((s) => process.stdout.write(`${s}\n`));
   if (cmd === 'run') {
-    try { run(io); } catch { /* silent by contract */ }
+    try { run(io); } catch { return 1; } // silent by contract; the exit code reaches the launcher's record
     return 0;
   }
   if (cmd === 'scan') {
@@ -565,7 +578,7 @@ function main(argv = process.argv.slice(2), io = {}) {
 module.exports = {
   PROMPT, JOB, JOB_TIME, FAR_BEHIND, STASH_MIN_DAYS,
   discoverRepos, scanRepo, scanAll, isNotifyWorthy, fingerprintOf,
-  run, scan, enable, disable, status, main,
+  run, scan, enable, refreshJob, disable, status, main,
 };
 
 if (require.main === module) process.exit(main());

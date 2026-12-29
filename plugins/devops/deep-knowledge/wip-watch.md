@@ -16,7 +16,8 @@ node "{PLUGIN_ROOT}/scripts/wip-watch.js" enable --day sun
 `--roots` (comma-separated, default: every project Claude Code has worked in) and `--day` (mon..sun,
 default sun) are optional; they are saved in the global `wipWatch.*` settings
 (`devops-config.md`) and the weekly job is registered at 10:00 (Windows Task
-Scheduler with catch-up after a missed run, crontab elsewhere). If the job
+Scheduler, plus a start 5 minutes after the logon that catches up a missed
+run; crontab elsewhere). If the job
 cannot be registered, the watch stays off. The job runs the launcher
 `~/.claude/devops-jobs/wip-watch.js`, which finds the newest installed devops
 plugin at run time — plugin updates need no re-run of `enable`.
