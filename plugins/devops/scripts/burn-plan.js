@@ -2321,7 +2321,7 @@ function readJson(file) {
 }
 
 function writeJsonAtomic(file, data) {
-  const tmp = `${file}.tmp-${process.pid}`;
+  const tmp = `${file}.tmp-${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
   fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n');
   // On Windows a rename onto a file another process has open for reading
   // (every unlocked reader: gate's pre-lock read, peek, status) fails with

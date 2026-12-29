@@ -156,6 +156,12 @@ per project at `.claude/skills/auto-concept/head.html`).
 | `rulesFile` | `true` | Keep the managed `.claude/rules/devops.md` (branch, commit, ship and result rules for sessions without the plugin) in a repo (`scripts/cloud-rules.js`). |
 | `autoUpdate` | `true` | Global only. When the claude.ai copy of devops lags behind the installed plugin, the session starts the cloud update itself, once per version; `false` = it only tells you. |
 
+### `card` — the completion card (global only)
+
+| Key | Default | Meaning |
+|---|---|---|
+| `size` | `full` | `minimal`: the card keeps its title, one line pointing at the text above, the open decision and the buttons; the answer itself is plain chat text. Every piece of work still ends in a card. Design: `deep-knowledge/completion-card-design.md`. |
+
 ### `browser` — where pages for the user open (global only)
 
 | Key | Default | Meaning |
