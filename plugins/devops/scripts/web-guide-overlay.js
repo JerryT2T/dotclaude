@@ -11,7 +11,7 @@
  *   imports/eval/network — last expression is the IIFE call, so
  *   Runtime.evaluate returns "injected"/"already-injected".
  */
-/* global window, document, CSSStyleSheet */
+/* global window, document, CSSStyleSheet, ResizeObserver */
 (function () {
   "use strict";
 
@@ -481,7 +481,7 @@
     "  .collapse:hover{background:rgba(167,139,250,.3)}}",
     "button.btn:not(:disabled):active{filter:brightness(.85)}",
     ":focus-visible{outline:2px solid var(--c);outline-offset:2px}",
-    ".lbl{display:block;font-size:12px;font-weight:700;margin:0 0 4px}",
+    ".lbl{display:block;font-size:12px;font-weight:700;margin:0 0 7px}",
     // Free question/comment row below the step buttons, and Claude's answer note.
     ".comment{display:flex;gap:6px;padding:0 14px 10px;align-items:center}",
     ".comment input.f{margin:0;flex:1;min-width:0;padding:6px 8px;font-size:13px}",

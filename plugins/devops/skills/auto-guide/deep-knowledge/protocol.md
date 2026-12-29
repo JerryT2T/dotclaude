@@ -71,7 +71,7 @@ to settle).
 ### Claude's own steps (2.1.0)
 
 A step with `by: "claude"` has no panel. The overlay shows the **work display**
-instead: a small card bottom-right with a moving compass, what Claude is doing, the
+instead: a small card bottom-right with a beating core, what Claude is doing, the
 route and the distance to the next step of the user, with the name DevOps in its corner. It lets
 every click through except the one on its button „Anhalten“.
 
@@ -85,7 +85,11 @@ every click through except the one on its button „Anhalten“.
   step, or on **Weiter**, also at a gate (`hold`, `secret`, `choice`) in front of a step of
   Claude's. The card says „Danke, ich übernehme wieder.“ and runs while Claude reads the
   event. A reload before Claude has read a secret brings the field back.
-- **Where Claude clicks** a ring flashes on the page.
+- **Where Claude clicks** a lock-on flashes on the page; its edge breathes while Claude works,
+  and a sweep of light marks every takeover.
+- **One look** on every site and in every scheme: dark, violet and cyan for Claude, amber for
+  the user, green for done. What runs all the time moves only transforms and opacity.
+  Reduced motion stops all of it, forced colours keep plain outlines.
 - **The end:** `finish(text)` turns the card into „Alles erledigt“, clears everything stored and
   removes the card after 20 s.
 
