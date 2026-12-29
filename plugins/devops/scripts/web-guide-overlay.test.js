@@ -1165,12 +1165,12 @@ describe("web-guide-overlay — app-styled FAB tooltip (ui-defaults.md R0/R1)", 
     expect(SRC).not.toMatch(/setAttribute\("title"/);
     expect(SRC).toMatch(/fabTip\.setAttribute\("role", "tooltip"\)/);
     expect(SRC, "Label tier: the tip is the FAB's only visible name").toMatch(/setTimeout\(showFabTip, 500\)/);
-    expect(SRC, "in the overlay's own dark look").toMatch(/\.tip\{[^}]*background:#1a1138/);
+    expect(SRC, "in the overlay's own dark look").toMatch(/\.tip\{[^}]*background:#111c37/);
   });
 
   test("the scrolling panel wears the overlay's scrollbar skin (ui-defaults.md R5)", () => {
-    expect(SRC).toMatch(/scrollbar-width:thin;scrollbar-color:#5b4a94 transparent/);
-    expect(SRC, "WebKit fallback").toMatch(/\.panel::-webkit-scrollbar-thumb\{background:#5b4a94/);
+    expect(SRC).toMatch(/scrollbar-width:thin;scrollbar-color:#38558c transparent/);
+    expect(SRC, "WebKit fallback").toMatch(/\.panel::-webkit-scrollbar-thumb\{background:#38558c/);
     expect(SRC, "native parts follow the one dark look").toMatch(/color-scheme:dark!important/);
     expect(SRC, "one look in every scheme").not.toMatch(/prefers-color-scheme/);
   });
@@ -1183,7 +1183,7 @@ describe("web-guide-overlay — app-styled FAB tooltip (ui-defaults.md R0/R1)", 
     };
     const contrast = (x, y) => { const [h, l] = [lum(x), lum(y)].sort((m, n) => n - m); return (h + 0.05) / (l + 0.05); };
     const ink = /--ink:(#\w{6})/.exec(SRC)[1], dim = /--dim:(#\w{6})/.exec(SRC)[1], deep = /--deep:(#\w{6})/.exec(SRC)[1];
-    for (const [text, ground] of [[ink, deep], [dim, deep], [ink, "#1a1138"], ["#a196c6", "#150d30"], ["#ffffff", "#7c3aed"], ["#ffffff", "#4f46e5"], ["#22d3ee", deep], ["#a78bfa", deep]]) {
+    for (const [text, ground] of [[ink, deep], [dim, deep], [ink, "#111c37"], ["#8fa3ca", "#0b1428"], ["#ffffff", "#1d5fd8"], ["#ffffff", "#0e7490"], ["#ffffff", "#0f766e"], ["#67e8f9", deep], ["#6ea8ff", deep]]) {
       expect(contrast(text, ground), `${text} on ${ground}`).toBeGreaterThanOrEqual(4.5);
     }
   });

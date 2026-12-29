@@ -104,10 +104,10 @@ The done step is not part of the plan.
 Announce once in chat, then go quiet until the guide ends. Name the stops:
 
 > de: "Ich mache das auf `<site>` selbst, in deinem Edge. Dich brauche ich nur
-> für: <Einloggen, Key kopieren>. Dann erscheint unten rechts das lila Panel und
+> für: <Einloggen, Key kopieren>. Dann erscheint unten rechts die leuchtende Karte „Du bist dran“ und
 > der Tab heißt „👉 Du bist dran“."
 > en: "I'll do this on `<site>` myself, in your Edge. I only need you for:
-> <signing in, copying the key>. The purple panel then appears bottom-right and
+> <signing in, copying the key>. The glowing card "Du bist dran" then appears bottom-right and
 > the tab is named "👉 Du bist dran"."
 
 ## Step 3 — Open the one tab

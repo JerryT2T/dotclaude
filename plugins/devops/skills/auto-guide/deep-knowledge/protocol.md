@@ -87,8 +87,8 @@ every click through except the one on its button „Anhalten“.
   event. A reload before Claude has read a secret brings the field back.
 - **Where Claude clicks** a lock-on flashes on the page; its edge breathes while Claude works,
   and a sweep of light marks every takeover.
-- **One look** on every site and in every scheme: dark, violet and cyan for Claude, amber for
-  the user, green for done. What runs all the time moves only transforms and opacity.
+- **One look** on every site and in every scheme: dark, ice blue for Claude, amber for
+  the user, mint for done, two opposite corners cut off (`corner-shape`, else rounded). What runs all the time moves only transforms and opacity.
   Reduced motion stops all of it, forced colours keep plain outlines.
 - **The end:** `finish(text)` turns the card into „Alles erledigt“, clears everything stored and
   removes the card after 20 s.
