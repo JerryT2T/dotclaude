@@ -1,7 +1,7 @@
 'use strict';
 /**
  * @module git-sync-land
- * @version 0.1.0
+ * @version 0.1.1
  * @plugin devops
  * @description A background merge that other git work in the same worktree
  *   cannot get in between, for scripts/git-sync.js.
@@ -55,7 +55,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { firstErrorLine, refusedFiles, restoreIncomingTree } = require('./git-sync-recover');
-const { gitProcesses } = require('./stale-index-lock');
+const { gitProcesses, processStart } = require('./stale-index-lock');
 const { parseUnmerged, hasMarkerConflict, resolveText } = require('./git-sync-conflicts');
 
 /** One per process: a second sync that computes meanwhile must not touch the first one's. */
@@ -74,6 +74,8 @@ const EMPTY_LOCK_MS = 60_000;
 const PRIVATE_MAX_MS = 2 * 60 * 60_000;
 /** An undo that keeps failing is given up (the state gets a ref) after this. */
 const RETRY_MAX_MS = 24 * 60 * 60_000;
+/** Clocks and `ps` (whole seconds) may put a start this much too late. */
+const START_SLACK_MS = process.platform === 'win32' ? 500 : 2000;
 const LOCK_MARK = 'devops git-sync ';
 const LOCK_WAIT_MS = 3000;
 const RENAME_TRIES = 10;
@@ -280,7 +282,12 @@ function isRunning(ctx, o) {
   if (o.ns && me.ns && o.ns !== me.ns) return isRecent(o);
   if (o.pid === me.pid || !isAlive(o.pid)) return false;
   const start = o.start && procStart(o.pid);
-  return start ? start === o.start : isRecent(o);
+  if (start) return start === o.start;
+  if (!isRecent(o)) return false;
+  // Windows gives a pid away within seconds. A process started after the note
+  // was written did not write it; asked only here, it costs a process call.
+  const since = processStart(o.pid);
+  return since === null || since <= o.at + START_SLACK_MS;
 }
 
 function parseNotes(text) {
