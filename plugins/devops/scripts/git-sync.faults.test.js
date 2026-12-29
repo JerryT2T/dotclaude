@@ -248,12 +248,23 @@ describe("is the other sync still running?", { timeout: 180_000 }, () => {
     expect(fs.existsSync(w.lock)).toBe(true);
   };
 
-  test("pid alive, start time unknown: for as long as a landing can take, no longer", async () => {
+  test("pid alive since before the note: for as long as a landing can take, no longer", async () => {
     const w = await world();
-    await left(w, { host, at: Date.now() - 5 * 60_000 });
+    await left(w, { host });
     await respected(w);
     await left(w, { host, at: Date.now() - 12 * 60_000 });
     await taken(w);
+  });
+
+  test("the pid was given to a process started after the note: taken over at once", async () => {
+    const w = await world();
+    const at = Date.now();
+    await new Promise(r => setTimeout(r, 4000));
+    const other = spawn(process.execPath, ["-e", "setTimeout(() => {}, 150000)"], { stdio: "ignore" });
+    try {
+      await left(w, { host, pid: other.pid, at });
+      await taken(w);
+    } finally { other.kill(); }
   });
 
   test("another machine on the same files: its pid says nothing here", async () => {

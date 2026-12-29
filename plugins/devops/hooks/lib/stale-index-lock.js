@@ -1,7 +1,7 @@
 'use strict';
 /**
  * @module stale-index-lock
- * @version 0.2.0
+ * @version 0.3.0
  * @plugin devops
  * @description Remove an `index.lock` a killed git process left behind long
  *   ago — and only that one.
@@ -109,6 +109,23 @@ function gitProcesses({ platform = process.platform, now = Date.now() } = {}) {
 }
 
 /**
+ * When the process that has `pid` now was started: ms since epoch, null = cannot
+ * be told (gone, not ours to ask, no answer in time). ps knows whole seconds only.
+ */
+function processStart(pid, { platform = process.platform, now = Date.now, exec = execFileSync } = {}) {
+  const opts = { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: LIST_TIMEOUT_MS, windowsHide: true };
+  try {
+    if (platform === 'win32') {
+      const out = exec('powershell', ['-NoProfile', '-NonInteractive', '-Command',
+        `([DateTimeOffset](Get-Process -Id ${Number(pid)} -ErrorAction Stop).StartTime).ToUnixTimeMilliseconds()`], opts).trim();
+      return /^[1-9]\d+$/.test(out) ? Number(out) : null;
+    }
+    const secs = parseEtime(exec('ps', ['-o', 'etime=', '-p', String(Number(pid))], opts));
+    return secs == null ? null : now() - secs * 1000;
+  } catch { return null; }
+}
+
+/**
  * @param {{gitDir:string, now?:number, minAgeMs?:number, listGitProcesses?:()=>Array<{pid:number,start:number,cmd:string}>|null}} o
  * @returns {{status:'absent'|'removed'|'young'|'nonempty'|'held'|'unknown'|'failed', lock:string, ageMs?:number, pids?:number[], error?:string}}
  *   'held' names the pids that may own it; 'unknown' = process list unreadable.
@@ -171,6 +188,7 @@ module.exports = {
   parsePs,
   parseWinJson,
   gitProcesses,
+  processStart,
   releaseStaleIndexLock,
   describeKeptLock,
 };
