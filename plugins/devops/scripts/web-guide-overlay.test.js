@@ -37,7 +37,8 @@ const SRC = fs.readFileSync(SRC_PATH, "utf8");
 // types the source at all: `web-guide.js plan` writes a file the browser loads.
 // Raised to 104 KB for following a site's native modal dialog (dock()).
 // Raised to 128 KB for the work display: Claude operates the site itself (2.1.0).
-const MAX_BYTES = 128 * 1024;
+// Raised to 140 KB for its look: one dark instrument panel, core, conduit, halo.
+const MAX_BYTES = 140 * 1024;
 const MAX_LINE_LENGTH = 200;
 
 // ---- minimal fake DOM, just enough to execute the overlay source ----
@@ -1164,22 +1165,26 @@ describe("web-guide-overlay — app-styled FAB tooltip (ui-defaults.md R0/R1)", 
     expect(SRC).not.toMatch(/setAttribute\("title"/);
     expect(SRC).toMatch(/fabTip\.setAttribute\("role", "tooltip"\)/);
     expect(SRC, "Label tier: the tip is the FAB's only visible name").toMatch(/setTimeout\(showFabTip, 500\)/);
-    expect(SRC, "styled in both colour schemes").toMatch(/\.tip\{background:#1e1e24/);
+    expect(SRC, "in the overlay's own dark look").toMatch(/\.tip\{[^}]*background:#1a1138/);
   });
 
   test("the scrolling panel wears the overlay's scrollbar skin (ui-defaults.md R5)", () => {
-    expect(SRC).toMatch(/\.panel\{scrollbar-width:thin;scrollbar-color:#ccc transparent\}/);
-    expect(SRC, "WebKit fallback").toMatch(/\.panel::-webkit-scrollbar-thumb\{background:#ccc/);
-    expect(SRC, "dark scheme").toMatch(/\.panel\{background:#1e1e24;scrollbar-color:#444 transparent\}/);
-    expect(SRC, "native parts follow the scheme").toMatch(/:host\{[^}]*color-scheme:light dark/);
+    expect(SRC).toMatch(/scrollbar-width:thin;scrollbar-color:#5b4a94 transparent/);
+    expect(SRC, "WebKit fallback").toMatch(/\.panel::-webkit-scrollbar-thumb\{background:#5b4a94/);
+    expect(SRC, "native parts follow the one dark look").toMatch(/color-scheme:dark!important/);
+    expect(SRC, "one look in every scheme").not.toMatch(/prefers-color-scheme/);
   });
 
-  // #514: the dark panel's light text must not land on the chips' light
-  // backgrounds — a copy chip's value was near-invisible in a real browser.
-  test("the location block and copy chips have dark-scheme backgrounds", () => {
-    const dark = SRC.slice(SRC.indexOf("@media(prefers-color-scheme:dark)"));
-    expect(dark).toMatch(/\.loc\{background:#2e1065/);
-    expect(dark).toMatch(/\.chip\{background:#2a2a31/);
-    expect(dark).toMatch(/\.chipbtn\{background:#3a3a44/);
+  // #514: light text on a light background made a copy chip's value near-invisible.
+  test("text and its backgrounds keep a contrast of 4.5:1 or more", () => {
+    const lum = (hex) => {
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const contrast = (x, y) => { const [h, l] = [lum(x), lum(y)].sort((m, n) => n - m); return (h + 0.05) / (l + 0.05); };
+    const ink = /--ink:(#\w{6})/.exec(SRC)[1], dim = /--dim:(#\w{6})/.exec(SRC)[1], deep = /--deep:(#\w{6})/.exec(SRC)[1];
+    for (const [text, ground] of [[ink, deep], [dim, deep], [ink, "#1a1138"], ["#a196c6", "#150d30"], ["#ffffff", "#7c3aed"], ["#ffffff", "#4f46e5"], ["#22d3ee", deep], ["#a78bfa", deep]]) {
+      expect(contrast(text, ground), `${text} on ${ground}`).toBeGreaterThanOrEqual(4.5);
+    }
   });
 });

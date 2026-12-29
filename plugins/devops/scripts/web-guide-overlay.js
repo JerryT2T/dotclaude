@@ -405,148 +405,176 @@
     // rule; an !important one inside the shadow tree beats even the page's !important. `all` leaves
     // direction alone, and the panel's text is German on an RTL page too.
     ":host{all:initial!important;position:fixed!important;inset:0!important;z-index:2147483647!important;",
-    "  pointer-events:none!important;color-scheme:light dark!important;direction:ltr!important;zoom:var(--wg-zoom,1)!important}",
+    "  pointer-events:none!important;color-scheme:dark!important;direction:ltr!important;zoom:var(--wg-zoom,1)!important}",
     // Inside a site dialog the host is a popover (see dock()): no backdrop of its own.
     ":host::backdrop{display:none!important}",
-    "*{box-sizing:border-box}",
-    ".fab,.panel{pointer-events:auto;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:14px;color:#111;overflow-wrap:anywhere}",
-    ".fab{position:fixed;width:56px;height:56px;border-radius:50%;background:#6d28d9;color:#fff;",
-    "  display:flex;align-items:center;justify-content:center;box-shadow:0 4px 14px rgba(0,0,0,.35);",
+    // One look on every site and in every scheme: a dark instrument panel. Violet and cyan = Claude,
+    // amber = the person, green = done; --k is the accent of the state an element is in.
+    "*,*::before,*::after{box-sizing:border-box;--v:#a78bfa;--c:#22d3ee;--a:#fbbf24;--g:#34d399;--ink:#efebff;--dim:#b3a9d6;--deep:#0c0720;--line:rgba(167,139,250,.32)}",
+    ".fab,.panel{pointer-events:auto;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:14px;color:var(--ink);overflow-wrap:anywhere}",
+    ".fab{position:fixed;width:56px;height:56px;border-radius:50%;background:radial-gradient(circle at 50% 40%,#3b1d86,#0c0720 72%);color:#fff;",
+    "  display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 1px var(--v),0 0 22px rgba(139,92,246,.65);",
     "  cursor:grab;touch-action:none;border:none;font-weight:700}",
+    ".fab::before,.fab::after{content:'';position:absolute;inset:5px;border-radius:50%;border:2px solid transparent;border-top-color:var(--c);animation:wgs 2.2s linear infinite}",
+    ".fab::after{inset:-5px;border-top-color:transparent;border-right-color:var(--v);animation-duration:3.4s;animation-direction:reverse}",
     ".fab-icon{display:flex;align-items:center;justify-content:center;pointer-events:none}",
-    ".badge{position:absolute;top:-4px;right:-4px;background:#fff;color:#6d28d9;border-radius:10px;font-size:10px;font-weight:700;padding:2px 5px;box-shadow:0 1px 3px rgba(0,0,0,.35)}",
-    ".panel{position:fixed;width:340px;max-width:calc(100vw - 16px);max-height:70vh;overflow:auto;background:#fff;",
-    "  border-radius:12px;box-shadow:0 10px 40px rgba(0,0,0,.4);display:flex;flex-direction:column}",
-    ".head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;background:#6d28d9;color:#fff;border-radius:12px 12px 0 0;cursor:grab}",
-    ".collapse{background:transparent;border:1px solid rgba(255,255,255,.6);color:#fff;border-radius:6px;width:22px;height:22px;cursor:pointer;line-height:1}",
+    ".badge{position:absolute;top:-6px;right:-6px;z-index:1;background:var(--deep);color:var(--c);border:1px solid var(--c);border-radius:10px;font-size:10px;font-weight:700;padding:1px 5px}",
+    // The card. Its glowing rim is .halo, one element for both faces: it grows and shrinks between them.
+    ".panel,.work{position:fixed;width:340px;max-width:calc(100vw - 16px);border-radius:16px;",
+    "  background:radial-gradient(120% 90% at 0 0,rgba(109,40,217,.42),transparent 60%),radial-gradient(90% 80% at 100% 100%,rgba(8,145,178,.26),transparent 60%),#0c0720}",
+    ".panel{max-height:70vh;overflow:auto;display:flex;flex-direction:column;scrollbar-width:thin;scrollbar-color:#5b4a94 transparent}",
+    ".panel::-webkit-scrollbar{width:8px}",
+    ".panel::-webkit-scrollbar-thumb{background:#5b4a94;border-radius:4px}",
+    ".panel::-webkit-scrollbar-track{background:transparent}",
+    ".halo{--k:var(--v);position:fixed;margin:-2px;border-radius:18px;overflow:hidden;pointer-events:none;",
+    "  box-shadow:0 14px 44px rgba(6,2,24,.55),0 0 26px color-mix(in srgb,var(--k) 55%,transparent)}",
+    ".halo[hidden]{display:none}",
+    ".halo.you{--k:var(--a)}",
+    ".halo.ok{--k:var(--g)}",
+    ".halo::before{content:'';position:absolute;left:50%;top:50%;width:900px;height:900px;margin:-450px;",
+    "  background:conic-gradient(var(--k),#1b1140 18%,#1b1140 38%,var(--c) 50%,#1b1140 62%,#1b1140 82%,var(--k));animation:wgs 5s linear infinite}",
+    ".halo.you::before{background:conic-gradient(var(--a),#3a2606 25%,#fff3c4 50%,#3a2606 75%,var(--a));animation-duration:3s}",
+    ".halo.still::before{background:#4a4168;animation:none}",
+    ".halo[data-morph='1']{transition:width .38s cubic-bezier(.2,.9,.2,1),height .38s cubic-bezier(.2,.9,.2,1),right .38s,bottom .38s}",
+    ".work[data-in='1'],.panel[data-in='1']{animation:wgi .42s cubic-bezier(.2,.9,.2,1)}",
+    "@keyframes wgi{0%{opacity:0;transform:scaleY(.06);filter:brightness(3)}55%{opacity:1;filter:brightness(1.7)}100%{transform:none;filter:none}}",
+    ".head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 14px 8px;color:#fff;cursor:grab}",
+    ".head b{font-size:15px;letter-spacing:.02em}",
+    ".collapse{background:rgba(167,139,250,.1);border:1px solid var(--line);color:var(--ink);border-radius:7px;width:24px;height:24px;cursor:pointer;line-height:1}",
     ".collapse:disabled{opacity:.5;cursor:not-allowed}",
     // Session links in the header: same box as » / ×, as anchors.
     "a.collapse{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;font-size:13px;flex:none}",
-    ".prog{height:4px;background:#e9d5ff;flex:none}",
-    ".prog i{display:block;height:100%;background:#a855f7;transition:width .25s}",
-    ".auto{font-size:12px;color:#666;margin:0 0 10px}",
-    ".ring{position:fixed;pointer-events:none;border:3px solid #a855f7;border-radius:8px;box-shadow:0 0 0 4px rgba(168,85,247,.35)}",
+    ".prog{height:3px;background:#2a1d55;flex:none}",
+    ".prog i{display:block;height:100%;background:linear-gradient(90deg,var(--v),var(--c));box-shadow:0 0 10px var(--c);transition:width .25s}",
+    ".auto{font-size:12px;color:var(--dim);margin:0 0 10px}",
+    // The frame around a control on the page: a lock-on, corners only, breathing.
+    ".ring{position:fixed;pointer-events:none;border-radius:10px;box-shadow:0 0 0 2px rgba(251,191,36,.55),0 0 18px 4px rgba(251,191,36,.5);animation:wgr 1.5s ease-in-out infinite}",
+    ".ring::before,.ring::after{content:'';position:absolute;width:12px;height:12px;border:3px solid #f59e0b}",
+    ".ring::before{left:-6px;top:-6px;border-right:0;border-bottom:0;border-top-left-radius:10px}",
+    ".ring::after{right:-6px;bottom:-6px;border-left:0;border-top:0;border-bottom-right-radius:10px}",
     ".ring[hidden]{display:none}",
-    ".body{padding:12px}",
-    ".t{font-weight:700;margin:0 0 6px}",
-    ".x{line-height:1.4;margin:0 0 10px}",
+    "@keyframes wgr{50%{transform:scale(1.03);opacity:.7}}",
+    ".body{padding:4px 14px 10px}",
+    ".t{font-weight:700;font-size:16px;margin:0 0 6px}",
+    ".x{line-height:1.45;margin:0 0 10px}",
+    ".x code,.left code{font-family:ui-monospace,Consolas,monospace;font-size:.92em;color:#a5f3fc}",
     // #514: location breadcrumb, copy chips, local checklist.
-    ".loc{background:#f3e8ff;color:#5b21b6;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:700;margin:0 0 10px}",
+    ".loc{background:rgba(34,211,238,.1);border:1px solid rgba(34,211,238,.35);color:#a5f3fc;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:700;margin:0 0 10px}",
     ".copylist{display:flex;flex-direction:column;gap:6px;margin:0 0 10px}",
-    ".chip{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;background:#f5f5f7;border-radius:8px;padding:6px 8px}",
+    ".chip{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;background:#1a1138;border:1px solid var(--line);border-radius:8px;padding:6px 8px}",
     ".chip code{flex:1 1 140px;font-family:ui-monospace,Consolas,monospace;font-size:12px;overflow-wrap:anywhere}",
-    ".chipbtn{background:#eee;color:#333;border:none;border-radius:6px;padding:4px 8px;font-size:12px;cursor:pointer;flex:none}",
+    ".chipbtn{flex:none}",
     ".checklist{list-style:none;margin:0 0 10px;padding:0;display:flex;flex-direction:column;gap:6px}",
     ".checklist label{display:flex;gap:6px;align-items:flex-start;font-size:13px}",
-    ".foot{padding:10px 12px;border-top:1px solid #eee;display:flex;flex-wrap:wrap;gap:8px;align-items:center}",
-    "button.btn{font:inherit;border:none;border-radius:8px;padding:8px 12px;cursor:pointer}",
+    "input[type=checkbox]{accent-color:#8b5cf6}",
+    ".foot{padding:10px 14px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:8px;align-items:center}",
+    "button.btn{font:inherit;border:1px solid transparent;border-radius:10px;padding:8px 14px;cursor:pointer;color:var(--ink)}",
     // button.btn outranks .chipbtn — the copy button keeps its compact size.
-    "button.btn.chipbtn{padding:4px 8px;font-size:12px;border-radius:6px}",
-    ".primary{background:#6d28d9;color:#fff}",
+    "button.btn.chipbtn{padding:4px 8px;font-size:12px;border-radius:7px}",
+    "button.btn.primary{background:linear-gradient(120deg,#7c3aed,#4f46e5);border-color:#a78bfa;color:#fff;font-weight:700}",
+    "button.btn.primary:not(:disabled){box-shadow:0 0 16px rgba(124,58,237,.7)}",
+    "button.btn.secondary,button.btn.chipbtn{background:rgba(167,139,250,.13);border-color:var(--line)}",
+    "button.btn.danger{background:#b91c1c;color:#fff}",
     "button.btn:disabled{opacity:.5;cursor:not-allowed}",
     // Hover only where a pointer hovers — a tap must not leave the look behind.
-    "@media(hover:hover){button.btn:not(:disabled):hover,.fab:hover,.edgetab:hover{filter:brightness(.93)}",
-    "  .collapse:hover{background:rgba(255,255,255,.15)}}",
+    "@media(hover:hover){button.btn:not(:disabled):hover,.fab:hover,.edgetab:hover{filter:brightness(1.25)}",
+    "  .collapse:hover{background:rgba(167,139,250,.3)}}",
     "button.btn:not(:disabled):active{filter:brightness(.85)}",
-    ":focus-visible{outline:2px solid #6d28d9;outline-offset:2px}",
-    ".head :focus-visible{outline-color:#fff}",
-    ".secondary{background:#eee;color:#333}",
+    ":focus-visible{outline:2px solid var(--c);outline-offset:2px}",
     ".lbl{display:block;font-size:12px;font-weight:700;margin:0 0 4px}",
     // Free question/comment row below the step buttons, and Claude's answer note.
-    ".comment{display:flex;gap:6px;padding:0 12px 10px;align-items:center}",
+    ".comment{display:flex;gap:6px;padding:0 14px 10px;align-items:center}",
     ".comment input.f{margin:0;flex:1;min-width:0;padding:6px 8px;font-size:13px}",
-    ".note{background:#eef2ff;color:#1e1b4b;border-radius:8px;padding:8px 10px;font-size:13px;line-height:1.4;margin:0 0 10px}",
+    ".note{background:rgba(34,211,238,.1);border-left:3px solid var(--c);color:#d5f7fd;border-radius:4px 8px 8px 4px;padding:8px 10px;font-size:13px;line-height:1.4;margin:0 0 10px}",
     // Abort confirmation: a modal layer over the panel, opened by the header ×.
-    ".confirm{position:absolute;inset:0;background:rgba(17,17,17,.45);display:flex;align-items:flex-start;overflow:auto;justify-content:center;padding:16px;border-radius:12px;z-index:1}",
+    ".confirm{position:absolute;inset:0;background:rgba(6,2,20,.78);display:flex;align-items:flex-start;overflow:auto;justify-content:center;padding:16px;border-radius:16px;z-index:1}",
     // A panel lower than the card scrolls inside the layer; the auto margin keeps the card's top reachable.
-    ".confirm .card{background:#fff;border-radius:10px;padding:14px;box-shadow:0 8px 30px rgba(0,0,0,.35);width:100%;margin:auto 0}",
+    ".confirm .card{background:#1a1138;border:1px solid var(--line);border-radius:12px;padding:14px;box-shadow:0 8px 30px rgba(0,0,0,.5);width:100%;margin:auto 0}",
     ".confirm .row{display:flex;gap:8px;justify-content:flex-end;margin-top:10px;flex-wrap:wrap}",
-    ".danger{background:#b91c1c;color:#fff}",
-    "input.f,textarea.f{width:100%;font:inherit;padding:8px;border:1px solid #ccc;border-radius:8px;margin-bottom:8px}",
-    ".status{font-size:12px;color:#666;display:flex;align-items:center;gap:6px;padding:0 12px 10px}",
-    ".spin{width:12px;height:12px;border-radius:50%;border:2px solid #ccc;border-top-color:#6d28d9;animation:wgs .8s linear infinite}",
+    "input.f,textarea.f{width:100%;font:inherit;padding:8px 10px;color:var(--ink);background:#150d30;border:1px solid #6b5ca5;border-radius:9px;margin-bottom:8px}",
+    "input.f::placeholder{color:#a196c6;opacity:1}",
+    ".status{font-size:12px;color:var(--dim);display:flex;align-items:center;gap:6px;padding:0 14px 12px}",
+    ".spin{flex:none;width:12px;height:12px;border-radius:50%;border:2px solid #3b2c70;border-top-color:var(--c);animation:wgs .8s linear infinite}",
     "@keyframes wgs{to{transform:rotate(360deg)}}",
+    // The core: Claude's sign of life. Rings turn, the nucleus beats, a satellite orbits.
+    ".orb{--k:var(--v);position:relative;width:var(--s,46px);height:var(--s,46px);flex:none}",
+    ".orb i{position:absolute;inset:0;border-radius:50%;border:2px solid transparent}",
+    ".orb .r1{border-top-color:var(--c);border-bottom-color:var(--c);animation:wgs 1.7s linear infinite}",
+    ".orb .r2{inset:14%;border-left-color:var(--k);border-right-color:var(--k);animation:wgs 2.6s linear infinite reverse}",
+    ".orb .r3{inset:-9%;border:1px dashed color-mix(in srgb,var(--k) 55%,transparent);animation:wgs 9s linear infinite}",
+    ".orb .r3::after{content:'';position:absolute;left:50%;top:-3px;width:5px;height:5px;margin-left:-2px;border-radius:50%;background:#fff;box-shadow:0 0 8px 2px var(--c)}",
+    ".orb .core{position:absolute;inset:31%;border-radius:50%;",
+    "  background:radial-gradient(circle,#fff,var(--k) 55%,color-mix(in srgb,var(--k) 55%,#0c0720));box-shadow:0 0 14px 2px var(--k);animation:wgc 1.5s ease-in-out infinite}",
+    "@keyframes wgc{50%{transform:scale(1.25);opacity:.75}}",
+    ".orb.you{--k:var(--a)}",
+    ".orb.you .r1{border:2px solid var(--a);animation:wgping 1.8s ease-out infinite}",
+    ".orb.you .r3{animation:wgping 1.8s .9s ease-out infinite;border:2px solid var(--a)}",
+    ".orb.you .r3::after{display:none}",
+    "@keyframes wgping{0%{transform:scale(.45);opacity:1}100%{transform:scale(1.25);opacity:0}}",
+    ".orb.ok{--k:var(--g)}",
+    ".orb.ok .core{inset:20%;display:flex;align-items:center;justify-content:center;background:#047857;color:#fff;font-size:15px;font-weight:700;animation:none}",
+    ".orb.ok .r1,.orb.ok .r3{border-color:var(--g);animation:wgping 1.6s ease-out 2 forwards}",
+    ".orb .spark{inset:auto;left:50%;top:50%;width:4px;height:4px;margin:-2px;border:0;background:var(--h,#fff);animation:wgx .9s cubic-bezier(.1,.7,.3,1) forwards}",
+    "@keyframes wgx{from{transform:rotate(var(--r)) translateX(10px)}to{transform:rotate(var(--r)) translateX(58px) scale(.2);opacity:0}}",
+    // The route as a conduit: a node per step, a diamond where the person comes in, light running to where we are.
+    ".route{display:flex;align-items:center;margin:10px 0 8px}",
+    ".body .route{margin:2px 0 12px}",
+    ".route>span{position:relative;flex:1;height:14px}",
+    ".route>span::before{content:'';position:absolute;left:0;right:0;top:6px;height:2px;background:#3a2c6b}",
+    ".route>span::after{content:'';position:absolute;right:0;top:3px;width:8px;height:8px;border-radius:50%;background:#1b1140;border:2px solid #6b5ca5}",
+    ".route>.you::after{border-radius:2px;border-color:#b98514;transform:rotate(45deg)}",
+    ".route>.ok::before{background:linear-gradient(90deg,var(--v),var(--c));box-shadow:0 0 7px var(--c)}",
+    ".route>.ok::after{background:var(--c);border-color:var(--c);box-shadow:0 0 8px var(--c)}",
+    ".route>.you.ok::after,.route>.you.on::after{background:var(--a);border-color:var(--a);box-shadow:0 0 9px var(--a)}",
+    ".route>.you.on::after{animation:wgd 1.1s ease-in-out infinite}",
+    ".route>.you.on::before{background:linear-gradient(90deg,var(--c),var(--a))}",
+    ".route i{position:absolute;left:0;right:0;top:6px;height:2px;background:linear-gradient(90deg,var(--v),var(--c));box-shadow:0 0 7px var(--c);",
+    "  transform-origin:0 0;transform:scaleX(.05);transition:transform 1s linear}",
+    ".route u{position:absolute;left:0;right:0;top:4px;height:6px;animation:wgb 1.5s cubic-bezier(.5,0,.4,1) infinite}",
+    ".route u::after{content:'';position:absolute;left:-3px;width:6px;height:6px;border-radius:50%;background:#fff;box-shadow:0 0 10px 3px var(--c)}",
+    "@keyframes wgb{0%{transform:none;opacity:0}15%,80%{opacity:1}100%{transform:translateX(100%);opacity:0}}",
+    "@keyframes wgd{50%{transform:rotate(45deg) scale(1.45)}}",
     // Claude at work: no panel, nothing to click but "Anhalten". The box itself lets every click through.
-    ".work{position:fixed;width:340px;max-width:calc(100vw - 16px);pointer-events:none;background:#fff;color:#111;border-radius:14px;",
-    "  box-shadow:0 0 0 1px rgba(109,40,217,.25),0 8px 28px rgba(0,0,0,.28);padding:12px 14px;display:flex;gap:12px;",
+    ".work{pointer-events:none;color:var(--ink);padding:14px;display:flex;gap:14px;",
     "  font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:13px;line-height:1.4;overflow-wrap:anywhere}",
-    ".work .orb{position:relative;width:36px;height:36px;border-radius:50%;background:#6d28d9;color:#fff;flex:none;display:flex;align-items:center;justify-content:center}",
-    ".work .orb::after{content:'';position:absolute;inset:-4px;border-radius:50%;border:2px solid transparent;border-top-color:#a855f7;border-right-color:#a855f7;animation:wgs 1.4s linear infinite}",
-    ".work .needle{animation:wgn 2.8s ease-in-out infinite}",
-    "@keyframes wgn{0%,100%{transform:rotate(-35deg)}50%{transform:rotate(145deg)}}",
     ".work .main{flex:1;min-width:0}",
-    ".work .now{font-weight:700;margin:0}",
-    ".work .left{color:#666;font-size:12px;margin:0}",
-    ".work .say{margin:0}",
+    ".work .now{font-size:15px;font-weight:700;margin:0}",
+    ".work .k{display:block;font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--c)}",
+    ".work .sr{position:absolute;opacity:0}",
+    // A new line writes itself in behind a point of light.
+    ".work .d{display:inline-block;animation:wgw .5s steps(22) both}",
+    "@keyframes wgw{from{clip-path:inset(0 100% 0 0);text-shadow:0 0 14px var(--c)}to{clip-path:inset(0 -2px 0 0)}}",
+    ".work .left{color:var(--dim);font-size:12px;margin:0}",
+    ".work .say{color:#a5f3fc;margin:0}",
     ".work .say:empty{display:none}",
-    ".work .orb.ok{background:#15803d;font-size:18px;font-weight:700}",
-    ".work .orb.ok::after{display:none}",
-    // The whole route, the same strip in the work display and in the panel: a piece per step, amber = the person's.
-    // Only transforms and opacity move: they cost the page nothing, on a busy computer too.
-    ".route{display:flex;align-items:center;gap:3px;margin:8px 0}",
-    ".body .route{margin:0 0 10px}",
-    ".route>span{position:relative;overflow:hidden;flex:1;height:5px;border-radius:3px;background:#e9d5ff}",
-    ".route>.you{height:9px;border-radius:5px;background:#fde68a}",
-    ".route>.ok{background:#6d28d9}",
-    ".route>.you.ok{background:#f59e0b}",
-    ".route>.you.on{background:#f59e0b;animation:wgp 1.4s ease-in-out infinite}",
-    "@keyframes wgp{50%{opacity:.45}}",
-    ".route i{position:absolute;inset:0;border-radius:3px;background:#6d28d9;transform-origin:0 0;transform:scaleX(.05);transition:transform 1s linear}",
-    ".work .route .on::after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent,#a855f7,transparent);animation:wgb 1.8s ease-in-out infinite}",
-    "@keyframes wgb{from{transform:translateX(-100%)}to{transform:translateX(100%)}}",
-    // One card that changes, not two that swap: the new face rises in from where the old one was.
-    ".work[data-in='1'],.panel[data-in='1']{animation:wgi .3s cubic-bezier(.2,.8,.2,1)}",
-    "@keyframes wgi{from{opacity:0;transform:translateY(12px) scale(.97)}}",
-    ".tap{position:fixed;width:36px;height:36px;margin:-18px 0 0 -18px;border-radius:50%;border:3px solid #a855f7;pointer-events:none;animation:wgt .6s ease-out forwards}",
-    "@keyframes wgt{from{transform:scale(.3);opacity:1}to{transform:scale(1.4);opacity:0}}",
-    ".work .end{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px}",
-    ".brand{flex:none;margin-left:auto;font-style:normal;font-size:10px;font-weight:700;letter-spacing:.08em;color:#6d28d9}",
-    ".work button.btn{pointer-events:auto;padding:4px 10px;font-size:12px;border-radius:6px}",
-    ".work.still .orb::after,.work.still .needle{animation:none}.work.still .route .on::after{display:none}",
-    "@media(prefers-reduced-motion:reduce){.spin,.work .orb::after,.work .needle,.work[data-in],.panel[data-in],.route>.you.on{animation:none!important}",
-    "  .work .route .on::after,.tap{display:none}.prog i,.route i{transition:none}}",
-    ".tip{position:fixed;max-width:260px;padding:6px 10px;border-radius:8px;background:#fff;color:#111;border:1px solid #ddd;",
-    "  box-shadow:0 6px 20px rgba(0,0,0,.25);font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:13px;line-height:1.45;pointer-events:auto}",
+    ".work .end{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px}",
+    ".brand{flex:none;margin-left:auto;padding-left:10px;font-style:normal;font-size:10px;font-weight:700;letter-spacing:.14em;color:var(--v)}",
+    ".work button.btn{pointer-events:auto;padding:4px 10px;font-size:12px;border-radius:8px}",
+    ".work.still .orb{filter:grayscale(1) brightness(.75)}",
+    ".work.still .orb *,.work.still .route u{animation:none}",
+    ".work.still .route u{display:none}",
+    // The page while Claude flies: a breathing edge, a sweep at every takeover, a lock-on where it clicks.
+    ".aura{position:fixed;inset:0;pointer-events:none;box-shadow:inset 0 0 0 1px rgba(167,139,250,.5),inset 0 0 46px rgba(124,58,237,.38);animation:wga 3.6s ease-in-out infinite}",
+    ".aura[hidden]{display:none}",
+    "@keyframes wga{50%{opacity:.4}}",
+    ".beam{position:fixed;top:0;bottom:0;left:0;width:26vw;pointer-events:none;",
+    "  background:linear-gradient(90deg,transparent,rgba(124,58,237,.16) 60%,rgba(34,211,238,.42) 97%,#fff);animation:wgm .95s cubic-bezier(.45,0,.4,1) both}",
+    "@keyframes wgm{from{transform:translateX(-100%)}to{transform:translateX(105vw)}}",
+    ".tap{position:fixed;width:44px;height:44px;margin:-22px 0 0 -22px;pointer-events:none}",
+    ".tap::before{content:'';position:absolute;inset:0;border:2px solid #7c3aed;border-radius:50%;box-shadow:0 0 12px #22d3ee;animation:wgt .7s ease-out both}",
+    ".tap::after{content:'';position:absolute;inset:6px;border:2px dashed #0891b2;border-radius:50%;animation:wgl .7s ease-out both}",
+    "@keyframes wgt{from{transform:scale(.25);opacity:1}to{transform:scale(1.5);opacity:0}}",
+    "@keyframes wgl{from{transform:scale(1.7) rotate(-120deg);opacity:0}50%{transform:none;opacity:1}to{opacity:0}}",
+    ".tip{position:fixed;max-width:260px;padding:6px 10px;border-radius:8px;background:#1a1138;color:var(--ink);border:1px solid var(--line);",
+    "  box-shadow:0 6px 20px rgba(0,0,0,.45);font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:13px;line-height:1.45;pointer-events:auto}",
     ".tip[hidden]{display:none}",
-    // #516: "Guide ausblenden" docks the FAB to the nearest screen edge as a
-    // small tab — same purple as .fab, which already reads fine unscheme'd.
-    ".edgetab{position:fixed;width:32px;height:32px;background:#6d28d9;color:#fff;",
-    "  border:none;border-radius:8px;align-items:center;justify-content:center;",
-    "  cursor:pointer;font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.35);pointer-events:auto}",
-    ".panel{scrollbar-width:thin;scrollbar-color:#ccc transparent}",
-    ".panel::-webkit-scrollbar{width:8px}",
-    ".panel::-webkit-scrollbar-thumb{background:#ccc;border-radius:4px}",
-    ".panel::-webkit-scrollbar-track{background:transparent}",
-    "@media(prefers-color-scheme:dark){",
-    "  .fab,.panel{color:#eee}",
-    "  .panel{background:#1e1e24;scrollbar-color:#444 transparent}",
-    "  .panel::-webkit-scrollbar-thumb{background:#444}",
-    "  .tip{background:#1e1e24;color:#eee;border-color:#333}",
-    "  .work{background:#1e1e24;color:#eee}",
-    "  .work .left{color:#aaa}",
-    "  .brand{color:#c4b5fd}",
-    "  .route>span{background:#3b2a63}",
-    "  .route>.you{background:#78531a}",
-    "  .route>.ok,.route i{background:#a855f7}",
-    "  .route>.you.ok,.route>.you.on{background:#f59e0b}",
-    "  .foot{border-top-color:#333}",
-    "  .secondary{background:#333;color:#eee}",
-    "  input.f,textarea.f{background:#2a2a31;color:#eee;border-color:#444}",
-    // #514 blocks: their light backgrounds would carry the panel's light
-    // dark-mode text, which left a copy chip's value near-invisible.
-    "  .loc{background:#2e1065;color:#e9d5ff}",
-    "  .note{background:#1e1b4b;color:#e0e7ff}",
-    "  .confirm .card{background:#26262d}",
-    "  .chip{background:#2a2a31}",
-    "  .chipbtn{background:#3a3a44;color:#eee}",
-    "  .status,.auto{color:#aaa}",
-    "  .prog{background:#2e1065}",
-    "  :focus-visible{outline-color:#e9d5ff}",
-    "  .head :focus-visible{outline-color:#fff}",
-    "}",
-    "@media(prefers-color-scheme:dark) and (hover:hover){",
-    "  button.btn:not(:disabled):hover,.fab:hover,.edgetab:hover{filter:brightness(1.15)}",
-    "}",
+    // #516: "Guide ausblenden" docks the FAB to the nearest screen edge as a small tab.
+    ".edgetab{position:fixed;width:32px;height:32px;background:#0c0720;color:var(--c);",
+    "  border:1px solid var(--v);border-radius:8px;align-items:center;justify-content:center;",
+    "  cursor:pointer;font-weight:700;box-shadow:0 0 14px rgba(139,92,246,.6);pointer-events:auto}",
+    "@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.beam,.tap,.route u,.spark{display:none}}",
+    // Forced colours (Windows contrast themes) drop backgrounds and glow: keep the outlines.
+    "@media(forced-colors:active){.panel,.work,.fab,.edgetab,button.btn{border:1px solid}.halo,.aura{display:none}}",
   ].join("\n");
   // CSP hardening: a page with a style-src that omits 'unsafe-inline' blocks
   // a plain <style> element. Constructable stylesheets (adoptedStyleSheets)
@@ -722,9 +750,57 @@
   shadow.appendChild(edgeTabBtn);
 
 
+  // Behind everything: the breathing edge of the page while Claude works, and
+  // the glowing rim that both faces of the card share.
+  var aura = mk("div", "aura"), halo = mk("div", "halo");
+  [aura, halo].forEach(function (el) {
+    el.hidden = true;
+    el.setAttribute("aria-hidden", "true");
+    if (shadow.insertBefore) shadow.insertBefore(el, fabButton);
+    else shadow.appendChild(el);
+  });
   var work = mk("div", "work");
   work.style.display = "none";
   shadow.appendChild(work);
+  function placeHalo() {
+    var el = work.style.display !== "none" ? work : panel.style.display !== "none" ? panel : null;
+    halo.hidden = !el;
+    if (!el) return;
+    var ok = !!currentStep && currentStep.done;
+    halo.className = "halo" + (el === work ? work.className.slice(4) : ok ? " ok" : guided() ? " you" : "");
+    halo.style.width = el.offsetWidth + 4 + "px";
+    halo.style.height = el.offsetHeight + 4 + "px";
+    ["top", "right", "bottom"].forEach(function (k) { halo.style[k] = el.style[k] || ""; });
+  }
+  if (typeof ResizeObserver === "function") {
+    var sizes = new ResizeObserver(placeHalo);
+    sizes.observe(work);
+    sizes.observe(panel);
+  }
+  function reactor(kind, glyph) {
+    var orb = mk("div", "orb" + (kind ? " " + kind : ""));
+    orb.setAttribute("aria-hidden", "true");
+    ["r3", "r1", "r2"].forEach((c) => orb.appendChild(mk("i", c)));
+    orb.appendChild(mk("b", "core", glyph || ""));
+    return orb;
+  }
+  // Something that flashes by once and leaves nothing behind.
+  function flash(el, ms) {
+    if (document.hidden) return;
+    el.setAttribute("aria-hidden", "true");
+    shadow.appendChild(el);
+    setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, ms);
+  }
+  // Heading of the work display: a small label and the line that writes itself in.
+  var nowKey = "";
+  function setNow(label, title) {
+    if (nowKey === label + title) return;
+    nowKey = label + title;
+    clearEl(workNow);
+    workNow.appendChild(mk("span", "k", label));
+    workNow.appendChild(mk("span", "sr", ": "));
+    workNow.appendChild(mk("span", "d", title));
+  }
   var workNow = null, workLeft = null, workBar = null;
 
   // Where Claude's own steps end: the next step of the person, if there is one.
@@ -744,15 +820,22 @@
     (plan || [currentStep]).forEach(function (x, i) {
       var at = plan ? planPos : 0;
       var piece = mk("span", (x.by ? "" : "you ") + (i < at || x.done ? "ok" : i === at ? "on" : ""));
-      if (i === at && x.by) piece.appendChild((workBar = mk("i")));
+      if (i === at && x.by) {
+        piece.appendChild((workBar = mk("i")));
+        piece.appendChild(mk("u"));
+      }
       strip.appendChild(piece);
     });
     return strip;
   }
   // The card changes its face with a movement; a page change alone moves nothing.
   function enter(el, mode) {
-    el.setAttribute("data-in", lastMode && lastMode !== mode ? "1" : "0");
+    var turn = !!lastMode && lastMode !== mode;
+    el.setAttribute("data-in", turn ? "1" : "0");
     lastMode = mode;
+    if (!turn) return;
+    halo.setAttribute("data-morph", "1");
+    setTimeout(function () { halo.setAttribute("data-morph", "0"); }, 450);
   }
   // Shows where Claude just clicked, so that the person can follow along.
   function onPagePointer(e) {
@@ -760,8 +843,7 @@
     var dot = mk("div", "tap");
     dot.style.left = e.clientX + "px";
     dot.style.top = e.clientY + "px";
-    shadow.appendChild(dot);
-    setTimeout(function () { if (dot.parentNode) dot.parentNode.removeChild(dot); }, 700);
+    flash(dot, 750);
   }
   function inWork() {
     return !!(currentStep && currentStep.by);
@@ -794,12 +876,13 @@
       : rest + ", " + goal;
     if (workLeft.textContent !== text) workLeft.textContent = text;
     work.className = "work" + (paused || stale || aborted ? " still" : "");
-    var now = aborted ? "Guide wird beendet"
-      : paused ? "Angehalten: " + currentStep.title
-      : stale ? "Unterbrochen: " + currentStep.title
-      : thanksUntil > Date.now() ? "Danke, ich übernehme wieder."
-      : "Claude arbeitet: " + currentStep.title;
-    if (workNow.textContent !== now) workNow.textContent = now;
+    if (aborted) setNow("Abbruch", "Guide wird beendet");
+    else if (paused) setNow("Angehalten", currentStep.title);
+    else if (stale) setNow("Unterbrochen", currentStep.title);
+    else if (thanksUntil > Date.now()) setNow("Übernahme", "Danke, ich übernehme wieder.");
+    else setNow("Claude arbeitet", currentStep.title);
+    aura.hidden = paused || stale || aborted;
+    placeHalo();
     var share = 0.9 * (1 - Math.exp(-spent / (pace || 15000)));
     if (workBar && !paused && !stale && !aborted) workBar.style.transform = "scaleX(" + Math.max(0.05, share).toFixed(3) + ")";
     workTimer = setTimeout(tickWork, 1000);
@@ -809,14 +892,10 @@
   }
   function renderWork() {
     clearEl(work);
-    var orb = mk("div", "orb");
-    orb.setAttribute("aria-hidden", "true");
-    var dial = compass(); // a round dial: turning all of it turns the needle
-    dial.setAttribute("class", "needle");
-    orb.appendChild(dial);
-    work.appendChild(orb);
+    work.appendChild(reactor());
     var main = mk("div", "main");
     workNow = mk("p", "now");
+    nowKey = "";
     workNow.setAttribute("role", "status");
     main.appendChild(workNow);
     main.appendChild(mk("p", "say", saying));
@@ -864,6 +943,7 @@
     var w = work.offsetWidth || 340, h = work.offsetHeight || 110;
     work.style.right = Math.round(clampNum(pos.right, 8, (window.innerWidth || 800) - w - 8)) + "px";
     work.style.bottom = Math.round(clampNum(pos.bottom, 8, (window.innerHeight || 600) - h - 8)) + "px";
+    placeHalo();
   }
   // Books the time of a finished step of Claude's and marks the tab's title when
   // the person is needed: while Claude works they are usually somewhere else.
@@ -876,6 +956,7 @@
     stepAt = Date.now();
     saying = "";
     thanksUntil = prev && !prev.by && next && next.by ? Date.now() + 2600 : 0;
+    if (thanksUntil) flash(mk("div", "beam"), 1100);
     attention = !!(prev && prev.by && next && !next.by);
     markTitle();
   }
@@ -974,6 +1055,7 @@
   // #516: dock the edge tab to whichever screen edge the FAB's current
   // position is closest to, using the FAB's own on-screen center.
   function applyEdgeTabPosition() {
+    placeHalo();
     var vw = window.innerWidth || 800;
     var vh = window.innerHeight || 600;
     var cx = vw - pos.right - 28, cy = vh - pos.bottom - 28;
@@ -1561,6 +1643,7 @@
     clearHeartbeat();
     clearTimeout(workTimer);
     work.style.display = "none";
+    aura.hidden = halo.hidden = true;
 
     // #608: no step yet — a fresh inject, above all on a new origin where the
     // per-origin sessionStorage has nothing to restore. The FAB stays visible
@@ -1616,7 +1699,10 @@
     panel.setAttribute("aria-labelledby", titleId);
 
     var head = mk("div", "head");
-    var headTitle = mk("b", null, guided() ? (currentStep.done ? "Geschafft" : "👉 Du bist dran") : "Claude Guide · " + currentStep.index + "/" + currentStep.total);
+    var sign = reactor(currentStep.done ? "ok" : guided() ? "you" : "", currentStep.done ? "✓" : "");
+    sign.style.setProperty && sign.style.setProperty("--s", "28px");
+    head.appendChild(sign);
+    var headTitle = mk("b", null, guided() ? (currentStep.done ? "Geschafft" : "Du bist dran") : "Claude Guide · " + currentStep.index + "/" + currentStep.total);
     // flex:1 keeps » and – together at the right edge; with space-between
     // alone a third child floated » into the middle of the header.
     headTitle.style.flex = "1";
@@ -1970,7 +2056,8 @@
     waitLabelEl = mk("span", null, "Warte auf Claude…");
     statusEl.appendChild(waitLabelEl);
     panel.appendChild(statusEl);
-    if (guided()) positionPanel(); // its height is only known now
+    positionPanel(); // its height is only known now
+    placeHalo();
 
     // Fix 2 (AUD-C008 heuristic replaced): sentFlag is the explicit source of
     // truth for "this step's click is shown as sent" — set only by
@@ -2366,9 +2453,15 @@
       fabButton.style.display = panel.style.display = edgeTabBtn.style.display = "none";
       ring.hidden = true;
       clearEl(work);
-      work.className = "work";
-      var orb = mk("div", "orb ok", "✓");
-      orb.setAttribute("aria-hidden", "true");
+      work.className = "work ok";
+      aura.hidden = true;
+      var orb = reactor("ok", "✓");
+      for (var n = 0; n < 16; n++) {
+        var spark = mk("i", "spark");
+        spark.style.setProperty("--r", n * 22.5 + "deg");
+        spark.style.setProperty("--h", ["#22d3ee", "#a78bfa", "#fbbf24", "#34d399"][n % 4]);
+        orb.appendChild(spark);
+      }
       work.appendChild(orb);
       var main = mk("div", "main");
       var head = mk("p", "now", "Alles erledigt");
@@ -2392,6 +2485,7 @@
       work.style.display = "flex";
       document.documentElement.appendChild(host);
       positionWork();
+      flash(mk("div", "beam"), 1100);
       setTimeout(gone, 20000);
       return "ok";
     },
