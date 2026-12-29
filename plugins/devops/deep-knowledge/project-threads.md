@@ -139,11 +139,13 @@ With the mod loaded (`claude-mods`, alpha), these steps are no longer relayed by
 | Turn ends without a card | gives back the title from before the ⏳; with open steps (`✱` / `○`) on the thread's last checklist it sets the paused head `👉 ➜ ✋` instead (`🔋` at a usage limit). Neither while a subagent or background Bash still runs | the reply hint of `post.flow.completion` |
 | A permission request waits | ⏳ → 👉 until a tool call comes back or the turn ends; this covers the thread's own call too, which the model could never show | none |
 | `set_thread_resolved {resolved:true}` | ⏳ / 👉 / 🧘 → 🟩, icon and name stay | none |
-| `render_completion_card` | posts the widget once, sets the title head, and hands the model only what stays its own (checklist, files, coordinator line, resolve) | the full result, the model posts |
+| `render_completion_card` | posts the widget once, sets the title head, and hands the model only what stays its own (checklist, files, coordinator line, resolve) | the full result, the model posts; after a post without an answer it looks first (below) |
 
-The title the mod sets is not in the transcript, so it is recorded in `~/.claude/devops-band/thread-title-<session>.json`; `lastThreadTitle` takes the later of that record and the model's last `rename_thread`. A post that arrived although its answer did not (timeout) shows the card twice; accepted, a missing card would be worse.
+The title the mod sets is not in the transcript, so it is recorded in `~/.claude/devops-band/thread-title-<session>.json`; `lastThreadTitle` takes the later of that record and the model's last `rename_thread`.
 
-Not observed live yet: that the thread server accepts calls from a mod (`$.mcp.call('hearthbot', …)`), and that the permission notification fires in a Remote Control session.
+A card post without an answer is not a failed one (#1438; seen live 2026-12-29: the post landed, the model posted the card again). The mod then reads the thread for the card, up to three times. Found → posted. Still unproven → the model gets the full result behind `[CARD POST UNCONFIRMED]` and looks in the thread before it posts. Only an error answer counts as "not posted". Outcome and duration of every post: `~/.claude/devops-mods-thread-calls.jsonl`.
+
+The thread server accepts calls from a mod (`$.mcp.call('hearthbot', …)`, seen 2026-12-29). Not observed live yet: that the permission notification fires in a Remote Control session.
 
 ## Resolved, not archived
 

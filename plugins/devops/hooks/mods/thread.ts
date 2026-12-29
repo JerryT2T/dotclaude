@@ -7,8 +7,9 @@
  *   - posting the completion card's widget
  *
  * The parsing half is pure. The calling half goes through `$.mcp.call` on the
- * thread server; every failure answers `false`, and the caller then leaves the
- * hook text / tool result untouched, so the model does the step as before.
+ * thread server; a failed call leaves the hook text / tool result untouched, so
+ * the model does the step as before. A card post without an answer is not a
+ * failed one (#1438): the thread is read for the card before anybody posts again.
  */
 import type { EngineInterface } from 'claude-code'
 
@@ -17,8 +18,17 @@ import { homeDir } from './gate'
 /** The thread server's key, as `/mcp` lists it (tools: `mcp__hearthbot__*`). */
 export const THREAD_SERVER = 'hearthbot'
 const RENAME = 'mcp__hearthbot__rename_thread'
-/** A thread call that has not answered by then counts as failed. */
+/** A thread call that has not answered by then is `unknown`: it may still arrive. */
 export const THREAD_CALL_TIMEOUT_MS = 8_000
+const READ = 'mcp__hearthbot__read_thread'
+/** An unconfirmed card post: how often the thread is read for it, and the pause before each read. */
+export const CARD_CHECKS = 3
+export const CARD_CHECK_PAUSE_MS = 2_000
+/** One read may take this long; with the post's own limit the whole stays well below the engine's limit for a hook. */
+export const CARD_READ_TIMEOUT_MS = 2_500
+/** The thread server's clock against this one. */
+const CLOCK_SKEW_MS = 60_000
+const SAME_CARD_SKEW_MS = 5 * 60_000
 
 // --- pure -------------------------------------------------------------------
 
@@ -81,6 +91,39 @@ export function postedCardResult(result: string, card: ThreadCard, renamed: bool
     .join('\n\n')
 }
 
+/** The result for the model when nobody could tell whether the mod's post arrived: look first, then post. */
+export function unconfirmedCardResult(result: string, card: ThreadCard): string {
+  return (
+    `[CARD POST UNCONFIRMED — DO NOT OUTPUT THIS BLOCK]\nThe devops plugin already sent this card to the thread and got no answer, so it may be there. ` +
+    `BEFORE you post it: ${READ} {limit: 10, full_bodies: true}. A widget message of this turn with the text ${JSON.stringify(card.text)} IS this card: ` +
+    `then do not post it again and do only the other steps below. Only when it is absent, post it as described.\n\n${result}`
+  )
+}
+
+/** Whether a `read_thread` answer holds this card, posted since `since` (ms). Null: the answer cannot be read. */
+export function cardInThread(answer: string, card: ThreadCard, since: number): boolean | null {
+  let messages: unknown
+  try {
+    messages = (JSON.parse(answer.slice(answer.indexOf('{"'), answer.lastIndexOf('}') + 1)) as { messages?: unknown }).messages
+  } catch {
+    return null
+  }
+  if (!Array.isArray(messages)) return null
+  return messages.some((m: { body?: unknown; created_at?: unknown } | null) => {
+    if (typeof m?.body !== 'string' || !m.body.includes('completion_card_body')) return false
+    try {
+      const w = JSON.parse(m.body) as { kind?: unknown; text?: unknown; input?: { widget_code?: unknown } }
+      if (w.kind !== 'widget' || w.text !== card.text) return false
+      const at = Date.parse(String(m.created_at))
+      // The same code proves the post unless it is clearly from before: the same card can end two turns.
+      if (w.input?.widget_code === card.code) return !(at < since - SAME_CARD_SKEW_MS)
+      return at >= since - CLOCK_SKEW_MS
+    } catch {
+      return false
+    }
+  })
+}
+
 /** An MCP tool's record with its text replaced, in the shape it came in; undefined for a shape not known here. */
 export function withText(record: unknown, text: string): unknown {
   const blocks = [{ type: 'text', text }]
@@ -121,30 +164,57 @@ export function threadTitleFile(home: string, sid: string): string {
 
 // --- effects ----------------------------------------------------------------
 
+/** confirmed: the server said yes; failed: it said no; unknown: no answer in time, or the call broke off. */
+export type CallOutcome = 'confirmed' | 'failed' | 'unknown'
+type Started = { outcome: Promise<CallOutcome>; late: () => CallOutcome; text: () => string; error: () => string }
+
+function wait($: EngineInterface, ms: number): Promise<void> {
+  return new Promise(resolve => {
+    try {
+      $.clock.after(ms, () => resolve())
+    } catch {
+      resolve()
+    }
+  })
+}
+
+/** Starts one call on the thread server. `outcome` settles within the timeout; `late` is what the call has said by now. */
+function startCall($: EngineInterface, tool: string, args: Record<string, unknown>, timeoutMs = THREAD_CALL_TIMEOUT_MS): Started {
+  let said: CallOutcome = 'unknown'
+  let text = ''
+  let error = ''
+  const outcome = new Promise<CallOutcome>(resolve => {
+    let timer: { cancel: () => void } | null = null
+    const done = (o: CallOutcome) => {
+      said = o
+      timer?.cancel()
+      resolve(o)
+    }
+    const broke = (err: unknown) => {
+      error = String((err as { message?: unknown })?.message ?? err).slice(0, 200)
+      done('unknown')
+    }
+    try {
+      timer = $.clock.after(timeoutMs, () => resolve('unknown'))
+    } catch {
+      /* no timer: the call decides alone */
+    }
+    try {
+      $.mcp.call(THREAD_SERVER, tool, args).then(r => {
+        const content = (r as { content?: unknown } | undefined)?.content
+        text = Array.isArray(content) ? content.map(c => String((c as { text?: unknown })?.text ?? '')).join('') : typeof content === 'string' ? content : ''
+        done(r && r.isError !== true ? 'confirmed' : 'failed')
+      }, broke)
+    } catch (err) {
+      broke(err)
+    }
+  })
+  return { outcome, late: () => said, text: () => text, error: () => error }
+}
+
 /** One call on the thread server: true only for a confirmed success. Never throws, never waits past the timeout. */
 async function callThread($: EngineInterface, tool: string, args: Record<string, unknown>): Promise<boolean> {
-  try {
-    return await new Promise<boolean>((resolve, reject) => {
-      let timer: { cancel: () => void } | null = null
-      try {
-        timer = $.clock.after(THREAD_CALL_TIMEOUT_MS, () => resolve(false))
-      } catch {
-        /* no timer: the call decides alone */
-      }
-      $.mcp.call(THREAD_SERVER, tool, args).then(
-        r => {
-          timer?.cancel()
-          resolve(!!r && r.isError !== true)
-        },
-        err => {
-          timer?.cancel()
-          reject(err)
-        },
-      )
-    })
-  } catch {
-    return false
-  }
+  return (await startCall($, tool, args).outcome) === 'confirmed'
 }
 
 /** The title this session last gave its thread, by the mod or by the model; null when none is on record. */
@@ -175,6 +245,29 @@ export async function renameThread($: EngineInterface, title: string): Promise<b
   return ok
 }
 
-export function postThreadCard($: EngineInterface, card: ThreadCard): Promise<boolean> {
-  return callThread($, 'post_widget', { widget: 'show_widget', input: { title: 'completion_card_body', widget_code: card.code }, text: card.text })
+/** What became of a card post; `row` is its line for the log. */
+export type CardPost = { posted: 'yes' | 'no' | 'unknown'; row: { call: CallOutcome; answeredMs: number; checks: number; ms: number; error?: string } }
+
+/**
+ * Posts the card. No answer is not a failure: the post may have landed, or land in a moment. The thread is then read
+ * for the card until it is there, the late answer comes, or the checks are used up (`unknown`: the model looks again).
+ */
+export async function postThreadCard($: EngineInterface, card: ThreadCard): Promise<CardPost> {
+  const from = await $.clock.now()
+  const call = startCall($, 'post_widget', { widget: 'show_widget', input: { title: 'completion_card_body', widget_code: card.code }, text: card.text })
+  const first = await call.outcome
+  const answeredMs = (await $.clock.now()) - from
+  let checks = 0
+  let found = false
+  while (first === 'unknown' && !found && call.late() === 'unknown' && checks < CARD_CHECKS) {
+    await wait($, CARD_CHECK_PAUSE_MS)
+    checks++
+    const read = startCall($, 'read_thread', { limit: 10, full_bodies: true }, CARD_READ_TIMEOUT_MS)
+    found = (await read.outcome) === 'confirmed' && cardInThread(read.text(), card, from) === true
+  }
+  const said = first === 'unknown' ? call.late() : first
+  return {
+    posted: found || said === 'confirmed' ? 'yes' : said === 'failed' ? 'no' : 'unknown',
+    row: { call: first, answeredMs, checks, ms: (await $.clock.now()) - from, ...(call.error() ? { error: call.error() } : {}) },
+  }
 }

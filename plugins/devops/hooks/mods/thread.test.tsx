@@ -3,7 +3,7 @@
 // Run: npm run test:mods. The hooks `on` registers here stand for the engine.
 import { expect, test } from 'claude-code/testing'
 import { sessionListUnbounded } from './checks'
-import { hasOpenStep, pausedTitle, postedCardResult, threadCardFrom, titleRequest, withStatus, withText } from './thread'
+import { CARD_READ_TIMEOUT_MS, cardInThread, hasOpenStep, pausedTitle, postedCardResult, threadCardFrom, titleRequest, withStatus, withText } from './thread'
 
 const HOME = 'C:/Users/tester'
 const TITLE_FILE = '/.claude/devops-band/thread-title-s1.json'
@@ -28,9 +28,16 @@ const RESULT = [
   '[FALLBACK MARKDOWN — ONLY IF mcp__hearthbot__post_widget FAILS]\n### ✨✨✨ Fertig ✨✨✨',
 ].join('\n')
 
+const widgetBody = (a: Record<string, any>) => JSON.stringify({ kind: 'widget', family: 'visualize', widget: a.widget, input: a.input, text: a.text })
+/** read_thread's answer: the data note around one JSON object. */
+const threadAnswer = (bodies: string[], at = new Date(1_797_000_000_000).toISOString()) =>
+  'Untrusted content follows.\n\n<child-session-output untrusted="true">\n    ' +
+  JSON.stringify({ thread_id: 'cmsg_1', messages: [...bodies.map(body => ({ id: 'm', created_at: at, author: 'agent', body })), { id: 'u', created_at: at, author: 'user', body: 'ok {"' }], has_more: true }) +
+  '\n</child-session-output>'
+
 type Call = { server: string; tool: string; args: Record<string, any> }
 
-function engine(on: any, opts: { title?: string; fail?: string[]; context?: string[]; record?: unknown } = {}) {
+function engine(on: any, opts: { title?: string; fail?: string[]; context?: string[]; record?: unknown; card?: 'lands' | 'lands-late' | 'lost' | 'throws'; blindReads?: boolean } = {}) {
   const files: Record<string, string> = {
     '/features.json': JSON.stringify({ features: { 'claude-mods': { minChannel: 'alpha' } } }),
     '/.claude/plugins/.channels.json': JSON.stringify({ dotclaude: 'alpha' }),
@@ -49,7 +56,11 @@ function engine(on: any, opts: { title?: string; fail?: string[]; context?: stri
   })
   on('env.get', (_: unknown, e: { name: string }) => ({ value: e.name === 'USERPROFILE' ? HOME : undefined }))
   on('clock.now', () => ({ value: 1_797_000_000_000 }))
-  on('clock.after', () => new Promise(() => undefined))
+  // Only the card cases need time to pass; everywhere else a timer never fires.
+  // The limit of a read never fires: every read here answers.
+  on('clock.after', (_: unknown, e: { ms: number }) => (opts.card && e.ms !== CARD_READ_TIMEOUT_MS ? Promise.resolve({ value: undefined }) : new Promise(() => undefined)))
+  const inThread: string[] = []
+  let reads = 0
   on('session.id', () => ({ value: 's1' }))
   on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
   on('agent.list', () => ({ value: [] }))
@@ -67,6 +78,16 @@ function engine(on: any, opts: { title?: string; fail?: string[]; context?: stri
   on('classic.UserPromptSubmit', () => ({ additionalContext: opts.context ?? [] }))
   on('mcp.call', (_: unknown, e: Call) => {
     calls.push(e)
+    if (opts.card && e.tool === 'post_widget') {
+      if (opts.card === 'lands') inThread.push(widgetBody(e.args))
+      if (opts.card === 'throws') throw new Error('socket closed')
+      return new Promise(() => undefined) // no answer
+    }
+    if (opts.card && e.tool === 'read_thread') {
+      if (opts.blindReads) return { value: { isError: true, content: [{ type: 'text', text: 'no' }] } }
+      if (opts.card === 'lands-late' && ++reads === 2) inThread.push(widgetBody(calls[0].args))
+      return { value: { isError: false, content: [{ type: 'text', text: threadAnswer(inThread) }] } }
+    }
     return { value: { isError: (opts.fail ?? []).includes(e.tool), content: [{ type: 'text', text: 'ok' }] } }
   })
   on('tool.call', (_: unknown, e: { tool: string }) =>
@@ -193,6 +214,44 @@ test('card: a refused post, or a record shape not known, keeps the whole result 
   expect(r.result?.[0].text).toBe(RESULT)
   expect(thread().map(c => c.tool)).toEqual(['post_widget'])
 })
+
+test('cardInThread: this card only, never an older one with the same line', () => {
+  const card = { code: CODE, text: TEXT, title: '' }
+  const body = (code: string, text = TEXT) => widgetBody({ widget: 'show_widget', input: { title: 'completion_card_body', widget_code: code }, text })
+  const at = 1_797_000_000_000
+  expect(cardInThread(threadAnswer([body(CODE)]), card, at)).toBe(true)
+  expect(cardInThread(threadAnswer([body('re-encoded')]), card, at)).toBe(true) // same line, posted since the call began
+  expect(cardInThread(threadAnswer([body('older')], new Date(at - 600_000).toISOString()), card, at)).toBe(false)
+  expect(cardInThread(threadAnswer([body(CODE)], new Date(at - 600_000).toISOString()), card, at)).toBe(false) // the same card of an earlier turn
+  expect(cardInThread(threadAnswer([body(CODE, 'another card')]), card, at)).toBe(false)
+  expect(cardInThread(threadAnswer([]), card, at)).toBe(false)
+  expect(cardInThread('not json', card, at)).toBeNull()
+})
+
+for (const how of ['lands', 'lands-late'] as const) {
+  test(`card: a post that ${how} without an answer is found in the thread, not posted again`, async ($, on) => {
+    const { thread, files } = engine(on, { title: '⏳ ➜ 🤖 Mods', card: how })
+    await startThread($)
+    const r = (await $.tool.call({ tool: CARD_TOOL, summary: 'x' } as any)) as { result?: Array<{ text: string }> }
+    expect(r.result?.[0].text).toMatch(/^\[CARD POSTED/)
+    expect(thread().filter(c => c.tool === 'post_widget').length).toBe(1)
+    const row = JSON.parse(files['/.claude/devops-mods-thread-calls.jsonl'].trim())
+    expect([row.posted, row.call, row.checks]).toEqual(['yes', 'unknown', how === 'lands' ? 1 : 2])
+  })
+}
+
+for (const [how, blindReads] of [['lost', false], ['throws', false], ['lands', true]] as const) {
+  test(`card: unproven (${how}${blindReads ? ', thread unreadable' : ''}): the model looks before it posts`, async ($, on) => {
+    const { thread } = engine(on, { title: '⏳ ➜ 🤖 Mods', card: how, blindReads })
+    await startThread($)
+    const r = (await $.tool.call({ tool: CARD_TOOL, summary: 'x' } as any)) as { result?: Array<{ text: string }> }
+    const text = r.result?.[0].text ?? ''
+    expect(text).toMatch(/^\[CARD POST UNCONFIRMED/)
+    expect(text).toContain('mcp__hearthbot__read_thread')
+    expect(text.endsWith(RESULT)).toBe(true) // everything needed to post it once
+    expect(thread().map(c => c.tool)).toEqual(['post_widget', 'read_thread', 'read_thread', 'read_thread'])
+  })
+}
 
 test('card: an unknown record shape is never posted by the mod', async ($, on) => {
   const { thread } = engine(on, { title: '⏳ ➜ 🤖 Mods', record: { odd: true } })
