@@ -67,10 +67,11 @@ function isScheduledTask(prompt) {
   return typeof prompt === 'string' && SCHEDULED_TASK_PATTERN.test(prompt);
 }
 
-/** "No completion card", "do not render a completion card", "ohne Abschlusskarte", "Abschlusskarte weglassen". */
+/** "No completion card", "do not render a completion card", "ohne Abschlusskarte", "Abschlusskarte weglassen".
+ * A bare "no …" / "keine …" counts only as an order of its own, not in "why is there no completion card". */
 const CARD = "(?:devops[ -])?(?:completion[ -]?cards?|abschluss-?karten?)";
 const NO_CARD_PATTERN = new RegExp(
-  `\\b(?:no|without(?: an?| the)?|(?:do not|don['’]t|never|not) (?:render|show|post|output|print|add|create)(?: an?| the| any)?|kein(?:e[nr]?)?|ohne)\\s+${CARD}\\b`
+  `(?:(?:^|[.!;:,(\\n-]\\s*|\\b(?:and|und|zeige?|rendere?) )(?:no|keine?)|\\b(?:without(?: an?| the)?|(?:do not|don['’]t|never|not) (?:render|show|post|output|print|add|create)(?: an?| the| any)?|ohne(?: eine)?))\\s+${CARD}\\b`
   + `|\\b${CARD}\\s+(?:weglassen|nicht (?:rendern|zeigen|posten|ausgeben)|is not (?:needed|wanted))\\b`, 'i');
 
 /** A prompt in a cloud container that rules the card out itself. A Claude Projects thread is never one. */

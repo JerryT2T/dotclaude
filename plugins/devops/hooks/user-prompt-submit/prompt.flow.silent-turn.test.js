@@ -55,12 +55,14 @@ describe("waivesCard — a cloud task that rules the card out itself (#1448)", (
     "Prüfe die Feeds. Keine Abschlusskarte.",
     "Ergebnis als Text, ohne Completion Card",
     "Die Abschlusskarte weglassen.",
+    "Report the result without a completion card.",
+    "Prüfe die Feeds und zeige keine Abschlusskarte.",
   ])("%s", (prompt) => {
     expect(waivesCard(prompt, "typed", cloud)).toBe(true);
     expect(waivesCard(prompt, "typed", {})).toBe(false); // on the person's computer the wrapper decides
     expect(waivesCard(prompt, "person", { ...cloud, CLAUDE_CODE_PROJECTS_SESSION: "1" })).toBe(false);
   });
-  test.each(["Render the completion card at the end", "Why is the completion card so big?", "There are no cards on the board", ""])("not: %s", (prompt) => {
+  test.each(["Render the completion card at the end", "Why is the completion card so big?", "There are no cards on the board", "Fix the bug that no completion card is shown", "Warum kommt keine Abschlusskarte?", ""])("not: %s", (prompt) => {
     expect(waivesCard(prompt, "typed", cloud)).toBe(false);
   });
 });
