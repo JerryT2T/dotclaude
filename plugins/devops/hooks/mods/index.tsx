@@ -182,7 +182,7 @@ import { HOME_PANE, homeClosed, renderHome, toggleHome } from './home'
 import type { HomeCtx } from './home'
 import { readOptState, switchOff, switchOn } from './optout'
 import { SESSION_LIST_DENY, SESSION_LIST_TOOL, sessionListUnbounded } from './checks'
-import { hasOpenStep, pausedTitle, postedCardResult, postThreadCard, recordThreadTitle, renameThread, statusOf, threadCardFrom, threadTitle, titleRequest, withStatus, withText } from './thread'
+import { hasOpenStep, pausedTitle, postedCardResult, unconfirmedCardResult, postThreadCard, recordThreadTitle, renameThread, statusOf, threadCardFrom, threadTitle, titleRequest, withStatus, withText } from './thread'
 import type { OptScope, OptState } from './optout'
 
 /** The switch popup: OFF form while devops is on (session / project / cancel), ON form while it is off. */
@@ -221,6 +221,7 @@ export const SPIKE_PROMPT = 'Reply with the single word: ok'
 const SPIKE_LOG = '/.claude/devops-mods-spike.jsonl'
 const SPIKE_LOG_MAX_LINES = 500
 const CHECK_LOG = '/.claude/devops-mods-checks.jsonl'
+const THREAD_LOG = '/.claude/devops-mods-thread-calls.jsonl'
 const RUN_MARKER = '/.claude/devops-cleanup-run.json'
 const HISTORY_FILE = '/.claude/devops-cleanup-history.json'
 const LOAD_MARKER = '/.claude/devops-mods-loaded.json'
@@ -1624,7 +1625,10 @@ async function postCard($: EngineInterface, text: string, record: unknown): Prom
   const c = threadCardFrom(text)
   // An unknown record shape cannot be rewritten: posting anyway would make the model post a second card.
   if (!c || withText(record, '') === undefined) return null
-  if (!(await postThreadCard($, c))) return null
+  const { posted, row } = await postThreadCard($, c)
+  await appendSpikeLog($, { ts: await $.clock.now(), check: 'thread.card.post', posted, ...row }, THREAD_LOG).catch(() => undefined)
+  if (posted === 'no') return null
+  if (posted === 'unknown') return withText(record, unconfirmedCardResult(text, c))
   const renamed = !!c.title && (await renameThread($, c.title))
   titleBefore = null
   stepsOpen = false

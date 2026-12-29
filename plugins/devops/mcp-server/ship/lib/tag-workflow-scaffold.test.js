@@ -120,6 +120,7 @@ describe("workflow scope refusal", () => {
     for (const m of [
       "! [remote rejected] x -> x (refusing to allow an OAuth App to create or update workflow `.github/workflows/tag-on-version.yml` without `workflow` scope)",
       "remote: refusing to allow a Personal Access Token to create or update workflow `.github/workflows/a.yml` without `workflow` scope",
+      "! [remote rejected] x -> x (refusing to allow a GitHub App to create or update workflow `.github/workflows/a.yml` without `workflows` permission)",
     ]) expect(isWorkflowScopeRefusal(new Error(m)), m).toBe(true);
     expect(isWorkflowScopeRefusal({ stderr: "refusing to allow an OAuth App to create or update workflow `x` without `workflow` scope" })).toBe(true);
   });
@@ -179,5 +180,28 @@ describe("CLI", () => {
     const out = JSON.parse(execFileSync("node", [cli, "--classify-push", f, "--branch", "b"], { encoding: "utf8", windowsHide: true }));
     expect(out.refused).toBe(true);
     expect(out.text).toMatch(/workflow/);
+  });
+});
+
+describe("the repo's actions/checkout pin (#1437)", () => {
+  const SHA = "a".repeat(40);
+  test("both new files take the pin the repo uses most, comment included", () => {
+    put("package.json", '{"version":"1.2.3"}');
+    put(".github/workflows/ci.yml", `jobs:\n  a:\n    steps:\n      - uses: actions/checkout@${SHA} # v4.2.2\n      - uses: actions/checkout@${SHA} # v4.2.2\n      - uses: actions/checkout@${"b".repeat(40)}\n`);
+    const tags = ["alpha/v1.2.3"];
+    expect(scaffoldTagWorkflow({ cwd: dir, tags }).ok).toBe(true);
+    expect(scaffoldPromoteWorkflow({ cwd: dir, tags }).ok).toBe(true);
+    for (const p of [WORKFLOW_PATH, PROMOTE_PATH]) {
+      const text = readFileSync(join(dir, p), "utf8");
+      expect(text).toContain(`uses: actions/checkout@${SHA} # v4.2.2\n`);
+      expect(text).not.toMatch(/checkout@v\d/);
+    }
+  });
+
+  test("a repo that pins nothing keeps the template's version", () => {
+    put("package.json", '{"version":"1.2.3"}');
+    put(".github/workflows/ci.yml", "      - uses: actions/checkout@v4\n");
+    scaffoldTagWorkflow({ cwd: dir, tags: [] });
+    expect(readFileSync(join(dir, WORKFLOW_PATH), "utf8")).toMatch(/uses: actions\/checkout@v\d+\n/);
   });
 });

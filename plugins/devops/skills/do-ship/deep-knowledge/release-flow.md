@@ -90,6 +90,18 @@ push: found -> `tagVerified: true`, `tagCreatedBy: "ci"`, no `tagHandoff`. Never
 found -> `tagHandoff` with a `workflowNote`. No workflow -> `tagHandoff` with a
 `setupOffer` (reply "Tag-Workflow einrichten").
 
+**A ring repo without the workflow gets it in the same ship (#1437).** After the
+preflight and before the build `ship_run` scaffolds `tag-on-version.yml` (and
+`promote-tag.yml`) and commits only these files, so the merge sets its own tag;
+the ship order covers it, nothing is asked. Result: `tagWorkflow: { added: true, paths }`.
+Only in a cloud session, for a final ship with a bump, when the repo has
+`alpha/vX.Y.Z` tags and neither the branch nor the base has the workflow. The
+files use the commit SHA the repo's workflows pin `actions/checkout` to.
+Refused (reasons below), or the push is refused for the `workflow` scope → the
+ship goes on without the files, `tagWorkflow: { added: false, reason }` plus one
+warning, and `tagHandoff` keeps the commands but no `setupOffer`
+(`setupRefused` names the reason). Code: `ship/lib/tag-workflow-step.js`.
+
 ### Cloud session: CI promotes too
 
 `ship_promote` runs its gates and guards as always. In a cloud session it then

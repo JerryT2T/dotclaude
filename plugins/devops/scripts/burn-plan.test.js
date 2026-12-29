@@ -743,6 +743,23 @@ describe("gate — the decision before every spawn", () => {
     const later = NOW + 31 * 60 * 60000;
     const g = bp.gate(s, bp.normalizeUsage(raw({ weeklyUsed: 2, ageMin: -31 * 60 }), later, 2), later, null);
     expect(g.reason).toBe("week-reset");
+    // Whoever calls the gate first says it to the user, also while lanes still land (#1439).
+    expect(g.userLine).toMatch(/Der Burn ist vorbei/);
+    const busy = bp.gate(bp.claimTask(s, "p0", NOW), { ok: false }, later, null);
+    expect(busy).toMatchObject({ decision: "wait", drainReason: "week-reset", userLine: g.userLine });
+    expect(bp.gate(s, u0, NOW, null)).not.toHaveProperty("userLine");
+  });
+
+  test("a drain names what stays in the queue: the user's order apart from found work (#1441)", () => {
+    const q = [task("o1", "S", "P0"), { ...task("o2", "S"), source: "refill", generator: "intent" }, { ...task("f1", "S"), source: "refill", generator: "polish" }];
+    const s = stateFor(plan, q, u0);
+    const later = NOW + 31 * 60 * 60000;
+    const usage = bp.normalizeUsage(raw({ weeklyUsed: 2, ageMin: -31 * 60 }), later, 2);
+    const g = bp.gate(s, usage, later, null);
+    expect(g).toMatchObject({ decision: "finish", reason: "week-reset", leftover: { order: ["o1", "o2"], proposals: ["f1"] } });
+    // asked again, and after the last lane came back: the same answer
+    expect(bp.gate(g.state, usage, later, null).leftover).toEqual(g.leftover);
+    expect(bp.gate({ ...s, queue: [] }, usage, later, null)).not.toHaveProperty("leftover");
   });
 
   test("the horizon ends the burn without a reading; a run with the burn off has none", () => {

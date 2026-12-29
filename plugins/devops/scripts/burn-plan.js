@@ -96,7 +96,7 @@ const os = require('os');
 const { execFileSync, spawnSync } = require('child_process');
 const { PLANS, PLAN_IDS, CALIBRATION_KEYS, planId, fiveHourWindow } = require('../hooks/lib/plan');
 const {
-  STATE_FILE, PREV_STATE_FILE, readStateFile, isOpenRun, tally,
+  STATE_FILE, PREV_STATE_FILE, readStateFile, isOpenRun, tally, weekOverLine,
 } = require('../hooks/lib/burn-state');
 
 // ---------------------------------------------------------------------------
@@ -1292,11 +1292,18 @@ function gate(state, usage, nowMs, calibration, { claim = true, env = {} } = {})
     queue: s.queue.length,
     ...extra,
     ...netCron(decision, extra),
+    // Whoever calls the gate first after the reset has this for the user too (#1439).
+    ...((extra.drainReason || extra.reason) === 'week-reset' ? { userLine: weekOverLine(s) } : {}),
     state: s,
   });
+  // A drain ends the search for new work, not the user's order (#1441): what is still queued is named, split by who asked for it.
+  const finishOut = (reason) => {
+    const ids = (core) => s.queue.filter((t) => CORE_GENERATORS.has(generatorOf(t)) === core).map((t) => t.id);
+    return out('finish', { reason, ...(s.queue.length ? { leftover: { order: ids(true), proposals: ids(false) } } : {}) });
+  };
   const drainOut = (reason) => {
     enterDrain(s, reason, nowMs);
-    return s.inFlight.length ? out('wait', { reason: 'draining', drainReason: reason }) : out('finish', { reason });
+    return s.inFlight.length ? out('wait', { reason: 'draining', drainReason: reason }) : finishOut(reason);
   };
   // A pause that would outlast the end the person was told is no pause: the run
   // is over. A week reset is different — queued work goes on after it, without the burn.
@@ -1330,7 +1337,7 @@ function gate(state, usage, nowMs, calibration, { claim = true, env = {} } = {})
     const resumeAt = (s.pause && s.pause.resumeAt) || null;
     return out('wait', { reason: 'paused', resumeAt, resumeAtLocal: resumeAt ? localStamp(Date.parse(resumeAt)) : null });
   }
-  if (s.drained) return s.inFlight.length ? out('wait', { reason: 'draining', drainReason: s.drainReason }) : out('finish', { reason: s.drainReason });
+  if (s.drained) return s.inFlight.length ? out('wait', { reason: 'draining', drainReason: s.drainReason }) : finishOut(s.drainReason);
 
   // The horizon needs no reading: the time the burn was given is over.
   if (burnActive && s.target && s.target.horizonAt && nowMs >= Date.parse(s.target.horizonAt)) return drainOut('horizon');
@@ -2314,7 +2321,7 @@ function readJson(file) {
 }
 
 function writeJsonAtomic(file, data) {
-  const tmp = `${file}.tmp-${process.pid}`;
+  const tmp = `${file}.tmp-${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
   fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n');
   // On Windows a rename onto a file another process has open for reading
   // (every unlocked reader: gate's pre-lock read, peek, status) fails with
@@ -2630,9 +2637,9 @@ function cli(argv) {
       const target = targetFor(opts, usage, now, knobs);
       const plan = derivePlan({ usage, queue, calibration: readJson(CALIBRATION_FILE()), laneCap: knobs.laneCap, reservePct: knobs.reservePct, target, refill: knobs.refill, nowMs: now });
       if (!plan.ok) { print({ ok: false, plan, target }); return 1; }
-      // A burn comes back by itself after a window reset unless told otherwise;
-      // without a 5-hour window nothing resets, so there is nothing to arm.
-      const autoArmed = autoArmedOpt === undefined ? (usage.ok && usage.hasWindow !== false && resumeAuto === 'continue') : autoArmedOpt;
+      // A burn comes back by itself unless told otherwise: after a window reset by its crons, and with or without
+      // a 5-hour window when its session died (the burn guard, #1440).
+      const autoArmed = autoArmedOpt === undefined ? (usage.ok && resumeAuto === 'continue') : autoArmedOpt;
       return withStateLock(file, () => {
         const existing = readStateFile(file);
         if (existing && isOpenRun(existing) && !opts.force) {
@@ -2651,7 +2658,8 @@ function cli(argv) {
         if (ba && sessionOf(opts)) {
           try { ba.join({ session: sessionOf(opts), state: file, project: path.dirname(file), now }); } catch { /* alone on the account */ }
         }
-        print({ ok: true, state: file, plan, target, autoArmed, watchdog: watchdogFor(target, now), startLine: startLine(plan, target, usage) });
+        const guard = armGuard(target);
+        print({ ok: true, state: file, plan, target, autoArmed, ...(guard ? { guard } : {}), watchdog: watchdogFor(target, now, guard), startLine: startLine(plan, target, usage) });
         return 0;
       });
     }
@@ -2676,7 +2684,7 @@ function cli(argv) {
           ...withoutState(result),
           ...(env.burnSessions > 1 ? { burnSessions: env.burnSessions } : {}),
           ...(env.foreign ? { foreignNames: env.foreignNames } : {}),
-          ...(moved ? { retarget: { target: moved.target, watchdog: watchdogFor(moved.target, now), startLine: startLine(result.state.plan, moved.target, usage) } } : {}),
+          ...(moved ? { retarget: { target: moved.target, watchdog: watchdogFor(moved.target, now, armGuard(moved.target)), startLine: startLine(result.state.plan, moved.target, usage) } } : {}),
         });
         return 0;
       };
@@ -2845,9 +2853,12 @@ function targetFor(opts, usage, now, knobs) {
 /**
  * The external watchdog of a burn: with the PC going off it is the last net
  * (the session wedged, the shutdown watcher died) and fires a while after the
- * horizon; with the PC staying on it only leaves a note.
+ * horizon. With the PC staying on nothing measures the length of the run: the
+ * burn guard (scripts/burn-guard.js) checks that it lives (`action: "guard"`,
+ * #1440); only where it could not be armed the watchdog leaves a note.
  */
-function watchdogFor(target, now) {
+function watchdogFor(target, now, guard = null) {
+  if (guard && guard.armed && !(target && target.pc === 'off')) return { action: 'guard', hours: null, shutdownCapMin: null, everyMin: guard.everyMin };
   if (!target || !target.horizonAt) return { action: 'notify', hours: 12, shutdownCapMin: null };
   const toHorizon = (Date.parse(target.horizonAt) - now) / 3600000;
   const off = target.pc === 'off';
@@ -2860,6 +2871,16 @@ function watchdogFor(target, now) {
     hours: Math.max(2, round1(off ? shutdownCapMin / 60 + 0.5 : toHorizon + 1.5)),
     shutdownCapMin,
   };
+}
+
+/** Arm the burn guard for a run that keeps the PC on; null when the PC goes off or this is a dry run. */
+function armGuard(target) {
+  try {
+    const bg = require('./burn-guard.js');
+    return (target && target.pc === 'off') || bg.isDryEnv() ? null : bg.arm();
+  } catch {
+    return null;
+  }
 }
 
 const KEEP_WHY_TEXT = {

@@ -167,6 +167,15 @@ describe("CLI lifecycle — init, gate, state, resume-check", () => {
     expect(s.refill.enabled).toBe(true);
   });
 
+  test("without a 5-hour window the run is revived as well: the resume is armed (#1440)", () => {
+    fs.writeFileSync(usageFile, JSON.stringify({ timestamp: NOW, plan: "Ultra", weekly: { pct: 70, resetInMinutes: 30 * 60 }, session: null }));
+    const r = run(["init", `--queue=${queue}`, "--slug=x", "--integration-branch=burn/x", "--session=S1", "--pc=on"]);
+    expect(r.code).toBe(0);
+    expect(r.json.autoArmed).toBe(true);
+    // a dry run arms nothing on this machine
+    expect(r.json).not.toHaveProperty("guard");
+  });
+
   // 2026-12-06 (redteam 1 + 2): a `stop` on a paused run was read as "leave the
   // loop → state finish", and a leftover resume cron restarted a finished run.
   test("a paused run cannot be finished by accident, and a finished run cannot be resumed", () => {

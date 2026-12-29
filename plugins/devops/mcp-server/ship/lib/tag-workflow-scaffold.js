@@ -49,6 +49,29 @@ export function findExistingTagWorkflow(cwd) {
   }
 }
 
+const PINNED_CHECKOUT = /\buses:[ \t]*["']?(actions\/checkout@[0-9a-f]{40})\b["']?([ \t]*#[^\r\n]*)?/g;
+
+/** The commit pin the repo's workflows use for actions/checkout (with its comment), or null when they pin none. */
+export function checkoutPin(cwd) {
+  const seen = new Map();
+  try {
+    const dir = join(cwd, ".github", "workflows");
+    for (const f of readdirSync(dir).filter((n) => /\.ya?ml$/i.test(n))) {
+      for (const [, ref, comment] of readFileSync(join(dir, f), "utf8").matchAll(PINNED_CHECKOUT)) {
+        const hit = seen.get(ref) || { n: 0, text: ref };
+        seen.set(ref, { n: hit.n + 1, text: hit.text === ref && comment ? `${ref} ${comment.trim()}` : hit.text });
+      }
+    }
+  } catch { /* no workflows */ }
+  return [...seen.values()].sort((a, b) => b.n - a.n)[0]?.text || null;
+}
+
+/** The template's `actions/checkout@v4` as the repo pins it (#1437); unchanged without a pin. */
+function withRepoPin(text, cwd) {
+  const pin = checkoutPin(cwd);
+  return pin ? text.replace(/actions\/checkout@v\d+/g, () => pin) : text;
+}
+
 /** Local tags plus origin's. Null when origin exists but did not answer: the prefix would be a guess. */
 export function listTags(cwd) {
   const run = (args) => {
@@ -97,10 +120,11 @@ export function scaffoldTagWorkflow(o = {}) {
   if (!out.includes(`  TAG_PREFIX: "${prefix}"\n`) || !out.includes(`  VERSION_FILE: "${versionFile}"\n`)) return { ok: false, reason: "the template no longer has the TAG_PREFIX / VERSION_FILE lines the scaffold fills" };
   const branch = o.branch || defaultBranch(cwd);
   const text = out.replace("branches: [main]", `branches: [${branch}]`).replace("'refs/heads/main'", `'refs/heads/${branch}'`);
+  const pinned = withRepoPin(text, cwd);
   const target = join(cwd, WORKFLOW_PATH);
   mkdirSync(join(cwd, ".github", "workflows"), { recursive: true });
   if (existsSync(target)) return { ok: false, reason: `${WORKFLOW_PATH} already exists; it is left unchanged`, existing: WORKFLOW_PATH };
-  writeFileSync(target, text, { flag: "wx" });
+  writeFileSync(target, pinned, { flag: "wx" });
   return { ok: true, path: WORKFLOW_PATH, prefix, versionFile, branch };
 }
 
@@ -122,14 +146,15 @@ export function scaffoldPromoteWorkflow(o = {}) {
   const stuck = notStartable(tagStartersIn(cwd, ["beta/v1.2.3", "stable/v1.2.3", "v1.2.3"]));
   if (stuck) return { ok: false, reason: `${stuck}, then set it up again` };
   mkdirSync(join(cwd, ".github", "workflows"), { recursive: true });
-  writeFileSync(target, readFileSync(PROMOTE_TEMPLATE, "utf8").replaceAll("\r\n", "\n"), { flag: "wx" });
+  writeFileSync(target, withRepoPin(readFileSync(PROMOTE_TEMPLATE, "utf8").replaceAll("\r\n", "\n"), cwd), { flag: "wx" });
   return { ok: true, path: PROMOTE_PATH };
 }
 
-/** True when a push was refused because the token lacks the `workflow` scope. */
+/** True when a push was refused because the token may not write workflow files. */
 export function isWorkflowScopeRefusal(err) {
   const text = String((err && (err.stderr || err.message)) || err || "");
-  return /without\s+`?workflow`?\s+scope/i.test(text);
+  // An OAuth token lacks the `workflow` scope, a GitHub App (the cloud session) the `workflows` permission.
+  return /without\s+[`'"]?workflows?[`'"]?\s+(?:scope|permission)/i.test(text);
 }
 
 /** Hand-off for a refused workflow push: names the scope and the exact commands. */

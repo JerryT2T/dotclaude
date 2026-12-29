@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.466.1] — 2026-12-29
+
+### Fixed
+- Git sync: after a sync was cut off, the next one no longer steps aside for up to 11 minutes because Windows gave the old process number to another program. This also ends the random failure of one CI test.
+
+## [0.466.0] — 2026-12-29
+
+### Added
+- Completion card: a small card with title, decision and buttons only, the answer stays plain chat text. One setting for all your projects: devops Home → Einstellungen → Abschlusskarte (#1443).
+- Backlog run: issues that arrive while it runs are worked off too, last in the queue, before the final ship (#1442).
+- Burn: a guard checks that a running burn still lives and restarts a dead one, at most twice without progress (#1440).
+
+### Changed
+- Cloud ship: the workflow that sets the release tag is set up during the ship instead of being offered afterwards. When GitHub refuses workflow files, the ship goes on without it and says so (#1437).
+
+### Fixed
+- Burn: tasks of your order that a finished burn left over are named and built instead of getting lost (#1441).
+- Burn: when you come back after the week has ended, the session says that the burn's week is over (#1439).
+- Threads: a completion card that is already in the thread is not posted a second time (#1438).
+
 ## [0.465.1] — 2026-12-29
 
 ### Fixed

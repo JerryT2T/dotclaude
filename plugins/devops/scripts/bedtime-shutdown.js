@@ -80,7 +80,7 @@ function readState(file = statePath()) {
 
 function writeState(state, file = statePath()) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.tmp-${process.pid}`;
+  const tmp = `${file}.tmp-${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
   fs.writeFileSync(tmp, JSON.stringify(state));
   try { fs.renameSync(tmp, file); } catch { fs.writeFileSync(file, JSON.stringify(state)); try { fs.unlinkSync(tmp); } catch { /* gone */ } }
 }

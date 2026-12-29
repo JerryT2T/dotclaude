@@ -70,6 +70,13 @@ describe('burn-state: isBurnPrompt / burnPhase', () => {
       put({ status: 'running', sessionId: 's1', queue: [{ id: 1 }], inFlight: [] });
       expect(B.burnPhase(root, 's1', { root, now })).toBe('running');
       expect(B.burnPhase(root, 's2', { root, now })).toBeNull();
+      // Its week is over (#1439): it finishes, it does not burn any more.
+      put({ status: 'running', sessionId: 's1', queue: [{ id: 1 }], weekResetAt: '2026-12-17T12:00:00Z' });
+      expect(B.burnPhase(root, 's1', { root, now })).toBeNull();
+      put({ status: 'draining', drained: true, drainReason: 'week-reset', sessionId: 's1', inFlight: [{ id: 1 }] });
+      expect(B.burnPhase(root, 's1', { root, now })).toBeNull();
+      put({ status: 'draining', drained: true, drainReason: 'week-target', sessionId: 's1', inFlight: [{ id: 1 }] });
+      expect(B.burnPhase(root, 's1', { root, now })).toBe('running');
       put({ status: 'paused', sessionId: 's1', queue: [{ id: 1 }] });
       expect(B.burnPhase(root, 's1', { root, now })).toBeNull();
       put({ status: 'finished', sessionId: 's1', finishedAt: '2026-12-19T11:00:00Z' });
