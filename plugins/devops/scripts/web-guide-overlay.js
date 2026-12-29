@@ -464,26 +464,27 @@
     ".status{font-size:12px;color:#666;display:flex;align-items:center;gap:6px;padding:0 12px 10px}",
     ".spin{width:12px;height:12px;border-radius:50%;border:2px solid #ccc;border-top-color:#6d28d9;animation:wgs .8s linear infinite}",
     "@keyframes wgs{to{transform:rotate(360deg)}}",
-    "@media(prefers-reduced-motion:reduce){.spin,.work .orb::after,.work .needle,.work .track i{animation:none}.prog i,.work .track i{transition:none}}",
     // Claude at work: no panel, nothing to click but "Anhalten". The box itself lets every click through.
     ".work{position:fixed;width:320px;max-width:calc(100vw - 16px);pointer-events:none;background:#fff;color:#111;border-radius:14px;",
     "  box-shadow:0 0 0 1px rgba(109,40,217,.25),0 8px 28px rgba(0,0,0,.28);padding:12px 14px;display:flex;gap:12px;",
     "  font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:13px;line-height:1.4;overflow-wrap:anywhere}",
     ".work .orb{position:relative;width:36px;height:36px;border-radius:50%;background:#6d28d9;color:#fff;flex:none;display:flex;align-items:center;justify-content:center}",
     ".work .orb::after{content:'';position:absolute;inset:-4px;border-radius:50%;border:2px solid transparent;border-top-color:#a855f7;border-right-color:#a855f7;animation:wgs 1.4s linear infinite}",
-    ".work .needle{transform-origin:12px 12px;animation:wgn 2.8s ease-in-out infinite}",
+    ".work .needle{animation:wgn 2.8s ease-in-out infinite}",
     "@keyframes wgn{0%,100%{transform:rotate(-35deg)}50%{transform:rotate(145deg)}}",
     ".work .main{flex:1;min-width:0}",
     ".work .now{font-weight:700;margin:0}",
     ".work .left{color:#666;font-size:12px;margin:0}",
-    ".work .track{height:4px;border-radius:2px;background:#e9d5ff;margin:7px 0}",
-    ".work .track i{display:block;height:100%;min-width:4px;border-radius:2px;background:linear-gradient(90deg,#6d28d9,#a855f7,#6d28d9);background-size:200% 100%;",
-    "  transition:width 1s linear;animation:wgb 2s linear infinite}",
-    "@keyframes wgb{to{background-position:-200% 0}}",
+    // Only transforms move here: they cost the page nothing, on a busy computer too.
+    ".work .track{position:relative;overflow:hidden;height:4px;border-radius:2px;background:#e9d5ff;margin:7px 0}",
+    ".work .track i{display:block;height:100%;border-radius:2px;background:#6d28d9;transform-origin:0 0;transform:scaleX(.02);transition:transform 1s linear}",
+    ".work .track::after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent,#a855f7,transparent);animation:wgb 1.8s ease-in-out infinite}",
+    "@keyframes wgb{from{transform:translateX(-100%)}to{transform:translateX(100%)}}",
     ".work .end{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px}",
     ".work .brand{margin-left:auto;font-size:10px;font-weight:700;letter-spacing:.08em;color:#6d28d9}",
     ".work button.btn{pointer-events:auto;padding:4px 10px;font-size:12px;border-radius:6px}",
-    ".work.still .orb::after,.work.still .needle,.work.still .track i{animation:none}",
+    ".work.still .orb::after,.work.still .needle{animation:none}.work.still .track::after{display:none}",
+    "@media(prefers-reduced-motion:reduce){.spin,.work .orb::after,.work .needle{animation:none}.work .track::after{display:none}.prog i,.work .track i{transition:none}}",
     ".tip{position:fixed;max-width:260px;padding:6px 10px;border-radius:8px;background:#fff;color:#111;border:1px solid #ddd;",
     "  box-shadow:0 6px 20px rgba(0,0,0,.25);font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:13px;line-height:1.45;pointer-events:auto}",
     ".tip[hidden]{display:none}",
@@ -551,7 +552,7 @@
   // Built with createElementNS — Trusted Types blocks an innerHTML SVG string.
   var SVG_NS = "http://www.w3.org/2000/svg";
   var fabIcon = mk("span", "fab-icon");
-  function compass(needleCls) {
+  function compass() {
     var iconSvg = document.createElementNS(SVG_NS, "svg");
     iconSvg.setAttribute("width", "24");
     iconSvg.setAttribute("height", "24");
@@ -567,7 +568,6 @@
     iconSvg.appendChild(iconCircle);
     var iconPoly = document.createElementNS(SVG_NS, "polygon");
     iconPoly.setAttribute("points", "14.5,9.5 12,12 9.5,14.5 12,12");
-    if (needleCls) iconPoly.setAttribute("class", needleCls);
     iconSvg.appendChild(iconPoly);
     return iconSvg;
   }
@@ -743,7 +743,7 @@
     if (workLeft.textContent !== text) workLeft.textContent = text;
     work.className = "work" + (paused || stale || aborted ? " still" : "");
     var share = (at - l.from + 0.9 * (1 - Math.exp(-spent / (pace || 15000)))) / (l.to - l.from);
-    if (!paused && !stale && !aborted) workBar.style.width = Math.round(share * 100) + "%";
+    if (!paused && !stale && !aborted) workBar.style.transform = "scaleX(" + Math.max(0.02, share).toFixed(3) + ")";
     workTimer = setTimeout(tickWork, 1000);
   }
   function tellClaude(type) {
@@ -753,7 +753,9 @@
     clearEl(work);
     var orb = mk("div", "orb");
     orb.setAttribute("aria-hidden", "true");
-    orb.appendChild(compass("needle"));
+    var dial = compass(); // a round dial: turning all of it turns the needle
+    dial.setAttribute("class", "needle");
+    orb.appendChild(dial);
     work.appendChild(orb);
     var main = mk("div", "main");
     workNow = mk("p", "now", "Claude arbeitet: " + currentStep.title);
