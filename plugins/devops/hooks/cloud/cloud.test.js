@@ -236,6 +236,30 @@ describe("the profile has no effect on the person's computer", () => {
   });
 });
 
+describe("cloud: a scheduled task that asks for no card (#1448)", () => {
+  const w = world();
+  beforeAll(() => { w.git(w.repo, "switch", "-q", "-c", "claude/run"); w.git(w.repo, "reflog", "expire", "--expire=now", "--all"); });
+  /** One turn: the prompt, one tool call, the end. */
+  const turn = (text) => {
+    w.prompt(text);
+    w.run("PostToolUse", { tool_name: "Bash", tool_input: { command: "ls" }, tool_response: { stdout: "" } });
+    const r = w.run("Stop", { stop_hook_active: false });
+    return r.stdout + r.stderr;
+  };
+
+  test("ends on its own result; the same run without the words owes the card", () => {
+    expect(turn("Check the feeds. No completion card.")).not.toMatch(/completion card required/i);
+    expect(turn("Check the feeds.")).toMatch(/completion card required/i);
+  });
+
+  test("a run that committed work owes the card, the clean tree does not hide it", () => {
+    fs.writeFileSync(path.join(w.repo, "new.txt"), "x");
+    w.git(w.repo, "add", "-A");
+    w.git(w.repo, "commit", "-q", "-m", "feat: x");
+    expect(turn("Fix the feed. No completion card.")).toMatch(/completion card required/i);
+  });
+});
+
 describe("cloud: two clones", () => {
   const w = world({ repos: ["one", "two"] });
 

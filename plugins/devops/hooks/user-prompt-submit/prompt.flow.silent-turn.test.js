@@ -1,5 +1,5 @@
 import { describe, test, expect } from "vitest";
-import { isSilent, isMachineTurn } from "./prompt.flow.silent-turn.js";
+import { isSilent, isMachineTurn, waivesCard } from "./prompt.flow.silent-turn.js";
 
 describe("isMachineTurn — prompts nobody typed", () => {
   test("task notifications, system notifications and channel messages are machine turns", () => {
@@ -43,6 +43,25 @@ describe("isMachineTurn — prompts nobody typed", () => {
     expect(isMachineTurn("what is a <cross-session-message> tag?")).toBe(false);
     expect(isMachineTurn("")).toBe(false);
     expect(isMachineTurn(undefined)).toBe(false);
+  });
+});
+
+describe("waivesCard — a cloud task that rules the card out itself (#1448)", () => {
+  const cloud = { CLAUDE_CODE_REMOTE: "true" };
+  test.each([
+    "Check the feeds and report. No completion card.",
+    "Do not render a devops completion card, end with the result.",
+    "Don't show the completion card.",
+    "Prüfe die Feeds. Keine Abschlusskarte.",
+    "Ergebnis als Text, ohne Completion Card",
+    "Die Abschlusskarte weglassen.",
+  ])("%s", (prompt) => {
+    expect(waivesCard(prompt, "typed", cloud)).toBe(true);
+    expect(waivesCard(prompt, "typed", {})).toBe(false); // on the person's computer the wrapper decides
+    expect(waivesCard(prompt, "person", { ...cloud, CLAUDE_CODE_PROJECTS_SESSION: "1" })).toBe(false);
+  });
+  test.each(["Render the completion card at the end", "Why is the completion card so big?", "There are no cards on the board", ""])("not: %s", (prompt) => {
+    expect(waivesCard(prompt, "typed", cloud)).toBe(false);
   });
 });
 
