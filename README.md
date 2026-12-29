@@ -182,6 +182,10 @@ is worth a look. Bottom block: one decision. On the Desktop app the card is a
 widget with buttons (`Ship`, `Ändern`, `Fix`, `Promote beta`, `Nachbessern`
 with a prepared answer, `App starten`, …), each with a tooltip.
 
+Prefer the answer as plain chat text, for example to have it read aloud? Devops Home →
+Einstellungen → Abschlusskarte → Klein keeps title, open decisions and buttons only,
+for all your projects.
+
 <details>
 <summary><strong>All variants</strong> — the decision heading each one ends with</summary>
 
