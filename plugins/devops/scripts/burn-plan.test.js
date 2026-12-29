@@ -743,6 +743,11 @@ describe("gate — the decision before every spawn", () => {
     const later = NOW + 31 * 60 * 60000;
     const g = bp.gate(s, bp.normalizeUsage(raw({ weeklyUsed: 2, ageMin: -31 * 60 }), later, 2), later, null);
     expect(g.reason).toBe("week-reset");
+    // Whoever calls the gate first says it to the user, also while lanes still land (#1439).
+    expect(g.userLine).toMatch(/Der Burn ist vorbei/);
+    const busy = bp.gate(bp.claimTask(s, "p0", NOW), { ok: false }, later, null);
+    expect(busy).toMatchObject({ decision: "wait", drainReason: "week-reset", userLine: g.userLine });
+    expect(bp.gate(s, u0, NOW, null)).not.toHaveProperty("userLine");
   });
 
   test("a drain names what stays in the queue: the user's order apart from found work (#1441)", () => {

@@ -96,7 +96,7 @@ const os = require('os');
 const { execFileSync, spawnSync } = require('child_process');
 const { PLANS, PLAN_IDS, CALIBRATION_KEYS, planId, fiveHourWindow } = require('../hooks/lib/plan');
 const {
-  STATE_FILE, PREV_STATE_FILE, readStateFile, isOpenRun, tally,
+  STATE_FILE, PREV_STATE_FILE, readStateFile, isOpenRun, tally, weekOverLine,
 } = require('../hooks/lib/burn-state');
 
 // ---------------------------------------------------------------------------
@@ -1292,6 +1292,8 @@ function gate(state, usage, nowMs, calibration, { claim = true, env = {} } = {})
     queue: s.queue.length,
     ...extra,
     ...netCron(decision, extra),
+    // Whoever calls the gate first after the reset has this for the user too (#1439).
+    ...((extra.drainReason || extra.reason) === 'week-reset' ? { userLine: weekOverLine(s) } : {}),
     state: s,
   });
   // A drain ends the search for new work, not the user's order (#1441): what is still queued is named, split by who asked for it.

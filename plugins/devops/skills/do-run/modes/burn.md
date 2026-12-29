@@ -143,6 +143,13 @@ block says which case applies:
   `"Burn abschalten"` · `"Run beenden"` — unless the prompt already answers
   it. The user is present, so the autonomous post-confirmation lockout does
   not forbid this question.
+- **The week is over** (the block says so, #1439): no question. The first reply
+  carries the block's line for the user word for word, then the commands it
+  names: the burn is off, no new rounds, what is open from the user's prompt is
+  finished as a normal run. A gate result with `userLine` is the same news.
+- **The session was gone without a limit** (the app restarted): the block asks
+  like a manual nudge; the agents of that session no longer run, so step 2
+  below always applies.
 - **Automatic resume** (`BURN_RESUME:` / `BURN_TICK:` / `AUTONOMOUS_RESUME:`):
   no question. The block names the policy — continue, unless the run was
   started with the resume off, or the week has reset.
