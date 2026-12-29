@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.465.0] — 2026-12-29
+
+### Added
+- Claude Projects: the project chat is asked to choose the effort of a new thread by the task (high, medium or low) instead of always starting at the default. On in every project without setup; an effort you name wins, `threadEffort` = `off` in `.claude/devops-cloud.json` turns it off. A request, not enforced.
+
 ## [0.464.0] — 2026-12-29
 
 ### Added

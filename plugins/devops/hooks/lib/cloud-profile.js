@@ -1,11 +1,11 @@
 'use strict';
 /**
  * @module cloud-profile
- * @version 0.1.0
+ * @version 0.2.0
  * @plugin devops
  * @description The few settings of the person's computer a cloud container cannot know,
  *   carried by the repo: `.claude/devops-cloud.json`. A container starts with an empty home,
- *   so channel pin, delegation switch, language and thread location are missing there.
+ *   so channel pin, delegation switch, language, thread location and thread effort are missing there.
  *
  *   A closed list of keys with closed value sets: anything else in the file is ignored, and
  *   `render` cannot write anything else, so no personal data can get in (the repo may be
@@ -24,6 +24,7 @@ const KEYS = Object.freeze({
   delegation: Object.freeze(['auto', 'ask', 'off']),
   language: Object.freeze(['de', 'en']),
   threadLocation: Object.freeze(['local-first', 'local-only', 'cloud-first', 'ask']),
+  threadEffort: Object.freeze(['off', 'by-task']),
 });
 
 /** Only known keys with known values. */
