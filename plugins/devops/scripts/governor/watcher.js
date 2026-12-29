@@ -71,7 +71,7 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
     pid: process.pid, throttles: {}, tracked: {}, prio: {}, budget: {}, last: {}, kinds: {}, notified: {},
     prevSample: null, procsAt: 0, lib: { roots: [], dirs: [], exes: [] }, libAt: 0, startedAt: now(), summaryAt: now(),
     pressure: { priority: [], over: [] }, priorityBy: null, sys: {}, liveSessions: 0, liveIds: new Set(), culprit: {}, hogAt: {},
-    yielded: {}, yieldSeen: new Map(), yieldAt: null,
+    yielded: {}, yieldSeen: new Map(), yieldAt: null, ownLow: new Set(), yieldTail: null,
   };
 
   const save = () => S.writeState(p, {
@@ -103,7 +103,7 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
   // the helper leaves a class below that alone and names the processes it changed.
   // The Claude Desktop app steps back as well while it is not the window in front: its GPU process runs
   // above normal priority, ahead of the game.
-  const yieldCpu = async (procs, attributed, userPids, fgPid) => {
+  const yieldCpu = async (procs, attributed, userPids, fgPid, fresh) => {
     if (!adapter.yieldPriority) return;
     const byId = new Map(procs.map((x) => [idOf(x), x]));
     for (const id of Object.keys(st.yielded)) if (!byId.has(id)) delete st.yielded[id];
@@ -113,12 +113,17 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
     const ours = (x) => attributed.has(x.pid) || desktop.has(x.pid);
     // Started while its parent was low: it inherited that class and has to come back up as well, or an MCP
     // server or a session opened during a game stays slow for good.
-    const inherited = (x) => st.yieldAt !== null && (x.startMs || 0) >= st.yieldAt;
+    // Not below a process that chose a low class itself (a routine runner): that one hands its own down.
+    st.ownLow = new Set([...st.ownLow].filter((id) => byId.has(id)));
+    const ownLow = st.ownLow.size ? P.attributedPids(procs, { extraRoots: [...st.ownLow].map((id) => byId.get(id).pid), claudeRoots: false }) : new Set();
+    const inherited = (x) => st.yieldAt !== null && (x.startMs || 0) >= st.yieldAt && !ownLow.has(x.pid);
     if (!on) {
+      await raiseStragglers(procs, (x) => ours(x) && !ownLow.has(x.pid), fresh);
       for (const x of procs) if (ours(x) && inherited(x) && !st.yielded[idOf(x)]) st.yielded[idOf(x)] = { pid: x.pid, startMs: x.startMs || 0 };
       return void await unyield('priority-over');
     }
     st.yieldAt = st.yieldAt ?? now();
+    st.yieldTail = null;
     // The app in front of the user never stays low, also when it inherited that from the Claude that opened it.
     const front = new Set([...userPids, ...(desktop.has(fgPid) ? desktop : [])]);
     const raise = procs.filter((x) => front.has(x.pid) && st.yieldSeen.get(idOf(x)) !== 'up');
@@ -138,14 +143,34 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
         for (const x of lower) {
           const id = idOf(x);
           if (changed.has(x.pid)) st.yielded[id].cls = changed.get(x.pid); // kept here too: a restarted helper no longer knows it
-          else if (!had.has(id) && !inherited(x)) delete st.yielded[id]; // low by its own choice
+          else if (!had.has(id) && !inherited(x)) {
+            delete st.yielded[id];
+            if (!ownLow.has(x.pid)) st.ownLow.add(id); // low by its own choice
+          }
           st.yieldSeen.set(id, 'low');
         }
         if (first && changed.size) ev('yield', { on: true, count: changed.size, by: st.priorityBy });
       }
     } catch (e) { ev('yield-failed', { error: e.message }, 'error'); } // still recorded: the release reverses it
   };
+  // The process list is up to procScanMs old when the priority ends, so what began after it was not in the
+  // release and stays low, with everything it starts (2026-12-29: an e2e run begun one second before the game
+  // counted as gone). The next scans raise those, until one finds nothing low any more. Not by who started
+  // whom: the one in between may be gone already. Below normal is all the helper raises, so at worst a worker
+  // that chose that class in this minute runs at normal priority.
+  const raiseStragglers = async (procs, ours, fresh) => {
+    const tail = st.yieldTail;
+    if (!tail || !fresh) return;
+    const capped = new Set(Object.values(st.throttles).flatMap((t) => t.pids.map((x) => x.pid))); // over budget: their own release raises them
+    const pids = procs.filter((x) => ours(x) && x.startMs >= tail.from && !capped.has(x.pid)).map((x) => ({ pid: x.pid, startMs: x.startMs || 0 }));
+    try {
+      const raised = pids.length ? await adapter.yieldPriority(false, pids) : [];
+      if (raised.length) ev('yield', { on: false, count: raised.length, reason: 'began at the end' });
+      if (!raised.length || --tail.scans <= 0) st.yieldTail = null;
+    } catch (e) { ev('yield-failed', { error: e.message }, 'error'); }
+  };
   const unyield = async (reason) => {
+    const from = st.yieldAt;
     st.yieldSeen = new Map();
     st.yieldAt = null;
     const capped = new Set(Object.values(st.throttles).flatMap((t) => t.pids.map((x) => x.pid)));
@@ -154,6 +179,7 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
     try {
       if (pids.length) await adapter.yieldPriority(false, pids);
       st.yielded = {};
+      if (from !== null) st.yieldTail = { from, scans: 5 };
       save();
       ev('yield', { on: false, count: pids.length, reason });
     } catch (e) { ev('yield-failed', { error: e.message }, 'error'); }
@@ -351,7 +377,7 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
     for (const r of before.over) if (!st.pressure.over.includes(r)) ev('budget-ok', { resource: r });
     st.sys = { freeMB: sm.sys.freeMB, totalMB: sm.sys.totalMB, cpuPct: sm.sys.cpuPct, gpuPct: sm.sys.gpuPct };
 
-    await yieldCpu(procs, attributed, userPids, sm.fg && sm.fg.pid);
+    await yieldCpu(procs, attributed, userPids, sm.fg && sm.fg.pid, sm.freshProcs);
 
     // Culprit per pressed resource (state.json → gate message, `governor wait`); a foreign app hogging a
     // resource over budget gets one toast per hour.
