@@ -65,6 +65,7 @@ vi.mock("../lib/github.js", () => ({
   watchPRChecks: vi.fn(() => ({ status: "passed", checks: [] })),
   deleteRemoteBranch: vi.fn(() => ({ ok: true, method: "gh-api" })),
   markPRReady: vi.fn(() => ({ ok: true })),
+  workflowRunActive: vi.fn(() => false),
   getRemoteTagRest: vi.fn(() => ({ exists: false })),
   DEFAULT_CHECKS_TIMEOUT_SEC: 1800,
 }));
@@ -2036,6 +2037,36 @@ describe("full-suite merge gate (M6)", () => {
       const res = await handler(params({ fullSuiteVia: "ci" }));
       expect(res.reason).toBe("full-suite-required");
       expect(ghLib.mergePR).not.toHaveBeenCalled();
+    });
+
+    test("REGRESSION: the suite run waits in GitHub's queue past the grace -> waits on, merges, no local run", async () => {
+      process.env.DEVOPS_SHIP_SUITE_REGISTER_GRACE_MS = "0";
+      testResults.findFullGreen.mockClear();
+      ghLib.watchPRChecks.mockReset();
+      ghLib.watchPRChecks.mockReturnValue(ok(suiteGreen)).mockReturnValueOnce(ok([lint])).mockReturnValueOnce(ok([lint]));
+      ghLib.workflowRunActive.mockReset().mockReturnValue(true);
+      const res = await handler(params({ fullSuiteVia: "ci" }));
+      expect(res.success).toBe(true);
+      expect(res.fullSuiteCi).toEqual({ check: "suite", passed: true });
+      expect(ghLib.workflowRunActive.mock.calls[0][0]).toBe("ci-suite.yml");
+      expect(testResults.findFullGreen).not.toHaveBeenCalled();
+      ghLib.workflowRunActive.mockReturnValue(false);
+      ghLib.watchPRChecks.mockReset().mockReturnValue(ok([]));
+    });
+
+    test("still queued when the check wait is over -> a timeout, never full-suite-required", async () => {
+      process.env.DEVOPS_SHIP_SUITE_REGISTER_GRACE_MS = "0";
+      ghLib.mergePR.mockClear();
+      ghLib.watchPRChecks.mockReset();
+      ghLib.watchPRChecks.mockReturnValue(ok([lint]));
+      ghLib.workflowRunActive.mockReset().mockReturnValue(true);
+      const res = await handler(params({ fullSuiteVia: "ci", checksTimeoutSec: 0.05 }));
+      expect(res.reason).not.toBe("full-suite-required");
+      expect(res.checks.status).toBe("timeout");
+      expect(res.error).toMatch(/still waits in GitHub's queue/);
+      expect(ghLib.mergePR).not.toHaveBeenCalled();
+      ghLib.workflowRunActive.mockReturnValue(false);
+      ghLib.watchPRChecks.mockReset().mockReturnValue(ok([]));
     });
 
     test("no CI suite workflow in the repo -> no waiting, local semantics unchanged", async () => {

@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.466.2] — 2026-12-29
+
+### Fixed
+- Ship: a CI suite that still waits in GitHub's queue is waited for. Before, the ship gave up after 10 minutes and ran the full suite on your PC.
+- Load governor: a run that begins at the very end of a game no longer stays slow afterwards.
+
 ## [0.466.1] — 2026-12-29
 
 ### Fixed

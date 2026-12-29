@@ -91,18 +91,46 @@ describe('below normal priority while an app has CPU priority', () => {
     expect(recorded).toEqual([100, 24304, 28980, 36344]);
     expect(S.readState(p).yielded.map((x) => x.pid)).toEqual([100, 28980, 36344]); // 24304 was already low by its own choice
     clock.t += 16000;
-    adapter.samples = [sample(clock.t, [CLAUDE, SHELL, NPM, VITEST, { ...VITEST, pid: 777, startMs: 110000 }])];
+    adapter.samples = [sample(clock.t, [CLAUDE, SHELL, NPM, VITEST, { ...VITEST, pid: 777, ppid: 100, startMs: 110000 }])];
     await w.tick();
     expect(yields(adapter)[1]).toEqual(['yield', true, [777]]);
     expect(S.readState(p).yielded.find((x) => x.pid === 100).cls).toBe(0x8000); // survives a helper restart
     manual(false);
     clock.t += 16000;
     // 777 and 778 began under the game and inherited the low class: 777 was seen by a scan, 778 was not.
-    const born = [{ ...VITEST, pid: 777, startMs: 110000 }, { ...VITEST, pid: 778, startMs: 117000 }];
+    const born = [{ ...VITEST, pid: 777, ppid: 100, startMs: 110000 }, { ...VITEST, pid: 778, ppid: 100, startMs: 117000 }];
     adapter.samples = [sample(clock.t, [CLAUDE, SHELL, NPM, VITEST, ...born])];
     await w.tick();
     expect(yields(adapter)[2]).toEqual(['yield', false, [100, 28980, 36344, 777, 778]]);
     expect(S.readState(p).yielded).toEqual([]);
+  });
+
+  it('REGRESSION: a run begun between the last scan and the end of the game is raised by the next scan, with its children', async () => {
+    const clock = { t: 100000 };
+    manual(true);
+    const runner = { ...CLAUDE, pid: 400, startMs: 2000 }; // a routine that runs low by its own choice
+    let low = new Set([400]);
+    const adapter = createFakeAdapter({ yieldChanged: (on, pids) => {
+      const hit = pids.filter((x) => low.has(x.pid) !== on);
+      for (const x of hit) if (on) low.add(x.pid); else low.delete(x.pid);
+      return hit.map((x) => ({ pid: x.pid, cls: 0x20 }));
+    } });
+    const w = mk(adapter, clock);
+    await w.init(null);
+    adapter.samples = [sample(clock.t, [CLAUDE, runner])];
+    await w.tick();
+    manual(false);
+    clock.t = 105000; // no full scan is due: the list of the last one is used
+    adapter.samples = [{ ...sample(clock.t, []), procs: null }];
+    await w.tick();
+    const e2e = { ...VITEST, pid: 500, ppid: 100, startMs: 104000 };
+    const kid = { ...VITEST, pid: 501, ppid: 500, startMs: 109000 };
+    const orphan = { ...VITEST, pid: 503, ppid: 100, startMs: 110000 }; // the one that started it is gone again
+    const own = { ...VITEST, pid: 502, ppid: 400, startMs: 104000 };
+    low = new Set([400, 500, 501, 502, 503]);
+    for (const t of [116000, 132000, 148000]) { clock.t = t; adapter.samples = [sample(t, [CLAUDE, runner, e2e, kid, orphan, own])]; await w.tick(); }
+    expect([...low]).toEqual([400, 502]);
+    expect(w.st.yieldTail).toBe(null);
   });
 
   it('never lowers the program in front of the user, and raises it when Claude had opened it', async () => {

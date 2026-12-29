@@ -198,4 +198,7 @@ the PR's aggregator check `suite` to have run and passed. Absent, skipped,
 neutral or pending, `skipChecks`, or a quota bypass → only `findFullGreen`
 for HEAD's tree lets the merge through; otherwise `reason:
 "full-suite-required"`, PR left open. `ship_run` answers that once itself
-(one full local build, then release again).
+(one full local build, then release again). A `suite` run that GitHub still
+holds in its queue registers no check: `ship_release` asks for the run itself and
+waits up to `checksTimeoutSec`; past that it is a check timeout (re-call), not a
+reason for a local run.
