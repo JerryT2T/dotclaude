@@ -35,6 +35,8 @@ import { createRequire } from "node:module";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isCloudSession } from "../lib/tag-handoff.js";
+import { addTagWorkflow, dropTagWorkflow } from "../lib/tag-workflow-step.js";
+import { isWorkflowScopeRefusal } from "../lib/tag-workflow-scaffold.js";
 import { baseVersionOf, semverAbove } from "../lib/base-version.js";
 import { gitTry, dirtyState } from "../lib/git.js";
 import { fetchLandedEarlier, releasedEarlier } from "../lib/landed-merge.js";
@@ -288,6 +290,7 @@ function defaultDeps() {
       try { return (await import("../lib/test-results.js")).treeKey(cwd, opts)?.treeHash || null; } catch { return null; }
     },
     checkpoint: { open: (cwd, o) => cp.openCheckpoint(cwd, o), write: cp.writeCheckpoint, record: cp.recordShipStep },
+    tagWorkflow: { add: addTagWorkflow, drop: dropTagWorkflow, clearOffer: require("../../../hooks/lib/setup-offer.js").clearOffer },
     recordTiming,
     summarize: summarizeShip,
     now: () => Date.now(),
@@ -452,6 +455,13 @@ async function runStages(params, deps, held) {
     const cp = deps.checkpoint.open(cwd);
     if (cp) deps.checkpoint.write(cwd, { ...cp, run });
   };
+  /** GitHub refused a push because of the workflow commit this ship added itself: go on without it. */
+  const dropRefusedWorkflow = (error) => {
+    const t = run.tagWorkflow;
+    if (!t || !t.added || !isWorkflowScopeRefusal(error) || !deps.tagWorkflow.drop(cwd, t.sha, (run.preflight && run.preflight.base) || params.base || "main")) return false;
+    saveRun({ tagWorkflow: { added: false, reason: "GitHub refused the push of workflow files: this session's token has no `workflow` scope" } });
+    return true;
+  };
   /** The tree a green build (plus the bump) stands for; a re-call builds again only when it changed. */
   const noteTested = async () => saveRun({ bumpTree: await deps.treeHash(cwd, { exclude: [LEDGER_PATH] }) });
   const needs = (need, detail, resume = {}) => ({
@@ -606,6 +616,8 @@ async function runStages(params, deps, held) {
       for (let round = 0; ; round++) {
         const r = await call("ship_preflight", preflightParams(params.earlyPush));
         out.preflight = r;
+        // An earlier call added the workflow and ended before its push: this push is refused for it, on every call.
+        if (dropRefusedWorkflow([...(r.errors || []), r.earlyPush && r.earlyPush.error].join("\n"))) continue;
         const stop = preflightStop(r);
         if (stop && !r.ready) return stop;
         if (r.needsRebase) {
@@ -638,6 +650,14 @@ async function runStages(params, deps, held) {
       out.stagesSkipped.push("ship_preflight");
     }
     if (!pre) pre = { base: cp.base || params.base || "main", branch: cp.branch, mode: "git", intermediate: false, inWorktree: false, mergeStrategy: "squash" };
+
+    // ── the workflow that sets this ship's tag (#1437) ──────────────────────
+    // Before the build, so the build and the PR's checks see the tree that merges. Never stops a ship.
+    if (!done && !bumped && !run.tagWorkflow) {
+      const t = deps.tagWorkflow.add({ cwd, base: pre.base, mode: pre.mode, intermediate: pre.intermediate, bump: params.bump, tag: params.tag });
+      if (t) saveRun({ tagWorkflow: t });
+      if (t && t.note) out.warnings.push(t.note);
+    }
 
     // ── early CI-quota probe (before ship_build picks the test scope) ───────
     if (!done && !bumped && pre.mode === "git") out.ciQuota = deps.probe(cwd, {});
@@ -818,6 +838,10 @@ async function runStages(params, deps, held) {
             error: rel.error, prLeftOpen: rel.prLeftOpen || null,
           }, rel.ciQuotaDecisionNeeded ? { quotaDecision: "<the user's answer>" } : {});
         }
+        if (rel.success === false && dropRefusedWorkflow(rel.error)) {
+          await noteTested();
+          continue;
+        }
         if (rel.success === false) {
           return needs("release-failed", { reason: rel.reason || null, error: rel.error || null, prLeftOpen: rel.prLeftOpen || null },
             !rel.reason && noAnswer(rel.error || "") ? { hint: "GitHub or the network did not answer; nothing was merged. Call ship_run again with the same params once it does: build and bump are kept" } : {});
@@ -827,6 +851,16 @@ async function runStages(params, deps, held) {
       if (rel && !rel.merged && rel.rebaseRequired) return needs("rebase-required", { error: rel.error });
     }
     out.release = rel;
+    // Said once, here. The setup is not offered again: it would be refused for the same reason.
+    if (run.tagWorkflow) out.tagWorkflow = run.tagWorkflow;
+    if (run.tagWorkflow && !run.tagWorkflow.added && rel && rel.merged) {
+      out.warnings.push(`tag-on-version.yml was not set up: ${run.tagWorkflow.reason}`);
+      if (rel.tagHandoff && rel.tagHandoff.setupOffer) {
+        delete rel.tagHandoff.setupOffer;
+        rel.tagHandoff.setupRefused = run.tagWorkflow.reason;
+        deps.tagWorkflow.clearOffer(cwd);
+      }
+    }
     // Landed: the next ship of this repo may start now, cleanup and hygiene need no turn.
     if (turn && turn.held && rel && rel.merged) turn.leave();
 

@@ -139,6 +139,15 @@ describe("the scheduler doc matches the implementation", () => {
     for (const g of new Set(bp.REFILL_LADDER)) expect(refillDoc, g).toContain("| `" + g + "` |");
   });
 
+  // #1441: a burn that ended with tasks of the user's order still open left them unnamed.
+  test("the finish bullet says what happens to the tasks that are left over", () => {
+    const finish = conveyor.slice(conveyor.indexOf("- `finish`"), conveyor.indexOf("- `stop`"));
+    expect(finish).toMatch(/`leftover` present/);
+    expect(finish).toMatch(/`order` are tasks from the\s+user's prompt/);
+    expect(finish).toMatch(/step 6/);
+    expect(conveyor).toMatch(/^6\. \*\*`leftover\.order` is built after the burn is closed\*\*/m);
+  });
+
   test("the conveyor executes every decision the gate can return", () => {
     for (const d of ["spawn", "refill", "wait", "hold", "pause", "finish", "stop", "retryCron"]) expect(conveyor, d).toContain("- `" + d + "`");
     for (const k of ["rearmResumeCron", "adjusted", "retarget", "qaFirst", "windowOverrun", "foreign-priority", "BURN_TICK: <reason>", "B state enqueue", "B state qa", "lastCall: true", "bedtime-shutdown.js\" cancel", "deleteCrons", "[burn-closed]"]) {

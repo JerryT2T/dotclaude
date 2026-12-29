@@ -1055,6 +1055,8 @@ function cardContractLines(hook, scheduledTask, threadMode = 'off') {
   lines.push(
     `COMPLETION CARD when ALL work is done: call mcp__plugin_devops_dotclaude__render_completion_card (rules: its tool description; ToolSearch select: if not loaded) with session_id:"${hook.session_id || ''}", cwd:"${hook.cwd || ''}", lang.`,
   );
+  const { cardSize, SMALL_CONTRACT } = require('../lib/card-size');
+  if (cardSize() === 'minimal') lines.push(SMALL_CONTRACT);
   // Server alive → its tool description carries the offline fallback; only a
   // dead heartbeat (description possibly never loaded) needs the path here.
   if (completionDown === 'foreign') lines.push(`No completion MCP server is attributed to this session (the live ones belong to other sessions): if the tool is in your tool list, call it; otherwise render offline: ${offline}.`);

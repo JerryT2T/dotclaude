@@ -57,6 +57,7 @@ function harness(over = {}, initial = null) {
     treeHash: async () => "T1",
     landed: vi.fn(() => null),
     released: vi.fn(() => null),
+    tagWorkflow: { add: vi.fn(() => null), drop: vi.fn(() => true), clearOffer: vi.fn() },
     recordTiming: (e) => timings.push(e.tool),
     summarize: () => ({ totalMs: 300_000, perTool: { ship_build: 120_000 }, repeats: {}, calls: 6 }),
     now: () => Date.parse("2026-10-26T12:00:00Z"),
@@ -649,5 +650,73 @@ describe("ship_run — machine load reported by ship_build", () => {
     const h = harness();
     await handler(P({ build: { loadWaitSec: 0 } }), h.deps);
     expect(h.calls.find((c) => c[0] === "ship_build")[1].loadWaitSec).toBe(0);
+  });
+});
+
+describe("ship_run — a cloud ship brings its own tag workflow (#1437)", () => {
+  const offer = { setupOffer: { text: "Tag-Workflow einrichten", reply: "Tag-Workflow einrichten" }, commands: ["git tag -a alpha/v1.3.0"] };
+  const untagged = () => ({ ...ok.ship_release(), tagVerified: false, tagHandoff: structuredClone(offer) });
+
+  test("it is added after the preflight and before the build, once", async () => {
+    const order = [];
+    const h = harness({ ship_build: () => { order.push("build"); return ok.ship_build(); } });
+    h.deps.tagWorkflow.add = vi.fn(() => { order.push("add"); return { added: true, sha: "c1", paths: ["a.yml"] }; });
+    const res = await handler(P(), h.deps);
+    expect(order).toEqual(["add", "build"]);
+    expect(h.deps.tagWorkflow.add).toHaveBeenCalledWith(expect.objectContaining({ base: "main", mode: "git", intermediate: false, bump: "minor" }));
+    expect(res.tagWorkflow).toMatchObject({ added: true });
+    expect(res.warnings.join()).not.toMatch(/not set up/);
+  });
+
+  test("a refused setup is said once with its reason; the hand-off stays, the offer goes", async () => {
+    const h = harness({ ship_release: untagged });
+    h.deps.tagWorkflow.add = vi.fn(() => ({ added: false, reason: "no JSON version file" }));
+    const res = await handler(P(), h.deps);
+    expect(res.ok).toBe(true);
+    expect(res.warnings.filter((w) => /no JSON version file/.test(w))).toHaveLength(1);
+    expect(res.release.tagHandoff.setupOffer).toBeUndefined();
+    expect(res.release.tagHandoff.commands).toHaveLength(1);
+    expect(h.deps.tagWorkflow.clearOffer).toHaveBeenCalled();
+  });
+
+  test("a push refused for the workflow scope ships without the workflow commit", async () => {
+    let n = 0;
+    const h = harness({ ship_release: () => (++n === 1 ? { success: false, error: "refusing to allow a GitHub App to create or update workflow `x.yml` without `workflows` permission" } : untagged()) });
+    h.deps.tagWorkflow.add = vi.fn(() => ({ added: true, sha: "c1", paths: ["x.yml"] }));
+    const res = await handler(P(), h.deps);
+    expect(res.ok).toBe(true);
+    expect(h.deps.tagWorkflow.drop).toHaveBeenCalledWith("/repo", "c1", "main");
+    expect(n).toBe(2);
+    expect(res.release.tagHandoff.setupOffer).toBeUndefined();
+    expect(res.warnings.filter((w) => /workflow` scope/.test(w))).toHaveLength(1);
+  });
+
+  test("a call that ended before its push: the next preflight is refused, drops the commit and goes on", async () => {
+    let n = 0;
+    const refusal = "1 unpushed commit(s) — push before shipping (automatic push failed: refusing to allow a GitHub App to create or update workflow `x.yml` without `workflows` permission)";
+    const h = harness({
+      ship_build: () => (++n === 1 ? { success: false, error: "red" } : ok.ship_build()),
+      ship_preflight: () => (n === 1 && !h.deps.tagWorkflow.drop.mock.calls.length ? { ...ok.ship_preflight(), ready: false, errors: [refusal] } : ok.ship_preflight()),
+    });
+    h.deps.tagWorkflow.add = vi.fn(() => ({ added: true, sha: "c1", paths: ["x.yml"] }));
+    expect(await handler(P(), h.deps)).toMatchObject({ ok: false });
+    const res = await handler(P(), h.deps);
+    expect(res.ok).toBe(true);
+    expect(h.deps.tagWorkflow.drop).toHaveBeenCalledTimes(1);
+    expect(h.deps.tagWorkflow.add).toHaveBeenCalledTimes(1);
+  });
+
+  test("the same refusal without a commit of this ship, or one that cannot be dropped, stays release-failed", async () => {
+    const refused = { ship_release: () => ({ success: false, error: "without `workflow` scope" }) };
+    expect(await handler(P(), harness(refused).deps)).toMatchObject({ ok: false, needs: "release-failed" });
+    const h = harness(refused);
+    h.deps.tagWorkflow = { add: () => ({ added: true, sha: "c1", paths: [] }), drop: () => false, clearOffer: vi.fn() };
+    expect(await handler(P(), h.deps)).toMatchObject({ ok: false, needs: "release-failed" });
+  });
+
+  test("nothing to add: the offer of the release is untouched", async () => {
+    const res = await handler(P(), harness({ ship_release: untagged }).deps);
+    expect(res.release.tagHandoff.setupOffer).toBeDefined();
+    expect(res).not.toHaveProperty("tagWorkflow");
   });
 });

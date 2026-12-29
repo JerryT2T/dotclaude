@@ -544,6 +544,10 @@ let apiCredit: boolean | null = null
 let apiCreditAt = 0
 let apiCreditLoading = false
 let apiCreditSaving = ''
+let cardSize: CardSize | null = null
+let cardSizeAt = 0
+let cardSizeLoading = false
+let cardSizeSaving = ''
 /** The devops on/off level a press in Einstellungen is writing ('' = none). */
 let optSaving = ''
 let cfgProject = ''
@@ -1549,6 +1553,16 @@ export function apiCreditFrom(text: string): boolean | null {
 export function apiCreditLabel(on: boolean): string {
   return on ? 'An' : 'Aus'
 }
+export type CardSize = 'full' | 'minimal'
+/** `scripts/devops-config.js get card.size` → "card.size = minimal  (global)"; null when unreadable. */
+export function cardSizeFrom(text: string): CardSize | null {
+  const m = /card\.size\s*=\s*(full|minimal)\b/.exec(text)
+  return m ? (m[1] as CardSize) : null
+}
+export function cardSizeLabel(s: CardSize): string {
+  return s === 'minimal' ? 'Klein' : 'Voll'
+}
+export const CARD_SIZE_INFO = 'Klein: Titel, was auf dich wartet und die Knöpfe; das Ergebnis steht als Text darüber und lässt sich vorlesen. Standard: Voll. Wirkt auf alle Projekte.'
 export const API_CREDIT_INFO = 'Nur lesende Nebenarbeit (Recherche, Reviews) läuft zuerst auf dem API-Guthaben deiner Console-Organisation, der Plan ist der Fallback. Standard: Aus. Wirkt auf alle Projekte.'
 
 /** One boolean devops setting as the Einstellungen tab shows it: the effective value and what each layer's file holds by itself. */
@@ -1747,6 +1761,41 @@ function pickApiCredit($: EngineInterface, on: boolean): void {
     if (v !== null) apiCredit = v
     else $.ui.toast('API-Guthaben konnte nicht gespeichert werden.', { timeoutMs: 8000 })
     apiCreditSaving = ''
+    $.ui.invalidate('ui.render')
+  })()
+}
+
+async function cardSizeScript($: EngineInterface, args: string[]): Promise<CardSize | null> {
+  try {
+    const r = await $.process.run(['node', `${$.plugin.root}/scripts/devops-config.js`, ...args], { timeoutMs: BROWSER_TIMEOUT_MS })
+    return r.exitCode === 0 ? cardSizeFrom(String(r.stdout || '')) : null
+  } catch {
+    return null
+  }
+}
+
+/** Abschlusskarte: the user-wide card.size (#1443); same cache rule as the style row. */
+function loadCardSize($: EngineInterface, now: number, force = false): void {
+  if (cardSizeLoading || (!force && cardSizeAt && now - cardSizeAt < (cardSize !== null ? BROWSER_FRESH_MS : STALE_MS))) return
+  cardSizeLoading = true
+  cardSizeAt = now || 1
+  void (async () => {
+    const v = await cardSizeScript($, ['get', 'card.size'])
+    if (v !== null) cardSize = v
+    cardSizeLoading = false
+    $.ui.invalidate('ui.render')
+  })()
+}
+
+function pickCardSize($: EngineInterface, size: CardSize): void {
+  if (cardSizeSaving || size === cardSize) return
+  cardSizeSaving = size
+  $.ui.invalidate('ui.render')
+  void (async () => {
+    const v = await cardSizeScript($, ['set', 'card.size', size, '--global'])
+    if (v !== null) cardSize = v
+    else $.ui.toast('Kartengröße konnte nicht gespeichert werden.', { timeoutMs: 8000 })
+    cardSizeSaving = ''
     $.ui.invalidate('ui.render')
   })()
 }
@@ -2041,7 +2090,7 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
         </Box>
       ), true)}
       {tip('home-refresh-wrap', (
-        pressImg('home-refresh', icon(refreshSvg(ICON_COLOR), ICON_TOP), icon(refreshSvg(ICON_LIT), ICON_TOP), 'Aktualisieren', () => { menuOpen = false; usageKickAt = 0; kickUsage($, ctx, USAGE_MAX_AGE_MIN.press, now); if (tab === 'settings') { loadBrowsers($, now, true); loadStyle($, now, true); loadApiCredit($, now, true); if (cfgProject) loadSettings($, cfgProject, now, true); void threadsOn($).then(on => { if (on) loadThreads($, now, true) }) } refreshHome($, ctx, true) })
+        pressImg('home-refresh', icon(refreshSvg(ICON_COLOR), ICON_TOP), icon(refreshSvg(ICON_LIT), ICON_TOP), 'Aktualisieren', () => { menuOpen = false; usageKickAt = 0; kickUsage($, ctx, USAGE_MAX_AGE_MIN.press, now); if (tab === 'settings') { loadBrowsers($, now, true); loadStyle($, now, true); loadApiCredit($, now, true); loadCardSize($, now, true); if (cfgProject) loadSettings($, cfgProject, now, true); void threadsOn($).then(on => { if (on) loadThreads($, now, true) }) } refreshHome($, ctx, true) })
       ))}
       {armed ? null : tipCard('home-bed-wrap', bedCtl.tip, { right: true })}
       {tipCard('home-refresh-wrap', s ? `${agoText(now - s.at)} aktualisiert` : 'Lädt …', { right: true })}
@@ -2150,6 +2199,7 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
     loadBrowsers($, now)
     loadStyle($, now)
     loadApiCredit($, now)
+    loadCardSize($, now)
     const known = s ? s.model.projects : []
     if (!cfgProject || !known.some(p => p.path === cfgProject)) cfgProject = (known.find(p => p.path === here) ?? known[0])?.path ?? ''
     loadSettings($, cfgProject, now)
@@ -2216,6 +2266,14 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
           {style ? seg('home-style', [{ id: 'Quiet', label: 'Quiet' }, { id: 'default', label: 'Standard' }], style, styleSaving, id => pickStyle($, id))
             : <Text key="home-style-none" dimColor>{styleLoading ? 'Lädt …' : 'Ausgabestil nicht lesbar. ↻ versucht es noch einmal.'}</Text>}
           {styleChanged ? <Text key="home-style-note" dimColor size="footnote">Gilt ab der nächsten Sitzung.</Text> : null}
+        </Box>
+      ) : null,
+      row('cardsize', 'Abschlusskarte', cardSize ? cardSizeLabel(cardSize) : cardSizeLoading ? '…' : '–', { id: 'cardsize', text: CARD_SIZE_INFO }),
+      iNote('cardsize', CARD_SIZE_INFO),
+      shown.has('cardsize') ? (
+        <Box key="home-cardsize" flexDirection="column" rowGap={1} paddingLeft={2}>
+          {cardSize ? seg('home-cardsize', [{ id: 'full', label: 'Voll' }, { id: 'minimal', label: 'Klein' }], cardSize, cardSizeSaving, id => pickCardSize($, id as CardSize))
+            : <Text key="home-cardsize-none" dimColor>{cardSizeLoading ? 'Lädt …' : 'Einstellung nicht lesbar. ↻ versucht es noch einmal.'}</Text>}
         </Box>
       ) : null,
       row('apicredit', 'API-Guthaben', apiCredit !== null ? apiCreditLabel(apiCredit) : apiCreditLoading ? '…' : '–', { id: 'apicredit', text: API_CREDIT_INFO }),

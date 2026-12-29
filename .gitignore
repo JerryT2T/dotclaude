@@ -78,6 +78,7 @@ service-account*.json
 **/.claude/run-contract.prev.json
 **/.claude/run-contract.pending
 **/.claude/run-task.md
+**/.claude/ship-setup-offer.json
 **/.claude/knowledge-anchor.json
 **/.claude/knowledge-anchor.json.*
 **/.claude/merge-queue.json
