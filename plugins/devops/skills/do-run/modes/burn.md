@@ -407,6 +407,9 @@ the card:
   (`week-target`, `horizon`, `week-reset`, `nothing-left`, `user-ended`),
   never because the prompt is done, the queue is empty, or it "feels like
   enough". An empty queue is the gate's `refill`.
+- **The end of the burn is not the end of the order** — what `finish` names in
+  `leftover.order` is the user's own work and is built afterwards as a normal
+  run (conveyor step 6); `leftover.proposals` are report text.
 - **The script decides, the model executes** — targets, plan, spawn, refill,
   window, fit, resume action and prune safety come from `burn-plan.js`;
   never compute or override them by hand.

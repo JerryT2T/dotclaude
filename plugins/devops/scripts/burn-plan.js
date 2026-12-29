@@ -1294,9 +1294,14 @@ function gate(state, usage, nowMs, calibration, { claim = true, env = {} } = {})
     ...netCron(decision, extra),
     state: s,
   });
+  // A drain ends the search for new work, not the user's order (#1441): what is still queued is named, split by who asked for it.
+  const finishOut = (reason) => {
+    const ids = (core) => s.queue.filter((t) => CORE_GENERATORS.has(generatorOf(t)) === core).map((t) => t.id);
+    return out('finish', { reason, ...(s.queue.length ? { leftover: { order: ids(true), proposals: ids(false) } } : {}) });
+  };
   const drainOut = (reason) => {
     enterDrain(s, reason, nowMs);
-    return s.inFlight.length ? out('wait', { reason: 'draining', drainReason: reason }) : out('finish', { reason });
+    return s.inFlight.length ? out('wait', { reason: 'draining', drainReason: reason }) : finishOut(reason);
   };
   // A pause that would outlast the end the person was told is no pause: the run
   // is over. A week reset is different — queued work goes on after it, without the burn.
@@ -1330,7 +1335,7 @@ function gate(state, usage, nowMs, calibration, { claim = true, env = {} } = {})
     const resumeAt = (s.pause && s.pause.resumeAt) || null;
     return out('wait', { reason: 'paused', resumeAt, resumeAtLocal: resumeAt ? localStamp(Date.parse(resumeAt)) : null });
   }
-  if (s.drained) return s.inFlight.length ? out('wait', { reason: 'draining', drainReason: s.drainReason }) : out('finish', { reason: s.drainReason });
+  if (s.drained) return s.inFlight.length ? out('wait', { reason: 'draining', drainReason: s.drainReason }) : finishOut(s.drainReason);
 
   // The horizon needs no reading: the time the burn was given is over.
   if (burnActive && s.target && s.target.horizonAt && nowMs >= Date.parse(s.target.horizonAt)) return drainOut('horizon');
