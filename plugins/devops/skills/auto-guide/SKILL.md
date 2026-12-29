@@ -128,7 +128,7 @@ never used (`{PLUGIN_ROOT}/deep-knowledge/browser-tool-strategy.md` § Edge rule
    context) or the group's single tab is a blank `chrome://newtab/` that
    `createIfEmpty` just produced. Any other tab belongs to the user or another
    flow — never navigate it; call `tabs_create_mcp` instead. Exactly one tab
-   for the whole guide. `$TAB_ID` is a **number** — never pass a string.
+   for the whole guide, also when it stops answering (recovery.md § Tab stops answering). `$TAB_ID` is a **number** — never pass a string.
 2. If the call fails → show the "BROWSER TOOL NICHT VERFÜGBAR" block from
    browser-tool-strategy.md and stop; there is no fallback for this skill.
 3. The start page opens with the first call of Step 4. Refused because the site

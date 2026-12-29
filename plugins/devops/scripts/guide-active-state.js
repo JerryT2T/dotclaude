@@ -1,6 +1,6 @@
 /**
  * @module guide-active-state
- * @version 0.6.0
+ * @version 0.7.0
  * @description Small on-disk marker recording "an /auto-guide run is
  *   currently active", shared between `web-guide.js` (writer, called from
  *   SKILL.md Step 3 / Step 6 / Step 7) and `stop.flow.guard` (reader, #526):
@@ -39,6 +39,10 @@
  *   `pingKey` (32 hex) the overlay launches as `claude-guide://ping/<key>/`
  *   when the user clicks while nobody polls. The key survives refreshes (one
  *   per guide); `sleeping` is dropped like `paused` by any resumed activity.
+ *
+ *   One tab (#1451): `tab` is the id of the browser tab that holds the panel,
+ *   written by `web-guide.js plan` and kept by every other write. `plan` for
+ *   another tab is refused until the old one is confirmed gone.
  */
 
 const fs = require('fs');
@@ -109,10 +113,27 @@ function markGuideActive(cwd, now = Date.now()) {
   if (prev && prev.lastStep !== undefined) data.lastStep = prev.lastStep;
   if (prev && typeof prev.lastStepTs === 'number') data.lastStepTs = prev.lastStepTs;
   if (prev && validPingKey(prev.pingKey)) data.pingKey = prev.pingKey;
+  Object.assign(data, tabOf(prev));
   // `paused`/`sleeping` are deliberately not carried over: a refresh means
   // the loop runs.
   writeMarkerFile(file, data);
   return file;
+}
+
+function tabOf(marker) {
+  return marker && Number.isInteger(marker.tab) ? { tab: marker.tab } : {};
+}
+
+/** The tab that holds the panel, or null. */
+function readGuideTab(cwd) {
+  const { tab } = tabOf(readMarker(cwd));
+  return tab === undefined ? null : tab;
+}
+
+/** Record the tab the panel is loaded into. A no-op without a marker, like pauseGuide. */
+function recordGuideTab(cwd, tab) {
+  const prev = readMarker(cwd);
+  if (prev) writeMarkerFile(guideActiveFilePath(cwd), { ...prev, tab });
 }
 
 function validPingKey(key) {
@@ -133,7 +154,7 @@ function sleepGuide(cwd, now = Date.now()) {
   const keep = typeof prev.token === 'string' && TOKEN_RE.test(prev.token);
   const token = keep ? prev.token : crypto.randomBytes(16).toString('hex');
   const pingKey = validPingKey(prev.pingKey) ? prev.pingKey : crypto.randomBytes(16).toString('hex');
-  const data = { ts: now, token, paused: true, sleeping: true, pingKey };
+  const data = { ts: now, token, paused: true, sleeping: true, pingKey, ...tabOf(prev) };
   if (prev.lastStep !== undefined) data.lastStep = prev.lastStep;
   if (typeof prev.lastStepTs === 'number') data.lastStepTs = prev.lastStepTs;
   writeMarkerFile(guideActiveFilePath(cwd), data);
@@ -166,7 +187,7 @@ function pauseGuide(cwd, now = Date.now()) {
   const file = guideActiveFilePath(cwd);
   const keep = typeof prev.token === 'string' && TOKEN_RE.test(prev.token);
   const token = keep ? prev.token : crypto.randomBytes(16).toString('hex');
-  const data = { ts: now, token, paused: true };
+  const data = { ts: now, token, paused: true, ...tabOf(prev) };
   if (prev.lastStep !== undefined) data.lastStep = prev.lastStep;
   if (typeof prev.lastStepTs === 'number') data.lastStepTs = prev.lastStepTs;
   if (validPingKey(prev.pingKey)) data.pingKey = prev.pingKey;
@@ -221,6 +242,7 @@ function recordGuideStep(cwd, step, now = Date.now()) {
       ts: now,
       token: keepTok ? prev.token : crypto.randomBytes(16).toString('hex'),
       ...(prev.paused ? { paused: true } : {}),
+      ...tabOf(prev),
       ...(validPingKey(prev.pingKey) ? { pingKey: prev.pingKey } : {}),
     });
     return null;
@@ -229,7 +251,7 @@ function recordGuideStep(cwd, step, now = Date.now()) {
   const file = guideActiveFilePath(cwd);
   const keep = typeof prev.token === 'string' && TOKEN_RE.test(prev.token);
   const token = keep ? prev.token : crypto.randomBytes(16).toString('hex');
-  const data = { ts: now, token, lastStep: step, lastStepTs: now };
+  const data = { ts: now, token, lastStep: step, lastStepTs: now, ...tabOf(prev) };
   if (validPingKey(prev.pingKey)) data.pingKey = prev.pingKey;
   writeMarkerFile(file, data);
   return file;
@@ -337,6 +359,7 @@ function getGuideStatus(cwd, now = Date.now()) {
 }
 
 module.exports = {
+  readGuideTab, recordGuideTab,
   GUIDE_ACTIVE_REL,
   GUIDE_ACTIVE_TTL_MS,
   guideActiveFilePath,

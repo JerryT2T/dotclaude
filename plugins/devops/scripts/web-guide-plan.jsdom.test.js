@@ -590,6 +590,14 @@ describe("web-guide.js plan", () => {
       expect(JSON.stringify(load).length).toBeLessThan(2200); // 48 KB before
       expect(run(["plan", "--tab", "7"]).stdout).toBe(r.stdout.replace(JSON.stringify(load[0]) + ",", "")); // the stored route again
       expect(run(["plan", "-", "--tab", "x"], "[]").status).toBe(1);
+      // #1451: one guide, one tab, also after a pause; another one only when the old one is confirmed gone
+      run(["guide", "pause"]);
+      run(["guide", "active"]);
+      const second = run(["plan", "--tab", "8"]);
+      expect(second).toMatchObject({ status: 1, stdout: "" });
+      expect(second.stderr).toContain("tab 7");
+      expect(run(["plan", "--tab", "8", "--old-tab-closed"]).status).toBe(0);
+      expect(run(["plan", "--tab", "7"]).status).toBe(1);
       run(["guide", "clear"]);
       expect(fs.existsSync(file)).toBe(false);
     } finally {
