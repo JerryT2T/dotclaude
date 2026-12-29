@@ -59,6 +59,8 @@ public class DcHuman : NativeWindow {
     var clock = System.Diagnostics.Stopwatch.StartNew();
     while (clock.ElapsedMilliseconds < ms && w.found == "") {
       Application.DoEvents();
+      // Raw input can stay silent while an elevated window has the focus; the cursor position does not.
+      PT q; if (cursor && GetCursorPos(out q) && (q.x != p.x || q.y != p.y)) w.found = "mouse";
       for (int i = 0; i < 16; i++) {
         JOY j; if (!has[i] || !Read(i, out j)) continue; var f = first[i];
         if (!real[i]) { if (Differs(j, f)) { first[i] = j; real[i] = true; } continue; }
