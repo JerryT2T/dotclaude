@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.463.1] — 2026-12-29
+
+### Fixed
+- Bedtime shutdown: noise of an untouched joystick no longer counts as somebody at the PC; the PC powers off once no key, mouse or stick was used for five minutes.
+
 ## [0.463.0] — 2026-12-27
 
 ### Added
