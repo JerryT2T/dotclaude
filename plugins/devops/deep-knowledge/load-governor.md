@@ -2,7 +2,8 @@
 
 Only heavy load that Claude caused yields: to any foreign, non-OS app with
 noticeable load, and always to the 80 % budget. Claude itself, its agents and
-MCP servers are never throttled. Concept:
+MCP servers are never capped or paused; while an app has CPU priority they only
+run below normal priority (Flow 5a). Concept:
 `docs/concepts/20261005-2144-game-aware-resource-governor.html` (iterations 2–6).
 
 ## Parts
@@ -13,6 +14,7 @@ MCP servers are never throttled. Concept:
 | State file, singleton lock, hook file lock | `scripts/governor/state.js` |
 | Deferred-command queue (drift check, 24 h expiry) | `scripts/governor/queue.js` |
 | Counters → rates | `scripts/governor/sample.js` |
+| Parent links Windows has lost (Git Bash, ended shells) | `scripts/governor/lineage.js` |
 | Game libraries (Steam, Epic, GOG, Ubisoft, EA, Xbox, GameConfigStore) | `scripts/governor/libraries.js` |
 | Watcher loop (one for all sessions) | `scripts/governor/watcher.js` |
 | CLI (incl. `wait`, `report`) | `scripts/governor/cli.js` |
@@ -47,8 +49,17 @@ MCP servers are never throttled. Concept:
    timeout skips the tick and is logged once per streak (`tick-skipped` /
    `tick-resumed`). Attribution is **claude ancestry only**
    (no session job object): Claude's processes are the descendants of the
-   Claude Code CLI; processes that start with a session (and MCP servers) are
-   infrastructure. A job is the subtree of one tool call. The app **hosting**
+   Claude Code CLI; processes that start with **their own** session's process (and
+   MCP servers) are infrastructure (a vitest/jest run over files in an `mcp-server/` folder is
+   not). **Lost parents** (`lineage.js`, 2026-12-29): Git Bash starts `npm` and
+   `npx` through a stub that exits, so Windows names a dead parent and the whole
+   run counted as a foreign app: never throttled, and not in the build/test slot,
+   so the gate admitted the next run on top. Each full scan repairs the link from
+   Git Bash's own table (`ps -l`, once per process), else from what was Claude's in
+   an earlier scan (a shell or session that ended). Only shells, runtimes and build
+   tools; any other program whose launcher is gone is the user's. Not covered: a
+   background run whose shell ended before the first scan, and one that was
+   already orphaned when the watcher started. A job is the subtree of one tool call. The app **hosting**
    Claude is the host — never priority, never learned: every process of the
    Desktop app (recognised by `Claude.exe` under `\WindowsApps\[<publisher>.]Claude_*`, e.g. `AnthropicPBC.Claude_…`, any
    version, so an app update never makes it foreign), every non-OS ancestor
@@ -122,6 +133,17 @@ MCP servers are never throttled. Concept:
    release reason `relief`. (Before: one global relax step per 30 s that any
    change anywhere reset, while git's priority and a permanently "busy"
    NVMe kept the resources pressed — 1 relax vs 23 job-gone in 24 h.)
+   **5a. Below normal under a CPU priority app.** Everything of Claude's (CLI,
+   MCP servers, jobs, and the Desktop app; not the app in front of the user) goes to below normal
+   priority once, and back when the priority ends. Children inherit the class, so
+   the short-lived git, node and hook processes no scan sees step back too: they
+   were a quarter of the CPU under a game (2026-12-29) and no per-job cap reached
+   them. No cap: with a free core nothing is slower. A process already at a lower
+   class keeps it; one above normal (the GPU process of a headless Chromium,
+   ahead of the game) is lowered too. What started meanwhile inherited the low
+   class and is raised with the rest. Recorded in `state.yielded` (with the former class) and reversed like a throttle.
+   GPU time is not covered: an open Claude window that redraws took 17 % of the GPU
+   beside a game at 80 % (2026-12-29). Only minimizing the window ends that.
 6. Every throttle is written to `state.json` **before** the OS call, keyed by
    job. A record is removed **only after a successful release** — a crash or a
    failed release leaves it for the next start to reverse. The adapter reverts
@@ -330,7 +352,7 @@ disk (`scripts/governor/log.js`):
   that only errors and start/stop are written.
 - **What:** events, never raw samples — `start`/`stop`, `priority-gained` /
   `priority-lost` (resource, app), `budget-over` / `budget-ok`, `job-heavy` /
-  `job-kind`, `throttle` (key, kind, name, resources, level), `release`
+  `job-kind`, `yield` (on, count) / `yield-failed`, `throttle` (key, kind, name, resources, level), `release`
   (reason) / `release-failed`, `learned`, `queue-defer` / `queue-ready` /
   `queue-expired` / `queue-inject`, `admit` (gate decision, reason, command
   kind, command cut to 200 chars), `llm-defer`, `hog` (foreign app toast),

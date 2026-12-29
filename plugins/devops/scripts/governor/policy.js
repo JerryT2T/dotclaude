@@ -273,10 +273,14 @@ function sessionMap(procs, sessions) {
   return out;
 }
 
+// A test run over files in an `mcp-server/` folder is a test run, not a server.
+const TEST_RUN = /[\\/](?:vitest|jest|mocha|playwright)[\\/]|\b(?:vitest|jest)\b.*\brun\b/i;
+
 /** Claude itself, its MCP servers and whatever starts with a session are infrastructure. */
+/* sessionStarts: start times of the session `p` belongs to, never those of other sessions. */
 function isInfra(p, { sessionStarts = [], graceMs = 20000 } = {}) {
   if (isClaudeRoot(p)) return true;
-  if (/(^|[\s\\/_-])mcp([\s\\/_.-]|$)|mcp-server|mcp_server|modelcontextprotocol/i.test(p.cmd || '')) return true;
+  if (/(^|[\s\\/_-])mcp([\s\\/_.-]|$)|mcp-server|mcp_server|modelcontextprotocol/i.test(p.cmd || '') && !TEST_RUN.test(p.cmd || '')) return true;
   return sessionStarts.some((s) => Number.isFinite(p.startMs) && p.startMs >= s - 5000 && p.startMs <= s + graceMs);
 }
 

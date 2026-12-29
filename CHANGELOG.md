@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.465.1] — 2026-12-29
+
+### Fixed
+- Load governor: runs started from Git Bash (npm, npx, scripts) are recognised as Claude's work again. They counted as a foreign app, so they were never throttled under a game and the next test run was let in on top.
+- Load governor: a run that begins while another session starts, and a test run over files in an `mcp-server/` folder, are throttled like any other.
+
+### Changed
+- Load governor: while a game or another app has CPU priority, everything of Claude's runs below normal priority, short-lived processes and headless browsers included. The Claude app itself steps back while it is not the window in front.
+
 ## [0.465.0] — 2026-12-29
 
 ### Added
