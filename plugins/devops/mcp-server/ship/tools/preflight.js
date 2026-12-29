@@ -62,7 +62,7 @@ export function pushOwnBranch({ branch, base, defaultBranch = null, cwd, count =
     gitArgs(["push", "-u", "origin", branch], { cwd, timeout: NETWORK_TIMEOUT });
     return { pushed: true, count };
   } catch (e) {
-    return { pushed: false, error: String(e.stderr || e.message || e).slice(0, 300).trim() };
+    return { pushed: false, error: String(e.stderr || e.message || e).slice(0, 600).trim() };
   }
 }
 
@@ -79,7 +79,7 @@ export function openEarlyDraft({ branch, base, cwd }) {
   try {
     gitArgs(["push", "-u", "origin", branch, "--force-with-lease"], { cwd, timeout: 60_000 });
   } catch (e) {
-    return { earlyPush: { pushed: false, error: `push rejected: ${String(e.stderr || e.message || e).slice(0, 300).trim()}` }, earlyPr: null };
+    return { earlyPush: { pushed: false, error: `push rejected: ${String(e.stderr || e.message || e).slice(0, 600).trim()}` }, earlyPr: null };
   }
   try {
     const existing = findExistingPR({ base, head: branch }, opts);
@@ -624,7 +624,7 @@ export async function handler(params) {
   else if (process.env.CLAUDE_CODE_REMOTE === "true") warnings.push("Cloud session: PR and merge go through the GitHub REST API; the cloud proxy refuses tag pushes: " +
     (existsSync(join(cwd, ".github", "workflows", "tag-on-version.yml"))
       ? "tag-on-version.yml sets the release tag after the merge and ship_release waits for it"
-      : "the release tag is handed to the owner"));
+      : "in a repo with ring tags ship_run adds tag-on-version.yml to this ship, elsewhere the release tag is handed to the owner"));
 
   // Determine if rebase is needed (any merge-safety warnings present).
   //

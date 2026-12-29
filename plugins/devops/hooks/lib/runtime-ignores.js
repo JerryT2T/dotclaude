@@ -100,6 +100,8 @@ const PLUGIN_STATE = Object.freeze([
   '.claude/run-contract.prev.json',
   '.claude/run-contract.pending',
   '.claude/run-task.md',
+  // The open tag-workflow offer of the last ship (hooks/lib/setup-offer.js).
+  '.claude/ship-setup-offer.json',
   // Parallel ship without losses: the session's knowledge anchor
   // (hooks/lib/knowledge-anchor.js) and the sync's queue of lost upstream hunks
   // (hooks/lib/merge-queue.js). `.claude/merge-decisions.json` is NOT here: the

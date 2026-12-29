@@ -102,6 +102,7 @@ const cjsRequire = createRequire(import.meta.url);
 // stop.flow.guard and ship_release so all three read the status the same way.
 const validationGaps = cjsRequire(join(PLUGIN_ROOT, 'hooks', 'lib', 'validation-gaps.js'));
 const cardPregate = cjsRequire(join(PLUGIN_ROOT, 'hooks', 'lib', 'card-pregate.js'));
+const { offerRefusal } = cjsRequire(join(PLUGIN_ROOT, 'hooks', 'lib', 'setup-offer.js'));
 const shipCardData = cjsRequire(join(PLUGIN_ROOT, 'hooks', 'lib', 'ship-carddata.js'));
 // A deliberate verification skip (#612): read from the card's `verification`
 // field, handed to stop.flow.browsertest through the light-skipped flag.
@@ -3499,6 +3500,11 @@ function runRenderCardCli(source) {
   // rendered a card + widget that stop.flow.guard then refused, and the card
   // was drawn a second time. Exit 3, not 2 — the payload is valid, the call
   // only needs fixing as the refusal says.
+  const unnamedOffer = offerRefusal(params);
+  if (unnamedOffer) {
+    process.stderr.write(unnamedOffer + '\n');
+    process.exit(3);
+  }
   const pre = cardPregate.check(params);
   if (pre.refuse) {
     process.stderr.write(pre.text + '\n');
@@ -3974,6 +3980,8 @@ server.registerTool(
     // stop.flow.guard's payload gates, before anything renders — a refused
     // call costs one short tool result instead of a second card + widget
     // (hooks/lib/card-pregate.js). The Stop gate itself is unchanged.
+    const unnamedOffer = offerRefusal(params);
+    if (unnamedOffer) return { isError: true, content: [{ type: 'text', text: unnamedOffer }] };
     const pre = cardPregate.check(params);
     if (pre.refuse) return { isError: true, content: [{ type: 'text', text: pre.text }] };
     let cardMarkdown = buildCompletionCard(params);
