@@ -461,7 +461,8 @@
     // #514: location breadcrumb, copy chips, local checklist.
     ".loc{background:rgba(103,232,249,.09);border:1px solid rgba(103,232,249,.35);color:#a5eefb;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:700;margin:0 0 10px}",
     ".copylist{display:flex;flex-direction:column;gap:6px;margin:0 0 10px}",
-    ".chip{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;background:#111c37;border:1px solid var(--line);border-radius:9px 2px;corner-shape:bevel;padding:6px 8px}",
+    ".chip{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;",
+    "  background:#111c37;border:1px solid var(--line);border-radius:9px 2px;corner-shape:bevel;padding:6px 8px}",
     ".chip code{flex:1 1 140px;font-family:ui-monospace,Consolas,monospace;font-size:12px;overflow-wrap:anywhere}",
     ".chipbtn{flex:none}",
     ".checklist{list-style:none;margin:0 0 10px;padding:0;display:flex;flex-direction:column;gap:6px}",
