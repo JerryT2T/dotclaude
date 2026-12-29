@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -26,6 +26,26 @@ describe('a delete below a temp folder named once in the same command passes', (
     'D="$(mktemp -d)"; rm -rf "$D"',
     'A=/tmp/x B=/tmp/y; rm -rf $A/1 $B/2',
   ])('%j', (cmd) => { expect(destructiveReason(cmd, HOME, { shell: 'bash' })).toBeNull(); });
+});
+
+describe("the temp folder's own variables", () => {
+  const before = process.env.TEMP;
+  beforeAll(() => { process.env.TEMP = os.tmpdir(); });
+  afterAll(() => { if (before === undefined) delete process.env.TEMP; else process.env.TEMP = before; });
+
+  it.each([
+    'rm -rf "$TEMP/kqt" "$TEMP"/vcw-*.log; ls "$TEMP"',
+    'rm -rf ${TEMP}/a',
+  ])('%j passes', (cmd) => { expect(destructiveReason(cmd, HOME, { shell: 'bash' })).toBeNull(); });
+
+  it.each([
+    'TEMP=/home/u; rm -rf $TEMP/a',
+    'read TEMP; rm -rf $TEMP/a',
+    'rm -rf "$TEMP"',
+    'rm -rf "$TEMP/../x"',
+    'rm -rf "$TEMP/a" "$HOME/b"',
+    "rm -rf '$TEMP/a'",
+  ])('%j stays blocked', (cmd) => { expect(destructiveReason(cmd, HOME, { shell: 'bash' })).toMatch(/recursive delete/); });
 });
 
 describe('a variable whose value is not certain stays outside', () => {
