@@ -12,7 +12,10 @@
  *      working, open background work, a wake-up due soon; an open concept page
  *      or a session waiting for an answer is not active);
  *   2. the person is away: no keyboard or mouse input for AWAY_MS (somebody
- *      still sitting at the PC is never shut down under their hands);
+ *      still sitting at the PC is never shut down under their hands). Windows
+ *      also counts the noise of an untouched joystick as input, so a short idle
+ *      time is checked by listening for a person (lib/human-input.js): AWAY_MS
+ *      without a key, a mouse or a used stick counts as away as well;
  *   3. no long-running job is going (scripts/autonomous-busy-check.js: config
  *      `shutdown.busyProcesses` and the busy lock files).
  * Then `shutdown.exe /s /t 60` — the same graceful 60 s shutdown as do-run
@@ -22,7 +25,7 @@
  *
  * State: `~/.claude/bedtime-shutdown.json`, rewritten on every poll —
  *   { pid, startedAt, capAt, updatedAt, phase, active: [{ name, project, why, detail }],
- *     quietSince, shutdownAt, note }
+ *     quietSince, shutdownAt, note, inputNoise }   inputNoise: input was reported that no person made
  *   phase: waiting | person | busy-job | shutdown | expired | cancelled | failed
  * A reader treats a `waiting`-family state not updated for STALE_MS as dead.
  *
@@ -51,6 +54,10 @@ const AWAY_MS = 5 * 60_000;
 const CAP_MIN = 600;
 const SHUTDOWN_DELAY_SEC = 60;
 const EXIT_HERE = 3;
+/** One listening window for human input; with its start-up it fills a poll interval. */
+const LISTEN_MS = 25_000;
+/** Listening windows further apart than this do not add up to one stretch without input. */
+const LISTEN_GAP_MS = 90_000;
 const BUSY_RECHECK_MS = 5 * 60_000;
 /** A waiting state older than this has no watcher behind it any more. */
 const STALE_MS = 3 * 60_000;
@@ -274,7 +281,7 @@ function waitForClaim(pid, ms = 10_000) {
 const brief = active => active.slice(0, 40).map(a => ({ name: a.name, project: a.project || '', why: a.why, detail: a.detail }));
 
 /**
- * The watcher loop. deps (tests): now, sleep, check, idleSec, busy, shutdown, write, cancelled.
+ * The watcher loop. deps (tests): now, sleep, check, idleSec, human, busy, shutdown, write, cancelled.
  * @returns {Promise<object>} the final state
  */
 async function run({ capMin = CAP_MIN, exclude = [] } = {}, deps = {}) {
@@ -285,13 +292,32 @@ async function run({ capMin = CAP_MIN, exclude = [] } = {}, deps = {}) {
   const check = deps.check || (() => sessions.check({ cache, selfIds: exclude }));
   const write = deps.write || writeState;
   const startedAt = now();
-  const state = { pid: process.pid, claimed: true, startedAt, capAt: startedAt + capMin * 60_000, updatedAt: startedAt, phase: 'waiting', active: [], quietSince: 0, shutdownAt: 0, note: '', exclude };
+  const state = { pid: process.pid, claimed: true, startedAt, capAt: startedAt + capMin * 60_000, updatedAt: startedAt, phase: 'waiting', active: [], quietSince: 0, shutdownAt: 0, note: '', inputNoise: false, exclude };
   // Claim the state before the first poll: from here on a foreign pid in it means "stop".
   write(state);
   const cancelled = deps.cancelled || (() => { const s = readState(); return !!s && s.pid !== process.pid; });
+  const human = deps.human || require('./lib/human-input.js').listen;
   let presence = null;
+  let silence = null;
   let jobs = null;
+  /**
+   * The idle time without device noise. A short one is only believed when a person is heard: until then the
+   * time since the first silent listening window counts. Listening that fails leaves Windows' own answer.
+   */
+  const idleNow = () => {
+    const idleSec = (deps.idleSec || userIdleSeconds)();
+    if (idleSec === null || idleSec * 1000 >= AWAY_MS) { silence = null; return idleSec; }
+    const from = now();
+    if (silence && from - silence.at > LISTEN_GAP_MS) silence = null;
+    const heard = human(LISTEN_MS, silence ? silence.cursor : '');
+    if (!heard || heard.by) { silence = null; return heard ? 0 : idleSec; }
+    silence = { since: silence ? silence.since : from, at: now(), cursor: heard.cursor };
+    // Input kept coming in while nobody was heard: noise, unless the person just left.
+    state.inputNoise = silence.at - silence.since > idleSec * 1000 + LISTEN_MS;
+    return (silence.at - silence.since) / 1000;
+  };
   for (;;) {
+    const polledAt = now();
     // Another start or a cancel took the state over: this watcher is done.
     if (cancelled()) return state;
     // A burn that started after this watcher may run longer than its cap.
@@ -303,10 +329,11 @@ async function run({ capMin = CAP_MIN, exclude = [] } = {}, deps = {}) {
     let next = step(seen);
     if (next.need === 'presence') {
       // Somebody seen at the PC cannot be away for AWAY_MS before that much time has passed: no query until then.
-      const still = presence && presence.idleSec !== null ? presence.idleSec * 1000 + (seen.now - presence.at) : Infinity;
+      // While listening finds nobody it goes on at every poll, so that the silent windows add up.
+      const still = !silence && presence && presence.idleSec !== null ? presence.idleSec * 1000 + (seen.now - presence.at) : Infinity;
       if (still < AWAY_MS) seen.idleSec = still / 1000;
       else {
-        presence = { idleSec: (deps.idleSec || userIdleSeconds)(), at: seen.now };
+        presence = { idleSec: idleNow(), at: now() };
         seen.idleSec = presence.idleSec;
       }
       next = step(seen);
@@ -325,7 +352,8 @@ async function run({ capMin = CAP_MIN, exclude = [] } = {}, deps = {}) {
     }
     write(state);
     if (!LIVE_PHASES.has(state.phase)) return state;
-    await sleep(POLL_MS);
+    // Listening already took most of the interval.
+    await sleep(Math.max(1_000, POLL_MS - (now() - polledAt)));
   }
 }
 
