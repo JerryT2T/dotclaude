@@ -8,7 +8,7 @@
 'use strict';
 
 const path = require('path');
-const { spawn } = require('child_process');
+const { spawn, execFile } = require('child_process');
 
 const SCRIPT = path.join(__dirname, 'win-helper.ps1');
 
@@ -98,6 +98,12 @@ function createWin32Adapter(cfg, opts = {}) {
     // Key-based: the helper keeps key -> {pid -> {startMs, suspended, capped}} and merges pids.
     apply: (key, level, pids) => h.call('apply', { key, level, pids, cpuPct: cfg.cap.cpuPct }),
     release: (key, pids) => h.call('release', { key, pids: pids || [] }),
+    // Normal → below normal priority (on) and back (off); answers the pids it changed.
+    yieldPriority: (on, pids) => h.call('yield', { on, pids }).then((d) => [].concat((d && d.changed) || [])),
+    // Git Bash's own process table: it knows the parents Windows has lost (governor/lineage.js).
+    msysTable: (root) => new Promise((resolve) => {
+      execFile(path.join(root, 'usr', 'bin', 'ps.exe'), ['-l'], { timeout: 5000, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (e, out) => resolve(e ? '' : String(out)));
+    }),
     notify: (title, text) => h.call('notify', { title, text }, 15000).catch(() => null),
   };
 }

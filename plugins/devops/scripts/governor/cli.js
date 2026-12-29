@@ -200,7 +200,7 @@ function run(argv, out = (s) => process.stdout.write(`${s}\n`)) {
       S.writeJson(p.control, { ...S.readJson(p.control, {}), stopAt: now });
       const st = S.readState(p);
       const running = st && S.isAlive(st.pid) && now - (st.heartbeat || 0) < loadConfig(p).admission.staleMs;
-      if (!running && st && (st.throttles || []).length) {
+      if (!running && st && ((st.throttles || []).length || (st.yielded || []).length)) {
         // No watcher to drain them: a revert-only watcher takes the lock, reverses the records and exits.
         const { spawnSync } = require('child_process');
         spawnSync(process.execPath, [require('path').join(__dirname, 'watcher.js'), '--revert-only'], { stdio: 'ignore', windowsHide: true, timeout: 120000 });
@@ -216,6 +216,7 @@ function run(argv, out = (s) => process.stdout.write(`${s}\n`)) {
       out(JSON.stringify({
         enabled: cfg.enabled, watcher: alive ? `running (pid ${st.pid}, v${st.version})` : 'not running',
         manual: Boolean(S.readJson(p.control, {}).manual), pressure: st && st.pressure, priorityBy: st && st.priorityBy,
+        yielding: ((st && st.yielded) || []).length,
         throttles: ((st && st.throttles) || []).map((t) => ({ job: t.jobId, name: t.name, level: t.level === 2 ? 'paused' : 'capped', resources: t.resources, requeue: t.requeue || undefined })),
         queue: Q.list(p.queue).length, sys: st && st.sys,
       }, null, 2));
