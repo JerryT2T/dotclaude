@@ -39,7 +39,8 @@ Run them from the project's directory (or pass `--cwd <dir>`). The script
 validates key and value and refuses anything else — never edit the JSON by
 hand. Confirm the change in one line with the new effective value.
 
-The Home pane (Einstellungen → devops-Einstellungen) covers the boolean keys that are not `globalOnly` (not `apiCredit.contextEditing`; `frustratedMode.suggest` only where its feature is on) as An/Aus switches for a chosen project; Erbt/Projekt/Global = `unset --project` / `set --project` / `set --global`. It reads `list --json --scopes` (adds each file's own values). Settings of the user rather than of a project have their own rows above it (Browser, Ausgabestil, API-Guthaben, Abschlusskarte): "kleine Karte", "Antwort nur als Text" → `set card.size minimal --global`, never asked for a scope.
+The Home pane (Einstellungen → devops-Einstellungen) covers the boolean keys that are not `globalOnly` (not `apiCredit.contextEditing`; `frustratedMode.suggest` only where its feature is on) as An/Aus switches for a chosen project; Erbt/Projekt/Global = `unset --project` / `set --project` / `set --global`. It reads `list --json --scopes` (adds each file's own values).
+Settings of the user rather than of a project have their own rows above it (Browser, Ausgabestil, API-Guthaben, Abschlusskarte): "kleine Karte", "Antwort nur als Text" → `set card.size minimal --global`, never asked for a scope.
 
 ## devops ausschalten (opt-out)
 
