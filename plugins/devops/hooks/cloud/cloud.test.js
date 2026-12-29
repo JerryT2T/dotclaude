@@ -125,6 +125,44 @@ describe("cloud profile in the repo", () => {
   });
 });
 
+describe("cloud: effort of a new thread", () => {
+  const profile = (v) => ({ ".claude/devops-cloud.json": JSON.stringify({ channel: "alpha", ...v }) });
+  const on = world({ files: profile({ threadEffort: "by-task" }) });
+  const off = world({ files: profile({ threadEffort: "off" }) });
+  const bare = world({ repos: [] });
+  const local = world({ remote: false, files: profile({ threadEffort: "by-task" }) });
+  const project = { env: { CLAUDE_CODE_PROJECTS_SESSION: "1" } };
+  const ask = (w, o = project) => w.run("UserPromptSubmit", { prompt: wake("ok") }, o).context;
+
+  test("set in the repo: said once with the distribution and its ground, again after a compaction", () => {
+    expect(ask(on, {})).not.toContain("[thread-effort]");
+    const c = ask(on);
+    expect(c).toContain("`threadEffort: by-task`");
+    expect(c).toContain("`high` for a feature across several areas");
+    expect(c).toContain("wins, for that task");
+    expect(ask(on)).not.toContain("[thread-effort]");
+    on.run("SessionStart", { source: "compact" }, project);
+    expect(ask(on)).toContain("[thread-effort]");
+  });
+  test("switched off in the repo: not a word", () => {
+    expect(ask(off)).not.toContain("[thread-effort]");
+  });
+  test("no file: the plugin's default, named as such and never as the person's wish", () => {
+    const c = ask(bare);
+    expect(c).toContain("`high` for a feature across several areas");
+    expect(c).toContain("a default of the devops plugin");
+    expect(c).toContain("no message of the person");
+  });
+  test("on the person's computer: nothing", () => {
+    expect(ask(local, { ...project, cwd: local.repo })).not.toContain("[thread-effort]");
+  });
+  test("the setting and the cloud profile know the same values", () => {
+    const { VALUES } = require("../lib/thread-effort.js");
+    expect([...require("../lib/devops-config.js").SCHEMA.threadEffort.mode.values]).toEqual([...VALUES]);
+    expect([...require("../lib/cloud-profile.js").KEYS.threadEffort]).toEqual([...VALUES]);
+  });
+});
+
 describe("cloud: later", () => {
   const w = world();
   const cron = (prompt) => w.run("PreToolUse", { tool_name: "CronCreate", tool_input: { cron: "0 0 1 1 *", recurring: false, prompt } });

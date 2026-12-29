@@ -28,6 +28,7 @@
  *     issueStatusSent      post.flow.completion — issue-status rules in context
  *     workspaceRuleSent    ss.git.check — workspace rule text in context
  *     cloudRulesSent       ss.cloud.rules — cloud block in context
+ *     threadEffortSent     prompt.cloud.state — thread effort line in context
  *     orphanNudgeShown     ss.orphan.nudge — shown in this session
  *     answerReemit         stop.flow.guard #757 — answer re-emit asked
  *

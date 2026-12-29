@@ -2,9 +2,9 @@
 'use strict';
 /**
  * @script cloud-profile
- * @version 0.1.0
+ * @version 0.2.0
  * @plugin devops
- * @description Writes this computer's channel, delegation, language and thread location into
+ * @description Writes this computer's channel, delegation, language, thread location and thread effort into
  *   the repo (`.claude/devops-cloud.json`, hooks/lib/cloud-profile.js), so cloud threads of
  *   that repo behave like the computer. On request only, never by a hook.
  *
@@ -32,6 +32,9 @@ function localValues({ home = os.homedir(), root } = {}) {
   const lang = require('../hooks/lib/locale').configuredLocale({ home });
   if (lang) out.language = lang;
   out.threadLocation = require('../hooks/lib/thread-location').read({ home, cwd: root }).global;
+  // Only a value the person set: the default needs no file.
+  const config = require('../hooks/lib/devops-config').load(root, { home });
+  if (config.sources['threadEffort.mode'] === 'global') out.threadEffort = config.values.threadEffort.mode;
   return P.clean(out);
 }
 

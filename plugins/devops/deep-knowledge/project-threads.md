@@ -12,7 +12,7 @@ A project has one coordinator (the project chat) and threads that do the work. O
 |---|---|---|
 | Thread on this computer ("Work locally") | a Claude Code session here, started over Remote Control, in ONE folder the person picked (may be a non-repo parent folder; several threads may share it) | yes: hooks, MCP server, skills and settings of this machine (measured 2026-11-21) |
 | Cloud thread | a cloud container, own clone and branch | only when the plugin is enabled for the claude.ai account (claude.ai > Plugins; a project has no Plugins tab). Per the official doc a cloud thread loads the repo's `CLAUDE.md`, `.claude/CLAUDE.md`, root `.claude/rules/`, skills, agents and commands (with exceptions), but runs no repo hooks and loads no `.mcp.json` servers. The hooks and the MCP server of the account's devops copy do run (measured 2026-12-26), § Cloud container |
-| Coordinator (project chat) | a cloud session | no. It gets the project instructions (Project settings > Memory, 16,000 characters) and nothing from this machine |
+| Coordinator (project chat) | a cloud session | its hook texts arrive when the plugin is enabled for the claude.ai account (reported by a coordinator 2026-12-29, not measured; earlier it loaded none, so nothing essential relies on it). Otherwise it gets the project instructions (Project settings > Memory, 16,000 characters) and nothing from this machine |
 
 What a cloud thread needs without the plugin comes from the repo: `.claude/rules/devops.md` (`scripts/cloud-rules.js`; a new repo gets it with project setup; in an established one `ship_preflight` reports it missing and it lands in its own commit) and the rules do-learn stores under `.claude/rules/` (`skills/do-learn/deep-knowledge/routing-details.md`).
 
@@ -23,7 +23,7 @@ What a cloud thread needs without the plugin comes from the repo: `.claude/rules
 | Topic | What holds | Code |
 |---|---|---|
 | Repository | the session starts in the folder above the clone: hooks and MCP tools go to the clone; several clones → the touched file decides, nothing is guessed | `environment.js`, `dispatch.js` |
-| Settings | the home folder is empty: channel, delegation, language, thread location come from `.claude/devops-cloud.json` in the repo, written on the computer with `scripts/cloud-profile.js write`; in a container the settings scripts write what the file supports (language, delegation, thread location) and refuse the rest | `hooks/lib/cloud-profile.js` |
+| Settings | the home folder is empty: channel, delegation, language, thread location, thread effort come from `.claude/devops-cloud.json` in the repo, written on the computer with `scripts/cloud-profile.js write`; in a container the settings scripts write what the file supports (language, delegation, thread location, thread effort) and refuse the rest | `hooks/lib/cloud-profile.js` |
 | Rules of the place | one `[cloud]` block at every session start (questions, waiting, pushing, GitHub, UI, computer) | `ss.cloud.rules` |
 | Wake-up | the container is replaced after about 10 to 15 idle minutes and takes every cron with it. `send_later` survives, but is refused in a thread linked to the computer: then nothing wakes it and no reply promises that. A far timer of a devops skill is refused, `wakeId=` makes a wake count once | `hooks/lib/cloud-wake.js` |
 | GitHub | GraphQL answers 403. Plugin code goes through `scripts/lib/gh.js`, skills through `scripts/gh-rest.js` (arguments and JSON of gh). An error is unknown, never "nothing found" | `scripts/gh-rest.js` |
@@ -37,7 +37,7 @@ What a cloud thread needs without the plugin comes from the repo: `.claude/rules
 
 ## Local threads first
 
-Where a thread runs is the coordinator's choice, and the coordinator loads no plugin, so nothing on this machine can force it. The plugin works the three places it does reach, none of them with a device name or path:
+Where a thread runs is the coordinator's choice, so nothing on this machine can force it. The plugin works the three places it does reach, none of them with a device name or path:
 
 - **Coordinator:** the `local-first` block of the project instructions text (`project-instructions-snippet.md`, § Where threads run below) says "work locally first": start each thread with "Work locally" on an online device whose connected folder holds the project's repository, looked up each time; the cloud only when the person asks for it, picks it, or no such device is online. It replaces a per-project instruction that names a fixed PC and folder.
 - **Cloud thread:** the managed `.claude/rules/devops.md` (§ Where a thread runs) loads with or without the plugin; with `CLAUDE_CODE_REMOTE=true` and a wake prompt the thread says in its first reply that it runs in the cloud, then does the work. It asks the coordinator for local threads only when the project instructions carry no "Where threads run" block: with one, the cloud was chosen.
@@ -72,6 +72,14 @@ Limits, not to be claimed away:
 - Whether the coordinator knows before a start that the computer is on is not documented.
 - A local thread runs only while the computer is awake with Remote Control on, needs Claude Code v2.1.280 or newer, and is unavailable while "Require trusted devices" is on. A local thread does not load the project's memory files.
 - The plugin cannot read the project instructions, so the outdated-block hint is only as good as the model's look into its own context.
+
+## Effort of a new thread
+
+The coordinator starts threads with `start_thread`; its `effort` field is meant only for an effort the person asked for, so every thread started at the model's default. The setting `threadEffort.mode` (default `by-task`) closes that gap: `prompt.cloud.state` says the distribution (`hooks/lib/thread-effort.js`, the one source) at the first prompt of a cloud project session and again after a compaction. Not at the session start: that reply is at its size limit.
+
+It works in every project without a file in the repo. The line says what it is: a default of the plugin, or, when the repo's `.claude/devops-cloud.json` carries `threadEffort: by-task`, a setting made there. It never claims a message of the person. `off` in that file (on any clone in reach) silences it. Needs devops enabled for the claude.ai account and synced to a version that has this.
+
+Not enforced and not observed live yet: whether the coordinator follows a plugin default, given that its tool asks for the person's wish.
 
 ## What differs in a thread
 

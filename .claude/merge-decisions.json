@@ -1,6 +1,18 @@
 {
   "version": 1,
   "aspects": {
+    ".claude/devops-cloud.json›profile›threadEffort": [
+      {
+        "ship": "claude/project-thread-qmmou4",
+        "by": "Claude (additive edit)",
+        "value": "threadLocation kept unchanged, threadEffort key added after it",
+        "decided": true,
+        "at": "2026-12-29T15:17:48.109Z",
+        "hunks": [
+          "3cf36355057c"
+        ]
+      }
+    ],
     ".claude/rules/devops.md›Result format›number of points": [
       {
         "ship": "#1219",
@@ -820,6 +832,18 @@
         ]
       }
     ],
+    "plugins/devops/deep-knowledge/devops-config.md›Scope›cloud-stored keys": [
+      {
+        "ship": "claude/project-thread-qmmou4",
+        "by": "Claude (additive edit)",
+        "value": "threadLocation.default kept, threadEffort.mode named next to it",
+        "decided": true,
+        "at": "2026-12-29T15:17:48.109Z",
+        "hunks": [
+          "2aff76c23375"
+        ]
+      }
+    ],
     "plugins/devops/deep-knowledge/devops-config.md›threadLocation.default›meaning": [
       {
         "ship": "claude/project-thread-mnf2w0",
@@ -1108,6 +1132,18 @@
         "at": "2026-12-06T22:09:05.994Z",
         "hunks": [
           "1e3e6896b7f1"
+        ]
+      }
+    ],
+    "plugins/devops/deep-knowledge/project-threads.md›coordinator row, settings row, local-first intro›wording": [
+      {
+        "ship": "claude/project-thread-qmmou4",
+        "by": "Claude (doc update)",
+        "value": "thread effort added; 'loads no plugin' replaced by the 2026-12-29 report that hook texts arrive",
+        "decided": true,
+        "at": "2026-12-29T15:17:48.109Z",
+        "hunks": [
+          "ce46451fb643"
         ]
       }
     ],

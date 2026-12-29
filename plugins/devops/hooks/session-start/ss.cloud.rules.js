@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
  * @hook ss.cloud.rules
- * @version 0.3.0
+ * @version 0.4.0
  * @event SessionStart
  * @plugin devops
  * @description Cloud container only (manifest `only: "cloud"`): what the skills and docs, written
  *   for the person's computer, mean here. One block instead of a cloud case in every skill.
  *   A resume keeps the context, so the unchanged block is not repeated there; a compaction
- *   drops it, so there it comes again.
+ *   drops it, so there it comes again; so does the thread effort line (prompt.cloud.state).
  */
 
 const path = require('path');
@@ -41,6 +41,7 @@ if (require.main === module) {
     if (E.isCloud()) require('../lib/hook-input').runHook((hook) => {
       const context = rules({ thread: E.isProjectSession() });
       const turnState = require('../lib/turn-state');
+      if (hook.source !== 'resume') try { turnState.set(hook.session_id, 'threadEffortSent', ''); } catch { /* said once is fine */ }
       if (hook.source === 'resume' && turnState.get(hook.session_id, 'cloudRulesSent') === context) return null;
       try { turnState.set(hook.session_id, 'cloudRulesSent', context); } catch { /* the block comes once more */ }
       return { context };
