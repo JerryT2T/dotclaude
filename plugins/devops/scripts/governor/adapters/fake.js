@@ -29,6 +29,8 @@ function createFakeAdapter(opts = {}) {
       applied.delete(key);
       return true;
     },
+    async yieldPriority(on, pids) { calls.push(['yield', on, pids.map((x) => x.pid)]); return opts.yieldChanged ? opts.yieldChanged(on, pids) : pids.map((x) => ({ pid: x.pid, cls: 32 })); },
+    ...(opts.msysTable ? { async msysTable(root) { calls.push(['msys', root]); return opts.msysTable(root); } } : {}),
     async notify(title, text) { calls.push(['notify', title, text]); return { shown: true }; },
   };
   return adapter;
