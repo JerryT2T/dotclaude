@@ -7,13 +7,13 @@ permissions:
 jobs:
   shard6:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       max-parallel: 6
       matrix:
         code: [fix, old]
-        n: [1, 2, 3, 4, 5]
+        n: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,4 +32,15 @@ jobs:
       - env:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
-        run: npx vitest run --shard=6/8
+        shell: bash
+        run: |
+          # Many processes that live a few seconds: freed pids are handed out again and stay alive.
+          node -e 'const {spawn}=require("child_process");setInterval(()=>{for(let i=0;i<3;i++)spawn("ping",["-n","9","127.0.0.1"],{stdio:"ignore"})},250)' &
+          bad=0
+          end=$((SECONDS+840))
+          n=0
+          while [ $SECONDS -lt $end ]; do
+            n=$((n+1))
+            npx vitest run plugins/devops/scripts/git-sync.faults.test.js -t "it stays open" > out.txt 2>&1 || { bad=$((bad+1)); grep -m1 "AssertionError" out.txt; }
+          done
+          echo "RESULT ${{ matrix.code }}: $bad of $n failed"
