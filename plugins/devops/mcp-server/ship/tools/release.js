@@ -13,7 +13,7 @@ import { beatShipTurns } from "../lib/ship-turn.js";
 import { channelFields } from "../lib/channel-state.js";
 import { classifyFailedChecks } from "../lib/ci-account-limits.js";
 import { restoreWorkflows, stillCovered, resumedLine } from "../lib/ci-workflow-guard.js";
-import { quotaKey as accountQuotaKey, repoKey as originRepoKey, readDisabled, readRecord, recordBlock, setDecision, revokeDecision, clearRecord, describeRecord, DECISIONS, MINUTES_KIND } from "../lib/ci-quota.js";
+import { quotaKey as accountQuotaKey, repoKey as originRepoKey, readDisabled, readRecord, recordBlock, setDecision, revokeDecision, clearRecord, mayEndBlock, describeRecord, DECISIONS, MINUTES_KIND } from "../lib/ci-quota.js";
 import { detectRepoMode, probeTimeoutError } from "../lib/repo-mode.js";
 import { remoteTagExists, parseLsRemoteTagOutput } from "../lib/remote-tags.js";
 import { pruneMergedSubBranches } from "../lib/sub-branches.js";
@@ -1116,7 +1116,8 @@ export async function handler(params) {
         // A check ran for real again (not a minutes block) — the block is over.
         // This PR's checks ran over main incl. every ship merged without CI —
         // that is the catch-up; nothing is left to re-run by hand.
-        if (quotaStore(() => clearRecord(quotaKey), false)) {
+        // A public repo's checks need no minutes and prove nothing for the account (#1446).
+        if (quotaStore(() => mayEndBlock(cwd, quotaKey) && clearRecord(quotaKey), false)) {
           quotaNote = { quotaCleared: true };
           reenableRecordedWorkflows(cwd, result, {}); // best effort; the next ship's sweep retries
         }

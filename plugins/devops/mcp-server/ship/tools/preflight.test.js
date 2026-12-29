@@ -66,6 +66,7 @@ vi.mock("../lib/ci-workflow-guard.js", async (importOriginal) => ({
   ...(await importOriginal()),
   sweepOverdue: vi.fn(() => ({ restored: [], failed: [] })),
   pauseWorkflows: vi.fn(() => ({ disabled: 0, total: 0, errors: [] })),
+  unrecordedDisabled: vi.fn(() => []),
 }));
 
 vi.mock("../lib/github.js", () => ({
@@ -492,6 +493,14 @@ describe("ship_preflight — #949 pause doomed workflows", () => {
     expect(result.warnings).toContain("3 Workflows in o/old wieder aktiviert");
     expect(result.warnings.some((w) => /o\/bad.*nicht wieder aktiviert.*502/.test(w))).toBe(true);
     expect(result.workflowGuard.reenableFailed).toHaveLength(1);
+    expect(result.ready).toBe(true);
+  });
+
+  test("a workflow that is off without a record is named, never enabled (#1446)", async () => {
+    guardLib.unrecordedDisabled.mockReturnValueOnce([{ id: 7, name: "CI", path: ".github/workflows/ci.yml" }]);
+    const result = await handler({ cwd: CWD });
+    expect(result.workflowGuard.handDisabled).toEqual({ repo: "o/r", workflows: [{ id: 7, name: "CI", path: ".github/workflows/ci.yml" }] });
+    expect(result.warnings.some((w) => /o\/r: CI/.test(w))).toBe(true);
     expect(result.ready).toBe(true);
   });
 

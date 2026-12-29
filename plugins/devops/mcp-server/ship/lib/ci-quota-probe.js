@@ -12,7 +12,8 @@
  *     then runs the FULL local suite, ship_release skips the long CI wait and
  *     merges only with a green full local run on HEAD's tree.
  *   healthy   → a run newer than a recorded block started normally: the block
- *     is cleared, CI comes back on its own.
+ *     is cleared, CI comes back on its own. Only a private repo's run counts
+ *     for the account: a public one needs no minutes (#1446).
  *   unknown   → anything else (gh missing, offline, no runs, API error):
  *     never a block. Fail soft.
  *
@@ -22,7 +23,7 @@
 
 import { execFileSync } from "node:child_process";
 import { classifyAnnotations } from "./ci-account-limits.js";
-import { quotaKey, readRecord, recordBlock, clearRecord, readProbe, writeProbe, MINUTES_KIND } from "./ci-quota.js";
+import { quotaKey, readRecord, recordBlock, clearRecord, mayEndBlock, readProbe, writeProbe, MINUTES_KIND } from "./ci-quota.js";
 
 function ghApi(path, cwd) {
   const raw = execFileSync("gh", ["api", path], {
@@ -77,7 +78,7 @@ export function classifyRuns(api, { branch } = {}) {
 /**
  * Probe, record/clear the block, cache the verdict. Never throws.
  * @param {string} cwd
- * @param {{ api?: Function, force?: boolean, branch?: string, now?: number, file?: string, key?: string }} [o]
+ * @param {{ api?: Function, force?: boolean, branch?: string, now?: number, file?: string, key?: string, remoteUrl?: string }} [o]
  * @returns {{ status: string, cached?: boolean, recorded?: boolean, cleared?: boolean, reason?: string }}
  */
 export function probeCiQuota(cwd, o = {}) {
@@ -101,7 +102,9 @@ export function probeCiQuota(cwd, o = {}) {
     } else if (verdict.status === "healthy") {
       const rec = readRecord(key, { now, file: o.file });
       // Only a run started AFTER the block was detected proves CI is back.
-      if (rec && Date.parse(verdict.createdAt) > Date.parse(rec.detectedAt)) out.cleared = clearRecord(key, { file: o.file });
+      if (rec && Date.parse(verdict.createdAt) > Date.parse(rec.detectedAt) && mayEndBlock(cwd, key, { api, remoteUrl: o.remoteUrl })) {
+        out.cleared = clearRecord(key, { file: o.file });
+      }
     }
     writeProbe(key, verdict, { now, file: o.file });
     return out;

@@ -2,9 +2,9 @@ import { describe, test, expect, beforeEach, afterEach } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { recordBlock, setDecision, readDisabled, recordDisabled, revokeDecision } from "./ci-quota.js";
+import { recordBlock, setDecision, readDisabled, recordDisabled, revokeDecision, clearRecord } from "./ci-quota.js";
 import {
-  triggersOf, runsOnOf, runsSelfHosted, pickDoomed, pauseWorkflows, restoreWorkflows, sweepOverdue, overdueRepos, pausedLine, resumedLine,
+  triggersOf, runsOnOf, runsSelfHosted, pickDoomed, pauseWorkflows, restoreWorkflows, sweepOverdue, overdueRepos, unrecordedDisabled, pausedLine, resumedLine,
 } from "./ci-workflow-guard.js";
 
 const NOW = Date.parse("2026-10-29T10:00:00Z");
@@ -222,5 +222,40 @@ describe("restoreWorkflows / sweepOverdue", () => {
     recordDisabled("o/r", { ids: [{ id: 1, name: "test", path: "p" }], until: UNTIL, now: NOW, file });
     const { gh } = fakeGh(base());
     expect(sweepOverdue({ gh, file, now: NOW }).restored).toHaveLength(1);
+  });
+});
+
+describe("unrecordedDisabled (#1446)", () => {
+  const off = () => repoOf([
+    W(1, "ci", "disabled_manually", "on: pull_request"),
+    W(2, "recorded", "disabled_manually", "on: push"),
+    W(3, "nightly", "disabled_manually", "on:\n  schedule:\n    - cron: '0 0 * * *'"),
+    W(4, "live", "active", "on: push"),
+  ]);
+  const opts = (gh, now = NOW) => ({ gh, file, now });
+
+  test("during and after a pause: only the unrecorded one, once, and nothing is enabled", () => {
+    const { gh, calls } = fakeGh({ "o/r": off() });
+    recordBlock("o", { file, now: NOW, resetAt: UNTIL });
+    recordDisabled("o/r", { ids: [{ id: 2, name: "recorded", path: "p" }], until: UNTIL, state: "disabled", now: NOW, file });
+    expect(unrecordedDisabled("o/r", opts(gh)).map((w) => w.name)).toEqual(["ci"]);
+    expect(unrecordedDisabled("o/r", opts(gh))).toEqual([]);
+    expect(mutations(calls)).toEqual([]);
+  });
+
+  test("still named after the block was cleared, no longer long after the reset", () => {
+    recordBlock("o", { file, now: NOW, resetAt: UNTIL });
+    clearRecord("o", { file });
+    const late = Date.parse(UNTIL) + 60 * 86_400_000;
+    expect(unrecordedDisabled("o/r", opts(fakeGh({ "o/r": off() }).gh, late))).toEqual([]);
+    expect(unrecordedDisabled("o/r", opts(fakeGh({ "o/r": off() }).gh, Date.parse(UNTIL) + 86_400_000))).toHaveLength(2);
+  });
+
+  test("no pause: GitHub is not even asked; a public repo is left alone", () => {
+    const none = fakeGh({ "o/r": off() });
+    expect(unrecordedDisabled("o/r", opts(none.gh))).toEqual([]);
+    expect(none.calls).toEqual([]);
+    recordBlock("o", { file, now: NOW, resetAt: UNTIL });
+    expect(unrecordedDisabled("o/r", opts(fakeGh({ "o/r": { ...off(), private: false } }).gh))).toEqual([]);
   });
 });
