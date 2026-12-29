@@ -6,7 +6,7 @@ vi.mock("node:child_process", () => ({
 }));
 
 import { execSync, execFileSync } from "node:child_process";
-import { createPR, mergePR, findExistingPR, watchPRChecks, isTransientProbeError, DEFAULT_CHECKS_TIMEOUT_SEC, deleteRemoteBranch, markPRReady, readPRForLand, landEligibility, restMode, resetRestMode } from "./github.js";
+import { createPR, mergePR, findExistingPR, watchPRChecks, isTransientProbeError, DEFAULT_CHECKS_TIMEOUT_SEC, deleteRemoteBranch, markPRReady, readPRForLand, landEligibility, restMode, resetRestMode, workflowRunActive } from "./github.js";
 
 // The GraphQL (`gh pr …`) path is the default; a cloud session (CLAUDE_CODE_REMOTE) or a GraphQL 403 switches to REST (#1202).
 const ENV_KEYS = ["CLAUDE_CODE_REMOTE", "DEVOPS_GH_REST"];
@@ -591,6 +591,22 @@ describe("watchPRChecks", () => {
 
 // #442 — the remote head of a worktree ship is deleted after the merge by a
 // REST ref delete (no local checkout involved), falling back to git push.
+describe("workflowRunActive", () => {
+  test("a waiting or running run of the commit counts, a finished one and no answer do not", () => {
+    const runs = (...st) => execFileSync.mockReturnValueOnce(JSON.stringify({ workflow_runs: st.map((status) => ({ status })) }));
+    runs("pending");
+    expect(workflowRunActive("ci-suite.yml", "abc", {})).toBe(true);
+    expect(execFileSync.mock.calls[0][1].join(" ")).toContain("workflows/ci-suite.yml/runs?head_sha=abc");
+    runs("completed", "in_progress");
+    expect(workflowRunActive("ci-suite.yml", "abc", {})).toBe(true);
+    runs("completed");
+    expect(workflowRunActive("ci-suite.yml", "abc", {})).toBe(false);
+    execFileSync.mockImplementationOnce(() => { throw new Error("HTTP 404"); });
+    expect(workflowRunActive("ci-suite.yml", "abc", {})).toBe(false);
+    expect(workflowRunActive("ci-suite.yml", "", {})).toBe(false);
+  });
+});
+
 describe("deleteRemoteBranch (#442)", () => {
   test("a branch GitHub deleted itself counts as deleted, an unreadable origin does not", () => {
     const fail = (text) => () => { throw new Error(text); };

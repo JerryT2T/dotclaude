@@ -7,7 +7,7 @@ import { z } from "zod";
 import { execFileSync } from "node:child_process";
 import { gitArgs, gitTry, currentBranch, headShort, dirtyState, isWorktree, isRebasedOnto, fileOverlap, syncLocalBranch, treeOf, detectDefaultBranch, NETWORK_TIMEOUT } from "../lib/git.js";
 import { foreignTip, trackRemoteBranch } from "../lib/remote-branch.js";
-import { getRemoteTagRest, createPR, mergePR, findExistingPR, watchPRChecks, deleteRemoteBranch, markPRReady, DEFAULT_CHECKS_TIMEOUT_SEC } from "../lib/github.js";
+import { getRemoteTagRest, createPR, mergePR, findExistingPR, watchPRChecks, deleteRemoteBranch, markPRReady, workflowRunActive, DEFAULT_CHECKS_TIMEOUT_SEC } from "../lib/github.js";
 import { acquireLandingLock, LANDING_LOCK_TTL_MS, LANDING_LOCK_HEARTBEAT_MS } from "../lib/landing-lock.js";
 import { beatShipTurns } from "../lib/ship-turn.js";
 import { channelFields } from "../lib/channel-state.js";
@@ -61,6 +61,7 @@ export function shipFullSuiteVia(params) {
 
 /** The CI aggregator job that vouches for the full suite (.github/workflows/ci-suite.yml). */
 export const CI_SUITE_CHECK = "suite";
+const CI_SUITE_WORKFLOW = "ci-suite.yml";
 
 function envMs(name, dflt) {
   const n = parseInt(process.env[name] ?? "", 10);
@@ -1061,15 +1062,28 @@ export async function handler(params) {
         const watchedMs = registerFrom - checksStartedAt;
         const suiteMissing = (r) => (r.status === "passed" || r.status === "no-checks") &&
           !(r.checks || []).some((c) => c && c.name === CI_SUITE_CHECK);
+        // Past the grace a suite run GitHub still holds is waited for as long as any check: the release push
+        // queued behind the running suite of the push before it for 11 min, the grace ended 23 s too early
+        // and a local full run started beside the user's game (2026-12-29).
+        const headSha = gitTry(["rev-parse", "HEAD"], opts)?.trim();
+        const lastCall = Math.max(deadline, checksStartedAt + checksTimeoutSec * 1000);
+        const suiteQueued = () => workflowRunActive(CI_SUITE_WORKFLOW, headSha, opts);
         let registerMs = 0;
-        while (suiteMissing(checkResult) && Date.now() < deadline) {
-          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.min(stepMs, Math.max(1, deadline - Date.now())));
+        while (suiteMissing(checkResult) && (Date.now() < deadline || (Date.now() < lastCall && suiteQueued()))) {
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.min(stepMs, Math.max(1, lastCall - Date.now())));
           lock.refresh();
           registerMs = Date.now() - registerFrom;
           const left = Math.max(30, Math.ceil((checksTimeoutSec * 1000 - watchedMs) / 1000));
           checkResult = watchPRChecks(pr.number, opts, { timeoutSec: left, noChecksGraceMs: 0, onTick });
         }
         if (registerMs > 0) result.suiteRegistrationWaitMs = Date.now() - checksStartedAt;
+        // Still queued at the very end: a timeout like any other check, never a reason to test locally.
+        if (suiteMissing(checkResult) && suiteQueued()) {
+          checkResult = {
+            status: "timeout", checks: checkResult.checks || [], failed: [], pending: [{ name: CI_SUITE_CHECK }],
+            error: `The "${CI_SUITE_CHECK}" run still waits in GitHub's queue after ${Math.round((Date.now() - checksStartedAt) / 1000)} s`,
+          };
+        }
       }
       // A red check caused by a GitHub account limit (Actions minutes,
       // artifact storage quota) says nothing about the code. ci-account-limits

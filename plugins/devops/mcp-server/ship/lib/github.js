@@ -731,6 +731,19 @@ export function isTransientProbeError(message) {
 }
 
 /**
+ * Is a run of workflow `file` for commit `sha` still waiting or running? GitHub registers no check for a run
+ * that waits (its concurrency group is taken, no runner is free), so the check list cannot tell it from a
+ * workflow that never started. false also when GitHub does not answer: the caller goes on as without a run.
+ */
+export function workflowRunActive(file, sha, opts) {
+  if (!sha) return false;
+  try {
+    const raw = gh(["api", `repos/{owner}/{repo}/actions/workflows/${file}/runs?head_sha=${sha}&per_page=20`], opts);
+    return (JSON.parse(raw).workflow_runs || []).some((r) => r && r.status !== "completed");
+  } catch { return false; }
+}
+
+/**
  * Watch a PR's CI checks until they complete, fail, or timeout.
  *
  * One polling loop for both transports. It keeps waiting while checks are pending and none
