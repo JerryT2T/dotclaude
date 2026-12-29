@@ -364,16 +364,16 @@ describe("Claude's own steps", () => {
   });
 
   test("the countdown follows Claude's estimate, then its real pace, and never claims to be exact", () => {
-    const p = page({ plan: [own("1", { secs: 30 }), own("2", { secs: 60 }), step("3", { why: "login", hold: true })] });
+    const at = Date.now(); // a clock that only moves when the test says so
+    const p = page({ now: at, plan: [own("1", { secs: 30 }), own("2", { secs: 60 }), step("3", { why: "login", hold: true })] });
     const time = () => cells(p)[2];
     expect(time()).toBe("Du bist dran in|~1:30");
-    const at = Date.now();
     p.w.Date.now = () => at + 60_000; // twice as long as thought
     MARK(p, "2");
-    expect(time()).toMatch(/~(2:0[0-3]|1:59)$/);
+    expect(time()).toBe("Du bist dran in|~2:00");
     p.w.Date.now = () => at + 60_000 + 110_000;
     MARK(p, "2");
-    expect(time()).toMatch(/~0:(09|10)$/);
+    expect(time()).toBe("Du bist dran in|~0:10");
     p.w.Date.now = () => at + 60_000 + 130_000;
     MARK(p, "2");
     expect(time()).toBe("Du bist dran in|gleich");
