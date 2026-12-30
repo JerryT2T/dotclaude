@@ -2,7 +2,8 @@
 import { expect, test } from 'claude-code/testing'
 
 import { agoText, batchPrompt, bedFrom, cleanupAllPrompt, sessionKind, bedLines, bedText, cleanupFrom, prereqSummary, homeModel, infoTiles, isBatchTitle, kindOf, needsConfirm, paceWord, projectOf, ringSvgSource, ringsFrom, resetText, sessionsFrom } from './home'
-import { cardSizeFrom, cardSizeLabel, apiCreditFrom, apiCreditLabel, barLabel, barPct, bedChipSvg, bedControl, bedSvg, costDetail, costShare, newestOf, offText, pctText, prereqWord, signedPct, signedTokens, statModel, styleFrom, styleLabel, tourDone, TOUR_STEPS } from './home'
+import { pcUsageFrom } from './format'
+import { cardSizeFrom, cardSizeLabel, apiCreditFrom, apiCreditLabel, barLabel, barPct, bedChipSvg, bedControl, bedSvg, costDetail, costShare, memText, newestOf, offText, pcBasis, pcDetail, pcPct, pctText, prereqWord, signedPct, signedTokens, spanText, statModel, styleFrom, styleLabel, tourDone, TOUR_STEPS } from './home'
 import { blankLabel, chipSvg, deepLinkCommands, gearSvg, refreshSvg, scopeText, switchSvg, textSvg } from './home'
 import { SETTING_ROWS, settingArgs, settingScope, settingsFrom } from './home'
 import { browserNote, browsersFrom, prereqRows, THREAD_REQUEST_NOTE, threadCopyFrom, threadCopyNote, threadMeaning, threadProjectLabel, threadProjectName, threadsFrom, versionAtLeast, versionFrom } from './home'
@@ -449,4 +450,27 @@ test('home settings: scope mapping and the arguments a press sends', () => {
   expect(settingArgs('cleanup.autoClean', m['cleanup.autoClean'], { scope: 'inherit' })).toEqual([['unset', 'cleanup.autoClean', '--project']])
   expect(settingArgs('cleanup.autoClean', m['cleanup.autoClean'], { scope: 'global' })).toEqual([['set', 'cleanup.autoClean', 'true', '--global'], ['unset', 'cleanup.autoClean', '--project']])
   expect(settingArgs('cleanup.nudge', m['cleanup.nudge'], { scope: 'global' })).toEqual([['set', 'cleanup.nudge', 'false', '--global']])
+})
+
+test('home: Statistik says what devops costs the PC, open and closed apart, average and peak', () => {
+  const day = (over: object) => ({ ms: 3_600_000, runs: 0, cpu: 2 * 3_600_000, ram: 500 * 3_600_000, cpuMax: 12.5, cpuBy: 'guard', ramMax: 900, ramBy: 'mcp', groups: { guard: { cpu: 1.5 * 3_600_000, ram: 100 * 3_600_000 }, mcp: { cpu: 0.5 * 3_600_000, ram: 400 * 3_600_000 } }, ...over })
+  const now = Date.UTC(2026, 11, 30, 12)
+  const file = { v: 1, cores: 12, totalMB: 32690, days: {
+    '2026-12-23': { open: day({ cpuMax: 99 }) }, // eighth day back: out
+    '2026-12-24': { open: day({ cpu: 4 * 3_600_000, cpuMax: 38, cpuBy: 'ship' }) },
+    '2026-12-30': { open: day({}), closed: day({ ms: 60_000, runs: 1, cpu: 60_000 * 3, ram: 60_000 * 80, cpuMax: 6, cpuBy: 'jobs', ramMax: 120, groups: {} }) },
+  } }
+  const u = pcUsageFrom(file, now)!
+  expect(u.open).toMatchObject({ ms: 7_200_000, cpu: 3, cpuMax: 38, cpuBy: 'ship', ramMB: 500, ramMaxMB: 900 })
+  expect(u.open!.groups.map(g => g.id)).toEqual(['guard', 'mcp'])
+  expect(u.closed).toMatchObject({ runs: 1, cpu: 3, ramMB: 80, cpuMax: 6 })
+  expect(pcBasis(u.open!, true)).toBe('2 h gemessen · CPU-Spitze: Ship mit Build und Tests')
+  expect(pcBasis(u.closed!, false)).toBe('nur in einem geplanten Lauf, zusammen 1 min · CPU-Spitze: Geplante Läufe')
+  expect(pcDetail(u)[0]).toBe('Last-Wächter: Ø 1,5 % · 100 MB')
+  expect(pcDetail(u).join(' ')).toMatch(/12 Prozessor-Threads.*31,9 GB.*hochgerechnet.*Nicht enthalten: Claude Code selbst/)
+  // Nothing measured is no zero.
+  for (const none of [null, {}, { v: 2, days: {} }, { v: 1, days: {} }, { v: 1, days: { '2026-12-30': { open: { ms: 0 } } } }]) expect(pcUsageFrom(none, now)).toBeNull()
+  expect([pcPct(0), pcPct(0.004), pcPct(0.04), pcPct(2.94), pcPct(38.2)]).toEqual(['0,0 %', '< 0,01 %', '0,04 %', '2,9 %', '38 %'])
+  expect([memText(420.4), memText(1434)]).toEqual(['420 MB', '1,4 GB'])
+  expect([spanText(20_000), spanText(19 * 60_000), spanText(31 * 3_600_000)]).toEqual(['unter 1 min', '19 min', '31 h'])
 })

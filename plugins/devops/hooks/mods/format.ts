@@ -3,7 +3,7 @@
  * Every number shown comes from the arguments (engine events or files the
  * plugin's scripts already write), never from memory.
  */
-import type { AgentRow, Benefit, Budget, CardButton, CardView, CleanupHistory, Echo, Health, Hygiene, InfoData, Overhead, PlanStep, Progress, RunMarker, Ships, ShipView, TokenShare } from '../../types/index'
+import type { AgentRow, Benefit, Budget, CardButton, CardView, CleanupHistory, Echo, Health, Hygiene, InfoData, Overhead, PcSide, PcUsage, PlanStep, Progress, RunMarker, Ships, ShipView, TokenShare } from '../../types/index'
 
 export const LONG_RUN_MS = 120_000
 
@@ -2146,6 +2146,43 @@ export function shipsFrom(rows: ReadonlyArray<Record<string, unknown>>, now: num
     if (row.tool === 'ship_build' && row.outcome === 'blocked') stopped7++
   }
   return { branches7: shipped.size, reused7, repos7: repos.size, stopped7 }
+}
+
+/**
+ * What devops itself takes of this PC, last 7 UTC days (written by scripts/governor/usage.js: per day and state,
+ * `cpu` = % × ms, `ram` = MB × ms). null = nothing measured: not Windows, governor off, or a first start.
+ */
+export function pcUsageFrom(json: unknown, now: number): PcUsage | null {
+  const j = json as { v?: unknown; cores?: unknown; totalMB?: unknown; days?: Record<string, Record<string, any>> } | null
+  if (!j || j.v !== 1 || !j.days || typeof j.days !== 'object') return null
+  const from = new Date(now - 6 * 86_400_000).toISOString().slice(0, 10)
+  const side = (state: 'open' | 'closed'): PcSide | null => {
+    const s: PcSide = { ms: 0, runs: 0, cpu: 0, cpuMax: 0, cpuBy: '', ramMB: 0, ramMaxMB: 0, ramBy: '', groups: [] }
+    const groups: Record<string, { cpu: number; ramMB: number }> = {}
+    for (const [day, sides] of Object.entries(j.days!)) {
+      const d = day >= from && sides ? sides[state] : null
+      if (!d || !(numberOf(d.ms) > 0)) continue
+      s.ms += numberOf(d.ms)
+      s.runs += numberOf(d.runs)
+      s.cpu += numberOf(d.cpu)
+      s.ramMB += numberOf(d.ram)
+      if (numberOf(d.cpuMax) > s.cpuMax) { s.cpuMax = numberOf(d.cpuMax); s.cpuBy = String(d.cpuBy || '') }
+      if (numberOf(d.ramMax) > s.ramMaxMB) { s.ramMaxMB = numberOf(d.ramMax); s.ramBy = String(d.ramBy || '') }
+      for (const [g, v] of Object.entries((d.groups || {}) as Record<string, { cpu?: unknown; ram?: unknown }>)) {
+        const t = groups[g] || (groups[g] = { cpu: 0, ramMB: 0 })
+        t.cpu += numberOf(v.cpu)
+        t.ramMB += numberOf(v.ram)
+      }
+    }
+    if (!(s.ms > 0)) return null
+    s.cpu /= s.ms
+    s.ramMB /= s.ms
+    s.groups = Object.entries(groups).map(([id, v]) => ({ id, cpu: v.cpu / s.ms, ramMB: v.ramMB / s.ms })).sort((a, b) => b.cpu - a.cpu)
+    return s
+  }
+  const open = side('open')
+  const closed = side('closed')
+  return open || closed ? { cores: numberOf(j.cores), totalMB: numberOf(j.totalMB), open, closed } : null
 }
 
 const COMMA_LOCALES: readonly Locale[] = ['de', 'es', 'fr', 'pt']

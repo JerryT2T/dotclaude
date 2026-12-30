@@ -133,6 +133,7 @@ import {
   isActive,
   overheadFrom,
   parseJsonl,
+  pcUsageFrom,
   shipsFrom,
   tokenShareFrom,
   STATUS_GREEN,
@@ -341,6 +342,7 @@ const SHIP_LOG = '/.claude/ship-timings.jsonl'
 const TELEMETRY_LOG = '/.claude/devops-hook-telemetry.jsonl'
 const TELEMETRY_DAILY = '/.claude/devops-hook-telemetry-daily.json'
 const TOKEN_LOG = '/.claude/devops-token-log.jsonl'
+const PC_USAGE = '/.claude/governor/usage.json'
 /** The plugin's own MCP server, by its key in .mcp.json. */
 const MCP_SERVER = 'dotclaude'
 /** A green dot is re-checked against the MCP server this often (at a turn's start); a red one after every tool call. */
@@ -513,6 +515,7 @@ async function loadInfo($: EngineInterface): Promise<InfoData> {
     api: api === null ? null : apiFrom(parseJsonl(api), now),
     ships: ships === null ? null : shipsFrom(parseJsonl(ships), now),
     tokens: tokenLog === null ? null : tokenShareFrom(parseJsonl(tokenLog), now),
+    pc: pcUsageFrom(await readJson($, `${home}${PC_USAGE}`), now),
     version: manifest && typeof manifest.version === 'string' ? manifest.version : '',
     at: now,
   }

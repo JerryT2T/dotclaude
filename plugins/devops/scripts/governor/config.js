@@ -90,6 +90,7 @@ function paths(base = home()) {
     learned: path.join(base, 'learned.json'),
     control: path.join(base, 'control.json'),
     lock: path.join(base, 'watcher.lock'),
+    usage: path.join(base, 'usage.json'), // devops' own CPU and RAM per day (usage.js), read by the Home pane
     handover: path.join(base, 'handover.json'),
     sessions: path.join(base, 'sessions'),
     foreground: path.join(base, 'foreground'),

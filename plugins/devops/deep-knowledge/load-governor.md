@@ -20,6 +20,7 @@ run below normal priority (Flow 5a). Concept:
 | CLI (incl. `wait`, `report`) | `scripts/governor/cli.js` |
 | Bounded JSONL log + `report` digest | `scripts/governor/log.js` |
 | Windows adapter + PowerShell helper | `scripts/governor/adapters/win32.js`, `win-helper.ps1` |
+| devops' own CPU and RAM per day → `governor/usage.json` (Home pane, Statistik) | `scripts/governor/usage.js`; while no Claude Code is open `usage-watch.js` |
 | Hooks | `ss.governor.attach`, `pre.governor.gate`, `post.governor.clear` |
 | local-llm gate | `plugins/local-llm/hooks/lib/governor-gate.js` |
 
@@ -268,6 +269,28 @@ run below normal priority (Flow 5a). Concept:
    not a pause. The gate's refusal carries the rename, `post.governor.clear`
    puts ⏳ back once the session's queue entries are gone
    (`session-title-scheme.md` § A command waits for resources).
+
+## What devops itself costs
+
+`usage.js` reads each full process scan the watcher takes anyway (< 10 ms, no scan
+of its own) and adds up the plugin's processes: guard (watcher, helper and
+`WmiPrvSE.exe`, which answers the helper's query), mcp, ship with its build and
+tests, hooks, scheduled jobs, other scripts, each with what it started. Not
+devops: Claude Code itself, the commands Claude runs, a repo checkout of this
+plugin, windows opened for the user. A process counts by its rate for the whole
+interval, so hooks and git calls that begin and end between two scans are in
+the average (a sample: exact over hours, a peak of a few seconds can be missed).
+RAM is the private working set, as in Task Manager. The scheduled jobs
+(`home-backup`, `wip-watch`, `session-grader`) call `usage-watch.attach()`: with no
+watcher running it measures from the job's start to its end, below normal
+priority, and throttles nothing. Not measured: GPU, disk, Defender scanning new
+processes, and another devops script that outlives the last session. Days with
+`open` / `closed` sides, 8 kept; merged on write, so a watcher handover adds up.
+
+Anything the tick does per queue entry or session must stay cheap: it runs every
+3 s. 2026-12-30: a transcript lookup over 1226 project folders for each of 14
+queued entries made the watcher itself the largest devops process (829 ms CPU per
+tick, 45 ms since it only runs for an entry that is due).
 
 ## Orchestration behaviour
 

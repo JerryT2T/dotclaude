@@ -552,6 +552,7 @@ async function run(argv, {
       return 1;
     }
   }
+  require('./governor/usage-watch').attach();
   const apiImpl = api || defaultApi({ env, home, cwd });
   const files = listSessions({ projectsDir: opts.projectsDir, days: opts.days, maxSessions: opts.maxSessions, now });
   const sessions = [];

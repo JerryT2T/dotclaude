@@ -538,6 +538,7 @@ function main(argv = process.argv.slice(2), io = {}) {
   const cmd = argv[0];
   const say = io.out || ((s) => process.stdout.write(`${s}\n`));
   if (cmd === 'run') {
+    require('./governor/usage-watch').attach();
     try { run(io); } catch { return 1; } // silent by contract; the exit code reaches the launcher's record
     return 0;
   }

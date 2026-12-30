@@ -6,7 +6,7 @@
  *   zero (Windows AvgDisksecPerTransfer) or are localized. A process only
  *   gets a rate when it is the same process in both snapshots (pid + start).
  *
- * raw = { ts, cores, procs:[{pid, ppid, name, path, cmd, startMs, cpuMs, ioBytes, ioOps, memMB, gpuPct}],
+ * raw = { ts, procsAt?, cores, procs:[{pid, ppid, name, path, cmd, startMs, cpuMs, ioBytes, ioOps, memMB, gpuPct, privMB?}],
  *         sys:{ cpuPct, gpuPct, disk:{num, base, freq} | {ticksMs, ios} | {ms}, diskQueue,
  *               disks:[{name, idle, ts}] (cumulative 100 ns idle time + timestamp) | diskBusyPct,
  *               totalMB, freeMB, pagesIn }, fg, listening }

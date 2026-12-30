@@ -28,6 +28,7 @@ const T = require('./turn');
 const Runs = require('./runs');
 const { derive } = require('./sample');
 const { createLineage, idOf } = require('./lineage');
+const { createUsage } = require('./usage');
 const libraries = require('./libraries');
 
 const sanitize = (jobId) => String(jobId).replace(/[^A-Za-z0-9_@-]/g, '-');
@@ -66,6 +67,7 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
   const spawnWake = deps.spawnWake || R.spawnWake;
   const transcriptMtime = deps.transcriptMtime || R.transcriptMtime;
   const lineage = createLineage(adapter);
+  const usage = createUsage({ file: p.usage, selfPids: () => adapter.selfPids, isDevops: deps.isDevops });
 
   const st = {
     pid: process.pid, throttles: {}, tracked: {}, prio: {}, budget: {}, last: {}, kinds: {}, notified: {},
@@ -283,6 +285,10 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
     st.prevSample = sm;
     const procs = sm.procs;
     const byPid = new Map(procs.map((x) => [x.pid, x]));
+    if (sm.freshProcs) {
+      // What devops itself costs, from the list this tick took anyway. A figure never stops the governor.
+      try { usage.scan(procs, raw.procsAt || raw.ts, { cores: raw.cores, totalMB: sm.sys.totalMB }); usage.flush(t); } catch (e) { ev('usage-failed', { error: e.message }, 'error'); }
+    }
 
     // Sessions: the hook records the session's claude pid; liveness = that pid alive with the same start.
     const sessions = S.readDir(p.sessions);
@@ -474,6 +480,7 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
   // Shutdown: mark pending commands ready only if nothing presses; release all throttles.
   const drain = async () => {
     const t = now();
+    usage.flush(t, true);
     const cfg = loadCfg();
     if (!st.pressure.priority.length && !st.pressure.over.length) {
       for (const e of Q.list(p.queue)) if (e.status === 'queued' && !Q.isExpired(e, t, cfg) && Q.pauseOver(e, t, cfg, st.seen)) Q.save(p.queue, Q.markReady(e, t));

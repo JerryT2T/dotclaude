@@ -44,6 +44,30 @@ public static class Gov {
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
   [StructLayout(LayoutKind.Sequential)] public struct MONITORINFO { public int cbSize; public RECT rcMonitor; public RECT rcWork; public uint dwFlags; }
   [StructLayout(LayoutKind.Sequential)] public struct LASTINPUTINFO { public uint cbSize; public uint dwTime; }
+  [DllImport("ntdll.dll")] static extern int NtQuerySystemInformation(int cls, IntPtr buf, int len, out int need);
+  // Private working set per pid (what Task Manager calls memory), from the one system-wide process table: no
+  // handle into any process. Win32_Process only has the whole working set, which counts shared pages in each.
+  public static System.Collections.Generic.Dictionary<int, long> PrivateBytes() {
+    var d = new System.Collections.Generic.Dictionary<int, long>();
+    if (IntPtr.Size != 8) return d;
+    int len = 1 << 20, need;
+    for (int i = 0; i < 6; i++) {
+      IntPtr b = Marshal.AllocHGlobal(len);
+      try {
+        int st = NtQuerySystemInformation(5, b, len, out need);
+        if (st == unchecked((int)0xC0000004)) { len = Math.Max(len * 2, need + 65536); continue; }
+        if (st != 0) return d;
+        for (long o = 0; ; ) {
+          IntPtr e = new IntPtr(b.ToInt64() + o);
+          d[(int)Marshal.ReadInt64(e, 0x50)] = Marshal.ReadInt64(e, 8);
+          int next = Marshal.ReadInt32(e, 0);
+          if (next == 0) return d;
+          o += next;
+        }
+      } finally { Marshal.FreeHGlobal(b); }
+    }
+    return d;
+  }
   // JSON string escape in C# (fast, culture-independent).
   public static string J(string s) {
     if (s == null) return "null";
@@ -105,6 +129,9 @@ function Op-Sample($req) {
   $sb = New-Object Text.StringBuilder 65536
   [void]$sb.Append('{"ts":').Append((N $now)).Append(',"cores":').Append($env:NUMBER_OF_PROCESSORS)
   if ($wantProcs) {
+  # CPU times are read here, up to seconds after ts (the GPU query comes first).
+  [void]$sb.Append(',"procsAt":').Append((N ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())))
+  $priv = $null; try { $priv = [Gov]::PrivateBytes() } catch {}
   [void]$sb.Append(',"procs":[')
   $first = $true
   foreach ($p in (Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name,ExecutablePath,CommandLine,CreationDate,KernelModeTime,UserModeTime,WorkingSetSize,ReadTransferCount,WriteTransferCount,ReadOperationCount,WriteOperationCount)) {
@@ -115,7 +142,9 @@ function Op-Sample($req) {
     $ops = [double]$p.ReadOperationCount + [double]$p.WriteOperationCount
     $g = 0; if ($gpuByPid.ContainsKey([int]$p.ProcessId)) { $g = $gpuByPid[[int]$p.ProcessId] }
     if (-not $first) { [void]$sb.Append(',') }; $first = $false
-    [void]$sb.Append('{"pid":').Append($p.ProcessId).Append(',"ppid":').Append($p.ParentProcessId).Append(',"name":').Append((Esc $p.Name)).Append(',"path":').Append((Esc $p.ExecutablePath)).Append(',"cmd":').Append((Esc $cmd)).Append(',"startMs":').Append((N $start)).Append(',"cpuMs":').Append((N ([math]::Round($cpuMs)))).Append(',"ioBytes":').Append((N $io)).Append(',"ioOps":').Append((N $ops)).Append(',"memMB":').Append((N ([math]::Round([double]$p.WorkingSetSize / 1MB)))).Append(',"gpuPct":').Append((N ([math]::Round($g, 1)))).Append('}')
+    [void]$sb.Append('{"pid":').Append($p.ProcessId).Append(',"ppid":').Append($p.ParentProcessId).Append(',"name":').Append((Esc $p.Name)).Append(',"path":').Append((Esc $p.ExecutablePath)).Append(',"cmd":').Append((Esc $cmd)).Append(',"startMs":').Append((N $start)).Append(',"cpuMs":').Append((N ([math]::Round($cpuMs)))).Append(',"ioBytes":').Append((N $io)).Append(',"ioOps":').Append((N $ops)).Append(',"memMB":').Append((N ([math]::Round([double]$p.WorkingSetSize / 1MB)))).Append(',"gpuPct":').Append((N ([math]::Round($g, 1))))
+    if ($priv -and $priv.ContainsKey([int]$p.ProcessId)) { [void]$sb.Append(',"privMB":').Append((N ([math]::Round($priv[[int]$p.ProcessId] / 1MB, 1)))) }
+    [void]$sb.Append('}')
   }
   [void]$sb.Append(']')
   } else { [void]$sb.Append(',"procs":null') }
