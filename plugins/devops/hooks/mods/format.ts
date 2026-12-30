@@ -1988,12 +1988,16 @@ function numberOf(v: unknown): number {
  * identical call went ahead saved nothing), never below 0 — an ESTIMATE. `narrowed` rows are the measured
  * ones (an upper bound each) and count over the whole log, `since` its first row. `last` = the newest
  * observed benefit: a search that came back narrower, or text the local model wrote.
+ * `logFrom` = the token log's first row: that log is capped by size and can hold hours instead of 7 days, so a
+ * share of its usage may only count the blocks of the same window (`keptLog`, `blocksLog`).
  */
-export function benefitFrom(rows: ReadonlyArray<Record<string, unknown>>, now: number): Benefit {
+export function benefitFrom(rows: ReadonlyArray<Record<string, unknown>>, now: number, logFrom?: number): Benefit {
   let blocked = 0
   let released = 0
   let blockedCapped = 0
   let releasedCapped = 0
+  let logNet = 0
+  let logBlocks = 0
   const b: Benefit = { net7: 0, kept7: 0, blocks7: 0, released7: 0, narrowed: 0, narrowedTokens: 0, since: null, last: null }
   for (const row of rows) {
     const at = timeOf(row)
@@ -2001,14 +2005,17 @@ export function benefitFrom(rows: ReadonlyArray<Record<string, unknown>>, now: n
     if (b.since === null || at < b.since) b.since = at
     const tokens = Math.max(0, numberOf(row.estTokens))
     const recent = now - at < WEEK_MS
+    const inLog = recent && logFrom !== undefined && at >= logFrom
     if (row.source === 'token-guard' && row.op === 'blocked' && recent) {
       blocked += tokens
       blockedCapped += cappedEstimate(row, tokens)
       b.blocks7++
+      if (inLog) { logNet += cappedEstimate(row, tokens); logBlocks++ }
     } else if (row.source === 'token-guard' && row.op === 'released' && recent) {
       released += tokens
       releasedCapped += cappedEstimate(row, tokens)
       b.released7++
+      if (inLog) logNet -= cappedEstimate(row, tokens)
     } else if (row.source === 'token-guard' && row.op === 'narrowed') {
       b.narrowed++
       b.narrowedTokens += tokens
@@ -2019,20 +2026,26 @@ export function benefitFrom(rows: ReadonlyArray<Record<string, unknown>>, now: n
   }
   b.net7 = Math.max(0, blocked - released)
   b.kept7 = Math.max(0, blockedCapped - releasedCapped)
+  if (logFrom !== undefined) {
+    b.keptLog = Math.max(0, logNet)
+    b.blocksLog = logBlocks
+  }
   return b
 }
 
 /**
- * What a broad Grep or Glob the token guard held back kept out of the context, in tokens. The guard once
+ * What one call the token guard held back can have kept out of the context, in tokens. Read: the tool returns at
+ * most one page (25,000 tokens, READ_PAGE_TOKENS in pre.tokens.guard), while the guard logs the whole file's size;
+ * one 15 MB file counted as 3.8 M saved tokens (2026-12-30). Grep/Glob: the guard once
  * logged its THRESHOLD as the cost, a placeholder; the tool's own cap (Grep 250 lines, Glob 100 paths) was
  * the next guess, an upper bound. Measured 2026-12-06: the 24 broad searches retried unchanged returned
  * Ø ~180 tokens each. Since pre.tokens.guard 0.19.0 these searches are no longer blocked at all; the value
  * only prices the blocks still inside the 7-day window.
  */
-export const SEARCH_CAP_TOKENS: Readonly<Record<string, number>> = { Grep: 200, Glob: 200 }
+export const CALL_CAP_TOKENS: Readonly<Record<string, number>> = { Grep: 200, Glob: 200, Read: 25_000 }
 
 function cappedEstimate(row: Record<string, unknown>, tokens: number): number {
-  const cap = typeof row.tool === 'string' ? SEARCH_CAP_TOKENS[row.tool] : undefined
+  const cap = typeof row.tool === 'string' ? CALL_CAP_TOKENS[row.tool] : undefined
   return cap === undefined ? tokens : Math.min(tokens, cap)
 }
 
@@ -2288,7 +2301,7 @@ export type InfoRow = { key: string; value: string; label: string; note: string 
 
 /** The card's headline: the estimated net tokens of the last 7 days, labelled as an estimate. */
 export function infoHeadline(d: InfoData, loc: Locale = 'en'): InfoRow {
-  return { key: 'info-head', value: `≈ ${compactTokens(d.benefit.net7, loc)}`, label: tr(loc, 'infoHead'), note: tr(loc, 'infoHeadNote') }
+  return { key: 'info-head', value: `≈ ${compactTokens(d.benefit.kept7 ?? d.benefit.net7, loc)}`, label: tr(loc, 'infoHead'), note: tr(loc, 'infoHeadNote') }
 }
 
 /** The card's rows, each only when its log has something to say. */

@@ -3,7 +3,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { agoText, batchPrompt, bedFrom, cleanupAllPrompt, sessionKind, bedLines, bedText, cleanupFrom, prereqSummary, homeModel, infoTiles, isBatchTitle, kindOf, needsConfirm, paceWord, projectOf, ringSvgSource, ringsFrom, resetText, sessionsFrom } from './home'
 import { pcUsageFrom } from './format'
-import { cardSizeFrom, cardSizeLabel, apiCreditFrom, apiCreditLabel, barLabel, barPct, bedChipSvg, bedControl, bedSvg, costDetail, costShare, memText, newestOf, offText, pcBasis, pcDetail, pcPct, pctText, prereqWord, signedPct, signedTokens, spanText, statModel, styleFrom, styleLabel, tourDone, TOUR_STEPS } from './home'
+import { cardSizeFrom, cardSizeLabel, apiCreditFrom, apiCreditLabel, barLabel, barPct, bedChipSvg, bedControl, bedSvg, costDetail, costHeadline, costOwnLine, costShare, memText, newestOf, offText, pcBasis, pcDetail, pcPct, pctText, prereqWord, spanText, statModel, styleFrom, styleLabel, tourDone, TOUR_STEPS } from './home'
 import { blankLabel, chipSvg, deepLinkCommands, gearSvg, refreshSvg, scopeText, switchSvg, textSvg } from './home'
 import { foldersFrom, pickerProjects } from './home'
 import { SETTING_ROWS, settingArgs, settingScope, settingsFrom } from './home'
@@ -312,19 +312,23 @@ test('home: Statistik leads with what devops did, measured, and states its cost 
   expect(pctText(cost!.pct!)).toBe('4,5')
   expect(pctText(12.4)).toBe('12')
   const detail = costDetail(cost!, 'de')
-  expect(detail[0]).toBe('Gemessen seit 29.11.: ≈ 300 k Tokens devops-Text von ≈ 6,0 M neuem Kontext (5,0 %).')
-  expect(detail[1]).toMatch(/^Eher zu hoch: Hook-Text in Subagenten/)
-  expect(detail.at(-2)).toMatch(/^Ferngehalten ≈ 200 k: 6 Suchen und Lesezugriffe angehalten/)
-  expect(detail.at(-1)).toBe('Eigenverbrauch ≈ 300 k: der devops-Text, der in 7 Tagen ins Modell ging.')
+  expect(detail[0]).toMatch(/^Nicht geladen: 6 Suchen und Lesezugriffe gestoppt/)
+  expect(detail).toContain('Gemessen seit 29.11.: Von ≈ 6,0 M neu geladenen Tokens kamen ≈ 300 k von devops (5,0 %).')
+  expect(detail.some(l => /eher zu hoch/.test(l))).toBe(true)
   // The balance: kept out minus the hook text that reached the model, said as negative when it is.
   expect(cost!.balance).toEqual({ kept: 200_000, own: 300_000, net: -100_000 })
-  expect(signedTokens(cost!.balance!.net, 'de')).toBe('−100 k')
-  // The net as a share of the use, signed: (kept − own) weighed like the hook text.
-  expect(Math.abs(cost!.netPct! - (-100_000 / 6_000_000) * 100 * inSide / (inSide + 5 * 1_000_000))).toBeLessThan(1e-5)
-  expect(signedPct(cost!.netPct!)).toBe('−1,5')
-  expect(signedPct(0.01)).toBe('0')
-  expect(signedPct(2.25)).toBe('+2,3')
-  expect(signedTokens(177_000, 'de')).toBe('+177 k')
+  // The net as a share of the use WITHOUT devops: (kept − own) weighed like the hook text.
+  const netW = (-100_000 / 6_000_000) * inSide
+  expect(Math.abs(cost!.netPct! - (netW * 100) / (inSide + 5 * 1_000_000 + netW))).toBeLessThan(1e-5)
+  // The headline says the direction in words, never by a sign; a loss is never called a saving (2026-12-30).
+  expect(costHeadline(cost!, 'de')).toMatchObject({ value: '≈ 1,5 % mehr verbraucht', gain: false })
+  expect(costHeadline({ ...cost!, netPct: 9.3 }, 'de')).toMatchObject({ value: '≈ 9,3 % eingespart', gain: true })
+  expect(costHeadline({ ...cost!, netPct: 0.01 }, 'de')).toMatchObject({ value: 'Kein messbarer Unterschied', gain: null })
+  expect(costOwnLine(cost!, 'de')).toBe('devops selbst verbraucht ≈ 4,5 %, das ist schon eingerechnet.')
+  expect(costOwnLine({ ...cost!, pct: 0.01 }, 'de')).toMatch(/< 0,1 %/)
+  // Against the token log only the blocks of its own window count, not the whole week's.
+  const win = statModel({ ...d, benefit: { ...d.benefit, keptLog: 25_000, blocksLog: 1 } }).cost!
+  expect(win).toMatchObject({ blocks: 1, balance: { kept: 25_000, own: 300_000, net: -275_000 } })
   expect(barPct(1, 4)).toBe(25)
   expect(barPct(1, 1000)).toBe(2) // a non-zero side never vanishes
   // No hook rollup: the token log alone carries the own use (#1324); with neither there is no cost, no invented net.
@@ -338,13 +342,15 @@ test('home: Statistik leads with what devops did, measured, and states its cost 
   expect(Math.abs(both.mainPct! - s.pct)).toBeLessThan(1e-5)
   expect(both.subShare).toBeGreaterThan(0)
   const bothDetail = costDetail(both, 'de')
-  expect(bothDetail[1]).toMatch(/^Subagenten sind \d+ % deines Verbrauchs und zählen mit; im Hauptthread allein 4,5 %\.$/)
+  expect(bothDetail.some(l => /^Subagenten machen \d+ % deines Verbrauchs aus und zählen mit\. Nur im Hauptthread gerechnet verbraucht devops 4,5 %\.$/.test(l))).toBe(true)
   expect(bothDetail.some(l => l.startsWith('Ausgelassen: ≈ 5 k Tokens'))).toBe(true)
   // Without the token log: the hook output in tokens, no invented share.
   const old = statModel({ ...d, tokens: null }).cost
   expect(old).toMatchObject({ own: 923_000, pct: null, netPct: null })
   expect(old!.balance).toEqual({ kept: 200_000, own: 923_000, net: -723_000 })
-  expect(costDetail(old!, 'de')[0]).toMatch(/Token-Log/)
+  expect(costDetail(old!, 'de').at(-1)).toMatch(/Token-Log/)
+  expect(costHeadline(old!, 'de')).toMatchObject({ value: '≈ 723 k Tokens mehr verbraucht', gain: false })
+  expect(costHeadline({ ...old!, balance: null }, 'de')).toMatchObject({ value: '≈ 923 k Tokens verbraucht', gain: null })
   // Nothing shipped, nothing blocked: no tiles at all, not zeros.
   expect(statModel({ ...d, ships: { branches7: 0, reused7: 0 }, overhead: null, api: null }).wins).toEqual([])
   expect(statModel(null)).toEqual({ wins: [], cost: null })

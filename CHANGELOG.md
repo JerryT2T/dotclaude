@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.468.1] — 2026-12-30
+
+### Fixed
+- devops Home, Statistik: the token saving was far too high. It compared a whole week of stopped reads with a usage log that can cover only hours, and counted each stopped read at the full file size. Both now cover the same time, and a stopped read counts at most 25,000 tokens.
+
+### Changed
+- devops Home, Statistik: the token card says in words whether devops saved tokens or used more, also when collapsed. What devops itself uses is the small line below. The card is now called "Dein Token-Verbrauch mit devops".
+
 ## [0.468.0] — 2026-12-30
 
 ### Added
