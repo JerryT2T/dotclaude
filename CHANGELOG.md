@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.468.0] — 2026-12-30
+
+### Added
+- devops Home, Statistik: a new card shows what devops itself takes of the PC, processor and memory, average and peak of the last 7 days, apart for Claude Code open and closed. It names the parts and what is not measured (Windows only).
+
+### Changed
+- Load governor: it takes about 0.02 to 0.09 % of the processor instead of about 2.4 % (measured on a 12-thread PC with 580 processes). It reads Windows directly instead of through WMI and skips work when nothing changed. A game that comes to the front is noticed at the next look instead of up to 15 seconds later.
+
+### Fixed
+- Load governor: it no longer searches every project folder for each waiting command every 3 seconds.
+
 ## [0.467.1] — 2026-12-30
 
 ### Fixed
