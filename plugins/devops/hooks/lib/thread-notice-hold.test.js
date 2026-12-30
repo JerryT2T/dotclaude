@@ -13,7 +13,7 @@ const hold = require("./thread-notice-hold.js");
 const seen = require("./thread-seen.js");
 
 const NOTICES_HOOK = path.resolve(__dirname, "..", "user-prompt-submit", "prompt.thread.notices.js");
-const wake = (text, id = "chan_01TESTTEST") =>
+const wake = (text, id = "chan_01TESTTESTTTTTTTTTTTTTTT") =>
   `<wake reason="mention" current-time="2026-11-22T10:00:00Z">\n  <project id="${id}" type="project">\n` +
   `    <message trigger="true" from="human" trust="principal" author-id="user_01TEST" id="cmsg_01TEST" mention="true">${text}</message>\n  </project>\n</wake>\n`;
 
@@ -203,17 +203,17 @@ describe("change B: one setup hint per new project", () => {
   });
 
   test("a new project id: the block once, the project recorded; the second session of the project: nothing", () => {
-    const first = text(run("hint-b1", wake("hello", "chan_NEW1")));
+    const first = text(run("hint-b1", wake("hello", "chan_01NEW1TTTTTTTTTTTTTTTTTT")));
     expect(first).toContain("[thread-hint]");
     expect(first).not.toContain("Project settings > Plugins");
     expect(first).toContain("claude.ai account under Plugins");
     expect(first).toContain('Reply "show the text"');
     expect(first).toContain("project-instructions-snippet.md");
-    expect(first).toContain("thread-location.js\" block --project chan_NEW1");
-    expect(seen.projectHinted("chan_NEW1", home)).toBe(true);
-    expect(text(run("hint-b1", wake("again", "chan_NEW1")))).not.toContain("[thread-hint]");
-    expect(text(run("hint-b2", wake("other session", "chan_NEW1")))).not.toContain("[thread-hint]");
-    expect(text(run("hint-b3", wake("other project", "chan_NEW2")))).toContain("[thread-hint]");
+    expect(first).toContain("thread-location.js\" block --project chan_01NEW1TTTTTTTTTTTTTTTTTT");
+    expect(seen.projectHinted("chan_01NEW1TTTTTTTTTTTTTTTTTT", home)).toBe(true);
+    expect(text(run("hint-b1", wake("again", "chan_01NEW1TTTTTTTTTTTTTTTTTT")))).not.toContain("[thread-hint]");
+    expect(text(run("hint-b2", wake("other session", "chan_01NEW1TTTTTTTTTTTTTTTTTT")))).not.toContain("[thread-hint]");
+    expect(text(run("hint-b3", wake("other project", "chan_01NEW2TTTTTTTTTTTTTTTTTT")))).toContain("[thread-hint]");
   });
 
   test("the English wording follows the session locale", () => {
@@ -221,7 +221,7 @@ describe("change B: one setup hint per new project", () => {
     const prev = process.env.TMPDIR;
     expect(typeof sessionFile).toBe("function");
     fs.writeFileSync(path.join(tmp, "dotclaude-locale-hint-b4"), "de");
-    const out = text(run("hint-b4", wake("hello", "chan_EN1")));
+    const out = text(run("hint-b4", wake("hello", "chan_01EN1TTTTTTTTTTTTTTTTTTT")));
     process.env.TMPDIR = prev;
     expect(out).toContain("Antworte „Text zeigen“");
     expect(out).toContain("Projekteinstellungen > Gedächtnis > Projektanweisungen");
@@ -229,53 +229,53 @@ describe("change B: one setup hint per new project", () => {
   });
 
   test("a cloud container (CLAUDE_CODE_REMOTE=true): nothing, nothing recorded", () => {
-    expect(text(run("hint-b5", wake("hello", "chan_CLOUD"), { CLAUDE_CODE_REMOTE: "true" }))).not.toContain("[thread-hint]");
-    expect(seen.projectHinted("chan_CLOUD", home)).toBe(false);
+    expect(text(run("hint-b5", wake("hello", "chan_01CLOUDTTTTTTTTTTTTTTTTT"), { CLAUDE_CODE_REMOTE: "true" }))).not.toContain("[thread-hint]");
+    expect(seen.projectHinted("chan_01CLOUDTTTTTTTTTTTTTTTTT", home)).toBe(false);
   });
 
   test("feature off (stable) and a typed Desktop prompt: nothing", () => {
     home = useChannel("stable");
-    expect(text(run("hint-b6", wake("hello", "chan_OFF")))).toBe("");
+    expect(text(run("hint-b6", wake("hello", "chan_01OFFTTTTTTTTTTTTTTTTTTT")))).toBe("");
     home = useChannel("alpha");
     expect(text(run("hint-b7", "just typing"))).toBe("");
-    expect(seen.projectHinted("chan_OFF", home)).toBe(false);
+    expect(seen.projectHinted("chan_01OFFTTTTTTTTTTTTTTTTTTT", home)).toBe(false);
   });
 
   test("a thread session without the hold marker still gets the one-line notice request, with the marker not", () => {
-    expect(text(run("hint-b8", wake("hello", "chan_NM")))).toContain("[thread-notices]");
+    expect(text(run("hint-b8", wake("hello", "chan_01NMTTTTTTTTTTTTTTTTTTTT")))).toContain("[thread-notices]");
     expect(hold.holdActive("hint-b9")).toBe(false);
     const file = path.join(tmp, "dotclaude-devops-thread-notice-hold-hint-b9");
     fs.writeFileSync(file, JSON.stringify({ pieces: [] }));
-    expect(text(run("hint-b9", wake("hello", "chan_NM2")))).not.toContain("[thread-notices]");
+    expect(text(run("hint-b9", wake("hello", "chan_01NM2TTTTTTTTTTTTTTTTTTT")))).not.toContain("[thread-notices]");
   });
 
   test("block check: one combined note for a new project, then one check per value and block version", () => {
     const TL = require("./thread-location.js");
-    const first = text(run("blk-1", wake("hello", "chan_BLK1")));
+    const first = text(run("blk-1", wake("hello", "chan_01BLK1TTTTTTTTTTTTTTTTTT")));
     expect(first).toContain("[thread-hint]");
     expect(first).not.toContain("[thread-block-check]");
-    expect(seen.blockChecked("chan_BLK1", home)).toBe(TL.stamp("local-first"));
+    expect(seen.blockChecked("chan_01BLK1TTTTTTTTTTTTTTTTTT", home)).toBe(TL.stamp("local-first"));
     // already hinted, same value and version: nothing
-    expect(text(run("blk-2", wake("again", "chan_BLK1")))).not.toContain("[thread-block-check]");
+    expect(text(run("blk-2", wake("again", "chan_01BLK1TTTTTTTTTTTTTTTTTT")))).not.toContain("[thread-block-check]");
     // a changed value asks once again, and only once
     TL.set("ask", {}, { home });
-    const second = text(run("blk-3", wake("again", "chan_BLK1")));
+    const second = text(run("blk-3", wake("again", "chan_01BLK1TTTTTTTTTTTTTTTTTT")));
     expect(second).toContain("[thread-block-check]");
     expect(second).toContain("Where threads run (devops ask, v2)");
     expect(second).not.toContain("[thread-hint]");
-    expect(seen.blockChecked("chan_BLK1", home)).toBe(TL.stamp("ask"));
-    expect(text(run("blk-4", wake("again", "chan_BLK1")))).not.toContain("[thread-block-check]");
+    expect(seen.blockChecked("chan_01BLK1TTTTTTTTTTTTTTTTTT", home)).toBe(TL.stamp("ask"));
+    expect(text(run("blk-4", wake("again", "chan_01BLK1TTTTTTTTTTTTTTTTTT")))).not.toContain("[thread-block-check]");
     // a per-project exception wins for that project only
-    TL.set("cloud-first", { project: "chan_BLK1" }, { home });
-    const third = text(run("blk-5", wake("again", "chan_BLK1")));
+    TL.set("cloud-first", { project: "chan_01BLK1TTTTTTTTTTTTTTTTTT" }, { home });
+    const third = text(run("blk-5", wake("again", "chan_01BLK1TTTTTTTTTTTTTTTTTT")));
     expect(third).toContain("[thread-block-check]");
     expect(third).toContain("Where threads run (devops cloud-first, v2)");
-    expect(seen.blockChecked("chan_BLK1", home)).toBe(TL.stamp("cloud-first"));
+    expect(seen.blockChecked("chan_01BLK1TTTTTTTTTTTTTTTTTT", home)).toBe(TL.stamp("cloud-first"));
   });
 
   test("a block that never arrived is asked for again after a day, three times in all", () => {
     const day = 24 * 60 * 60 * 1000;
-    const id = "chan_DUE";
+    const id = "chan_01DUETTTTTTTTTTTTTTTTTTT";
     expect(seen.blockDue(id, "s1", { home, now: 0 })).toBe(true);
     for (let n = 0; n < 3; n++) {
       seen.markBlockChecked(id, "s1", { home, now: n * day });
@@ -288,29 +288,29 @@ describe("change B: one setup hint per new project", () => {
   });
 
   test("block check: not in a cloud container, nothing recorded", () => {
-    seen.markProjectHinted("chan_BLK2", { home });
-    expect(text(run("blk-6", wake("hello", "chan_BLK2"), { CLAUDE_CODE_REMOTE: "true" }))).not.toContain("[thread-block-check]");
-    expect(seen.blockChecked("chan_BLK2", home)).toBeNull();
-    expect(text(run("blk-7", wake("hello", "chan_BLK2")))).toContain("[thread-block-check]");
+    seen.markProjectHinted("chan_01BLK2TTTTTTTTTTTTTTTTTT", { home });
+    expect(text(run("blk-6", wake("hello", "chan_01BLK2TTTTTTTTTTTTTTTTTT"), { CLAUDE_CODE_REMOTE: "true" }))).not.toContain("[thread-block-check]");
+    expect(seen.blockChecked("chan_01BLK2TTTTTTTTTTTTTTTTTT", home)).toBeNull();
+    expect(text(run("blk-7", wake("hello", "chan_01BLK2TTTTTTTTTTTTTTTTTT")))).toContain("[thread-block-check]");
   });
 
   test("the sibling maps survive both markers and recordThreadSeen", () => {
     const file = path.join(home, ".claude", "devops-thread-seen.json");
-    seen.markProjectHinted("chan_SIB", { home });
+    seen.markProjectHinted("chan_01SIBTTTTTTTTTTTTTTTTTTT", { home });
     const m = JSON.parse(fs.readFileSync(file, "utf8"));
-    fs.writeFileSync(file, JSON.stringify({ ...m, projectNames: { chan_SIB: "Sib" } }));
-    seen.markBlockChecked("chan_SIB", "ask@v1", { home });
-    seen.markProjectHinted("chan_SIB2", { home });
+    fs.writeFileSync(file, JSON.stringify({ ...m, projectNames: { chan_01SIBTTTTTTTTTTTTTTTTTTT: "Sib" } }));
+    seen.markBlockChecked("chan_01SIBTTTTTTTTTTTTTTTTTTT", "ask@v1", { home });
+    seen.markProjectHinted("chan_01SIB2TTTTTTTTTTTTTTTTTT", { home });
     seen.recordThreadSeen({ home, tmpDir: tmp, force: true, now: Date.now() + 3 * 24 * 3600 * 1000 });
     const after = JSON.parse(fs.readFileSync(file, "utf8"));
-    expect(after.projectNames).toEqual({ chan_SIB: "Sib" });
-    expect(after.blockChecked).toEqual({ chan_SIB: "ask@v1" });
-    expect(Object.keys(after.projects)).toEqual(["chan_SIB", "chan_SIB2"]);
+    expect(after.projectNames).toEqual({ chan_01SIBTTTTTTTTTTTTTTTTTTT: "Sib" });
+    expect(after.blockChecked).toEqual({ chan_01SIBTTTTTTTTTTTTTTTTTTT: "ask@v1" });
+    expect(Object.keys(after.projects)).toEqual(["chan_01SIBTTTTTTTTTTTTTTTTTTT", "chan_01SIB2TTTTTTTTTTTTTTTTTT"]);
   });
 
   test("recordThreadSeen keeps the project map", () => {
-    seen.markProjectHinted("chan_KEEP", { home });
+    seen.markProjectHinted("chan_01KEEPTTTTTTTTTTTTTTTTTT", { home });
     seen.recordThreadSeen({ home, tmpDir: tmp, force: true, now: Date.now() + 3 * 24 * 3600 * 1000 });
-    expect(seen.projectHinted("chan_KEEP", home)).toBe(true);
+    expect(seen.projectHinted("chan_01KEEPTTTTTTTTTTTTTTTTTT", home)).toBe(true);
   });
 });

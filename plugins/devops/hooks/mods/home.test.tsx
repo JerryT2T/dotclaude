@@ -450,3 +450,19 @@ test('home settings: scope mapping and the arguments a press sends', () => {
   expect(settingArgs('cleanup.autoClean', m['cleanup.autoClean'], { scope: 'global' })).toEqual([['set', 'cleanup.autoClean', 'true', '--global'], ['unset', 'cleanup.autoClean', '--project']])
   expect(settingArgs('cleanup.nudge', m['cleanup.nudge'], { scope: 'global' })).toEqual([['set', 'cleanup.nudge', 'false', '--global']])
 })
+
+test('projects: temp and scratch folders are no project; the picker adds the folder projects without a session', () => {
+  const row = (id: string, cwd: string) => ({ sessionId: id, title: 'x', cwd, isRunning: true, lastActivityAt: '2026-12-30T01:00:00Z' })
+  const m = homeModel(sessionsFrom(JSON.stringify([
+    row('a', 'P:\\Projects\\dotclaude\\.claude\\worktrees\\x'),
+    row('b', 'C:\\Users\\J\\AppData\\Local\\Temp\\ab-case-iBSFng'),
+    row('c', 'C:\\Users\\J\\AppData\\Local\\Claude-Data\\x\\scratch-workspaces\\o\\scratch-1'),
+  ])), {}, {})
+  expect(m.projects.map(p => p.name)).toEqual(['dotclaude'])
+  expect(m.running.length).toBe(3) // the sessions themselves still count
+  const folders = foldersFrom(JSON.stringify([{ path: 'p:/Projects/dotclaude', name: 'dotclaude' }, { path: 'P:/Projects/homeassistant-jerry', name: 'homeassistant-jerry' }]))!
+  const pick = pickerProjects(m.projects, folders)
+  expect(pick.near.map(p => p.name)).toEqual(['dotclaude'])
+  expect(pick.more.map(p => p.name)).toEqual(['homeassistant-jerry'])
+  expect(foldersFrom('nope')).toBeNull()
+})

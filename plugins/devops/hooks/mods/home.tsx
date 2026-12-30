@@ -77,6 +77,30 @@ export function projectOf(cwd: string): string {
   return i >= 0 ? p.slice(0, i) : p
 }
 
+/** Test and eval runs in a temp folder and the app's scratch workspaces are sessions, never projects (scripts/project-folders.js has the same rule). */
+export function isThrowaway(path: string): boolean {
+  return /\/appdata\/local\/temp\/|^(?:\/private)?\/tmp\/|^(?:\/private)?\/var\/folders\/|\/scratch[-/]workspaces\//i.test(`${path}/`)
+}
+
+export type FolderProject = { path: string; name: string }
+
+/** `scripts/project-folders.js --json` → the git projects of this machine. */
+export function foldersFrom(text: string): FolderProject[] | null {
+  try {
+    const v = JSON.parse(text)
+    if (!Array.isArray(v)) return null
+    return v.filter(p => p && typeof p.path === 'string' && p.path).map(p => ({ path: projectOf(p.path), name: typeof p.name === 'string' && p.name ? p.name : nameOf(p.path) }))
+  } catch {
+    return null
+  }
+}
+
+/** The project picker: `near` = projects with a listed session, `more` = the machine's other folder projects. */
+export function pickerProjects(withSession: FolderProject[], folders: FolderProject[]): { near: FolderProject[]; more: FolderProject[] } {
+  const have = new Set(withSession.map(p => p.path.toLowerCase()))
+  return { near: withSession.map(p => ({ path: p.path, name: p.name })), more: folders.filter(p => !have.has(p.path.toLowerCase())) }
+}
+
 export function nameOf(path: string): string {
   const parts = path.split('/').filter(Boolean)
   return parts[parts.length - 1] || path
@@ -212,7 +236,7 @@ export function homeModel(sessions: HomeSession[], cleanup: Record<string, numbe
   const done = live.filter(s => sessionKind(s) === 'done').sort(byAtAsc)
   const map = new Map<string, HomeProject>()
   for (const s of live) {
-    if (!s.project) continue
+    if (!s.project || isThrowaway(s.project)) continue
     let p = map.get(s.project)
     if (!p) {
       p = { path: s.project, name: nameOf(s.project), waiting: 0, running: 0, done: 0, cleanup: cleanup[s.project] || 0, batch: null, last: '' }
@@ -341,6 +365,9 @@ const THREAD_MEANING: Record<string, string> = {
   ask: 'Der Koordinator fragt bei jedem neuen Thread, wo er laufen soll. Ohne Antwort startet er nach 3 Minuten auf diesem Computer.',
 }
 export const THREAD_REQUEST_NOTE = 'Das ist eine Bitte an den Koordinator des Projekts (der Textblock in den Projektanweisungen), kein erzwungener Schalter. Allein die Einstellung ändert auf claude.ai nichts, solange der Block nicht in den Projektanweisungen steht.'
+
+export const THREAD_SCOPE_NOTE = 'Hier stehen Claude-Projekte, denn nur sie starten Threads. Ein neues erscheint, sobald dort ein Thread auf diesem Computer lief. Ordner-Projekte stellst du oben unter „devops-Einstellungen“ ein.'
+export const THREAD_WHEN_NOTE = 'Gilt, sobald der Block in den Projektanweisungen steht. Der nächste Thread, der hier auf dem Computer läuft, lässt ihn dort eintragen. Sofort geht es mit dem Kopieren.'
 
 export type ThreadValueOption = { id: string; label: string }
 export type ThreadProject = { id: string; name: string; value: string; source: 'project' | 'global' | 'default' }
@@ -551,6 +578,10 @@ let cardSizeSaving = ''
 /** The devops on/off level a press in Einstellungen is writing ('' = none). */
 let optSaving = ''
 let cfgProject = ''
+/** The machine's git projects for the project picker (scripts/project-folders.js). */
+let folders: FolderProject[] = []
+let foldersAt = 0
+let foldersLoading = false
 let cfgData: Record<string, SettingEntry> | null = null
 let cfgFor = ''
 let cfgAt = 0
@@ -689,6 +720,23 @@ function loadBrowsers($: EngineInterface, now: number, force = false): void {
     const b = await browserScript($, ['list'])
     if (b) browsers = b
     browsersLoading = false
+    $.ui.invalidate('ui.render')
+  })()
+}
+
+/** Same cache as the browser list. */
+function loadFolders($: EngineInterface, now: number, force = false): void {
+  if (foldersLoading || (!force && foldersAt && now - foldersAt < (folders.length ? BROWSER_FRESH_MS : STALE_MS))) return
+  foldersLoading = true
+  foldersAt = now || 1
+  void (async () => {
+    try {
+      const r = await $.process.run(['node', `${$.plugin.root}/scripts/project-folders.js`, '--json'], { timeoutMs: BROWSER_TIMEOUT_MS })
+      folders = (r.exitCode === 0 ? foldersFrom(String(r.stdout || '')) : null) ?? folders
+    } catch {
+      // the projects with a session stay pickable
+    }
+    foldersLoading = false
     $.ui.invalidate('ui.render')
   })()
 }
@@ -2090,7 +2138,7 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
         </Box>
       ), true)}
       {tip('home-refresh-wrap', (
-        pressImg('home-refresh', icon(refreshSvg(ICON_COLOR), ICON_TOP), icon(refreshSvg(ICON_LIT), ICON_TOP), 'Aktualisieren', () => { menuOpen = false; usageKickAt = 0; kickUsage($, ctx, USAGE_MAX_AGE_MIN.press, now); if (tab === 'settings') { loadBrowsers($, now, true); loadStyle($, now, true); loadApiCredit($, now, true); loadCardSize($, now, true); if (cfgProject) loadSettings($, cfgProject, now, true); void threadsOn($).then(on => { if (on) loadThreads($, now, true) }) } refreshHome($, ctx, true) })
+        pressImg('home-refresh', icon(refreshSvg(ICON_COLOR), ICON_TOP), icon(refreshSvg(ICON_LIT), ICON_TOP), 'Aktualisieren', () => { menuOpen = false; usageKickAt = 0; kickUsage($, ctx, USAGE_MAX_AGE_MIN.press, now); if (tab === 'settings') { loadBrowsers($, now, true); loadStyle($, now, true); loadApiCredit($, now, true); loadCardSize($, now, true); loadFolders($, now, true); if (cfgProject) loadSettings($, cfgProject, now, true); void threadsOn($).then(on => { if (on) loadThreads($, now, true) }) } refreshHome($, ctx, true) })
       ))}
       {armed ? null : tipCard('home-bed-wrap', bedCtl.tip, { right: true })}
       {tipCard('home-refresh-wrap', s ? `${agoText(now - s.at)} aktualisiert` : 'Lädt …', { right: true })}
@@ -2200,7 +2248,9 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
     loadStyle($, now)
     loadApiCredit($, now)
     loadCardSize($, now)
-    const known = s ? s.model.projects : []
+    loadFolders($, now)
+    const { near, more } = pickerProjects(s ? s.model.projects : [], folders)
+    const known = [...near, ...more]
     if (!cfgProject || !known.some(p => p.path === cfgProject)) cfgProject = (known.find(p => p.path === here) ?? known[0])?.path ?? ''
     loadSettings($, cfgProject, now)
     const frustratedShown = await frustratedOn($)
@@ -2314,7 +2364,8 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
       known.length === 0 ? <Text key="home-cfg-none" dimColor>Keine Projekte bekannt.</Text> : (
         <Box key="home-cfg-project" flexDirection="column" rowGap={1}>
           <Text dimColor size="footnote">Projekt</Text>
-          {seg('home-cfg-project', known.map(p => ({ id: p.path, label: p.name })), cfgProject, '', id => { cfgProject = id; cfgData = null; openInfo = ''; loadSettings($, id, now, true); redraw() })}
+          {seg('home-cfg-project', (shown.has('more-projects') ? known : [...near, ...more.filter(p => p.path === cfgProject)]).map(p => ({ id: p.path, label: p.name })), cfgProject, '', id => { cfgProject = id; cfgData = null; openInfo = ''; loadSettings($, id, now, true); redraw() })}
+          {more.length ? <Button key="home-cfg-more" plain label={shown.has('more-projects') ? 'Weniger ⌄' : `${more.length} weitere Projekte ›`} onPress={() => toggle('more-projects')} /> : null}
         </Box>
       ),
       cfgData || known.length === 0 ? null : <Text key="home-cfg-loading" dimColor>{cfgLoading ? 'Lädt …' : 'Einstellungen nicht lesbar. ↻ versucht es noch einmal.'}</Text>,
@@ -2341,6 +2392,7 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
         shown.has('exceptions') ? (
           <Box key="home-threads-list" flexDirection="column" rowGap={1} paddingLeft={2}>
             {th.projects.length === 0 && <Text key="home-threads-none" dimColor>Noch kein Projekt gesehen.</Text>}
+            <Text key="home-threads-scope" dimColor size="footnote">{THREAD_SCOPE_NOTE}</Text>
             {th.projects.map(p => (
               <Box key={`home-threads-p-${p.id}`} flexDirection="column" rowGap={1}>
                 <Box flexDirection="row" alignItems="center" columnGap={1}>
@@ -2350,6 +2402,7 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
                   <Button key={`home-threads-toggle-${p.id}`} plain label={threadsSaving === p.id ? '⏳ speichert …' : threadsOpen === p.id ? 'Fertig' : 'Ändern'} onPress={() => { threadsOpen = threadsOpen === p.id ? '' : p.id; redraw() }} />
                 </Box>
                 {threadsOpen === p.id && seg(`home-threads-${p.id}`, [{ id: INHERIT, label: 'Wie global' }, ...th.options], p.source === 'project' ? p.value : INHERIT, '', id => pickThread($, id, p.id))}
+                {threadsOpen === p.id && p.source === 'project' && <Text key={`home-threads-when-${p.id}`} dimColor size="footnote">{THREAD_WHEN_NOTE}</Text>}
                 {threadsOpen === p.id && p.source === 'project' && <Button key={`home-threads-copy-${p.id}`} plain label="⧉ Block dieses Projekts kopieren" onPress={() => copyThreadBlock($, p.id)} />}
               </Box>
             ))}

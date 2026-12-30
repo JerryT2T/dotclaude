@@ -1,7 +1,7 @@
 'use strict';
 /**
  * @module thread-location
- * @version 0.4.0
+ * @version 0.5.0
  * @plugin devops
  * @description Where Claude Project threads start: on the user's computer first
  *   (default), only there, in the cloud first, or ask each time. One global
@@ -24,13 +24,11 @@ const DEFAULT = 'local-first';
 const BLOCK_VERSION = 2;
 const TEXT_VERSION = 6;
 const INHERIT = 'inherit';
-const PROJECT_ID = /^chan_[A-Za-z0-9_-]+$/;
 
 const cfg = () => require('./devops-config');
 
-function isProjectId(id) {
-  return typeof id === 'string' && PROJECT_ID.test(id);
-}
+/** One rule for a real id (lib/thread-seen.js): an exception for a made-up one would never apply. */
+const { isProjectId } = require('./thread-seen');
 
 /** `chan_x=value` entries as a map; entries with an unknown value or malformed id are ignored. */
 function parseEntries(list) {
