@@ -2514,6 +2514,43 @@ test('footer line: "devops" beside the engine modes; a press opens the devops Ho
   expect(seen.writes).toEqual([])
 })
 
+test('Home → Einstellungen: a folder project without a session can be picked and its settings are read', async ($, on) => {
+  engine(on, { files: LOG_FILES })
+  const asked: string[] = []
+  on('process.run', (_: unknown, e: { argv: string[] }) => {
+    if (e.argv.some(a => /project-folders\.js$/.test(a))) return { value: { exitCode: 0, stdout: JSON.stringify([{ path: 'P:/Projects/dotclaude', name: 'dotclaude' }, { path: 'P:/Projects/homeassistant-jerry', name: 'homeassistant-jerry' }]), stderr: '' } }
+    if (e.argv.some(a => /devops-config\.js$/.test(a))) asked.push(e.argv[e.argv.indexOf('--cwd') + 1]!)
+    return { value: { exitCode: 1, stdout: '', stderr: '' } }
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const mount = () => $.ui.mount({ ...pane('devops-home', 'devops Home'), surface: 'desktop' } as any)
+  const until = async (key: string) => {
+    let home = await mount()
+    for (let i = 0; i < 40 && !(await home.find({ key })); i++) {
+      await home.unmount()
+      for (let j = 0; j < 200; j++) await Promise.resolve()
+      home = await mount()
+    }
+    return home
+  }
+  let home = await mount()
+  await home.press({ key: 'home-tab-settings' })
+  await home.press({ key: 'home-refresh' })
+  await home.unmount()
+  home = await until('home-cfg-more')
+  expect(await home.find({ key: 'home-cfg-project-P:/Projects/homeassistant-jerry' })).toBeUndefined() // folded away
+  await home.press({ key: 'home-cfg-more' })
+  await home.unmount()
+  home = await until('home-cfg-project-P:/Projects/homeassistant-jerry')
+  await home.press({ key: 'home-cfg-project-P:/Projects/homeassistant-jerry' })
+  await home.press({ key: 'home-cfg-more' })
+  await home.unmount()
+  home = await mount()
+  expect(JSON.stringify(await home.find({ key: 'home-cfg-project-P:/Projects/homeassistant-jerry' }))).toMatch(/✓ homeassistant-jerry/) // the chosen one stays visible
+  await home.unmount()
+  expect(asked).toContain('P:/Projects/homeassistant-jerry')
+})
+
 test('Home → Einstellungen: the browser row offers the installed browsers plus In-App as buttons; a pick is written by the plugin script', async ($, on) => {
   const { seen } = engine(on, { files: LOG_FILES })
   const options = [{ id: 'edge', label: 'Microsoft Edge' }, { id: 'chrome', label: 'Google Chrome' }, { id: 'in-app', label: 'In-App (Claude Desktop)' }]

@@ -42,7 +42,7 @@ test("finds a project whose first prompt is larger than the first read", () => {
 test("skips Claude Desktop scratch workspaces", () => {
   const root = tmp(), work = tmp();
   repo(path.join(work, "alpha"));
-  const scratch = path.join(work, "scratch", "workspaces", "s1");
+  const scratch = path.join(work, "scratch-workspaces", "org", "s1");
   fs.mkdirSync(scratch, { recursive: true });
   transcript(root, "a", path.join(work, "alpha"), 5);
   transcript(root, "s", scratch, 1);

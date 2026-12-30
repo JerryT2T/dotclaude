@@ -5,6 +5,7 @@ import { agoText, batchPrompt, bedFrom, cleanupAllPrompt, sessionKind, bedLines,
 import { pcUsageFrom } from './format'
 import { cardSizeFrom, cardSizeLabel, apiCreditFrom, apiCreditLabel, barLabel, barPct, bedChipSvg, bedControl, bedSvg, costDetail, costShare, memText, newestOf, offText, pcBasis, pcDetail, pcPct, pctText, prereqWord, signedPct, signedTokens, spanText, statModel, styleFrom, styleLabel, tourDone, TOUR_STEPS } from './home'
 import { blankLabel, chipSvg, deepLinkCommands, gearSvg, refreshSvg, scopeText, switchSvg, textSvg } from './home'
+import { foldersFrom, pickerProjects } from './home'
 import { SETTING_ROWS, settingArgs, settingScope, settingsFrom } from './home'
 import { browserNote, browsersFrom, prereqRows, THREAD_REQUEST_NOTE, threadCopyFrom, threadCopyNote, threadMeaning, threadProjectLabel, threadProjectName, threadsFrom, versionAtLeast, versionFrom } from './home'
 
@@ -473,4 +474,20 @@ test('home: Statistik says what devops costs the PC, open and closed apart, aver
   expect([pcPct(0), pcPct(0.004), pcPct(0.04), pcPct(2.94), pcPct(38.2)]).toEqual(['0,0 %', '< 0,01 %', '0,04 %', '2,9 %', '38 %'])
   expect([memText(420.4), memText(1434)]).toEqual(['420 MB', '1,4 GB'])
   expect([spanText(20_000), spanText(19 * 60_000), spanText(31 * 3_600_000)]).toEqual(['unter 1 min', '19 min', '31 h'])
+})
+
+test('projects: temp and scratch folders are no project; the picker adds the folder projects without a session', () => {
+  const row = (id: string, cwd: string) => ({ sessionId: id, title: 'x', cwd, isRunning: true, lastActivityAt: '2026-12-30T01:00:00Z' })
+  const m = homeModel(sessionsFrom(JSON.stringify([
+    row('a', 'P:\\Projects\\dotclaude\\.claude\\worktrees\\x'),
+    row('b', 'C:\\Users\\J\\AppData\\Local\\Temp\\ab-case-iBSFng'),
+    row('c', 'C:\\Users\\J\\AppData\\Local\\Claude-Data\\x\\scratch-workspaces\\o\\scratch-1'),
+  ])), {}, {})
+  expect(m.projects.map(p => p.name)).toEqual(['dotclaude'])
+  expect(m.running.length).toBe(3) // the sessions themselves still count
+  const folders = foldersFrom(JSON.stringify([{ path: 'p:/Projects/dotclaude', name: 'dotclaude' }, { path: 'P:/Projects/homeassistant-jerry', name: 'homeassistant-jerry' }]))!
+  const pick = pickerProjects(m.projects, folders)
+  expect(pick.near.map(p => p.name)).toEqual(['dotclaude'])
+  expect(pick.more.map(p => p.name)).toEqual(['homeassistant-jerry'])
+  expect(foldersFrom('nope')).toBeNull()
 })

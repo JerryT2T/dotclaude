@@ -46,20 +46,20 @@ describe("read / effective / set", () => {
   test("default is local-first, source default", () => {
     const home = mkHome();
     expect(lib.read({ home })).toEqual({ global: "local-first", projects: {} });
-    expect(lib.effective("chan_a", { home })).toEqual({ value: "local-first", source: "default" });
+    expect(lib.effective("chan_01aTTTTTTTTTTTTTTTTTTTTT", { home })).toEqual({ value: "local-first", source: "default" });
   });
 
   test("global value, then a project exception, then inherit removes it", () => {
     const home = mkHome();
     lib.set("ask", {}, { home });
-    expect(lib.effective("chan_a", { home })).toEqual({ value: "ask", source: "global" });
-    lib.set("local-only", { project: "chan_a" }, { home });
-    expect(lib.effective("chan_a", { home })).toEqual({ value: "local-only", source: "project" });
-    expect(lib.effective("chan_b", { home }).value).toBe("ask");
-    lib.set("cloud-first", { project: "chan_b" }, { home });
-    lib.set("inherit", { project: "chan_a" }, { home });
-    expect(lib.read({ home }).projects).toEqual({ chan_b: "cloud-first" });
-    lib.set("inherit", { project: "chan_b" }, { home });
+    expect(lib.effective("chan_01aTTTTTTTTTTTTTTTTTTTTT", { home })).toEqual({ value: "ask", source: "global" });
+    lib.set("local-only", { project: "chan_01aTTTTTTTTTTTTTTTTTTTTT" }, { home });
+    expect(lib.effective("chan_01aTTTTTTTTTTTTTTTTTTTTT", { home })).toEqual({ value: "local-only", source: "project" });
+    expect(lib.effective("chan_01bTTTTTTTTTTTTTTTTTTTTT", { home }).value).toBe("ask");
+    lib.set("cloud-first", { project: "chan_01bTTTTTTTTTTTTTTTTTTTTT" }, { home });
+    lib.set("inherit", { project: "chan_01aTTTTTTTTTTTTTTTTTTTTT" }, { home });
+    expect(lib.read({ home }).projects).toEqual({ chan_01bTTTTTTTTTTTTTTTTTTTTT: "cloud-first" });
+    lib.set("inherit", { project: "chan_01bTTTTTTTTTTTTTTTTTTTTT" }, { home });
     expect(lib.read({ home }).projects).toEqual({});
     const file = JSON.parse(fs.readFileSync(path.join(home, ".claude", "devops-config.json"), "utf8"));
     expect(file.threadLocation).toEqual({ default: "ask" });
@@ -70,10 +70,10 @@ describe("read / effective / set", () => {
     expect(() => lib.set("maybe", {}, { home })).toThrow(/valid: local-first, local-only, cloud-first, ask/);
     expect(() => lib.set("inherit", {}, { home })).toThrow(/valid: local-first/);
     expect(() => lib.set("ask", { project: "abc" }, { home })).toThrow(/malformed/);
-    expect(() => lib.set("nope", { project: "chan_a" }, { home })).toThrow(/valid:/);
+    expect(() => lib.set("nope", { project: "chan_01aTTTTTTTTTTTTTTTTTTTTT" }, { home })).toThrow(/valid:/);
     fs.mkdirSync(path.join(home, ".claude"), { recursive: true });
-    fs.writeFileSync(path.join(home, ".claude", "devops-config.json"), JSON.stringify({ threadLocation: { default: "bogus", projects: ["chan_a=ask", "chan_b=nope", "xyz=ask", "chan_c"] } }));
-    expect(lib.read({ home })).toEqual({ global: "local-first", projects: { chan_a: "ask" } });
+    fs.writeFileSync(path.join(home, ".claude", "devops-config.json"), JSON.stringify({ threadLocation: { default: "bogus", projects: ["chan_01aTTTTTTTTTTTTTTTTTTTTT=ask", "chan_01bTTTTTTTTTTTTTTTTTTTTT=nope", "xyz=ask", "chan_01cTTTTTTTTTTTTTTTTTTTTT"] } }));
+    expect(lib.read({ home })).toEqual({ global: "local-first", projects: { chan_01aTTTTTTTTTTTTTTTTTTTTT: "ask" } });
   });
 
   test("a project file cannot set it (global-only)", () => {
@@ -176,10 +176,10 @@ describe("devops text and the coordinator request (the person copies nothing)", 
   });
   test("script: request prints the message, --json the stamp", () => {
     const home = mkHome();
-    const plain = run(home, "request", "--project", "chan_REQ1");
+    const plain = run(home, "request", "--project", "chan_01REQ1TTTTTTTTTTTTTTTTTT");
     expect(plain.code).toBe(0);
     expect(plain.out).toContain("Block A:");
-    const j = JSON.parse(run(home, "request", "--project", "chan_REQ1", "--json").out);
+    const j = JSON.parse(run(home, "request", "--project", "chan_01REQ1TTTTTTTTTTTTTTTTTT", "--json").out);
     expect(j.stamp).toBe(lib.stamp("local-first"));
     expect(run(home, "request", "--project", "bad").code).toBe(1);
   });
@@ -188,8 +188,8 @@ describe("devops text and the coordinator request (the person copies nothing)", 
 describe("scripts/thread-location.js end to end", () => {
   test("list --json: seen projects, names, exceptions", () => {
     const home = mkHome();
-    seen(home, { chan_a: "2026-11-22T10:00:00Z" }, { chan_a: "Jerry" });
-    expect(run(home, "set", "local-only", "--project", "chan_z").code).toBe(0);
+    seen(home, { chan_01aTTTTTTTTTTTTTTTTTTTTT: "2026-11-22T10:00:00Z" }, { chan_01aTTTTTTTTTTTTTTTTTTTTT: "Jerry" });
+    expect(run(home, "set", "local-only", "--project", "chan_01zTTTTTTTTTTTTTTTTTTTTT").code).toBe(0);
     const r = run(home, "list", "--json");
     expect(r.code).toBe(0);
     const d = JSON.parse(r.out);
@@ -201,8 +201,8 @@ describe("scripts/thread-location.js end to end", () => {
       { id: "ask", label: "Ask each time" },
     ]);
     expect(d.projects).toEqual([
-      { id: "chan_a", name: "Jerry", value: "local-first", source: "default" },
-      { id: "chan_z", name: "", value: "local-only", source: "project" },
+      { id: "chan_01aTTTTTTTTTTTTTTTTTTTTT", name: "Jerry", value: "local-first", source: "default" },
+      { id: "chan_01zTTTTTTTTTTTTTTTTTTTTT", name: "", value: "local-only", source: "project" },
     ]);
   });
 
@@ -215,18 +215,18 @@ describe("scripts/thread-location.js end to end", () => {
   test("name: gives a project its display name, keeps the other maps, refuses bad input", () => {
     const home = mkHome();
     const file = path.join(home, ".claude", "devops-thread-seen.json");
-    fs.writeFileSync(file, JSON.stringify({ firstSeen: "2026-11-22T10:00:00Z", lastSeen: "2026-11-22T10:00:00Z", projects: { chan_a: "2026-11-22T10:00:00Z" }, blockChecked: { chan_a: "local-first@v1" } }));
-    const r = run(home, "name", "chan_a", "Verse", "Companion", "--json");
+    fs.writeFileSync(file, JSON.stringify({ firstSeen: "2026-11-22T10:00:00Z", lastSeen: "2026-11-22T10:00:00Z", projects: { chan_01aTTTTTTTTTTTTTTTTTTTTT: "2026-11-22T10:00:00Z" }, blockChecked: { chan_01aTTTTTTTTTTTTTTTTTTTTT: "local-first@v1" } }));
+    const r = run(home, "name", "chan_01aTTTTTTTTTTTTTTTTTTTTT", "Verse", "Companion", "--json");
     expect(r.code).toBe(0);
-    expect(JSON.parse(r.out).projects).toEqual([{ id: "chan_a", name: "Verse Companion", value: "local-first", source: "default" }]);
+    expect(JSON.parse(r.out).projects).toEqual([{ id: "chan_01aTTTTTTTTTTTTTTTTTTTTT", name: "Verse Companion", value: "local-first", source: "default" }]);
     const stored = JSON.parse(fs.readFileSync(file, "utf8"));
-    expect(stored.projects).toEqual({ chan_a: "2026-11-22T10:00:00Z" });
-    expect(stored.blockChecked).toEqual({ chan_a: "local-first@v1" });
-    expect(JSON.parse(run(home, "name", "chan_a", "--beta", "Shop", "--json").out).projects[0].name).toBe("--beta Shop");
+    expect(stored.projects).toEqual({ chan_01aTTTTTTTTTTTTTTTTTTTTT: "2026-11-22T10:00:00Z" });
+    expect(stored.blockChecked).toEqual({ chan_01aTTTTTTTTTTTTTTTTTTTTT: "local-first@v1" });
+    expect(JSON.parse(run(home, "name", "chan_01aTTTTTTTTTTTTTTTTTTTTT", "--beta", "Shop", "--json").out).projects[0].name).toBe("--beta Shop");
     expect(run(home, "block", "--project", "--json").err).toMatch(/--project needs a project id/);
     expect(fs.readdirSync(path.join(home, ".claude")).filter((n) => n.endsWith(".tmp"))).toEqual([]);
     expect(run(home, "name", "nope", "X").code).toBe(1);
-    expect(run(home, "name", "chan_a").code).toBe(1);
+    expect(run(home, "name", "chan_01aTTTTTTTTTTTTTTTTTTTTT").code).toBe(1);
   });
 
   test("list tolerates a missing seen file", () => {
@@ -238,7 +238,7 @@ describe("scripts/thread-location.js end to end", () => {
     const r = run(home, "set", "ask", "--json");
     expect(r.code).toBe(0);
     expect(JSON.parse(r.out).global).toBe("ask");
-    expect(run(home, "set", "inherit", "--project", "chan_q").code).toBe(0);
+    expect(run(home, "set", "inherit", "--project", "chan_01qTTTTTTTTTTTTTTTTTTTTT").code).toBe(0);
   });
 
   test("set refuses bad input with exit 1 naming the valid values", () => {
@@ -256,11 +256,67 @@ describe("scripts/thread-location.js end to end", () => {
     const plain = run(home, "block");
     expect(plain.code).toBe(0);
     expect(plain.out.split("\n")[0]).toBe("Where threads run (devops local-first, v2)");
-    run(home, "set", "ask", "--project", "chan_a");
-    const j = JSON.parse(run(home, "block", "--project", "chan_a", "--json").out);
+    run(home, "set", "ask", "--project", "chan_01aTTTTTTTTTTTTTTTTTTTTT");
+    const j = JSON.parse(run(home, "block", "--project", "chan_01aTTTTTTTTTTTTTTTTTTTTT", "--json").out);
     expect(j).toMatchObject({ value: "ask", source: "project", marker: "devops ask, v2" });
     expect(j.block.split("\n")[0]).toBe("Where threads run (devops ask, v2)");
     run(home, "set", "cloud-first");
     expect(run(home, "block").out.split("\n")[0]).toBe("Where threads run (devops cloud-first, v2)");
+  });
+});
+
+describe("which projects are listed", () => {
+  const REAL = "chan_01DwwtSBwyAstkJaZaboeRgc";
+  const CLOUD_ONLY = "chan_011vxjjHgFXX6SXcf6kbRxD2";
+  const list = (home) => JSON.parse(run(home, "list", "--json").out).projects.map((p) => [p.id, p.name]);
+  const transcript = (home, id, name) => {
+    const file = path.join(home, "t.jsonl");
+    const text = `## Where you are\n\nProject: "${name}" (id: \`${id}\`)\nVisibility: private.`;
+    fs.writeFileSync(file, JSON.stringify({ type: "user" }) + "\n" + JSON.stringify({ type: "attachment", attachment: { type: "prompt_snapshot", text } }) + "\n");
+    return file;
+  };
+
+  test("ids of test and eval runs are neither recorded nor listed nor settable", () => {
+    const home = mkHome();
+    seen(home, { chan_x: "t", chan_X: "t", chan_eval: "t", [REAL]: "t" }, { chan_x: "dotclaude", chan_eval: "ab-case-iBSFng" });
+    expect(list(home)).toEqual([[REAL, ""]]);
+    const S = require("./thread-seen.js");
+    expect(S.markProjectHinted("chan_eval", { home })).toBe(false);
+    expect(S.setProjectName("chan_eval", "ab-case", { home })).toBe(false);
+    expect(run(home, "set", "ask", "--project", "chan_eval").code).toBe(1);
+  });
+
+  test("a project gets its own name from a thread's transcript, over the folder name but not over the user's", () => {
+    const home = mkHome();
+    const S = require("./thread-seen.js");
+    S.markProjectHinted(REAL, { home });
+    S.setProjectName(REAL, "b2infinity-web4u-homepage", { home, from: "folder" });
+    S.noteNameSource(REAL, path.join(home, "t.jsonl"), { home });
+    transcript(home, "chan_01OtherOtherOtherOther00", "Other"); // the context is not written yet
+    expect(list(home)).toEqual([[REAL, "b2infinity-web4u-homepage"]]);
+    transcript(home, REAL, "b2infinity");
+    expect(list(home)).toEqual([[REAL, "b2infinity"]]);
+    expect(S.readMarker(home).nameSources).toEqual({});
+    S.setProjectName(REAL, "Mein Name", { home });
+    expect(S.noteNameSource(REAL, path.join(home, "t.jsonl"), { home })).toBe(false);
+    expect(list(home)).toEqual([[REAL, "Mein Name"]]);
+  });
+
+  test("a named project is listed and settable although no thread ever ran here", () => {
+    const home = mkHome();
+    expect(run(home, "name", CLOUD_ONLY, "Supertester").code).toBe(0);
+    expect(list(home)).toEqual([[CLOUD_ONLY, "Supertester"]]);
+    expect(run(home, "set", "cloud-first", "--project", CLOUD_ONLY).code).toBe(0);
+    expect(run(home, "block", "--project", CLOUD_ONLY).out).toContain("Where threads run (devops cloud-first,");
+  });
+
+  test("an exception reaches the project: the next thread there is asked again to update the instructions", () => {
+    const home = mkHome();
+    const S = require("./thread-seen.js");
+    S.markBlockChecked(REAL, lib.stamp(lib.effective(REAL, { home }).value), { home });
+    expect(S.blockDue(REAL, lib.stamp(lib.effective(REAL, { home }).value), { home })).toBe(false);
+    lib.set("cloud-first", { project: REAL }, { home });
+    expect(S.blockDue(REAL, lib.stamp(lib.effective(REAL, { home }).value), { home })).toBe(true);
+    expect(lib.coordinatorRequest(lib.effective(REAL, { home }).value)).toContain("Where threads run (devops cloud-first,");
   });
 });

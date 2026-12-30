@@ -1,7 +1,7 @@
 'use strict';
 /**
  * @module thread-seen
- * @version 0.6.0
+ * @version 0.7.0
  * @plugin devops
  * @description "A Claude Project thread ran on this machine" — a persisted
  *   marker, so the cloud-copy lag is judged by whether cloud threads exist, not
@@ -23,8 +23,15 @@
  *   is asked again (`blockDue`). The Desktop Home
  *   reads `projectNames` (id → string). The wake envelope carries no
  *   name, so `setProjectName` records the folder a thread first works in
- *   (prompt.thread.notices) or the name the user gives
- *   (`scripts/thread-location.js name`). `recordThreadSeen` rewrites the file as
+ *   (prompt.thread.notices), the name the user gives
+ *   (`scripts/thread-location.js name`) or the project's own name: a thread's
+ *   transcript carries it (`Project: "Name" (id: …)`), but only after the first
+ *   prompt, so the hook notes the transcript (`nameSources`, id → path) and
+ *   `resolveNames` reads it when the Home pane lists the projects. `nameFrom`
+ *   (id → folder | app | user) says who gave the name; the user's own stays.
+ *   Only real project ids are recorded (`isProjectId`): test and eval runs use
+ *   made-up ones such as `chan_x`, which stood in Home as projects (2026-12-30).
+ *   `recordThreadSeen` rewrites the file as
  *   `{...known, …}` and so keeps every sibling map.
  *
  *   Pure fs, no dependencies — desktop-copy.js and cloud-update.js both read it.
@@ -37,6 +44,10 @@ const path = require('path');
 const FILE = 'devops-thread-seen.json';
 /** Same prefix as THREAD_FLAG in lib/project-thread.js. */
 const FLAG_PREFIX = 'dotclaude-devops-project-thread-';
+
+/** A project id as claude.ai gives it: `chan_` and 24 letters or digits (20 as the lower bound). */
+const PROJECT_ID = /^chan_[A-Za-z0-9]{20,}$/;
+const isProjectId = (id) => typeof id === 'string' && PROJECT_ID.test(id);
 
 const stateFile = (home) => path.join(home, '.claude', FILE);
 
@@ -127,7 +138,7 @@ function blockDue(id, stamp, { home = os.homedir(), now = Date.now() } = {}) {
  * @returns {boolean} whether the record was written
  */
 function markBlockChecked(id, stamp, { home = os.homedir(), now = Date.now() } = {}) {
-  if (!id || !stamp) return false;
+  if (!isProjectId(id) || !stamp) return false;
   const iso = new Date(now).toISOString();
   const known = readMarker(home) || { firstSeen: iso, lastSeen: iso };
   const map = known.blockChecked && typeof known.blockChecked === 'object' ? known.blockChecked : {};
@@ -150,7 +161,7 @@ function projectHinted(id, home = os.homedir()) {
  * @returns {boolean} whether the record was written
  */
 function markProjectHinted(id, { home = os.homedir(), now = Date.now() } = {}) {
-  if (!id) return false;
+  if (!isProjectId(id)) return false;
   const iso = new Date(now).toISOString();
   const known = readMarker(home) || { firstSeen: iso, lastSeen: iso };
   const projects = known.projects && typeof known.projects === 'object' ? known.projects : {};
@@ -178,21 +189,76 @@ function projectName(id, home = os.homedir()) {
  * Record a display name for a project. The wake envelope carries only the id,
  * so the name comes from the folder a thread works in (`overwrite: false`, the
  * first one stays) or from the user (`scripts/thread-location.js name`).
- * Keeps every other field and sibling map.
+ * `from` says who gave it (`nameFrom`). Keeps every other field and sibling map.
  * @returns {boolean} whether the record was written
  */
-function setProjectName(id, name, { home = os.homedir(), now = Date.now(), overwrite = true } = {}) {
+function setProjectName(id, name, { home = os.homedir(), now = Date.now(), overwrite = true, from = 'user' } = {}) {
   const clean = cleanName(name);
-  if (!id || !clean) return false;
+  if (!isProjectId(id) || !clean) return false;
   const iso = new Date(now).toISOString();
   const known = readMarker(home) || { firstSeen: iso, lastSeen: iso };
   const map = known.projectNames && typeof known.projectNames === 'object' ? known.projectNames : {};
   if (!overwrite && typeof map[id] === 'string' && map[id]) return false;
-  if (map[id] === clean) return true;
+  const by = mapOf(known, 'nameFrom');
+  if (map[id] === clean && by[id] === from) return true;
   try {
-    save(home, { ...known, projectNames: { ...map, [id]: clean } });
+    save(home, { ...known, projectNames: { ...map, [id]: clean }, nameFrom: { ...by, [id]: from } });
     return true;
   } catch { return false; }
 }
 
-module.exports = { FILE, FLAG_PREFIX, NAME_MAX, readMarker, threadSeen, recordThreadSeen, liveFlag, projectHinted, markProjectHinted, blockChecked, blockDue, markBlockChecked, projectName, setProjectName };
+const mapOf = (m, key) => (m && m[key] && typeof m[key] === 'object' ? m[key] : {});
+
+/** Note the transcript the project's own name can be read from; not for a name the user gave. */
+function noteNameSource(id, transcript, { home = os.homedir(), now = Date.now() } = {}) {
+  if (!isProjectId(id) || typeof transcript !== 'string' || !transcript) return false;
+  const iso = new Date(now).toISOString();
+  const known = readMarker(home) || { firstSeen: iso, lastSeen: iso };
+  const map = mapOf(known, 'nameSources');
+  if (mapOf(known, 'nameFrom')[id] === 'user' || map[id] === transcript) return false;
+  try {
+    save(home, { ...known, nameSources: { ...map, [id]: transcript } });
+    return true;
+  } catch { return false; }
+}
+
+/** The session context with the project's name stands near the start of a transcript (at 240 KB when measured). */
+const NAME_HEAD_BYTES = 2 * 1024 * 1024;
+
+/** The name claude.ai gives project `id`, from the head of one of its threads' transcripts, or ''. */
+function appName(id, transcript) {
+  if (!isProjectId(id)) return '';
+  let fd;
+  try {
+    fd = fs.openSync(transcript, 'r');
+    const buf = Buffer.alloc(NAME_HEAD_BYTES);
+    const head = buf.toString('utf8', 0, fs.readSync(fd, buf, 0, NAME_HEAD_BYTES, 0));
+    // One JSON string per line: the quotes around the name are escaped once.
+    const m = new RegExp(`Project: \\\\"([^\\n]{1,400}?)\\\\" \\(id: \`${id}\`\\)`).exec(head);
+    if (!m) return '';
+    try { return cleanName(JSON.parse(`"${m[1]}"`)); } catch { return ''; }
+  } catch { return ''; } finally { if (fd !== undefined) try { fs.closeSync(fd); } catch { /* closed */ } }
+}
+
+/** Read every noted transcript once and store the projects' own names; a transcript without one yet stays noted. */
+function resolveNames(home = os.homedir()) {
+  const names = {};
+  for (const [id, file] of Object.entries(mapOf(readMarker(home), 'nameSources'))) {
+    const name = appName(id, file);
+    if (name) names[id] = name;
+    else if (!fs.existsSync(file)) names[id] = '';
+  }
+  if (!Object.keys(names).length) return;
+  const known = readMarker(home);
+  if (!known) return;
+  const out = { ...known, projectNames: { ...mapOf(known, 'projectNames') }, nameFrom: { ...mapOf(known, 'nameFrom') }, nameSources: { ...mapOf(known, 'nameSources') } };
+  for (const [id, name] of Object.entries(names)) {
+    delete out.nameSources[id];
+    if (!name || out.nameFrom[id] === 'user') continue;
+    out.projectNames[id] = name;
+    out.nameFrom[id] = 'app';
+  }
+  try { save(home, out); } catch { /* the next list tries again */ }
+}
+
+module.exports = { FILE, FLAG_PREFIX, NAME_MAX, readMarker, threadSeen, recordThreadSeen, liveFlag, projectHinted, markProjectHinted, blockChecked, blockDue, markBlockChecked, projectName, setProjectName, isProjectId, noteNameSource, appName, resolveNames };

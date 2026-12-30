@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @script thread-location
- * @version 0.4.0
+ * @version 0.5.0
  * @plugin devops
  * @description Where Claude Project threads start (hooks/lib/thread-location.js):
  *   the global value, the per-project exceptions, and the text block for the
@@ -20,8 +20,9 @@
  *
  *   `inherit` (only with --project) removes that project's exception.
  *   `block` prints the text for the value in effect. `name` gives a project the name the Home pane shows (the
- *   wake envelope carries only the id; without a name the folder of its first
- *   local thread stands in). Exit 0 on success, 1 on a usage or validation
+ *   wake envelope carries only the id; without a name the project's own name from
+ *   a thread's transcript, else the folder of its first local thread stands in).
+ *   A name also puts a project on the list that never ran a thread here. Exit 0 on success, 1 on a usage or validation
  *   error, 126 when the feature `project-threads` is not on this channel.
  */
 
@@ -37,13 +38,14 @@ const { lost } = require('../hooks/lib/cloud-profile');
 
 const LABELS = { 'local-first': 'Local first', 'local-only': 'Local only', 'cloud-first': 'Cloud first', ask: 'Ask each time' };
 
-/** The ids devops has seen (+ optional names) from ~/.claude/devops-thread-seen.json; read-only. */
+/** The ids devops has seen or the user named (+ names) from ~/.claude/devops-thread-seen.json. */
 function seenProjects(o = {}) {
   try {
+    require('../hooks/lib/thread-seen').resolveNames(o.home || os.homedir());
     const d = JSON.parse(fs.readFileSync(path.join(o.home || os.homedir(), '.claude', 'devops-thread-seen.json'), 'utf8'));
-    const ids = d && d.projects && typeof d.projects === 'object' ? Object.keys(d.projects) : [];
     const names = d && d.projectNames && typeof d.projectNames === 'object' ? d.projectNames : {};
-    return { ids, names };
+    const ids = d && d.projects && typeof d.projects === 'object' ? Object.keys(d.projects) : [];
+    return { ids: [...ids, ...Object.keys(names)], names };
   } catch {
     return { ids: [], names: {} };
   }

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook prompt.thread.notices
- * @version 0.8.0
+ * @version 0.9.0
  * @event UserPromptSubmit
  * @plugin devops
  * @description Five things at the first prompts of a Claude Projects thread.
@@ -46,7 +46,9 @@
  *   4. A readable name for the Home pane: the envelope carries only the
  *      project id, so the folder of the first local thread (its main checkout)
  *      is recorded once as the project's name (`projectNames`); a name the user
- *      gave with `scripts/thread-location.js name` stays.
+ *      gave with `scripts/thread-location.js name` stays. The transcript is noted
+ *      as the source of the project's own name (`lib/thread-seen.js`).
+ *      2 to 4 need a real project id: a test or eval run's made-up one is no project.
  *   5. One line per thread session: PRs come from the ship step, `gh pr create` is
  *      blocked by pre.ship.guard (which blocks in every repo).
  *   Neither 2, 3 nor 4 runs in a cloud container (CLAUDE_CODE_REMOTE=true): its state does
@@ -218,7 +220,7 @@ function nameProject({ seen, projectId, remote, cwd, home }) {
     if (seen.projectName(projectId, home)) return '';
     if (!require('../lib/project-root').findRepoRoot(cwd)) return '';
     const name = path.basename(require('../lib/devops-config').mainCheckoutRoot(cwd));
-    return name && seen.setProjectName(projectId, name, { home, overwrite: false }) ? name : '';
+    return name && seen.setProjectName(projectId, name, { home, overwrite: false, from: 'folder' }) ? name : '';
   } catch { return ''; }
 }
 
@@ -256,12 +258,14 @@ if (require.main === module) {
       } catch { /* advisory */ }
       try {
         const seen = require('../lib/thread-seen');
-        const id = P.projectId(typeof hook.prompt_raw === 'string' ? hook.prompt_raw : hook.prompt);
+        const wakeId = P.projectId(typeof hook.prompt_raw === 'string' ? hook.prompt_raw : hook.prompt);
+        const id = seen.isProjectId(wakeId) ? wakeId : '';
         let lang = 'de';
         // Not the stored one: on a first prompt prompt.knowledge.dispatch writes it at the same moment.
         try { lang = require('../lib/locale').promptLocale(hook.session_id, hook.prompt, { cwd: hook.cwd }); } catch { /* default */ }
         const remote = process.env.CLAUDE_CODE_REMOTE === 'true';
         nameProject({ seen, projectId: id, remote, cwd: hook.cwd });
+        if (!remote) seen.noteNameSource(id, hook.transcript_path);
         const TL = require('../lib/thread-location');
         const value = TL.effective(id).value;
         const stamp = TL.stamp(value);
