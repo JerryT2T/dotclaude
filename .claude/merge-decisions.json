@@ -1222,6 +1222,23 @@
         ]
       }
     ],
+    "plugins/devops/deep-knowledge/project-threads.md›threadLocation paragraph›where the shown project name comes from": [
+      {
+        "ship": "#1193",
+        "by": "Jerry",
+        "value": "folder of the first local thread or the name given with `name`"
+      },
+      {
+        "ship": "claude/project-thread-3b0dcz",
+        "by": "JerryT2T",
+        "value": "own name from the transcript, else first folder; the rest of the paragraph is kept",
+        "decided": true,
+        "at": "2026-12-30T10:00:19.805Z",
+        "hunks": [
+          "e9a917f13712"
+        ]
+      }
+    ],
     "plugins/devops/deep-knowledge/project-threads.md›whole doc›structure": [
       {
         "ship": "claude/claude-code-project-structure-4aa260",
