@@ -19,7 +19,7 @@ const CHUNK_BYTES = 64 * 1024;
 const HEAD_BYTES = 8 * 1024 * 1024;
 
 /** Claude Desktop's throwaway session folders are no projects. */
-const SCRATCH_WORKSPACE = /[\\/]scratch[\\/]workspaces[\\/]/i;
+const SCRATCH_WORKSPACE = /[\\/]scratch[\\/-]workspaces[\\/]/i;
 
 function configRoot(env = process.env) {
   return env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude");
