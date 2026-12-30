@@ -159,7 +159,7 @@ describe('run', () => {
     expect(sh('git', ['rev-list', '--count', '--all'], claude).stdout.trim()).toBe('4');
     expect(sh('git', ['show', 'HEAD~3:CLAUDE.md'], claude).stdout).toBe('day 12\n');
     expect(sh('git', ['status', '--porcelain'], claude).stdout.trim()).toBe('');
-  });
+  }, 300_000); // six real backups: 50 s alone, 150 s on a busy PC
 
   it('a run while another one works only leaves a rerun marker', () => {
     prepareHome();
@@ -589,7 +589,7 @@ describe('retention: weekly anchors, prune after delivery, marker guard', () => 
     const days = (lines) => lines.map((c) => c.split('|').pop().slice(16, 18));
     expect(days(remoteCommits())).toEqual(['14', '13', '12', '05']);
     expect(chainLen()).toBe(4);
-  });
+  }, 300_000); // six real backups: 50 s alone, 150 s on a busy PC
 
   it('github: a failed push prunes nothing; the next good run delivers, then prunes', () => {
     prepareHome();
