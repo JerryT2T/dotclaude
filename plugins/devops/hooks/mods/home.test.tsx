@@ -4,6 +4,7 @@ import { expect, test } from 'claude-code/testing'
 import { agoText, batchPrompt, bedFrom, cleanupAllPrompt, sessionKind, bedLines, bedText, cleanupFrom, prereqSummary, homeModel, infoTiles, isBatchTitle, kindOf, needsConfirm, paceWord, projectOf, ringSvgSource, ringsFrom, resetText, sessionsFrom } from './home'
 import { cardSizeFrom, cardSizeLabel, apiCreditFrom, apiCreditLabel, barLabel, barPct, bedChipSvg, bedControl, bedSvg, costDetail, costShare, newestOf, offText, pctText, prereqWord, signedPct, signedTokens, statModel, styleFrom, styleLabel, tourDone, TOUR_STEPS } from './home'
 import { blankLabel, chipSvg, deepLinkCommands, gearSvg, refreshSvg, scopeText, switchSvg, textSvg } from './home'
+import { foldersFrom, pickerProjects } from './home'
 import { SETTING_ROWS, settingArgs, settingScope, settingsFrom } from './home'
 import { browserNote, browsersFrom, prereqRows, THREAD_REQUEST_NOTE, threadCopyFrom, threadCopyNote, threadMeaning, threadProjectLabel, threadProjectName, threadsFrom, versionAtLeast, versionFrom } from './home'
 

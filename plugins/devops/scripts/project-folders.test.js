@@ -15,11 +15,10 @@ describe("projectFolders", () => {
     fs.mkdirSync(path.join(root, "notes"));
     fs.mkdirSync(path.join(root, "linked"));
     fs.writeFileSync(path.join(root, "linked", ".git"), "gitdir: elsewhere\n");
-    const list = projectFolders({ home: mk(), roots: [root], tmpDir: path.join(root, "none") });
-    // The fixture itself lies in the machine's temp folder, which the fixed patterns also know on Windows and macOS.
-    const names = list.map((p) => p.name);
-    if (isThrowaway(root, path.join(root, "none"))) expect(names).toEqual([]);
-    else expect(names).toEqual(["dotclaude", "homeassistant-jerry"]);
+    const ab = path.join(root, "ab-case-1");
+    fs.mkdirSync(path.join(ab, ".git"), { recursive: true });
+    const list = projectFolders({ home: mk(), roots: [root], throwaway: (d) => /ab-case/.test(d) });
+    expect(list.map((p) => p.name)).toEqual(["dotclaude", "homeassistant-jerry"]);
   });
 
   test("temp folders and scratch workspaces are throwaway, a project folder is not", () => {

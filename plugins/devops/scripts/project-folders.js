@@ -29,7 +29,7 @@ function isThrowaway(dir, tmpDir = os.tmpdir()) {
 }
 
 /**
- * @param {{home?:string, roots?:string[], tmpDir?:string}} [o] tests pass all three
+ * @param {{home?:string, roots?:string[], throwaway?:(dir:string)=>boolean}} [o] tests pass all three
  * @returns {{path:string, name:string}[]}
  */
 function projectFolders(o = {}) {
@@ -42,9 +42,10 @@ function projectFolders(o = {}) {
     const root = process.env.CLAUDE_CONFIG_DIR || path.join(home, '.claude');
     roots = require('./recent-projects').recentProjects({ root }).map((p) => p.path);
   }
+  // the project list must not depend on the case a path was typed in
   const same = (a, b) => slash(a).toLowerCase() === slash(b).toLowerCase();
   return require('./wip-watch').discoverRepos(roots, home)
-    .filter((p) => !same(p, home) && !isThrowaway(p, o.tmpDir))
+    .filter((p) => !same(p, home) && !(o.throwaway || isThrowaway)(p))
     .map((p) => ({ path: p, name: path.basename(p) }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
