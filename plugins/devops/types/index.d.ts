@@ -179,6 +179,22 @@ export type EchoState = { seenAt: number; last: Echo | null }
  */
 export type Ships = { branches7: number; reused7: number; repos7?: number; stopped7?: number }
 
+/** devops' own load in one state: averages over `ms` measured time, peaks = the highest single scan, `…By` = the group ahead in it. */
+export type PcSide = {
+  ms: number
+  runs: number
+  cpu: number
+  cpuMax: number
+  cpuBy: string
+  ramMB: number
+  ramMaxMB: number
+  ramBy: string
+  groups: { id: string; cpu: number; ramMB: number }[]
+}
+
+/** ~/.claude/governor/usage.json, last 7 UTC days: `open` = a Claude Code process ran, `closed` = none did. CPU in % of the whole PC. */
+export type PcUsage = { cores: number; totalMB: number; open: PcSide | null; closed: PcSide | null }
+
 /** Everything the info card shows, read from the local logs once when it opens. */
 export type InfoData = {
   benefit: Benefit
@@ -186,6 +202,7 @@ export type InfoData = {
   api: { usd7: number; runs7: number } | null
   ships: Ships | null
   tokens?: TokenShare | null
+  pc?: PcUsage | null
   version: string
   at: number
 }

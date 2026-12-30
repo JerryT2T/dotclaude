@@ -19,7 +19,8 @@ run below normal priority (Flow 5a). Concept:
 | Watcher loop (one for all sessions) | `scripts/governor/watcher.js` |
 | CLI (incl. `wait`, `report`) | `scripts/governor/cli.js` |
 | Bounded JSONL log + `report` digest | `scripts/governor/log.js` |
-| Windows adapter + PowerShell helper | `scripts/governor/adapters/win32.js`, `win-helper.ps1` |
+| Windows adapter + PowerShell helper, native readings | `scripts/governor/adapters/win32.js`, `win-helper.ps1`, `win-sampler.cs` |
+| devops' own CPU and RAM per day → `governor/usage.json` (Home pane, Statistik) | `scripts/governor/usage.js`; while no Claude Code is open `usage-watch.js` |
 | Hooks | `ss.governor.attach`, `pre.governor.gate`, `post.governor.clear` |
 | local-llm gate | `plugins/local-llm/hooks/lib/governor-gate.js` |
 
@@ -39,13 +40,23 @@ run below normal priority (Flow 5a). Concept:
    (`explained/`, `load-wait/`, `resumed/`, `reports/`, resume logs) after 30 days. The atomic writer itself removes its
    tmp file on any failed write/rename (rename retried briefly on
    EPERM/EACCES/EBUSY); only a killed process can leave one, for the sweep.
-2. **Every tick** (3 s busy, 20 s idle; GPU query only while busy) the helper
-   reads system counters — CPU, GPU, per-disk idle time, latency and queue
-   (raw counters), available RAM, paging — and the foreground window. The
-   full `Win32_Process` scan (processes incl. IO bytes and IO operations) is
-   the expensive part and runs at most every `procScanMs` (15 s); ticks in
-   between reuse the last process list and its rates (per-pid counters
-   without that scan would need handles into foreign processes). A helper
+2. **Every tick** (3 s under pressure or with a fullscreen window in front, 5 s
+   calm, 20 s without a Claude job) the helper reads system counters (CPU, disk
+   idle time, latency and queue, available RAM, paging) and the foreground
+   window. The process list (CPU, memory, IO of every process) comes every
+   `procScanMs` (15 s), while nothing presses every `calmScanMs` (30 s), and at
+   once when a program the last list did not have comes to the front; GPU values
+   with each list, under pressure with each tick. Ticks in between reuse the
+   last list and its rates. **No WMI** (`win-sampler.cs`): the shared service
+   `WmiPrvSE` alone cost about 1 % of the PC. One system call returns all
+   processes without a handle to any; PDH gives the counters; path and command
+   line are read once per process, the command line only of shells, runtimes,
+   build tools, browsers, Claude and what Claude started, never of a game.
+   A **calm tick** ends after the counters: with the same list, no pressure, no
+   throttle, the same window in front and CPU/GPU under `foreign.contendPct`,
+   nothing further could be decided differently (`cheap-tick.test.js` compares
+   both ways). Attribution runs once per list, state files are read again only
+   when they changed, and `state.json` is written on a change or with a list. A helper
    timeout skips the tick and is logged once per streak (`tick-skipped` /
    `tick-resumed`). Attribution is **claude ancestry only**
    (no session job object): Claude's processes are the descendants of the
@@ -268,6 +279,29 @@ run below normal priority (Flow 5a). Concept:
    not a pause. The gate's refusal carries the rename, `post.governor.clear`
    puts ⏳ back once the session's queue entries are gone
    (`session-title-scheme.md` § A command waits for resources).
+
+## What devops itself costs
+
+`usage.js` reads each full process scan the watcher takes anyway (< 10 ms, no scan
+of its own) and adds up the plugin's processes: guard (watcher and
+its helper), mcp, ship with its build and
+tests, hooks, scheduled jobs, other scripts, each with what it started. Not
+devops: Claude Code itself, the commands Claude runs, a repo checkout of this
+plugin, windows opened for the user. A process counts by its rate for the whole
+interval, so hooks and git calls that begin and end between two scans are in
+the average (a sample: exact over hours, a peak of a few seconds can be missed).
+RAM is the private working set, as in Task Manager. The scheduled jobs
+(`home-backup`, `wip-watch`, `session-grader`) call `usage-watch.attach()`: with no
+watcher running it measures from the job's start to its end, below normal
+priority, and throttles nothing. Not measured: GPU, disk, Defender scanning new
+processes, and another devops script that outlives the last session. Days with
+`open` / `closed` sides, 8 kept; merged on write, so a watcher handover adds up.
+
+The governor's own budget: 2.4 % of a 12-thread PC on average before 2026-12-30
+(a transcript lookup over 1226 project folders for each of 14 queued entries on
+every tick, and WMI), since then about 0.02 % calm and 0.09 % under pressure with
+580 processes. Keep it there: nothing per process, session or queue entry in a
+tick without a new list, no WMI, no file read that did not change.
 
 ## Orchestration behaviour
 

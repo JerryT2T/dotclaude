@@ -328,14 +328,15 @@ describe('watcher tick with a fake adapter', () => {
     expect(fs.existsSync(path.join(p.sessions, 'dead.json'))).toBe(false);
   });
 
-  it('D: asks for the full process list at most every procScanMs; system counters every tick', async () => {
+  it.each([[true, 3], [false, 2]])('D: asks for the full process list every procScanMs under pressure (%s), else half as often; system counters every tick', async (manual, scans) => {
     const clock = { t: 0 };
+    fs.writeFileSync(p.control, JSON.stringify({ manual, at: -1 }));
     const adapter = createFakeAdapter({ samples: [] });
     const w = mkWatcher(adapter, clock);
     await w.init(null);
     for (clock.t = 0; clock.t <= 30000; clock.t += 3000) { adapter.samples = [sample(clock.t, [claudeProc()])]; await w.tick(); }
     const asks = adapter.calls.filter((c) => c[0] === 'sample').map((c) => c[1].procs);
-    expect([asks.length, asks.filter(Boolean).length]).toEqual([11, 3]); // full scans at 0, 15 s, 30 s
+    expect([asks.length, asks.filter(Boolean).length]).toEqual([11, scans]); // full scans at 0, 15 s, 30 s
   });
 
   it('marks deferred commands ready when no pressure, and drains them on shutdown', async () => {
@@ -399,20 +400,23 @@ describe('watcher tick with a fake adapter', () => {
     T.markTurn(p, 'busy', true, 0);
     const woken = [];
     const tm = { idle: 0 };
+    const looked = [];
     writeCfg();
     const adapter = createFakeAdapter({ samples: [sample(0, [claudeProc()])] });
-    const w = createWatcher({ adapter, p, loadCfg: cfg, now: () => clock.t, deps: { version: '0.246.0', spawnResume: () => ({ ok: true }), spawnWake: (e) => { woken.push(e.sessionId); return { ok: true }; }, transcriptMtime: (id) => (id === 'idle' ? tm.idle : 0) } });
+    const w = createWatcher({ adapter, p, loadCfg: cfg, now: () => clock.t, deps: { version: '0.246.0', spawnResume: () => ({ ok: true }), spawnWake: (e) => { woken.push(e.sessionId); return { ok: true }; }, transcriptMtime: (id) => { looked.push(id); return id === 'idle' ? tm.idle : 0; } } });
     await w.init(null);
     await w.tick(); // entries turn ready at t=0
     expect(woken).toEqual([]); // inside the grace
     for (clock.t = 60000; clock.t <= 290000; clock.t += 60000) { adapter.samples = [sample(clock.t, [claudeProc()])]; await w.tick(); }
     expect(woken).toEqual([]); // still inside the 5 min grace
+    expect(looked).toEqual([]); // the lookup reads every project folder: never for an entry that is not due
     tm.idle = 290000; // idle flag is old, but the transcript was just touched (another Stop hook continued the turn)
     for (clock.t = 300000; clock.t <= 400000; clock.t += 50000) { adapter.samples = [sample(clock.t, [claudeProc()])]; await w.tick(); }
     expect(woken).toEqual([]);
     tm.idle = 0;
     for (clock.t = 450000; clock.t <= 480000; clock.t += 30000) { adapter.samples = [sample(clock.t, [claudeProc()])]; await w.tick(); }
     expect(woken).toEqual(['idle']);
+    expect([...new Set(looked)]).toEqual(['idle']); // nor for a running turn or an unknown session
     expect(Q.list(p.queue).find((e) => e.sessionId === 'idle').wokenAt).toBeGreaterThan(0);
     clock.t = 600000; adapter.samples = [sample(clock.t, [claudeProc()])]; await w.tick();
     expect(woken).toEqual(['idle']); // second scan: not again

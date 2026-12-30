@@ -75,8 +75,16 @@ function splitPath(p) { return String(p || '').split(/[\\/]+/).filter(Boolean); 
  * (one level deeper for container folders) / Applications / opt, else the
  * exe's directory. Lower-case, forward slashes.
  */
-function appKey(exePath, libraryRoots = [], gameDirs = []) {
+const NONE = [];
+let keys = { roots: null, dirs: null, byPath: new Map() }; // the watcher asks for the same few hundred programs every tick
+function appKey(exePath, libraryRoots = NONE, gameDirs = NONE) {
   if (!exePath) return null;
+  if (keys.roots !== libraryRoots || keys.dirs !== gameDirs || keys.byPath.size > 5000) keys = { roots: libraryRoots, dirs: gameDirs, byPath: new Map() };
+  if (!keys.byPath.has(exePath)) keys.byPath.set(exePath, findAppKey(exePath, libraryRoots, gameDirs));
+  return keys.byPath.get(exePath);
+}
+
+function findAppKey(exePath, libraryRoots, gameDirs) {
   const norm = String(exePath).replace(/\\/g, '/').toLowerCase();
   for (const d of gameDirs) {
     const dir = String(d).replace(/\\/g, '/').toLowerCase().replace(/\/+$/, '');
@@ -188,6 +196,19 @@ function isClaudeDesktop(p) {
   return DESKTOP_PATH.test(String(p.path || ''));
 }
 
+let tree = { procs: null, byPid: null, children: null };
+/** pid → process and pid → children of one list, kept for the last list asked for (once per session, per scan). */
+function treeOf(procs) {
+  if (tree.procs === procs && tree.count === procs.length) return tree;
+  const children = new Map();
+  for (const p of procs) {
+    if (!children.has(p.ppid)) children.set(p.ppid, []);
+    children.get(p.ppid).push(p);
+  }
+  tree = { procs, count: procs.length, byPid: new Map(procs.map((p) => [p.pid, p])), children };
+  return tree;
+}
+
 /**
  * Claude-attributed pids: every Claude Code process (or only the given roots
  * when claudeRoots is false) and all their descendants.
@@ -195,12 +216,7 @@ function isClaudeDesktop(p) {
  * @returns {Set<number>}
  */
 function attributedPids(procs, { extraRoots = [], claudeRoots = true } = {}) {
-  const byPid = new Map(procs.map((p) => [p.pid, p]));
-  const children = new Map();
-  for (const p of procs) {
-    if (!children.has(p.ppid)) children.set(p.ppid, []);
-    children.get(p.ppid).push(p);
-  }
+  const { byPid, children } = treeOf(procs);
   const out = new Set();
   const stack = claudeRoots ? procs.filter((p) => isClaudeRoot(p)).map((p) => p.pid) : [];
   for (const r of extraRoots) if (byPid.has(r)) stack.push(r);

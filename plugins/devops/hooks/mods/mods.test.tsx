@@ -2357,12 +2357,16 @@ const TOKEN_ROWS = [
   JSON.stringify({ ts: iso(NOW - DAY), event: 'PostToolUse', ctx: 400, tool: 'Edit', result: 9000 }),
   JSON.stringify({ ts: iso(NOW - DAY + 10), event: 'Stop', ctx: 0, usage: { calls: 3, input: 10, cacheRead: 50000, cacheWrite: 2000, output: 400 } }),
 ].join('\n')
+const PC_ROWS = JSON.stringify({ v: 1, cores: 12, totalMB: 32690, days: { [iso(NOW).slice(0, 10)]: {
+  open: { ms: 7_200_000, runs: 0, cpu: 2.9 * 7_200_000, ram: 700 * 7_200_000, cpuMax: 38, cpuBy: 'ship', ramMax: 2900, ramBy: 'ship', groups: { guard: { cpu: 2 * 7_200_000, ram: 300 * 7_200_000 } } },
+} } })
 const LOG_FILES = {
   '/.claude/devops-savings.jsonl': SAVINGS,
   '/.claude/devops-hook-telemetry-daily.json': DAILY,
   '/.claude/api-credit-usage.jsonl': API_ROWS,
   '/.claude/ship-timings.jsonl': SHIP_ROWS,
   '/.claude/devops-token-log.jsonl': TOKEN_ROWS,
+  '/.claude/governor/usage.json': PC_ROWS,
   '/.claude-plugin/plugin.json': JSON.stringify({ name: 'devops', version: '9.9.9' }),
 }
 const HINT = { plugin: 'devops', component: 'PromptHint', props: { isDraft: false, isWorking: false, hint: '? for shortcuts' } } as const
@@ -2490,6 +2494,14 @@ test('footer line: "devops" beside the engine modes; a press opens the devops Ho
   expect(await home.find({ key: 'home-stat-kept' })).toBeDefined()
   expect(await home.find({ type: 'Text', text: /^Ferngehalten ≈ 400: 3 Suchen und Lesezugriffe angehalten/ })).toBeDefined()
   expect(await home.find({ type: 'Text', text: /Suchen eingegrenzt/ })).toBeUndefined()
+  // What devops costs the PC: open and closed apart, the unmeasured one said in words, never as 0.
+  const textAt = async (key: string) => JSON.stringify((await home.find({ key })) ?? '')
+  expect(await textAt('home-stat-pc-open-cpu')).toMatch(/Prozessor.*2,9 %.*38 %/)
+  expect(await textAt('home-stat-pc-open-ram')).toMatch(/Arbeitsspeicher.*700 MB.*2,8 GB/)
+  expect(await textAt('home-stat-pc-closed')).toMatch(/geschlossen.*Noch nichts gemessen/)
+  expect(await home.find({ key: 'home-stat-pc-detail' })).toBeUndefined()
+  await home.press({ key: 'home-stat-pc-more' })
+  expect(await home.find({ type: 'Text', text: /^Last-Wächter: Ø 2,0 % · 300 MB$/ })).toBeDefined()
   expect(await home.find({ type: 'Text', text: /devops 9.9.9/ })).toBeDefined()
   // The ⏻ in the head owns on/off now (C17): no switch row in any tab.
   expect(await home.find({ key: 'home-devops-switch' })).toBeUndefined()

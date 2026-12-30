@@ -28,7 +28,10 @@ const T = require('./turn');
 const Runs = require('./runs');
 const { derive } = require('./sample');
 const { createLineage, idOf } = require('./lineage');
+const { createUsage } = require('./usage');
 const libraries = require('./libraries');
+
+const SAVE_MS = 15000;
 
 const sanitize = (jobId) => String(jobId).replace(/[^A-Za-z0-9_@-]/g, '-');
 
@@ -66,12 +69,15 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
   const spawnWake = deps.spawnWake || R.spawnWake;
   const transcriptMtime = deps.transcriptMtime || R.transcriptMtime;
   const lineage = createLineage(adapter);
+  const reader = S.createReader(); // the same few files every tick: read again only when they changed
+  const usage = createUsage({ file: p.usage, selfPids: () => adapter.selfPids, isDevops: deps.isDevops });
 
   const st = {
     pid: process.pid, throttles: {}, tracked: {}, prio: {}, budget: {}, last: {}, kinds: {}, notified: {},
     prevSample: null, procsAt: 0, lib: { roots: [], dirs: [], exes: [] }, libAt: 0, startedAt: now(), summaryAt: now(),
     pressure: { priority: [], over: [] }, priorityBy: null, sys: {}, liveSessions: 0, liveIds: new Set(), culprit: {}, hogAt: {},
-    yielded: {}, yieldSeen: new Map(), yieldAt: null, ownLow: new Set(), yieldTail: null,
+    yielded: {}, yieldSeen: new Map(), yieldAt: null, ownLow: new Set(), yieldTail: null, yieldFg: null,
+    scan: null, manual: false, fgPid: null, askedFront: null, fullscreen: false, askedAt: -Infinity, blame: '', savedKey: '', savedAt: 0,
   };
 
   const save = () => S.writeState(p, {
@@ -80,8 +86,22 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
     budget: { over: st.budget.over },
     // cmdKind + cpuPct: the gate's build/test slot counts only jobs that are a known build/test
     // command or actually burn CPU — never an idle `governor wait`, shell or `tail -f` (#1115).
-    jobs: Object.values(st.tracked).map((j) => ({ id: j.id, name: j.name, kind: j.kind, heavy: j.heavy, cmdKind: P.commandKind(j.cmd), cpuPct: j.cpuPct })),
+    jobs: Object.values(st.tracked).map((j) => ({ id: j.id, name: j.name, kind: j.kind, heavy: j.heavy, cmdKind: kindOf(j.cmd), cpuPct: j.cpuPct })),
   });
+  const kinds = new Map(); // command → kind: a job's command never changes, parsing it does cost
+  const kindOf = (cmd) => {
+    if (!kinds.has(cmd)) { if (kinds.size > 500) kinds.clear(); kinds.set(cmd, P.commandKind(cmd)); }
+    return kinds.get(cmd);
+  };
+  // At the end of a tick: written when something others act on changed, with each process scan, and every
+  // SAVE_MS as the sign of life (admission.staleMs is 60 s).
+  const saveChanged = (t, fresh) => {
+    const key = JSON.stringify([Object.values(st.throttles), Object.keys(st.yielded), st.pressure, st.priorityBy, st.budget.over, Object.values(st.tracked).map((j) => [j.id, j.kind, j.heavy])]);
+    if (!fresh && key === st.savedKey && t - st.savedAt < SAVE_MS) return;
+    st.savedKey = key;
+    st.savedAt = t;
+    save();
+  };
 
   // Release by key; the record goes ONLY on success.
   const release = async (id, reason) => {
@@ -105,6 +125,10 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
   // above normal priority, ahead of the game.
   const yieldCpu = async (procs, attributed, userPids, fgPid, fresh) => {
     if (!adapter.yieldPriority) return;
+    const wanted = st.pressure.priority.includes('cpu');
+    if (!wanted && st.yieldAt === null && !st.yieldTail && !Object.keys(st.yielded).length) return; // no app has priority, nothing is low
+    if (wanted && !fresh && st.yieldAt !== null && st.yieldFg === fgPid) return; // same processes, same window: done
+    st.yieldFg = fgPid;
     const byId = new Map(procs.map((x) => [idOf(x), x]));
     for (const id of Object.keys(st.yielded)) if (!byId.has(id)) delete st.yielded[id];
     st.yieldSeen = new Map([...st.yieldSeen].filter(([id]) => byId.has(id)));
@@ -212,8 +236,10 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
     return true;
   };
 
+  const queued = () => reader.readDir(p.queue).map((x) => x.data).filter((e) => e && e.id);
+
   const resumeEnded = (t, cfg) => {
-    for (const e of Q.list(p.queue)) {
+    for (const e of queued()) {
       if (!R.shouldResume(e, t, cfg, st.liveIds) || Runs.isActive(Runs.readRun(p, e.sessionId), t) || capReached(e, t, cfg)) continue;
       Q.save(p.queue, { ...e, resumedAt: t });
       let r;
@@ -225,9 +251,13 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
 
   // #1386: a ready entry whose session lives but is idle and unwaited → wake it once (wokenAt saved before the spawn).
   const wakeIdle = (t, cfg) => {
-    for (const e of Q.list(p.queue)) {
-      if (!e.sessionId || e.status !== 'ready' || e.wokenAt || Runs.isActive(Runs.readRun(p, e.sessionId), t)) continue;
-      if (!R.shouldWake(e, t, cfg, st.liveIds, T.readTurn(p, e.sessionId), T.waiterFresh(p, e.id, t), transcriptMtime(e.sessionId)) || capReached(e, t, cfg)) continue;
+    for (const e of queued()) {
+      if (!e.sessionId || e.status !== 'ready' || e.wokenAt || !st.liveIds.has(e.sessionId) || Runs.isActive(Runs.readRun(p, e.sessionId), t)) continue;
+      // The transcript is looked up in every project folder, so only for an entry nothing else rules out (0 = long idle):
+      // done for each entry on each tick, it was the governor's main cost (2026-12-30: 14 entries x 1226 folders, 0.6 s CPU per tick).
+      const turn = T.readTurn(p, e.sessionId);
+      const due = (mtime) => R.shouldWake(e, t, cfg, st.liveIds, turn, T.waiterFresh(p, e.id, t), mtime);
+      if (!due(0) || !due(transcriptMtime(e.sessionId)) || capReached(e, t, cfg)) continue;
       // Claim exclusively, then re-read: a second watcher or a removed entry never wakes (or resurrects) it.
       if (!R.claimOnce(path.join(p.home, 'resumed'), `wake-${e.id}`)) continue;
       const cur = Q.list(p.queue).find((x) => x.id === e.id);
@@ -259,28 +289,19 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
       await notify(cfg, `Claude worked on ${Runs.projectName(r.cwd)}`, `${how} Open it and write a line to get its report.`);
     }
   };
-  const awaited = (t, cfg) => Q.list(p.queue).some((e) => R.awaitsResume(e, t, cfg)) 
+  const awaited = (t, cfg) => queued().some((e) => R.awaitsResume(e, t, cfg)) 
     || Runs.anyActive(p, t, cfg.resume.maxAgeMs) || Runs.unannounced(p, t, cfg.resume.maxAgeMs).length > 0;
 
-  async function tick() {
-    const cfg = loadCfg();
-    const control = S.readJson(p.control, {});
-    const t = now();
-    if (t - st.libAt > 30 * 60000) { st.lib = libs.discover(); st.libAt = t; }
-
-    const busy = Object.keys(st.tracked).length > 0 || st.pressure.priority.length || st.pressure.over.length;
-    // The full process scan only every procScanMs; ticks in between reuse the last list (system counters stay fresh).
-    const fullScan = !st.prevSample || t - st.procsAt >= (cfg.procScanMs || 15000);
-    const raw = await adapter.sample({ gpu: Boolean(busy), procs: fullScan });
-    if (fullScan && Array.isArray(raw.procs)) st.procsAt = t;
-    const sm = derive(st.prevSample, raw);
-    if (sm.freshProcs) sm.procs = await lineage.relink(sm.procs); // reused as is until the next full scan
-    st.prevSample = sm;
-    const procs = sm.procs;
+  /**
+   * Whose every process of a scan is. Ticks between two scans see the same list, so this is worked out once
+   * per scan: sessions alive, Claude's processes, the session each belongs to, the hosts of Claude.
+   */
+  const attribute = (sm, t) => {
+    const { procs } = sm;
     const byPid = new Map(procs.map((x) => [x.pid, x]));
 
     // Sessions: the hook records the session's claude pid; liveness = that pid alive with the same start.
-    const sessions = S.readDir(p.sessions);
+    const sessions = reader.readDir(p.sessions, true);
     const sessionPids = {};
     let liveSessions = 0;
     const liveIds = new Set(); // a record not (yet) judged dead counts as live: never resume on doubt
@@ -308,8 +329,62 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
     if (sm.freshProcs) lineage.remember(procs, attributed);
     const sessionOf = scopePid ? new Map() : P.sessionMap(procs, sessionPids);
 
+    const env = { platform: process.platform, systemRoot: process.env.SystemRoot };
+    const os = new Set(procs.filter((x) => P.isOsProcess(x, env)).map((x) => x.pid));
+    const keyOf = (x) => P.appKey(x.path, st.lib.roots, st.lib.dirs);
+    const hosts = P.hostKeys(procs, keyOf);
+    const hostTree = P.hostPids(procs, (x) => os.has(x.pid));
+    return { byPid, liveSessions, liveIds, startsOf, attributed, sessionOf, os, keyOf, hosts, hostTree, classes: null, services: null, jobs: null };
+  };
+
+  async function tick() {
+    const cfg = loadCfg();
+    const control = reader.readJson(p.control, {});
+    const t = now();
+    if (t - st.libAt > 30 * 60000) { st.lib = libs.discover(); st.libAt = t; st.scan = null; }
+
+    const pressed = st.pressure.priority.length > 0 || st.pressure.over.length > 0;
+    const busy = Object.keys(st.tracked).length > 0 || pressed;
+    // The full process scan only every procScanMs, or at once when a window of a program the last one did not see
+    // is in front (a game that just started); ticks in between reuse the last list (system counters stay fresh).
+    const unseenFront = Boolean(st.fgPid && st.fgPid !== st.askedFront && st.scan && !st.scan.byPid.has(st.fgPid));
+    if (unseenFront) st.askedFront = st.fgPid; // one scan for it, also when the list does not have it
+    // While nothing presses and no fullscreen window is in front, half as often is enough.
+    const alert = pressed || st.fullscreen;
+    const fullScan = !st.prevSample || unseenFront || t - st.procsAt >= (alert ? cfg.procScanMs : cfg.calmScanMs);
+    const raw = await adapter.sample({ gpu: Boolean(busy) && (fullScan || alert), procs: fullScan });
+    if (fullScan && Array.isArray(raw.procs)) st.procsAt = t;
+    const sm = derive(st.prevSample, raw);
+    const mayAsk = alert || t - st.askedAt >= 60000; // it starts a program of Git Bash
+    if (sm.freshProcs && mayAsk) st.askedAt = t;
+    if (sm.freshProcs) sm.procs = await lineage.relink(sm.procs, { ask: mayAsk }); // reused as is until the next full scan
+    st.prevSample = sm;
+    const procs = sm.procs;
+    const budget = P.updateBudget(st.budget, sm.sys, t, cfg);
+    const fgPid = (sm.fg && sm.fg.pid) || null;
+    st.fullscreen = Boolean(sm.fg && sm.fg.fullscreen && !(st.scan && st.scan.os.has(fgPid))); // the desktop itself is a fullscreen window
+
+    // A calm tick: no new process list, nothing pressed, held back or in front that was not there before. Then
+    // no decision below can come out differently, so only the counters are kept.
+    const f = cfg.foreign.contendPct;
+    if (!sm.freshProcs && st.scan && !pressed && !Object.values(budget.over).some(Boolean) && !(budget.mean.cpu >= f) && !(budget.mean.gpu >= f)
+      && !Object.keys(st.throttles).length && !Object.keys(st.yielded).length && fgPid === st.fgPid && Boolean(control.manual) === st.manual) {
+      st.budget = budget;
+      st.sys = { freeMB: sm.sys.freeMB, totalMB: sm.sys.totalMB, cpuPct: sm.sys.cpuPct, gpuPct: sm.sys.gpuPct };
+      return { calm: true, liveSessions: st.liveSessions, jobs: Object.keys(st.tracked).length, throttles: 0, pressure: st.pressure };
+    }
+    st.fgPid = fgPid;
+    st.manual = Boolean(control.manual);
+
+    if (sm.freshProcs) {
+      // What devops itself costs, from the list this tick took anyway. A figure never stops the governor.
+      try { usage.scan(procs, raw.procsAt || raw.ts, { cores: raw.cores, totalMB: sm.sys.totalMB }); usage.flush(t); } catch (e) { ev('usage-failed', { error: e.message }, 'error'); }
+    }
+    if (sm.freshProcs || !st.scan) st.scan = attribute(sm, t);
+    const { byPid, liveSessions, liveIds, startsOf, attributed, sessionOf } = st.scan;
+
     const markers = {};
-    for (const { file, data } of S.readDir(path.join(p.inflight, 'local-llm'))) {
+    for (const { file, data } of reader.readDir(path.join(p.inflight, 'local-llm'))) {
       const pid = Number(path.basename(file, '.json'));
       // Clean up markers of gone client processes once their self-loop window passed.
       if (!S.isAlive(pid) && t - (data.endedAt || data.updatedAt || 0) > cfg.selfLoopMs) { S.removeFile(file); continue; }
@@ -317,25 +392,26 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
     }
     const activeServices = P.activeServiceNames(cfg.claudeServices, markers, t, cfg.selfLoopMs);
 
-    const env = { platform: process.platform, systemRoot: process.env.SystemRoot };
-    const selfPids = new Set(adapter.selfPids);
-    const keyOf = (x) => P.appKey(x.path, st.lib.roots, st.lib.dirs);
-    const hosts = P.hostKeys(procs, keyOf);
-    const hostTree = P.hostPids(procs, (x) => P.isOsProcess(x, env));
-    const classes = new Map();
-    for (const x of procs) {
-      let c = P.classify({ ...x, os: P.isOsProcess(x, env) }, { selfPids, attributed, sessionStarts: startsOf.get(sessionOf.get(x.pid)), graceMs: cfg.infraGraceMs, activeServices });
-      // The app hosting Claude and everything it started (Desktop app, VS Code, terminal): never priority, never learned.
-      if (c === 'foreign' && (hostTree.has(x.pid) || (x.path && hosts.has(keyOf(x))))) c = 'host';
-      classes.set(x.pid, c);
+    const services = [...activeServices].sort().join();
+    if (!st.scan.classes || st.scan.services !== services) {
+      const selfPids = new Set(adapter.selfPids);
+      const { os, hosts, hostTree, keyOf } = st.scan;
+      const classes = new Map();
+      for (const x of procs) {
+        let c = P.classify({ ...x, os: os.has(x.pid) }, { selfPids, attributed, sessionStarts: startsOf.get(sessionOf.get(x.pid)), graceMs: cfg.infraGraceMs, activeServices });
+        // The app hosting Claude and everything it started (Desktop app, VS Code, terminal): never priority, never learned.
+        if (c === 'foreign' && (hostTree.has(x.pid) || (x.path && hosts.has(keyOf(x))))) c = 'host';
+        classes.set(x.pid, c);
+      }
+      Object.assign(st.scan, { classes, services, jobs: P.groupJobs(procs, classes, sm.listening, sessionOf) });
     }
+    const { classes, jobs } = st.scan;
 
     const fgRecs = [];
-    for (const { file, data } of S.readDir(p.foreground)) {
+    for (const { file, data } of reader.readDir(p.foreground)) {
       if (t - (data.startedAt || 0) > cfg.foregroundTtlMs) S.removeFile(file); else fgRecs.push(data);
     }
 
-    const jobs = P.groupJobs(procs, classes, sm.listening, sessionOf);
     const prevTracked = st.tracked;
     const userPids = new Set(procs.filter((x) => attributed.has(x.pid) && P.isUserAppProc(x)).map((x) => x.pid));
     if (sm.fg && attributed.has(sm.fg.pid)) userPids.add(sm.fg.pid);
@@ -347,12 +423,12 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
     }
     for (const [id, j] of Object.entries(prevTracked)) {
       if (st.tracked[id]) continue;
-      const kind = j.cmdKind || P.commandKind(j.cmd);
+      const kind = j.cmdKind || kindOf(j.cmd);
       if (kind && j.peakMB) st.kinds[kind] = { peakMB: Math.round(Math.max(j.peakMB, ((st.kinds[kind] && st.kinds[kind].peakMB) || 0) * 0.8)) };
     }
 
-    st.budget = P.updateBudget(st.budget, sm.sys, t, cfg);
-    const learned = S.readJson(p.learned, {});
+    st.budget = budget;
+    const learned = { ...reader.readJson(p.learned, {}) };
     const foreign = procs.filter((x) => classes.get(x.pid) === 'foreign');
     const fg = sm.fg && classes.get(sm.fg.pid) === 'foreign' ? sm.fg : null;
     const beforePrio = new Set(st.pressure.priority);
@@ -381,7 +457,10 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
 
     // Culprit per pressed resource (state.json → gate message, `governor wait`); a foreign app hogging a
     // resource over budget gets one toast per hour.
-    st.culprit = P.culprits(procs, classes, [...new Set([...st.pressure.priority, ...st.pressure.over])], st.prio.active, st.tracked, cfg.heavy.churnPerScan);
+    const pressedNow = [...new Set([...st.pressure.priority, ...st.pressure.over])];
+    const blame = `${pressedNow}|${JSON.stringify(st.prio.active)}`;
+    if (sm.freshProcs || blame !== st.blame) st.culprit = P.culprits(procs, classes, pressedNow, st.prio.active, st.tracked, cfg.heavy.churnPerScan);
+    st.blame = blame;
     for (const r of st.pressure.over) {
       const c = st.culprit[r];
       if (!P.isHog(c, r, cfg, sm.sys.totalMB) || t - (st.hogAt[c.name] ?? -Infinity) < 3600000) continue;
@@ -435,16 +514,19 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
     // Queue: expire, starvation notice, mark ready only while nothing presses.
     const noPressure = !st.pressure.priority.length && !st.pressure.over.length;
     st.seen = { procs, runningApps: new Set(Object.values(st.prio.apps || {}).filter((a) => a.running).map((a) => a.key)) };
-    for (const e of Q.list(p.queue)) {
+    for (const e of queued()) {
       if (Q.isExpired(e, t, cfg)) { Q.remove(p.queue, e.id); ev('queue-expired', { id: e.id, kind: e.kind }); continue; }
       if (Q.starving(e, t, cfg)) { await notify(cfg, 'Claude command waiting', `"${Q.label(e).slice(0, 60)}" has waited 30 min.`); Q.save(p.queue, { ...e, starvationNotified: true }); }
       else if (noPressure && e.status === 'queued' && Q.pauseOver(e, t, cfg, st.seen)) { Q.save(p.queue, Q.markReady(e, t)); ev('queue-ready', { id: e.id, kind: e.kind }); }
     }
     st.liveIds = liveIds;
-    resumeEnded(t, cfg);
-    wakeIdle(t, cfg);
-    await announceRuns(t, cfg);
-    st.awaited = awaited(t, cfg);
+    // Several files per entry, and minutes do not matter here: with each process scan.
+    if (sm.freshProcs) {
+      resumeEnded(t, cfg);
+      wakeIdle(t, cfg);
+      await announceRuns(t, cfg);
+      st.awaited = awaited(t, cfg);
+    }
 
     st.liveSessions = liveSessions;
     const active = Object.keys(st.tracked).length || st.pressure.priority.length || st.pressure.over.length || Object.keys(st.throttles).length;
@@ -462,13 +544,14 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
       });
       logger.flush();
     } else if (!active) st.summaryAt = t;
-    save();
+    saveChanged(t, sm.freshProcs);
     return { liveSessions, jobs: Object.keys(st.tracked).length, throttles: Object.keys(st.throttles).length, pressure: st.pressure };
   }
 
   // Shutdown: mark pending commands ready only if nothing presses; release all throttles.
   const drain = async () => {
     const t = now();
+    usage.flush(t, true);
     const cfg = loadCfg();
     if (!st.pressure.priority.length && !st.pressure.over.length) {
       for (const e of Q.list(p.queue)) if (e.status === 'queued' && !Q.isExpired(e, t, cfg) && Q.pauseOver(e, t, cfg, st.seen)) Q.save(p.queue, Q.markReady(e, t));
@@ -534,13 +617,14 @@ async function main(argv = process.argv.slice(2)) {
   }, cfg.heartbeatMs);
   beat.unref();
 
+  const reader = S.createReader();
   let skipped = 0; // consecutive ticks skipped by a helper timeout: logged once per streak
   for (;;) {
     const tickStart = Date.now();
     const c = loadConfig(p);
     if (!c.enabled) return shutdown('disabled');
-    if (S.handoverRequested(p, version, tickStart)) return shutdown('handover to newer version');
-    const control = S.readJson(p.control, {});
+    if (S.handoverRequested(p, version, tickStart, 60000, reader.readJson)) return shutdown('handover to newer version');
+    const control = reader.readJson(p.control, {});
     if (control.stopAt > w.st.startedAt) return shutdown('stop requested');
     if (!adapter.alive) {
       ev('helper-restart', {});
@@ -554,7 +638,8 @@ async function main(argv = process.argv.slice(2)) {
     }
     if (w.canExit()) return shutdown('no session and no Claude job left');
     const idle = !Object.keys(w.st.tracked).length && !w.st.pressure.priority.length && !w.st.pressure.over.length;
-    await new Promise((r) => setTimeout(r, Math.max(250, (idle ? c.idleTickMs : c.tickMs) - (Date.now() - tickStart))));
+    const calm = !w.st.pressure.priority.length && !w.st.pressure.over.length && !w.st.fullscreen;
+    await new Promise((r) => setTimeout(r, Math.max(250, (idle ? c.idleTickMs : calm ? c.calmTickMs : c.tickMs) - (Date.now() - tickStart))));
   }
 }
 

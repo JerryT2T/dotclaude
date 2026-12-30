@@ -4,16 +4,15 @@
 # The watcher names a KEY per throttled job; the helper keeps
 #   $throttles[key] = @{ pid -> @{ startMs; suspended; capped } }
 # and reverts BY KEY. apply() merges pid lists; release(key) resumes+uncaps all
-# pids under that key. Reads foreign processes only through the normal process
-# list and counters (no handles into foreign processes - anti-cheat safe);
+# pids under that key. Reads foreign processes only through the system-wide process
+# list and counters (win-sampler.cs: no handle into a game - anti-cheat safe);
 # writes only to pids the watcher names. When stdin closes (watcher gone) it
 # resumes everything it suspended and lifts every cap, then exits.
 # A pid is only ever acted on when its start time still matches (never a null
-# identity). All numbers are formatted InvariantCulture (German OS uses ',').
+# identity).
 $ErrorActionPreference = 'Stop'
 [Console]::InputEncoding = [Text.Encoding]::UTF8
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
-$inv = [Globalization.CultureInfo]::InvariantCulture
 
 Add-Type -TypeDefinition @"
 using System;
@@ -34,16 +33,7 @@ public static class Gov {
   [DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr h);
   [DllImport("ntdll.dll")] public static extern int NtResumeProcess(IntPtr h);
   [DllImport("ntdll.dll")] public static extern int NtSetInformationProcess(IntPtr h, int cls, ref int info, int len);
-  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
-  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
-  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT r);
-  [DllImport("user32.dll")] public static extern IntPtr MonitorFromWindow(IntPtr hWnd, uint flags);
-  [DllImport("user32.dll")] public static extern bool GetMonitorInfo(IntPtr mon, ref MONITORINFO mi);
-  [DllImport("user32.dll")] public static extern bool GetLastInputInfo(ref LASTINPUTINFO li);
   [StructLayout(LayoutKind.Sequential)] public struct CpuRate { public uint ControlFlags; public uint CpuRateValue; }
-  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
-  [StructLayout(LayoutKind.Sequential)] public struct MONITORINFO { public int cbSize; public RECT rcMonitor; public RECT rcWork; public uint dwFlags; }
-  [StructLayout(LayoutKind.Sequential)] public struct LASTINPUTINFO { public uint cbSize; public uint dwTime; }
   // JSON string escape in C# (fast, culture-independent).
   public static string J(string s) {
     if (s == null) return "null";
@@ -63,11 +53,9 @@ $PROC_ACCESS = 0x0001 -bor 0x0040 -bor 0x0100 -bor 0x0200 -bor 0x0800 -bor 0x100
 $script:jobs = @{}        # key -> cap job handle
 $script:throttles = @{}   # key -> @{ pid(int) -> @{ startMs; suspended; capped } }
 $script:yielded = @{}     # pid -> @{ startMs; cls }, lowered by Op-Yield
-$script:tick = 0
-$script:listening = @()
-$totalMB = [math]::Round((Get-CimInstance Win32_ComputerSystem -Property TotalPhysicalMemory).TotalPhysicalMemory / 1MB)
+Add-Type -TypeDefinition ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'win-sampler.cs')))
+$script:sampler = New-Object GovSampler
 
-function N($x) { return ([double]$x).ToString($inv) }
 function Esc([string]$s) { return [Gov]::J($s) }
 
 function StartMs($pid_) {
@@ -81,74 +69,9 @@ function Same($p) {
 }
 function OpenProc($pid_) { [Gov]::OpenProcess($PROC_ACCESS, $false, [int]$pid_) }
 
+# Processes and counters: win-sampler.cs, one object that keeps its queries open.
 function Op-Sample($req) {
-  $script:tick++
-  $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
-  $wantGpu = ($null -eq $req.gpu) -or [bool]$req.gpu
-  $gpuByPid = @{}; $gpuSys = 0
-  if ($wantGpu) {
-    try {
-      $byType = @{}
-      foreach ($e in (Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine -Property Name,UtilizationPercentage)) {
-        if ($e.Name -match '^pid_(\d+)_.*_engtype_(.+)$') {
-          $u = [double]$e.UtilizationPercentage; $pp = [int]$Matches[1]; $tp = $Matches[2]
-          if (-not $gpuByPid.ContainsKey($pp) -or $gpuByPid[$pp] -lt $u) { $gpuByPid[$pp] = $u }
-          $byType[$tp] = [double]$byType[$tp] + $u
-        }
-      }
-      foreach ($v in $byType.Values) { if ($v -gt $gpuSys) { $gpuSys = $v } }
-    } catch {}
-  }
-  # The full Win32_Process scan is the expensive part (WMI walks every process): the watcher asks for it
-  # only every procScanMs and reuses the last list in between; system counters are read on every call.
-  $wantProcs = ($null -eq $req.procs) -or [bool]$req.procs
-  $sb = New-Object Text.StringBuilder 65536
-  [void]$sb.Append('{"ts":').Append((N $now)).Append(',"cores":').Append($env:NUMBER_OF_PROCESSORS)
-  if ($wantProcs) {
-  [void]$sb.Append(',"procs":[')
-  $first = $true
-  foreach ($p in (Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name,ExecutablePath,CommandLine,CreationDate,KernelModeTime,UserModeTime,WorkingSetSize,ReadTransferCount,WriteTransferCount,ReadOperationCount,WriteOperationCount)) {
-    $cmd = $p.CommandLine; if ($cmd -and $cmd.Length -gt 400) { $cmd = $cmd.Substring(0, 400) }
-    $start = 0; if ($p.CreationDate) { $start = ([DateTimeOffset]$p.CreationDate).ToUnixTimeMilliseconds() }
-    $cpuMs = ([double]$p.KernelModeTime + [double]$p.UserModeTime) / 10000
-    $io = [double]$p.ReadTransferCount + [double]$p.WriteTransferCount
-    $ops = [double]$p.ReadOperationCount + [double]$p.WriteOperationCount
-    $g = 0; if ($gpuByPid.ContainsKey([int]$p.ProcessId)) { $g = $gpuByPid[[int]$p.ProcessId] }
-    if (-not $first) { [void]$sb.Append(',') }; $first = $false
-    [void]$sb.Append('{"pid":').Append($p.ProcessId).Append(',"ppid":').Append($p.ParentProcessId).Append(',"name":').Append((Esc $p.Name)).Append(',"path":').Append((Esc $p.ExecutablePath)).Append(',"cmd":').Append((Esc $cmd)).Append(',"startMs":').Append((N $start)).Append(',"cpuMs":').Append((N ([math]::Round($cpuMs)))).Append(',"ioBytes":').Append((N $io)).Append(',"ioOps":').Append((N $ops)).Append(',"memMB":').Append((N ([math]::Round([double]$p.WorkingSetSize / 1MB)))).Append(',"gpuPct":').Append((N ([math]::Round($g, 1)))).Append('}')
-  }
-  [void]$sb.Append(']')
-  } else { [void]$sb.Append(',"procs":null') }
-  $cpu = 0; try { $cpu = [double](Get-CimInstance Win32_PerfFormattedData_Counters_ProcessorInformation -Filter "Name='_Total'" -Property PercentProcessorUtility).PercentProcessorUtility } catch {}
-  # Per physical disk: idle-time counter (active time = what Task Manager shows); _Total: latency for the log.
-  $dAll = @(); try { $dAll = @(Get-CimInstance Win32_PerfRawData_PerfDisk_PhysicalDisk -Property Name,PercentIdleTime,Timestamp_Sys100NS,AvgDisksecPerTransfer,AvgDisksecPerTransfer_Base,Frequency_PerfTime,CurrentDiskQueueLength) } catch {}
-  $d = $dAll | Where-Object { $_.Name -eq '_Total' } | Select-Object -First 1
-  $m = $null; try { $m = Get-CimInstance Win32_PerfRawData_PerfOS_Memory -Property AvailableMBytes,PagesInputPersec } catch {}
-  [void]$sb.Append(',"sys":{"cpuPct":').Append((N ([math]::Min(100, [math]::Round($cpu, 1))))).Append(',"gpuPct":').Append((N ([math]::Min(100, [math]::Round($gpuSys, 1)))))
-  if ($d) { [void]$sb.Append(',"disk":{"num":').Append((N $d.AvgDisksecPerTransfer)).Append(',"base":').Append((N $d.AvgDisksecPerTransfer_Base)).Append(',"freq":').Append((N $d.Frequency_PerfTime)).Append('},"diskQueue":').Append((N $d.CurrentDiskQueueLength)) }
-  [void]$sb.Append(',"disks":[')
-  $firstDisk = $true
-  foreach ($x in $dAll) {
-    if ($x.Name -eq '_Total') { continue }
-    if (-not $firstDisk) { [void]$sb.Append(',') }; $firstDisk = $false
-    [void]$sb.Append('{"name":').Append((Esc $x.Name)).Append(',"idle":').Append((N $x.PercentIdleTime)).Append(',"ts":').Append((N $x.Timestamp_Sys100NS)).Append('}')
-  }
-  [void]$sb.Append(']')
-  if ($m) { [void]$sb.Append(',"freeMB":').Append((N $m.AvailableMBytes)).Append(',"pagesIn":').Append((N $m.PagesInputPersec)) }
-  [void]$sb.Append(',"totalMB":').Append((N $totalMB)).Append('}')
-  try {
-    $h = [Gov]::GetForegroundWindow(); $fp = [uint32]0; [void][Gov]::GetWindowThreadProcessId($h, [ref]$fp)
-    $r = New-Object Gov+RECT; [void][Gov]::GetWindowRect($h, [ref]$r)
-    $mi = New-Object Gov+MONITORINFO; $mi.cbSize = [Runtime.InteropServices.Marshal]::SizeOf($mi)
-    [void][Gov]::GetMonitorInfo([Gov]::MonitorFromWindow($h, 2), [ref]$mi)
-    $full = ($r.Left -le $mi.rcMonitor.Left -and $r.Top -le $mi.rcMonitor.Top -and $r.Right -ge $mi.rcMonitor.Right -and $r.Bottom -ge $mi.rcMonitor.Bottom)
-    $li = New-Object Gov+LASTINPUTINFO; $li.cbSize = 8; [void][Gov]::GetLastInputInfo([ref]$li)
-    $idle = ([Environment]::TickCount -band 0x7FFFFFFF) - ($li.dwTime -band 0x7FFFFFFF); if ($idle -lt 0) { $idle += 2147483648 }
-    [void]$sb.Append(',"fg":{"pid":').Append($fp).Append(',"fullscreen":').Append($full.ToString().ToLower()).Append(',"idleMs":').Append((N $idle)).Append('}')
-  } catch { [void]$sb.Append(',"fg":null') }
-  if (($script:tick % 5) -eq 1) { try { $script:listening = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique) } catch { $script:listening = @() } }
-  [void]$sb.Append(',"listening":[').Append(($script:listening -join ',')).Append(']}')
-  return $sb.ToString()
+  return $script:sampler.Sample(($null -eq $req.procs) -or [bool]$req.procs, ($null -eq $req.gpu) -or [bool]$req.gpu, [bool]$req.all)
 }
 
 function CapJob($key) {

@@ -25,7 +25,7 @@
  */
 import type { EngineInterface } from 'claude-code'
 
-import type { Budget, InfoData, TokenShare } from '../../types/index'
+import type { Budget, InfoData, PcSide, PcUsage, TokenShare } from '../../types/index'
 import { bandBars, barName, budgetBarAlt, budgetBarSvg, CARD_FONT, compactTokens, estimateTextWidth, HOME_BAR_SIZE, infoHeadline, infoIsEmpty, infoRows, resetText as barResetText, TIME_COLOR } from './format'
 import { featureAllowed, homeDir } from './gate'
 import type { BudgetBar, InfoRow, Locale } from './format'
@@ -1238,6 +1238,9 @@ const OWN_COLOR = '#d29922'
 const TRACK_COLOR = '#2f2f2f'
 const BAR_LABEL_W = 16
 const BAR_VALUE_W = 9
+const PC_VALUE_W = 10
+/** No figures yet: said, never shown as 0. */
+const PC_NONE = 'Noch nicht gemessen. Die ersten Werte kommen nach etwa einer Minute mit offenem Claude Code. Gemessen wird nur unter Windows und solange der Last-Wächter an ist.'
 
 // ── pure (round 2) ───────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -1548,6 +1551,49 @@ export function statModel(d: InfoData | null): { wins: StatFact[]; cost: StatCos
     cost = { own: d.overhead.ownTokens7, pct: null, mainPct: null, ctxPct: null, netPct: null, subShare: null, skipped: 0, fresh: null, from: null, blocks: b.blocks7, balance }
   }
   return { wins, cost }
+}
+
+/** "0,04 %" / "2,9 %" / "38 %": small shares keep a digit that says something. */
+export function pcPct(p: number): string {
+  if (p > 0 && p < 0.1) return p < 0.01 ? '< 0,01 %' : `${p.toFixed(2).replace('.', ',')} %`
+  return `${pctText(p)} %`
+}
+
+/** "420 MB" / "1,4 GB". */
+export function memText(mb: number): string {
+  return mb < 1000 ? `${Math.round(mb)} MB` : `${(mb / 1024).toFixed(1).replace('.', ',')} GB`
+}
+
+/** "19 min" / "31 h". */
+export function spanText(ms: number): string {
+  const min = ms / 60_000
+  if (min < 1) return 'unter 1 min'
+  return min < 120 ? `${Math.round(min)} min` : `${Math.round(min / 60)} h`
+}
+
+const PC_GROUPS: Record<string, string> = {
+  guard: 'Last-Wächter', mcp: 'MCP-Server der Sitzungen', ship: 'Ship mit Build und Tests', hooks: 'Hooks', jobs: 'Geplante Läufe', other: 'Übrige Skripte',
+}
+export function pcGroup(id: string): string {
+  return PC_GROUPS[id] || id
+}
+
+/** One state's basis as a visible line: how long it was measured and what was ahead at the CPU peak. */
+export function pcBasis(s: PcSide, open: boolean): string {
+  const time = open ? `${spanText(s.ms)} gemessen` : `nur in ${s.runs === 1 ? 'einem geplanten Lauf' : `${s.runs} geplanten Läufen`}, zusammen ${spanText(s.ms)}`
+  return s.cpuBy ? `${time} · CPU-Spitze: ${pcGroup(s.cpuBy)}` : time
+}
+
+/** The PC card's detail behind „mehr“: the parts, then how it is measured and what is not in it. */
+export function pcDetail(u: PcUsage): string[] {
+  const lines: string[] = []
+  const s = u.open || u.closed
+  if (s) for (const g of s.groups) lines.push(`${pcGroup(g.id)}: Ø ${pcPct(g.cpu)} · ${memText(g.ramMB)}`)
+  if (u.cores > 0 && u.totalMB > 0) lines.push(`100 % = alle ${u.cores} Prozessor-Threads. Eingebaut sind ${memText(u.totalMB)} Arbeitsspeicher.`)
+  lines.push('Gemessen alle 15 bis 40 Sekunden. Hooks und Git-Aufrufe leben kürzer und sind hochgerechnet: der Ø stimmt über Stunden, eine Spitze von wenigen Sekunden kann fehlen.')
+  lines.push('Nicht enthalten: Claude Code selbst, die Befehle, die Claude ausführt, Grafikkarte, Festplatte und der Virenscanner, der neue Prozesse prüft.')
+  lines.push('Bei geschlossenem Claude Code zählen Backup, WIP-Wächter und Sitzungs-Bewertung. Ein anderes devops-Skript, das danach noch läuft, wird nicht gemessen.')
+  return lines
 }
 
 /** The cost card's detail behind „mehr“: each line one basis, plain. */
@@ -2232,10 +2278,51 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
         ) : null}
       </Box>
     ) : null
+    const pc = s.info ? s.info.pc ?? null : null
+    const pcMore = shown.has('stat-pc')
+    const pcRow = (key: string, label: string, avg: string, max: string, head = false) => (
+      <Box key={key} flexDirection="row" alignItems="center">
+        <Text bold={head}>{label}</Text>
+        <Box flexGrow={1} />
+        <Box width={PC_VALUE_W} justifyContent="flex-end"><Text tabular dimColor={head}>{avg}</Text></Box>
+        <Box width={PC_VALUE_W} justifyContent="flex-end"><Text tabular dimColor={head}>{max}</Text></Box>
+      </Box>
+    )
+    const pcSide = (id: 'open' | 'closed', title: string, side: PcSide | null) => (
+      <Box key={`home-stat-pc-${id}`} flexDirection="column">
+        {pcRow(`home-stat-pc-${id}-head`, title, side ? 'Ø' : '', side ? 'Spitze' : '', true)}
+        {side ? pcRow(`home-stat-pc-${id}-cpu`, 'Prozessor', pcPct(side.cpu), pcPct(side.cpuMax)) : null}
+        {side ? pcRow(`home-stat-pc-${id}-ram`, 'Arbeitsspeicher', memText(side.ramMB), memText(side.ramMaxMB)) : null}
+        <Text dimColor size="footnote">{side ? pcBasis(side, id === 'open') : 'Noch nichts gemessen.'}</Text>
+      </Box>
+    )
+    // The PC side of the cost, always drawn: without a measurement the card says so instead of a missing zero.
+    const pcCard = (
+      <Box key="home-stat-pc" flexDirection="column" rowGap={1} borderStyle="round" borderColor={GROUP_BORDER} backgroundColor={GROUP_BG} paddingX={2} paddingY={1}>
+        <Box flexDirection="row" alignItems="center">
+          <Text bold>Was devops deinen PC kostet</Text>
+          <Box flexGrow={1} />
+          {pc ? (
+            <Button key="home-stat-pc-more" plain onPress={() => toggle('stat-pc')}>
+              <Text dimColor size="footnote">{pcMore ? 'weniger ⌄' : 'mehr ›'}</Text>
+            </Button>
+          ) : null}
+        </Box>
+        {pc ? pcSide('open', 'Claude Code offen', pc.open) : null}
+        {pc ? pcSide('closed', 'Claude Code geschlossen', pc.closed) : null}
+        {pc ? null : <Text key="home-stat-pc-none" dimColor>{PC_NONE}</Text>}
+        {pc && pcMore ? (
+          <Box key="home-stat-pc-detail" flexDirection="column">
+            {pcDetail(pc).map((l, i) => <Text key={`home-stat-pc-detail-${i}`} dimColor size="footnote">{l}</Text>)}
+          </Box>
+        ) : null}
+      </Box>
+    )
     return frame(
       <Box key="home-stats" flexDirection="column" rowGap={1}>
         {winsCard}
         {costCard}
+        {pcCard}
         {!winsCard && !costCard ? <Text key="home-info-empty" dimColor>Noch keine devops-Messwerte.</Text> : null}
         {foot}
       </Box>,

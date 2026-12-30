@@ -67,10 +67,10 @@ function createLineage(adapter) {
 
   return {
     /** The list with every lost parent link that can be repaired set to the real parent. */
-    async relink(procs) {
+    async relink(procs, { ask: mayAsk = true } = {}) {
       const byPid = new Map(procs.map((p) => [p.pid, p]));
       const lost = procs.filter((p) => isWork(p) && !isClaudeRoot(p) && !parentOf(p, byPid));
-      const ask = lost.filter((p) => !links.has(idOf(p)));
+      const ask = mayAsk ? lost.filter((p) => !links.has(idOf(p))) : [];
       if (ask.length && adapter.msysTable) {
         const table = new Map();
         for (const root of msysRoots(procs)) {
