@@ -163,6 +163,19 @@ describe('measuring', () => {
     expect(KEEP_DAYS).toBeGreaterThanOrEqual(7);
   });
 
+  it('a second writer waits: nothing is lost, a lock left by a killed one is taken over', () => {
+    const u = mk();
+    u.scan([claude, mcp()], T0);
+    u.scan([claude, mcp()], T0 + 10000);
+    fs.writeFileSync(`${file}.lock`, '');
+    expect(u.flush(T0 + 10000)).toBe(false); // kept in memory
+    expect(fs.existsSync(file)).toBe(false);
+    fs.utimesSync(`${file}.lock`, new Date(Date.now() - 60000), new Date(Date.now() - 60000));
+    expect(u.flush(T0 + 10000, true)).toBe(true);
+    expect(read().days['2026-12-30'].open.ms).toBe(10000);
+    expect(fs.readdirSync(dir)).toEqual(['usage.json']);
+  });
+
   it('writes at most once a minute and survives a broken file', () => {
     fs.writeFileSync(file, '{broken');
     const u = mk();

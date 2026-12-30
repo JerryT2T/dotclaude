@@ -130,6 +130,22 @@ const dayOf = (t) => new Date(t).toISOString().slice(0, 10);
 const newSide = () => ({ ms: 0, cpu: 0, ram: 0, cpuMax: 0, cpuBy: null, ramMax: 0, ramBy: null, runs: 0, groups: {} });
 const topOf = (groups, key) => Object.entries(groups).sort((a, b) => b[1][key] - a[1][key]).map(([g]) => g)[0] || null;
 
+const LOCK_STALE_MS = 10000;
+/** Run `fn` as the only writer of `file`. False: another one writes right now (after `tries` looks, 25 ms apart). */
+function alone(file, tries, fn) {
+  const lock = `${file}.lock`;
+  for (let i = 0; ; i++) {
+    try { fs.closeSync(fs.openSync(lock, 'wx')); break; } catch (e) {
+      if (e.code === 'ENOENT') fs.mkdirSync(path.dirname(lock), { recursive: true });
+      const st = fs.statSync(lock, { throwIfNoEntry: false });
+      if (st && Date.now() - st.mtimeMs > LOCK_STALE_MS) S.removeFile(lock); // its writer was killed
+      if (i >= tries) return false;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+    }
+  }
+  try { fn(); return true; } finally { S.removeFile(lock); }
+}
+
 /** Add side `b` to side `a` (mutates a). */
 function addSide(a, b) {
   for (const k of ['ms', 'cpu', 'ram', 'runs']) a[k] = (Number(a[k]) || 0) + (Number(b[k]) || 0);
@@ -210,17 +226,18 @@ function createUsage({ file, selfPids = () => [], isDevops } = {}) {
       if (!Object.keys(days).length || (!force && now - flushedAt < FLUSH_MS)) return false;
       flushedAt = now;
       try {
-        const cur = S.readJson(file, {}) || {};
-        const all = cur.v === 1 && cur.days && typeof cur.days === 'object' ? cur.days : {};
-        for (const [d, sides] of Object.entries(days)) {
-          const t = all[d] || (all[d] = {});
-          for (const [k, v] of Object.entries(sides)) t[k] = addSide(t[k] || newSide(), v);
-        }
-        const oldest = dayOf(now - (KEEP_DAYS - 1) * 86400000);
-        for (const d of Object.keys(all)) if (d < oldest) delete all[d];
-        S.writeJson(file, { v: 1, ...meta, at: now, days: all });
-        days = {};
-        return true;
+        return alone(file, force ? 40 : 2, () => {
+          const cur = S.readJson(file, {}) || {};
+          const all = cur.v === 1 && cur.days && typeof cur.days === 'object' ? cur.days : {};
+          for (const [d, sides] of Object.entries(days)) {
+            const t = all[d] || (all[d] = {});
+            for (const [k, v] of Object.entries(sides)) t[k] = addSide(t[k] || newSide(), v);
+          }
+          const oldest = dayOf(now - (KEEP_DAYS - 1) * 86400000);
+          for (const d of Object.keys(all)) if (d < oldest) delete all[d];
+          S.writeJson(file, { v: 1, ...meta, at: now, days: all });
+          days = {};
+        });
       } catch { return false; } // kept in memory for the next minute
     },
   };
