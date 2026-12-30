@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.467.1] — 2026-12-30
+
+### Fixed
+- devops Home: the list of Claude Projects no longer shows test runs as projects, and each project carries its own name instead of a folder name or a bare id.
+- devops Home: the settings can be opened for every git project of the machine, also one without a listed session. Temp and scratch folders no longer count as projects.
+- devops Home: the exceptions list says which projects it holds and when an exception takes effect.
+
 ## [0.467.0] — 2026-12-29
 
 ### Added
