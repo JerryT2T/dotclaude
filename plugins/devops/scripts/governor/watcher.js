@@ -227,7 +227,12 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
   const wakeIdle = (t, cfg) => {
     for (const e of Q.list(p.queue)) {
       if (!e.sessionId || e.status !== 'ready' || e.wokenAt || Runs.isActive(Runs.readRun(p, e.sessionId), t)) continue;
-      if (!R.shouldWake(e, t, cfg, st.liveIds, T.readTurn(p, e.sessionId), T.waiterFresh(p, e.id, t), transcriptMtime(e.sessionId)) || capReached(e, t, cfg)) continue;
+      // The transcript is looked up in every project folder, so only for an entry nothing else rules out (0 = long idle):
+      // done for each entry on each tick, it was the governor's main cost (2026-12-30: 14 entries x 1226 folders, 0.6 s CPU per tick).
+      const turn = T.readTurn(p, e.sessionId);
+      const waiter = T.waiterFresh(p, e.id, t);
+      const due = (mtime) => R.shouldWake(e, t, cfg, st.liveIds, turn, waiter, mtime);
+      if (!due(0) || !due(transcriptMtime(e.sessionId)) || capReached(e, t, cfg)) continue;
       // Claim exclusively, then re-read: a second watcher or a removed entry never wakes (or resurrects) it.
       if (!R.claimOnce(path.join(p.home, 'resumed'), `wake-${e.id}`)) continue;
       const cur = Q.list(p.queue).find((x) => x.id === e.id);
