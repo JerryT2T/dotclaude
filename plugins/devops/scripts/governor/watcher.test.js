@@ -328,14 +328,15 @@ describe('watcher tick with a fake adapter', () => {
     expect(fs.existsSync(path.join(p.sessions, 'dead.json'))).toBe(false);
   });
 
-  it('D: asks for the full process list at most every procScanMs; system counters every tick', async () => {
+  it.each([[true, 3], [false, 2]])('D: asks for the full process list every procScanMs under pressure (%s), else half as often; system counters every tick', async (manual, scans) => {
     const clock = { t: 0 };
+    fs.writeFileSync(p.control, JSON.stringify({ manual, at: -1 }));
     const adapter = createFakeAdapter({ samples: [] });
     const w = mkWatcher(adapter, clock);
     await w.init(null);
     for (clock.t = 0; clock.t <= 30000; clock.t += 3000) { adapter.samples = [sample(clock.t, [claudeProc()])]; await w.tick(); }
     const asks = adapter.calls.filter((c) => c[0] === 'sample').map((c) => c[1].procs);
-    expect([asks.length, asks.filter(Boolean).length]).toEqual([11, 3]); // full scans at 0, 15 s, 30 s
+    expect([asks.length, asks.filter(Boolean).length]).toEqual([11, scans]); // full scans at 0, 15 s, 30 s
   });
 
   it('marks deferred commands ready when no pressure, and drains them on shutdown', async () => {

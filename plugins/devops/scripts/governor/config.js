@@ -17,10 +17,12 @@ const MB = 1024 * 1024;
 const DEFAULTS = Object.freeze({
   enabled: true,
   notify: true, // OS notifications (newly learned app, starvation, a foreign app hogging a resource ≤ 1/h per app); always logged
-  tickMs: 3000, // cadence while a Claude job is tracked
+  tickMs: 3000, // cadence while something presses or a fullscreen window is in front
+  calmTickMs: 5000, // cadence while a Claude job is tracked and nothing presses
   idleTickMs: 20000, // cadence with no tracked Claude job (process list only, no GPU)
   procScanMs: 15000, // full process scan at most this often; system counters every tick
-  heartbeatMs: 5000,
+  calmScanMs: 30000, // the same while nothing presses
+  heartbeatMs: 15000,
   // A Claude-attributed job is "heavy" after sustainMs over one threshold.
   // churnPerScan: a job with this many new descendants between two process scans counts as CPU-loaded
   // (short-lived children never show up in the per-process CPU rates).
@@ -116,8 +118,18 @@ function merge(base, over) {
   return out;
 }
 
+let last = null; // {key, cfg} of the last file read: the watcher asks twice per tick
 /** @returns {typeof DEFAULTS} merged config; defaults on any read/parse error */
 function loadConfig(p = paths()) {
+  const st = fs.statSync(p.config, { throwIfNoEntry: false });
+  const key = `${p.config}:${st ? `${st.mtimeMs}:${st.size}:${st.ino}` : ''}`;
+  if (last && last.key === key) return last.cfg;
+  const cfg = readConfig(p);
+  last = st && Date.now() - st.mtimeMs > 50 ? { key, cfg } : null; // written just now: the next write may carry the same time
+  return cfg;
+}
+
+function readConfig(p) {
   let user = {};
   try { user = JSON.parse(fs.readFileSync(p.config, 'utf8').replace(/^\uFEFF/, '')); } catch { user = {}; }
   return merge(DEFAULTS, user);

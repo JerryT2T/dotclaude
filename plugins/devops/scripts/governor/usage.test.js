@@ -28,8 +28,7 @@ describe('whose process it is', () => {
       proc(6, 5, 'node.exe', `${NODE} ${ROOT}\\hooks\\dispatch\\dispatch.js PreToolUse`),
       proc(7, 1, 'node.exe', `${NODE} C:\\Users\\a\\.claude\\devops-jobs\\home-backup.js run`),
       proc(8, 0, 'node.exe', `${NODE} "${ROOT}\\scripts\\bedtime-shutdown.js" run`),
-      proc(9, 0, 'WmiPrvSE.exe'),
-    ])).toEqual({ 1: 'guard', 2: 'guard', 3: 'mcp', 4: 'ship', 5: 'hooks', 6: 'hooks', 7: 'jobs', 8: 'other', 9: 'guard' });
+    ])).toEqual({ 1: 'guard', 2: 'guard', 3: 'mcp', 4: 'ship', 5: 'hooks', 6: 'hooks', 7: 'jobs', 8: 'other' });
   });
 
   it('counts what a devops process started: the test run of a ship, the git call of a hook', () => {

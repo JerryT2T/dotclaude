@@ -7,8 +7,7 @@
  *   Whose process it is: the script a runtime runs lies in an INSTALLED devops plugin (not in a checkout of
  *   its repo), plus everything such a process started, e.g. the test run of a ship. Not devops: Claude Code
  *   itself, also when devops started it, a browser window opened for the user, and a command of Claude's
- *   that only runs under a devops wrapper (WRAPPERS). WmiPrvSE, the Windows service that answers the
- *   watcher's process query, counts as the guard's: it is that query's cost, though others may use it too.
+ *   that only runs under a devops wrapper (WRAPPERS).
  *
  *   Short-lived processes: a hook or a git call mostly begins and ends between two scans. Each scan therefore
  *   counts a process by its RATE (CPU since the last scan, for a new one CPU since its start ÷ its age) for the
@@ -61,10 +60,16 @@ function namedDevops(root) {
   try { return JSON.parse(fs.readFileSync(path.join(root, '.claude-plugin', 'plugin.json'), 'utf8')).name === 'devops'; } catch { return false; }
 }
 
-/** Path of `script` inside an installed devops plugin ('job' for a scheduled job's launcher), or ''. */
+/** Path of a process's script inside an installed devops plugin ('job' for a scheduled job's launcher), or ''. */
 function createLocator(isDevops = namedDevops) {
   const known = new Map();
-  return (script) => {
+  const byCmd = new Map(); // the same few hundred command lines in every scan
+  return (p) => {
+    const key = `${p.name}\n${p.cmd}`;
+    if (!byCmd.has(key)) { if (byCmd.size > 5000) byCmd.clear(); byCmd.set(key, find(scriptOf(p))); }
+    return byCmd.get(key);
+  };
+  function find(script) {
     const s = String(script || '').replace(/\\/g, '/');
     if (/\/\.claude\/devops-jobs\/[^/]+\.js$/i.test(s)) return 'job';
     const cache = s.match(/\/plugins\/cache\/[^/]+\/devops\/[^/]+\/(.+)$/i);
@@ -73,7 +78,7 @@ function createLocator(isDevops = namedDevops) {
     if (!m) return '';
     if (!known.has(m[1])) known.set(m[1], isDevops(m[1]));
     return known.get(m[1]) ? m[2] : '';
-  };
+  }
 }
 
 function groupOfPath(rel) {
@@ -101,11 +106,11 @@ function devopsPids(procs, { selfPids = [], locate = createLocator() } = {}) {
     seen.set(p.pid, none);
     const parent = parentOf(p, byPid);
     let r = none;
-    if (self.has(p.pid) || /^wmiprvse\.exe$/i.test(p.name || '')) r = { group: 'guard', wraps: false };
+    if (self.has(p.pid)) r = { group: 'guard', wraps: false };
     else if (P.isClaudeRoot(p) || P.isClaudeDesktop(p)) r = none;
     else if (P.isUserAppProc(p) && !(parent && parent.name === p.name)) r = none; // a headless browser's children do not name the flag
     else {
-      const rel = locate(scriptOf(p));
+      const rel = p.cmd ? locate(p) : '';
       if (rel) r = { group: groupOfPath(rel), wraps: WRAPPERS.test(rel) };
       else if (SHELL.test(p.name || '') && String(p.cmd || '').includes(HOOK_SHELL)) r = { group: 'hooks', wraps: false };
       else if (parent && depth < 64) {

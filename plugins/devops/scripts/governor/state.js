@@ -60,6 +60,46 @@ function readDir(dir) {
   return out;
 }
 
+/**
+ * Reads for a loop: a file is read and parsed again only when its time or size changed, a directory listed
+ * again only when an entry came, went or was replaced (every writer here renames into place, which changes the
+ * directory's time) or with `deep`. Callers must not change what they get.
+ */
+function createReader() {
+  const files = new Map(); // file → {key, data}
+  const dirs = new Map(); // dir → {key, out}
+  const keyOf = (f) => { const s = fs.statSync(f, { throwIfNoEntry: false }); return s ? `${s.mtimeMs}:${s.size}:${s.ino}` : ''; };
+  const read = (file) => {
+    const key = keyOf(file);
+    const had = files.get(file);
+    if (had && had.key === key) return had.data;
+    const data = key ? readJson(file) : null;
+    if (key && data) files.set(file, { key, data }); else files.delete(file); // unreadable right now: tried again
+    return data;
+  };
+  return {
+    readJson: (file, fallback = null) => read(file) || fallback,
+    readDir(dir, deep = false) {
+      const key = keyOf(dir);
+      const had = dirs.get(dir);
+      if (!deep && had && had.key === key) return had.out;
+      let names = [];
+      try { names = fs.readdirSync(dir).filter((n) => n.endsWith('.json')); } catch { /* none yet */ }
+      const out = [];
+      let whole = true;
+      for (const n of names) {
+        const file = path.join(dir, n);
+        const data = read(file);
+        if (data) out.push({ file, data }); else whole = false;
+      }
+      if (had) for (const { file } of had.out) if (!out.some((x) => x.file === file)) files.delete(file);
+      // Changed within the last moments: the next write may carry the same time.
+      dirs.set(dir, { key: whole && Date.now() - Number(key.split(':')[0]) > 50 ? key : null, out });
+      return out;
+    },
+  };
+}
+
 function listDir(dir) { try { return fs.readdirSync(dir).map((n) => path.join(dir, n)); } catch { return []; } }
 
 /**
@@ -265,12 +305,12 @@ function releaseLock(p, pid) {
 }
 
 /** A newer watcher asked us to step down. */
-function handoverRequested(p, version, now, maxAgeMs = 60000) {
-  const h = readJson(p.handover);
+function handoverRequested(p, version, now, maxAgeMs = 60000, read = readJson) {
+  const h = read(p.handover);
   return Boolean(h && compareVersions(h.version, version) > 0 && now - (h.at || 0) < maxAgeMs);
 }
 
 module.exports = {
-  FORMAT, readJson, writeJson, removeFile, readDir, readState, recordAdmission, grantPass, takePass, writeState, sweep,
+  FORMAT, readJson, writeJson, removeFile, readDir, createReader, readState, recordAdmission, grantPass, takePass, writeState, sweep,
   compareVersions, isAlive, processStart, acquireLock, heartbeat, releaseLock, handoverRequested,
 };

@@ -1542,7 +1542,7 @@ export function pcDetail(u: PcUsage): string[] {
   const s = u.open || u.closed
   if (s) for (const g of s.groups) lines.push(`${pcGroup(g.id)}: Ø ${pcPct(g.cpu)} · ${memText(g.ramMB)}`)
   if (u.cores > 0 && u.totalMB > 0) lines.push(`100 % = alle ${u.cores} Prozessor-Threads. Eingebaut sind ${memText(u.totalMB)} Arbeitsspeicher.`)
-  lines.push('Gemessen alle 15 bis 20 Sekunden. Hooks und Git-Aufrufe leben kürzer und sind hochgerechnet: der Ø stimmt über Stunden, eine Spitze von wenigen Sekunden kann fehlen.')
+  lines.push('Gemessen alle 15 bis 40 Sekunden. Hooks und Git-Aufrufe leben kürzer und sind hochgerechnet: der Ø stimmt über Stunden, eine Spitze von wenigen Sekunden kann fehlen.')
   lines.push('Nicht enthalten: Claude Code selbst, die Befehle, die Claude ausführt, Grafikkarte, Festplatte und der Virenscanner, der neue Prozesse prüft.')
   lines.push('Bei geschlossenem Claude Code zählen Backup, WIP-Wächter und Sitzungs-Bewertung. Ein anderes devops-Skript, das danach noch läuft, wird nicht gemessen.')
   return lines

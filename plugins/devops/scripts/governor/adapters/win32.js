@@ -84,8 +84,34 @@ class Helper {
   }
 }
 
+/**
+ * One answer of win-sampler.cs → raw snapshot (sample.js). What a process keeps for life comes once, in
+ * `new`; `statics` (pid → that part, with its start time) carries it to the later scans.
+ * @returns {object[]|null} null: a process without that part (an answer was lost) → ask for everything
+ */
+const FIELDS = 8;
+function mergeProcs(statics, raw) {
+  const fresh = new Map((raw.new || []).map((x) => [x.pid, x]));
+  const procs = [];
+  const next = new Map();
+  for (let i = 0; i + FIELDS <= raw.rows.length; i += FIELDS) {
+    const [pid, startMs, cpuMs, ioBytes, ioOps, memMB, gpuPct, privMB] = raw.rows.slice(i, i + FIELDS);
+    const had = statics.get(pid);
+    const s = fresh.get(pid) || (had && had.startMs === startMs ? had : null);
+    if (!s) return null;
+    const keep = { pid, ppid: s.ppid, name: s.name, path: s.path, cmd: s.cmd, startMs };
+    next.set(pid, keep);
+    procs.push({ ...keep, cpuMs, ioBytes, ioOps, memMB, gpuPct, privMB });
+  }
+  statics.clear();
+  for (const [k, v] of next) statics.set(k, v);
+  return procs;
+}
+
 function createWin32Adapter(cfg, opts = {}) {
   const h = new Helper();
+  const statics = new Map();
+  let listening = [];
   if (opts.onEvent) h.onEvent = (n, f) => { try { opts.onEvent(n, f); } catch {} };
   return {
     name: 'win32',
@@ -93,8 +119,18 @@ function createWin32Adapter(cfg, opts = {}) {
     get alive() { return h.alive; },
     start: () => h.start(),
     stop: () => h.stop(),
-    // procs:false = system counters + foreground only (cheap); the full process scan is the expensive part.
-    sample: (opts = {}) => h.call('sample', { gpu: opts.gpu !== false, procs: opts.procs !== false }, 60000),
+    // procs:false = system counters + foreground only. gpu:false = the GPU values of the last query.
+    sample: async (opts = {}) => {
+      const ask = (all) => h.call('sample', { gpu: opts.gpu !== false, procs: opts.procs !== false, all }, 60000);
+      let raw = await ask(false);
+      if (!raw.rows) return { ...raw, procs: null, listening };
+      let procs = mergeProcs(statics, raw);
+      if (!procs) { raw = await ask(true); procs = mergeProcs(statics, raw); }
+      if (!procs) throw new Error('process list incomplete');
+      ({ listening } = raw);
+      const { rows: _rows, new: _new, ...rest } = raw;
+      return { ...rest, procs };
+    },
     // Key-based: the helper keeps key -> {pid -> {startMs, suspended, capped}} and merges pids.
     apply: (key, level, pids) => h.call('apply', { key, level, pids, cpuPct: cfg.cap.cpuPct }),
     release: (key, pids) => h.call('release', { key, pids: pids || [] }),
@@ -111,4 +147,4 @@ function createWin32Adapter(cfg, opts = {}) {
 
 Helper.MAX_TIMEOUTS = 3;
 
-module.exports = { createWin32Adapter, Helper };
+module.exports = { createWin32Adapter, Helper, mergeProcs };
