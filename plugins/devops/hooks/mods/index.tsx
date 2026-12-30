@@ -509,12 +509,13 @@ async function loadInfo($: EngineInterface): Promise<InfoData> {
   const daily = await readJson($, `${home}${TELEMETRY_DAILY}`)
   const tokenLog = await readText($, `${home}${TOKEN_LOG}`)
   const manifest = (await readJson($, `${String($.plugin.root || '').replace(/[\\]/g, '/')}/.claude-plugin/plugin.json`)) as { version?: unknown } | null
+  const tokens = tokenLog === null ? null : tokenShareFrom(parseJsonl(tokenLog), now)
   return {
-    benefit: benefitFrom(parseJsonl(savings), now),
+    benefit: benefitFrom(parseJsonl(savings), now, tokens ? tokens.from : undefined),
     overhead: overheadFrom(daily, now),
     api: api === null ? null : apiFrom(parseJsonl(api), now),
     ships: ships === null ? null : shipsFrom(parseJsonl(ships), now),
-    tokens: tokenLog === null ? null : tokenShareFrom(parseJsonl(tokenLog), now),
+    tokens,
     pc: pcUsageFrom(await readJson($, `${home}${PC_USAGE}`), now),
     version: manifest && typeof manifest.version === 'string' ? manifest.version : '',
     at: now,

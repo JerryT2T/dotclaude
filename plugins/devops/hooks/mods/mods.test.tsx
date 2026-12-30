@@ -2375,6 +2375,10 @@ test('status figures: net of released blocks, measured narrowing, own consumptio
   const b = benefitFrom(parseJsonl(SAVINGS), NOW)
   expect(b).toMatchObject({ net7: 20000, kept7: 400, blocks7: 3, released7: 1, narrowed: 1, narrowedTokens: 78000, since: NOW - 30 * DAY })
   expect(b.last).toEqual({ kind: 'narrowed', tokens: 78000, at: NOW - DAY + 500 })
+  // The token log can start later than the week: only blocks from its first row on are set against its usage.
+  expect(benefitFrom(parseJsonl(SAVINGS), NOW, NOW - 1.5 * DAY)).toMatchObject({ kept7: 400, keptLog: 200, blocksLog: 1 })
+  // The guard logs the whole file's size, but one Read returns one page at most (3.8 M counted as saved, 2026-12-30).
+  expect(benefitFrom(parseJsonl(guardRow('blocked', 3_831_682, NOW - DAY, { tool: 'Read' })), NOW).kept7).toBe(25_000)
   // More released than blocked inside the window (the block fell out of it): never a negative saving.
   expect(benefitFrom(parseJsonl(guardRow('released', 10000, NOW - DAY)), NOW).net7).toBe(0)
   expect(benefitFrom([], NOW)).toMatchObject({ net7: 0, since: null, last: null })
@@ -2404,7 +2408,7 @@ test('status figures: net of released blocks, measured narrowing, own consumptio
   expect(compactTokens(950)).toBe('950')
   const data = { benefit: b, overhead: overheadFrom(JSON.parse(DAILY), NOW), api: apiFrom(parseJsonl(API_ROWS), NOW), ships: shipsFrom(parseJsonl(SHIP_ROWS), NOW), version: '9.9.9', at: NOW }
   // The headline is the estimate and says so; the credit is a row, not the headline.
-  expect(infoHeadline(data, 'de')).toMatchObject({ value: '≈ 20 k', label: 'Tokens aus deinem Kontext ferngehalten', note: 'geschätzt · netto · 7 Tage' })
+  expect(infoHeadline(data, 'de')).toMatchObject({ value: '≈ 400', label: 'Tokens aus deinem Kontext ferngehalten', note: 'geschätzt · netto · 7 Tage' })
   expect(infoRows(data, 'de').map(r => `${r.value} ${r.label} (${r.note})`)).toEqual([
     '1 Suchen eingegrenzt · bis zu 78 k Tokens (gemessen · seit 11.10.)',
     '2 Branches ausgeliefert · 1 Testläufe wiederverwendet (gemessen · 7 Tage)',
@@ -2484,15 +2488,13 @@ test('footer line: "devops" beside the engine modes; a press opens the devops Ho
   }
   expect(text).toMatch(/Auslieferungen ohne Handarbeit/) // the benefit first, in words
   expect(await home.find({ key: 'home-stat-wins' })).toBeDefined()
-  expect(await home.find({ type: 'Text', text: /^≈ 12 %$/ })).toBeDefined() // the cost as a weighted share of the token log
+  // The saving leads, in words, also collapsed; devops' own use is the small line (2026-12-30).
+  expect(await home.find({ type: 'Text', text: /^≈ 3,8 % eingespart$/ })).toBeDefined()
+  expect(await home.find({ type: 'Text', text: /^devops selbst verbraucht ≈ 12 %, das ist schon eingerechnet\.$/ })).toBeDefined()
   expect(await home.find({ key: 'home-stat-detail' })).toBeUndefined() // the detail waits behind „mehr“
   await home.press({ key: 'home-stat-more' })
-  // With the token log the net is a signed share of the use (#1324), drawn in place of the circa token balance.
-  expect(await home.find({ key: 'home-stat-netpct' })).toBeDefined()
-  expect(await home.find({ key: 'home-stat-balance' })).toBeUndefined()
-  expect(await home.find({ type: 'Text', text: /^≈ \+3,9 %$/ })).toBeDefined()
   expect(await home.find({ key: 'home-stat-kept' })).toBeDefined()
-  expect(await home.find({ type: 'Text', text: /^Ferngehalten ≈ 400: 3 Suchen und Lesezugriffe angehalten/ })).toBeDefined()
+  expect(await home.find({ type: 'Text', text: /^Nicht geladen: \d+ Suchen und Lesezugriffe gestoppt/ })).toBeDefined()
   expect(await home.find({ type: 'Text', text: /Suchen eingegrenzt/ })).toBeUndefined()
   // What devops costs the PC: open and closed apart, the unmeasured one said in words, never as 0.
   const textAt = async (key: string) => JSON.stringify((await home.find({ key })) ?? '')

@@ -320,7 +320,7 @@ export const CLEANUP_ALL_DESC = 'Branch cleanup (all projects)'
 /** The info card's figures as tiles; no token gain → measured facts take the headline's place. */
 export function infoTiles(d: InfoData | null, loc: Locale): { tiles: InfoRow[]; noGain: boolean } {
   if (!d || infoIsEmpty(d)) return { tiles: [], noGain: false }
-  const noGain = !(d.benefit.net7 > 0)
+  const noGain = !((d.benefit.kept7 ?? d.benefit.net7) > 0)
   const rows = infoRows(d, loc)
   return { tiles: noGain ? rows : [infoHeadline(d, loc), ...rows], noGain }
 }
@@ -1236,7 +1236,7 @@ const HEAD_TEXT = { on: '#f3f1ee', label: '#cfccc7', off: '#8b8a87', offDim: '#7
 const KEPT_COLOR = '#3fb950'
 const OWN_COLOR = '#d29922'
 const TRACK_COLOR = '#2f2f2f'
-const BAR_LABEL_W = 16
+const BAR_LABEL_W = 18
 const BAR_VALUE_W = 9
 const PC_VALUE_W = 10
 /** No figures yet: said, never shown as 0. */
@@ -1395,7 +1395,8 @@ export function bedChipSvg(tone: BedTone, lit = false): { source: string; width:
  * its cost, a placeholder, and the Grep/Glob tools cap their own output far below it. So the tab no longer nets a
  * placeholder saving against a measured cost. It leads with what devops did (each tile a measured count with the
  * benefit in words) and states the cost as devops' share of the real token use, weighted by price. The balance is
- * back as a circa line in the cost card: each broad search capped at what Grep/Glob can return (SEARCH_CAP_TOKENS).
+ * back as a circa line in the cost card: each held-back call capped at what its tool can return (CALL_CAP_TOKENS).
+ * Since 2026-12-30 the net leads the card in words ("eingespart" / "mehr verbraucht"), devops' own use is the small line.
  */
 /** One measured benefit of the week: big value, what it gave, and its basis as a visible line. */
 export type StatFact = { key: string; value: string; label: string; sub: string }
@@ -1403,8 +1404,8 @@ export type StatFact = { key: string; value: string; label: string; sub: string 
  * What devops costs. `own` = tokens of hook text that reached the model (token log) or, without it, the hook
  * output of the telemetry rollup. `pct` = price-weighted share of the whole token use (main thread and
  * subagents), `mainPct` = the same for the main thread alone, `ctxPct` = share of the new context, `fresh` = that
- * new context; `netPct` = (kept out − own) as a weighted share, negative when devops costs more than it keeps
- * out. All null without the token log. `subShare` = the subagents' part of the use (null without their usage),
+ * new context; `netPct` = (kept out − own) as a weighted share of the use without devops, negative when devops
+ * costs more than it keeps out. All null without the token log. `subShare` = the subagents' part of the use (null without their usage),
  * `skipped` = hook text of sessions without a measured use. `blocks` = searches and reads the token guard held back.
  */
 export type StatCost = {
@@ -1422,16 +1423,10 @@ export type StatCost = {
 }
 /**
  * The circa token balance of 7 days: `kept` = what the token guard held back (a held-back broad search at its
- * measured average result, a read at its size); `own` = the hook text of the same 7 days (token log, else the
+ * measured average result, a read at its size, at most one Read page); `own` = the hook text of the same 7 days (token log, else the
  * telemetry rollup's whole hook output); net = kept − own.
  */
 export type StatBalance = { kept: number; own: number; net: number }
-
-/** "+0,2 M" / "−0,7 M" / "0": a signed token amount, the sign always written. */
-export function signedTokens(n: number, loc: Locale): string {
-  if (Math.round(n) === 0) return '0'
-  return `${n > 0 ? '+' : '−'}${compactTokens(Math.abs(n), loc)}`
-}
 
 /** A bar's share of the larger side, in whole percent; a non-zero value never vanishes below 2 %. */
 export function barPct(v: number, max: number): number {
@@ -1450,7 +1445,8 @@ export const PRICE = { write: 1.25, read: 0.1, out: 5 } as const
  * every later call (cache reads), like any other context, so its share of the input side equals its share of the
  * new context; output never comes from devops. Weighting therefore only shrinks the context share by the output part.
  * Main thread and subagents are weighed apart, each hook text against its own side's new context, and summed over
- * the whole use. `kept` (tokens the guard kept out of the main context) gives the net: (kept − own) ÷ use, signed.
+ * the whole use. `kept` (tokens the guard kept out of the main context) gives the net: (kept − own) ÷ (use + kept − own),
+ * signed, so the base is the use the same work would have had without devops. `kept` must cover the log's window.
  */
 export function costShare(t: TokenShare, kept = 0): { ctxPct: number; pct: number; mainPct: number; netPct: number; subShare: number | null } {
   const mainCtx = t.mainCtx ?? t.ctx
@@ -1463,22 +1459,15 @@ export function costShare(t: TokenShare, kept = 0): { ctxPct: number; pct: numbe
   const total = mainTotal + subTotal
   const mainOwn = Math.min(1, mainCtx / t.fresh) * mainIn
   const own = mainOwn + (subFresh > 0 ? Math.min(1, subCtx / subFresh) * subIn : 0)
-  const keptW = Math.min(1, Math.max(0, kept) / t.fresh) * mainIn
+  const net = (Math.max(0, kept) / t.fresh) * mainIn - own
   const of = (v: number, base: number) => (base > 0 ? (v * 100) / base : 0)
   return {
     ctxPct: of(mainCtx + subCtx, t.fresh + subFresh),
     pct: of(own, total),
     mainPct: of(mainOwn, mainTotal),
-    netPct: of(keptW - own, total),
+    netPct: of(net, total + net),
     subShare: subFresh > 0 ? of(subTotal, total) : null,
   }
-}
-
-/** "−1,1" / "+0,4" / "0": a signed share, the sign always written. */
-export function signedPct(p: number): string {
-  const a = Math.abs(p)
-  if (a < 0.05) return '0'
-  return `${p > 0 ? '+' : '−'}${pctText(a)}`
 }
 
 /** "4,3" below 10, "12" above: a share without false precision. */
@@ -1534,10 +1523,12 @@ export function statModel(d: InfoData | null): { wins: StatFact[]; cost: StatCos
   }
   const t = d.tokens || null
   const b = d.benefit
-  const kept = b.kept7 ?? b.net7
+  // Against the token log only what was held back in its own window counts: the log can be hours old, the week is not.
+  const kept = (t ? b.keptLog : undefined) ?? b.kept7 ?? b.net7
+  const blocks = (t ? b.blocksLog : undefined) ?? b.blocks7
   // Own use: the hook text that reached the model (token log); the telemetry rollup only without it.
   const own = t ? t.ctx : d.overhead ? d.overhead.ownTokens7 : null
-  const balance: StatBalance | null = own !== null && (t || d.overhead) && (b.blocks7 + b.released7 > 0 || kept > 0)
+  const balance: StatBalance | null = own !== null && (t || b.blocks7 + b.released7 > 0 || kept > 0)
     ? { kept, own, net: kept - own }
     : null
   let cost: StatCost | null = null
@@ -1545,10 +1536,10 @@ export function statModel(d: InfoData | null): { wins: StatFact[]; cost: StatCos
     const s = costShare(t, kept)
     cost = {
       own: t.ctx, pct: s.pct, mainPct: s.mainPct, ctxPct: s.ctxPct, netPct: s.netPct, subShare: s.subShare, skipped: t.skipped ?? 0,
-      fresh: t.fresh + (t.subFresh ?? 0), from: t.from, blocks: b.blocks7, balance,
+      fresh: t.fresh + (t.subFresh ?? 0), from: t.from, blocks, balance,
     }
   } else if (d.overhead) {
-    cost = { own: d.overhead.ownTokens7, pct: null, mainPct: null, ctxPct: null, netPct: null, subShare: null, skipped: 0, fresh: null, from: null, blocks: b.blocks7, balance }
+    cost = { own: d.overhead.ownTokens7, pct: null, mainPct: null, ctxPct: null, netPct: null, subShare: null, skipped: 0, fresh: null, from: null, blocks, balance }
   }
   return { wins, cost }
 }
@@ -1596,26 +1587,50 @@ export function pcDetail(u: PcUsage): string[] {
   return lines
 }
 
+/**
+ * The cost card's headline: what is left after devops' own use, in words instead of a sign ("+9,3 %" was read as
+ * extra use, 2026-12-30). `gain` null = no difference worth a number, or nothing to compare with.
+ */
+export function costHeadline(c: StatCost, loc: Locale): { value: string; note: string; gain: boolean | null } {
+  const word = (gain: boolean) => (gain ? 'eingespart' : 'mehr verbraucht')
+  if (c.netPct !== null) {
+    const note = 'im Vergleich zu Arbeit ohne devops, nach Preis gewichtet'
+    if (Math.abs(c.netPct) < 0.05) return { value: 'Kein messbarer Unterschied', note, gain: null }
+    return { value: `≈ ${pctText(Math.abs(c.netPct))} % ${word(c.netPct > 0)}`, note, gain: c.netPct > 0 }
+  }
+  if (c.balance && Math.round(c.balance.net) !== 0) {
+    const gain = c.balance.net > 0
+    return { value: `≈ ${compactTokens(Math.abs(c.balance.net), loc)} Tokens ${word(gain)}`, note: 'in 7 Tagen, im Vergleich zu Arbeit ohne devops', gain }
+  }
+  return { value: `≈ ${compactTokens(c.own, loc)} Tokens verbraucht`, note: 'von devops selbst in 7 Tagen', gain: null }
+}
+
+/** The small line under the headline: devops' own use, and that the headline already contains it. */
+export function costOwnLine(c: StatCost, loc: Locale): string | null {
+  if (c.pct !== null) return `devops selbst verbraucht ${c.pct > 0 && c.pct < 0.05 ? '< 0,1' : `≈ ${pctText(c.pct)}`} %, das ist schon eingerechnet.`
+  if (c.balance && Math.round(c.balance.net) !== 0) return `devops selbst verbraucht ≈ ${compactTokens(c.own, loc)} Tokens, das ist schon eingerechnet.`
+  return null
+}
+
 /** The cost card's detail behind „mehr“: each line one basis, plain. */
 export function costDetail(c: StatCost, loc: Locale): string[] {
   const lines: string[] = []
-  if (c.pct !== null && c.fresh !== null && c.ctxPct !== null) {
-    lines.push(`Gemessen${c.from !== null ? ` seit ${dayMonthDe(c.from)}` : ''}: ≈ ${compactTokens(c.own, loc)} Tokens devops-Text von ≈ ${compactTokens(c.fresh, loc)} neuem Kontext (${pctText(c.ctxPct)} %).`)
-    if (c.subShare !== null && c.mainPct !== null) {
-      lines.push(`Subagenten sind ${pctText(c.subShare)} % deines Verbrauchs und zählen mit; im Hauptthread allein ${pctText(c.mainPct)} %.`)
-    } else {
-      lines.push('Eher zu hoch: Hook-Text in Subagenten zählt mit, deren Verbrauch noch nicht (erst ab Token-Log 0.2.0 gemessen).')
-    }
-    lines.push('Gewichtet wie Abo und API: Cache-Lesen 0,1×, Cache-Schreiben 1,25×, Ausgabe 5×. devops-Text ist Eingabe und wird wie jeder Kontext meist aus dem Cache gelesen; die Ausgabe stammt nie von devops.')
-    if (c.skipped > 0) lines.push(`Ausgelassen: ≈ ${compactTokens(c.skipped, loc)} Tokens Hook-Text aus Sitzungen, deren Verbrauch nicht gemessen wurde.`)
-  } else {
-    lines.push('Hook-Ausgabe der letzten 7 Tage, Zeichen ÷ 4. Den Anteil am Verbrauch misst erst das Token-Log (Alpha).')
-  }
   if (c.balance) {
-    lines.push(`Ferngehalten ≈ ${compactTokens(c.balance.kept, loc)}: ${c.blocks} ${c.blocks === 1 ? 'Suche oder Lesezugriff' : 'Suchen und Lesezugriffe'} angehalten; eine große Suche zählt mit dem gemessenen Ø ihres Ergebnisses, ein Lesezugriff mit seiner Größe.`)
-    lines.push(c.pct !== null
-      ? `Eigenverbrauch ≈ ${compactTokens(c.balance.own, loc)}: der devops-Text, der in 7 Tagen ins Modell ging.`
-      : `Eigenverbrauch ≈ ${compactTokens(c.balance.own, loc)}: alles, was die Hooks in 7 Tagen ausgaben, Zeichen ÷ 4.`)
+    lines.push(`Nicht geladen: ${c.blocks} ${c.blocks === 1 ? 'Suche oder Lesezugriff' : 'Suchen und Lesezugriffe'} gestoppt. Ein Lesezugriff zählt mit höchstens 25 k Tokens, denn mehr lädt er nie auf einmal. Was danach doch geladen wurde, ist nur abgezogen, wenn es derselbe Aufruf war.`)
+    lines.push('Selbst verbraucht: die Hinweise und Regeln, die devops an Claude schickt.')
+    lines.push('Nicht mitgezählt: eingegrenzte Suchen und Aufgaben, die an günstigere Modelle gingen.')
+  }
+  if (c.pct !== null && c.fresh !== null && c.ctxPct !== null) {
+    lines.push(`Gemessen${c.from !== null ? ` seit ${dayMonthDe(c.from)}` : ''}: Von ≈ ${compactTokens(c.fresh, loc)} neu geladenen Tokens kamen ≈ ${compactTokens(c.own, loc)} von devops (${pctText(c.ctxPct)} %).`)
+    if (c.subShare !== null && c.mainPct !== null) {
+      lines.push(`Subagenten machen ${pctText(c.subShare)} % deines Verbrauchs aus und zählen mit. Nur im Hauptthread gerechnet verbraucht devops ${pctText(c.mainPct)} %.`)
+    } else {
+      lines.push('devops’ Anteil ist eher zu hoch: seine Hinweise in Subagenten zählen mit, deren Verbrauch noch nicht (erst ab Token-Log 0.2.0 gemessen).')
+    }
+    lines.push('Nach Preis gewichtet heißt, wie bei Abo und API: Lesen aus dem Cache zählt 0,1×, Schreiben in den Cache 1,25×, Ausgabe 5×.')
+    if (c.skipped > 0) lines.push(`Ausgelassen: ≈ ${compactTokens(c.skipped, loc)} Tokens von devops aus Sitzungen, deren Verbrauch nicht gemessen wurde.`)
+  } else {
+    lines.push('Geschätzt aus der Textmenge der letzten 7 Tage (4 Zeichen = 1 Token). Den Anteil am Verbrauch misst erst das Token-Log (Alpha).')
   }
   return lines
 }
@@ -2239,36 +2254,26 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
         </Box>
       </Box>
     ) : null
-    const costCard = cost ? (
+    const costHead = cost ? costHeadline(cost, loc) : null
+    const costOwn = cost ? costOwnLine(cost, loc) : null
+    const costCard = cost && costHead ? (
       <Box key="home-stat-cost" flexDirection="column" rowGap={1} borderStyle="round" borderColor={GROUP_BORDER} backgroundColor={GROUP_BG} paddingX={2} paddingY={1}>
         <Box flexDirection="row" alignItems="center">
-          <Text bold>Was es kostet</Text>
+          <Text bold>Dein Token-Verbrauch mit devops</Text>
           <Box flexGrow={1} />
           <Button key="home-stat-more" plain onPress={() => toggle('stat-more')}>
             <Text dimColor size="footnote">{more ? 'weniger ⌄' : 'mehr ›'}</Text>
           </Button>
         </Box>
         <Box flexDirection="column">
-          <Text key="home-stat-share" bold size="title" tabular>{cost.pct !== null ? `≈ ${pctText(cost.pct)} %` : `≈ ${compactTokens(cost.own, loc)}`}</Text>
-          <Text dimColor>{cost.pct !== null ? 'deines Token-Verbrauchs, nach Preis gewichtet' : 'Tokens Hook-Text in 7 Tagen'}</Text>
+          <Text key="home-stat-net" bold size="title" tabular {...(costHead.gain === null ? {} : { color: costHead.gain ? HEAD.on.dot : OWN_COLOR })}>{costHead.value}</Text>
+          <Text key="home-stat-net-note" dimColor>{costHead.note}</Text>
         </Box>
-        {cost.netPct !== null && cost.balance ? (
-          <Box key="home-stat-netpct" flexDirection="row" alignItems="center" columnGap={1}>
-            <Text>Netto</Text>
-            <Text key="home-stat-net" bold tabular color={cost.netPct >= 0 ? HEAD.on.dot : OWN_COLOR}>{`≈ ${signedPct(cost.netPct)} %`}</Text>
-            <Text dimColor size="footnote">Ferngehalten − Eigenverbrauch</Text>
-          </Box>
-        ) : cost.balance ? (
-          <Box key="home-stat-balance" flexDirection="row" alignItems="center" columnGap={1}>
-            <Text>Token-Bilanz</Text>
-            <Text key="home-stat-net" bold tabular color={cost.balance.net >= 0 ? HEAD.on.dot : OWN_COLOR}>{`≈ ${signedTokens(cost.balance.net, loc)}`}</Text>
-            <Text dimColor size="footnote">zirka · Ferngehalten − Eigenverbrauch</Text>
-          </Box>
-        ) : null}
+        {costOwn ? <Text key="home-stat-own-share" dimColor size="footnote">{costOwn}</Text> : null}
         {more && cost.balance ? (
           <Box key="home-stat-bars" flexDirection="column" rowGap={1}>
-            {bar('home-stat-kept', 'Ferngehalten', cost.balance.kept, Math.max(cost.balance.kept, cost.balance.own), KEPT_COLOR, `≈ ${compactTokens(cost.balance.kept, loc)}`)}
-            {bar('home-stat-own', '− Eigenverbrauch', cost.balance.own, Math.max(cost.balance.kept, cost.balance.own), OWN_COLOR, `≈ ${compactTokens(cost.balance.own, loc)}`)}
+            {bar('home-stat-kept', 'Nicht geladen', cost.balance.kept, Math.max(cost.balance.kept, cost.balance.own), KEPT_COLOR, `≈ ${compactTokens(cost.balance.kept, loc)}`)}
+            {bar('home-stat-own', 'Selbst verbraucht', cost.balance.own, Math.max(cost.balance.kept, cost.balance.own), OWN_COLOR, `≈ ${compactTokens(cost.balance.own, loc)}`)}
           </Box>
         ) : null}
         {more ? (
