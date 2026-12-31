@@ -94,7 +94,7 @@ every click through except the one on its button „Anhalten“.
   and a sweep of light marks every takeover.
 - **One look** on every site and in every scheme: dark, ice blue for Claude, amber for
   the user, mint for done, two opposite corners cut off (`corner-shape`, else rounded). Futuristic but bold: light (core, rim,
-  conduit, numbers) instead of thin lines and boxes, no text under 12 px; the rim, the round button and the edge
+  conduit, numbers) instead of thin lines and boxes, no text under 12 px but the sender mark; the rim, the round button and the edge
   tab carry the colour of whose turn it is. What runs all the time moves only transforms and opacity.
   Reduced motion stops all of it, forced colours keep plain outlines.
 - **The end:** `finish(text)` turns the card into „Alles erledigt“, clears everything stored and

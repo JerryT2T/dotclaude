@@ -588,7 +588,7 @@
     ".work .say{color:var(--dim);margin:2px 0 0}",
     ".work .say:empty{display:none}",
     ".work .end{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:12px}",
-    ".brand{flex:none;margin-left:auto;font-size:12px;font-weight:700;letter-spacing:.1em;color:var(--v)}",
+    ".brand{flex:none;margin-left:auto;font:500 11px system-ui,sans-serif;letter-spacing:.04em;opacity:.8;color:var(--dim)}",
     ".head .brand{margin:0}",
     ".work button.btn{pointer-events:auto;padding:7px 14px;font-size:14px}",
     ".work.still .orb{filter:grayscale(1) brightness(.75)}",
