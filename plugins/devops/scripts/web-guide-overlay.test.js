@@ -231,8 +231,8 @@ describe("web-guide-overlay — shape", () => {
     expect(() => new vm.Script(SRC)).not.toThrow();
   });
 
-  test("defines VERSION 2.2.0, setStep/wait/state/destroy, and touches sessionStorage", () => {
-    expect(SRC).toMatch(/VERSION\s*=\s*["']2.2.0["']/);
+  test("defines VERSION 2.3.0, setStep/wait/state/destroy, and touches sessionStorage", () => {
+    expect(SRC).toMatch(/VERSION\s*=\s*["']2.3.0["']/);
     expect(SRC).toMatch(/defineProperty\(window, "claudeGuide"/);
     expect(SRC).toMatch(/setStep\s*:/);
     expect(SRC).toMatch(/wait\s*:/);
@@ -263,7 +263,7 @@ describe("web-guide-overlay — execution", () => {
     const result = run(sandbox);
     expect(result).toBe("injected");
     expect(sandbox.window.claudeGuide).toBeTruthy();
-    expect(sandbox.window.claudeGuide.version).toBe("2.2.0");
+    expect(sandbox.window.claudeGuide.version).toBe("2.3.0");
     expect(typeof sandbox.window.claudeGuide.setStep).toBe("function");
     expect(typeof sandbox.window.claudeGuide.wait).toBe("function");
     expect(typeof sandbox.window.claudeGuide.state).toBe("function");
@@ -280,7 +280,7 @@ describe("web-guide-overlay — execution", () => {
   test("state() reports version, stepId, collapsed, queued, url", () => {
     run(sandbox);
     const s = sandbox.window.claudeGuide.state();
-    expect(s).toMatchObject({ version: "2.2.0", stepId: null, queued: 0 });
+    expect(s).toMatchObject({ version: "2.3.0", stepId: null, queued: 0 });
     expect(s.url).toBe("https://example.test/page");
   });
 
@@ -666,14 +666,12 @@ describe("web-guide-overlay — execution", () => {
     expect(sb2.window.claudeGuide.state().queued).toBe(1);
   });
 
-  // #513: the FAB carries a visible glyph, not just the step badge. Fix 1:
-  // built with createElementNS, never an innerHTML SVG string.
+  // #513: the FAB carries a visible sign, not just the step badge.
   test("the FAB has an icon glyph, not an empty circle", () => {
     run(sandbox);
     const host = getHost(sandbox);
-    const svg = findAll(host, (e) => e.tagName === "SVG")[0];
-    expect(svg).toBeTruthy();
-    expect(findAll(host, (e) => e.tagName === "CIRCLE").length).toBe(1);
+    const icon = findAll(host, (e) => e.className === "fab-icon")[0];
+    expect(findAll(icon, (e) => e.className === "core").length).toBe(1); // the card's core, small
   });
 
   // Fix 5 / #529: a new wait() call supersedes an older, still-registered
@@ -870,7 +868,7 @@ describe("web-guide-overlay — execution", () => {
     sandbox.window.claudeGuide.setStep({ id: "1", index: 1, total: 1, title: "T", text: "go" });
     const host = getHost(sandbox);
     const collapseBtn = findAll(host, (e) => e.getAttribute && e.getAttribute("aria-label") === "Guide abbrechen")[0];
-    const head = collapseBtn.parentNode;
+    const head = findAll(host, (e) => e.className === "head")[0];
 
     head.dispatch("pointerdown", {
       type: "pointerdown", pointerId: 1, clientX: 0, clientY: 0,

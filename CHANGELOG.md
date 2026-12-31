@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.469.0] — 2026-12-31
+
+### Added
+- Web guide: what Claude got done now fills the card as soon as you click into the browser, for a few seconds or until "Weiter". Then your own step follows.
+
+### Changed
+- Web guide: progress is one glowing bar with two large numbers, how far and how long. The three number boxes and two explaining sentences are gone.
+- Web guide: all views of the card share one layout, so nothing jumps between them. The collapsed button shows the same animated core.
+- Web guide: a computer icon instead of a speech bubble opens the chat in the app, and the mark reads "devops".
+
 ## [0.468.1] — 2026-12-30
 
 ### Fixed
