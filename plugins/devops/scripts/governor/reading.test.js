@@ -10,7 +10,7 @@ describe('what may be said about the load (#1460)', () => {
   it('a fresh reading carries its time and names a cause only from the measured culprit', () => {
     const line = sayLine(st({ pressure: { priority: [], over: ['cpu', 'ram'] }, culprit: { cpu: { text: 'CPU: node.exe 40 %' } } }), NOW, 60000);
     expect(line).toContain(`Reading ${hhmm(NOW - 5000)}: CPU 100 %, GPU 12 %, 8.0 GB RAM free`);
-    expect(line).toContain('CPU over budget, most of it: CPU: node.exe 40 %');
+    expect(line).toContain('CPU over budget, most of it node.exe 40 %');
     expect(line).toContain('RAM over budget, no single cause measured');
     expect(line).toContain('no app has precedence');
   });

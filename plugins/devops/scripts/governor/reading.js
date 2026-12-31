@@ -35,7 +35,7 @@ function sayLine(st, now, staleMs) {
   ].filter(Boolean).join(', ');
   const cause = over.map((r) => {
     const c = (st.culprit || {})[r];
-    return `${RES[r] || r} over budget, ${c && c.text ? `most of it: ${c.text}` : 'no single cause measured'}`;
+    return `${RES[r] || r} over budget, ${c && c.text ? `most of it ${c.text.replace(/^[A-Z]+: /, '')}` : 'no single cause measured'}`;
   });
   const prio = st.priorityBy ? `precedence: ${appName(st.priorityBy)}${st.priorityAt ? ` since ${hhmm(st.priorityAt)}` : ''}` : 'no app has precedence';
   return `Reading ${hhmm(st.heartbeat)}: ${[load, ...cause, prio].filter(Boolean).join('; ')}.`;
