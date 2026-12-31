@@ -56,7 +56,7 @@ describe("test-minimal — title + one line + heading only", () => {
       changes: [{ area: "Dev-Server", description: "läuft auf Port 3000" }],
     });
     expect(text).toMatch(/^### \*\*✨✨✨ Dev-Server läuft ✨✨✨\*\*/m);
-    expect(text).toMatch(/^› Dev-Server läuft auf Port 3000$/m);
+    expect(text).toMatch(/^› Dev-Server läuft auf Port 3000 · devops$/m);
     expect(text).toMatch(/^## 🟩 ✨ Started — viel Spaß$/m);
     expect(text).not.toMatch(/^\d+\. /m); // no points
     expect(text.split("\n").filter((l) => l.startsWith("›")).length).toBe(1);

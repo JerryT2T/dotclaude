@@ -109,7 +109,7 @@ describe("ship card — components (#695)", () => {
     });
     expect(de).toMatch(/^## 🟩 🚀 Released Alpha — 2 Komponenten → main\.$/m);
     expect(de).toMatch(/^🧩 Desktop app 0\.10\.0 · desktop-v0\.10\.0 · alpha$/m);
-    expect(de).toMatch(/^🧩 Uploader 1\.3\.0$/m);
+    expect(de).toMatch(/^🧩 Uploader 1\.3\.0 · devops$/m);
     expect(de).not.toContain("Build 21dd0e3");
   });
 

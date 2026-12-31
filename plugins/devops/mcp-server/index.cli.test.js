@@ -379,7 +379,7 @@ describe("--render-card CLI fallback", () => {
       { variant: "test-minimal", summary: "Dev-Server", session_id: S("minimal-md"), cta: { description: "läuft auf Port 3000" } },
       { CLAUDE_CODE_ENTRYPOINT: "claude-desktop" },
     );
-    expect(desktop.stdout).toMatch(/^› läuft auf Port 3000$/m);
+    expect(desktop.stdout).toMatch(/^› läuft auf Port 3000 · devops$/m);
     expect(desktop.stdout).toMatch(/^## 🟩 ✨ Started — viel Spaß$/m);
   });
 
