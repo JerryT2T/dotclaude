@@ -9,7 +9,7 @@
  * raw = { ts, procsAt?, cores, procs:[{pid, ppid, name, path, cmd, startMs, cpuMs, ioBytes, ioOps, memMB, gpuPct, privMB?}],
  *         sys:{ cpuPct, gpuPct, disk:{num, base, freq} | {ticksMs, ios} | {ms}, diskQueue,
  *               disks:[{name, idle, ts}] (cumulative 100 ns idle time + timestamp) | diskBusyPct,
- *               totalMB, freeMB, pagesIn }, fg, listening }
+ *               totalMB, freeMB, pagesIn }, fg, idleMs (no input at the PC), listening }
  */
 'use strict';
 
@@ -49,7 +49,7 @@ function diskBusyPct(prev, cur) {
 /**
  * A snapshot without a process list (`procs: null` — the full scan runs only every procScanMs)
  * keeps the previous list and its rates; process rates always span two full scans (procsTs).
- * @returns {{ts, procsTs, freshProcs:boolean, procs:object[], sys:object, fg, listening:Set<number>}}
+ * @returns {{ts, procsTs, freshProcs:boolean, procs:object[], sys:object, fg, idleMs?:number, listening:Set<number>}}
  */
 function derive(prev, raw) {
   const cores = raw.cores || 1;
@@ -74,7 +74,7 @@ function derive(prev, raw) {
     diskBusyPct: diskBusyPct(ps, s), disks: s.disks,
     totalMB: s.totalMB, freeMB: s.freeMB, pagesPerSec, disk: s.disk, pagesIn: s.pagesIn,
   };
-  return { ts: raw.ts, procsTs: fresh ? raw.ts : prevProcsTs, freshProcs: fresh, procs, sys, fg: raw.fg || null, listening: new Set(raw.listening || []) };
+  return { ts: raw.ts, procsTs: fresh ? raw.ts : prevProcsTs, freshProcs: fresh, procs, sys, fg: raw.fg || null, idleMs: raw.idleMs, listening: new Set(raw.listening || []) };
 }
 
 module.exports = { derive, diskMs, diskBusyPct };

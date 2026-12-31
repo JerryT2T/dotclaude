@@ -27,6 +27,7 @@ public sealed class GovSampler {
   [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr mon, ref MonInfo mi);
   [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LastInput li);
   [DllImport("xinput1_4.dll")] static extern int XInputGetState(int slot, out Pad state);
+  [DllImport("winmm.dll")] static extern int joyGetPosEx(int id, ref Stick state);
   [DllImport("iphlpapi.dll")] static extern int GetExtendedTcpTable(IntPtr buf, ref int size, bool order, int family, int cls, int reserved);
   [DllImport("pdh.dll", CharSet = CharSet.Unicode)] static extern int PdhOpenQuery(string src, IntPtr user, out IntPtr query);
   [DllImport("pdh.dll", CharSet = CharSet.Unicode)] static extern int PdhAddEnglishCounter(IntPtr query, string path, IntPtr user, out IntPtr counter);
@@ -40,6 +41,7 @@ public sealed class GovSampler {
   [StructLayout(LayoutKind.Sequential)] struct MonInfo { public int Size; public Rect Monitor, Work; public uint Flags; }
   [StructLayout(LayoutKind.Sequential)] struct LastInput { public uint Size, Time; }
   [StructLayout(LayoutKind.Sequential)] struct Pad { public uint Packet; public ushort Buttons; public byte LT, RT; public short LX, LY, RX, RY; }
+  [StructLayout(LayoutKind.Sequential)] struct Stick { public uint Size, Flags, X, Y, Z, R, U, V, Buttons, Number, Pov, Spare1, Spare2; }
   [StructLayout(LayoutKind.Explicit, Size = 16)] struct PdhValue { [FieldOffset(0)] public uint Status; [FieldOffset(8)] public double Value; }
   [StructLayout(LayoutKind.Explicit, Size = 40)] struct PdhRaw { [FieldOffset(0)] public uint Status; [FieldOffset(16)] public long First; [FieldOffset(24)] public long Second; }
 
@@ -257,26 +259,48 @@ public sealed class GovSampler {
     sb.Append(",\"listening\":[").Append(string.Join(",", pids)).Append(']');
   }
 
-  // An Xbox pad does not reset GetLastInputInfo (other sticks report over HID and do): somebody who plays
-  // with one would count as away. In use = a button, a trigger or a stick beyond its dead zone right now.
-  readonly int[] padRetry = new int[4];
-  bool padApi = true, padSeen;
+  // A game controller does not reset GetLastInputInfo (seen on an X-56 stick, 2026-12-31): somebody who plays
+  // with one would count as away. Xbox pads
+  // are read through XInput (in use = a button, a trigger or a stick beyond its dead zone right now), every other
+  // stick, wheel or pad through winmm (in use = it moved or a button changed since the last look, so a switch that
+  // stays on or a stick with drift is no player). An empty slot is asked every 30 s: that is the slow case.
+  const int STICKS = 8, STICK_MOVE = 3277; // 5 % of an axis
+  readonly int[] padRetry = new int[4], stickRetry = new int[STICKS];
+  readonly bool[] padGone = new bool[4], stickGone = new bool[STICKS], stickKnown = new bool[STICKS];
+  readonly Stick[] stickWas = new Stick[STICKS];
+  bool padApi = true, stickApi = true, padSeen;
   int padAt;
   uint PadIdle() {
     int t = Environment.TickCount;
     for (int i = 0; padApi && i < 4; i++) {
-      if (unchecked(t - padRetry[i]) < 0) continue;
+      if (padGone[i] && unchecked(t - padRetry[i]) < 30000) continue;
       Pad s; int rc;
       try { rc = XInputGetState(i, out s); } catch (Exception) { padApi = false; break; }
-      if (rc != 0) { padRetry[i] = unchecked(t + 30000); continue; } // asking an empty slot is the slow case
-      if (s.Buttons != 0 || s.LT > 30 || s.RT > 30 || Pushed(s.LX) || Pushed(s.LY) || Pushed(s.RX) || Pushed(s.RY)) { padAt = t; padSeen = true; }
+      padGone[i] = rc != 0; padRetry[i] = t;
+      if (rc == 0 && (s.Buttons != 0 || s.LT > 30 || s.RT > 30 || Pushed(s.LX) || Pushed(s.LY) || Pushed(s.RX) || Pushed(s.RY))) { padAt = t; padSeen = true; }
+    }
+    for (int i = 0; stickApi && i < STICKS; i++) {
+      if (stickGone[i] && unchecked(t - stickRetry[i]) < 30000) continue;
+      var s = new Stick(); s.Size = 52; s.Flags = 0xFF; // JOY_RETURNALL
+      int rc;
+      try { rc = joyGetPosEx(i, ref s); } catch (Exception) { stickApi = false; break; }
+      stickGone[i] = rc != 0; stickRetry[i] = t;
+      if (rc != 0) { stickKnown[i] = false; continue; }
+      Stick w = stickWas[i];
+      if (stickKnown[i] && (s.Buttons != w.Buttons || s.Pov != w.Pov || Moved(s.X, w.X) || Moved(s.Y, w.Y) || Moved(s.Z, w.Z) || Moved(s.R, w.R) || Moved(s.U, w.U) || Moved(s.V, w.V))) { padAt = t; padSeen = true; }
+      else if (stickKnown[i]) continue; // small steps add up against the last real position
+      stickWas[i] = s; stickKnown[i] = true;
     }
     return padSeen ? unchecked((uint)(t - padAt)) : uint.MaxValue;
   }
+  static bool Moved(uint a, uint b) { return Math.Abs((long)a - b) > STICK_MOVE; }
   static bool Pushed(short v) { return v > 8689 || v < -8689; }
 
   void Foreground() {
-    uint pad = PadIdle();
+    var li = new LastInput(); li.Size = 8;
+    GetLastInputInfo(ref li);
+    uint idle = Math.Min(PadIdle(), unchecked((uint)Environment.TickCount - li.Time));
+    sb.Append(",\"idleMs\":").Append(idle);
     IntPtr h = GetForegroundWindow();
     if (h == IntPtr.Zero) { sb.Append(",\"fg\":null"); return; }
     uint pid; Rect r;
@@ -285,10 +309,8 @@ public sealed class GovSampler {
     var mi = new MonInfo(); mi.Size = 40;
     GetMonitorInfo(MonitorFromWindow(h, 2), ref mi);
     bool full = r.Left <= mi.Monitor.Left && r.Top <= mi.Monitor.Top && r.Right >= mi.Monitor.Right && r.Bottom >= mi.Monitor.Bottom;
-    var li = new LastInput(); li.Size = 8;
-    GetLastInputInfo(ref li);
     sb.Append(",\"fg\":{\"pid\":").Append(pid).Append(",\"fullscreen\":").Append(full ? "true" : "false")
-      .Append(",\"idleMs\":").Append(Math.Min(pad, unchecked((uint)Environment.TickCount - li.Time))).Append('}');
+      .Append(",\"idleMs\":").Append(idle).Append('}');
   }
 
   public string Sample(bool procs, bool wantGpu, bool all) {

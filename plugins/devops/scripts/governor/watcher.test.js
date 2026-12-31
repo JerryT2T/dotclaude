@@ -312,6 +312,8 @@ describe('watcher tick with a fake adapter', () => {
     for (let i = 0; i < 4; i++) await tick(cfg().foreign.awayMs + 1);
     expect(w.st.pressure.priority).toEqual([]);
     expect(Q.list(p.queue).find((x) => x.id === 'q1').status).toBe('ready');
+    for (let i = 0; i < 3; i++) { adapter.samples = [{ ...sample(clock.t, [game]), fg: null, idleMs: 2 * cfg().foreign.awayMs }]; await w.tick(); clock.t += 3000; }
+    expect(w.st.pressure.priority).toEqual([]); // the lock screen took the front
     await tick(100);
     expect(w.st.pressure.priority).toContain('gpu');
   });

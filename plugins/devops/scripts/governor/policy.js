@@ -451,7 +451,7 @@ function maxLevel(job) {
  * @param {{apps?:object}} prev
  * @param {Array<object>} foreign foreign processes with cpuPct/gpuPct/ioBps/path/name
  * @param {object} ctx { cfg, libraryRoots, libraryDirs, libraryExes:Set, learned:{key:{resources}}, manual,
- *   foreground:{pid, fullscreen, idleMs}|null, noLearn:Set(lower names), diskPressed:boolean,
+ *   foreground:{pid, fullscreen, idleMs}|null, idleMs?:number (no input at the PC for so long, whatever window is in front), noLearn:Set(lower names), diskPressed:boolean,
  *   sysUse?:{cpu, gpu} smoothed system usage % — measured load of an unknown app earns priority only at or
  *   above foreign.contendPct (absent = contended) }
  * @returns {{apps:object, active:Record<string,string>, all:boolean, allBy:string|null, newlyLearned:Array}}
@@ -467,6 +467,7 @@ function updatePriority(prev, foreign, now, ctx) {
   const noLearn = ctx.noLearn || new Set();
   const fgPid = ctx.foreground && ctx.foreground.pid;
   const interactive = Boolean(fgPid && ctx.foreground.idleMs !== undefined && ctx.foreground.idleMs < f.interactiveIdleMs);
+  const idleMs = ctx.idleMs ?? (ctx.foreground ? ctx.foreground.idleMs : undefined);
   const sysUse = ctx.sysUse || {};
   const contended = (r) => r === 'disk' || !Number.isFinite(sysUse[r]) || sysUse[r] >= f.contendPct;
   const apps = {};
@@ -495,9 +496,9 @@ function updatePriority(prev, foreign, now, ctx) {
     const isFg = Boolean(fgPid && a.pids.includes(fgPid));
     const always = listed(cfg.alwaysPriority, a.key, a.name);
     const known = (a.library || learned[a.key]) && !a.launcher;
-    // A game left open in front with nobody at the PC: no claim, neither from the window nor from its own
-    // load, and the old one ends at once instead of decaying. The first input gives it back (#1464).
-    const away = known && isFg && !always && ctx.foreground.idleMs >= f.awayMs;
+    // A game left open with nobody at the PC, in front or behind a lock screen: no claim, neither from the window
+    // nor from its own load, and the old one ends at once instead of decaying. The first input gives it back (#1464).
+    const away = known && !always && idleMs >= f.awayMs;
     if (away) for (const r of Object.keys(res)) delete res[r];
     // Measured load of an unknown app counts only while it owns the foreground window and that resource
     // is contended — never for background apps, browsers, chat/IDE hosts, background tools or script

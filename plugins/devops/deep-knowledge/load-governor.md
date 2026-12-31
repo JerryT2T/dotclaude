@@ -105,7 +105,8 @@ run below normal priority (Flow 5a). Concept:
      all resources while it is the interactive foreground app; game-library,
      learned and `alwaysPriority` apps by measured load or while in the
      foreground, until nobody has touched the PC for `foreign.awayMs`
-     (30 min; the first key, mouse or gamepad input gives it back, #1464);
+     (30 min, whatever window is in front; the first key, mouse or game
+     controller input gives it back, #1464);
      manual switch. A background app's load never earns priority
      — it counts toward the budget instead. Never: browsers, chat/IDE hosts,
      script runtimes (node/python …) and **background tools** — `git` and

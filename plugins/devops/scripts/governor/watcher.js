@@ -434,7 +434,7 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
     const beforePrio = new Set(st.pressure.priority);
     st.prio = P.updatePriority(st.prio, foreign, t, {
       cfg, libraryRoots: st.lib.roots, libraryDirs: st.lib.dirs, libraryExes: new Set(st.lib.exes.map((e) => e.toLowerCase())),
-      learned, manual: Boolean(control.manual), foreground: fg, diskPressed: Boolean(st.budget.over.disk),
+      learned, manual: Boolean(control.manual), foreground: fg, idleMs: sm.idleMs ?? (sm.fg ? sm.fg.idleMs : undefined), diskPressed: Boolean(st.budget.over.disk),
       sysUse: { cpu: st.budget.mean.cpu, gpu: st.budget.mean.gpu },
       noLearn: new Set([...(cfg.noLearn || []).map((x) => x.toLowerCase()), ...P.serviceNames(cfg.claudeServices)]),
     });

@@ -192,6 +192,13 @@ describe('updatePriority', () => {
       expect(tick({}, 0, 2 * away, { manual: true }).all).toBe(true);
       expect(tick({}, 0, 2 * away, { cfg: { ...cfg, alwaysPriority: ['games/foo'] } }).active.gpu).toBe(KEY);
     });
+    it('stays away when another window or none is in front, the lock screen for one', () => {
+      for (const foreground of [null, { pid: 7, fullscreen: true, idleMs: 2 * away }]) {
+        const st = tick(tick({}, 0, 0), S, 0, { foreground, idleMs: 2 * away });
+        expect(st.active).toEqual({});
+      }
+      expect(tick({}, 0, 0, { foreground: null, idleMs: S }).active.gpu).toBe(KEY); // somebody is there: its load counts as before
+    });
     it('no reading of the idle time keeps the claim', () => {
       expect(tick({}, 0, undefined).active.gpu).toBe(KEY);
     });
