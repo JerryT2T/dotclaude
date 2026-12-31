@@ -530,6 +530,7 @@ describe("Claude's own steps", () => {
       look(p);
       expect(big(p)).toBe(true);
       expect(items(p)).toEqual(["Claude 3", "Claude 4"]);
+      expect(panel(p).textContent).toContain("2 Schritte geschafft");
       expect(panel(p).textContent).toContain("devops");
       p.btn("Weiter").click(); // the click that brought the window up
       expect(big(p)).toBe(true);
@@ -585,12 +586,23 @@ describe("Claude's own steps", () => {
     });
   });
 
-  test("MARK can say what Claude is doing right now", () => {
+  test("every face has the same grid: head, bar, content, buttons with the sender mark last", () => {
+    const grid = (el) => [...el.children].map((e) => e.className).filter((c) => !["comment", "status"].includes(c));
     const p = page({ plan: ROUTE.slice(2) });
-    p.start(TOKEN, "3", "Trage den Namen ein");
-    expect(work(p).querySelector(".say").textContent).toBe("Trage den Namen ein");
-    MARK(p, "4");
-    expect(work(p).querySelector(".say").textContent).toBe("");
+    expect(grid(work(p))).toEqual(["head", "body", "foot"]);
+    MARK(p, "5");
+    const el = p.shadow().querySelector(".panel");
+    expect(grid(el)).toEqual(["head", "body", "foot"]);
+    p.w.document.hasFocus = () => true;
+    p.w.dispatchEvent(new p.w.Event("focus"));
+    expect(grid(el)).toEqual(["head", "body", "foot"]);
+    p.api.finish("Fertig.", TOKEN);
+    expect(grid(work(p))).toEqual(["head", "body", "foot"]);
+    for (const f of [el, work(p)]) {
+      expect(f.querySelector(".body").firstElementChild.className).toBe("track");
+      expect(f.querySelector(".foot").lastElementChild.textContent).toBe("devops");
+    }
+    expect(work(p).querySelector(".route").className).toBe("route all"); // nothing calls the person any more
   });
 
   test("finish() closes the guide with a last word and leaves no trace", () => {

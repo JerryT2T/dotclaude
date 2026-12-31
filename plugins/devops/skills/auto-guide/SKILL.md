@@ -184,15 +184,13 @@ compaction): recovery.md § Resuming in a new turn.
 One `browser_batch` per look at the page, built from what the last look showed:
 
 ```
-computer left_click ref_12 · computer type "web-guide-test" · computer wait 1 · MARK "4", "Trage Name und Rechte ein" · read_page interactive
+computer left_click ref_12 · computer type "web-guide-test" · computer wait 1 · MARK "4" · read_page interactive
 ```
 
 - **MARK goes in front of the actions of each new step and after every page change**
   (ID = the step Claude is at from now on). It puts the display back into a new
   document, shows the step, and is Claude's sign of life: without one for two minutes
-  the display says that Claude is silent. Its third argument (optional, up to 80
-  characters, the user's language) tells what Claude does right now; use it when a step
-  takes more than one batch, so the card keeps talking.
+  the display says that Claude is silent.
 - **MARK is also the user's brake.** „Anhalten" makes the next MARK fail with
   `GUIDE {…}`, which ends the batch before its next click. Then no further action:
   `pause` → LISTEN until `resume` or `abort`; `abort` → Step 7. So a batch never
