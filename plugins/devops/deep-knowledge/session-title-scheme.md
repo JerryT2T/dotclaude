@@ -28,7 +28,7 @@ approval — so Testing left the approval swap (see below).
 
 | STATUS | Meaning |
 |---|---|
-| `⏳` | Claude works (shipping, V&V running, background agents pending, concept iterating/implementing, generic Solo work) |
+| `⏳` | Claude works (shipping, V&V running, background work pending: agent, workflow or shell task, concept iterating/implementing, generic Solo work) |
 | `🧘` | Claude watches the load: a command waits for the load governor (a game has priority, a resource is over the 80 % budget) and Claude carries on by itself once resources are free — no stop, not your move |
 | `🔥` | Claude works inside an open `/do-run burn` — ⏳'s twin, every ⏳ head reads 🔥 while the burn runs (see § Burn) |
 | `👉` | Your move: the card carries a MANDATORY user step, something waits for your approval (question, plan, tool permission), or the work is paused until you restart, reboot or write again (`🟦` until 3.2, still recognised) |
@@ -38,7 +38,7 @@ approval — so Testing left the approval swap (see below).
 
 | State | Title head (card keyword) |
 |---|---|
-| work | `⏳ ➜ 🚀` (Shipping), `⏳ ➜ 🧪` (Testing), `⏳ ➜ 🤖🤖🤖` (Team — pending background work: real agents only), `⏳ ➜ 🔗` (Linked — the parent's own work is done, marked side sessions, handoff or deliver, still run), `⏳ ➜ 🧭` (Concept — iterating/implementing), `⏳ ➜ 🤖` (Solo — generic) |
+| work | `⏳ ➜ 🚀` (Shipping), `⏳ ➜ 🧪` (Testing), `⏳ ➜ 🤖🤖🤖` (Team — pending background work: real agents only; a pending shell task reads a bare `⏳`), `⏳ ➜ 🔗` (Linked — the parent's own work is done, marked side sessions, handoff or deliver, still run), `⏳ ➜ 🧭` (Concept — iterating/implementing), `⏳ ➜ 🤖` (Solo — generic) |
 | user | `👉 ➜ 🧭` (Concept — page waits), `👉 ➜ 🔗` (Linked — a side session, handoff or deliver, waits on you), `👉 ➜ 📚` (Batch), `👉 ➜ 🧪` (Test), `👉 ➜ 📦` (Ready, Files), `👉 ➜ ❓` (Question), `👉 ➜ ⚠️` (Red tests, Unverified, Not deployed), `👉 ➜ 🚧` (Blocked), `👉 ➜ ⚡` (Interrupted, see F5) |
 | done | `🟩 ➜ 🚀` (Released Alpha — merged ship; Merged — merged without a ring tag, e.g. bump none; Released Beta / Stable — ship and promote in one run; a sub shows its true result too, `🔗 🟩 ➜ 🚀`), `🟩 ➜ 🎊` (Beta / Stable — promote only), `🟩 ➜ 📦` (Committed; Delivered — a side session delivered its part, the parent ships), `🟩 ➜ ✨` (Started), `🟩 ➜ 📊` (Analysis), `🟩 ➜ 🖥️` (System — work outside the repo); never "LIVE" |
 | aborted | `🟥 ➜ 📦` (generic), `🟥 ➜ 🚀` (Ship), `🟥 ➜ 🎊` (Promote), `🟥 ➜ 🧪` (Test), `🟥 ➜ 🧭` (Concept), `🟥 ➜ 📚` (Batch), `🟥 ➜ 📊` (Analysis), `🟥 ➜ 🤖🤖🤖` (Team) |
@@ -183,7 +183,8 @@ The card heading says "Limit"; a worded title of an older version (`Limit ┃`, 
 **F5 after a crash.** A killed process (app quit, crash, reboot) runs no Stop
 hook, so its ⏳ title survives. `ss.title.sweep` (SessionStart of the next session
 the user starts) finds sessions whose `custom-title.json` sidecar says ⏳, whose
-transcript has been idle ≥ 2 min and whose governor pid is gone, and hands Claude
+transcript has been idle ≥ 2 min and whose process is gone (governor record, else
+Claude Code's own `~/.claude/sessions/<pid>.json`), and hands Claude
 the exact old → new titles; Claude renames the ones `list_sessions` reports
 `isRunning:false` to `👉 ➜ ⚡ <title>` — every ⏳ form. A transcript that ends
 before the last boot was cut by the reboot: `👉 ➜ 💻 <title>` instead (#1472). When
@@ -226,8 +227,10 @@ waiting on a server's ready line — is matched by command pattern
 and never counts as open work. A command that also builds, tests or lints stays
 work. So a card-less turn end whose only open background work is such a server
 drops the ⏳ like any idle end. On resume, `ss.title.sweep` also hands on a ⏳
-session whose governor pid is alive when its transcript has been idle ≥ 1 h with no
-open work (servers excluded); Claude's `isRunning:false` check still has the last word.
+session whose process is alive when its transcript has been idle ≥ 1 h with no
+open work (servers excluded). An open shell task (a test run, a build) holds the ⏳ for
+as long as the process lives, an agent or workflow while its transcript moved within
+3 h (#1473); Claude's `isRunning:false` check still has the last word.
 
 **Legacy prefixes.** Titles in the wild may carry the worded head of
 v0.297–v0.395 (`<STATUS> ➜ <ACTIVITY> <Word> ┃ `, e.g. `👉 ➜ 📦 Ready ┃ `,

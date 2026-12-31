@@ -141,6 +141,58 @@ describe("findStaleTitles", () => {
     expect(find().map((s) => s.sessionId)).toEqual(["srv"]);
   });
 
+  // #1473: waiting for its own test run or build is work, not Interrupted.
+  describe("own background work still running", () => {
+    const bash = (id) => [
+      { type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id, name: "Bash", input: { command: "npm test", run_in_background: true } }] } },
+      { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: [{ type: "text", text: `Command running in background with ID: ${id}. Output is being written to: C:\\t\\${id}.output. You will be notified when it completes.` }] }] } },
+    ];
+    const agent = (id) => [
+      { type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id, name: "Agent", input: { description: "x", run_in_background: true } }] } },
+      { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: [{ type: "text", text: `Async agent launched successfully.\nagentId: ${id}` }] }] } },
+    ];
+    const at = (min) => new Date(NOW - min * MIN);
+    const open = (id, ageMin, lines) => {
+      session("C--r-app", id, "⏳ ➜ 🤖 Testlauf", ageMin);
+      const jsonl = path.join(root, "C--r-app", `${id}.jsonl`);
+      fs.writeFileSync(jsonl, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+      fs.utimesSync(jsonl, at(ageMin), at(ageMin));
+    };
+    const claudeRecord = (id, pid, startedAt = NOW) => {
+      fs.mkdirSync(path.join(tmp, "sessions"), { recursive: true });
+      fs.writeFileSync(path.join(tmp, "sessions", `${pid}.json`), JSON.stringify({ pid, sessionId: id, startedAt }));
+    };
+
+    test("a shell task holds the hourglass, also after hours and without a governor record", () => {
+      open("gov", 5 * 60, bash("b1"));
+      fs.writeFileSync(path.join(gov, "gov.json"), JSON.stringify({ claudePid: process.pid }));
+      open("own", 5 * 60, bash("b2"));
+      claudeRecord("own", process.pid);
+      expect(find()).toEqual([]);
+    });
+
+    test("a dead process or a record from before the boot holds nothing", () => {
+      open("gone", 30, bash("b3"));
+      claudeRecord("gone", 2 ** 22 + 12345);
+      open("old", 30, bash("b4"));
+      claudeRecord("old", process.pid, NOW - 120 * MIN);
+      expect(find({ bootMs: NOW - 60 * MIN }).map((s) => s.sessionId).sort()).toEqual(["gone", "old"]);
+    });
+
+    test("an agent holds it only while its own transcript moves", () => {
+      for (const [id, min] of [["busy", 5], ["lost", 5 * 60]]) {
+        open(id, 5 * 60, agent(`a${id}`));
+        fs.writeFileSync(path.join(gov, `${id}.json`), JSON.stringify({ claudePid: process.pid }));
+        const dir = path.join(root, "C--r-app", id, "subagents");
+        fs.mkdirSync(dir);
+        const own = path.join(dir, "agent-1.jsonl");
+        fs.writeFileSync(own, "{}\n");
+        fs.utimesSync(own, at(min), at(min));
+      }
+      expect(find().map((s) => s.sessionId)).toEqual(["lost"]);
+    });
+  });
+
   test("a session under several slugs: newest sidecar wins, newest transcript decides idleness", () => {
     session("C--r-app", "moved", "⏳ ➜ 🤖 Old name", 600);
     session("C--r-app--claude-worktrees-x", "moved", "⏳ ➜ 🤖 New name", 20);

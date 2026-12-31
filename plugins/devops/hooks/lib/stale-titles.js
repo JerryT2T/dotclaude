@@ -1,6 +1,6 @@
 /**
  * @module stale-titles
- * @version 0.8.0
+ * @version 0.9.0
  * @description Finds sessions whose sidebar title still says ⏳ although no
  *   Claude process works on them any more — left behind when the Desktop app
  *   or Claude Code crashed or was quit mid-turn, so no Stop hook (F5) could
@@ -45,6 +45,13 @@
  *
  *   0.8.0 (#1472): a session whose transcript ended before the last boot was
  *   killed by the reboot: `👉 ➜ 💻`, not Interrupted, so the title says why.
+ *
+ *   0.9.0 (#1473): a session that waits for its own background work is working,
+ *   however long that takes. Alive also by Claude Code's own session record
+ *   (`~/.claude/sessions/<pid>.json`), so a missing governor record no longer
+ *   makes it look dead. An open shell task holds the title as long as the process
+ *   lives (its end always reaches the transcript); an agent or a workflow while
+ *   one of its transcripts still moves.
  */
 
 const fs = require('fs');
@@ -83,12 +90,50 @@ function governorAlive(id, governorDir) {
   } catch { return false; }
 }
 
-/** True when the transcript shows no open background work (dev servers do not count). Unknown → false. */
-function noOpenWork(transcript) {
+/**
+ * The sessions Claude Code itself lists as open: ids of its records whose pid
+ * lives. A record from before the last boot is dead, its pid may be reused.
+ */
+function claudeSessions(dir, bootMs) {
+  const ids = new Set();
+  let names;
+  try { names = fs.readdirSync(dir); } catch { return ids; }
+  for (const n of names) {
+    if (!/^\d+\.json$/.test(n)) continue;
+    try {
+      const r = JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8'));
+      if (!(Number(r.startedAt) < bootMs) && pidAlive(Number(r.pid))) ids.add(r.sessionId);
+    } catch { /* half-written or gone */ }
+  }
+  return ids;
+}
+
+/** Newest write of the session's agent and workflow transcripts (`<session>/subagents/**`), 0 without one. */
+function agentPulse(transcript) {
+  let newest = 0;
+  const walk = (dir, depth) => {
+    let list;
+    try { list = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of list) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) { if (depth) walk(p, depth - 1); } else newest = Math.max(newest, mtime(p) || 0);
+    }
+  };
+  walk(path.join(transcript.replace(/\.jsonl$/, ''), 'subagents'), 2);
+  return newest;
+}
+
+/**
+ * True while background work the (living) session started still runs; dev servers do not count.
+ * A shell task: open in the transcript is enough. An agent or workflow whose end got lost
+ * would hold the title for good, so it also needs a pulse (pulse-ttl).
+ */
+function holdsOpenWork(transcript, tm, now) {
+  const pulses = () => !isPulseStale(Math.max(tm, agentPulse(transcript)), now, OPEN_WORK_PULSE_TTL_MS);
   try {
-    const { scanOpenTasksInFile } = require("./pending-tasks");
-    return scanOpenTasksInFile(transcript).length === 0;
-  } catch { return false; }
+    const open = require('./pending-tasks').scanOpenTasksInFile(transcript);
+    return open.some((t) => t.kind === 'task') || (open.length > 0 && pulses());
+  } catch { return pulses(); }
 }
 
 /** The title `title` becomes: Interrupted in front of its bare text, or null. */
@@ -238,10 +283,11 @@ function bridgeAlive(roots, { registryDir, bootMs, port = 0, isAlive = pidAlive 
  * Stale ⏳ sessions under `root` (`~/.claude/projects`), and concept sessions
  * whose bridge is gone.
  *
- * @param {{ root?: string, governorDir?: string|null, selfId?: string,
+ * @param {{ root?: string, sessionsDir?: string, governorDir?: string|null, selfId?: string,
  *   now?: number, idleMs?: number, bootMs?: number, seen?: Record<string, number>,
  *   bridge?: { registryDir?: string, bootMs?: number, tmpDir?: string,
  *     isAlive?: (pid: number) => boolean } }} [o]
+ *   `sessionsDir` holds Claude Code's own session records.
  *   `bootMs` is the start of this boot (default: from the OS uptime).
  *   `seen` maps session id → transcript mtime already reported; an unchanged
  *   one is skipped so every session start does not repeat the sweep.
@@ -255,9 +301,11 @@ function findStaleTitles({
   selfId = '', now = Date.now(), idleMs = IDLE_MS, seen = {}, bridge = {},
   pending = {}, dropPending = () => {},
   bootMs = Number.isFinite(bridge.bootMs) ? bridge.bootMs : now - os.uptime() * 1000,
+  sessionsDir = path.join(path.dirname(root), 'sessions'),
   queueDir = governorDir ? path.join(path.dirname(governorDir), 'queue') : null,
 } = {}) {
   const newest = new Map();
+  let live = null;
   let slugs;
   try { slugs = fs.readdirSync(root, { withFileTypes: true }); } catch { return []; }
   for (const slug of slugs) {
@@ -313,8 +361,8 @@ function findStaleTitles({
     if (!next) continue;
     // A live process normally keeps the title; only a long idle session whose
     // transcript holds no open work (a dev server does not count) is handed on.
-    // Open work protects the title only while the transcript still pulses (pulse-ttl).
-    if (governorAlive(sessionId, governorDir) && (now - tm < LIVE_IDLE_MS || (!noOpenWork(jsonl) && !isPulseStale(tm, now, OPEN_WORK_PULSE_TTL_MS)))) continue;
+    const alive = governorAlive(sessionId, governorDir) || (live ??= claudeSessions(sessionsDir, bootMs)).has(sessionId);
+    if (alive && (now - tm < LIVE_IDLE_MS || holdsOpenWork(jsonl, tm, now))) continue;
     // Its last sign of life is older than this boot: the reboot ended it, and the title says so.
     out.push({ sessionId, title, next: tm < bootMs ? rebootFor(next) : next, mtimeMs: tm, jsonl });
   }
