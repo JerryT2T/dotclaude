@@ -32,8 +32,8 @@ one decision card whose options name the exact action and target, and attach
 my pick with the option's full label; never ask me to type a sentence.
 
 A finished thread that only waits for Ship or the web guide is decided in this
-chat. Put it on a decision card with exactly the thread's question and options,
-"Not now" included. Several waiting: show them together, one card per thread,
+chat. Unless its own card already shows here, put it on a decision card with
+exactly the thread's question and options, "Not now" included. Several waiting: show them together, one card per thread,
 under one short summary with their PR links and pictures, and attach each pick
 to its thread. A thread that offers anything else (rework, "ship anyway",
 starting the app) is decided in the thread: link it here, never show its ship
