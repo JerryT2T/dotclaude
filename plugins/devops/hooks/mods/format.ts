@@ -1712,6 +1712,15 @@ export function startsTypedTurn(e: { text?: string; isMeta?: unknown; origin?: {
 }
 
 /**
+ * The person's own move in THIS chat: typed, or a press on a band button (a plugin submit). Not a note from the app,
+ * another session or agent, and not a scheduled marker prompt (`BURN_TICK: …`).
+ */
+export function isPersonPrompt(e: { text?: string; isMeta?: unknown }): boolean {
+  const t = afterHarness(e.text || '').trim()
+  return !!t && e.isMeta !== true && !/^(?:<|\[Your previous response|Another Claude session sent|(?:Background|Task) \(from the session\b|[A-Z]+(?:_[A-Z]+)+:)/.test(t)
+}
+
+/**
  * A Claude Projects thread prompt: the wake envelope or a coordinator / thread relay, also with uploads in front
  * (`@"C:\…\image.png" <wake …>`). The same envelope rules as hooks/lib/project-thread.js (WAKE_PATTERN, RELAY_PATTERN),
  * kept in step by hand: the mod bundle cannot require the CommonJS lib.
