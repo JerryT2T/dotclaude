@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
-const { mark, ICON, NAMED } = require("./devops-mark.js");
+const { mark, ICON, NAMED, TAG } = require("./devops-mark.js");
 const { blockVerdict } = require("./block-prompt.js");
 const { notifyCommand } = require("../../scripts/lib/desktop-notify.js");
 
@@ -17,10 +17,11 @@ describe("devops-mark", () => {
   });
 
   it("never doubles the name, and does not mistake it inside a text for the sender", () => {
-    for (const t of ["⚠ devops: lokal 1", "devops-Mod hat nicht geladen", "[devops] Card", "⚡ **devops: Plugin aktualisiert**", "devops v0.4.0"]) {
+    for (const t of ["⚠ devops: lokal 1", "devops-Mod hat nicht geladen", "⚡ **devops: Plugin aktualisiert**", "devops v0.4.0"]) {
       expect(mark(t)).toBe(t);
       expect(mark(mark(t))).toBe(t);
     }
+    expect(mark("[devops] autosaved x")).toBe("devops: autosaved x");
     expect(mark("3 Branches in P:/x/devops")).toBe("devops: 3 Branches in P:/x/devops");
     expect(mark("2 Notizen")).toBe("devops: 2 Notizen");
   });
@@ -48,5 +49,6 @@ describe("devops-mark", () => {
     const src = readFileSync(fileURLToPath(new URL("../mods/format.ts", import.meta.url)), "utf8");
     expect(src).toContain(`/${ICON.source}/${ICON.flags}.exec(text)`);
     expect(src).toContain(`/${NAMED.source}/${NAMED.flags}.test(rest)`);
+    expect(src).toContain(`.replace(/${TAG.source}/${TAG.flags}, 'devops: ')`);
   });
 });

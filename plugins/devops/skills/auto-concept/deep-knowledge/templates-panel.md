@@ -621,13 +621,13 @@ html:not([data-template="design"]) .feedback-dock .feedback-divider { display: n
 body::after, .concept-decision-panel::after {
   content: "devops"; box-sizing: border-box; pointer-events: none; user-select: none;
   font: 500 11px/14px system-ui, sans-serif; letter-spacing: 0.04em; text-align: center;
-  color: var(--text-secondary, #8b949e);
+  color: var(--text-secondary, #8b949e); opacity: 0.8; /* the web style of the mark: CONVENTIONS.md § Sender mark */
 }
 body::after {
   position: fixed; right: calc(2rem + 5px); bottom: 9px; width: 50px; z-index: 99;
   border-radius: 7px; background: color-mix(in srgb, var(--panel-bg, #161b22) 72%, transparent);
   transition: opacity 0.18s ease;
 }
-.concept-decision-panel::after { position: absolute; right: 1.5rem; bottom: 5px; opacity: 0.85; }
+.concept-decision-panel::after { position: absolute; right: 1.5rem; bottom: 5px; }
 body.panel-open::after, body.anno-hidden::after { opacity: 0; visibility: hidden; }
 ```

@@ -337,7 +337,7 @@ function archiveLines() {
     NO_OUTPUT_NUDGE_REPLY,
   ];
 }
-const ARCHIVE_STOP_REASON = '[devops] Card shown — session archived.';
+const ARCHIVE_STOP_REASON = 'devops: Card shown — session archived.';
 
 /**
  * The session key the completion MCP writes card flags under. Twin of

@@ -50,7 +50,7 @@ function main(hook) {
   const { answers } = require('../lib/run-contract').extractAnswers(hook.tool_response, hook.tool_input);
   const value = answers && Object.values(answers)[0];
   const picked = Q.resolveAnswer(hook.session_id, Array.isArray(value) ? value.join(', ') : value);
-  if (!picked) return JSON.stringify({ continue: false, stopReason: '[devops] Card answered: nothing to do.' });
+  if (!picked) return JSON.stringify({ continue: false, stopReason: 'devops: Card answered, nothing to do.' });
   const head = `[card-answer] The user answered the completion card${picked.label ? ` with its action "${picked.label}"` : ' in their own words'}. ` +
     'That is their own order and their approval for exactly this step, as if they had typed the prompt below: act on it now, ' +
     'do not ask for it again. This is new work: it ends with its own completion card.\n' +

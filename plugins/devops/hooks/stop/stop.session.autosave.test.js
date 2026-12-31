@@ -42,7 +42,7 @@ describe("stop.session.autosave time budget", () => {
   test("done in time with a save: the autosaved line", async () => {
     const out = await main(hook(), { waitMs: 2000, spawn: fakeWorker(50, { message: "[devops] autosaved x" }) });
     const msg = JSON.parse(out).systemMessage;
-    expect(msg.startsWith("[devops] autosaved x ")).toBe(true);
+    expect(msg.startsWith("devops: autosaved x ")).toBe(true);
     // the snapshot is a net, not a decision: the line asks for one
     expect([DECIDE.de, DECIDE.en].some((d) => msg.endsWith(d))).toBe(true);
   });
@@ -51,7 +51,7 @@ describe("stop.session.autosave time budget", () => {
     fs.writeFileSync(path.join(dir, "t.jsonl"), `${card("ship-successful")}
 `);
     const out = await main(hook(), { waitMs: 2000, spawn: fakeWorker(50, { message: "[devops] autosaved x" }) });
-    expect(JSON.parse(out).systemMessage).toBe("[devops] autosaved x");
+    expect(JSON.parse(out).systemMessage).toBe("devops: autosaved x");
   });
 
   test("slower than the budget: one running line, marker stays live and blocks archiving", async () => {

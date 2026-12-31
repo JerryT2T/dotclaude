@@ -1048,8 +1048,8 @@ export function verbatimNotices(contexts: readonly string[] | undefined): string
  */
 export function marked(text: string): string {
   const icon = (/^(?:[\p{Extended_Pictographic}✓✗◷ℹ][\uFE0F\u200D]*)+\s+/u.exec(text) || [''])[0]
-  const rest = text.slice(icon.length)
-  return !rest.trim() || /^[[*]*devops(?!\w)/i.test(rest) ? text : `${icon}devops: ${rest}`
+  const rest = text.slice(icon.length).replace(/^\[devops\]\s*/i, 'devops: ')
+  return !rest.trim() || /^\**devops(?!\w)/i.test(rest) ? icon + rest : `${icon}devops: ${rest}`
 }
 
 /** The mark in a corner or at the end of a row of the band. */

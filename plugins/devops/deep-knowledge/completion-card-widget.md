@@ -69,7 +69,7 @@ How the card reaches the user: the Desktop `show_widget` card body, its buttons,
   backlog: shutdown and finalizers follow the card) or a fresh
   `.claude/.ship-queue` (several ships and cards in one turn);
   `DOTCLAUDE_CARD_HARD_STOP=0` turns it off. The stop notice
-  (`[devops] Card shown — turn ended.`) is not part of the SDK stream the
+  (`devops: Card shown — turn ended.`) is not part of the SDK stream the
   Desktop renders. So do-ship's memory pass runs before the card (Step 5e),
   and a step that cannot run before `render_completion_card` runs between the
   render and the `show_widget` call. Rejected alternatives: a
