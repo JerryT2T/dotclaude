@@ -104,7 +104,8 @@ How the card reaches the user: the Desktop `show_widget` card body, its buttons,
   right under the pipeline line drops its top padding, so the two related dim
   lines sit 10px apart like the rest of the block, not 14px; the renderer
   decides that, because a `<style>` rule cannot beat the line's inline
-  padding. The decision box has 10px 12px inner padding. The white frame around the whole
+  padding. The decision box has 10px 12px 12px inner padding; the sender mark (`.card-mark`, the word "devops", bottom
+  right) sits in that bottom strip, out of the flow, so it adds no height and covers nothing. The white frame around the whole
   widget is the Desktop app's `show_widget` container — not part of the card
   and not controllable from inside.
 - **Text colours** (polish 2026-09-26): the palette was tuned for the dark

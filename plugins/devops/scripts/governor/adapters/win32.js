@@ -9,6 +9,7 @@
 
 const path = require('path');
 const { spawn, execFile } = require('child_process');
+const { mark } = require('../../../hooks/lib/devops-mark'); // the toast itself names PowerShell as its sender
 
 const SCRIPT = path.join(__dirname, 'win-helper.ps1');
 
@@ -141,7 +142,7 @@ function createWin32Adapter(cfg, opts = {}) {
     msysTable: (root) => new Promise((resolve) => {
       execFile(path.join(root, 'usr', 'bin', 'ps.exe'), ['-l'], { timeout: 5000, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (e, out) => resolve(e ? '' : String(out)));
     }),
-    notify: (title, text) => h.call('notify', { title, text }, 15000).catch(() => null),
+    notify: (title, text) => h.call('notify', { title: mark(title), text }, 15000).catch(() => null),
   };
 }
 

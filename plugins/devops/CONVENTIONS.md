@@ -216,6 +216,15 @@ so a consumer output style (see README → *Quiet output style*) can relay
 marked blocks 1:1 and stay silent on everything else. The completion card
 uses the same word (`output it VERBATIM`, `templates/completion-card.md`).
 
+### Sender mark
+
+Every text the plugin itself shows a person (a "show the user … verbatim" line, a
+`systemMessage`, a block panel, a toast, a panel, a page) names devops once, small, with
+no line of its own: users blamed the plugin for other output and never saw what it did for
+them. Lines go through `mark()` in `hooks/lib/devops-mark.js` (mods: `marked()` in
+`hooks/mods/format.ts`); `blockPrompt` and `desktop-notify` apply it themselves. Panels and
+pages carry the word bottom right, out of the flow. Never mark text Claude writes.
+
 ### Boot Discipline — SessionStart hooks vs. MCP server boot
 
 Claude Code starts every SessionStart hook **concurrently** with the boot of

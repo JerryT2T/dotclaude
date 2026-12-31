@@ -610,4 +610,24 @@ html[data-template="design"] #design-general-feedback:focus {
    page's row order (general LAST) does not matter here. */
 html:not([data-template="design"]) .feedback-dock .feedback-section:not(:has(#design-general-feedback)),
 html:not([data-template="design"]) .feedback-dock .feedback-divider { display: none; }
+
+/* ── Sender mark: whose page this is ──
+   The word "devops", small and quiet, bottom right: once on the page, in the
+   2rem strip under the 💬 FAB (nothing else lives there), and once in the ☰
+   panel's bottom padding while that covers the corner. Generated content on
+   purpose: no markup in any skeleton or round, out of the flow, no pointer
+   target. The page mark leaves with the calm view (the eye) and while the ☰
+   panel is open, which carries its own. */
+body::after, .concept-decision-panel::after {
+  content: "devops"; box-sizing: border-box; pointer-events: none; user-select: none;
+  font: 500 11px/14px system-ui, sans-serif; letter-spacing: 0.04em; text-align: center;
+  color: var(--text-secondary, #8b949e);
+}
+body::after {
+  position: fixed; right: calc(2rem + 5px); bottom: 9px; width: 50px; z-index: 99;
+  border-radius: 7px; background: color-mix(in srgb, var(--panel-bg, #161b22) 72%, transparent);
+  transition: opacity 0.18s ease;
+}
+.concept-decision-panel::after { position: absolute; right: 1.5rem; bottom: 5px; opacity: 0.85; }
+body.panel-open::after, body.anno-hidden::after { opacity: 0; visibility: hidden; }
 ```

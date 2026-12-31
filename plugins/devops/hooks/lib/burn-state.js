@@ -162,7 +162,7 @@ function weekOverLine(state) {
   const d = new Date((state && state.weekResetAt) || NaN);
   const p = (n) => String(n).padStart(2, '0');
   const when = Number.isFinite(d.getTime()) ? ` am ${p(d.getDate())}.${p(d.getMonth() + 1)}. um ${p(d.getHours())}:${p(d.getMinutes())}` : '';
-  return `Die Woche dieses Burns wurde${when} zurückgesetzt: Der Burn ist vorbei, ich suche nichts Neues mehr und mache nur fertig, was aus deinem Auftrag offen ist.`;
+  return `devops: Die Woche dieses Burns wurde${when} zurückgesetzt: Der Burn ist vorbei, ich suche nichts Neues mehr und mache nur fertig, was aus deinem Auftrag offen ist.`;
 }
 
 /** The run only finishes: its week is over. */

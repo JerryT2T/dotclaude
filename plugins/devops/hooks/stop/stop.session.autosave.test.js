@@ -56,7 +56,7 @@ describe("stop.session.autosave time budget", () => {
 
   test("slower than the budget: one running line, marker stays live and blocks archiving", async () => {
     const out = await main(hook(), { waitMs: 150, spawn: fakeWorker(600) });
-    expect([RUNNING.de, RUNNING.en]).toContain(JSON.parse(out).systemMessage);
+    expect([RUNNING.de, RUNNING.en].map((l) => `devops: ${l}`)).toContain(JSON.parse(out).systemMessage);
     expect(gate.autosaveRunning(sid)).toBe(true);
     await new Promise((r) => setTimeout(r, 800));
     expect(gate.autosaveRunning(sid)).toBe(false);
@@ -73,7 +73,7 @@ describe("stop.session.autosave time budget", () => {
   test("ship-successful card this turn: 'Save finished' line; ordinary card: silent", async () => {
     fs.writeFileSync(path.join(dir, "t.jsonl"), `${card("ship-successful")}\n`);
     const out = await main(hook(), { waitMs: 2000, spawn: fakeWorker(20) });
-    expect([FINISHED.de, FINISHED.en]).toContain(JSON.parse(out).systemMessage);
+    expect([FINISHED.de, FINISHED.en].map((l) => `devops: ${l}`)).toContain(JSON.parse(out).systemMessage);
     fs.writeFileSync(path.join(dir, "t.jsonl"), `${card("ready")}\n`);
     expect(await main(hook(), { waitMs: 2000, spawn: fakeWorker(20) })).toBeNull();
     expect(lastCardVariant(path.join(dir, "t.jsonl"))).toBe("ready");
@@ -145,7 +145,7 @@ describe("stop.session.autosave concept close-out (#1163)", () => {
     open();
     fs.writeFileSync(path.join(dir, "t.jsonl"), `${card("ship-successful")}\n`);
     // only the plain "Save finished." of a shipped turn, no concept ask
-    expect(JSON.parse(await main(hook(), { waitMs: 2000, spawn: fakeWorker(50), conceptIo: { git } })).systemMessage).toMatch(/^(Sicherung abgeschlossen|Save finished)\.$/);
+    expect(JSON.parse(await main(hook(), { waitMs: 2000, spawn: fakeWorker(50), conceptIo: { git } })).systemMessage).toMatch(/^devops: (Sicherung abgeschlossen|Save finished)\.$/);
     fs.unlinkSync(path.join(cwd, ".claude", "concept-active.json"));
     fs.writeFileSync(path.join(dir, "t.jsonl"), "");
     expect(await main(hook(), { waitMs: 2000, spawn: fakeWorker(50), conceptIo: { git } })).toBeNull();

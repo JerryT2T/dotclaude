@@ -175,6 +175,9 @@ import {
   todoSteps,
   tr,
   verbatimNotices,
+  marked,
+  BAND_MARK,
+  railCornerTaken,
   workingLine,
   CONTEXT_SHOW_PERCENT,
 } from './format'
@@ -546,7 +549,7 @@ async function pressOpt($: EngineInterface, mode: 'off' | 'on', scope: OptScope)
   optPopup = false
   optCache = null
   const text = !ok ? tr(loc, 'toastOptFailed') : mode === 'on' ? tr(loc, 'toastOptOn') : tr(loc, scope === 'session' ? 'toastOptOffSession' : scope === 'global' ? 'toastOptOffGlobal' : 'toastOptOffProject')
-  $.ui.toast(text, { timeoutMs: 6000 })
+  $.ui.toast(marked(text), { timeoutMs: 6000 })
   $.ui.invalidate('ui.render')
 }
 
@@ -795,7 +798,7 @@ async function pressArchive($: EngineInterface, loc: Locale): Promise<void> {
   }
   const why = archiveRefusal(res)
   if (why) {
-    $.ui.toast(tr(loc, 'archiveRefused', { why }), { timeoutMs: 8000 })
+    $.ui.toast(marked(tr(loc, 'archiveRefused', { why })), { timeoutMs: 8000 })
     return
   }
   if (parent) await notifyParentOfArchive($, parent)
@@ -986,7 +989,7 @@ async function fileBatchNote(
   let loc: Locale = 'en'
   try {
     loc = (await sharedNow($)).loc
-    $.ui.toast(tr(loc, 'toastNote', { n }), { timeoutMs: 4000 })
+    $.ui.toast(marked(tr(loc, 'toastNote', { n })), { timeoutMs: 4000 })
     // The writer's count is the authority; the new note's preview joins the list until the next read of batch.md.
     const prev = batchCache.view ? batchCache.view.notes : []
     batchCache = { at: await $.clock.now(), view: { count: n, notes: [...prev, batchPreviewLine(e.text)].slice(-n) } }
@@ -1042,7 +1045,7 @@ async function pressBatchOff($: EngineInterface): Promise<void> {
   batchCache = { at: 0, view: null }
   await update($, batchPress, () => null)
   await update($, batchOpen, () => false)
-  $.ui.toast(notes === null ? tr(loc, 'toastBatchOffFailed') : tr(loc, 'toastBatchOff', { n: notes }), { timeoutMs: 6000 })
+  $.ui.toast(marked(notes === null ? tr(loc, 'toastBatchOffFailed') : tr(loc, 'toastBatchOff', { n: notes })), { timeoutMs: 6000 })
   $.ui.invalidate('ui.render')
 }
 
@@ -1071,7 +1074,7 @@ async function pressBatchResume($: EngineInterface): Promise<void> {
   }
   batchCache = { at: 0, view: null }
   await update($, batchPress, () => null)
-  $.ui.toast(notes === null ? tr(loc, 'toastBatchResumeFailed') : tr(loc, 'toastBatchResume', { n: notes }), { timeoutMs: 6000 })
+  $.ui.toast(marked(notes === null ? tr(loc, 'toastBatchResumeFailed') : tr(loc, 'toastBatchResume', { n: notes })), { timeoutMs: 6000 })
   $.ui.invalidate('ui.render')
 }
 
@@ -1226,7 +1229,7 @@ async function startCleanup($: EngineInterface, kind: 'plan' | 'apply', auto = f
   if (kind === 'plan') {
     const other = await readMarker($)
     if (markerActive(other, repo, now) && other && other.session !== sid) {
-      $.ui.toast(tr(sh.loc, 'runBusy'), { timeoutMs: 8000 })
+      $.ui.toast(marked(tr(sh.loc, 'runBusy')), { timeoutMs: 8000 })
       return
     }
   }
@@ -1516,7 +1519,7 @@ async function checkSkew($: EngineInterface): Promise<void> {
     const skew = versionSkew(loadedVersion, onDisk)
     if (!skew || skewToasted === skew.to) return
     skewToasted = skew.to
-    $.ui.toast(tr((await sharedNow($)).loc, 'versionSkew', skew), { timeoutMs: 12000 })
+    $.ui.toast(marked(tr((await sharedNow($)).loc, 'versionSkew', skew)), { timeoutMs: 12000 })
   } catch {
     /* display only */
   }
@@ -1527,7 +1530,7 @@ async function toastNotices($: EngineInterface, contexts: readonly string[] | un
   const texts = verbatimNotices(contexts)
   if (!texts.length || (await read($, flags)).noticesShown) return
   await update($, flags, f => ({ ...f, noticesShown: true }))
-  for (const text of texts) $.ui.toast(text, { timeoutMs: 8000 })
+  for (const text of texts) $.ui.toast(marked(text), { timeoutMs: 8000 })
 }
 
 /** B1 (#2): the band's session marker, read by the card tool to shrink the transcript card. Written while the band draws. */
@@ -1738,7 +1741,7 @@ export const register: Register = on => {
     const result = await next(e)
     if (e.notification_type === 'permission_prompt' && (await open($))) {
       const loc = (await sharedNow($)).loc
-      $.ui.toast(`${tr(loc, 'permission')}${e.message ? `: ${e.message}` : ''}`.slice(0, 200), { timeoutMs: 8000 })
+      $.ui.toast(marked(`${tr(loc, 'permission')}${e.message ? `: ${e.message}` : ''}`.slice(0, 200)), { timeoutMs: 8000 })
       await titleWaits($)
     }
     return result
@@ -1782,7 +1785,7 @@ export const register: Register = on => {
       )
       if (done && now - done.startedAt >= LONG_RUN_MS) {
         const loc = (await sharedNow($)).loc
-        $.ui.toast(`${tr(loc, 'finishedAfter', { what: done.type, t: elapsed(now - done.startedAt) })}: ${done.description}`.slice(0, 200), { timeoutMs: 8000 })
+        $.ui.toast(marked(`${tr(loc, 'finishedAfter', { what: done.type, t: elapsed(now - done.startedAt) })}: ${done.description}`.slice(0, 200)), { timeoutMs: 8000 })
       }
     }
     return result
@@ -1979,7 +1982,7 @@ export const register: Register = on => {
         const failed = isFailedStatus(notice.status) || /\bfailed\b|exit code [1-9]/i.test(notice.summary)
         if (isWatcher ? failed : now - startedAt >= LONG_RUN_MS) {
           const what = notice.summary || tr((await sharedNow($)).loc, 'bgCommand', { s: notice.status || tr((await sharedNow($)).loc, 'finishedWord') })
-          $.ui.toast(`${what} · ${elapsed(now - startedAt)}`.slice(0, 200), { timeoutMs: 8000 })
+          $.ui.toast(marked(`${what} · ${elapsed(now - startedAt)}`.slice(0, 200)), { timeoutMs: 8000 })
         }
       }
     }
@@ -2054,8 +2057,8 @@ export const register: Register = on => {
           await startCleanup($, 'apply')
           return result
         }
-        $.ui.toast(cleanupToast(phase, loc), { timeoutMs: 8000 })
-        if (offer) $.ui.toast(tr(loc, 'toastLearn'), { timeoutMs: 10000 })
+        $.ui.toast(marked(cleanupToast(phase, loc)), { timeoutMs: 8000 })
+        if (offer) $.ui.toast(marked(tr(loc, 'toastLearn')), { timeoutMs: 10000 })
         // #1161: the result lands in the band's cleanup row; no pane opens on its own.
         await update($, cleanupOpen, () => false)
       }
@@ -2475,11 +2478,11 @@ export const register: Register = on => {
     const batchEl = bt ? (
       <Box key="batch" flexDirection="column" rowGap={1}>
         <Box key="batch-row" flexDirection="row" alignItems="center" columnGap={1} flexWrap="wrap">
-          {bt.ended && !liveHead && <Text key="batch-ended" {...S.small}>{batchEndedLine(loc, bt.count)}</Text>}
+          {bt.ended && !liveHead && <Text key="batch-ended" {...S.small}>{marked(batchEndedLine(loc, bt.count))}</Text>}
           {bt.count > 0 ? (
-            <Button key="batch-fold" plain label={`${liveHead || bt.ended ? tr(loc, 'batchList') : tr(loc, 'bandBatch', { n: bt.count })} ${batchUp ? '▾' : '▸'}`} onPress={() => update($, batchOpen, v => !v)} />
+            <Button key="batch-fold" plain label={`${liveHead || bt.ended ? tr(loc, 'batchList') : marked(tr(loc, 'bandBatch', { n: bt.count }))} ${batchUp ? '▾' : '▸'}`} onPress={() => update($, batchOpen, v => !v)} />
           ) : liveHead ? null : (
-            <Text key="batch-count" {...S.small}>{tr(loc, 'bandBatch', { n: bt.count })}</Text>
+            <Text key="batch-count" {...S.small}>{marked(tr(loc, 'bandBatch', { n: bt.count }))}</Text>
           )}
           {pressed ? (
             <Text key="batch-pressed" {...S.small}>{tr(loc, pressed === 'go' ? 'batchQueued' : pressed === 'going' ? 'batchMerging' : pressed === 'resume' ? 'batchResuming' : 'batchStopping')}</Text>
@@ -2515,6 +2518,7 @@ export const register: Register = on => {
             <Text key={`recap-${i}`} {...(i === 0 ? {} : S.point)}>{line}</Text>
           ))}
         </Box>
+        <Text key="recap-mark" {...S.small}>{BAND_MARK}</Text>
         <Button key="recap-close" plain label="✕" onPress={() => update($, recap, r => ({ ...r, shown: null }))} />
       </Box>
     ) : null
@@ -2524,7 +2528,7 @@ export const register: Register = on => {
       <Box key="devops-concept-offer" flexDirection="row" alignItems="center" columnGap={1} paddingX={1} borderStyle="round" borderColor={DIVIDER} flexWrap="wrap">
         <Text>🧭</Text>
         <Box flexGrow={1}>
-          <Markdown key="concept-offer-text" text={conceptOfferLine(offer, loc, now)} />
+          <Markdown key="concept-offer-text" text={marked(conceptOfferLine(offer, loc, now))} />
         </Box>
         <Button key="concept-resume" variant="primary" label={tr(loc, 'conceptResume')} onPress={() => pressConceptOffer($, 'resume')} />
         <Button key="concept-later" label={tr(loc, 'conceptLater')} onPress={() => pressConceptOffer($, 'later')} />
@@ -2599,7 +2603,7 @@ export const register: Register = on => {
         <Box key="cleanup-run-row" flexDirection="column" rowGap={1} paddingX={1} borderStyle="round" borderColor={DIVIDER}>
           <Box key="cleanup-run-head" flexDirection="row" alignItems="center" columnGap={1} flexWrap="wrap">
             <Text>🧹</Text>
-            <Text key="cleanup-run-status" bold={!busy} dimColor={busy}>{head}</Text>
+            <Text key="cleanup-run-status" bold={!busy} dimColor={busy}>{marked(head)}</Text>
             {sum && <Text key="cleanup-run-summary" {...S.small}>{tr(loc, 'planSummary', { n: sum.actions, d: sum.decisions })}{sum.unlanded > 0 ? ` · ${tr(loc, 'planUnlanded', { u: sum.unlanded })}` : ''}</Text>}
             {!busy && run.report && (
               <Button key="cleanup-details" plain label={`${tr(loc, 'cleanupDetails')} ${runUp ? '▾' : '▸'}`} onPress={() => update($, cleanupOpen, v => !v)} />
@@ -2781,6 +2785,7 @@ export const register: Register = on => {
             {bv && <Button key="backlog-fold" plain label={`📋 ${bv.open} ${bfold ? '▾' : '▸'}`} onPress={btoggle} />}
             {cv && <Button key="cleanup-fold" plain label={`🧹 ${cv.n} ${folded ? '▾' : '▸'}`} onPress={toggle} />}
             {compactBtn}
+            <Text key="idle-mark" {...S.small}>{BAND_MARK}</Text>
           </Box>
           )}
           {cv && folded && (
@@ -2891,6 +2896,8 @@ export const register: Register = on => {
     )
     const points = c && (!hintCard || (hintsUp && !hoverHints)) && pointRows(c.points)
 
+    const markUp = railCornerTaken({ cleanupButton: !!cta, folded, backlog: !!backlogBlock, ring: ring !== null })
+
     if (!desktop || phone) {
       // Terminal and phone: one column, same parts.
       return (
@@ -2905,7 +2912,7 @@ export const register: Register = on => {
           {c && (c.title || c.at) && (
             <Box key="card-title" flexDirection="row" justifyContent="space-between" columnGap={2}>
               <Text {...S.title}>{titleShown}</Text>
-              {c.at && <Text {...S.time}>{c.at}</Text>}
+              <Text {...S.time}>{[c.at, BAND_MARK].filter(Boolean).join(' · ')}</Text>
             </Box>
           )}
           {rel && <Text key="card-released" {...S.small}>{rel.at ? `${rel.line} · ${rel.at}` : rel.line}</Text>}
@@ -2964,6 +2971,11 @@ export const register: Register = on => {
               {cardText('card-time-text', c.at, 'time')}
             </Box>
           )}
+          {/* Whose panel this is: bottom right, out of the flow, so it takes no row and no column. The rail beside it is
+              left-aligned; where its last row fills the width, the mark moves up under the time. */}
+          <Box key="card-mark" position="absolute" right={0} {...(markUp ? { top: 1 } : { bottom: 0 })}>
+            <Text {...S.small}>{BAND_MARK}</Text>
+          </Box>
         </Box>
         {statusRow}
       </Box>

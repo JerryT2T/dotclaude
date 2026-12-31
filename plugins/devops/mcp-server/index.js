@@ -2686,6 +2686,8 @@ function renderCard(input, usageData, delta5h, deltaWk, healthLine, buildId, { t
   } else if (resultLines[0]) {
     parts.push('› ' + mdText(resultLines[0]));
   }
+  // Whose card this is, at the end of the block's last line: no line of its own.
+  if (parts.length > 5) parts[parts.length - 1] += ' · devops';
   parts.push('');
 
   const decision = buildDecisionBlock(input, lang, key, delivery, state);

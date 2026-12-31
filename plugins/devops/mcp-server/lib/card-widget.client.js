@@ -27,7 +27,7 @@
  *   points · ts thread status line (Claude Projects thread card) · bt buttons [{l, i icon, p prompt, tp, pr primary}] · tx texts
  *   {sent, failed, sk skipped, open {pre, tip, sent}}
  *
- * @version 1.3.1
+ * @version 1.4.0
  */
 /* global window, document */
 (function (root) {
@@ -320,16 +320,27 @@
       "</div>";
   }
 
+  /**
+   * Whose card this is, bottom right of the decision box. Out of the flow, inside the box's bottom padding (12 px, plus the
+   * last line's own margin when no buttons follow): no height, no width, and never over text or a button. The 2 px the
+   * padding needs for it come off the surface's bottom padding, so the card stays as high as before.
+   */
+  function markHtml(underButtons) {
+    return '<span class="card-mark" style="position:absolute;right:12px;bottom:' + (underButtons ? 2 : 4) + 'px;font-size:10px;line-height:10px;color:' + COLOR.dim + ';opacity:.75;pointer-events:none;user-select:none">devops</span>';
+  }
+
   function blockBHtml(d) {
+    var buttons = d.nb ? "" : buttonsRowHtml(d.bt); // nb: the actions follow as a question under the card
     return [
-      '<div class="card-box" style="background:var(--bg-accent-muted, rgba(55,138,221,0.10));border-radius:10px;padding:10px 12px;margin-top:10px">',
+      '<div class="card-box" style="position:relative;background:var(--bg-accent-muted, rgba(55,138,221,0.10));border-radius:10px;padding:10px 12px 12px;margin-top:10px">',
       d.h ? '<h3 class="card-heading" style="margin:0 0 4px;font-size:16px;font-weight:500">' + inlineMarks(sessionLinks(esc(d.h), d.sl)) + "</h3>" : "",
       d.cx ? String(d.cx).split("\n").map(function (l) { return glyphLineHtml("card-context", sessionLinks(linkify(l.replace(/^›\s*/, ""), d.tx), d.sl), 13, "0 0 4px"); }).join("") : "",
       Array.isArray(d.pt) && d.pt.length
         ? '<div class="card-points" style="margin:2px 0 8px">' + d.pt.map(function (p) { return glyphLineHtml("card-point", warnMarks(linkify(p, d.tx))); }).join("") + "</div>"
         : "",
       d.ts ? '<div class="card-thread-status" style="font-size:13px;color:' + COLOR.dim + ';padding:2px 0 6px">' + esc(d.ts) + "</div>" : "",
-      d.nb ? "" : buttonsRowHtml(d.bt), // nb: the actions follow as a question under the card
+      buttons,
+      markHtml(!!buttons),
       "</div>",
     ].filter(Boolean).join("\n  ");
   }
@@ -338,7 +349,7 @@
   function render(d) {
     return [
       STYLE,
-      '<div class="card-surface" style="position:relative;background:rgba(55,138,221,0.06);border-radius:12px;padding:12px 16px 12px;overflow-wrap:anywhere">',
+      '<div class="card-surface" style="position:relative;background:rgba(55,138,221,0.06);border-radius:12px;padding:12px 16px 10px;overflow-wrap:anywhere">',
       blockAHtml(d),
       blockBHtml(d),
       "</div>",
