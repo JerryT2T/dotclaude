@@ -336,6 +336,16 @@ blaming load, get fresh evidence: the current load or process list, or the
 same command cross-checked on the base branch. Without it, report the cause
 as "cause unverified", never "because of the governor/RAM".
 
+The same holds for every sentence to the person about why the machine is busy
+or what work waits for (#1460): it comes only from a reading taken in the same
+turn and carries its time. `governor status` prints one ready to quote (`say`);
+without a reading say "unverified, last reading HH:MM". An own earlier look at
+`state.json`, or a cause carried along in a compaction summary, is no reading.
+A fresh `[governor]` line in the prompt outranks both; it says when the app with
+precedence changed. `priorityBy` names who goes first, not who causes the load:
+a cause comes from `culprit` or the process list. Never ask the person to close
+or pause an app without a reading from this turn.
+
 ## Diagnosing a laggy PC
 
 CPU near 100 % while `governor status` shows no heavy job and no throttle

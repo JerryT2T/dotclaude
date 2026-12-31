@@ -219,6 +219,8 @@ function run(argv, out = (s) => process.stdout.write(`${s}\n`)) {
         yielding: ((st && st.yielded) || []).length,
         throttles: ((st && st.throttles) || []).map((t) => ({ job: t.jobId, name: t.name, level: t.level === 2 ? 'paused' : 'capped', resources: t.resources, requeue: t.requeue || undefined })),
         queue: Q.list(p.queue).length, sys: st && st.sys,
+        // Quote this one to the person: it carries its time and names only a measured cause (#1460).
+        say: require('./reading').sayLine(st, now, cfg.admission.staleMs),
       }, null, 2));
       return 0;
     }

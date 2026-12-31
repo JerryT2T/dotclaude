@@ -75,14 +75,14 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
   const st = {
     pid: process.pid, throttles: {}, tracked: {}, prio: {}, budget: {}, last: {}, kinds: {}, notified: {},
     prevSample: null, procsAt: 0, lib: { roots: [], dirs: [], exes: [] }, libAt: 0, startedAt: now(), summaryAt: now(),
-    pressure: { priority: [], over: [] }, priorityBy: null, sys: {}, liveSessions: 0, liveIds: new Set(), culprit: {}, hogAt: {},
+    pressure: { priority: [], over: [] }, priorityBy: null, priorityAt: null, sys: {}, liveSessions: 0, liveIds: new Set(), culprit: {}, hogAt: {},
     yielded: {}, yieldSeen: new Map(), yieldAt: null, ownLow: new Set(), yieldTail: null, yieldFg: null,
     scan: null, manual: false, fgPid: null, askedFront: null, fullscreen: false, askedAt: -Infinity, blame: '', savedKey: '', savedAt: 0,
   };
 
   const save = () => S.writeState(p, {
     pid: st.pid, version, heartbeat: now(), helperPid: adapter.selfPids[1] || null, logFile: logger.name || null,
-    throttles: Object.values(st.throttles), yielded: Object.values(st.yielded), pressure: st.pressure, priorityBy: st.priorityBy, culprit: st.culprit, sys: st.sys, kinds: st.kinds,
+    throttles: Object.values(st.throttles), yielded: Object.values(st.yielded), pressure: st.pressure, priorityBy: st.priorityBy, priorityAt: st.priorityAt, culprit: st.culprit, sys: st.sys, kinds: st.kinds,
     budget: { over: st.budget.over },
     // cmdKind + cpuPct: the gate's build/test slot counts only jobs that are a known build/test
     // command or actually burn CPU — never an idle `governor wait`, shell or `tail -f` (#1115).
@@ -446,7 +446,9 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
     }
     const before = st.pressure;
     st.pressure = P.pressureOf(st.prio, st.budget);
-    st.priorityBy = st.prio.allBy || Object.values(st.prio.active)[0] || null;
+    const by = st.prio.allBy || Object.values(st.prio.active)[0] || null;
+    if (by !== st.priorityBy) st.priorityAt = t;
+    st.priorityBy = by;
     for (const r of st.pressure.priority) if (!before.priority.includes(r)) ev('priority-gained', { resource: r, app: st.prio.active[r], all: st.prio.all || undefined });
     for (const r of before.priority) if (!st.pressure.priority.includes(r)) ev('priority-lost', { resource: r });
     for (const r of st.pressure.over) if (!before.over.includes(r)) ev('budget-over', { resource: r });
