@@ -247,6 +247,12 @@ const SCHEMA = Object.freeze({
       doc: 'Comma-separated process-name or command-line fragments (case-insensitive). While one runs, an autonomous run does not power the PC off (waits up to 6 h, then leaves it on). Lock files in %LOCALAPPDATA%\\dotclaude\\busy\\*.lock holding a live PID count too.',
     }),
   }),
+  disk: Object.freeze({
+    minFreeGB: Object.freeze({
+      type: 'integer', default: 20, min: 0, max: 100000, globalOnly: true,
+      doc: 'devops Home shows a line when a drive that holds projects has less than this many GB free, with what fills it (0 = off; scripts/disk-space.js).',
+    }),
+  }),
   wipWatch: Object.freeze({
     enabled: Object.freeze({
       type: 'boolean', default: false, globalOnly: true,

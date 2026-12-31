@@ -5,7 +5,7 @@ import { agoText, batchPrompt, bedFrom, cleanupAllPrompt, sessionKind, bedLines,
 import { pcUsageFrom } from './format'
 import { cardSizeFrom, cardSizeLabel, apiCreditFrom, apiCreditLabel, barLabel, barPct, bedChipSvg, bedControl, bedSvg, costDetail, costHeadline, costOwnLine, costShare, memText, newestOf, offText, pcBasis, pcDetail, pcPct, pctText, prereqWord, spanText, statModel, styleFrom, styleLabel, tourDone, TOUR_STEPS } from './home'
 import { blankLabel, chipSvg, deepLinkCommands, gearSvg, refreshSvg, scopeText, switchSvg, textSvg } from './home'
-import { foldersFrom, pickerProjects } from './home'
+import { diskLines, disksFrom, foldersFrom, pickerProjects } from './home'
 import { SETTING_ROWS, settingArgs, settingScope, settingsFrom } from './home'
 import { browserNote, browsersFrom, prereqRows, THREAD_REQUEST_NOTE, threadCopyFrom, threadCopyNote, threadMeaning, threadProjectLabel, threadProjectName, threadsFrom, versionAtLeast, versionFrom } from './home'
 
@@ -16,6 +16,18 @@ const rows = [
   { sessionId: 'local_d', title: '🟩 ➜ 🚀 Released ┃ W', cwd: 'P:\\Projects\\scc', isRunning: false, lastActivityAt: '2026-11-20T12:00:00Z' },
   { sessionId: 'local_e', title: '👉 ➜ ❓ old', cwd: 'P:\\Projects\\scc', isArchived: true, lastActivityAt: '2026-11-01T12:00:00Z' },
 ]
+
+test('home: a project drive that runs low gets one line with what fills it, a roomy one none (#1466)', () => {
+  const GB = 1024 ** 3
+  const drive = (free: number, over = {}) => ({ root: 'P:/', freeBytes: free * GB, totalBytes: 232 * GB, low: free < 20, ...over })
+  const groups = [{ name: 'worktree-caches', bytes: 41 * GB }, { name: 'trash', bytes: 12.4 * GB }, { name: 'packages', bytes: 10.6 * GB }]
+  expect(diskLines([drive(3, { groups })])).toEqual(['💾 P:/ nur noch 3,0 GB von 232 GB frei · Build-Caches in Worktrees 41,0 GB · Papierkorb 12,4 GB · Paket-Caches 10,6 GB'])
+  expect(diskLines([drive(100, { groups })])).toEqual([])
+  expect(diskLines([drive(3, { groups: [], measuring: true })])[0]).toMatch(/wird gerade gemessen$/)
+  expect(diskLines([drive(3)])).toEqual(['💾 P:/ nur noch 3,0 GB von 232 GB frei'])
+  expect(disksFrom('nope')).toBeNull()
+  expect(disksFrom(JSON.stringify({ limitGB: 20, drives: [drive(3), { root: 1 }] }))).toHaveLength(1)
+})
 
 test('home: worktree folders map to their repo, the title glyph decides the state', () => {
   expect(projectOf('P:\\Projects\\dotclaude\\.claude\\worktrees\\x-1')).toBe('P:/Projects/dotclaude')

@@ -84,6 +84,12 @@ Never offer or describe a feature that `list` reports as not allowed.
 
 ## Settings
 
+### `disk` — free space of the project drives
+
+| Key | Default | Meaning |
+|---|---|---|
+| `minFreeGB` | `20` | devops Home > Übersicht shows one line per drive that holds a project and has less than this many GB free, with the largest groups on it: build caches in worktrees, package caches, recycle bin (`scripts/disk-space.js`). Report only, nothing is emptied. `0` = off. Machine-wide only. |
+
 ### `cleanup` — branch/worktree hygiene after a ship
 
 | Key | Default | Meaning |

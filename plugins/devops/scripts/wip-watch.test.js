@@ -47,7 +47,7 @@ function world({ enabled = true } = {}) {
   if (enabled) cfg.setValue("wipWatch.enabled", true, "global", home, { home });
   cfg.setValue("wipWatch.roots", [root], "global", home, { home });
   const calls = [];
-  const io = { home, notify: (m) => { calls.push(m); return true; }, fetchMerged: () => null };
+  const io = { home, notify: (m) => { calls.push(m); return true; }, fetchMerged: () => null, measure: () => ({ projects: [], notReached: [] }) };
   return { tmp, home, root, bare, repo, io, calls };
 }
 
@@ -366,5 +366,29 @@ describe("enable / disable", () => {
     expect(s.enabled).toBe(true);
     expect(s.jobRegistered).toBe(false);
     expect(s.lastReport).toBeNull();
+  });
+});
+
+describe("sizes in the weekly report (#1466)", () => {
+  const SIZES = { projects: [{ path: "/p/a", at: 1, bytes: 3 * 1024 ** 3, caches: 0, worktrees: [{ path: "/p/a/w", bytes: 2 * 1024 ** 3, caches: 1024 ** 3 }] }], notReached: ["/p/b"] };
+
+  test("the run adds them after the findings and stays silent about them; a scan only on request", () => {
+    const w = world();
+    const io = { ...w.io, measure: () => SIZES };
+    const file = path.join(w.home, ".claude", "wip-watch", "report.json");
+    wip.run(io);
+    expect(JSON.parse(fs.readFileSync(file, "utf8")).sizes).toEqual(SIZES);
+    expect(w.calls.some((m) => /GB/.test(m.body))).toBe(false);
+    expect(wip.scan(io).sizes).toBeUndefined();
+    const lines = [];
+    wip.main(["scan", "--sizes"], { ...io, out: (l) => lines.push(l) });
+    expect(lines).toContain("3.0 GB /p/a (1 worktrees, build caches 1.0 GB)");
+    expect(lines).toContain("not measured in time: /p/b");
+  });
+
+  test("a failed measurement leaves the findings on disk", () => {
+    const w = world();
+    expect(wip.run({ ...w.io, measure: () => { throw new Error("x"); } }).ran).toBe(true);
+    expect(fs.existsSync(path.join(w.home, ".claude", "wip-watch", "report.json"))).toBe(true);
   });
 });

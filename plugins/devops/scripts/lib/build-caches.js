@@ -32,9 +32,11 @@ const CACHES = Object.freeze({
  * @param {string} dir
  * @param {number} deadline epoch ms
  * @param {() => number} [clock]
+ * @param {string[]} [skip] folders below `dir` to leave out (linked worktrees inside a main checkout)
  * @returns {{bytes:number, caches:{rel:string, bytes:number}[]}|null} null once the deadline passes; links are not followed
  */
-function measureTree(dir, deadline, clock = Date.now) {
+function measureTree(dir, deadline, clock = Date.now, skip = []) {
+  const out = new Set(skip.map(slashed));
   let bytes = 0;
   const caches = [];
   const linked = new Map(); // dev:ino → { links, size, seen, by: Map(cache → seen) }
@@ -63,6 +65,7 @@ function measureTree(dir, deadline, clock = Date.now) {
       if (e.isSymbolicLink()) continue;
       if (cache && e.name === '.git') cache.repo = true;
       if (!e.isDirectory()) { file(p, cache); continue; }
+      if (out.size && out.has(slashed(p))) continue;
       let inside = cache;
       if (!cache && Object.hasOwn(CACHES, e.name) && CACHES[e.name](names)) {
         inside = { rel: path.relative(dir, p).replace(/\\/g, '/'), bytes: 0, repo: false };
