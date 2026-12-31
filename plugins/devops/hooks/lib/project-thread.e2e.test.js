@@ -108,6 +108,7 @@ describe("a project thread with the feature (alpha)", () => {
     const first = await hook("post-tool-use/post.flow.completion.js", w, reply);
     expect(first).toContain(`nothing is open → mcp__hearthbot__rename_thread {title:"${TITLE}"}`);
     expect(first).toMatch(new RegExp(`work still open[^\\n]*?→ mcp__hearthbot__rename_thread \\{title:"👉 ➜ ✋ ${TITLE}"\\}`));
+    expect(first).toMatch(/Background work of yours still runs[^\n]*leave the title/);
     const second = await hook("post-tool-use/post.flow.completion.js", w, reply);
     expect(second).not.toContain("rename_thread");
   });

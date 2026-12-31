@@ -71,7 +71,7 @@ yet during the first UserPromptSubmit hooks (the title comes from the hook
 input's `session_title`), and no prompt-time hook can act while a slow SessionStart
 dispatcher holds the first prompt back.
 
-**A thread that stops with open work keeps a head (#1418).** A Claude Project thread's turn that ends without a card and with work open takes the paused head (`👉 ➜ ✋`, or `🔋` / `🔌` / `💻`), never the bare title: `post.flow.completion` names both renames, the mod decides by the open steps of the thread's checklist.
+**A thread that stops with open work keeps a head (#1418).** A Claude Project thread's turn that ends without a card and with work open takes the paused head (`👉 ➜ ✋`, or `🔋` / `🔌` / `💻`), never the bare title: `post.flow.completion` names both renames, the mod decides by the open steps of the thread's checklist. Not while its own background work runs (tests, an agent, a waiter): nothing is asked of the person then, ⏳ stays.
 
 **A question mid-turn.** A call that waits for the user blocks the session
 before any card — an `AskUserQuestion`, an `ExitPlanMode` plan approval, a

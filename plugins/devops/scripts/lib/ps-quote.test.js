@@ -60,7 +60,7 @@ describe("PowerShell built from text", () => {
     const { cmd, args, opts } = notifyCommand({ title: EVIL, body: `$(calc) ${EVIL}` }, "win32");
     expect([cmd, args.at(-1)]).toEqual(["powershell.exe", WIN_TOAST]);
     expect(args.join(" ")).not.toContain("Brien");
-    expect(opts.env.DEVOPS_NOTIFY_TITLE).toBe(EVIL);
+    expect(opts.env.DEVOPS_NOTIFY_TITLE).toBe(`devops: ${EVIL}`);
     expect(notify({ title: "t", body: "b" }, { platform: "win32", run: () => ({ status: 0 }) })).toBe(true);
     let unref = 0;
     notifyDetached({ title: "t", body: "b" }, { platform: "win32", spawn: () => ({ on() {}, unref() { unref++; } }) });

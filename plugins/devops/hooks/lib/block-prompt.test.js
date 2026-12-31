@@ -11,7 +11,7 @@ describe("block-prompt (#958)", () => {
     expect(line.endsWith("\n")).toBe(true);
     expect(JSON.parse(line)).toEqual({
       decision: "block",
-      reason: "✓ done",
+      reason: "✓ devops: done",
       hookSpecificOutput: { hookEventName: "UserPromptSubmit", suppressOriginalPrompt: true },
     });
   });
@@ -20,6 +20,6 @@ describe("block-prompt (#958)", () => {
     const r = spawnSync(process.execPath, ["-e", `require(${JSON.stringify(LIB)}).blockPrompt("✓ done")`], { encoding: "utf8" });
     expect(r.status).toBe(0);
     expect(r.stderr).toBe("");
-    expect(JSON.parse(r.stdout).reason).toBe("✓ done");
+    expect(JSON.parse(r.stdout).reason).toBe("✓ devops: done");
   });
 });

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook ss.ship.verify
- * @version 0.5.0
+ * @version 0.5.1
  * @event SessionStart
  * @plugin devops
  * @description Surface results from the post-merge watcher (post-ship CI +
@@ -389,8 +389,8 @@ if (require.main === module) {
   out.push('Post-ship deploy verification — show the user this summary verbatim as the FIRST action of this turn (Lang: user-preference):');
   out.push('');
 
-  for (const { data } of reports) out.push(...renderReport(data));
-  for (const data of inflight) out.push(...renderInflight(data, now));
+  const shown = [...reports.flatMap(({ data }) => renderReport(data)), ...inflight.flatMap((data) => renderInflight(data, now))];
+  out.push(require('../lib/devops-mark').mark(shown.join('\n')));
 
   // Mark surfaced reports as acknowledged in-place so they don't nag next
   // session. History stays on disk for `gh run view` reference.

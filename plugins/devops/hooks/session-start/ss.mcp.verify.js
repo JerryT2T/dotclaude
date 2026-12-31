@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook ss.mcp.verify
- * @version 0.1.1
+ * @version 0.1.2
  * @event SessionStart
  * @plugin devops
  * @description Verify every MCP server declared in this plugin's .mcp.json has
@@ -62,7 +62,7 @@ if (broken.length === 0) process.exit(0);
 const out = [];
 out.push('MCP server verification (devops) — show the user this block verbatim:');
 out.push('');
-out.push('⚠️  **MCP server(s) missing from this session**');
+out.push('⚠️  **devops: MCP server(s) missing from this session**');
 out.push('');
 out.push('Declared in the plugin but the entry file is absent from the active install');
 out.push('— these servers will NOT register, so their tools are unavailable:');

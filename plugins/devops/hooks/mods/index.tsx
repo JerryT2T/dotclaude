@@ -176,6 +176,9 @@ import {
   todoSteps,
   tr,
   verbatimNotices,
+  marked,
+  BAND_MARK,
+  railCornerTaken,
   workingLine,
   CONTEXT_SHOW_PERCENT,
 } from './format'
@@ -184,7 +187,7 @@ import { HOME_PANE, homeClosed, renderHome, toggleHome } from './home'
 import type { HomeCtx } from './home'
 import { readOptState, switchOff, switchOn } from './optout'
 import { SESSION_LIST_DENY, SESSION_LIST_TOOL, sessionListUnbounded } from './checks'
-import { hasOpenStep, pausedTitle, postedCardResult, unconfirmedCardResult, postThreadCard, recordThreadTitle, renameThread, statusOf, threadCardFrom, threadTitle, titleRequest, withStatus, withText } from './thread'
+import { backgroundTaskId, hasOpenStep, pausedTitle, resumedTitle, postedCardResult, unconfirmedCardResult, postThreadCard, recordThreadTitle, renameThread, statusOf, threadCardFrom, threadTitle, titleRequest, withStatus, withText } from './thread'
 import type { OptScope, OptState } from './optout'
 
 /** The switch popup: OFF form while devops is on (session / project / cancel), ON form while it is off. */
@@ -237,6 +240,8 @@ const hygiene = atom({ plugin: 'devops', key: 'hygiene' } as const, null as Hygi
 const ship = atom({ plugin: 'devops', key: 'ship' } as const, null as ShipView | null, { shape: 'ship-1' })
 // Background Bash runs by tool_use_id → start time, so their notification can say how long they ran.
 const shells = atom({ plugin: 'devops', key: 'shells' } as const, {} as Record<string, number>, { shape: 'shells-1' })
+// Their task ids → tool_use_id: TaskStop names the task id, and a stopped run sends no notification.
+const shellTasks = atom({ plugin: 'devops', key: 'shellTasks' } as const, {} as Record<string, string>, { shape: 'shell-tasks-1' })
 // The cleanup run: plan subagent → pane with Apply → apply subagent. Survives a reload ($.state).
 const IDLE: CleanupRun = { phase: 'idle', agentId: null, report: '', at: 0 }
 const cleanup = atom({ plugin: 'devops', key: 'cleanup' } as const, IDLE, { shape: 'cleanup-2' })
@@ -360,6 +365,8 @@ let titleBefore: string | null = null
 let titleBeforeWait: string | null = null
 // The thread's last progress checklist still has open steps; a posted card settles it.
 let stepsOpen = false
+/** The paused title the mod set itself: the next turn takes it back to ⏳. */
+let pausedByMod: string | null = null
 // The line under the prompt was drawn on this surface: the plain status line would only repeat it.
 let hintDrawn = false
 // The footer row (SessionMode) was drawn on a graphical surface: it carries the word and the usage, the band and PromptHint rely on it.
@@ -547,7 +554,7 @@ async function pressOpt($: EngineInterface, mode: 'off' | 'on', scope: OptScope)
   optPopup = false
   optCache = null
   const text = !ok ? tr(loc, 'toastOptFailed') : mode === 'on' ? tr(loc, 'toastOptOn') : tr(loc, scope === 'session' ? 'toastOptOffSession' : scope === 'global' ? 'toastOptOffGlobal' : 'toastOptOffProject')
-  $.ui.toast(text, { timeoutMs: 6000 })
+  $.ui.toast(marked(text), { timeoutMs: 6000 })
   $.ui.invalidate('ui.render')
 }
 
@@ -796,7 +803,7 @@ async function pressArchive($: EngineInterface, loc: Locale): Promise<void> {
   }
   const why = archiveRefusal(res)
   if (why) {
-    $.ui.toast(tr(loc, 'archiveRefused', { why }), { timeoutMs: 8000 })
+    $.ui.toast(marked(tr(loc, 'archiveRefused', { why })), { timeoutMs: 8000 })
     return
   }
   if (parent) await notifyParentOfArchive($, parent)
@@ -1017,7 +1024,7 @@ async function fileBatchNote(
   let loc: Locale = 'en'
   try {
     loc = (await sharedNow($)).loc
-    $.ui.toast(tr(loc, 'toastNote', { n }), { timeoutMs: 4000 })
+    $.ui.toast(marked(tr(loc, 'toastNote', { n })), { timeoutMs: 4000 })
     // The writer's count is the authority; the new note's preview joins the list until the next read of batch.md.
     const prev = batchCache.view ? batchCache.view.notes : []
     batchCache = { at: await $.clock.now(), view: { count: n, notes: [...prev, batchPreviewLine(e.text)].slice(-n) } }
@@ -1073,7 +1080,7 @@ async function pressBatchOff($: EngineInterface): Promise<void> {
   batchCache = { at: 0, view: null }
   await update($, batchPress, () => null)
   await update($, batchOpen, () => false)
-  $.ui.toast(notes === null ? tr(loc, 'toastBatchOffFailed') : tr(loc, 'toastBatchOff', { n: notes }), { timeoutMs: 6000 })
+  $.ui.toast(marked(notes === null ? tr(loc, 'toastBatchOffFailed') : tr(loc, 'toastBatchOff', { n: notes })), { timeoutMs: 6000 })
   $.ui.invalidate('ui.render')
 }
 
@@ -1102,7 +1109,7 @@ async function pressBatchResume($: EngineInterface): Promise<void> {
   }
   batchCache = { at: 0, view: null }
   await update($, batchPress, () => null)
-  $.ui.toast(notes === null ? tr(loc, 'toastBatchResumeFailed') : tr(loc, 'toastBatchResume', { n: notes }), { timeoutMs: 6000 })
+  $.ui.toast(marked(notes === null ? tr(loc, 'toastBatchResumeFailed') : tr(loc, 'toastBatchResume', { n: notes })), { timeoutMs: 6000 })
   $.ui.invalidate('ui.render')
 }
 
@@ -1257,7 +1264,7 @@ async function startCleanup($: EngineInterface, kind: 'plan' | 'apply', auto = f
   if (kind === 'plan') {
     const other = await readMarker($)
     if (markerActive(other, repo, now) && other && other.session !== sid) {
-      $.ui.toast(tr(sh.loc, 'runBusy'), { timeoutMs: 8000 })
+      $.ui.toast(marked(tr(sh.loc, 'runBusy')), { timeoutMs: 8000 })
       return
     }
   }
@@ -1547,7 +1554,7 @@ async function checkSkew($: EngineInterface): Promise<void> {
     const skew = versionSkew(loadedVersion, onDisk)
     if (!skew || skewToasted === skew.to) return
     skewToasted = skew.to
-    $.ui.toast(tr((await sharedNow($)).loc, 'versionSkew', skew), { timeoutMs: 12000 })
+    $.ui.toast(marked(tr((await sharedNow($)).loc, 'versionSkew', skew)), { timeoutMs: 12000 })
   } catch {
     /* display only */
   }
@@ -1558,7 +1565,7 @@ async function toastNotices($: EngineInterface, contexts: readonly string[] | un
   const texts = verbatimNotices(contexts)
   if (!texts.length || (await read($, flags)).noticesShown) return
   await update($, flags, f => ({ ...f, noticesShown: true }))
-  for (const text of texts) $.ui.toast(text, { timeoutMs: 8000 })
+  for (const text of texts) $.ui.toast(marked(text), { timeoutMs: 8000 })
 }
 
 /** B1 (#2): the band's session marker, read by the card tool to shrink the transcript card. Written while the band draws. */
@@ -1613,7 +1620,8 @@ async function takeTitleRequest($: EngineInterface, contexts: readonly string[])
     if (!req) continue
     const before = await threadTitle($)
     if (!(await renameThread($, req.title))) return null
-    titleBefore = before
+    // Already back on ⏳ for this turn (titleResumes): what it said before that is the title to give back.
+    if (titleBefore === null || statusOf(before) !== '⏳') titleBefore = before
     return [...contexts.slice(0, i), req.rest, ...contexts.slice(i + 1)].filter(c => c.trim())
   }
   return null
@@ -1640,6 +1648,15 @@ async function titleGoesOn($: EngineInterface): Promise<void> {
   if ((await threadTitle($)) === withStatus(back, '👉')) await renameThread($, back)
 }
 
+/** A turn starts on a title the mod had paused: Claude works again, nothing waits for the person. */
+async function titleResumes($: EngineInterface): Promise<void> {
+  const was = pausedByMod
+  if (was === null) return
+  pausedByMod = null
+  const target = (await threadTitle($)) === was ? resumedTitle(was) : null
+  if (target && (await renameThread($, target))) titleBefore = was
+}
+
 /**
  * A main turn ended without a card: a ⏳ the mod set for it goes back, unless background work still runs. With steps
  * open on the thread's checklist it becomes the paused head instead: a bare or green title would read as finished (#1418).
@@ -1651,8 +1668,9 @@ async function giveTitleBack($: EngineInterface, limit: boolean): Promise<void> 
   if (Object.keys(await read($, shells)).length > 0 || (await read($, agents)).some(a => typeof a.endedAt !== 'number')) return
   const now = await threadTitle($)
   if (statusOf(now) !== '⏳') return
-  const target = stepsOpen ? pausedTitle(now, limit ? '🔋' : '✋') : statusOf(before) !== '⏳' ? before : null
-  if (target) await renameThread($, target)
+  const paused = stepsOpen ? pausedTitle(now, limit ? '🔋' : '✋') : null
+  const target = paused ?? (statusOf(before) !== '⏳' ? before : null)
+  if (target && (await renameThread($, target)) && paused) pausedByMod = paused
 }
 
 /** Posts a thread's card and its title head; the result the model reads then, or null when it has to post itself. */
@@ -1670,11 +1688,16 @@ async function postCard($: EngineInterface, text: string, record: unknown): Prom
   return withText(record, postedCardResult(text, c, renamed))
 }
 
-/** A background shell run (Bash, or PowerShell on Windows) starts: remember when, and whether it is a concept watcher. */
-async function noteShellStart($: EngineInterface, e: { tool_use_id?: string }): Promise<void> {
+/**
+ * A background shell run (Bash, or PowerShell on Windows) starts: remember when, and whether it is a concept watcher.
+ * A foreground call the app moved to the background at its timeout is one too: only its result says so.
+ */
+async function noteShellStart($: EngineInterface, e: { tool_use_id?: string }, result: unknown): Promise<void> {
   const id = e.tool_use_id
-  if (id && (e as { run_in_background?: boolean }).run_in_background === true && (await open($))) {
+  const taskId = backgroundTaskId(result)
+  if (id && ((e as { run_in_background?: boolean }).run_in_background === true || taskId) && (await open($))) {
     const now = await $.clock.now()
+    if (taskId) await update($, shellTasks, map => ({ ...Object.fromEntries(Object.entries(map).slice(-49)), [taskId]: id }))
     await update($, shells, map => {
       const keep = Object.entries(map).filter(([, t]) => now - t < 24 * 3600_000).slice(-49)
       return { ...Object.fromEntries(keep), [id]: now }
@@ -1769,7 +1792,7 @@ export const register: Register = on => {
     const result = await next(e)
     if (e.notification_type === 'permission_prompt' && (await open($))) {
       const loc = (await sharedNow($)).loc
-      $.ui.toast(`${tr(loc, 'permission')}${e.message ? `: ${e.message}` : ''}`.slice(0, 200), { timeoutMs: 8000 })
+      $.ui.toast(marked(`${tr(loc, 'permission')}${e.message ? `: ${e.message}` : ''}`.slice(0, 200)), { timeoutMs: 8000 })
       await titleWaits($)
     }
     return result
@@ -1813,7 +1836,7 @@ export const register: Register = on => {
       )
       if (done && now - done.startedAt >= LONG_RUN_MS) {
         const loc = (await sharedNow($)).loc
-        $.ui.toast(`${tr(loc, 'finishedAfter', { what: done.type, t: elapsed(now - done.startedAt) })}: ${done.description}`.slice(0, 200), { timeoutMs: 8000 })
+        $.ui.toast(marked(`${tr(loc, 'finishedAfter', { what: done.type, t: elapsed(now - done.startedAt) })}: ${done.description}`.slice(0, 200)), { timeoutMs: 8000 })
       }
     }
     return result
@@ -1833,12 +1856,21 @@ export const register: Register = on => {
   // C6 (close-out): a background shell run starts; remember when. The call is passed on unchanged.
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const result = await next(e)
-    await noteShellStart($, e)
+    await noteShellStart($, e, result)
     return result
   }).catch(($, e, next) => next(e)) // display only: a failure never changes the tool call
   on('tool.call', { tool: 'PowerShell' }, async ($, e, next) => {
     const result = await next(e)
-    await noteShellStart($, e)
+    await noteShellStart($, e, result)
+    return result
+  }).catch(($, e, next) => next(e)) // display only: a failure never changes the tool call
+
+  // A stopped run never sends a notification: it is over with the stop, or the title would claim work for a day.
+  on('tool.call', { tool: 'TaskStop' }, async ($, e, next) => {
+    const result = await next(e)
+    const task = String((e as { task_id?: unknown }).task_id || '')
+    const id = task && (await open($)) ? (await read($, shellTasks))[task] : undefined
+    if (id) await update($, shells, map => Object.fromEntries(Object.entries(map).filter(([k]) => k !== id)))
     return result
   }).catch(($, e, next) => next(e)) // display only: a failure never changes the tool call
 
@@ -1853,6 +1885,7 @@ export const register: Register = on => {
         await update($, inThread, () => true)
         await refreshStatus($).catch(() => undefined)
       }
+      if ((e.text || '').trim()) await titleResumes($)
       if (startsTypedTurn(e as { text?: string; isMeta?: unknown; origin?: { kind?: string } | null })) {
         if ((await read($, card)) !== null) await persistCard($, null)
         await update($, card, () => null)
@@ -2016,7 +2049,7 @@ export const register: Register = on => {
         const failed = isFailedStatus(notice.status) || /\bfailed\b|exit code [1-9]/i.test(notice.summary)
         if (isWatcher ? failed : now - startedAt >= LONG_RUN_MS) {
           const what = notice.summary || tr((await sharedNow($)).loc, 'bgCommand', { s: notice.status || tr((await sharedNow($)).loc, 'finishedWord') })
-          $.ui.toast(`${what} · ${elapsed(now - startedAt)}`.slice(0, 200), { timeoutMs: 8000 })
+          $.ui.toast(marked(`${what} · ${elapsed(now - startedAt)}`.slice(0, 200)), { timeoutMs: 8000 })
         }
       }
     }
@@ -2091,8 +2124,8 @@ export const register: Register = on => {
           await startCleanup($, 'apply')
           return result
         }
-        $.ui.toast(cleanupToast(phase, loc), { timeoutMs: 8000 })
-        if (offer) $.ui.toast(tr(loc, 'toastLearn'), { timeoutMs: 10000 })
+        $.ui.toast(marked(cleanupToast(phase, loc)), { timeoutMs: 8000 })
+        if (offer) $.ui.toast(marked(tr(loc, 'toastLearn')), { timeoutMs: 10000 })
         // #1161: the result lands in the band's cleanup row; no pane opens on its own.
         await update($, cleanupOpen, () => false)
       }
@@ -2512,11 +2545,11 @@ export const register: Register = on => {
     const batchEl = bt ? (
       <Box key="batch" flexDirection="column" rowGap={1}>
         <Box key="batch-row" flexDirection="row" alignItems="center" columnGap={1} flexWrap="wrap">
-          {bt.ended && !liveHead && <Text key="batch-ended" {...S.small}>{batchEndedLine(loc, bt.count)}</Text>}
+          {bt.ended && !liveHead && <Text key="batch-ended" {...S.small}>{marked(batchEndedLine(loc, bt.count))}</Text>}
           {bt.count > 0 ? (
-            <Button key="batch-fold" plain label={`${liveHead || bt.ended ? tr(loc, 'batchList') : tr(loc, 'bandBatch', { n: bt.count })} ${batchUp ? '▾' : '▸'}`} onPress={() => update($, batchOpen, v => !v)} />
+            <Button key="batch-fold" plain label={`${liveHead || bt.ended ? tr(loc, 'batchList') : marked(tr(loc, 'bandBatch', { n: bt.count }))} ${batchUp ? '▾' : '▸'}`} onPress={() => update($, batchOpen, v => !v)} />
           ) : liveHead ? null : (
-            <Text key="batch-count" {...S.small}>{tr(loc, 'bandBatch', { n: bt.count })}</Text>
+            <Text key="batch-count" {...S.small}>{marked(tr(loc, 'bandBatch', { n: bt.count }))}</Text>
           )}
           {pressed ? (
             <Text key="batch-pressed" {...S.small}>{tr(loc, pressed === 'go' ? 'batchQueued' : pressed === 'going' ? 'batchMerging' : pressed === 'resume' ? 'batchResuming' : 'batchStopping')}</Text>
@@ -2552,6 +2585,7 @@ export const register: Register = on => {
             <Text key={`recap-${i}`} {...(i === 0 ? {} : S.point)}>{line}</Text>
           ))}
         </Box>
+        <Text key="recap-mark" {...S.small}>{BAND_MARK}</Text>
         <Button key="recap-close" plain label="✕" onPress={() => update($, recap, r => ({ ...r, shown: null }))} />
       </Box>
     ) : null
@@ -2561,7 +2595,7 @@ export const register: Register = on => {
       <Box key="devops-concept-offer" flexDirection="row" alignItems="center" columnGap={1} paddingX={1} borderStyle="round" borderColor={DIVIDER} flexWrap="wrap">
         <Text>🧭</Text>
         <Box flexGrow={1}>
-          <Markdown key="concept-offer-text" text={conceptOfferLine(offer, loc, now)} />
+          <Markdown key="concept-offer-text" text={marked(conceptOfferLine(offer, loc, now))} />
         </Box>
         <Button key="concept-resume" variant="primary" label={tr(loc, 'conceptResume')} onPress={() => pressConceptOffer($, 'resume')} />
         <Button key="concept-later" label={tr(loc, 'conceptLater')} onPress={() => pressConceptOffer($, 'later')} />
@@ -2636,7 +2670,7 @@ export const register: Register = on => {
         <Box key="cleanup-run-row" flexDirection="column" rowGap={1} paddingX={1} borderStyle="round" borderColor={DIVIDER}>
           <Box key="cleanup-run-head" flexDirection="row" alignItems="center" columnGap={1} flexWrap="wrap">
             <Text>🧹</Text>
-            <Text key="cleanup-run-status" bold={!busy} dimColor={busy}>{head}</Text>
+            <Text key="cleanup-run-status" bold={!busy} dimColor={busy}>{marked(head)}</Text>
             {sum && <Text key="cleanup-run-summary" {...S.small}>{tr(loc, 'planSummary', { n: sum.actions, d: sum.decisions })}{sum.unlanded > 0 ? ` · ${tr(loc, 'planUnlanded', { u: sum.unlanded })}` : ''}</Text>}
             {!busy && run.report && (
               <Button key="cleanup-details" plain label={`${tr(loc, 'cleanupDetails')} ${runUp ? '▾' : '▸'}`} onPress={() => update($, cleanupOpen, v => !v)} />
@@ -2818,6 +2852,7 @@ export const register: Register = on => {
             {bv && <Button key="backlog-fold" plain label={`📋 ${bv.open} ${bfold ? '▾' : '▸'}`} onPress={btoggle} />}
             {cv && <Button key="cleanup-fold" plain label={`🧹 ${cv.n} ${folded ? '▾' : '▸'}`} onPress={toggle} />}
             {compactBtn}
+            <Text key="idle-mark" {...S.small}>{BAND_MARK}</Text>
           </Box>
           )}
           {cv && folded && (
@@ -2928,6 +2963,8 @@ export const register: Register = on => {
     )
     const points = c && (!hintCard || (hintsUp && !hoverHints)) && pointRows(c.points)
 
+    const markUp = railCornerTaken({ cleanupButton: !!cta, folded, backlog: !!backlogBlock, ring: ring !== null })
+
     if (!desktop || phone) {
       // Terminal and phone: one column, same parts.
       return (
@@ -2942,7 +2979,7 @@ export const register: Register = on => {
           {c && (c.title || c.at) && (
             <Box key="card-title" flexDirection="row" justifyContent="space-between" columnGap={2}>
               <Text {...S.title}>{titleShown}</Text>
-              {c.at && <Text {...S.time}>{c.at}</Text>}
+              <Text {...S.time}>{[c.at, BAND_MARK].filter(Boolean).join(' · ')}</Text>
             </Box>
           )}
           {rel && <Text key="card-released" {...S.small}>{rel.at ? `${rel.line} · ${rel.at}` : rel.line}</Text>}
@@ -3001,6 +3038,11 @@ export const register: Register = on => {
               {cardText('card-time-text', c.at, 'time')}
             </Box>
           )}
+          {/* Whose panel this is: bottom right, out of the flow, so it takes no row and no column. The rail beside it is
+              left-aligned; where its last row fills the width, the mark moves up under the time. */}
+          <Box key="card-mark" position="absolute" right={0} {...(markUp ? { top: 1 } : { bottom: 0 })}>
+            <Text {...S.small}>{BAND_MARK}</Text>
+          </Box>
         </Box>
         {statusRow}
       </Box>

@@ -1,6 +1,6 @@
 /**
  * @module block-prompt
- * @version 0.1.0
+ * @version 0.2.0
  * @description Block a UserPromptSubmit prompt with one message as the only
  *   text in the harness's panel. Shared by prompt.batch.collect and
  *   prompt.flow.open-url (#958).
@@ -9,18 +9,20 @@
  *   the message with `[<hook command>]:` — the full plugin path — and appends
  *   the plugin attribution and an `Original prompt:` block, which buried the
  *   one line that matters. With JSON the panel is its fixed header plus
- *   `reason`; `suppressOriginalPrompt` drops the prompt block.
+ *   `reason`; `suppressOriginalPrompt` drops the prompt block. The first line
+ *   names devops (lib/devops-mark.js): the harness's header does not.
  */
 
 'use strict';
 
 const fs = require('fs');
+const { mark } = require('./devops-mark');
 
 /** The verdict line blockPrompt writes. */
 function blockVerdict(message) {
   return `${JSON.stringify({
     decision: 'block',
-    reason: message,
+    reason: mark(message),
     hookSpecificOutput: { hookEventName: 'UserPromptSubmit', suppressOriginalPrompt: true },
   })}\n`;
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook ss.team.changelog
- * @version 0.4.1
+ * @version 0.4.2
  * @event SessionStart
  * @plugin devops
  * @description Show a summary of changes made by other contributors on remote main
@@ -212,7 +212,7 @@ const out = [
   `Team changes landed on \`${mainBranch}\` while you were away. Show the user this summary verbatim:`,
   '',
   '---',
-  `**Team changes on \`${mainBranch}\`** · ${overall}`,
+  `**devops: Team changes on \`${mainBranch}\`** · ${overall}`,
   '---',
   '',
 ];

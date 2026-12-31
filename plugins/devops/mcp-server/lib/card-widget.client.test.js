@@ -93,6 +93,19 @@ describe("batch collect point — blocked-panel warning in red (#741)", () => {
   });
 });
 
+describe("sender mark", () => {
+  test("every card names devops once, out of the flow, in the decision box", () => {
+    for (const [name, model] of Object.entries(CARDS)) {
+      const marks = mountTemplate(model, "").window.document.querySelectorAll(".card-mark");
+      expect(marks.length, name).toBe(1);
+      expect(marks[0].textContent).toBe("devops");
+      expect(marks[0].parentNode.className).toBe("card-box");
+      expect(marks[0].style.position).toBe("absolute");
+      expect(marks[0].style.pointerEvents).toBe("none");
+    }
+  });
+});
+
 describe("card-widget.client — template + data", () => {
   for (const [name, model] of Object.entries(CARDS)) {
     test(`${name}: the client draws exactly the inline card`, () => {

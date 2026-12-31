@@ -216,6 +216,26 @@ so a consumer output style (see README → *Quiet output style*) can relay
 marked blocks 1:1 and stay silent on everything else. The completion card
 uses the same word (`output it VERBATIM`, `templates/completion-card.md`).
 
+### Sender mark
+
+Every text the plugin itself shows a person (a "show the user … verbatim" line, a
+`systemMessage`, a block panel, a toast, a panel, a page) names devops once, small, with
+no line of its own: users blamed the plugin for other output and never saw what it did for
+them. Lines go through `mark()` in `hooks/lib/devops-mark.js` (mods: `marked()` in
+`hooks/mods/format.ts`); `blockPrompt` and `desktop-notify` apply it themselves. Panels and
+pages carry the word bottom right, out of the flow. Never mark text Claude writes.
+The name is written `devops` everywhere, also at the start of a sentence: never `DevOps` or `Devops`.
+
+Three styles, never a fourth; the surface decides which:
+
+| Style | Where | Look |
+|---|---|---|
+| Quiet sign | HTML (card widget, concept pages, web guide) | `font: 500 11px system-ui, sans-serif; letter-spacing: .04em; color: <secondary text>; opacity: .8` |
+| (same sign) | mod panel and rows, whose API has size names only | `Text size="caption" dimColor` |
+| Status word | the app's footer line and the thread's slim row | bright and bold while active, dim while not (`statusWordEl`): there the word is the state |
+| Plain text | terminal, notices, toasts, markdown | `devops: ` opens a line, ` · devops` ends a card's line; no `[devops]` tag, no bold of its own |
+
+
 ### Boot Discipline — SessionStart hooks vs. MCP server boot
 
 Claude Code starts every SessionStart hook **concurrently** with the boot of

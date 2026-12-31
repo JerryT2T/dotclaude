@@ -1,6 +1,6 @@
 /**
  * @module agent-card
- * @version 0.1.0
+ * @version 0.2.0
  * @description The one template every agent display uses — the spawn card
  *   `pre.agent.announce` hands Claude for each launch and the plan card
  *   `scripts/agent-card.js` renders for an auto-agents run. One agent, three
@@ -162,6 +162,8 @@ function renderAgentCard({ kind = 'start', agents, lang = 'en', tier = '' }) {
     if (waves.length === 1) out[1] += ` · ${t.wave} ${waves[0]}`;
     out.push(table(list, t), '');
   }
+
+  out[1] += ' · devops'; // sender mark: the card reads as Claude's own otherwise
 
   const mix = tally(list, t);
   if (mix) out.push(`**Σ ${t.tally}:** ${mix}`);

@@ -26,7 +26,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Budget, InfoData, PcSide, PcUsage, TokenShare } from '../../types/index'
-import { bandBars, barName, budgetBarAlt, budgetBarSvg, CARD_FONT, compactTokens, estimateTextWidth, HOME_BAR_SIZE, infoHeadline, infoIsEmpty, infoRows, resetText as barResetText, TIME_COLOR } from './format'
+import { bandBars, barName, budgetBarAlt, budgetBarSvg, CARD_FONT, compactTokens, estimateTextWidth, HOME_BAR_SIZE, infoHeadline, infoIsEmpty, infoRows, marked, resetText as barResetText, TIME_COLOR } from './format'
 import { featureAllowed, homeDir } from './gate'
 import type { BudgetBar, InfoRow, Locale } from './format'
 
@@ -801,7 +801,7 @@ function pickBrowser($: EngineInterface, id: string): void {
   void (async () => {
     const b = await browserScript($, ['set', id])
     if (b) browsers = b
-    else $.ui.toast('Browser konnte nicht gespeichert werden.', { timeoutMs: 8000 })
+    else $.ui.toast(marked('Browser konnte nicht gespeichert werden.'), { timeoutMs: 8000 })
     browserSaving = ''
     $.ui.invalidate('ui.render')
   })()
@@ -859,7 +859,7 @@ function pickThread($: EngineInterface, value: string, project?: string): void {
     const t = await threadScript($, project ? ['set', value, '--project', project] : ['set', value])
     const s = t === null ? null : threadsFrom(t)
     if (s) threads = s
-    else $.ui.toast('Thread-Ort konnte nicht gespeichert werden.', { timeoutMs: 8000 })
+    else $.ui.toast(marked('Thread-Ort konnte nicht gespeichert werden.'), { timeoutMs: 8000 })
     threadsSaving = ''
     $.ui.invalidate('ui.render')
   })()
@@ -894,11 +894,11 @@ function copyThreadBlock($: EngineInterface, project?: string): void {
     const t = await threadScript($, project ? ['block', '--project', project] : ['block'])
     const c = t === null ? null : threadCopyFrom(t)
     if (!c) {
-      $.ui.toast('Textblock konnte nicht gelesen werden.', { timeoutMs: 8000 })
+      $.ui.toast(marked('Textblock konnte nicht gelesen werden.'), { timeoutMs: 8000 })
       return
     }
     const ok = await copyText($, c.text)
-    $.ui.toast(threadCopyNote(c, ok), { timeoutMs: 8000 })
+    $.ui.toast(marked(threadCopyNote(c, ok)), { timeoutMs: 8000 })
   })()
 }
 
@@ -1032,14 +1032,14 @@ function pressBatch($: EngineInterface, p: HomeProject): void {
       const r = await $.prompt.fill({ text })
       if (!r.isFilled) throw new Error(r.refusal || 'refused')
       holdBusy($, p.path, 'started', 30_000)
-      $.ui.toast(`Enter drücken: Claude startet die Batch-Sitzung in ${p.name}`, { timeoutMs: 8000 })
+      $.ui.toast(marked(`Enter drücken: Claude startet die Batch-Sitzung in ${p.name}`), { timeoutMs: 8000 })
     } catch (err) {
       holdBusy($, p.path, 'failed', 8000)
       const why = err instanceof Error ? err.message : ''
       $.ui.toast(
-        why === 'draft'
+        marked(why === 'draft'
           ? 'In der Eingabe steht schon Text. Leere sie oder schick sie ab, dann noch einmal ＋ Batch.'
-          : `Eingabe nicht erreichbar. Schreib Claude: „Starte eine Batch-Sitzung in ${p.path}“.`,
+          : `Eingabe nicht erreichbar. Schreib Claude: „Starte eine Batch-Sitzung in ${p.path}“.`),
         { timeoutMs: 10_000 },
       )
     }
@@ -1072,10 +1072,10 @@ function pressCleanupAll($: EngineInterface, ctx: HomeCtx, cleanup: Record<strin
       cleanAllAgent = id
       busy.set(CLEANUP_ALL_KEY, 'started')
       $.ui.invalidate('ui.render')
-      $.ui.toast('🧹 Aufräumen aller Projekte läuft im Hintergrund – das Ergebnis kommt in den Chat', { timeoutMs: 6000 })
+      $.ui.toast(marked('🧹 Aufräumen aller Projekte läuft im Hintergrund – das Ergebnis kommt in den Chat'), { timeoutMs: 6000 })
     } catch (err) {
       holdBusy($, CLEANUP_ALL_KEY, 'failed', 8000)
-      $.ui.toast(`🧹 Aufräumen nicht gestartet: ${err instanceof Error ? err.message : 'unbekannt'}`, { timeoutMs: 10_000 })
+      $.ui.toast(marked(`🧹 Aufräumen nicht gestartet: ${err instanceof Error ? err.message : 'unbekannt'}`), { timeoutMs: 10_000 })
     }
   })()
 }
@@ -1098,10 +1098,10 @@ function pressCleanup($: EngineInterface, ctx: HomeCtx): void {
     try {
       await ctx.startCleanup()
       busy.set(CLEANUP_KEY, 'started')
-      $.ui.toast('🧹 Aufräumen gestartet – Plan und Fortschritt stehen über der Eingabe', { timeoutMs: 6000 })
+      $.ui.toast(marked('🧹 Aufräumen gestartet – Plan und Fortschritt stehen über der Eingabe'), { timeoutMs: 6000 })
     } catch (err) {
       busy.set(CLEANUP_KEY, 'failed')
-      $.ui.toast(`🧹 Aufräumen fehlgeschlagen: ${err instanceof Error ? err.message : 'unbekannt'}`, { timeoutMs: 8000 })
+      $.ui.toast(marked(`🧹 Aufräumen fehlgeschlagen: ${err instanceof Error ? err.message : 'unbekannt'}`), { timeoutMs: 8000 })
     }
     $.ui.invalidate('ui.render')
     try {
@@ -1156,7 +1156,7 @@ function pressOpen($: EngineInterface, s: HomeSession): void {
       }
     }
     if (!s.link) why = `${why} (kein App-Link für diese Sitzung)`
-    $.ui.toast(`Sitzung „${s.title.replace(/^\S+\s+➜\s+/u, '').slice(0, 40)}“ lässt sich nicht öffnen: ${why}`, { timeoutMs: 8000 })
+    $.ui.toast(marked(`Sitzung „${s.title.replace(/^\S+\s+➜\s+/u, '').slice(0, 40)}“ lässt sich nicht öffnen: ${why}`), { timeoutMs: 8000 })
   })()
 }
 
@@ -1206,9 +1206,9 @@ function runBed($: EngineInterface, ctx: HomeCtx, cmd: 'start' | 'cancel'): void
       const j = JSON.parse(line) as { ok?: unknown; skipped?: unknown; error?: unknown }
       if (j.ok !== true) throw new Error(j.skipped === true ? 'nur unter Windows' : typeof j.error === 'string' ? j.error.slice(0, 120) : 'unbekannt')
       if (snap) snap = { ...snap, bed: cmd === 'start' ? bedFrom(j, await $.clock.now()) : null }
-      if (cmd === 'cancel') $.ui.toast('🛏 Abgebrochen – der PC bleibt an', { timeoutMs: 5000 })
+      if (cmd === 'cancel') $.ui.toast(marked('🛏 Abgebrochen – der PC bleibt an'), { timeoutMs: 5000 })
     } catch (err) {
-      $.ui.toast(`🛏 ${cmd === 'start' ? 'Start' : 'Abbrechen'} fehlgeschlagen: ${err instanceof Error ? err.message : 'unbekannt'}`, { timeoutMs: 8000 })
+      $.ui.toast(marked(`🛏 ${cmd === 'start' ? 'Start' : 'Abbrechen'} fehlgeschlagen: ${err instanceof Error ? err.message : 'unbekannt'}`), { timeoutMs: 8000 })
     }
     bedBusy = ''
     $.ui.invalidate('ui.render')
@@ -1813,7 +1813,7 @@ function pickSetting($: EngineInterface, project: string, key: string, press: { 
     const out = ok ? await cfgScript($, ['list', '--json', '--scopes'], project) : null
     const d = out === null ? null : settingsFrom(out)
     if (d && cfgFor === project) cfgData = d
-    if (!ok || !d) $.ui.toast('Einstellung konnte nicht gespeichert werden.', { timeoutMs: 8000 })
+    if (!ok || !d) $.ui.toast(marked('Einstellung konnte nicht gespeichert werden.'), { timeoutMs: 8000 })
     cfgSaving = ''
     $.ui.invalidate('ui.render')
   })()
@@ -1917,7 +1917,7 @@ function pickApiCredit($: EngineInterface, on: boolean): void {
   void (async () => {
     const v = await apiCreditScript($, ['set', 'apiCredit.enabled', String(on), '--global'])
     if (v !== null) apiCredit = v
-    else $.ui.toast('API-Guthaben konnte nicht gespeichert werden.', { timeoutMs: 8000 })
+    else $.ui.toast(marked('API-Guthaben konnte nicht gespeichert werden.'), { timeoutMs: 8000 })
     apiCreditSaving = ''
     $.ui.invalidate('ui.render')
   })()
@@ -1952,7 +1952,7 @@ function pickCardSize($: EngineInterface, size: CardSize): void {
   void (async () => {
     const v = await cardSizeScript($, ['set', 'card.size', size, '--global'])
     if (v !== null) cardSize = v
-    else $.ui.toast('Kartengröße konnte nicht gespeichert werden.', { timeoutMs: 8000 })
+    else $.ui.toast(marked('Kartengröße konnte nicht gespeichert werden.'), { timeoutMs: 8000 })
     cardSizeSaving = ''
     $.ui.invalidate('ui.render')
   })()
@@ -1981,7 +1981,7 @@ function pickStyle($: EngineInterface, id: string): void {
     if (v) {
       styleChanged = styleChanged || v !== style
       style = v
-    } else $.ui.toast('Ausgabestil konnte nicht gespeichert werden.', { timeoutMs: 8000 })
+    } else $.ui.toast(marked('Ausgabestil konnte nicht gespeichert werden.'), { timeoutMs: 8000 })
     styleSaving = ''
     $.ui.invalidate('ui.render')
   })()
@@ -2019,13 +2019,13 @@ function pressArchive($: EngineInterface, ctx: HomeCtx, done: HomeSession[]): vo
         n++
       } catch (err) {
         if (n === 0) {
-          $.ui.toast(`Archivieren nicht erreichbar (${err instanceof Error ? err.message : 'unbekannt'}) – öffne die älteste fertige Sitzung.`, { timeoutMs: 8000 })
+          $.ui.toast(marked(`Archivieren nicht erreichbar (${err instanceof Error ? err.message : 'unbekannt'}) – öffne die älteste fertige Sitzung.`), { timeoutMs: 8000 })
           pressOpen($, x)
         }
         break
       }
     }
-    if (n) $.ui.toast(`🟩 ${n} ${n === 1 ? 'Sitzung' : 'Sitzungen'} archiviert`, { timeoutMs: 5000 })
+    if (n) $.ui.toast(marked(`🟩 ${n} ${n === 1 ? 'Sitzung' : 'Sitzungen'} archiviert`), { timeoutMs: 5000 })
     archiving = false
     refreshHome($, ctx, true)
     $.ui.invalidate('ui.render')

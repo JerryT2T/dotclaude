@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook ss.plugin.update
- * @version 0.16.0
+ * @version 0.16.1
  * @event SessionStart
  * @plugin devops
  * @description Auto-update plugin marketplace clones, rebuild cache, and update registry.
@@ -96,7 +96,7 @@ const {
 const DICT = {
   en: {
     header: 'Plugin updates applied (workaround for claude-code#14061):',
-    restart: '⚡ **Plugin updated ({names}) — restart Claude to activate the new version.**',
+    restart: '⚡ **devops: Plugin updated ({names}) — restart Claude to activate the new version.**',
     style_synced: '- **Quiet output style**: synced to the shipped version (active from the next session)',
     dk_reread: 'Deep-knowledge index may have changed — re-read INDEX.md on next relevant task.',
     show_asis: 'Show the user this restart notice verbatim.',
@@ -106,7 +106,7 @@ const DICT = {
   },
   de: {
     header: 'Plugin-Updates angewendet (Workaround für claude-code#14061):',
-    restart: '⚡ **Plugin aktualisiert ({names}) — Claude neu starten, um die neue Version zu aktivieren.**',
+    restart: '⚡ **devops: Plugin aktualisiert ({names}) — Claude neu starten, um die neue Version zu aktivieren.**',
     style_synced: '- **Quiet-Ausgabestil**: auf die ausgelieferte Version synchronisiert (aktiv ab der nächsten Session)',
     dk_reread: 'Deep-Knowledge-Index hat sich evtl. geändert — INDEX.md beim nächsten relevanten Task neu lesen.',
     show_asis: 'Dem User diese Restart-Notice verbatim zeigen.',

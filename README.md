@@ -1,10 +1,10 @@
 # dotclaude
 
-**Version: 0.469.0**
+**Version: 0.470.0**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 
-DevOps automation plugin for Claude Code: you say what you want, Claude builds,
+The devops automation plugin for Claude Code: you say what you want, Claude builds,
 tests, ships and reports back on one card. Hooks, skills, agents and MCP tools
 keep git clean, block risky moves and stop context waste.
 
@@ -168,7 +168,7 @@ example is rendered by the real renderer, as a terminal shows it:
 › The old dialog route still works and redirects to the new tab
 ✓ 3/3 Requirements  ✓ 47 tests green
 ✓ commit → ✓ push → ✓ PR #42 → ✓ merge   main · Build a3f9b21
-alpha **v0.8.3** › beta v0.8.1 (−2) › stable v0.7.9 (−4 · 9 d)
+alpha **v0.8.3** › beta v0.8.1 (−2) › stable v0.7.9 (−4 · 9 d) · devops
 
 ## 🟩 🚀 Released Alpha — v0.8.3 — promote to beta?
 
@@ -182,7 +182,7 @@ is worth a look. Bottom block: one decision. On the Desktop app the card is a
 widget with buttons (`Ship`, `Ändern`, `Fix`, `Promote beta`, `Nachbessern`
 with a prepared answer, `App starten`, …), each with a tooltip.
 
-Prefer the answer as plain chat text, for example to have it read aloud? Devops Home →
+Prefer the answer as plain chat text, for example to have it read aloud? The devops Home pane →
 Einstellungen → Abschlusskarte → Klein keeps title, open decisions and buttons only,
 for all your projects.
 

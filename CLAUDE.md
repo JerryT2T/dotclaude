@@ -1,4 +1,4 @@
-# dotclaude — DevOps Plugin for Claude Code
+# dotclaude — devops plugin for Claude Code
 
 Directory structure: `.claude/project-map.md` — not auto-loaded; the token guard regenerates and injects it before the first repo-wide Grep/Glob of a session.
 

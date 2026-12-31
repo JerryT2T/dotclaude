@@ -1042,6 +1042,27 @@ export function verbatimNotices(contexts: readonly string[] | undefined): string
   return [...new Set(out)].map(t => t.slice(0, 200))
 }
 
+/**
+ * The sender mark of hooks/lib/devops-mark.js for the mods' own toasts and rows: "devops: " behind the leading icon,
+ * a text that already opens with the word stays. Same rule in both files (devops-mark.test.js pins them).
+ */
+export function marked(text: string): string {
+  const icon = (/^(?:[\p{Extended_Pictographic}✓✗◷ℹ][\uFE0F\u200D]*)+\s+/u.exec(text) || [''])[0]
+  const rest = text.slice(icon.length).replace(/^\[devops\]\s*/i, 'devops: ')
+  return !rest.trim() || /^\**devops(?!\w)/i.test(rest) ? icon + rest : `${icon}devops: ${rest}`
+}
+
+/** The mark in a corner or at the end of a row of the band. */
+export const BAND_MARK = 'devops'
+
+/**
+ * Does the rail's last row reach the right edge, where the band's mark sits? Only the folded cleanup row with its button
+ * does (nothing of the backlog under it, the ring above it); the mark then takes the free line under the card's time.
+ */
+export function railCornerTaken(r: { cleanupButton: boolean; folded: boolean; backlog: boolean; ring: boolean }): boolean {
+  return r.cleanupButton && !r.folded && !r.backlog && r.ring
+}
+
 // --- Locales (B15): one string table, seven languages, picked from the Claude Code `language` setting. ---
 
 export const LOCALES = ['en', 'de', 'es', 'fr', 'pt', 'ja', 'zh'] as const
@@ -1879,7 +1900,7 @@ export const BATCH_MAX_ATTACHMENT_BYTES = 12 * 1024 * 1024
 
 /** The drop reason, in the session's language: the note number and what "go" does (the hook's one visible line). */
 export function batchDropReason(n: number, loc: Locale = 'en'): string {
-  return tr(loc, 'dropSaved', { n })
+  return marked(tr(loc, 'dropSaved', { n }))
 }
 
 /**
