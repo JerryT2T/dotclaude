@@ -51,3 +51,11 @@ describe("tabs that are no longer needed", () => {
     expect(skill.match(/^ToolSearch: select:.*$/m)[0]).toContain("mcp__claude-in-chrome__tabs_close_mcp");
   });
 });
+
+// #1475: nobody has to ask for the voucher search.
+test("a purchase route tries vouchers before the payment step", () => {
+  expect(part(skill, "## Step 2", "## Step 3")).toMatch(/A purchase\*\* always gets a step[\s\S]*deep-knowledge\/checkout\.md/);
+  const checkout = read("skills/auto-guide/deep-knowledge/checkout.md");
+  expect(checkout).toMatch(/\*\*before\*\* the step with `why: "payment"`/);
+  expect(checkout).toMatch(/masked code[\s\S]*never guessed/);
+});

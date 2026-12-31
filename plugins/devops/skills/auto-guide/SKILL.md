@@ -17,7 +17,7 @@ triggers:
   en: ["guide me through", "web guide", "walk me through the site", "help me set up on <site>"]
   de: ["führe mich durch", "Führ mich per Web-Guide durch", "per Web-Guide", "zeig mir auf der Website", "ich muss das auf der Website machen", "API key anlegen"]
 argument-hint: "[what has to be achieved on which website, and what must come back]"
-allowed-tools: Read, Glob, Bash(node *), AskUserQuestion, mcp__claude-in-chrome__tabs_context_mcp, mcp__claude-in-chrome__tabs_create_mcp, mcp__claude-in-chrome__tabs_close_mcp, mcp__claude-in-chrome__navigate, mcp__claude-in-chrome__javascript_tool, mcp__claude-in-chrome__browser_batch, mcp__claude-in-chrome__read_page, mcp__claude-in-chrome__file_upload, mcp__claude-in-chrome__computer, mcp__claude-in-chrome__form_input, mcp__claude-in-chrome__find, mcp__plugin_devops_dotclaude__health_check, mcp__plugin_devops_dotclaude__get_usage, mcp__plugin_devops_dotclaude__render_completion_card
+allowed-tools: Read, Glob, Bash(node *), AskUserQuestion, WebSearch, mcp__claude-in-chrome__tabs_context_mcp, mcp__claude-in-chrome__tabs_create_mcp, mcp__claude-in-chrome__tabs_close_mcp, mcp__claude-in-chrome__navigate, mcp__claude-in-chrome__javascript_tool, mcp__claude-in-chrome__browser_batch, mcp__claude-in-chrome__read_page, mcp__claude-in-chrome__file_upload, mcp__claude-in-chrome__computer, mcp__claude-in-chrome__form_input, mcp__claude-in-chrome__find, mcp__plugin_devops_dotclaude__health_check, mcp__plugin_devops_dotclaude__get_usage, mcp__plugin_devops_dotclaude__render_completion_card
 ---
 
 # Web Guide
@@ -101,6 +101,9 @@ a `secret` or `choice` input. Put the user's steps next to each other where the 
 allows it: every stop costs them a walk back to the tab. Where a label or a page is
 not certain, that is no problem in Claude's own steps, it looks when it gets there.
 The done step is not part of the plan.
+
+**A purchase** always gets a step of Claude's before the payment: search for vouchers and
+try them in the cart. Read `deep-knowledge/checkout.md` before planning such a route.
 
 Announce once in chat, then go quiet until the guide ends. Name the stops:
 
