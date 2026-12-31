@@ -5,7 +5,7 @@
  * @event PreToolUse
  * @plugin devops
  * @matcher Bash|PowerShell
- * @description Block unbounded `until`/`while` wait loops and sleepless spin loops in Bash.
+ * @description Block unbounded `until`/`while` wait loops, sleepless spin loops and `python` calls with nothing to run.
  *   They outlive their session: 9 of them polled logs for hours on 2026-11-05
  *   and only a reboot ended them. run_in_background is no exemption, because a
  *   background loop with no bound is exactly what leaked; neither is the Bash

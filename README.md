@@ -651,7 +651,7 @@ SessionStart  ──>  UserPromptSubmit  ──>  PreToolUse  ──>  PostToolU
 - `pre.agent.relay` — Holds back the first tool call after an agent launch whose card (pre.agent.announce)…
 - `pre.run.contract` — Refuse (exit 2) the tool call that would walk past an open obligation of the do-run R…
 - `pre.governor.gate` — Admission gate of the Claude load governor.
-- `pre.waitloop.guard` — Block unbounded `until`/`while` wait loops and sleepless spin loops in Bash.
+- `pre.waitloop.guard` — Block unbounded `until`/`while` wait loops, sleepless spin loops and `python` calls with nothing to run.
 - `pre.visible-browser.guard` — Block scripts and commands that open a visible non-Edge browser window.
 
 #### SubagentStart — runs when a subagent is spawned

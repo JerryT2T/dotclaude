@@ -74,16 +74,20 @@ describe("dispatcher fast path", () => {
     .selectModules(manifest, "PreToolUse", bash(command))
     .some((m) => m.name === "pre.waitloop.guard");
 
-  test("the module starts only for a command naming while or until", () => {
+  test("the module starts only for a command naming while, until or python", () => {
     expect(selected("ls -la")).toBe(false);
     expect(selected("npm run build && git status")).toBe(false);
     expect(selected(LOOP)).toBe(true);
     expect(selected("while true; do sleep 1; done")).toBe(true);
+    expect(selected("node x.py-report.js")).toBe(false);
+    for (const c of ["python -", "cd a && python3.14", "py", "C:/Windows/py.exe -3", "x=$(py -)"]) expect(selected(c)).toBe(true);
   });
 
-  test("the module is registered for Bash only", () => {
-    const mods = dispatch.selectModules(manifest, "PreToolUse", { tool_name: "PowerShell", tool_input: { command: LOOP } });
-    expect(mods.some((m) => m.name === "pre.waitloop.guard")).toBe(false);
+  test("PowerShell starts it for python; no other tool does", () => {
+    const has = (tool_name, command) => dispatch.selectModules(manifest, "PreToolUse", { tool_name, tool_input: { command } }).some((m) => m.name === "pre.waitloop.guard");
+    expect(has("PowerShell", "python")).toBe(true);
+    expect(has("PowerShell", "Get-ChildItem")).toBe(false);
+    expect(has("Write", "python")).toBe(false);
   });
 
   test("a payload without a command or a broken filter still starts the module", () => {
