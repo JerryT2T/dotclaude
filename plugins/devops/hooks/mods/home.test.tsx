@@ -21,10 +21,10 @@ test('home: a project drive that runs low gets one line with what fills it, a ro
   const GB = 1024 ** 3
   const drive = (free: number, over = {}) => ({ root: 'P:/', freeBytes: free * GB, totalBytes: 232 * GB, low: free < 20, ...over })
   const groups = [{ name: 'worktree-caches', bytes: 41 * GB }, { name: 'trash', bytes: 12.4 * GB }, { name: 'packages', bytes: 10.6 * GB }]
-  expect(diskLines([drive(3, { groups })])).toEqual(['💾 P:/ nur noch 3,0 GB von 232 GB frei · Build-Caches in Worktrees 41,0 GB · Papierkorb 12,4 GB · Paket-Caches 10,6 GB'])
+  expect(diskLines([drive(3, { groups })])).toEqual(['💾 P: nur noch 3,0 GB von 232 GB frei · Build-Caches in Worktrees 41,0 GB · Papierkorb 12,4 GB · Paket-Caches 10,6 GB'])
   expect(diskLines([drive(100, { groups })])).toEqual([])
   expect(diskLines([drive(3, { groups: [], measuring: true })])[0]).toMatch(/wird gerade gemessen$/)
-  expect(diskLines([drive(3)])).toEqual(['💾 P:/ nur noch 3,0 GB von 232 GB frei'])
+  expect(diskLines([drive(3)])).toEqual(['💾 P: nur noch 3,0 GB von 232 GB frei'])
   expect(disksFrom('nope')).toBeNull()
   expect(disksFrom(JSON.stringify({ limitGB: 20, drives: [drive(3), { root: 1 }] }))).toHaveLength(1)
 })

@@ -3794,6 +3794,7 @@ test('finished card (#1343): a side session tells its parent once per outcome; n
 
 test('linked side session (#1467): the person\'s move in its own chat reaches the parent, nobody else\'s does', async ($, on) => {
   engine(on)
+  on('turn.start', () => ({ turnId: 't' }))
   let heading = '👉 🚧 Ship blockiert — Freigabe fehlt'
   on('tool.call', () => ({ result: {}, text: cardText({ ...REL, h: heading }) }))
   let title = '🔗 👉 ➜ 📦 Kid'
