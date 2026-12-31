@@ -2684,7 +2684,7 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
   )
   return frame(
     s.error ? <Text key="home-error" color="#f85149">{s.error}</Text> : null,
-    ...diskLines(disks).map((t, i) => <Text key={`home-disk-${i}`} color="#d29922">{t}</Text>),
+    ...diskLines(disks).map((t, i) => <Text key={`home-disk-${i}`} color={STATE_COLOR.waiting}>{t}</Text>),
     sessions,
     projects,
     scrim,
