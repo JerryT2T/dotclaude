@@ -853,7 +853,8 @@ function threadReplyLines(hook, toolName) {
   try { turnState.set(hook.session_id, THREAD_REPLY_KEY, id); } catch { /* best effort — may repeat once */ }
   return [
     '[completion-flow] Project thread: this reply went out without the completion card and the thread title still says ⏳. ' +
-    'More work this turn → carry on (the card comes with the result). The turn ends here with work still open (paused, an open step, a question waiting) → ' +
+    'More work this turn → carry on (the card comes with the result). Background work of yours still runs (tests, an agent, a waiter) and nothing is asked of the person → leave the title: ⏳ is right, 👉 means their move. ' +
+    'Else the turn ends here with work still open (paused, an open step, a question waiting) → ' +
     `${projectThread.renameCall(paused('paused-user'))} now; the reason replaces ✋: ${icon('paused-usage-reset')} usage limit, ${icon('paused-restart')} restart, ${icon('paused-reboot')} reboot. ` +
     `The turn ends here and nothing is open → ${projectThread.renameCall(plain)} now, so the title stops claiming work.`,
   ];

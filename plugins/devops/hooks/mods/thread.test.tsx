@@ -3,7 +3,7 @@
 // Run: npm run test:mods. The hooks `on` registers here stand for the engine.
 import { expect, test } from 'claude-code/testing'
 import { sessionListUnbounded } from './checks'
-import { CARD_READ_TIMEOUT_MS, cardInThread, hasOpenStep, pausedTitle, postedCardResult, threadCardFrom, titleRequest, withStatus, withText } from './thread'
+import { backgroundTaskId, CARD_READ_TIMEOUT_MS, cardInThread, hasOpenStep, pausedTitle, postedCardResult, resumedTitle, threadCardFrom, titleRequest, withStatus, withText } from './thread'
 
 const HOME = 'C:/Users/tester'
 const TITLE_FILE = '/.claude/devops-band/thread-title-s1.json'
@@ -37,7 +37,7 @@ const threadAnswer = (bodies: string[], at = new Date(1_797_000_000_000).toISOSt
 
 type Call = { server: string; tool: string; args: Record<string, any> }
 
-function engine(on: any, opts: { title?: string; fail?: string[]; context?: string[]; record?: unknown; card?: 'lands' | 'lands-late' | 'lost' | 'throws'; blindReads?: boolean } = {}) {
+function engine(on: any, opts: { title?: string; fail?: string[]; context?: string[]; record?: unknown; card?: 'lands' | 'lands-late' | 'lost' | 'throws'; blindReads?: boolean; shell?: unknown } = {}) {
   const files: Record<string, string> = {
     '/features.json': JSON.stringify({ features: { 'claude-mods': { minChannel: 'alpha' } } }),
     '/.claude/plugins/.channels.json': JSON.stringify({ dotclaude: 'alpha' }),
@@ -91,7 +91,7 @@ function engine(on: any, opts: { title?: string; fail?: string[]; context?: stri
     return { value: { isError: (opts.fail ?? []).includes(e.tool), content: [{ type: 'text', text: 'ok' }] } }
   })
   on('tool.call', (_: unknown, e: { tool: string }) =>
-    e.tool === CARD_TOOL ? { result: opts.record ?? [{ type: 'text', text: RESULT }], text: RESULT } : { result: 'ok', text: 'ok' },
+    e.tool === CARD_TOOL ? { result: opts.record ?? [{ type: 'text', text: RESULT }], text: RESULT } : opts.shell && e.tool === 'Bash' ? { result: opts.shell, text: '' } : { result: 'ok', text: 'ok' },
   )
   return { calls, thread: () => calls.filter(c => c.server === 'hearthbot'), files }
 }
@@ -172,6 +172,34 @@ test('a turn that ends without a card and with open steps leaves the paused head
   await $.tool.call({ tool: CHECKLIST, text: 'Mods\n\n✓ a\n✓ b' } as any)
   await end($)
   expect(thread().at(-1)?.args.title).toBe('👉 ➜ ✋ Mods') // what it said before this turn
+})
+
+test('a command the app moved to the background keeps ⏳: no 👉 while tests run on (2026-12-31)', async ($, on) => {
+  const { thread } = engine(on, { title: '⏳ ➜ 🤖 Mods', shell: { stdout: '', backgroundTaskId: 'b1' } })
+  await startThread($)
+  await $.tool.call({ tool: CHECKLIST, text: '○ b' } as any)
+  await $.tool.call({ tool: 'Bash', command: 'npx vitest run', tool_use_id: 'toolu_1' } as any) // no run_in_background: it hit its timeout
+  await end($)
+  expect(thread()).toEqual([])
+  // Stopped: no notification ever comes, so the stop ends it.
+  await $.tool.call({ tool: 'TaskStop', task_id: 'b1' } as any)
+  await end($)
+  expect(thread().at(-1)?.args.title).toBe('👉 ➜ ✋ Mods')
+  // The next turn, whoever started it: Claude works again; background work keeps it that way at the end.
+  await $.turn.start({ text: '<task-notification>x</task-notification>', turnId: 't2' } as any)
+  expect(thread().at(-1)?.args.title).toBe('⏳ ➜ 🤖 Mods')
+  await $.tool.call({ tool: 'Bash', command: 'npx vitest run', run_in_background: true, tool_use_id: 'toolu_2' } as any)
+  await end($)
+  expect(thread().at(-1)?.args.title).toBe('⏳ ➜ 🤖 Mods')
+})
+
+test('resumedTitle and backgroundTaskId', () => {
+  expect(resumedTitle('👉 ➜ ✋ Mods')).toBe('⏳ ➜ 🤖 Mods')
+  expect(resumedTitle('👉 ➜ ❓ Mods')).toBeNull()
+  expect(resumedTitle('👉 ➜ 📦 Mods')).toBeNull()
+  expect(backgroundTaskId({ result: { stdout: '', backgroundTaskId: 'b1' } })).toBe('b1')
+  expect(backgroundTaskId({ result: 'ok' })).toBeNull()
+  expect(backgroundTaskId(undefined)).toBeNull()
 })
 
 test('open steps: a paused head the model set, and a card, both stand', async ($, on) => {

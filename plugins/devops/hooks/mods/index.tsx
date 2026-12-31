@@ -186,7 +186,7 @@ import { HOME_PANE, homeClosed, renderHome, toggleHome } from './home'
 import type { HomeCtx } from './home'
 import { readOptState, switchOff, switchOn } from './optout'
 import { SESSION_LIST_DENY, SESSION_LIST_TOOL, sessionListUnbounded } from './checks'
-import { hasOpenStep, pausedTitle, postedCardResult, unconfirmedCardResult, postThreadCard, recordThreadTitle, renameThread, statusOf, threadCardFrom, threadTitle, titleRequest, withStatus, withText } from './thread'
+import { backgroundTaskId, hasOpenStep, pausedTitle, resumedTitle, postedCardResult, unconfirmedCardResult, postThreadCard, recordThreadTitle, renameThread, statusOf, threadCardFrom, threadTitle, titleRequest, withStatus, withText } from './thread'
 import type { OptScope, OptState } from './optout'
 
 /** The switch popup: OFF form while devops is on (session / project / cancel), ON form while it is off. */
@@ -239,6 +239,8 @@ const hygiene = atom({ plugin: 'devops', key: 'hygiene' } as const, null as Hygi
 const ship = atom({ plugin: 'devops', key: 'ship' } as const, null as ShipView | null, { shape: 'ship-1' })
 // Background Bash runs by tool_use_id → start time, so their notification can say how long they ran.
 const shells = atom({ plugin: 'devops', key: 'shells' } as const, {} as Record<string, number>, { shape: 'shells-1' })
+// Their task ids → tool_use_id: TaskStop names the task id, and a stopped run sends no notification.
+const shellTasks = atom({ plugin: 'devops', key: 'shellTasks' } as const, {} as Record<string, string>, { shape: 'shell-tasks-1' })
 // The cleanup run: plan subagent → pane with Apply → apply subagent. Survives a reload ($.state).
 const IDLE: CleanupRun = { phase: 'idle', agentId: null, report: '', at: 0 }
 const cleanup = atom({ plugin: 'devops', key: 'cleanup' } as const, IDLE, { shape: 'cleanup-2' })
@@ -362,6 +364,8 @@ let titleBefore: string | null = null
 let titleBeforeWait: string | null = null
 // The thread's last progress checklist still has open steps; a posted card settles it.
 let stepsOpen = false
+/** The paused title the mod set itself: the next turn takes it back to ⏳. */
+let pausedByMod: string | null = null
 // The line under the prompt was drawn on this surface: the plain status line would only repeat it.
 let hintDrawn = false
 // The footer row (SessionMode) was drawn on a graphical surface: it carries the word and the usage, the band and PromptHint rely on it.
@@ -1585,7 +1589,8 @@ async function takeTitleRequest($: EngineInterface, contexts: readonly string[])
     if (!req) continue
     const before = await threadTitle($)
     if (!(await renameThread($, req.title))) return null
-    titleBefore = before
+    // Already back on ⏳ for this turn (titleResumes): what it said before that is the title to give back.
+    if (titleBefore === null || statusOf(before) !== '⏳') titleBefore = before
     return [...contexts.slice(0, i), req.rest, ...contexts.slice(i + 1)].filter(c => c.trim())
   }
   return null
@@ -1612,6 +1617,15 @@ async function titleGoesOn($: EngineInterface): Promise<void> {
   if ((await threadTitle($)) === withStatus(back, '👉')) await renameThread($, back)
 }
 
+/** A turn starts on a title the mod had paused: Claude works again, nothing waits for the person. */
+async function titleResumes($: EngineInterface): Promise<void> {
+  const was = pausedByMod
+  if (was === null) return
+  pausedByMod = null
+  const target = (await threadTitle($)) === was ? resumedTitle(was) : null
+  if (target && (await renameThread($, target))) titleBefore = was
+}
+
 /**
  * A main turn ended without a card: a ⏳ the mod set for it goes back, unless background work still runs. With steps
  * open on the thread's checklist it becomes the paused head instead: a bare or green title would read as finished (#1418).
@@ -1623,8 +1637,9 @@ async function giveTitleBack($: EngineInterface, limit: boolean): Promise<void> 
   if (Object.keys(await read($, shells)).length > 0 || (await read($, agents)).some(a => typeof a.endedAt !== 'number')) return
   const now = await threadTitle($)
   if (statusOf(now) !== '⏳') return
-  const target = stepsOpen ? pausedTitle(now, limit ? '🔋' : '✋') : statusOf(before) !== '⏳' ? before : null
-  if (target) await renameThread($, target)
+  const paused = stepsOpen ? pausedTitle(now, limit ? '🔋' : '✋') : null
+  const target = paused ?? (statusOf(before) !== '⏳' ? before : null)
+  if (target && (await renameThread($, target)) && paused) pausedByMod = paused
 }
 
 /** Posts a thread's card and its title head; the result the model reads then, or null when it has to post itself. */
@@ -1642,11 +1657,16 @@ async function postCard($: EngineInterface, text: string, record: unknown): Prom
   return withText(record, postedCardResult(text, c, renamed))
 }
 
-/** A background shell run (Bash, or PowerShell on Windows) starts: remember when, and whether it is a concept watcher. */
-async function noteShellStart($: EngineInterface, e: { tool_use_id?: string }): Promise<void> {
+/**
+ * A background shell run (Bash, or PowerShell on Windows) starts: remember when, and whether it is a concept watcher.
+ * A foreground call the app moved to the background at its timeout is one too: only its result says so.
+ */
+async function noteShellStart($: EngineInterface, e: { tool_use_id?: string }, result: unknown): Promise<void> {
   const id = e.tool_use_id
-  if (id && (e as { run_in_background?: boolean }).run_in_background === true && (await open($))) {
+  const taskId = backgroundTaskId(result)
+  if (id && ((e as { run_in_background?: boolean }).run_in_background === true || taskId) && (await open($))) {
     const now = await $.clock.now()
+    if (taskId) await update($, shellTasks, map => ({ ...Object.fromEntries(Object.entries(map).slice(-49)), [taskId]: id }))
     await update($, shells, map => {
       const keep = Object.entries(map).filter(([, t]) => now - t < 24 * 3600_000).slice(-49)
       return { ...Object.fromEntries(keep), [id]: now }
@@ -1805,12 +1825,21 @@ export const register: Register = on => {
   // C6 (close-out): a background shell run starts; remember when. The call is passed on unchanged.
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const result = await next(e)
-    await noteShellStart($, e)
+    await noteShellStart($, e, result)
     return result
   }).catch(($, e, next) => next(e)) // display only: a failure never changes the tool call
   on('tool.call', { tool: 'PowerShell' }, async ($, e, next) => {
     const result = await next(e)
-    await noteShellStart($, e)
+    await noteShellStart($, e, result)
+    return result
+  }).catch(($, e, next) => next(e)) // display only: a failure never changes the tool call
+
+  // A stopped run never sends a notification: it is over with the stop, or the title would claim work for a day.
+  on('tool.call', { tool: 'TaskStop' }, async ($, e, next) => {
+    const result = await next(e)
+    const task = String((e as { task_id?: unknown }).task_id || '')
+    const id = task && (await open($)) ? (await read($, shellTasks))[task] : undefined
+    if (id) await update($, shells, map => Object.fromEntries(Object.entries(map).filter(([k]) => k !== id)))
     return result
   }).catch(($, e, next) => next(e)) // display only: a failure never changes the tool call
 
@@ -1825,6 +1854,7 @@ export const register: Register = on => {
         await update($, inThread, () => true)
         await refreshStatus($).catch(() => undefined)
       }
+      if ((e.text || '').trim()) await titleResumes($)
       if (startsTypedTurn(e as { text?: string; isMeta?: unknown; origin?: { kind?: string } | null })) {
         if ((await read($, card)) !== null) await persistCard($, null)
         await update($, card, () => null)

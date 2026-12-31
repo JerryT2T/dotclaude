@@ -153,6 +153,19 @@ export function pausedTitle(title: string | null | undefined, icon = '✋'): str
   return m ? `${m[1] || ''}👉 ➜ ${icon} ${m[4]}` : null
 }
 
+/** The working head for a paused title (`👉 ➜ ✋ X` → `⏳ ➜ 🤖 X`); null for any other. */
+export function resumedTitle(title: string | null | undefined): string | null {
+  const m = HEAD_RE.exec(title || '')
+  return m && m[2] === '👉' && /^\s*➜\s*(?:✋|🔋)\s+$/u.test(m[3]) ? `${m[1] || ''}⏳ ➜ 🤖 ${m[4]}` : null
+}
+
+/** The task id of a shell call that runs on in the background (asked for, or moved there at its timeout); null else. */
+export function backgroundTaskId(result: unknown): string | null {
+  const rec = (result as { result?: { backgroundTaskId?: unknown } } | null | undefined)?.result
+  const id = rec && typeof rec === 'object' ? rec.backgroundTaskId : null
+  return typeof id === 'string' && id ? id : null
+}
+
 /** Whether a progress checklist still has a step in progress (✱) or not started (○). */
 export function hasOpenStep(checklist: unknown): boolean {
   return typeof checklist === 'string' && /^\s*[✱○]/mu.test(checklist)
