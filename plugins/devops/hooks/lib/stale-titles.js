@@ -1,6 +1,6 @@
 /**
  * @module stale-titles
- * @version 0.7.0
+ * @version 0.8.0
  * @description Finds sessions whose sidebar title still says ⏳ although no
  *   Claude process works on them any more — left behind when the Desktop app
  *   or Claude Code crashed or was quit mid-turn, so no Stop hook (F5) could
@@ -42,6 +42,9 @@
  *   while the governor queue still holds that session's deferral — the
  *   watcher resumes an ended session once its command can run. With no
  *   deferral left nothing watches any more: Interrupted, like a ⏳ title.
+ *
+ *   0.8.0 (#1472): a session whose transcript ended before the last boot was
+ *   killed by the reboot: `👉 ➜ 💻`, not Interrupted, so the title says why.
  */
 
 const fs = require('fs');
@@ -49,7 +52,7 @@ const os = require('os');
 const conceptState = require('./concept-state');
 const path = require('path');
 const {
-  STATUS, INTERRUPTED_PREFIX, LIMIT_PREFIX, CONCEPT_PREFIX, CONCEPT_WORKING_PREFIX, CONCEPT_OFFLINE_PREFIX,
+  STATUS, INTERRUPTED_PREFIX, LIMIT_PREFIX, CONCEPT_PREFIX, CONCEPT_WORKING_PREFIX, CONCEPT_OFFLINE_PREFIX, REBOOT_PREFIX,
   stripPrefixes, classify, startsWithPrefix, SUB_MARK,
 } = require('./title-scheme');
 
@@ -123,6 +126,11 @@ function limitFor(title) {
   const rest = stripPrefixes(core).trim();
   if (!rest) return null;
   return (core === title ? '' : SUB_MARK + ' ') + LIMIT_PREFIX + rest;
+}
+
+/** An Interrupted title as the Reboot one (a sub marker kept); any other title unchanged. */
+function rebootFor(next) {
+  return typeof next === 'string' ? next.replace(INTERRUPTED_PREFIX, REBOOT_PREFIX) : next;
 }
 
 /** True when the transcript's newest answer is Claude Code's own "limit hit" record. */
@@ -231,9 +239,10 @@ function bridgeAlive(roots, { registryDir, bootMs, port = 0, isAlive = pidAlive 
  * whose bridge is gone.
  *
  * @param {{ root?: string, governorDir?: string|null, selfId?: string,
- *   now?: number, idleMs?: number, seen?: Record<string, number>,
+ *   now?: number, idleMs?: number, bootMs?: number, seen?: Record<string, number>,
  *   bridge?: { registryDir?: string, bootMs?: number, tmpDir?: string,
  *     isAlive?: (pid: number) => boolean } }} [o]
+ *   `bootMs` is the start of this boot (default: from the OS uptime).
  *   `seen` maps session id → transcript mtime already reported; an unchanged
  *   one is skipped so every session start does not repeat the sweep.
  *   `pending` maps session id → kept title (lib/title-pending); `dropPending`
@@ -245,6 +254,7 @@ function findStaleTitles({
   governorDir = path.join(os.homedir(), '.claude', 'governor', 'sessions'),
   selfId = '', now = Date.now(), idleMs = IDLE_MS, seen = {}, bridge = {},
   pending = {}, dropPending = () => {},
+  bootMs = Number.isFinite(bridge.bootMs) ? bridge.bootMs : now - os.uptime() * 1000,
   queueDir = governorDir ? path.join(path.dirname(governorDir), 'queue') : null,
 } = {}) {
   const newest = new Map();
@@ -305,7 +315,8 @@ function findStaleTitles({
     // transcript holds no open work (a dev server does not count) is handed on.
     // Open work protects the title only while the transcript still pulses (pulse-ttl).
     if (governorAlive(sessionId, governorDir) && (now - tm < LIVE_IDLE_MS || (!noOpenWork(jsonl) && !isPulseStale(tm, now, OPEN_WORK_PULSE_TTL_MS)))) continue;
-    out.push({ sessionId, title, next, mtimeMs: tm, jsonl });
+    // Its last sign of life is older than this boot: the reboot ended it, and the title says so.
+    out.push({ sessionId, title, next: tm < bootMs ? rebootFor(next) : next, mtimeMs: tm, jsonl });
   }
   return out.sort((a, b) => b.mtimeMs - a.mtimeMs);
 }
@@ -333,4 +344,4 @@ function stillStale(stale, { bridge = {} } = {}) {
   });
 }
 
-module.exports = { findStaleTitles, stillStale, interruptedFor, loadWaitFor, limitFor, offlineFor, bridgeAlive, conceptRoots, transcriptCwd, IDLE_MS, LIVE_IDLE_MS };
+module.exports = { findStaleTitles, stillStale, interruptedFor, loadWaitFor, limitFor, offlineFor, rebootFor, bridgeAlive, conceptRoots, transcriptCwd, IDLE_MS, LIVE_IDLE_MS };

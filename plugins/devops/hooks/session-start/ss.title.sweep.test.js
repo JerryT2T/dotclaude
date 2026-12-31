@@ -26,7 +26,7 @@ function session(slug, id, title, ageMin, { sidecarAgeMin = ageMin } = {}) {
   fs.utimesSync(jsonl, at(ageMin), at(ageMin));
 }
 
-const find = (o = {}) => findStaleTitles({ root, governorDir: gov, now: NOW, ...o });
+const find = (o = {}) => findStaleTitles({ root, governorDir: gov, now: NOW, ...(o.bridge ? {} : { bootMs: 0 }), ...o });
 
 beforeEach(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), "title-sweep-"));
@@ -74,6 +74,18 @@ describe("findStaleTitles", () => {
     session("C--r-app", "self", "⏳ ➜ 🤖 Me", 30);
     expect(find({ selfId: "self" }).map((s) => [s.sessionId, s.next]))
       .toEqual([["aaa", "👉 ➜ ⚡ Crashed work"]]);
+  });
+
+  test("#1472: a session whose transcript ends before the last boot reads Reboot, not Interrupted", () => {
+    session("C--r-app", "cut", "⏳ ➜ 🤖🤖🤖 Testkette", 22 * 60);
+    session("C--r-app", "sub", "🔗 🧘 ➜ 🤖 Wartet", 22 * 60);
+    session("C--r-app", "crash", "⏳ ➜ 🤖 Nach dem Start", 10);
+    session("C--r-app", "done", "🟩 ➜ 📦 Fertig", 22 * 60);
+    expect(Object.fromEntries(find({ bootMs: NOW - 60 * MIN }).map((s) => [s.sessionId, s.next]))).toEqual({
+      cut: "👉 ➜ 💻 Testkette",
+      sub: "🔗 👉 ➜ 💻 Wartet",
+      crash: "👉 ➜ ⚡ Nach dem Start",
+    });
   });
 
   test("a live governor pid keeps the session (process still there)", () => {

@@ -185,7 +185,10 @@ hook, so its ⏳ title survives. `ss.title.sweep` (SessionStart of the next sess
 the user starts) finds sessions whose `custom-title.json` sidecar says ⏳, whose
 transcript has been idle ≥ 2 min and whose governor pid is gone, and hands Claude
 the exact old → new titles; Claude renames the ones `list_sessions` reports
-`isRunning:false` to `👉 ➜ ⚡ <title>` — every ⏳ form. A concept
+`isRunning:false` to `👉 ➜ ⚡ <title>` — every ⏳ form. A transcript that ends
+before the last boot was cut by the reboot: `👉 ➜ 💻 <title>` instead (#1472). When
+that session's last card named background work as running, `ss.lost.work` has its
+first answer after the resume open with what was lost and how far it had got. A concept
 title (`👉 ➜ 🧭` or `⏳ ➜ 🧭`) whose bridge is gone becomes
 `🔴 ➜ 🧭 <title>` instead, also without a crash of the session itself:
 the bridge counts as alive only when `~/.claude/concept-bridges/<port>.json` names

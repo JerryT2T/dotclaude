@@ -81,6 +81,9 @@
         "ss.run.task"
       ],
       [
+        "ss.lost.work"
+      ],
+      [
         "ss.concept.resume"
       ],
       [
@@ -473,6 +476,7 @@
       "hooks/lib/knowledge-anchor.js"
     ],
     "ss.routines.check": [
+      "scripts/disk-space.js",
       "scripts/home-backup.js",
       "scripts/secret-inventory.js",
       "scripts/web-guide-ping.js",
@@ -485,6 +489,7 @@
       "hooks/lib/knowledge-anchor.js"
     ],
     "post.secrets.inventory": [
+      "scripts/disk-space.js",
       "scripts/secret-inventory.js",
       "scripts/wip-watch.js"
     ],
