@@ -1,7 +1,7 @@
 'use strict';
 /**
  * @module bare-python-match
- * @version 0.1.0
+ * @version 0.2.0
  * @plugin devops
  * @description Pure matcher for pre.waitloop.guard: a `python` / `python3` / `py`
  *   call that has nothing to run and no input.
@@ -14,7 +14,8 @@
  *   Fine: a script, `-c`, `-m`, a version / help flag, `py -0` / `--list`, a
  *   pipe, a here-doc or here-string with content, a real file as stdin, a
  *   `timeout N` in front, `PYTHON_BASIC_REPL=…` (that prompt does end). What
- *   cannot be read counts as fine.
+ *   cannot be read counts as fine: a word that is no call (a PowerShell string, an
+ *   array element, a regex, a `case` or `switch` arm) and the body of a function.
  */
 
 const { scanShell, commandsOf } = require('./shell-scan');
@@ -26,6 +27,7 @@ const ASSIGNMENT = /^[A-Za-z_]\w*=/;
 const RUNS = /^-[bBdEiIOPqRsSuvx]*[cmVh?]/;
 const TAKES_VALUE = /^-[bBdEiIOPqRsSuvx]*[WX]$/;
 const MAX_DEPTH = 4;
+const LOOK_BACK = 5000;
 
 /** Do the arguments leave Python with nothing but its stdin? */
 function readsStdin(args, launcher) {
@@ -47,16 +49,41 @@ function stdinFile(text) {
   return m ? m[1].replace(/^["']|["']$/g, '') : null;
 }
 
+/** Offset of the bracket that is still open at `at`, or -1. Looks back a bounded stretch and knows no quotes. */
+function openBefore(src, at, open, close) {
+  let depth = 0;
+  for (let i = at - 1, stop = Math.max(0, at - LOOK_BACK); i >= stop; i--) {
+    if (src[i] === close) depth++;
+    else if (src[i] === open && depth-- === 0) return i;
+  }
+  return -1;
+}
+
+/** Text the scanner cuts out as a command although the shell does not run it there. */
+function isNoCall(cmd, src, bare, shell) {
+  const start = cmd.a + /^\s*/.exec(src.slice(cmd.a, cmd.b))[0].length;
+  const rest = src.slice(cmd.b, cmd.b + 200);
+  if (shell === 'powershell') {
+    if (/["']/.test(src[start]) && !/(?:^|[^&])&\s*$/.test(cmd.before)) return true; // a string, run only by `&`
+    return bare && /^\s*\{/.test(rest); // switch arm
+  }
+  const paren = openBefore(src, start, '(', ')');
+  if (paren > 0 && (/[^\s;&|({$<>`"]/.test(src[paren - 1]) || /=~\s*$/.test(src.slice(Math.max(0, paren - 20), paren)))) return true; // array, regex, glob
+  if (paren < 0 && bare && /^\s*(?:\|[^\s|;&()]+\s*)*\)/.test(rest)) return true; // case arm
+  const brace = openBefore(src, start, '{', '}');
+  return brace > 0 && /(?:\(\s*\)|\bfunction\s+[\w-]+)\s*$/.test(src.slice(Math.max(0, brace - 200), brace)); // who calls it may pipe
+}
+
 function hasInput(cmd, src) {
   if (cmd.herestrings.length) return true;
   if (cmd.heredocs.length) return cmd.heredocs.some((h) => h.bodyStart < 0 || /\S/.test(src.slice(h.bodyStart, h.bodyEnd)));
   const text = src.slice(cmd.a, cmd.b);
-  if (/<\(/.test(text) || /<&/.test(text)) return true;
+  if (/<\(/.test(text) || /<&/.test(text) || (/<\s*$/.test(text) && src[cmd.b] === '(')) return true;
   const file = stdinFile(text);
   return file !== null && !/^(?:\/dev\/null|nul)$/i.test(file);
 }
 
-function scan(unit, src, found, depth) {
+function scan(unit, src, found, depth, shell) {
   let piped = false; // inside `… | { … }` / `… | while …` every command may read the pipe
   for (const cmd of commandsOf(unit)) {
     const seps = cmd.before.replace(/\|\|/g, '');
@@ -66,10 +93,10 @@ function scan(unit, src, found, depth) {
     while (i < words.length && (LEADING.has(words[i]) || (ASSIGNMENT.test(words[i]) && !/^PYTHON_BASIC_REPL=./.test(words[i])))) i++;
     if (/\|&?\s*[({]/.test(seps) || (fromPipe && i > 0)) piped = true;
     const name = String(words[i] || '').split(/[\\/]/).pop();
-    if (PYTHON.test(name) && !fromPipe && !piped && readsStdin(words.slice(i + 1), /^py(?:\.exe)?$/i.test(name)) && !hasInput(cmd, src)) {
+    if (PYTHON.test(name) && !fromPipe && !piped && readsStdin(words.slice(i + 1), /^py(?:\.exe)?$/i.test(name)) && !hasInput(cmd, src) && !isNoCall(cmd, src, i === words.length - 1, shell)) {
       found.push(src.slice(cmd.a, cmd.b).replace(/\s+/g, ' ').trim());
     }
-    if (depth < MAX_DEPTH) for (const s of cmd.subs) scan(s, src, found, depth + 1);
+    if (depth < MAX_DEPTH) for (const s of cmd.subs) scan(s, src, found, depth + 1, shell);
   }
 }
 
@@ -81,7 +108,7 @@ function scan(unit, src, found, depth) {
 function findBarePython(command, shell = 'bash') {
   const src = String(command || '');
   const found = [];
-  scan(scanShell(src, shell), src, found, 0);
+  scan(scanShell(src, shell), src, found, 0, shell);
   return found;
 }
 

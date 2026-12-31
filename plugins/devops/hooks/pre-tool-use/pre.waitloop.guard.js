@@ -45,8 +45,11 @@ function message(found) {
 function pythonMessage(found) {
   return `[wait-loop] Not started. Python has no script and no input here:\n${found.slice(0, 3).map((c) => `- ${c.slice(0, 120)}`).join('\n')}\n`
     + 'On Windows that opens an interactive prompt which never ends and holds a CPU core; the tool timeout only moves it to the background.\n'
-    + "Give it something to run: python -c '…', a script file, a pipe (printf '…' | python -) or a here-doc that is not empty.";
+    + "Give it something to run: python -c '…', a script file, a pipe (printf '…' | python -) or a here-doc that is not empty.\n"
+    + 'No Python call at all, only a word this check misread? Put DEVOPS_ALLOW_UNBOUNDED_LOOP=1 into the command, as a comment.';
 }
+
+const bypassed = (command) => process.env.DEVOPS_ALLOW_UNBOUNDED_LOOP === '1' || require('../lib/wait-loop-match').hasBypass(command);
 
 /**
  * @param {object} hook parsed payload
@@ -60,12 +63,11 @@ function main(hook, opts = {}) {
   if ((opts.platform || process.platform) === 'win32' && /\bpy(?:thon|\b)/i.test(command)) {
     const { findBarePython } = require('../lib/bare-python-match');
     const bare = findBarePython(command, hook.tool_name === 'PowerShell' ? 'powershell' : 'bash');
-    if (bare.length) return { block: pythonMessage(bare) };
+    if (bare.length && !bypassed(command)) return { block: pythonMessage(bare) };
   }
   if (hook.tool_name !== 'Bash') return null;
-  if (!/\b(?:while|until)\b/.test(command)) return null;
-  const { findWaitLoops, hasBypass } = require('../lib/wait-loop-match');
-  if (process.env.DEVOPS_ALLOW_UNBOUNDED_LOOP === '1' || hasBypass(command)) return null;
+  if (!/\b(?:while|until)\b/.test(command) || bypassed(command)) return null;
+  const { findWaitLoops } = require('../lib/wait-loop-match');
   const found = findWaitLoops(command);
   return found.length ? { block: message(found) } : null;
 }

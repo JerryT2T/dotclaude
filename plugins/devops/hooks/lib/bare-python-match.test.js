@@ -57,6 +57,43 @@ describe("findBarePython (#1463)", () => {
     expect(findBarePython(cmd)).toEqual([]);
   });
 
+  test.each([
+    "case $x in\nnode) a;;\npython) b;;\nesac",
+    "case $x in a) ;; python|node) b;; esac",
+    "PY=(python3)",
+    "PY=(py -3)",
+    "PY=(\n  python3\n  node\n)",
+    "[[ $n =~ ^(python|node)$ ]]",
+    "[[ $n =~ (python) ]]",
+    "python - < <(cat a)",
+    "run() { python -; }; cat a | run",
+    "function run { python -; }",
+  ])("no call, or input that cannot be read: %s", (cmd) => {
+    expect(findBarePython(cmd)).toEqual([]);
+  });
+
+  test.each(["(python -)", "(cd x && python)", "python | tail", "a=(1 2); python -"])("still a call: %s", (cmd) => {
+    expect(findBarePython(cmd)).toHaveLength(1);
+  });
+
+  test.each([
+    "Where-Object { $_.Name.Contains('python') }",
+    '$n.StartsWith("python")',
+    "[regex]::Escape('python')",
+    "Join-Path $d ('python.exe')",
+    "switch ($x) { 'python' { 1 } }",
+    "switch ($x) { python { 1 } }",
+    "foreach ($c in @('python')) { $c }",
+    "@(\n  'python'\n  'node'\n)",
+  ])("PowerShell text, no call: %s", (cmd) => {
+    expect(findBarePython(cmd, "powershell")).toEqual([]);
+  });
+
+  test("PowerShell: `&` runs a quoted path", () => {
+    expect(findBarePython("& 'C:/Python/python.exe' -", "powershell")).toHaveLength(1);
+    expect(findBarePython("cd x; & 'python'", "powershell")).toHaveLength(1);
+  });
+
   test("PowerShell: a here-string piped in is input, a bare call is not", () => {
     expect(findBarePython("@'\nprint(1)\n'@ | python -", "powershell")).toEqual([]);
     expect(findBarePython("& python -", "powershell")).toHaveLength(1);
