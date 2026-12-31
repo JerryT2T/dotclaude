@@ -423,24 +423,30 @@
     "*,*::before,*::after{box-sizing:border-box;--v:#6ea8ff;--c:#67e8f9;--a:#ffb454;--g:#5eead4;--ink:#e8f1ff;--dim:#9db2d8;--deep:#070c1a;--line:rgba(120,190,255,.28)}",
     ".fab,.panel{pointer-events:auto;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:14px;color:var(--ink);overflow-wrap:anywhere}",
     ".fab{position:fixed;width:56px;height:56px;border-radius:50%;background:#12306e;color:#fff;",
-    "  display:flex;align-items:center;justify-content:center;border:3px solid var(--v);box-shadow:0 8px 24px rgba(2,6,20,.45);",
+    "  display:flex;align-items:center;justify-content:center;border:0;--k:var(--v);box-shadow:0 8px 24px rgba(2,6,20,.45),0 0 24px var(--k);",
     "  cursor:grab;touch-action:none;font-weight:700;padding:0}",
-    ".fab.you{border-color:var(--a);background:#4a3108}",
+    ".fab::before{content:'';position:absolute;inset:0;border-radius:50%;border:4px solid color-mix(in srgb,var(--k) 45%,transparent);",
+    "  border-top-color:var(--k);border-right-color:var(--k);animation:wgs 2.2s linear infinite}",
+    ".fab.you{--k:var(--a);background:#4a3108}",
     ".fab-icon{display:flex;align-items:center;justify-content:center;pointer-events:none}",
     ".badge{position:absolute;top:-9px;right:-9px;z-index:1;background:var(--deep);color:#fff;border-radius:11px;font-size:12px;line-height:22px;font-weight:700;padding:0 7px}",
     // The card. Its glowing rim is .halo, one element for both faces: it grows and shrinks between them.
     ".panel,.work{position:fixed;width:360px;max-width:calc(100vw - 16px);border-radius:22px 5px;corner-shape:bevel;",
-    "  background:linear-gradient(170deg,#12244c,#0a1226 60%)}",
+    "  background:linear-gradient(160deg,rgba(38,98,200,.4),transparent 45%),linear-gradient(340deg,rgba(20,110,140,.28),transparent 40%),#070c1a}",
     ".panel{max-height:70vh;overflow:auto;display:flex;flex-direction:column;scrollbar-width:thin;scrollbar-color:#38558c transparent}",
     ".panel::-webkit-scrollbar{width:8px}",
     ".panel::-webkit-scrollbar-thumb{background:#38558c;border-radius:4px}",
     ".panel::-webkit-scrollbar-track{background:transparent}",
     ".halo{--k:var(--v);position:fixed;margin:-2px;border-radius:23px 6px;corner-shape:bevel;overflow:hidden;pointer-events:none;",
-    "  background:var(--k);box-shadow:0 14px 40px rgba(2,6,20,.5),0 0 18px color-mix(in srgb,var(--k) 35%,transparent)}",
+    "  background:var(--k);box-shadow:0 14px 44px rgba(2,6,20,.55),0 0 28px color-mix(in srgb,var(--k) 60%,transparent)}",
     ".halo[hidden]{display:none}",
     ".halo.you{--k:var(--a)}",
     ".halo.ok{--k:var(--g)}",
+    ".halo::before{content:'';position:absolute;left:50%;top:50%;width:1100px;height:1100px;margin:-550px;",
+    "  background:conic-gradient(var(--k),#1b3a78 18%,#1b3a78 38%,var(--c) 50%,#1b3a78 62%,#1b3a78 82%,var(--k));animation:wgs 5s linear infinite}",
+    ".halo.you::before{background:conic-gradient(var(--a),#7a4f12 25%,#ffe9c7 50%,#7a4f12 75%,var(--a))}",
     ".halo.still{--k:#54709f}",
+    ".halo.still::before{display:none}",
     ".halo[data-morph='1']{transition:width .38s cubic-bezier(.2,.9,.2,1),height .38s cubic-bezier(.2,.9,.2,1),right .38s,bottom .38s}",
     ".work[data-in='1'],.panel[data-in='1']{animation:wgi .42s cubic-bezier(.2,.9,.2,1)}",
     "@keyframes wgi{0%{opacity:0;transform:scaleY(.06);filter:brightness(3)}55%{opacity:1;filter:brightness(1.7)}100%{transform:none;filter:none}}",
@@ -478,7 +484,8 @@
     "button.btn{font:inherit;border:1px solid transparent;border-radius:10px 3px;corner-shape:bevel;padding:10px 16px;font-size:15px;cursor:pointer;color:var(--ink)}",
     // button.btn outranks .chipbtn — the copy button keeps its compact size.
     "button.btn.chipbtn{padding:4px 8px;font-size:12px;border-radius:7px 2px}",
-    "button.btn.primary{background:#1f66e5;color:#fff;font-weight:700}",
+    "button.btn.primary{background:linear-gradient(120deg,#1f66e5,#0e7aa0);color:#fff;font-weight:700}",
+    "button.btn.primary:not(:disabled){box-shadow:0 0 18px rgba(40,130,255,.6)}",
     "button.btn.secondary,button.btn.chipbtn{background:rgba(110,168,255,.16)}",
     "button.btn.danger{background:#b91c1c;color:#fff}",
     "button.btn:disabled{opacity:.5;cursor:not-allowed}",
@@ -504,40 +511,68 @@
     ".status{font-size:13px;color:var(--dim);display:flex;align-items:center;gap:8px;padding:0 18px 16px}",
     ".spin{flex:none;width:12px;height:12px;border-radius:50%;border:2px solid #22365f;border-top-color:var(--c);animation:wgs .8s linear infinite}",
     "@keyframes wgs{to{transform:rotate(360deg)}}",
-    // The core: Claude's sign of life. One ring turns, the nucleus beats; at the person's turn it calls.
-    ".orb{--k:var(--v);position:relative;width:var(--s,44px);height:var(--s,44px);flex:none}",
+    // The core: Claude's sign of life. Rings turn, the nucleus beats, a satellite orbits.
+    ".orb{--k:var(--v);position:relative;width:var(--s,64px);height:var(--s,64px);flex:none}",
     ".orb i{position:absolute;inset:0;border-radius:50%;border:3px solid transparent}",
-    ".orb .r1{border-color:color-mix(in srgb,var(--k) 25%,transparent);border-top-color:var(--k);animation:wgs 1.7s linear infinite}",
-    ".orb .core{position:absolute;inset:28%;border-radius:50%;background:var(--k);animation:wgc 2s ease-in-out infinite}",
-    "@keyframes wgc{50%{transform:scale(1.18);opacity:.8}}",
+    ".orb .r1{inset:6%;border-top-color:var(--c);border-bottom-color:var(--c);filter:drop-shadow(0 0 4px var(--c));animation:wgs 1.7s linear infinite}",
+    ".orb .r2{inset:20%;border-left-color:var(--k);border-right-color:var(--k);animation:wgs 2.6s linear infinite reverse}",
+    ".orb .r3{inset:-5%;border:1px solid color-mix(in srgb,var(--k) 45%,transparent);animation:wgs 6s linear infinite}",
+    ".orb .r3::after{content:'';position:absolute;left:50%;top:-4px;width:7px;height:7px;margin-left:-3px;border-radius:50%;background:#fff;box-shadow:0 0 10px 3px var(--c)}",
+    ".orb .core{position:absolute;inset:33%;border-radius:50%;",
+    "  background:radial-gradient(circle,#fff,var(--k) 60%);box-shadow:0 0 18px 4px var(--k);animation:wgc 1.5s ease-in-out infinite}",
+    "@keyframes wgc{50%{transform:scale(1.25);opacity:.75}}",
+    // At the person's turn it calls: two waves, nothing that turns.
     ".orb.you{--k:var(--a)}",
-    ".orb.you .core{animation:none}",
-    ".orb.you .r1{border-color:var(--a);animation:wgping 2.2s ease-out infinite}",
+    ".orb.you .core{inset:26%;box-shadow:0 0 12px 2px var(--a)}",
+    ".orb.you .r1{inset:0;border-color:var(--a);filter:none;animation:wgping 1.8s ease-out infinite}",
+    ".orb.you .r2{display:none}",
+    ".orb.you .r3{inset:0;border:3px solid var(--a);animation:wgping 1.8s .9s ease-out infinite}",
+    ".orb.you .r3::after,.orb.ok .r3::after{display:none}",
     "@keyframes wgping{0%{transform:scale(.45);opacity:1}100%{transform:scale(1.25);opacity:0}}",
     ".orb.ok{--k:var(--g)}",
-    ".orb.ok .core{inset:0;display:flex;align-items:center;justify-content:center;background:#0f766e;color:#fff;font-size:calc(var(--s,44px)*.55);font-weight:700;animation:none}",
-    ".orb.ok .r1{border-color:var(--g);animation:wgping 1.6s ease-out 2 forwards}",
+    ".orb.ok .core{inset:0;display:flex;align-items:center;justify-content:center;background:#0f766e;color:#fff;font-size:calc(var(--s,64px)*.55);font-weight:700;animation:none}",
+    ".orb.ok .r2{display:none}",
+    ".orb.ok .r1,.orb.ok .r3{inset:0;border:3px solid var(--g);animation:wgping 1.6s ease-out 2 forwards}",
+    ".orb.ok .r3{animation-delay:.35s}",
     ".orb .spark{inset:auto;left:50%;top:50%;width:4px;height:4px;margin:-2px;border:0;background:var(--h,#fff);animation:wgx .9s cubic-bezier(.1,.7,.3,1) forwards}",
-    "@keyframes wgx{from{transform:rotate(var(--r)) translateX(10px)}to{transform:rotate(var(--r)) translateX(58px) scale(.2);opacity:0}}",
-    // Progress is one unit: a bar with a piece per step (amber = the person's), and right under it the
-    // one line that says how long and how far.
-    ".track{margin:2px 0 16px}",
-    ".route{display:flex;gap:3px;height:8px;border-radius:4px;overflow:hidden}",
-    ".route>span{position:relative;flex:1;background:#2a3d69;overflow:hidden}",
-    ".route>.you{background:#6b4a17}",
-    ".route>.ok{background:var(--c)}",
-    ".route>.you.ok,.route>.you.on{background:var(--a)}",
-    ".route i{position:absolute;inset:0;background:var(--c);transform-origin:0 0;transform:scaleX(.05);transition:transform 1s linear}",
-    ".cap{display:flex;justify-content:space-between;gap:12px;margin:7px 0 0;font-size:13px;line-height:1.4;color:var(--dim)}",
-    ".cap b{flex:none;margin-left:auto;font-weight:600;color:var(--ink)}",
+    "@keyframes wgx{from{transform:rotate(var(--r)) translateX(10px)}to{transform:rotate(var(--r)) translateX(74px) scale(.2);opacity:0}}",
+    // Progress is one unit: a conduit with a node per step (a diamond where the person comes in, light
+    // running to where we are) and, hanging on its two ends, how far and how long.
+    ".track{margin:4px 0 16px}",
+    ".route{display:flex;align-items:center}",
+    ".route>span{position:relative;flex:1;height:18px}",
+    ".route>span::before{content:'';position:absolute;left:0;right:0;top:7px;height:4px;background:#23365f}",
+    ".route>span::after{content:'';position:absolute;right:0;top:3px;width:12px;height:12px;border-radius:50%;background:#0f1b38;border:3px solid #54709f}",
+    ".route>.you::after{border-radius:1px;border-color:#b9803a;transform:rotate(45deg)}",
+    ".route>.ok::before,.route i{background:linear-gradient(90deg,var(--v),var(--c));box-shadow:0 0 10px var(--c)}",
+    ".route>.ok::after{background:#eafdff;border-color:var(--c);box-shadow:0 0 12px 1px var(--c)}",
+    ".route>.you.ok::after,.route>.you.on::after{background:#ffe9c7;border-color:var(--a);box-shadow:0 0 14px 2px var(--a)}",
+    ".route>.you.on::after{animation:wgd 1.1s ease-in-out infinite}",
+    ".route>.you.on::before{background:linear-gradient(90deg,var(--c),var(--a));box-shadow:0 0 10px var(--a)}",
+    ".route.many>span:not(.you)::after{display:none}",
+    ".route i{position:absolute;left:0;right:0;top:7px;height:4px;transform-origin:0 0;transform:scaleX(.05);transition:transform 1s linear}",
+    ".route u{position:absolute;left:0;right:0;top:4px;height:10px;animation:wgb 1.5s cubic-bezier(.5,0,.4,1) infinite}",
+    ".route u::after{content:'';position:absolute;left:-5px;width:10px;height:10px;border-radius:50%;background:#fff;box-shadow:0 0 14px 5px var(--c)}",
+    "@keyframes wgb{0%{transform:none;opacity:0}15%,80%{opacity:1}100%{transform:translateX(100%);opacity:0}}",
+    "@keyframes wgd{50%{transform:rotate(45deg) scale(1.3)}}",
+    ".read{display:flex;align-items:baseline;gap:8px;margin:8px 0 0;font-size:12px;color:var(--dim)}",
+    ".read b{font:700 28px/1 ui-monospace,Consolas,monospace;letter-spacing:-.03em;white-space:nowrap;color:#d8fbff;text-shadow:0 0 16px var(--c)}",
+    ".read .to{margin-left:auto;text-align:right}",
+    ".read .to+b{color:#ffc87d;text-shadow:0 0 16px var(--a)}",
+    ".panel .read b{font-size:22px}",
     // Claude at work: no panel, nothing to click but "Anhalten". The box itself lets every click through.
     ".work{pointer-events:none;color:var(--ink);padding:18px;display:flex;flex-wrap:wrap;gap:0 14px;",
     "  font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:14px;line-height:1.4;overflow-wrap:anywhere}",
     ".work .main{flex:1;min-width:0}",
-    ".work .now{font-size:17px;line-height:1.3;font-weight:700;margin:0}",
-    ".work .track{margin:14px 0 0}",
+    ".work .now{font-size:18px;line-height:1.3;font-weight:700;margin:0}",
+    ".work .track{margin:16px 0 0}",
     ".work>:not(.orb,.main){flex:1 0 100%}",
-    ".work .k{margin:0;font-size:13px;font-weight:600;color:var(--c);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+    ".work .k{margin:0 0 2px;font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--c);text-shadow:0 0 12px;",
+    "  padding-left:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+    ".work .k::before{content:'';display:inline-block;width:8px;height:8px;margin:0 9px 1px 0;background:currentColor;transform:rotate(45deg);box-shadow:0 0 10px currentColor}",
+    // A new line writes itself in behind a point of light.
+    ".work .d{display:inline-block;animation:wgw .5s steps(22) both}",
+    "@keyframes wgw{from{clip-path:inset(0 100% 0 0);text-shadow:0 0 14px var(--c)}to{clip-path:inset(0 -2px 0 0)}}",
     // The states differ in colour and tempo, not only in the word.
     ".work.sent .k,.work.sent .now{color:var(--g)}",
     ".work.sent .orb{--k:var(--g)}",
@@ -546,20 +581,25 @@
     ".work.think .core{animation-duration:3.2s}",
     ".work.busy .k{color:#fff}",
     ".work.busy .r1{animation-duration:.7s}",
+    ".work.busy .r2{animation-duration:1.1s}",
     ".work.still .k{color:var(--a)}",
     ".work .left{color:var(--dim);margin:2px 0 0}",
+    ".work .track+.left{margin-top:10px}",
     ".work .say{color:var(--dim);margin:2px 0 0}",
     ".work .say:empty{display:none}",
     ".work .end{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:12px}",
-    ".brand{flex:none;margin-left:auto;font-size:12px;font-weight:600;color:var(--v)}",
+    ".brand{flex:none;margin-left:auto;font-size:12px;font-weight:700;letter-spacing:.1em;color:var(--v)}",
     ".head .brand{margin:0}",
     ".work button.btn{pointer-events:auto;padding:7px 14px;font-size:14px}",
     ".work.still .orb{filter:grayscale(1) brightness(.75)}",
-    ".work.still .orb *{animation:none}",
+    ".work.still .orb *,.work.still .route u{animation:none}",
+    ".work.still .route u{display:none}",
+    ".work.still .read b{color:var(--dim);text-shadow:none}",
     // What Claude got done, large, the moment the person looks at the page. The button fills as the time runs.
     ".panel.recap{width:460px;padding:28px 28px 24px}",
     ".recap .top{display:flex;align-items:center;gap:16px;margin:0 0 18px}",
-    ".recap .top .t{flex:1;font-size:24px;margin:0}",
+    ".recap .top .t{flex:1;font-size:24px;margin:0;text-shadow:0 0 22px var(--g)}",
+    ".recap .orb .core{box-shadow:0 0 26px 2px var(--g)}",
     ".recap ul{list-style:none;margin:0 0 22px;padding:0;display:flex;flex-direction:column;gap:10px;font-size:18px;line-height:1.35}",
     ".recap li{display:flex;gap:12px}",
     ".recap li::before{content:'✓';color:var(--g);font-weight:700}",
@@ -586,9 +626,9 @@
     // #516: "Guide ausblenden" docks the FAB to the nearest screen edge as a small tab.
     ".edgetab{position:fixed;width:44px;height:44px;padding:0;background:#12306e;color:#fff;font:700 34px/.8 system-ui,sans-serif;",
     "  border:3px solid var(--v);border-radius:12px;align-items:center;justify-content:center;",
-    "  cursor:pointer;box-shadow:0 8px 24px rgba(2,6,20,.45);pointer-events:auto}",
-    ".edgetab.you{border-color:var(--a);background:#4a3108}",
-    "@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.beam,.tap,.spark,.run{display:none}}",
+    "  cursor:pointer;box-shadow:0 8px 24px rgba(2,6,20,.45),0 0 20px var(--v);pointer-events:auto}",
+    ".edgetab.you{border-color:var(--a);background:#4a3108;box-shadow:0 8px 24px rgba(2,6,20,.45),0 0 20px var(--a)}",
+    "@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.beam,.tap,.spark,.run,.route u{display:none}}",
     // Forced colours (Windows contrast themes) drop backgrounds and glow: keep the outlines.
     "@media(forced-colors:active){.panel,.work,.fab,.edgetab,button.btn{border:1px solid}.halo,.aura{display:none}}",
   ].join("\n");
@@ -791,9 +831,17 @@
   function reactor(kind, glyph) {
     var orb = mk("div", "orb" + (kind ? " " + kind : ""));
     orb.setAttribute("aria-hidden", "true");
-    orb.appendChild(mk("i", "r1"));
+    ["r3", "r1", "r2"].forEach((c) => orb.appendChild(mk("i", c)));
     orb.appendChild(mk("b", "core", glyph || ""));
     return orb;
+  }
+  function sparks(orb) {
+    for (var n = 0; n < 16; n++) {
+      var spark = mk("i", "spark");
+      spark.style.setProperty("--r", n * 22.5 + "deg");
+      spark.style.setProperty("--h", ["#67e8f9", "#6ea8ff", "#ffb454", "#ffffff"][n % 4]);
+      orb.appendChild(spark);
+    }
   }
   // Something that flashes by once and leaves nothing behind.
   function flash(el, ms) {
@@ -811,7 +859,7 @@
     clearEl(workNow);
     workNow.appendChild(mk("span", "d", title));
   }
-  var workNow = null, workLeft = null, workBar = null, workState = null, workSay = null;
+  var workNow = null, workLeft = null, workBar = null, workState = null, workSay = null, workRead = null;
 
   // Where Claude's own steps end: the next step of the person, if there is one.
   function leg() {
@@ -824,24 +872,32 @@
     return !!plan && plan.some((x) => x.by);
   }
   function routeStrip(steps, at) {
-    var strip = mk("div", "route");
+    var strip = mk("div", "route" + (steps.length > 14 ? " many" : ""));
     strip.setAttribute("aria-hidden", "true");
     workBar = null;
     steps.forEach(function (x, i) {
       var piece = mk("span", (x.by ? "" : "you ") + (i < at || x.done ? "ok" : i === at ? "on" : ""));
-      if (i === at && x.by) piece.appendChild((workBar = mk("i")));
+      if (i === at && x.by) {
+        piece.appendChild((workBar = mk("i")));
+        piece.appendChild(mk("u"));
+      }
       strip.appendChild(piece);
     });
     return strip;
   }
-  // The bar and its line, one unit in both faces of the card.
-  function track(line) {
-    var box = mk("div", "track"), cap = mk("p", "cap");
+  // The conduit and its two numbers, one unit in both faces of the card.
+  function track() {
+    var box = mk("div", "track"), read = mk("p", "read");
     box.appendChild(plan ? routeStrip(plan, planPos) : routeStrip([currentStep], 0));
-    cap.appendChild((workLeft = mk("span", null, line)));
-    if (plan) cap.appendChild(mk("b", null, planPos + 1 + " von " + plan.length));
-    box.appendChild(cap);
+    workRead = [mk("b"), mk("span", "to"), mk("b")];
+    workRead.forEach((el) => read.appendChild(el));
+    box.appendChild(read);
     return box;
+  }
+  function setRead(share, label, time) {
+    [Math.round(share * 100) + " %", label, time].forEach(function (text, i) {
+      if (workRead[i].textContent !== text) workRead[i].textContent = text;
+    });
   }
   // The card changes its face with a movement; a page change alone moves nothing.
   function enter(el, mode) {
@@ -942,11 +998,13 @@
     aura.hidden = still;
     var say = still ? "" : saying;
     if (workSay.textContent !== say) workSay.textContent = say;
-    var then = ms <= 0 ? "Gleich" : ms >= 600000 ? "Gegen " + when(ms).slice(1) : "In " + when(ms);
+    var who = l.next ? "Du bist dran" : "Fertig";
+    setRead((at + share) / (plan ? plan.length : 1), still ? "" : ms >= 600000 ? who + " um" : ms > 0 ? who + " in" : who,
+      still ? "" : when(ms).replace(" Uhr", ""));
     var text = p[1] === "Abbruch" ? "Abbruch gesendet – Claude beendet den Guide."
       : paused ? "Claude macht nichts, bis du auf „Weiter“ klickst."
       : still ? "Claude meldet sich gerade nicht – schreib im Chat „weiter“."
-      : l.next ? then + " brauche ich dich: " + l.next.title : then + " fertig";
+      : l.next ? "Dann brauche ich dich: " + l.next.title : "Dann ist alles erledigt.";
     if (workLeft.textContent !== text) workLeft.textContent = text;
     if (workBar && !still) workBar.style.transform = "scaleX(" + Math.max(0.05, share).toFixed(3) + ")";
     markTitle(still ? "⏸ Claude steht" : "⏳ " + (ms >= 60000 && ms < 600000 ? "~" + Math.ceil(ms / 60000) + " Min." : ms > 0 && ms < 60000 ? "unter 1 Min." : when(ms)));
@@ -974,7 +1032,8 @@
       main.appendChild(noteEl);
     }
     work.appendChild(main);
-    work.appendChild(track(""));
+    work.appendChild(track());
+    work.appendChild((workLeft = mk("p", "left")));
     var end = mk("div", "end");
     if (paused) {
       end.appendChild(makeButton("Weiter", "primary", function () {
@@ -999,7 +1058,7 @@
         saveState();
       }));
     }
-    end.appendChild(mk("span", "brand", "DevOps"));
+    end.appendChild(mk("span", "brand", "devops"));
     work.appendChild(end);
     enter(work, "work");
     work.style.display = "flex";
@@ -1718,7 +1777,8 @@
   }
   function renderRecap(focus) {
     var list = recap.slice(0, recap.length > 6 ? 5 : 6);
-    if (!recapUntil) {
+    var first = !recapUntil;
+    if (first) {
       recapMs = 4000 + list.length * 1000; // time to read it
       recapUntil = Date.now() + recapMs;
       recapTimer = setTimeout(function () { endRecap(!!shadow.activeElement); }, recapMs);
@@ -1727,7 +1787,8 @@
     panel.setAttribute("aria-labelledby", "wg-recap");
     var top = mk("div", "top");
     var sign = reactor("ok", "✓");
-    sign.style.setProperty("--s", "56px");
+    sign.style.setProperty("--s", "64px");
+    if (first) sparks(sign);
     top.appendChild(sign);
     var title = mk("p", "t", "Claude hat erledigt");
     title.id = "wg-recap";
@@ -1747,7 +1808,7 @@
     run.style.animationDelay = recapUntil - recapMs - Date.now() + "ms"; // a rebuild goes on where it was
     go.appendChild(run);
     end.appendChild(go);
-    end.appendChild(mk("span", "brand", "DevOps"));
+    end.appendChild(mk("span", "brand", "devops"));
     panel.appendChild(end);
     enter(panel, "recap");
     applyPosition();
@@ -1858,7 +1919,7 @@
     headTitle = mk("b", null, guided() ? (currentStep.done ? "Geschafft" : "Du bist dran") : "Claude Guide · " + currentStep.index + "/" + currentStep.total);
     var who = mk("div", "who"); // takes the free width, so the buttons stay together at the right edge
     who.appendChild(headTitle);
-    if (guided()) who.appendChild(mk("span", "brand", "DevOps"));
+    if (guided()) who.appendChild(mk("span", "brand", "devops"));
     head.appendChild(who);
     hideLinkTip();
     if (sessionApp) head.appendChild(sessionLink(sessionApp, ICON_COMPUTER, "Zur Claude-Sitzung dieses Guides (Desktop-App)"));
@@ -1924,7 +1985,8 @@
       var after = planPos + 1;
       while (after < plan.length && plan[after].by) after++;
       var alone = currentStep.done ? 0 : timeFor(planPos + 1, after);
-      body.appendChild(track(!alone ? "" : alone >= 600000 ? "Danach Pause bis " + when(alone) : "Danach " + when(alone) + " Pause"));
+      body.appendChild(track());
+      setRead(currentStep.done ? 1 : planPos / plan.length, !alone ? "" : alone >= 600000 ? "Danach Pause bis" : "Danach Pause", alone ? when(alone).replace(" Uhr", "") : "");
     } else if (plan) {
       var prog = mk("div", "prog");
       var bar = mk("i");
@@ -2610,12 +2672,7 @@
       work.className = "work ok";
       aura.hidden = true;
       var orb = reactor("ok", "✓");
-      for (var n = 0; n < 16; n++) {
-        var spark = mk("i", "spark");
-        spark.style.setProperty("--r", n * 22.5 + "deg");
-        spark.style.setProperty("--h", ["#67e8f9", "#6ea8ff", "#ffb454", "#ffffff"][n % 4]);
-        orb.appendChild(spark);
-      }
+      sparks(orb);
       work.appendChild(orb);
       var main = mk("div", "main");
       var head = mk("p", "now", "Alles erledigt");
@@ -2632,7 +2689,7 @@
       var end = mk("div", "end");
       var gone = function () { if (destroyed && host.parentNode) host.parentNode.removeChild(host); };
       end.appendChild(makeButton("Schließen", "secondary", gone));
-      end.appendChild(mk("span", "brand", "DevOps"));
+      end.appendChild(mk("span", "brand", "devops"));
       main.appendChild(end);
       work.appendChild(main);
       enter(work, "finish");

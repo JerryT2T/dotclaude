@@ -341,7 +341,7 @@ describe("Claude's own steps", () => {
   const work = (p) => p.shadow().querySelector(".work");
   const shown = (el) => el.style.display !== "none";
   const MARK = (p, id) => p.start(TOKEN, id);
-  const cap = (p, sel = ".work") => [...p.shadow().querySelector(`${sel} .cap`).children].map((c) => c.textContent).join("|");
+  const read = (p, sel = ".work") => [...p.shadow().querySelector(`${sel} .read`).children].map((c) => c.textContent).join("|");
   const label = (p) => work(p).querySelector(".k").textContent;
 
   test("show the work display instead of the panel, with the distance to the next stop", () => {
@@ -351,32 +351,34 @@ describe("Claude's own steps", () => {
     expect(shown(p.shadow().querySelector(".fab"))).toBe(false);
     expect(work(p).textContent).toContain("Claude arbeitet");
     expect(work(p).querySelector(".now").textContent).toBe("Claude 1");
-    expect(cap(p)).toBe("In ~0:20 brauche ich dich: Einloggen|1 von 5");
-    expect(work(p).querySelector(".brand").textContent).toBe("DevOps");
+    expect(read(p)).toBe("0 %|Du bist dran in|~0:20");
+    expect(work(p).textContent).toContain("Dann brauche ich dich: Einloggen");
+    expect(work(p).querySelector(".brand").textContent).toBe("devops");
     expect(p.api.state().working).toBe(true);
     MARK(p, "3");
-    expect(cap(p)).toMatch(/^In ~0:\d\d brauche ich dich: Key kopieren\|3 von 5$/);
+    expect(read(p)).toMatch(/^40 %\|Du bist dran in\|~0:\d\d$/);
+    expect(work(p).textContent).toContain("Dann brauche ich dich: Key kopieren");
   });
 
   test("the countdown follows Claude's estimate, then its real pace, and never claims to be exact", () => {
     const at = Date.now(); // a clock that only moves when the test says so
     const p = page({ now: at, plan: [own("1", { secs: 30 }), own("2", { secs: 60 }), step("3", { why: "login", hold: true })] });
-    const time = () => cap(p).split(" brauche")[0];
-    expect(time()).toBe("In ~1:30");
+    const time = () => read(p).split("|").slice(1).join(" ");
+    expect(time()).toBe("Du bist dran in ~1:30");
     p.w.Date.now = () => at + 60_000; // twice as long as thought
     MARK(p, "2");
-    expect(time()).toBe("In ~2:00");
+    expect(time()).toBe("Du bist dran in ~2:00");
     p.w.Date.now = () => at + 60_000 + 110_000;
     MARK(p, "2");
-    expect(time()).toBe("In ~0:10");
+    expect(time()).toBe("Du bist dran in ~0:10");
     p.w.Date.now = () => at + 60_000 + 130_000;
     MARK(p, "2");
-    expect(time()).toBe("Gleich");
+    expect(time()).toBe("Du bist dran gleich");
   });
 
   test("what is far off gets a clock time, and a long wait is no sign of a dead Claude", async () => {
     const p = page({ plan: [own("1", { secs: 1800 }), step("2", { why: "login", hold: true })] });
-    expect(cap(p)).toMatch(/^Gegen \d{1,2}:\d\d Uhr brauche ich dich: /);
+    expect(read(p)).toMatch(/\|Du bist dran um\|~\d{1,2}:\d\d$/);
     const at = Date.now();
     p.w.Date.now = () => at + 600_000;
     await until(() => label(p) === "Claude wartet");
@@ -386,7 +388,7 @@ describe("Claude's own steps", () => {
   test("the states tell sent, read, at work and thinking apart", async () => {
     const p = page({ plan: ROUTE });
     MARK(p, "2");
-    expect(cap(p, ".panel")).toMatch(/^Danach ~0:\d\d Pause\|2 von 5$/);
+    expect(read(p, ".panel")).toMatch(/^20 %\|Danach Pause\|~0:\d\d$/);
     p.btn("Weiter").click();
     p.btn("Trotzdem weiter").click();
     expect(label(p)).toBe("Abgeschickt");
@@ -528,7 +530,7 @@ describe("Claude's own steps", () => {
       look(p);
       expect(big(p)).toBe(true);
       expect(items(p)).toEqual(["Claude 3", "Claude 4"]);
-      expect(panel(p).textContent).toContain("DevOps");
+      expect(panel(p).textContent).toContain("devops");
       p.btn("Weiter").click(); // the click that brought the window up
       expect(big(p)).toBe(true);
       later(p, 1000);

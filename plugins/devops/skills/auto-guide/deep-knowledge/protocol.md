@@ -72,7 +72,7 @@ to settle).
 
 A step with `by: "claude"` has no panel. The overlay shows the **work display**
 instead: a small card bottom-right with a beating core, what Claude is doing, the
-progress bar with the time to the next step of the user, and the name DevOps in its corner. It lets
+progress bar with the time to the next step of the user, and the name devops in its corner. It lets
 every click through except the one on its button „Anhalten“.
 
 - **One card, two faces.** Work display and panel share place, width and the progress
@@ -93,16 +93,18 @@ every click through except the one on its button „Anhalten“.
 - **Where Claude clicks** a lock-on flashes on the page; its edge breathes while Claude works,
   and a sweep of light marks every takeover.
 - **One look** on every site and in every scheme: dark, ice blue for Claude, amber for
-  the user, mint for done, two opposite corners cut off (`corner-shape`, else rounded). Plain on purpose: one solid
-  rim in the colour of whose turn it is, few boxes, no text under 12 px; also the round button and the edge tab
-  carry that colour. What runs all the time moves only transforms and opacity.
+  the user, mint for done, two opposite corners cut off (`corner-shape`, else rounded). Futuristic but bold: light (core, rim,
+  conduit, numbers) instead of thin lines and boxes, no text under 12 px; the rim, the round button and the edge
+  tab carry the colour of whose turn it is. What runs all the time moves only transforms and opacity.
   Reduced motion stops all of it, forced colours keep plain outlines.
 - **The end:** `finish(text)` turns the card into „Alles erledigt“, clears everything stored and
   removes the card after 20 s, which run only once the user looks at the page.
 
-- **Progress is one unit:** the bar and, right under it, one line. While Claude works „In ~1:40 brauche
-  ich dich: Einloggen“ (from ten minutes on „Gegen 11:52 Uhr …“) and „2 von 6“; in the panel „Danach ~0:25
-  Pause“, how long Claude works alone afterwards, and „4 von 6“. Nothing else counts or measures.
+- **Progress is one unit and the eye-catcher:** a glowing conduit (a node per step, a diamond where the
+  user comes in, light running to where we are) with two large lit numbers hanging on its ends: how far
+  („21 %“) and how long („Du bist dran in ~1:40“, from ten minutes on „um ~11:52“; in the panel „Danach
+  Pause ~0:25“, how long Claude works alone afterwards). No tiles, no third number. More than 14 steps →
+  only the diamonds are drawn.
 - **The time is an estimate and says so** with its „~“. It adds up `secs` of the steps (20 without one),
   corrected by how Claude has kept to it so far; steps over 120 s count as waits and stay
   as given. Used up → „gleich“, never a negative count. The tab's title shows it too („⏳ ~2 Min.“).
