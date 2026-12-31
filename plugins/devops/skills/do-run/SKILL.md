@@ -124,11 +124,12 @@ reads it again.
 
 ## Step 2 — Resume before anything else
 
-Only when a resume state exists in the project root — otherwise go straight
-to Step 3:
+`node "{PLUGIN_ROOT}/scripts/autonomous-resume-state.js" probe` — this call
+only, never `ls` on the files: absent is the normal case, not an error. Both
+`false` → straight to Step 3.
 
-- `AUTONOMOUS-RESUME.json` → an interrupted autonomous run.
-- `BURN-STATE.json` that `burn-plan.js status` reports as `open: true` → an interrupted burn.
+- `autonomous: true` → an interrupted autonomous run (`AUTONOMOUS-RESUME.json`).
+- `burn: true` → an interrupted burn (`BURN-STATE.json`, still open).
 
 Ask ONE `AskUserQuestion` (header `"Fortsetzen"`) — its question and the
 options per resume state: `deep-knowledge/questions.md` § Resume question.

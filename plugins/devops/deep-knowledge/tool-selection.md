@@ -14,6 +14,7 @@ Always prefer Claude Code's dedicated tools over Bash equivalents:
 - Reserve Bash exclusively for system commands and terminal operations that require shell execution.
 - Batch Bash calls with `&&` when multiple sequential commands are needed.
 - Use Unix shell syntax (forward slashes, /dev/null) even on Windows.
+- A file that may be absent is never probed with `ls` / `cat`: absence prints an error and fails the call, which the user sees as a broken step. Use Glob or `[ -e f ] && echo yes || echo no`, and never let such a check be the last command of a chain, where it decides the exit code.
 - Temp files and command output (logs, `> x.log`) go to the session scratchpad or %TEMP%, never next to or above the repo (`../x.log` lands in the shared projects folder). `pre.redirect.scope` warns on it.
 
 ## cmd.exe Caret Trap (Node `execSync`/`exec`)

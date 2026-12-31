@@ -17,7 +17,13 @@
  *                caller can name the downgrade instead of shipping silently
  *                under a different mode.
  *
+ *   - SKILL.md Step 2, the first thing every run does:
+ *       probe  → {autonomous, burn}: which interrupted run waits here. Both
+ *                files are normally absent, so absence is an answer (exit 0),
+ *                never the red "No such file" of an `ls` (#1458).
+ *
  * CLI (stdout: one JSON line; exit 0 ok, 1 nothing to act on / usage):
+ *   probe [--cwd <path>]
  *   save  [--cwd <path>] [--file <path>]
  *   rearm [--cwd <path>] [--file <path>] [--session <id>]
  * `--file` defaults to <work-tree root>/AUTONOMOUS-RESUME.json.
@@ -28,8 +34,10 @@ const fs = require('fs');
 const path = require('path');
 const store = require('../hooks/lib/run-contract-store');
 const { projectRoot } = require('../hooks/lib/project-root');
+const { isOpenRun, readStateFile } = require('../hooks/lib/burn-state');
 
 const RESUME_FILE = 'AUTONOMOUS-RESUME.json';
+const BURN_FILE = 'BURN-STATE.json';
 // The header fields that are the user's do-run answers — everything else in
 // the header (id, armedAt, root, closedAt, …) belongs to one contract only.
 const RUN_KEYS = Object.freeze(['mode', 'flow', 'ship', 'strict', 'passes', 'items', 'milestones', 'rethink', 'burn', 'presence', 'alsoAudit']);
@@ -97,6 +105,17 @@ function rearm(cwd, opts = {}) {
     : { ok: true, contract: h, legacy: true, warning: `${RESUME_FILE} holds no run answers — re-armed with ship ${h.ship}, strict ${h.strict}; name this on the card` };
 }
 
+/**
+ * Which interrupted run waits in this project. A resume file counts by being
+ * there (an unreadable one is still a run to ask about), a burn by its state.
+ * @returns {{ok:true, autonomous:boolean, burn:boolean}}
+ */
+function probe(cwd) {
+  const root = projectRoot(cwd);
+  const burn = readStateFile(path.join(root, BURN_FILE));
+  return { ok: true, autonomous: fs.existsSync(path.join(root, RESUME_FILE)), burn: isOpenRun(burn) };
+}
+
 function parseFlags(argv) {
   const flags = {};
   for (let i = 0; i < argv.length; i++) {
@@ -119,11 +138,12 @@ function cli(argv, opts = {}) {
   let r;
   if (args[0] === 'save') r = save(cwd, { file, now: opts.now });
   else if (args[0] === 'rearm') r = rearm(cwd, { file, now: opts.now, sessionId: typeof flags.session === 'string' ? flags.session : undefined });
-  else r = { ok: false, error: 'usage: autonomous-resume-state.js save|rearm [--cwd <path>] [--file <path>] [--session <id>]' };
+  else if (args[0] === 'probe') r = probe(cwd);
+  else r = { ok: false, error: 'usage: autonomous-resume-state.js probe|save|rearm [--cwd <path>] [--file <path>] [--session <id>]' };
   write(r);
   return r.ok ? 0 : 1;
 }
 
 if (require.main === module) process.exitCode = cli(process.argv.slice(2));
 
-module.exports = { save, rearm, runOf, cli, RUN_KEYS, RESUME_FILE };
+module.exports = { probe, save, rearm, runOf, cli, RUN_KEYS, RESUME_FILE };
