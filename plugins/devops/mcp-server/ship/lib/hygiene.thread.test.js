@@ -108,5 +108,6 @@ describe("remote-only orphans", () => {
     expect(remoteUnlanded(young.ctx, "main", NOW)).toEqual([]);
     const old = withRemote(8);
     expect(remoteUnlanded(old.ctx, "main", NOW).map((b) => b.name)).toEqual(["claude/thread-r"]);
+    expect(remoteUnlanded(old.ctx, "main", NOW, { stop: () => true })).toEqual([]);
   });
 });
