@@ -19,6 +19,7 @@ function buildContext(lost) {
   const lines = [
     `[ss.lost.work] The computer was restarted after this session's last answer (${new Date(lost.at).toISOString()}). The background work its last card named as running ended with it, unfinished:`,
     ...lost.names.map((n) => `- ${n}`),
+    ...(lost.ended ? [`(${lost.ended} of them reported back before the restart: look above which, and name only the rest.)`] : []),
     'Your next answer opens with ONE line on this, in the user\'s language, before anything else: which work the restart ended and how far it had got.',
   ];
   if (lost.outputs.length) lines.push('How far: read the end of its output, if the file still exists (gone or empty → "last state unknown", never a guess):', ...lost.outputs.map((o) => `  ${o}`));

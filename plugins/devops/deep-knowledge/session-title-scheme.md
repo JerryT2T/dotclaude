@@ -187,7 +187,7 @@ transcript has been idle ≥ 2 min and whose process is gone (governor record, e
 Claude Code's own `~/.claude/sessions/<pid>.json`), and hands Claude
 the exact old → new titles; Claude renames the ones `list_sessions` reports
 `isRunning:false` to `👉 ➜ ⚡ <title>` — every ⏳ form. A transcript that ends
-before the last boot was cut by the reboot: `👉 ➜ 💻 <title>` instead (#1472). When
+before the last boot belongs to a session the reboot ended at the latest: `👉 ➜ 💻 <title>` instead (#1472). When
 that session's last card named background work as running, `ss.lost.work` has its
 first answer after the resume open with what was lost and how far it had got. A concept
 title (`👉 ➜ 🧭` or `⏳ ➜ 🧭`) whose bridge is gone becomes

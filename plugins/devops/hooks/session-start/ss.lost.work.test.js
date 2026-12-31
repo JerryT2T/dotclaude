@@ -26,7 +26,7 @@ describe("ss.lost.work", () => {
   test("a card with pending work before the boot: names and output file, also when the resume already wrote the prompt", () => {
     const out = "C:\\Users\\x\\tasks\\x1.output";
     write(launch(out), card({ pending: [{ name: "npm test", kind: "task", doing: "Testkette" }, "lint"] }), say(BEFORE), { type: "user", timestamp: AFTER, message: { role: "user", content: "weiter" } });
-    expect(lost()).toEqual({ names: ["npm test: Testkette", "lint"], at: Date.parse(BEFORE), outputs: [out] });
+    expect(lost()).toEqual({ names: ["npm test: Testkette", "lint"], at: Date.parse(BEFORE), outputs: [out], ended: 0 });
     const text = buildContext(lost());
     expect(text).toContain("- npm test: Testkette");
     expect(text).toContain(out);
@@ -36,6 +36,15 @@ describe("ss.lost.work", () => {
   test("pending as a JSON string counts too", () => {
     write(card({ pending: '[{"name":"build"}]' }));
     expect(lost().names).toEqual(["build"]);
+  });
+
+  test("work that reported back before the boot is not lost", () => {
+    const done = (id) => ({ type: "user", timestamp: BEFORE, message: { role: "user", content: `<task-notification>\n<task-id>${id}</task-id>\n<status>completed</status>\n</task-notification>` } });
+    write(done("old"), card({ pending: ["build"] }), done("b1"), say(BEFORE));
+    expect(lost()).toBeNull();
+    write(done("old"), card({ pending: ["build", "npm test"] }), done("b1"), done("b1"), say(BEFORE));
+    expect(lost()).toMatchObject({ names: ["build", "npm test"], ended: 1 });
+    expect(buildContext(lost())).toContain("1 of them reported back");
   });
 
   test("nothing to say: no pending, a later card without it, an answer since the boot, no transcript", () => {

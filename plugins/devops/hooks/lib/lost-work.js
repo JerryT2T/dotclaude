@@ -5,6 +5,7 @@
  *   card promised to report back on background work (`pending`), then the
  *   computer went down and the work with it. Nothing ever took that promise
  *   back, so the user read the title as "Claude stopped although it worked".
+ *   Work that reported back between that card and the reboot is not lost.
  *   Read from the transcript's tail; `ss.lost.work` hands it to the resumed
  *   session.
  */
@@ -14,6 +15,7 @@ const os = require('os');
 
 const TAIL_BYTES = 1024 * 1024;
 const MAX_NAMES = 5;
+const ENDED_RE = /<task-id>\s*([\w-]+)\s*<\/task-id>/g;
 const OUTPUT_RE = /Output is being written to: ([^\r\n"]+?\.output)\b/g;
 
 /** Start of this boot in ms. */
@@ -44,7 +46,7 @@ function pendingNames(input) {
  * or the session already answered in this boot.
  * @param {string} transcript path of the session's JSONL
  * @param {{ bootMs?: number }} [o]
- * @returns {{ names: string[], at: number, outputs: string[] }|null}
+ * @returns {{ names: string[], at: number, outputs: string[], ended: number }|null} `ended`: how many tasks reported back after the card
  */
 function lostWork(transcript, { bootMs = bootTime() } = {}) {
   let text;
@@ -53,7 +55,9 @@ function lostWork(transcript, { bootMs = bootTime() } = {}) {
   let card = null;
   let last = 0;
   let outputs = [];
+  const ended = new Set(); // tasks that reported back after the card
   for (const line of text.split('\n')) {
+    if (card && line.includes('<task-notification>')) for (const m of line.matchAll(ENDED_RE)) ended.add(m[1]);
     if (line.includes('Output is being written to: ')) {
       try { for (const m of JSON.stringify(JSON.parse(line).message || '').matchAll(OUTPUT_RE)) outputs.push(JSON.parse(`"${m[1]}"`)); } catch { /* cut or foreign line */ }
     }
@@ -64,12 +68,15 @@ function lostWork(transcript, { bootMs = bootTime() } = {}) {
     const at = Date.parse(e.timestamp);
     if (Number.isFinite(at)) last = Math.max(last, at);
     for (const b of (e.message && Array.isArray(e.message.content) ? e.message.content : [])) {
-      if (b && b.type === 'tool_use' && /__render_completion_card$/.test(String(b.name))) card = { names: pendingNames(b.input), at };
+      if (b && b.type === 'tool_use' && /__render_completion_card$/.test(String(b.name))) {
+        card = { names: pendingNames(b.input), at };
+        ended.clear();
+      }
     }
   }
-  if (!card || !card.names.length || !last || last >= bootMs) return null;
+  if (!card || !card.names.length || !last || last >= bootMs || ended.size >= card.names.length) return null;
   outputs = [...new Set(outputs)].slice(-MAX_NAMES);
-  return { names: card.names, at: last, outputs };
+  return { names: card.names, at: last, outputs, ended: ended.size };
 }
 
 module.exports = { lostWork, bootTime };
