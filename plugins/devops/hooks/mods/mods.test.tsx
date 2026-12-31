@@ -3810,6 +3810,8 @@ test('linked side session (#1467): the person\'s move in its own chat reaches th
   // a note of the app, another session's message and a plain session title move nothing
   await turn('<task-notification>x</task-notification>')
   await turn('Another Claude session sent a message: go on')
+  await turn('Read-back check for the open page: look into its store')
+  await turn('Continue from where you left off.')
   await $.tool.call({ tool: CARD_TOOL, summary: 'x' } as any)
   title = '👉 ➜ 📦 Kid'
   await turn('ship')
@@ -3819,6 +3821,8 @@ test('linked side session (#1467): the person\'s move in its own chat reaches th
   await turn('ship')
   expect(sent).toHaveLength(1)
   expect(sent[0]).toMatch(/^local_mom <side-sessions-event>Side session working again: local_kid .*Kid — /)
+  await turn('und das auch noch') // its title still waits: the parent knows already
+  expect(sent).toHaveLength(1)
   title = '🔗 ⏳ ➜ 🚀 Kid'
   await $.tool.call({ tool: CARD_TOOL, summary: 'x' } as any)
   await $.tool.call({ tool: CARD_TOOL, summary: 'x' } as any) // the same card again: no second note

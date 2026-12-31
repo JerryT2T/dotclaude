@@ -871,7 +871,7 @@ async function notifyParentOfMove($: EngineInterface, move: 'working' | 'waiting
     if (!p || !/^🔗/u.test(p.title) || (move === 'working' && !/^🔗\s*👉/u.test(p.title))) return
     const text = noteSafe(heading.replace(/^(?:👉|🟥)\s*/u, ''))
     const key = `${move}:${text}`
-    if (move === 'waiting' && (await read($, parentNoted)) === key) return
+    if ((await read($, parentNoted)) === key) return
     await update($, parentNoted, () => key)
     const what = move === 'working' ? `Side session working again: ${p.name} — the person answered in its own chat` : `Side session waits on the person: ${p.name} — ${text}`
     await $.mcp.call('ccd_session_mgmt', 'send_message', { session_id: p.parent, message: `<side-sessions-event>${what}</side-sessions-event>` })
@@ -1944,7 +1944,10 @@ export const register: Register = on => {
         if (isReleaseCard(view)) await update($, released, () => ({ line: releaseLine(view.heading), at: view.at }))
         if (view.title) await update($, lastCard, () => ({ title: view.title, at: view.at }))
         if (isShippedCard(view)) await notifyParentOfFinish($, view.heading)
-        else if (personTurn && /^(?:👉|🟥)/u.test(view.heading)) await notifyParentOfMove($, 'waiting', view.heading)
+        else if (/^(?:👉|🟥)/u.test(view.heading)) {
+          if (personTurn) await notifyParentOfMove($, 'waiting', view.heading)
+          else await update($, parentNoted, n => (n === 'working:' ? '' : n)) // it waits again: the next answer is news
+        }
         const text = recapCardText(view)
         if (text) {
           const at = await $.clock.now()
