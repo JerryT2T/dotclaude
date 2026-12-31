@@ -1,6 +1,6 @@
 /**
  * @script web-guide-overlay
- * @version 2.2.0
+ * @version 2.3.0
  * @plugin devops
  * @description In-page overlay for /auto-guide. Injected verbatim via the
  *   Claude-in-Chrome javascript_tool into a third-party page. Renders a
@@ -27,7 +27,7 @@
   var nativeObjectCreate = Object.create;
   var nativeDefineProperty = Object.defineProperty;
 
-  var VERSION = "2.2.0";
+  var VERSION = "2.3.0";
   // AUD-C007: per-guide channel token, substituted by `web-guide.js payload
   // inject` (32 hex chars). setStep()/wait() must pass it and every event
   // echoes it, so a page script can neither push steps nor steal events.
@@ -136,7 +136,7 @@
   // A page still filling itself in lacks everything. Only an address counts as
   // unmet at once; a text has to be missing on a page that had time to settle.
   var SETTLE_MS = 1000;
-  var settledAt = 0, autoEl = null;
+  var settledAt = 0;
   var watchTimer = null, metTicks = 0, unmetClick = false, askPending = "", doneNotice = "", lastSnap = "";
   // Set when the page starts to go away: a poll() then ends cleanly instead of
   // dying with the document, and the next one in the chain brings the panel back.
@@ -149,6 +149,11 @@
   // How long Claude's own steps took so far: the only basis for the time shown.
   var stepAt = Date.now(), tookMs = 0, tookPlan = 0;
   var STEP_SECS = 20; // a step of Claude's without an estimate of its own
+  // What Claude got done since the person was last needed. It waits until the person really
+  // looks at the page, then fills the card for some seconds (recapUntil) and makes way.
+  var recap = null, recapUntil = 0, recapMs = 0, recapTimer = null, recapEnd = 0;
+  // The card changes under the pointer then: a click meant for the face before must not count.
+  var STRAY_MS = 500;
   var takenOver = false, lastAct = Date.now(), act = "", actUntil = 0, titleMark = "";
   var WORK_STALE_MS = 120000; // no sign of Claude for this long: stop claiming it works
   var TITLE_YOU = "👉 Du bist dran";
@@ -281,6 +286,7 @@
           tookPlan = Math.max(0, saved.tookPlan);
         }
         takenOver = !!saved.takenOver;
+        if (Array.isArray(saved.recap) && saved.recap.length && saved.recap.every((t) => typeof t === "string")) recap = saved.recap.slice(0, 40);
       }
     } catch {}
     try {
@@ -293,7 +299,7 @@
     try {
       sessionStorage.setItem(STORAGE_KEY, JSON.stringify({
         step: currentStep, collapsed, edgeTab, pos, ts: Date.now(),
-        paused, stepAt, tookMs, tookPlan, takenOver,
+        paused, stepAt, tookMs, tookPlan, takenOver, recap: recap || undefined,
         plan: plan || undefined, planPos, maxPos, rev: planRev, unmet: Object.keys(seenUnmet).map((k) => k.slice(1)),
       }));
     } catch {}
@@ -416,41 +422,37 @@
     // amber = the person, mint = done; --k is the accent of the state an element is in.
     "*,*::before,*::after{box-sizing:border-box;--v:#6ea8ff;--c:#67e8f9;--a:#ffb454;--g:#5eead4;--ink:#e8f1ff;--dim:#9db2d8;--deep:#070c1a;--line:rgba(120,190,255,.28)}",
     ".fab,.panel{pointer-events:auto;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:14px;color:var(--ink);overflow-wrap:anywhere}",
-    ".fab{position:fixed;width:56px;height:56px;border-radius:50%;background:radial-gradient(circle at 50% 40%,#17408f,#070c1a 72%);color:#fff;",
-    "  display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 1px var(--v),0 0 22px rgba(56,140,255,.6);",
-    "  cursor:grab;touch-action:none;border:none;font-weight:700}",
-    ".fab::before,.fab::after{content:'';position:absolute;inset:5px;border-radius:50%;border:2px solid transparent;border-top-color:var(--c);animation:wgs 2.2s linear infinite}",
-    ".fab::after{inset:-5px;border-top-color:transparent;border-right-color:var(--v);animation-duration:3.4s;animation-direction:reverse}",
+    ".fab{position:fixed;width:56px;height:56px;border-radius:50%;background:#12306e;color:#fff;",
+    "  display:flex;align-items:center;justify-content:center;border:3px solid var(--v);box-shadow:0 8px 24px rgba(2,6,20,.45);",
+    "  cursor:grab;touch-action:none;font-weight:700;padding:0}",
+    ".fab.you{border-color:var(--a);background:#4a3108}",
     ".fab-icon{display:flex;align-items:center;justify-content:center;pointer-events:none}",
-    ".badge{position:absolute;top:-6px;right:-6px;z-index:1;background:var(--deep);color:var(--c);border:1px solid var(--c);border-radius:10px;font-size:10px;font-weight:700;padding:1px 5px}",
+    ".badge{position:absolute;top:-9px;right:-9px;z-index:1;background:var(--deep);color:#fff;border-radius:11px;font-size:12px;line-height:22px;font-weight:700;padding:0 7px}",
     // The card. Its glowing rim is .halo, one element for both faces: it grows and shrinks between them.
-    ".panel,.work{position:fixed;width:340px;max-width:calc(100vw - 16px);border-radius:22px 5px;corner-shape:bevel;",
-    "  background:linear-gradient(160deg,rgba(38,98,200,.34),transparent 45%),linear-gradient(340deg,rgba(20,110,140,.22),transparent 40%),#070c1a}",
+    ".panel,.work{position:fixed;width:360px;max-width:calc(100vw - 16px);border-radius:22px 5px;corner-shape:bevel;",
+    "  background:linear-gradient(170deg,#12244c,#0a1226 60%)}",
     ".panel{max-height:70vh;overflow:auto;display:flex;flex-direction:column;scrollbar-width:thin;scrollbar-color:#38558c transparent}",
     ".panel::-webkit-scrollbar{width:8px}",
     ".panel::-webkit-scrollbar-thumb{background:#38558c;border-radius:4px}",
     ".panel::-webkit-scrollbar-track{background:transparent}",
     ".halo{--k:var(--v);position:fixed;margin:-2px;border-radius:23px 6px;corner-shape:bevel;overflow:hidden;pointer-events:none;",
-    "  box-shadow:0 14px 44px rgba(2,6,20,.55),0 0 26px color-mix(in srgb,var(--k) 55%,transparent)}",
+    "  background:var(--k);box-shadow:0 14px 40px rgba(2,6,20,.5),0 0 18px color-mix(in srgb,var(--k) 35%,transparent)}",
     ".halo[hidden]{display:none}",
     ".halo.you{--k:var(--a)}",
     ".halo.ok{--k:var(--g)}",
-    ".halo::before{content:'';position:absolute;left:50%;top:50%;width:900px;height:900px;margin:-450px;",
-    "  background:conic-gradient(var(--k),#15264d 18%,#15264d 38%,var(--c) 50%,#15264d 62%,#15264d 82%,var(--k));animation:wgs 5s linear infinite}",
-    ".halo.you::before{background:conic-gradient(var(--a),#3a2606 25%,#ffe9c7 50%,#3a2606 75%,var(--a));animation-duration:3s}",
-    ".halo.still::before{background:#3d4a66;animation:none}",
+    ".halo.still{--k:#54709f}",
     ".halo[data-morph='1']{transition:width .38s cubic-bezier(.2,.9,.2,1),height .38s cubic-bezier(.2,.9,.2,1),right .38s,bottom .38s}",
     ".work[data-in='1'],.panel[data-in='1']{animation:wgi .42s cubic-bezier(.2,.9,.2,1)}",
     "@keyframes wgi{0%{opacity:0;transform:scaleY(.06);filter:brightness(3)}55%{opacity:1;filter:brightness(1.7)}100%{transform:none;filter:none}}",
-    ".head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 14px 8px;color:#fff;cursor:grab}",
-    ".head b{font-size:15px;letter-spacing:.02em}",
-    ".collapse{background:rgba(110,168,255,.1);border:1px solid var(--line);color:var(--ink);border-radius:7px 2px;corner-shape:bevel;width:24px;height:24px;cursor:pointer;line-height:1}",
+    ".head{display:flex;align-items:center;justify-content:space-between;gap:4px;padding:16px 12px 10px 18px;color:#fff;cursor:grab}",
+    ".who{flex:1;min-width:0;margin-left:10px;display:flex;flex-direction:column}",
+    ".who b{font-size:17px;line-height:1.25}",
+    ".collapse{display:inline-flex;align-items:center;justify-content:center;flex:none;width:32px;height:32px;padding:0;",
+    "  background:none;border:0;border-radius:8px;color:#c3d3f2;font:400 20px/1 system-ui,sans-serif;text-decoration:none;cursor:pointer}",
     ".collapse:disabled{opacity:.5;cursor:not-allowed}",
-    // Session links in the header: same box as » / ×, as anchors.
-    "a.collapse{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;font-size:13px;flex:none}",
-    ".prog{height:3px;background:#1b2c55;flex:none}",
-    ".prog i{display:block;height:100%;background:linear-gradient(90deg,var(--v),var(--c));box-shadow:0 0 10px var(--c);transition:width .25s}",
-    ".auto{font-size:12px;color:var(--dim);margin:0 0 10px}",
+    ".prog{height:6px;background:#1b2c55;flex:none}",
+    ".prog i{display:block;height:100%;background:linear-gradient(90deg,var(--v),var(--c));transition:width .25s}",
+    ".auto{font-size:13px;color:var(--dim);margin:0 0 10px}",
     // The frame around a control on the page: a lock-on, corners only, breathing.
     ".ring{position:fixed;pointer-events:none;border-radius:10px;box-shadow:0 0 0 2px rgba(251,191,36,.55),0 0 18px 4px rgba(251,191,36,.5);animation:wgr 1.5s ease-in-out infinite}",
     ".ring::before,.ring::after{content:'';position:absolute;width:12px;height:12px;border:3px solid #f59e0b}",
@@ -458,9 +460,9 @@
     ".ring::after{right:-6px;bottom:-6px;border-left:0;border-top:0;border-bottom-right-radius:10px}",
     ".ring[hidden]{display:none}",
     "@keyframes wgr{50%{transform:scale(1.03);opacity:.7}}",
-    ".body{padding:4px 14px 10px}",
-    ".t{font-weight:700;font-size:16px;margin:0 0 6px}",
-    ".x{line-height:1.45;margin:0 0 10px}",
+    ".body{padding:0 18px 6px}",
+    ".t{font-weight:700;font-size:19px;line-height:1.3;margin:0 0 6px}",
+    ".x{font-size:15px;line-height:1.5;margin:0 0 12px}",
     ".x code,.left code{font-family:ui-monospace,Consolas,monospace;font-size:.92em;color:#a5eefb}",
     // #514: location breadcrumb, copy chips, local checklist.
     ".loc{background:rgba(103,232,249,.09);border:1px solid rgba(103,232,249,.35);color:#a5eefb;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:700;margin:0 0 10px}",
@@ -472,24 +474,25 @@
     ".checklist{list-style:none;margin:0 0 10px;padding:0;display:flex;flex-direction:column;gap:6px}",
     ".checklist label{display:flex;gap:6px;align-items:flex-start;font-size:13px}",
     "input[type=checkbox]{accent-color:#3b82f6}",
-    ".foot{padding:10px 14px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:8px;align-items:center}",
-    "button.btn{font:inherit;border:1px solid transparent;border-radius:10px 3px;corner-shape:bevel;padding:8px 14px;cursor:pointer;color:var(--ink)}",
+    ".foot{padding:6px 18px 14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}",
+    "button.btn{font:inherit;border:1px solid transparent;border-radius:10px 3px;corner-shape:bevel;padding:10px 16px;font-size:15px;cursor:pointer;color:var(--ink)}",
     // button.btn outranks .chipbtn — the copy button keeps its compact size.
     "button.btn.chipbtn{padding:4px 8px;font-size:12px;border-radius:7px 2px}",
-    "button.btn.primary{background:linear-gradient(120deg,#1d5fd8,#0e7490);border-color:#7cc4ff;color:#fff;font-weight:700}",
-    "button.btn.primary:not(:disabled){box-shadow:0 0 16px rgba(40,130,255,.6)}",
-    "button.btn.secondary,button.btn.chipbtn{background:rgba(110,168,255,.12);border-color:var(--line)}",
+    "button.btn.primary{background:#1f66e5;color:#fff;font-weight:700}",
+    "button.btn.secondary,button.btn.chipbtn{background:rgba(110,168,255,.16)}",
     "button.btn.danger{background:#b91c1c;color:#fff}",
     "button.btn:disabled{opacity:.5;cursor:not-allowed}",
     // Hover only where a pointer hovers — a tap must not leave the look behind.
     "@media(hover:hover){button.btn:not(:disabled):hover,.fab:hover,.edgetab:hover{filter:brightness(1.25)}",
-    "  .collapse:hover{background:rgba(110,168,255,.3)}}",
+    "  .collapse:hover{background:rgba(110,168,255,.22);color:#fff}}",
     "button.btn:not(:disabled):active{filter:brightness(.85)}",
     ":focus-visible{outline:2px solid var(--c);outline-offset:2px}",
     ".lbl{display:block;font-size:12px;font-weight:700;margin:0 0 7px}",
     // Free question/comment row below the step buttons, and Claude's answer note.
-    ".comment{display:flex;gap:6px;padding:0 14px 10px;align-items:center}",
-    ".comment input.f{margin:0;flex:1;min-width:0;padding:6px 8px;font-size:13px}",
+    ".comment{display:flex;gap:8px;padding:0 18px 18px;align-items:center}",
+    ".comment input.f{margin:0;flex:1;min-width:0;border-color:transparent;background:rgba(110,168,255,.1);font-size:14px}",
+    // Nothing typed, nothing to send: the button comes with the first letter.
+    ".comment .btn:disabled{display:none}",
     ".note{background:rgba(103,232,249,.09);border-left:3px solid var(--c);color:#d5f7fd;border-radius:4px 8px 8px 4px;padding:8px 10px;font-size:13px;line-height:1.4;margin:0 0 10px}",
     // Abort confirmation: a modal layer over the panel, opened by the header ×.
     ".confirm{position:absolute;inset:0;background:rgba(3,7,18,.8);display:flex;align-items:flex-start;overflow:auto;justify-content:center;padding:16px;z-index:1}",
@@ -498,55 +501,43 @@
     ".confirm .row{display:flex;gap:8px;justify-content:flex-end;margin-top:10px;flex-wrap:wrap}",
     "input.f,textarea.f{width:100%;font:inherit;padding:8px 10px;color:var(--ink);background:#0b1428;border:1px solid #54709f;border-radius:9px 2px;corner-shape:bevel;margin-bottom:8px}",
     "input.f::placeholder{color:#8fa3ca;opacity:1}",
-    ".status{font-size:12px;color:var(--dim);display:flex;align-items:center;gap:6px;padding:0 14px 12px}",
+    ".status{font-size:13px;color:var(--dim);display:flex;align-items:center;gap:8px;padding:0 18px 16px}",
     ".spin{flex:none;width:12px;height:12px;border-radius:50%;border:2px solid #22365f;border-top-color:var(--c);animation:wgs .8s linear infinite}",
     "@keyframes wgs{to{transform:rotate(360deg)}}",
-    // The core: Claude's sign of life. Rings turn, the nucleus beats, a satellite orbits.
-    ".orb{--k:var(--v);position:relative;width:var(--s,46px);height:var(--s,46px);flex:none}",
-    ".orb i{position:absolute;inset:0;border-radius:50%;border:2px solid transparent}",
-    ".orb .r1{border-top-color:var(--c);border-bottom-color:var(--c);animation:wgs 1.7s linear infinite}",
-    ".orb .r2{inset:14%;border-left-color:var(--k);border-right-color:var(--k);animation:wgs 2.6s linear infinite reverse}",
-    ".orb .r3{inset:-9%;border:1px dashed color-mix(in srgb,var(--k) 55%,transparent);animation:wgs 9s linear infinite}",
-    ".orb .r3::after{content:'';position:absolute;left:50%;top:-3px;width:5px;height:5px;margin-left:-2px;border-radius:50%;background:#fff;box-shadow:0 0 8px 2px var(--c)}",
-    ".orb .core{position:absolute;inset:31%;border-radius:50%;",
-    "  background:radial-gradient(circle,#fff,var(--k) 55%,color-mix(in srgb,var(--k) 55%,#070c1a));box-shadow:0 0 14px 2px var(--k);animation:wgc 1.5s ease-in-out infinite}",
-    "@keyframes wgc{50%{transform:scale(1.25);opacity:.75}}",
+    // The core: Claude's sign of life. One ring turns, the nucleus beats; at the person's turn it calls.
+    ".orb{--k:var(--v);position:relative;width:var(--s,44px);height:var(--s,44px);flex:none}",
+    ".orb i{position:absolute;inset:0;border-radius:50%;border:3px solid transparent}",
+    ".orb .r1{border-color:color-mix(in srgb,var(--k) 25%,transparent);border-top-color:var(--k);animation:wgs 1.7s linear infinite}",
+    ".orb .core{position:absolute;inset:28%;border-radius:50%;background:var(--k);animation:wgc 2s ease-in-out infinite}",
+    "@keyframes wgc{50%{transform:scale(1.18);opacity:.8}}",
     ".orb.you{--k:var(--a)}",
-    ".orb.you .r1{border:2px solid var(--a);animation:wgping 1.8s ease-out infinite}",
-    ".orb.you .r3{animation:wgping 1.8s .9s ease-out infinite;border:2px solid var(--a)}",
-    ".orb.you .r3::after{display:none}",
+    ".orb.you .core{animation:none}",
+    ".orb.you .r1{border-color:var(--a);animation:wgping 2.2s ease-out infinite}",
     "@keyframes wgping{0%{transform:scale(.45);opacity:1}100%{transform:scale(1.25);opacity:0}}",
     ".orb.ok{--k:var(--g)}",
-    ".orb.ok .core{inset:20%;display:flex;align-items:center;justify-content:center;background:#0f766e;color:#fff;font-size:15px;font-weight:700;animation:none}",
-    ".orb.ok .r1,.orb.ok .r3{border-color:var(--g);animation:wgping 1.6s ease-out 2 forwards}",
+    ".orb.ok .core{inset:0;display:flex;align-items:center;justify-content:center;background:#0f766e;color:#fff;font-size:calc(var(--s,44px)*.55);font-weight:700;animation:none}",
+    ".orb.ok .r1{border-color:var(--g);animation:wgping 1.6s ease-out 2 forwards}",
     ".orb .spark{inset:auto;left:50%;top:50%;width:4px;height:4px;margin:-2px;border:0;background:var(--h,#fff);animation:wgx .9s cubic-bezier(.1,.7,.3,1) forwards}",
     "@keyframes wgx{from{transform:rotate(var(--r)) translateX(10px)}to{transform:rotate(var(--r)) translateX(58px) scale(.2);opacity:0}}",
-    // The route as a conduit: a node per step, a diamond where the person comes in, light running to where we are.
-    ".route{display:flex;align-items:center;margin:10px 0 8px}",
-    ".body .route{margin:2px 0 12px}",
-    ".route>span{position:relative;flex:1;height:14px}",
-    ".route>span::before{content:'';position:absolute;left:0;right:0;top:6px;height:2px;background:#23365f}",
-    ".route>span::after{content:'';position:absolute;right:0;top:3px;width:8px;height:8px;border-radius:3px;corner-shape:bevel;background:#0f1b38;border:2px solid #54709f}",
-    ".route>.you::after{border-radius:0;border-color:#b9803a;transform:rotate(45deg)}",
-    ".route>.ok::before{background:linear-gradient(90deg,var(--v),var(--c));box-shadow:0 0 7px var(--c)}",
-    ".route>.ok::after{background:var(--c);border-color:var(--c);box-shadow:0 0 8px var(--c)}",
-    ".route>.you.ok::after,.route>.you.on::after{background:var(--a);border-color:var(--a);box-shadow:0 0 9px var(--a)}",
-    ".route>.you.on::after{animation:wgd 1.1s ease-in-out infinite}",
-    ".route>.you.on::before{background:linear-gradient(90deg,var(--c),var(--a))}",
-    ".route i{position:absolute;left:0;right:0;top:6px;height:2px;background:linear-gradient(90deg,var(--v),var(--c));box-shadow:0 0 7px var(--c);",
-    "  transform-origin:0 0;transform:scaleX(.05);transition:transform 1s linear}",
-    ".route u{position:absolute;left:0;right:0;top:4px;height:6px;animation:wgb 1.5s cubic-bezier(.5,0,.4,1) infinite}",
-    ".route u::after{content:'';position:absolute;left:-3px;width:6px;height:6px;border-radius:50%;background:#fff;box-shadow:0 0 10px 3px var(--c)}",
-    "@keyframes wgb{0%{transform:none;opacity:0}15%,80%{opacity:1}100%{transform:translateX(100%);opacity:0}}",
-    "@keyframes wgd{50%{transform:rotate(45deg) scale(1.45)}}",
+    // Progress is one unit: a bar with a piece per step (amber = the person's), and right under it the
+    // one line that says how long and how far.
+    ".track{margin:2px 0 16px}",
+    ".route{display:flex;gap:3px;height:8px;border-radius:4px;overflow:hidden}",
+    ".route>span{position:relative;flex:1;background:#2a3d69;overflow:hidden}",
+    ".route>.you{background:#6b4a17}",
+    ".route>.ok{background:var(--c)}",
+    ".route>.you.ok,.route>.you.on{background:var(--a)}",
+    ".route i{position:absolute;inset:0;background:var(--c);transform-origin:0 0;transform:scaleX(.05);transition:transform 1s linear}",
+    ".cap{display:flex;justify-content:space-between;gap:12px;margin:7px 0 0;font-size:13px;line-height:1.4;color:var(--dim)}",
+    ".cap b{flex:none;margin-left:auto;font-weight:600;color:var(--ink)}",
     // Claude at work: no panel, nothing to click but "Anhalten". The box itself lets every click through.
-    ".work{pointer-events:none;color:var(--ink);padding:14px;display:flex;flex-wrap:wrap;gap:0 14px;",
-    "  font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:13px;line-height:1.4;overflow-wrap:anywhere}",
+    ".work{pointer-events:none;color:var(--ink);padding:18px;display:flex;flex-wrap:wrap;gap:0 14px;",
+    "  font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:14px;line-height:1.4;overflow-wrap:anywhere}",
     ".work .main{flex:1;min-width:0}",
-    ".work .now{font-size:15px;font-weight:700;margin:0}",
+    ".work .now{font-size:17px;line-height:1.3;font-weight:700;margin:0}",
+    ".work .track{margin:14px 0 0}",
     ".work>:not(.orb,.main){flex:1 0 100%}",
-    ".work .k{margin:0;display:flex;align-items:center;gap:6px;font-size:10px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--c)}",
-    ".work .k::before{content:'';width:6px;height:6px;background:currentColor;transform:rotate(45deg);box-shadow:0 0 8px currentColor;animation:wgc 1s ease-in-out infinite}",
+    ".work .k{margin:0;font-size:13px;font-weight:600;color:var(--c);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
     // The states differ in colour and tempo, not only in the word.
     ".work.sent .k,.work.sent .now{color:var(--g)}",
     ".work.sent .orb{--k:var(--g)}",
@@ -555,28 +546,28 @@
     ".work.think .core{animation-duration:3.2s}",
     ".work.busy .k{color:#fff}",
     ".work.busy .r1{animation-duration:.7s}",
-    ".work.busy .r2{animation-duration:1.1s}",
     ".work.still .k{color:var(--a)}",
-    // Readings: the whole guide, the current stretch, the time to the next turn of the person.
-    ".hud{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(min-content,1fr);gap:5px;margin:2px 0 8px}",
-    ".hud .m{display:flex;flex-direction:column;justify-content:space-between;gap:1px;padding:6px 8px;",
-    "  background:rgba(110,168,255,.08);border-left:2px solid var(--v);border-radius:0 7px 0 0;corner-shape:bevel}",
-    ".hud .you{border-color:var(--a);background:rgba(255,180,84,.1)}",
-    ".hud small{font-size:9px;line-height:1.25;letter-spacing:.07em;text-transform:uppercase;color:var(--dim)}",
-    ".hud b{font:700 16px/1.25 ui-monospace,Consolas,monospace;white-space:nowrap}",
-    ".hud .you b{color:var(--a)}",
-    // A new line writes itself in behind a point of light.
-    ".work .d{display:inline-block;animation:wgw .5s steps(22) both}",
-    "@keyframes wgw{from{clip-path:inset(0 100% 0 0);text-shadow:0 0 14px var(--c)}to{clip-path:inset(0 -2px 0 0)}}",
-    ".work .left{color:var(--dim);font-size:12px;margin:0}",
-    ".work .say{color:#a5eefb;margin:0}",
+    ".work .left{color:var(--dim);margin:2px 0 0}",
+    ".work .say{color:var(--dim);margin:2px 0 0}",
     ".work .say:empty{display:none}",
-    ".work .end{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px}",
-    ".brand{flex:none;margin-left:auto;padding-left:10px;font-style:normal;font-size:10px;font-weight:700;letter-spacing:.14em;color:var(--v)}",
-    ".work button.btn{pointer-events:auto;padding:4px 10px;font-size:12px;border-radius:8px 2px}",
+    ".work .end{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:12px}",
+    ".brand{flex:none;margin-left:auto;font-size:12px;font-weight:600;color:var(--v)}",
+    ".head .brand{margin:0}",
+    ".work button.btn{pointer-events:auto;padding:7px 14px;font-size:14px}",
     ".work.still .orb{filter:grayscale(1) brightness(.75)}",
-    ".work.still .orb *,.work.still .k::before,.work.still .route u{animation:none}",
-    ".work.still .route u{display:none}",
+    ".work.still .orb *{animation:none}",
+    // What Claude got done, large, the moment the person looks at the page. The button fills as the time runs.
+    ".panel.recap{width:460px;padding:28px 28px 24px}",
+    ".recap .top{display:flex;align-items:center;gap:16px;margin:0 0 18px}",
+    ".recap .top .t{flex:1;font-size:24px;margin:0}",
+    ".recap ul{list-style:none;margin:0 0 22px;padding:0;display:flex;flex-direction:column;gap:10px;font-size:18px;line-height:1.35}",
+    ".recap li{display:flex;gap:12px}",
+    ".recap li::before{content:'✓';color:var(--g);font-weight:700}",
+    ".recap .more::before{content:'+'}",
+    ".recap .end{display:flex;align-items:center}",
+    ".recap button.btn{position:relative;overflow:hidden;padding:12px 28px;font-size:17px}",
+    ".recap .run{position:absolute;inset:0;background:rgba(255,255,255,.22);transform-origin:0 0;animation:wgf linear both}",
+    "@keyframes wgf{from{transform:scaleX(0)}to{transform:none}}",
     // The page while Claude flies: a breathing edge, a sweep at every takeover, a lock-on where it clicks.
     ".aura{position:fixed;inset:0;pointer-events:none;box-shadow:inset 0 0 0 1px rgba(70,150,255,.55),inset 0 0 44px rgba(40,120,255,.32);animation:wga 3.6s ease-in-out infinite}",
     ".aura[hidden]{display:none}",
@@ -593,10 +584,11 @@
     "  box-shadow:0 6px 20px rgba(0,0,0,.45);font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:13px;line-height:1.45;pointer-events:auto}",
     ".tip[hidden]{display:none}",
     // #516: "Guide ausblenden" docks the FAB to the nearest screen edge as a small tab.
-    ".edgetab{position:fixed;width:32px;height:32px;background:#070c1a;color:var(--c);",
-    "  border:1px solid var(--v);border-radius:9px 3px;corner-shape:bevel;align-items:center;justify-content:center;",
-    "  cursor:pointer;font-weight:700;box-shadow:0 0 14px rgba(56,140,255,.6);pointer-events:auto}",
-    "@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.beam,.tap,.route u,.spark{display:none}}",
+    ".edgetab{position:fixed;width:44px;height:44px;padding:0;background:#12306e;color:#fff;font:700 34px/.8 system-ui,sans-serif;",
+    "  border:3px solid var(--v);border-radius:12px;align-items:center;justify-content:center;",
+    "  cursor:pointer;box-shadow:0 8px 24px rgba(2,6,20,.45);pointer-events:auto}",
+    ".edgetab.you{border-color:var(--a);background:#4a3108}",
+    "@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.beam,.tap,.spark,.run{display:none}}",
     // Forced colours (Windows contrast themes) drop backgrounds and glow: keep the outlines.
     "@media(forced-colors:active){.panel,.work,.fab,.edgetab,button.btn{border:1px solid}.halo,.aura{display:none}}",
   ].join("\n");
@@ -627,26 +619,20 @@
   // Built with createElementNS — Trusted Types blocks an innerHTML SVG string.
   var SVG_NS = "http://www.w3.org/2000/svg";
   var fabIcon = mk("span", "fab-icon");
-  function compass() {
-    var iconSvg = document.createElementNS(SVG_NS, "svg");
-    iconSvg.setAttribute("width", "24");
-    iconSvg.setAttribute("height", "24");
-    iconSvg.setAttribute("viewBox", "0 0 24 24");
-    iconSvg.setAttribute("fill", "none");
-    iconSvg.setAttribute("stroke", "currentColor");
-    iconSvg.setAttribute("stroke-width", "1.8");
-    iconSvg.setAttribute("aria-hidden", "true");
-    var iconCircle = document.createElementNS(SVG_NS, "circle");
-    iconCircle.setAttribute("cx", "12");
-    iconCircle.setAttribute("cy", "12");
-    iconCircle.setAttribute("r", "9");
-    iconSvg.appendChild(iconCircle);
-    var iconPoly = document.createElementNS(SVG_NS, "polygon");
-    iconPoly.setAttribute("points", "14.5,9.5 12,12 9.5,14.5 12,12");
-    iconSvg.appendChild(iconPoly);
-    return iconSvg;
+  function icon(d, size) {
+    var svg = document.createElementNS(SVG_NS, "svg");
+    var attrs = { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
+      "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" };
+    Object.keys(attrs).forEach((k) => svg.setAttribute(k, String(attrs[k])));
+    var path = document.createElementNS(SVG_NS, "path");
+    path.setAttribute("d", d);
+    svg.appendChild(path);
+    return svg;
   }
-  fabIcon.appendChild(compass());
+  var ICON_COMPASS = "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM15.5 8.5l-2 5-5 2 2-5z";
+  var ICON_COMPUTER = "M5 4h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM12 16v4M8 20h8";
+  var ICON_CLOUD = "M7 19a4.5 4.5 0 0 1-.6-8.95A6 6 0 0 1 18 9.6a4.75 4.75 0 0 1-.5 9.4z";
+  fabIcon.appendChild(icon(ICON_COMPASS, 30));
   fabButton.appendChild(fabIcon);
   var badge = mk("span", "badge");
   fabButton.appendChild(badge);
@@ -743,8 +729,9 @@
   }
   // A header link back to the session. A claude:// link leaves the page for
   // the OS (the desktop app opens the session); the web link opens a tab.
-  function sessionLink(href, glyph, label) {
-    var a = mk("a", "collapse", glyph);
+  function sessionLink(href, d, label) {
+    var a = mk("a", "collapse");
+    a.appendChild(icon(d, 20));
     a.href = href;
     if (href.indexOf("https:") === 0) {
       a.target = "_blank";
@@ -790,7 +777,7 @@
     var el = work.style.display !== "none" ? work : panel.style.display !== "none" ? panel : null;
     halo.hidden = !el;
     if (!el) return;
-    var ok = !!currentStep && currentStep.done;
+    var ok = !!currentStep && (currentStep.done || recapUntil);
     halo.className = "halo" + (el === work ? work.className.slice(4) : ok ? " ok" : guided() ? " you" : "");
     halo.style.width = el.offsetWidth + 4 + "px";
     halo.style.height = el.offsetHeight + 4 + "px";
@@ -804,7 +791,7 @@
   function reactor(kind, glyph) {
     var orb = mk("div", "orb" + (kind ? " " + kind : ""));
     orb.setAttribute("aria-hidden", "true");
-    ["r3", "r1", "r2"].forEach((c) => orb.appendChild(mk("i", c)));
+    orb.appendChild(mk("i", "r1"));
     orb.appendChild(mk("b", "core", glyph || ""));
     return orb;
   }
@@ -815,7 +802,7 @@
     shadow.appendChild(el);
     setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, ms);
   }
-  // Heading of the work display: a small label and the line that writes itself in.
+  // Heading of the work display: a small label and the line below it.
   var nowKey = "";
   function setNow(label, title) {
     if (workState.textContent !== label) workState.textContent = label;
@@ -824,7 +811,7 @@
     clearEl(workNow);
     workNow.appendChild(mk("span", "d", title));
   }
-  var workNow = null, workLeft = null, workBar = null, workHud = null, workState = null, workSay = null;
+  var workNow = null, workLeft = null, workBar = null, workState = null, workSay = null;
 
   // Where Claude's own steps end: the next step of the person, if there is one.
   function leg() {
@@ -836,20 +823,25 @@
   function guided() {
     return !!plan && plan.some((x) => x.by);
   }
-  function routeStrip() {
+  function routeStrip(steps, at) {
     var strip = mk("div", "route");
     strip.setAttribute("aria-hidden", "true");
     workBar = null;
-    (plan || [currentStep]).forEach(function (x, i) {
-      var at = plan ? planPos : 0;
+    steps.forEach(function (x, i) {
       var piece = mk("span", (x.by ? "" : "you ") + (i < at || x.done ? "ok" : i === at ? "on" : ""));
-      if (i === at && x.by) {
-        piece.appendChild((workBar = mk("i")));
-        piece.appendChild(mk("u"));
-      }
+      if (i === at && x.by) piece.appendChild((workBar = mk("i")));
       strip.appendChild(piece);
     });
     return strip;
+  }
+  // The bar and its line, one unit in both faces of the card.
+  function track(line) {
+    var box = mk("div", "track"), cap = mk("p", "cap");
+    box.appendChild(plan ? routeStrip(plan, planPos) : routeStrip([currentStep], 0));
+    cap.appendChild((workLeft = mk("span", null, line)));
+    if (plan) cap.appendChild(mk("b", null, planPos + 1 + " von " + plan.length));
+    box.appendChild(cap);
+    return box;
   }
   // The card changes its face with a movement; a page change alone moves nothing.
   function enter(el, mode) {
@@ -899,23 +891,6 @@
     var sec = Math.ceil(ms / 1000);
     return "~" + Math.floor(sec / 60) + ":" + ("0" + (sec % 60)).slice(-2);
   }
-  function hud(cells) {
-    var box = mk("div", "hud");
-    cells.forEach(function (c) {
-      var cell = mk("span", "m" + (c[2] ? " " + c[2] : ""));
-      cell.appendChild(mk("small", null, c[0]));
-      cell.appendChild(mk("b", null, c[1]));
-      box.appendChild(cell);
-    });
-    return box;
-  }
-  function setCell(i, label, value) {
-    if (!workHud || !workHud.children[i]) return;
-    [label, value].forEach(function (text, k) {
-      var el = workHud.children[i].children[k];
-      if (el.textContent !== text) el.textContent = text;
-    });
-  }
   // What Claude's hand does on the page this very moment. Names of controls only,
   // never what is typed. The page sees and shows these names anyway.
   function nameOf(el) {
@@ -944,21 +919,19 @@
     if (leavingAt && now - leavingAt < LEAVING_MS) return ["load", "Seite lädt", currentStep.title];
     if (thanksUntil > now || (takenOver && unread())) return ["sent", "Abgeschickt", "Danke, ich übernehme wieder."];
     if (takenOver) return ["think", "Claude prüft", "Ich sehe mir an, was sich getan hat."];
-    if (actUntil > now) return ["busy", "Claude ist aktiv", currentStep.title];
+    if (actUntil > now) return ["busy", act, currentStep.title];
     if (currentStep.secs > 120 && now - lastAct > 6000) return ["think", "Claude wartet", currentStep.title];
     if (now - lastAct > 6000) return ["think", "Claude überlegt", currentStep.title];
     return ["", "Claude arbeitet", currentStep.title];
   }
-  // Three readings: the whole guide, Claude's own stretch, and when the person is
-  // needed. The time is an estimate and carries its "~"; run over, it says "gleich".
+  // How far, and when the person is needed. The time is an estimate and carries its "~";
+  // run over, it says "gleich".
   function tickWork() {
     clearTimeout(workTimer);
     workTimer = null;
     if (!inWork() || !workLeft || destroyed) return;
     var at = plan ? planPos : 0;
     var l = plan ? leg() : { to: 1, next: null };
-    var from = at;
-    while (plan && from > 0 && plan[from - 1].by) from--;
     var spent = Date.now() - stepAt;
     var own = plan ? timeFor(at, at + 1) : secsOf(currentStep) * 1000;
     var ms = Math.max(0, own - spent) + (plan ? timeFor(at + 1, l.to) : 0);
@@ -967,15 +940,13 @@
     work.className = "work" + (p[0] ? " " + p[0] : "");
     setNow(p[1], p[2]);
     aura.hidden = still;
-    var say = still ? "" : actUntil > Date.now() ? act : saying;
+    var say = still ? "" : saying;
     if (workSay.textContent !== say) workSay.textContent = say;
-    setCell(0, "Gesamt", Math.round(((at + share) / (plan ? plan.length : 1)) * 100) + " %");
-    setCell(1, "Claudes Etappe", at - from + 1 + " / " + (l.to - from));
-    setCell(2, l.next ? (ms >= 600000 ? "Du bist dran" : "Du bist dran in") : ms >= 600000 ? "Fertig" : "Fertig in", still ? "–" : when(ms));
+    var then = ms <= 0 ? "Gleich" : ms >= 600000 ? "Gegen " + when(ms).slice(1) : "In " + when(ms);
     var text = p[1] === "Abbruch" ? "Abbruch gesendet – Claude beendet den Guide."
       : paused ? "Claude macht nichts, bis du auf „Weiter“ klickst."
       : still ? "Claude meldet sich gerade nicht – schreib im Chat „weiter“."
-      : l.next ? "Dann brauche ich dich: " + l.next.title : "Dann ist alles erledigt.";
+      : l.next ? then + " brauche ich dich: " + l.next.title : then + " fertig";
     if (workLeft.textContent !== text) workLeft.textContent = text;
     if (workBar && !still) workBar.style.transform = "scaleX(" + Math.max(0.05, share).toFixed(3) + ")";
     markTitle(still ? "⏸ Claude steht" : "⏳ " + (ms >= 60000 && ms < 600000 ? "~" + Math.ceil(ms / 60000) + " Min." : ms > 0 && ms < 60000 ? "unter 1 Min." : when(ms)));
@@ -1003,11 +974,7 @@
       main.appendChild(noteEl);
     }
     work.appendChild(main);
-    work.appendChild(routeStrip());
-    workHud = hud([["", ""], ["", ""], ["", "", "you"]]);
-    work.appendChild(workHud);
-    workLeft = mk("p", "left");
-    work.appendChild(workLeft);
+    work.appendChild(track(""));
     var end = mk("div", "end");
     if (paused) {
       end.appendChild(makeButton("Weiter", "primary", function () {
@@ -1040,7 +1007,7 @@
     tickWork();
   }
   function positionWork() {
-    var w = work.offsetWidth || 340, h = work.offsetHeight || 110;
+    var w = work.offsetWidth || 360, h = work.offsetHeight || 110;
     work.style.right = Math.round(clampNum(pos.right, 8, (window.innerWidth || 800) - w - 8)) + "px";
     work.style.bottom = Math.round(clampNum(pos.bottom, 8, (window.innerHeight || 600) - h - 8)) + "px";
     placeHalo();
@@ -1123,7 +1090,7 @@
   // corner, once per step, and never again after the person dragged it there.
   var movedFor = null;
   function uncoverTarget() {
-    if (ring.hidden || !targetEl || movedFor === currentStep.id) return;
+    if (ring.hidden || !targetEl || recapUntil || movedFor === currentStep.id) return;
     var t = targetEl.getBoundingClientRect();
     var covered = function () {
       return [panel, fabButton, work].some(function (el) {
@@ -1175,19 +1142,19 @@
     edgeTabBtn.style.top = edgeTabBtn.style.bottom = "";
     if (min === dl) {
       edgeTabBtn.style.left = "0px";
-      edgeTabBtn.style.top = Math.max(8, Math.min(cy - 16, vh - 40)) + "px";
+      edgeTabBtn.style.top = Math.max(8, Math.min(cy - 22, vh - 52)) + "px";
       edgeTabBtn.textContent = "›";
     } else if (min === dr) {
       edgeTabBtn.style.right = "0px";
-      edgeTabBtn.style.top = Math.max(8, Math.min(cy - 16, vh - 40)) + "px";
+      edgeTabBtn.style.top = Math.max(8, Math.min(cy - 22, vh - 52)) + "px";
       edgeTabBtn.textContent = "‹";
     } else if (min === dt) {
       edgeTabBtn.style.top = "0px";
-      edgeTabBtn.style.left = Math.max(8, Math.min(cx - 16, vw - 40)) + "px";
+      edgeTabBtn.style.left = Math.max(8, Math.min(cx - 22, vw - 52)) + "px";
       edgeTabBtn.textContent = "▾";
     } else {
       edgeTabBtn.style.bottom = "0px";
-      edgeTabBtn.style.left = Math.max(8, Math.min(cx - 16, vw - 40)) + "px";
+      edgeTabBtn.style.left = Math.max(8, Math.min(cx - 22, vw - 52)) + "px";
       edgeTabBtn.textContent = "▴";
     }
   }
@@ -1203,12 +1170,12 @@
     if (guided() && !collapsed) { // no button below it: the card stays where the work display was
       panel.style.top = panel.style.left = "";
       panel.style.bottom = Math.round(clampNum(pos.bottom, 8, vh - (panel.offsetHeight || 200) - 8)) + "px";
-      panel.style.right = Math.round(clampNum(pos.right, 8, vw - (panel.offsetWidth || 340) - 8)) + "px";
+      panel.style.right = Math.round(clampNum(pos.right, 8, vw - (panel.offsetWidth || 360) - 8)) + "px";
       panel.style.maxHeight = Math.max(0, vh - 16) + "px";
       return;
     }
     var M = 8, GAP = 12, FAB = 56;
-    var panelW = Math.min(340, Math.max(120, vw - M * 2));
+    var panelW = Math.min(360, Math.max(120, vw - M * 2));
     var fabTop = vh - pos.bottom - FAB;
     var spaceAbove = fabTop - GAP - M;
     var spaceBelow = vh - (fabTop + FAB + GAP) - M;
@@ -1457,7 +1424,7 @@
 
   function makeEmitter(stepId) {
     return function (type, name, value, extra) {
-      if (!currentStep || currentStep.id !== stepId) return;
+      if (!currentStep || currentStep.id !== stepId || Date.now() - recapEnd < STRAY_MS) return;
       var evt = { type: type, stepId: stepId, name: name, value: value, url: window.location.href, ts: Date.now() };
       // Finding 7: `extra` adds keys (e.g. "encoding") not already present as
       // own properties on the `evt` literal — plain `evt[key] = ...` for a
@@ -1538,7 +1505,8 @@
     if (toPerson) {
       var from = p;
       while (from > 0 && plan[from - 1].by) from--;
-      doneNotice = "✓ Claude hat erledigt: " + plan.slice(from, p).map((x) => x.title).join(", ");
+      doneNotice = "";
+      recap = (recap || []).concat(plan.slice(from, p).map((x) => x.title)).slice(-40);
     }
     openStep(plan[p], auto && !toPerson);
     findTarget();
@@ -1616,12 +1584,12 @@
     watchTimer = null;
     if (!plan || destroyed) return;
     if (!inWork()) markTitle();
+    showRecap();
     var cost = 0;
     if (!document.hidden && currentStep && planPos === maxPos) {
       var began = Date.now();
       var text = pageText();
       if (noteUnmet(text)) saveState();
-      if (autoEl && seenUnmet["#" + currentStep.id]) autoEl.style.display = "";
       metTicks = provenDone(currentStep, text) && currentStep.id === plan[planPos].id ? metTicks + 1 : 0;
       findTarget();
       placeRing();
@@ -1732,6 +1700,63 @@
     }
   }
 
+  // The person has this very window in front of them, not merely in view on a second screen.
+  function looking() {
+    return !document.hidden && document.hasFocus();
+  }
+  // Called whenever the page may have come to the front: what Claude did gets its moment.
+  function showRecap() {
+    if (recap && !recapUntil && currentStep && !currentStep.by && !collapsed && !edgeTab && !abortConfirm && looking()) render();
+  }
+  function endRecap(focus) {
+    clearTimeout(recapTimer);
+    recap = null;
+    recapUntil = 0;
+    recapEnd = Date.now();
+    render(focus);
+    saveState();
+  }
+  function renderRecap(focus) {
+    var list = recap.slice(0, recap.length > 6 ? 5 : 6);
+    if (!recapUntil) {
+      recapMs = 4000 + list.length * 1000; // time to read it
+      recapUntil = Date.now() + recapMs;
+      recapTimer = setTimeout(function () { endRecap(!!shadow.activeElement); }, recapMs);
+    }
+    panel.className = "panel recap";
+    panel.setAttribute("aria-labelledby", "wg-recap");
+    var top = mk("div", "top");
+    var sign = reactor("ok", "✓");
+    sign.style.setProperty("--s", "56px");
+    top.appendChild(sign);
+    var title = mk("p", "t", "Claude hat erledigt");
+    title.id = "wg-recap";
+    title.setAttribute("role", "status");
+    top.appendChild(title);
+    panel.appendChild(top);
+    var ul = mk("ul");
+    list.forEach((text) => ul.appendChild(mk("li", null, text)));
+    if (recap.length > list.length) ul.appendChild(mk("li", "more", recap.length - list.length + " weitere Schritte"));
+    panel.appendChild(ul);
+    var end = mk("div", "end");
+    var go = makeButton("Weiter", "primary", function () {
+      if (recapUntil - recapMs + STRAY_MS <= Date.now()) endRecap(true); // not the click that brought the window up
+    });
+    var run = mk("span", "run");
+    run.style.animationDuration = recapMs + "ms";
+    run.style.animationDelay = recapUntil - recapMs - Date.now() + "ms"; // a rebuild goes on where it was
+    go.appendChild(run);
+    end.appendChild(go);
+    end.appendChild(mk("span", "brand", "DevOps"));
+    panel.appendChild(end);
+    enter(panel, "recap");
+    applyPosition();
+    if (!focus) return;
+    try {
+      go.focus({ preventScroll: true });
+    } catch {}
+  }
+
   // Collapsing destroys the focused control: hand keyboard focus to what
   // replaced it (the FAB or the edge tab), never back to the page body.
   function focusHandle() {
@@ -1744,12 +1769,14 @@
   function render(focus) {
     var hadFocus = !!shadow.activeElement; // a rebuild must not drop focus to the page
     clearEl(panel);
+    panel.className = "panel";
+    hideLinkTip();
     panel.style.overflow = "";
     activeBtns = [];
     statusEl = null;
     spinnerEl = null;
     waitLabelEl = null;
-    whereEl = autoEl = null;
+    whereEl = null;
     enterSubmit = null;
     commentSubmit = null;
     confirmBtns = [];
@@ -1778,6 +1805,11 @@
       return;
     }
     if (currentStep.by) {
+      if (recapUntil) { // Claude's turn again before the time was up: it has been seen
+        clearTimeout(recapTimer);
+        recap = null;
+        recapUntil = 0;
+      }
       hideFabTip();
       hideLinkTip();
       fabButton.style.display = panel.style.display = edgeTabBtn.style.display = "none";
@@ -1788,6 +1820,9 @@
     fabButton.setAttribute("aria-disabled", "false");
     fabButton.style.opacity = "";
     fabTip.textContent = FAB_TIP_TEXT;
+    var you = guided() && !currentStep.done ? " you" : "";
+    fabButton.className = "fab" + you;
+    edgeTabBtn.className = "edgetab" + you;
 
     // #516: an edge tab replaces fab+panel entirely — restoring it (click or
     // Escape) does not abort the guide, it just flips edgeTab back off.
@@ -1803,9 +1838,13 @@
 
     fabButton.style.display = guided() && !collapsed ? "none" : "flex";
     badge.textContent = currentStep.index + "/" + currentStep.total;
-    enter(panel, "panel");
     panel.style.display = collapsed ? "none" : "flex";
     fabButton.setAttribute("aria-expanded", String(!collapsed));
+    if (recap && !collapsed && (recapUntil || looking())) {
+      renderRecap(focus || hadFocus);
+      return;
+    }
+    enter(panel, "panel");
 
     var stepId = currentStep.id;
     var emit = makeEmitter(stepId);
@@ -1814,19 +1853,20 @@
 
     var head = mk("div", "head");
     var sign = reactor(currentStep.done ? "ok" : guided() ? "you" : "", currentStep.done ? "✓" : "");
-    sign.style.setProperty && sign.style.setProperty("--s", "28px");
+    sign.style.setProperty && sign.style.setProperty("--s", "26px");
     head.appendChild(sign);
     headTitle = mk("b", null, guided() ? (currentStep.done ? "Geschafft" : "Du bist dran") : "Claude Guide · " + currentStep.index + "/" + currentStep.total);
-    // flex:1 keeps » and – together at the right edge; with space-between
-    // alone a third child floated » into the middle of the header.
-    headTitle.style.flex = "1";
-    head.appendChild(headTitle);
+    var who = mk("div", "who"); // takes the free width, so the buttons stay together at the right edge
+    who.appendChild(headTitle);
+    if (guided()) who.appendChild(mk("span", "brand", "DevOps"));
+    head.appendChild(who);
     hideLinkTip();
-    if (sessionApp) head.appendChild(sessionLink(sessionApp, "💬", "Zur Claude-Sitzung dieses Guides (Desktop-App)"));
-    if (sessionWeb) head.appendChild(sessionLink(sessionWeb, "☁", "Zur Claude-Sitzung dieses Guides (claude.ai/code)"));
+    if (sessionApp) head.appendChild(sessionLink(sessionApp, ICON_COMPUTER, "Zur Claude-Sitzung dieses Guides (Desktop-App)"));
+    if (sessionWeb) head.appendChild(sessionLink(sessionWeb, ICON_CLOUD, "Zur Claude-Sitzung dieses Guides (claude.ai/code)"));
     var edgeBtn = mk("button", "collapse", "»");
     edgeBtn.type = "button";
     edgeBtn.setAttribute("aria-label", "Guide ausblenden");
+    bindTip(edgeBtn, "Guide ausblenden");
     edgeBtn.addEventListener("click", function () {
       edgeTab = true;
       render();
@@ -1839,7 +1879,9 @@
     // final step there is nothing left to lose, so × just finishes it.
     var closeBtn = mk("button", "collapse", "×");
     closeBtn.type = "button";
-    closeBtn.setAttribute("aria-label", currentStep.done ? "Guide schließen" : "Guide abbrechen");
+    var closeText = currentStep.done ? "Guide schließen" : "Guide abbrechen";
+    closeBtn.setAttribute("aria-label", closeText);
+    bindTip(closeBtn, closeText);
     // AUD-C008: once the finishing click or the abort went out, × has nothing
     // left to send. While another click waits, aborting stays possible.
     closeBtn.disabled = sentFlag && (!!currentStep.done || lastSentType === "abort");
@@ -1879,17 +1921,10 @@
     var input = null;
     var foot = mk("div", "foot");
     if (guided()) {
-      var strip = routeStrip();
-      strip.appendChild(mk("em", "brand", "DevOps"));
-      body.appendChild(strip);
-      var mine = plan.filter((x) => !x.by), after = planPos + 1;
+      var after = planPos + 1;
       while (after < plan.length && plan[after].by) after++;
-      var alone = timeFor(planPos + 1, after);
-      if (!currentStep.done) {
-        var cells = [["Gesamt", Math.round((planPos / plan.length) * 100) + " %"], ["Dein Einsatz", mine.indexOf(plan[planPos]) + 1 + " / " + mine.length, "you"]];
-        if (alone) cells.push(["Danach Pause", when(alone)]);
-        body.appendChild(hud(cells));
-      }
+      var alone = currentStep.done ? 0 : timeFor(planPos + 1, after);
+      body.appendChild(track(!alone ? "" : alone >= 600000 ? "Danach Pause bis " + when(alone) : "Danach " + when(alone) + " Pause"));
     } else if (plan) {
       var prog = mk("div", "prog");
       var bar = mk("i");
@@ -2021,19 +2056,11 @@
         body.appendChild(checklistEl);
       }
 
-      if (plan && planPos === maxPos && currentStep.expect && !currentStep.input && !currentStep.hold) {
-        autoEl = mk("p", "auto", "Geht von selbst weiter, sobald es auf der Seite erledigt ist.");
-        if (!seenUnmet["#" + stepId]) autoEl.style.display = "none";
-        body.appendChild(autoEl);
-      }
       if (currentStep.target) {
         whereEl = mk("p", "auto");
         whereEl.style.display = "none";
         body.appendChild(whereEl);
       }
-      var coming = plan && plan[planPos + 1];
-      if (coming) body.appendChild(mk("p", "auto", (coming.by ? "Danach macht Claude weiter: " : "Danach: ") + coming.title));
-
       input = currentStep.input;
       var readValue = function () {
         return undefined;
@@ -2269,7 +2296,9 @@
       var tipOpen = !fabTip.hidden;
       hideFabTip();
       if (tipOpen) return;
-      if (abortConfirm) {
+      if (recapUntil && !collapsed) {
+        endRecap(true);
+      } else if (abortConfirm) {
         abortConfirm = false; // Escape = "Weitermachen" while the confirm is open
         render(true);
       } else if (edgeTab) {
@@ -2347,6 +2376,7 @@
     document.documentElement.appendChild(host);
     document.documentElement.addEventListener("focusout", onRootFocusOut);
     window.addEventListener("resize", onResize);
+    window.addEventListener("focus", showRecap);
     window.addEventListener("scroll", onScroll, true);
     window.addEventListener("pointerdown", onPagePointer, true);
     window.addEventListener("keydown", onPageKey, true);
@@ -2577,7 +2607,6 @@
       fabButton.style.display = panel.style.display = edgeTabBtn.style.display = "none";
       ring.hidden = true;
       clearEl(work);
-      workHud = null;
       work.className = "work ok";
       aura.hidden = true;
       var orb = reactor("ok", "✓");
@@ -2596,9 +2625,9 @@
       appendFormatted(line, text);
       main.appendChild(line);
       if (steps) {
-        var strip = mk("div", "route");
-        steps.forEach((x) => strip.appendChild(mk("span", x.by ? "ok" : "you ok")));
-        main.appendChild(strip);
+        var box = mk("div", "track");
+        box.appendChild(routeStrip(steps, steps.length));
+        main.appendChild(box);
       }
       var end = mk("div", "end");
       var gone = function () { if (destroyed && host.parentNode) host.parentNode.removeChild(host); };
@@ -2611,7 +2640,11 @@
       document.documentElement.appendChild(host);
       positionWork();
       flash(mk("div", "beam"), 1100);
-      setTimeout(gone, 20000);
+      // The good news waits for the person; its time runs only once they look at the page.
+      var seen = function () {
+        if (destroyed && host.parentNode) setTimeout(looking() ? gone : seen, looking() ? 20000 : 1000);
+      };
+      seen();
       return "ok";
     },
     // Claude's answer to a question, on whatever step the person is now.
@@ -2866,6 +2899,7 @@
       if (host.parentNode) host.parentNode.removeChild(host);
       document.documentElement.removeEventListener("focusout", onRootFocusOut);
       window.removeEventListener("resize", onResize);
+      window.removeEventListener("focus", showRecap);
       window.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("pointerdown", onPagePointer, true);
       window.removeEventListener("keydown", onPageKey, true);
@@ -2880,6 +2914,9 @@
       clearHeartbeat();
       clearTimeout(watchTimer);
       clearTimeout(workTimer);
+      clearTimeout(recapTimer);
+      recap = null;
+      recapUntil = 0;
       attention = paused = false;
       markTitle();
       tookMs = tookPlan = 0;

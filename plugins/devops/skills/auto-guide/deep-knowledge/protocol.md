@@ -68,19 +68,24 @@ to settle).
 | question, „Ich komme nicht weiter" | stays usable, the user may go on | `comment` / `help` |
 | Zurück | an earlier step, without any effect | nothing |
 
-### Claude's own steps (2.2.0)
+### Claude's own steps (2.3.0)
 
 A step with `by: "claude"` has no panel. The overlay shows the **work display**
 instead: a small card bottom-right with a beating core, what Claude is doing, the
-route and the distance to the next step of the user, with the name DevOps in its corner. It lets
+progress bar with the time to the next step of the user, and the name DevOps in its corner. It lets
 every click through except the one on its button „Anhalten“.
 
-- **One card, two faces.** Work display and panel share place, width and the route
-  strip (a piece per step, the user's in amber, the current one moving). The face changes with
+- **One card, two faces.** Work display and panel share place, width and the progress
+  bar (a piece per step, the user's in amber, the current one filling). The face changes with
   one short movement; a page change alone moves nothing. The round button stays away while
   the panel is open.
-- **To the user:** the panel rises in with „Du bist dran“ and what Claude has done since the
-  last stop.
+- **To the user:** the panel rises in with „Du bist dran“.
+- **What Claude got done** since the last stop („Claude hat erledigt“, a line per step) fills the card,
+  larger than the panel, the moment the user really looks at the page: the window has the focus,
+  not merely in view on a second screen (`hasFocus()`, event `focus` plus the 0.5 s tick). It makes
+  way for the panel after 4 s and 1 s per line, or on its **Weiter**. Until then it waits, also
+  across page changes of the same site. For half a second after each change of face a click
+  counts for nothing: it was meant for the face before.
 - **Back to Claude, without waiting for a model turn:** as soon as the page proves the
   step, or on **Weiter**, also at a gate (`hold`, `secret`, `choice`) in front of a step of
   Claude's. The card says „Danke, ich übernehme wieder.“ and runs while Claude reads the
@@ -88,21 +93,22 @@ every click through except the one on its button „Anhalten“.
 - **Where Claude clicks** a lock-on flashes on the page; its edge breathes while Claude works,
   and a sweep of light marks every takeover.
 - **One look** on every site and in every scheme: dark, ice blue for Claude, amber for
-  the user, mint for done, two opposite corners cut off (`corner-shape`, else rounded). What runs all the time moves only transforms and opacity.
+  the user, mint for done, two opposite corners cut off (`corner-shape`, else rounded). Plain on purpose: one solid
+  rim in the colour of whose turn it is, few boxes, no text under 12 px; also the round button and the edge tab
+  carry that colour. What runs all the time moves only transforms and opacity.
   Reduced motion stops all of it, forced colours keep plain outlines.
 - **The end:** `finish(text)` turns the card into „Alles erledigt“, clears everything stored and
-  removes the card after 20 s.
+  removes the card after 20 s, which run only once the user looks at the page.
 
-- **Three readings.** „Gesamt“ (the whole guide in percent), „Claudes Etappe“ (2 / 3 up to the
-  next stop) and when the user is needed: a countdown („~1:40“), from ten minutes on a
-  clock time („~11:52 Uhr“). In the panel: whole guide, „Dein Einsatz“ (1 / 2) and „Danach Pause“, how
-  long Claude works alone afterwards.
+- **Progress is one unit:** the bar and, right under it, one line. While Claude works „In ~1:40 brauche
+  ich dich: Einloggen“ (from ten minutes on „Gegen 11:52 Uhr …“) and „2 von 6“; in the panel „Danach ~0:25
+  Pause“, how long Claude works alone afterwards, and „4 von 6“. Nothing else counts or measures.
 - **The time is an estimate and says so** with its „~“. It adds up `secs` of the steps (20 without one),
   corrected by how Claude has kept to it so far; steps over 120 s count as waits and stay
   as given. Used up → „gleich“, never a negative count. The tab's title shows it too („⏳ ~2 Min.“).
 - **States**, each with its own label, colour and tempo: „Abgeschickt“ (the user's step went
   out, not read yet), „Claude prüft“ (read, no action yet), „Claude arbeitet“ (a MARK in the last
-  6 s), „Claude ist aktiv“ (a click or a key on the page this moment, with the name of the
+  6 s), „Klickt gerade: Speichern“ (a click or a key on the page this moment, with the name of the
   control, never what is typed), „Claude überlegt“ (nothing for 6 s; „Claude wartet“ in a
   step over 120 s), „Seite lädt“, „Angehalten“, „Unterbrochen“, „Abbruch“.
 - **It never claims work that is not happening.** Two minutes without a sign of
@@ -425,7 +431,7 @@ forever — it always gets a definitive (if unobserved) resolution.
 ### State
 
 ```json
-{ "version": "2.2.0", "working": false, "paused": false, "stepId": "3", "collapsed": false, "edgeTab": false, "queued": 0, "url": "https://…", "pendingWaiter": false, "lastDeliveredId": null, "lastDeliveredStepId": null, "sent": false, "sleeping": false, "destroyed": false }
+{ "version": "2.3.0", "working": false, "paused": false, "stepId": "3", "collapsed": false, "edgeTab": false, "queued": 0, "url": "https://…", "pendingWaiter": false, "lastDeliveredId": null, "lastDeliveredStepId": null, "sent": false, "sleeping": false, "destroyed": false }
 ```
 
 `pendingWaiter` is `true` while a `wait()` call is currently armed (waiting
@@ -463,7 +469,7 @@ is the desktop deep link `claude://claude.ai/epitaxy/<CLAUDE_CODE_HOST_SESSION_I
 (the `link` the app's `get_session` reports), `web` is
 `https://claude.ai/code/session_<X>` when the app's session record
 (`claude-code-sessions/<account>/<org>/<host id>.json`) carries a Remote
-Control bridge id `cse_<X>`. The header shows 💬 (app) and ☁ (claude.ai/code),
+Control bridge id `cse_<X>`. The header shows a computer (app) and a cloud (claude.ai/code),
 each with a tooltip; the overlay re-validates both against fixed patterns, so
 a forged value never becomes a link. Without a host id (plain CLI) there are
 no icons.

@@ -1,5 +1,5 @@
-// A web guide links back to the Claude Code session that runs it (header 💬 /
-// ☁ icons), so the person always knows which chat a guide belongs to.
+// A web guide links back to the Claude Code session that runs it (header icons:
+// a computer and a cloud), so the person always knows which chat a guide belongs to.
 import { describe, test, expect } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
@@ -68,6 +68,7 @@ describe("overlay header", () => {
     const links = headLinks(withSession(withToken(SRC, TOKEN), { app: APP, web: WEB }));
     expect(links.map((a) => a.getAttribute("href"))).toEqual([APP, WEB]);
     expect(links[0].getAttribute("aria-label")).toMatch(/Desktop-App/);
+    expect(links.map((a) => a.querySelectorAll("svg path").length + a.textContent)).toEqual(["1", "1"]); // drawn, no emoji
     expect(links[1].target).toBe("_blank");
     expect(links[1].rel).toMatch(/noopener/);
   });
