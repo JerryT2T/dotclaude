@@ -99,7 +99,7 @@ describe("--render-card CLI fallback", () => {
     try {
       const out = await renderCard({ variant: "ready", summary: "Mit Override", lang: "de", session_id: sid, buildId: "abc1234", changes: [{ area: "x", description: "y" }] });
       const lines = out.split("\n").filter((l) => l.includes("🧩"));
-      expect(lines).toEqual(["🧩 Override aktiv: Projekt do-ship (Step 8 ergänzt)"]);
+      expect(lines).toEqual(["🧩 Override aktiv: Projekt do-ship (Step 8 ergänzt) · devops"]);
       expect(JSON.parse(readFileSync(rec, "utf8")).renderedAt).toBeGreaterThan(0);
       const plain = await renderCard({ variant: "ready", summary: "Ohne Override", lang: "de", session_id: S("no-overrides"), buildId: "abc1234", changes: [{ area: "x", description: "y" }] });
       expect(plain).not.toContain("🧩");

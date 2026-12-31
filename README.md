@@ -168,7 +168,7 @@ example is rendered by the real renderer, as a terminal shows it:
 › The old dialog route still works and redirects to the new tab
 ✓ 3/3 Requirements  ✓ 47 tests green
 ✓ commit → ✓ push → ✓ PR #42 → ✓ merge   main · Build a3f9b21
-alpha **v0.8.3** › beta v0.8.1 (−2) › stable v0.7.9 (−4 · 9 d)
+alpha **v0.8.3** › beta v0.8.1 (−2) › stable v0.7.9 (−4 · 9 d) · devops
 
 ## 🟩 🚀 Released Alpha — v0.8.3 — promote to beta?
 
