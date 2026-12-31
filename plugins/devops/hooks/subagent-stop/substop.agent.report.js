@@ -1,13 +1,16 @@
 #!/usr/bin/env node
 /**
  * @hook substop.agent.report
- * @version 0.1.0
+ * @version 0.2.0
  * @event SubagentStop
  * @plugin devops
  * @description A devops agent (`agent_type` devops:*) that stops with a last
  *   assistant text of fewer than 30 words gets sent back once: the caller only
  *   receives that last message, so a status line ("Done.", "Waiting for the
- *   background task") loses the whole report. Blocks ONCE — never when
+ *   background task") loses the whole report. An agent that reports through the
+ *   SubagentHandback tool is measured on that report (`last_assistant_message`
+ *   holds it since Claude Code 2.1.353), and the reason names the tool. Not the
+ *   concept watcher: its whole report is one word. Blocks ONCE — never when
  *   `stop_hook_active` is set or the transcript already carries this hook's
  *   marker. Fail open on any error, a missing/unreadable transcript, an
  *   unknown agent type or a transcript without an assistant message.
@@ -61,15 +64,15 @@ function lastAssistantText(tail) {
 
 function reason(words) {
   return (
-    `${MARKER} Your last message has ${words} word${words === 1 ? '' : 's'} — the caller receives ONLY that last message. ` +
-    'Write your final report now as your last message: the verdict first, then the evidence (file:line), within the ' +
+    `${MARKER} Your report has ${words} word${words === 1 ? '' : 's'} — the caller receives ONLY that report. ` +
+    'Hand over your final report now (with SubagentHandback when you have that tool, else as your last message): the verdict first, then the evidence (file:line), within the ' +
     'length you were given. Not a status line, not a reply to a background notification.'
   );
 }
 
 function main(hook) {
   if (!hook || hook.stop_hook_active) return null; // never loop, never block twice
-  if (!/^devops:/.test(String(hook.agent_type || ''))) return null;
+  if (!/^devops:/.test(String(hook.agent_type || '')) || hook.agent_type === 'devops:concept-watcher') return null;
   let text = typeof hook.last_assistant_message === 'string' ? hook.last_assistant_message : null;
   const tail = hook.agent_transcript_path || hook.transcript_path
     ? readTail(hook.agent_transcript_path || hook.transcript_path)

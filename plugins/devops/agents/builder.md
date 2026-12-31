@@ -102,4 +102,4 @@ changed with `path:line`, branch, tests run, screenshots taken (or why none),
 and `open_questions` — you cannot ask the user, so anything only they can
 decide goes there.
 
-Your final message IS the report to the caller — within the requested length, never a status line or a reply to a late background notification; write it last.
+Your report to the caller is your last step: through `SubagentHandback` when you have that tool, else as your final message — within the requested length, never a status line or a reply to a late background notification.
