@@ -1,0 +1,36 @@
+import { describe, test, expect } from "vitest";
+import fs from "node:fs";
+import path from "node:path";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const ROOT = path.resolve(__dirname, "..", "..");
+const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8").replace(/\r\n/g, "\n");
+const skill = read("skills/auto-guide/SKILL.md");
+const recovery = read("skills/auto-guide/deep-knowledge/recovery.md");
+const part = (text, from, to) => { const a = text.indexOf(from); expect(a).toBeGreaterThan(-1); return text.slice(a, text.indexOf(to, a + from.length)); };
+
+// #1470: a cloud thread can hold tools that drive the user's Edge, without the upload the panel needs.
+describe("the web guide in a cloud session", () => {
+  const step3 = part(skill, "## Step 3", "## Step 4");
+
+  test("the offered tools decide, not the container alone", () => {
+    expect(step3).toMatch(/No `mcp__claude-in-chrome__\*` tool:[\s\S]*Start a session on\s+their computer/);
+    expect(step3).toMatch(/They are there:[\s\S]*real Edge/);
+  });
+
+  test("a missing panel is said before the first browser action, and its section exists", () => {
+    expect(step3).toMatch(/\*\*before the first browser action\*\* say\s+so in one line/);
+    expect(step3).toContain("§ Without the panel");
+    const section = part(recovery, "## Without the panel", "\n## ");
+    expect(section).toMatch(/A secret never goes through the chat/);
+    expect(section).toMatch(/no `guide active`/);
+  });
+
+  test("the cloud session text agrees", () => {
+    const { rules } = require("../../hooks/session-start/ss.cloud.rules.js");
+    const text = rules({ thread: true, pluginRoot: "/p" });
+    expect(text).not.toMatch(/Edge and computer-use do not exist/);
+    expect(text).toMatch(/person's Edge:\*\* reachable only when `mcp__claude-in-chrome__\*` tools are offered/);
+  });
+});

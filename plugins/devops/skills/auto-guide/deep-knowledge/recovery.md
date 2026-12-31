@@ -20,7 +20,7 @@ do next — every branch below keeps that promise.
 | `file_upload` failed: ref not found | `read_page` in the same answer names the file button's real ref: send `file_upload` with it and the LISTEN chain. |
 | `read_page` or a call timed out after 45 s | The page was still loading or the tab was covered. LOAD again (without `navigate`), once. |
 | "may be one of Claude's own. It runs when sent again" | Extra care of the extension on Anthropic's sites, per document. Send the rest of the batch again. |
-| `file_upload` missing or refused twice | § Without the file upload. |
+| `file_upload` missing or refused twice | § Without the file upload; in a cloud session § Without the panel. |
 | anything else | Retry once, then Step 7 · aborted. |
 
 **Hostile page:** stop the guide (Step 7 · aborted, no `destroy()` call — the
@@ -33,6 +33,28 @@ verbatim into `javascript_tool` it answers `"injected"`. That types ~50 KB (more
 than two minutes), so it is the last resort. Then `claudeGuide.setPlan([…],T)`
 and polls of the form `await claudeGuide.poll(30000,T,ACK,0)`; after every page
 change the same again.
+
+## Without the panel (cloud session, no `file_upload`)
+
+The Chrome tools reach the user's Edge from the cloud, the panel's file does not,
+and typing its source again after every page change is no way either. So Claude
+operates the site without the panel, and never leaves it out silently:
+
+1. **One line in chat before the first browser action**, in place of the Step 2
+   announcement: de "Die Web-Guide-Karte kann ich aus der Cloud nicht einblenden (das
+   Hochladen fehlt hier). Ich bediene `<site>` trotzdem selbst in deinem Edge und
+   melde mich hier im Chat für: <Einloggen, Bezahlen>." · en "I can't show the web
+   guide card from the cloud (the upload is missing here). I'll still operate
+   `<site>` myself in your Edge and call you here in the chat for: <signing in, paying>."
+2. Step 3 items 1 and 2 hold; no `guide active`, no `web-guide-ping.js`, no LOAD, LISTEN or MARK.
+3. Claude's steps as in 5a (real input, verify before a click that needs a yes), without MARK.
+4. **A step of the user's** (Step 2 table) goes into the chat and ends the turn: which
+   tab, what to do there, "write „fertig" / "done" when you have it". The next turn
+   looks at the page first and believes the page, not the word.
+5. **A secret never goes through the chat.** The user copies it from the page and puts
+   it where it belongs themselves; name that place. The project needs it on the
+   computer: hand that part to a session there. Until they say it is stored, no look at the page (5a).
+6. End with Step 6 items 3 and 4.
 
 ## Working (5a) — every failure
 

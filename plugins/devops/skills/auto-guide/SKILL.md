@@ -113,10 +113,15 @@ Announce once in chat, then go quiet until the guide ends. Name the stops:
 
 ## Step 3 — Open the one tab
 
-**In a cloud session or thread** (`CLAUDE_CODE_REMOTE=true`) there is no Edge of
-the user: start a session on their computer (`start_remote_control` when
-offered, else ask the coordinator for a "Work locally" thread) with this guide's
-goal as its prompt, say so in one line and stop. Never a text click list instead.
+**In a cloud session or thread** (`CLAUDE_CODE_REMOTE=true`) what Step 0.5 loaded decides:
+
+- **No `mcp__claude-in-chrome__*` tool:** no Edge of the user. Start a session on
+  their computer (`start_remote_control` when offered, else ask the coordinator
+  for a "Work locally" thread) with this guide's goal as its prompt, say so in
+  one line and stop. Never a text click list instead.
+- **They are there:** they drive the user's real Edge, go on below. Without
+  `file_upload` the panel cannot be loaded: **before the first browser action** say
+  so in one line, then recovery.md § Without the panel replaces Steps 4 and 5.
 
 Only the Claude-in-Chrome extension in the user's Edge qualifies: the site is
 third-party and needs the user's logins. Preview is localhost-only and
