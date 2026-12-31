@@ -586,6 +586,13 @@ describe("Claude's own steps", () => {
     });
   });
 
+  test("the next piece of the bar never cuts into the mark before it", () => {
+    const layer = (rule) => Number((SRC.match(new RegExp('"' + rule.replace(/[.>:]/g, "\\$&") + "\\{[^}]*z-index:(\\d+)")) || [])[1] || 0);
+    expect(layer(".route>span::before")).toBe(0);
+    expect(layer(".route>span::after")).toBeGreaterThan(0);
+    expect(layer(".route u")).toBeGreaterThan(layer(".route>span::after"));
+  });
+
   test("every face has the same grid: head, bar, content, buttons with the sender mark last", () => {
     const grid = (el) => [...el.children].map((e) => e.className).filter((c) => !["comment", "status"].includes(c));
     const p = page({ plan: ROUTE.slice(2) });
