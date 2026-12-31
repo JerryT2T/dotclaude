@@ -87,12 +87,11 @@ do-run mode is not, with the ceiling on analysis roles only
   (agent-proactivity.md § Budget) lowers an opus agent; a `scout` spawn keeps
   `model: haiku` in every class.
 - **Always name the model**, also when it equals the session's — a spawn that
-  would inherit it (Explore, general-purpose, `model: inherit`) is refused once
-  by `pre.agent.model` (a `subagent_type: "fork"` spawn is exempt: it keeps the
-  session model by design, and takes no `model` field — never use a fork for a
-  cheaper-model run); the identical retry is the deliberate exception —
-  except on a Fable session, where an inherited spawn would run on Fable: there
-  the model must always be named.
+  would inherit it (Explore, general-purpose, `model: inherit`) gets `sonnet`
+  filled in by `pre.agent.model`; for the session's model, name it. (A
+  `subagent_type: "fork"` spawn is exempt: it keeps the session model by design,
+  and takes no `model` field — never use a fork for a cheaper-model run.) On a
+  Fable session the spawn is refused until a model is named.
 - **`general-purpose` / `Explore` only when no devops type fits** — the spawn's
   `description` ends with the reason (`… (general-purpose: needs Write outside
   repo)`). Reading with a verdict → `analyst`; locating → `scout`.

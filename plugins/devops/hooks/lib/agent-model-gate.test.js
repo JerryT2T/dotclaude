@@ -18,55 +18,32 @@ afterAll(() => {
 
 const prompt = (text = "go") => ({ type: "user", message: { role: "user", content: text } });
 const spawnUse = (id, input) => ({ type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id, name: "Agent", input }] } });
-const refusal = (id) => ({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, is_error: true, content: `${gate.MARKER} would inherit` }] } });
 const jsonl = (...e) => e.map((x) => JSON.stringify(x)).join("\n") + "\n";
 
 const explore = { subagent_type: "Explore", description: "Sweep hooks", prompt: "x" };
 
 describe("agent-model-gate", () => {
-  test("an inheriting spawn without a model is refused", () => {
-    expect(gate.wouldRefuse(explore, null, jsonl(prompt()), "t1")).toBe(true);
+  const turn = (model) => ({ type: "assistant", message: { role: "assistant", model, content: [{ type: "text", text: "ok" }] } });
+
+  test("an inheriting spawn without a model runs on sonnet and is not refused", () => {
+    expect(gate.filledModel(explore, null)).toBe("sonnet");
+    expect(gate.filledModel({ subagent_type: "devops:feature" }, "inherit")).toBe("sonnet");
+    expect(gate.wouldRefuse(explore, null, jsonl(prompt(), turn("claude-opus-5-5")))).toBe(false);
+    expect(gate.wouldRefuse(explore, null, "")).toBe(false);
   });
 
-  test("a named model or an own frontmatter model passes", () => {
-    expect(gate.wouldRefuse({ ...explore, model: "opus" }, null, jsonl(prompt()), "t1")).toBe(false);
-    expect(gate.wouldRefuse({ subagent_type: "devops:qax" }, "sonnet", jsonl(prompt()), "t1")).toBe(false);
+  test("a named model or an own frontmatter model is left alone", () => {
+    expect(gate.filledModel({ ...explore, model: "opus" }, null)).toBeNull();
+    expect(gate.filledModel({ subagent_type: "devops:qax" }, "sonnet")).toBeNull();
   });
 
-  test("model: inherit in the frontmatter counts as inheriting", () => {
-    expect(gate.wouldRefuse({ subagent_type: "devops:feature" }, "inherit", jsonl(prompt()), "t1")).toBe(true);
-  });
-
-  test("the identical retry after a refusal goes through, a different spawn does not", () => {
-    const t = jsonl(prompt(), spawnUse("t0", explore), refusal("t0"), spawnUse("t1", explore));
-    expect(gate.wouldRefuse(explore, null, t, "t1")).toBe(false);
-    expect(gate.wouldRefuse({ ...explore, description: "Other sweep" }, null, t, "t2")).toBe(true);
-  });
-
-  test("on a Fable session the identical retry is refused too, and the reason says so", () => {
-    const turn = (model) => ({ type: "assistant", message: { role: "assistant", model, content: [{ type: "text", text: "ok" }] } });
-    const fable = jsonl(prompt(), turn("claude-fable-5-2"), spawnUse("t0", explore), refusal("t0"), spawnUse("t1", explore));
+  test("on a Fable session it is refused until a model is named, and the reason says so", () => {
+    const fable = jsonl(prompt(), turn("claude-fable-5-2"));
     expect(gate.fableSession(fable)).toBe(true);
-    expect(gate.wouldRefuse(explore, null, fable, "t1")).toBe(true);
-    expect(gate.wouldRefuse({ ...explore, model: "fable" }, null, fable, "t1")).toBe(false);
-    expect(gate.refusalText(explore, fable)).toContain("runs on Fable");
-    const opus = jsonl(prompt(), turn("claude-opus-5-5"), spawnUse("t0", explore), refusal("t0"), spawnUse("t1", explore));
-    expect(gate.wouldRefuse(explore, null, opus, "t1")).toBe(false);
-    expect(gate.refusalText(explore, opus)).not.toContain("runs on Fable");
-  });
-
-  test("a refusal of an earlier turn does not carry over", () => {
-    const t = jsonl(prompt(), spawnUse("t0", explore), refusal("t0"), prompt("next"), spawnUse("t1", explore));
-    expect(gate.wouldRefuse(explore, null, t, "t1")).toBe(true);
-  });
-
-  test("no transcript fails open", () => {
-    expect(gate.wouldRefuse(explore, null, "", "t1")).toBe(false);
-  });
-
-  test("the reason points locating work to devops:scout", () => {
-    expect(gate.refusalText(explore)).toContain("devops:scout");
-    expect(gate.refusalText({ subagent_type: "devops:feature" })).not.toContain("devops:scout");
+    expect(gate.wouldRefuse(explore, null, fable)).toBe(true);
+    expect(gate.wouldRefuse({ ...explore, model: "fable" }, null, fable)).toBe(false);
+    expect(gate.wouldRefuse(explore, null, "", "claude-fable-5-2")).toBe(true);
+    expect(gate.refusalText(explore)).toContain("runs on Fable");
   });
 });
 
@@ -92,14 +69,19 @@ function project(content) {
 }
 
 describe("pre.agent.model hook", () => {
-  test("refuses a first Explore spawn without a model, passes a devops agent", async () => {
+  test("fills in the model of an Explore spawn without one, leaves a devops agent alone", async () => {
     const { dir, file } = project(jsonl(prompt(), spawnUse("t1", explore)));
     const r = await runHook({ tool_name: "Agent", tool_input: explore, tool_use_id: "t1", cwd: dir, transcript_path: file }, dir);
-    expect(r.code).toBe(2);
-    expect(r.stderr).toContain(gate.MARKER);
+    expect(r.code).toBe(0);
+    const out = JSON.parse(r.stdout).hookSpecificOutput;
+    expect(out.updatedInput).toEqual({ ...explore, model: "sonnet" });
+    expect(out.permissionDecision).toBeUndefined(); // filling in a model is no approval of the spawn
+    expect(out.additionalContext).toContain("runs on sonnet");
+    expect(out.additionalContext).toContain("devops:scout");
     const qa = { subagent_type: "devops:qax", description: "Run tests", prompt: "x" };
     const ok = await runHook({ tool_name: "Agent", tool_input: qa, tool_use_id: "t1", cwd: dir, transcript_path: file }, dir);
     expect(ok.code).toBe(0);
+    expect(ok.stdout).toBe("");
   }, 20000);
 
   test("an Explore spawn with its own model passes with a scout hint, a devops agent gets none", async () => {
