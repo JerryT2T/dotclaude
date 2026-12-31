@@ -17,7 +17,7 @@ triggers:
   en: ["guide me through", "web guide", "walk me through the site", "help me set up on <site>"]
   de: ["führe mich durch", "Führ mich per Web-Guide durch", "per Web-Guide", "zeig mir auf der Website", "ich muss das auf der Website machen", "API key anlegen"]
 argument-hint: "[what has to be achieved on which website, and what must come back]"
-allowed-tools: Read, Glob, Bash(node *), AskUserQuestion, mcp__claude-in-chrome__tabs_context_mcp, mcp__claude-in-chrome__tabs_create_mcp, mcp__claude-in-chrome__navigate, mcp__claude-in-chrome__javascript_tool, mcp__claude-in-chrome__browser_batch, mcp__claude-in-chrome__read_page, mcp__claude-in-chrome__file_upload, mcp__claude-in-chrome__computer, mcp__claude-in-chrome__form_input, mcp__claude-in-chrome__find, mcp__plugin_devops_dotclaude__health_check, mcp__plugin_devops_dotclaude__get_usage, mcp__plugin_devops_dotclaude__render_completion_card
+allowed-tools: Read, Glob, Bash(node *), AskUserQuestion, mcp__claude-in-chrome__tabs_context_mcp, mcp__claude-in-chrome__tabs_create_mcp, mcp__claude-in-chrome__tabs_close_mcp, mcp__claude-in-chrome__navigate, mcp__claude-in-chrome__javascript_tool, mcp__claude-in-chrome__browser_batch, mcp__claude-in-chrome__read_page, mcp__claude-in-chrome__file_upload, mcp__claude-in-chrome__computer, mcp__claude-in-chrome__form_input, mcp__claude-in-chrome__find, mcp__plugin_devops_dotclaude__health_check, mcp__plugin_devops_dotclaude__get_usage, mcp__plugin_devops_dotclaude__render_completion_card
 ---
 
 # Web Guide
@@ -39,7 +39,7 @@ The Claude-in-Chrome tools are deferred in most sessions
 (`{PLUGIN_ROOT}/deep-knowledge/mcp-deferred-tools.md`). Load them in ONE call:
 
 ```
-ToolSearch: select:mcp__claude-in-chrome__tabs_context_mcp,mcp__claude-in-chrome__tabs_create_mcp,mcp__claude-in-chrome__browser_batch,mcp__claude-in-chrome__navigate,mcp__claude-in-chrome__javascript_tool,mcp__claude-in-chrome__read_page,mcp__claude-in-chrome__file_upload,mcp__claude-in-chrome__computer,mcp__claude-in-chrome__form_input,mcp__claude-in-chrome__find
+ToolSearch: select:mcp__claude-in-chrome__tabs_context_mcp,mcp__claude-in-chrome__tabs_create_mcp,mcp__claude-in-chrome__tabs_close_mcp,mcp__claude-in-chrome__browser_batch,mcp__claude-in-chrome__navigate,mcp__claude-in-chrome__javascript_tool,mcp__claude-in-chrome__read_page,mcp__claude-in-chrome__file_upload,mcp__claude-in-chrome__computer,mcp__claude-in-chrome__form_input,mcp__claude-in-chrome__find
 ```
 
 Then read the contract once: `deep-knowledge/protocol.md` (what the overlay
@@ -333,7 +333,8 @@ portal; the user sees there where the secret is listed) — and LISTEN for `next
 
 1. If the tab is still alive and `finish` did not run: run
    `node "{PLUGIN_ROOT}/scripts/web-guide.js" payload destroy` and paste stdout
-   into `javascript_tool`. Leave the tab open — closing it is the user's call.
+   into `javascript_tool`. Leave the guide's tab open — closing it is the user's call.
+   Every other tab this session opened is closed (browser-tool-strategy.md § Edge rules 6).
 2. `node "{PLUGIN_ROOT}/scripts/web-guide.js" guide clear` (#526): clears the
    guide-active marker so `stop.flow.guard` goes back to its normal card
    requirement for this session's next turn.

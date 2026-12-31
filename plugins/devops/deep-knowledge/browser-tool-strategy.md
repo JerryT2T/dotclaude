@@ -131,6 +131,11 @@ that window.
    tabs, or re-probe after a 1–2 s jitter.
 5. **`tabId` is a number** — coerce a parsed one (`Number($TAB_ID)`) before any
    call; a string fails MCP validation.
+6. **Close what is no longer needed.** The task moves to another site, or a tab has
+   done its job: `tabs_close_mcp` it in the same step. At a hand-over and at the end
+   only the tab the user goes on in is left. Only tabs this session created: one the
+   user opened, or may have, stays open. A tab with something unfinished in it
+   (a filled form, a cart still wanted) is not closed silently: name it and leave it.
 
 ## Guards — every tool
 

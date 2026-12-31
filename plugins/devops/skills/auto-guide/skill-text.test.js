@@ -34,3 +34,20 @@ describe("the web guide in a cloud session", () => {
     expect(text).toMatch(/person's Edge:\*\* reachable only when `mcp__claude-in-chrome__\*` tools are offered/);
   });
 });
+
+// #1471: only the tab the user goes on in is left.
+describe("tabs that are no longer needed", () => {
+  const rule = part(read("deep-knowledge/browser-tool-strategy.md"), "6. **Close what is no longer needed.**", "\n## ");
+
+  test("the Edge rules say when to close, and what stays", () => {
+    expect(rule).toContain("tabs_close_mcp");
+    expect(rule).toMatch(/Only tabs this session created/);
+    expect(rule).toMatch(/something unfinished[\s\S]*name it and leave it/);
+  });
+
+  test("the guide points there and may close tabs", () => {
+    expect(part(skill, "## Step 6", "## Step 7")).toContain("§ Edge rules 6");
+    expect(skill.match(/^allowed-tools:.*$/m)[0]).toContain("mcp__claude-in-chrome__tabs_close_mcp");
+    expect(skill.match(/^ToolSearch: select:.*$/m)[0]).toContain("mcp__claude-in-chrome__tabs_close_mcp");
+  });
+});
