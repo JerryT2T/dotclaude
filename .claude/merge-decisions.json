@@ -83,6 +83,18 @@
         ]
       }
     ],
+    "README.md›completion card›name spelling": [
+      {
+        "ship": "claude/project-thread-skcell",
+        "by": "JerryT2T",
+        "value": "The devops Home pane (lower case everywhere, user request 2026-12-31)",
+        "decided": true,
+        "at": "2026-12-31T12:44:48.937Z",
+        "hunks": [
+          "bbe36756100b"
+        ]
+      }
+    ],
     "README.md›count:hooks›value": [
       {
         "ship": "#1147",
@@ -464,6 +476,18 @@
         "at": "2026-11-22T16:13:42.383Z",
         "hunks": [
           "1cdd727cd227"
+        ]
+      }
+    ],
+    "docs/dev/mods.md›Band layout›sender mark": [
+      {
+        "ship": "claude/project-thread-skcell",
+        "by": "JerryT2T",
+        "value": "text kept, sender mark added after the time box",
+        "decided": true,
+        "at": "2026-12-31T12:44:48.937Z",
+        "hunks": [
+          "aca53dbe714a"
         ]
       }
     ],
@@ -3768,6 +3792,18 @@
         "at": "2026-12-13T17:22:23.195Z",
         "hunks": [
           "73d723c99ea8"
+        ]
+      }
+    ],
+    "project-threads.md›turn end without card›paused head": [
+      {
+        "ship": "claude/project-thread-skcell",
+        "by": "JerryT2T",
+        "value": "text kept, no paused head while own background work runs (user request 2026-12-31)",
+        "decided": true,
+        "at": "2026-12-31T12:44:48.937Z",
+        "hunks": [
+          "a5cd3145c7b3"
         ]
       }
     ],
