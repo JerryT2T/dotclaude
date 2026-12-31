@@ -11,8 +11,9 @@
  *   beside package.json, `target` beside Cargo.toml, Unity's `Library` beside
  *   Assets and ProjectSettings. `dist`, `build` and `out` may hold releases and
  *   are never one. Before a folder goes it must be ignored by git, hold no
- *   tracked file and no other checkout, be no link, be untouched for a while and
- *   not be in use.
+ *   tracked file and no other checkout, lie in no other checkout either (a
+ *   worktree or clone inside this one owns its caches), be no link, be untouched
+ *   for a while and not be in use.
  *
  *   Bytes are what a removal frees: a file with several hard links counts only
  *   when all of them lie inside (uv environments link into the uv cache).
@@ -22,18 +23,34 @@ const fs = require('fs');
 const path = require('path');
 const { safeRemoveDir } = require('./safe-remove');
 
+/** A folder is renamed to this and back to see whether it is in use; a killed run may leave it behind. */
+const PROBE = '.devops-probe';
+/** The cache name a folder has or had before an interrupted probe. */
+const cacheName = (name) => (name.endsWith(PROBE) ? name.slice(0, -PROBE.length) : name);
+
 const CACHES = Object.freeze({
   node_modules: (names) => names.has('package.json'),
   target: (names) => names.has('Cargo.toml'),
   Library: (names) => names.has('Assets') && names.has('ProjectSettings'),
 });
+const isCache = (name, names) => Object.hasOwn(CACHES, cacheName(name)) && CACHES[cacheName(name)](names);
+
+/** What a folder's `.git` makes it: 'worktree' (measured on its own), 'repo' (a clone or submodule), or null. */
+function checkoutKind(dir) {
+  try {
+    const p = path.join(dir, '.git');
+    if (fs.lstatSync(p).isDirectory()) return 'repo';
+    return /[\\/]worktrees[\\/][^\\/]+\s*$/.test(fs.readFileSync(p, 'utf8')) ? 'worktree' : 'repo';
+  } catch { return null; }
+}
 
 /**
  * @param {string} dir
  * @param {number} deadline epoch ms
  * @param {() => number} [clock]
  * @param {string[]} [skip] folders below `dir` to leave out (linked worktrees inside a main checkout)
- * @returns {{bytes:number, caches:{rel:string, bytes:number}[]}|null} null once the deadline passes; links are not followed
+ * @returns {{bytes:number, caches:{rel:string, bytes:number}[]}|null} null once the deadline passes; links are not
+ *   followed, a linked worktree inside `dir` is left out, a clone inside it counts but offers no cache
  */
 function measureTree(dir, deadline, clock = Date.now, skip = []) {
   const out = new Set(skip.map(slashed));
@@ -55,27 +72,29 @@ function measureTree(dir, deadline, clock = Date.now, skip = []) {
     bytes += st.size;
     if (cache) cache.bytes += st.size;
   };
-  const walk = (d, cache) => {
+  const walk = (d, cache, foreign) => {
     if (clock() > deadline) return false;
     let entries;
     try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { return true; }
-    const names = cache ? null : new Set(entries.map((e) => e.name));
+    const names = cache || foreign ? null : new Set(entries.map((e) => e.name));
     for (const e of entries) {
       const p = path.join(d, e.name);
       if (e.isSymbolicLink()) continue;
       if (cache && e.name === '.git') cache.repo = true;
       if (!e.isDirectory()) { file(p, cache); continue; }
       if (out.size && out.has(slashed(p))) continue;
+      const kind = cache ? null : checkoutKind(p);
+      if (kind === 'worktree') continue;
       let inside = cache;
-      if (!cache && Object.hasOwn(CACHES, e.name) && CACHES[e.name](names)) {
+      if (names && !kind && isCache(e.name, names)) {
         inside = { rel: path.relative(dir, p).replace(/\\/g, '/'), bytes: 0, repo: false };
         caches.push(inside);
       }
-      if (!walk(p, inside)) return false;
+      if (!walk(p, inside, foreign || kind === 'repo')) return false;
     }
     return true;
   };
-  if (!walk(dir, null)) return null;
+  if (!walk(dir, null, false)) return null;
   for (const e of linked.values()) {
     if (e.seen >= e.links) bytes += e.size;
     for (const [c, n] of e.by) if (n >= e.links) c.bytes += e.size;
@@ -103,21 +122,22 @@ function writtenSince(dir, since, depth = 2) {
  */
 function cacheKeepReason(root, rel, { now = Date.now(), idleMs = 0, checkouts = [] } = {}) {
   const parts = String(rel).split('/');
-  if (!parts.every((s) => s && s !== '.' && s !== '..' && !/[\\:]/.test(s)) || !Object.hasOwn(CACHES, parts[parts.length - 1])) return 'not-a-cache';
+  if (!parts.every((s) => s && s !== '.' && s !== '..' && !/[\\:]/.test(s)) || !Object.hasOwn(CACHES, cacheName(parts[parts.length - 1]))) return 'not-a-cache';
   let at = path.resolve(root);
   try {
     if (!fs.lstatSync(at).isDirectory()) return 'link';
     for (const s of parts) {
       at = path.join(at, s);
       if (!fs.lstatSync(at).isDirectory()) return 'link'; // a junction is no directory for lstat
+      if (checkoutKind(at)) return 'holds-a-checkout'; // on the way there: that checkout owns the cache
     }
-    if (!CACHES[parts[parts.length - 1]](new Set(fs.readdirSync(path.dirname(at))))) return 'not-a-cache';
+    if (!isCache(parts[parts.length - 1], new Set(fs.readdirSync(path.dirname(at))))) return 'not-a-cache';
   } catch { return 'gone'; }
   const own = `${slashed(at)}/`;
-  if (fs.existsSync(path.join(at, '.git')) || checkouts.some((c) => c && `${slashed(c)}/`.startsWith(own))) return 'holds-a-checkout';
+  if (checkouts.some((c) => c && `${slashed(c)}/`.startsWith(own))) return 'holds-a-checkout';
   const git = (args) => execFileSync('git', ['--literal-pathspecs', ...args, '--', rel], { cwd: root, encoding: 'utf8', timeout: 15_000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
   try { if (git(['ls-files', '-z']) !== '') return 'tracked-files'; } catch { return 'git-unreadable'; }
-  try { execFileSync('git', ['check-ignore', '-q', '--', rel], { cwd: root, timeout: 15_000, windowsHide: true, stdio: 'ignore' }); } catch { return 'not-ignored'; }
+  try { execFileSync('git', ['check-ignore', '-q', '--', cacheName(rel)], { cwd: root, timeout: 15_000, windowsHide: true, stdio: 'ignore' }); } catch { return 'not-ignored'; }
   if (idleMs > 0 && writtenSince(at, now - idleMs)) return 'recently-written';
   return null;
 }
@@ -130,8 +150,9 @@ function clearCache(root, rel, opts = {}) {
   const why = cacheKeepReason(root, rel, opts);
   if (why) return why;
   const dir = path.join(path.resolve(root), ...rel.split('/'));
+  if (dir.endsWith(PROBE)) return safeRemoveDir(dir, { files: true }).removed ? null : 'partly-removed';
   // Windows refuses to rename a folder with an open file or a process standing in it.
-  const probe = `${dir}.devops-probe`;
+  const probe = dir + PROBE;
   try { fs.renameSync(dir, probe); } catch { return 'in-use'; }
   let target = dir;
   try { fs.renameSync(probe, dir); } catch { target = probe; }

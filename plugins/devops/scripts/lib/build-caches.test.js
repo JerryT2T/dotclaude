@@ -93,6 +93,34 @@ describe("clearCache", () => {
     expect(fs.existsSync(path.join(root, "target", "a"))).toBe(true);
   });
 
+  test("a worktree or clone inside the checkout owns its caches", () => {
+    const git = (cwd, ...a) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...a], { cwd, stdio: "ignore" });
+    git(root, "commit", "-q", "--allow-empty", "-m", "x");
+    git(root, "worktree", "add", "-q", path.join(root, "wts", "inner"), "-b", "inner");
+    fs.mkdirSync(path.join(root, "vendor", "x"), { recursive: true });
+    git(path.join(root, "vendor", "x"), "init", "-q");
+    for (const at of ["wts/inner", "vendor/x"]) { put(`${at}/package.json`, 1); put(`${at}/node_modules/a.js`, 100); }
+    put("web/package.json", 1);
+    put("web/node_modules/a.js", 5);
+    const m = measure();
+    expect(m.caches).toEqual([{ rel: "web/node_modules", bytes: 5 }]);
+    expect(m.bytes).toBeGreaterThanOrEqual(101); // the clone's files are this checkout's
+    expect(m.bytes - measureTree(path.join(root, "vendor"), Date.now() + 60_000).bytes - measureTree(path.join(root, ".git"), Date.now() + 60_000).bytes).toBe(10 + 1 + 5);
+    for (const at of ["wts/inner", "vendor/x"]) {
+      expect(clearCache(root, `${at}/node_modules`)).toBe("holds-a-checkout");
+      expect(fs.existsSync(path.join(root, at, "node_modules", "a.js"))).toBe(true);
+    }
+  });
+
+  test("a folder an interrupted check left renamed is found and removed", () => {
+    put("web/package.json", 1);
+    put("web/node_modules.devops-probe/a.js", 5);
+    expect(measure().caches).toEqual([{ rel: "web/node_modules.devops-probe", bytes: 5 }]);
+    expect(clearCache(root, "web/node_modules.devops-probe")).toBeNull();
+    expect(fs.existsSync(path.join(root, "web", "node_modules.devops-probe"))).toBe(false);
+    expect(fs.existsSync(path.join(root, "web", "package.json"))).toBe(true);
+  });
+
   test.runIf(process.platform === "win32")("a folder a process stands in stays", () => {
     put("target/a");
     const { spawn } = require("node:child_process");
