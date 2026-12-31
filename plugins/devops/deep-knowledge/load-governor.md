@@ -20,7 +20,7 @@ run below normal priority (Flow 5a). Concept:
 | CLI (incl. `wait`, `report`) | `scripts/governor/cli.js` |
 | Bounded JSONL log + `report` digest | `scripts/governor/log.js` |
 | Windows adapter + PowerShell helper, native readings | `scripts/governor/adapters/win32.js`, `win-helper.ps1`, `win-sampler.cs` |
-| devops' own CPU and RAM per day → `governor/usage.json` (Home pane, Statistik) | `scripts/governor/usage.js`; while no Claude Code is open `usage-watch.js` |
+| devops' own CPU and RAM per day → `usage.json` in the governor state folder, written at run time (Home pane, Statistik) | `scripts/governor/usage.js`; while no Claude Code is open `usage-watch.js` |
 | Hooks | `ss.governor.attach`, `pre.governor.gate`, `post.governor.clear` |
 | local-llm gate | `plugins/local-llm/hooks/lib/governor-gate.js` |
 
