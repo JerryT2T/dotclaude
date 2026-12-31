@@ -74,7 +74,7 @@ import { summarizeShip, shipDurationTest } from "./ship/lib/ship-timings.js";
 import { CARD_VARIANTS, coerceCardInput, validateCardInput, formatIssues, unknownCardKeys } from "./lib/card-input.js";
 import { batchGuide, conceptCloseoutOnly, conceptUrl, readBatch, readRunContractLine, sameProjectRoot, titlePrefixFor, titleInstruction, demandedTitle, currentSessionTitle, isLinkedSub, burnPhaseOf, burnTitlePrefix, titleStateForKey, hasMandatoryStep, onlyTasksPending, isLocalDone, TITLE_SCHEME, projectThreadMode, currentThreadTitle, threadTitleInstruction, coordinatorSession, coordinatorStatusInstruction } from "./lib/mode-state.js";
 import { staleServerLine } from "./lib/server-version.js";
-import { canMinimize, cardDataBlock, conceptOpenButton, continueLocalButton, cardWidgetInstruction, isDesktopSession, modelButtons, safeSessionId, sessionOpenButton, threadCardWidget, THREAD_WIDGET_TOOL, warmCardClient, writeCardWidgetFile } from "./lib/card-widget.js";
+import { GUIDE_HANDOFF_BUTTON, canMinimize, cardDataBlock, conceptOpenButton, continueLocalButton, cardWidgetInstruction, isDesktopSession, modelButtons, safeSessionId, sessionOpenButton, threadCardWidget, THREAD_WIDGET_TOOL, warmCardClient, writeCardWidgetFile } from "./lib/card-widget.js";
 import { bandCarriesCard, writeBandCard } from "./lib/band-marker.js";
 import { detectLaunchPath } from "./lib/launch-path.js";
 import { linkedPlan, linkedKeepTokens } from "./lib/linked-sessions.js";
@@ -3108,21 +3108,35 @@ function saveCardQuestion(params, model, minimal) {
 }
 
 /**
- * In a Claude Projects thread the counterpart is the thread's own decision card,
- * where the session offers one. '' when the card has nothing to decide.
+ * In a Claude Projects thread the counterpart is the thread's own decision card.
+ * A card whose only actions are Ship and the web guide is decided in the project
+ * chat, always with a "Not now"; one with any other action in the thread (#1469).
+ * A session without the card tool hands the first kind to the coordinator.
+ * '' when the card has nothing to decide.
  */
 function threadDecisionNote(params) {
   if (!isThreadCard(params) || !params._cardModel || process.env.DOTCLAUDE_CARD_QUESTION === '0') return '';
   try {
     const lib = cjsRequire(join(PLUGIN_ROOT, 'hooks', 'lib', 'card-question.js'));
     const m = params._cardModel;
-    const q = lib.buildCardQuestion({ title: m.title, heading: m.heading, lang: m.lang, buttons: modelButtons(m) });
+    const buttons = modelButtons(m);
+    const inChat = lib.asksInProjectChat(buttons, Object.values(GUIDE_HANDOFF_BUTTON).map((g) => g.label));
+    const q = lib.buildCardQuestion({ title: m.title, heading: m.heading, lang: m.lang, buttons, wayOut: inChat });
     if (!q) return '';
+    const n = Number(m.pipelinePr && m.pipelinePr.number);
+    const pr = params._repoUrl && n ? `${params._repoUrl}/pull/${n}` : '';
+    const without = inChat
+      ? 'Tool missing: hand the question to the coordinator instead, once, in ONE message that replaces the [COORDINATOR STATUS] line (same address; none named → send_message to @parent, or message_coordinator): ' +
+        `the status line, "please put this on a decision card in the project chat and attach the person's pick", the question and options below word for word${pr ? `, the PR ${pr}` : ''}. ` +
+        'This thread\'s own instructions forbid such a message, or it is refused: skip silently, the card in the thread carries the buttons. No numbered list.'
+      : 'Tool missing: skip silently, no numbered list, and nothing to the coordinator but the status line: this card has an action the person decides in the thread, where the details are.';
     return '[CARD DECISION — DO NOT OUTPUT THIS BLOCK]\n' +
-      'Only when mcp__hearthbot__request_decision is in your tool list (not every thread has it; missing → skip silently, no numbered list, no coordinator request): ' +
-      'right after the card is posted, ONE request_decision with exactly this question and these options, nothing added. Once per finished result: never again for a repeated or duplicate card of the same result.\n' +
+      `Decided in ${inChat ? 'the project chat (only Ship / web guide)' : 'this thread'}. With mcp__hearthbot__request_decision in your tool list: ` +
+      'right after the card is posted, ONE request_decision with exactly this question and these options, nothing added. Once per finished result: never again for a repeated or duplicate card of the same result. ' +
+      without + '\n' +
       JSON.stringify(q.input.questions[0]) + '\n' +
-      'The pick is the person\'s own order and approval for exactly that step: act on its prompt without asking again: ' + JSON.stringify(q.actions);
+      'The pick is the person\'s own order and approval for exactly that step: act on its prompt without asking again ("ship" = run do-ship now): ' + JSON.stringify(q.actions) +
+      `\n"${q.none}" = end the turn with nothing done; the thread stays open.`;
   } catch {
     return '';
   }
@@ -3537,6 +3551,8 @@ function runRenderCardCli(source) {
   if (params._small) process.stderr.write(cardSizeLib.smallNote(params) + '\n');
   if (titleNote) process.stderr.write(titleNote + '\n');
   if (threadCard) {
+    const decisionNote = threadDecisionNote(params);
+    if (decisionNote) process.stderr.write(decisionNote + '\n');
     const statusNote = coordinatorStatusInstruction(coordinatorSession(params.session_id, params.cwd));
     if (statusNote) process.stderr.write(statusNote + '\n');
     process.stderr.write(threadResolveNote(params) + '\n');

@@ -69,11 +69,11 @@ const prompt = (w, text) => ({ hook_event_name: "UserPromptSubmit", prompt: text
 const tool = (tool_name, tool_input = {}) => ({ hook_event_name: "PostToolUse", tool_name, tool_input, tool_response: "ok" });
 const renameEntry = (title) => ({ type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id: "r" + Math.random(), name: "mcp__hearthbot__rename_thread", input: { title } }] } });
 
-async function render(w) {
+async function render(w, card = {}) {
   const payload = path.join(w.cwd, "card.json");
   fs.writeFileSync(payload, JSON.stringify({
     variant: "analysis", summary: "Folder rename prepared", answer: "Nothing renamed yet: both folders are in use.",
-    lang: "en", cwd: w.cwd, session_id: w.sid, open: [{ text: "Close the sessions, then write “go”", reply: "go" }],
+    lang: "en", cwd: w.cwd, session_id: w.sid, open: [{ text: "Close the sessions, then write “go”", reply: "go" }], ...card,
   }));
   return exec(RENDERER, ["--render-card", payload], w);
 }
@@ -133,6 +133,18 @@ describe("a project thread with the feature (alpha)", () => {
     expect(stderr).not.toMatch(/set_session_title|CARD WIDGET|WRAP_UP_ARGS|mcp__visualize__show_widget with/);
     expect(w.flag("dotclaude-devops-card-widget")).toBe(false);
     expect(w.flag("dotclaude-devops-card-rendered")).toBe(true);
+  });
+
+  test("a card that only waits for the ship is decided in the project chat, one with rework in the thread (#1469)", async () => {
+    const ready = { variant: "ready", answer: undefined, state: { mode: "git", branch: "feat/x" } };
+    const ship = (await render(w, { ...ready, open: [] })).stderr;
+    expect(ship).toContain("Decided in the project chat");
+    expect(ship).toMatch(/"options":\[\{"label":"Ship",[^\]]*\{"label":"Not now",[^\]]*\]/);
+    expect(ship).toContain("hand the question to the coordinator instead");
+    const guarded = (await render(w)).stderr;
+    expect(guarded).toContain("Decided in this thread");
+    expect(guarded).toContain("nothing to the coordinator but the status line");
+    expect(guarded).not.toContain("hand the question to the coordinator");
   });
 
   test("the posted card ends the turn; the Stop gate passes and clears its flags", async () => {

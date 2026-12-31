@@ -1,6 +1,6 @@
 /**
  * @module card-question
- * @version 0.1.0
+ * @version 0.2.0
  * @description The completion card's buttons as ONE AskUserQuestion right under
  *   the card, for a Desktop session whose card no mod band carries.
  *
@@ -16,6 +16,10 @@
  *   (the plugin's Stop hooks already passed) and hands Claude the exact call →
  *   post.card.answer turns the pick into the button's prompt, as if the user
  *   had typed it.
+ *
+ *   In a Claude Projects thread the same builder makes the thread's decision
+ *   card (mcp-server/index.js threadDecisionNote); `asksInProjectChat` says
+ *   where the person decides it (#1469).
  */
 
 const fs = require('fs');
@@ -46,10 +50,11 @@ const unquoted = (s) => oneLine(s).replace(/"/g, "'").replace(/\*\*|`/g, '');
 
 /**
  * The question for a card, or null when the card offers nothing to click.
- * @param {{ title?: string, heading?: string, lang?: string, buttons: Array<{label:string,prompt:string,tooltip?:string,primary?:boolean}> }} card
+ * @param {{ title?: string, heading?: string, lang?: string, buttons: Array<{label:string,prompt:string,tooltip?:string,primary?:boolean}>, wayOut?: boolean }} card
+ *   `wayOut`: always end on "Not now", not only when the tool would refuse a single option
  * @returns {{ input: object, actions: Array<{label:string,prompt:string}>, none: string }|null}
  */
-function buildCardQuestion({ title, heading, lang, buttons }) {
+function buildCardQuestion({ title, heading, lang, buttons, wayOut = false }) {
   const t = TEXT[lang] || TEXT.de;
   const actions = [];
   for (const b of [...(buttons || []).filter((x) => x.primary), ...(buttons || []).filter((x) => !x.primary)]) {
@@ -59,10 +64,11 @@ function buildCardQuestion({ title, heading, lang, buttons }) {
     actions.push({ label, prompt: String(b.prompt), description: clamp(tip && !INPUT_BOX_RE.test(tip) ? tip : oneLine(b.prompt), DESCRIPTION_MAX) });
   }
   if (!actions.length) return null;
-  const options = actions.slice(0, MAX_OPTIONS).map(({ label, description }) => ({ label, description }));
-  // The tool refuses a single option: only then a way out is added.
-  if (options.length === 1) options.push({ label: t.none, description: t.noneTip });
-  const rest = actions.slice(MAX_OPTIONS).map((a) => a.label);
+  const shown = wayOut ? MAX_OPTIONS - 1 : MAX_OPTIONS;
+  const options = actions.slice(0, shown).map(({ label, description }) => ({ label, description }));
+  // The tool refuses a single option: a way out is added then, or on request.
+  if (wayOut || options.length === 1) options.push({ label: t.none, description: t.noneTip });
+  const rest = actions.slice(shown).map((a) => a.label);
   const what = unquoted(heading).replace(/^(?:[^\p{L}\p{N}]+\s*)+/u, '');
   const question = `${HEADER} „${unquoted(title)}“: ${what}${rest.length ? ` (${t.more}: ${unquoted(rest.join(', '))})` : ''}`;
   return {
@@ -70,6 +76,18 @@ function buildCardQuestion({ title, heading, lang, buttons }) {
     actions: actions.map(({ label, prompt }) => ({ label, prompt })),
     none: t.none,
   };
+}
+
+/**
+ * Where the person decides a thread's card (#1469): true = in the project chat,
+ * because every action is the plain ship or the web guide. Any other action
+ * (rework, "ship anyway", start the app) needs the details, so it stays in the thread.
+ * @param {Array<{label:string,prompt:string}>} buttons
+ * @param {string[]} guideLabels the web guide button's label in every language
+ */
+function asksInProjectChat(buttons, guideLabels) {
+  const list = (buttons || []).filter((b) => b && b.prompt);
+  return list.length > 0 && list.every((b) => b.prompt === 'ship' || guideLabels.includes(b.label));
 }
 
 /** Is this AskUserQuestion input the card's question? */
@@ -154,4 +172,4 @@ function answerOfEntry(entry) {
   return '';
 }
 
-module.exports = { HEADER, OWED_FLAG, ASKED_FLAG, buildCardQuestion, isCardQuestion, saveOwed, takeOwed, askLines, resolveAnswer, answerOfEntry };
+module.exports = { HEADER, OWED_FLAG, ASKED_FLAG, buildCardQuestion, asksInProjectChat, isCardQuestion, saveOwed, takeOwed, askLines, resolveAnswer, answerOfEntry };

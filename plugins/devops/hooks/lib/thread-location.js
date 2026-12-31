@@ -22,7 +22,7 @@ const path = require('path');
 const VALUES = Object.freeze(['local-first', 'local-only', 'cloud-first', 'ask']);
 const DEFAULT = 'local-first';
 const BLOCK_VERSION = 2;
-const TEXT_VERSION = 6;
+const TEXT_VERSION = 7;
 const INHERIT = 'inherit';
 
 const cfg = () => require('./devops-config');

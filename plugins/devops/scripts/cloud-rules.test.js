@@ -101,7 +101,7 @@ describe("two plugin versions on one repo", () => {
   // Same revision, other text = the two versions overwrite each other again.
   test("the text belongs to its revision: changed it? raise REVISION and pin the new hash here", () => {
     const hash = createHash("sha256").update(cr.renderBlock().replace(/revision \d+/, "")).digest("hex").slice(0, 12);
-    expect([cr.REVISION, hash]).toEqual([5, "41ce018087e9"]);
+    expect([cr.REVISION, hash]).toEqual([6, "29268c27230e"]);
   });
 });
 

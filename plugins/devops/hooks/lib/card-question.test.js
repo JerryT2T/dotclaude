@@ -14,6 +14,7 @@ const HOOKS = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 const SHIP = { label: "Ship", prompt: "ship", tooltip: "Startet die Ship-Pipeline.", primary: true };
 const REWORK = { label: "Nachbessern", prompt: "Bitte den Rand anpassen.", tooltip: "Legt die Antwort ins Eingabefeld, Enter sendet." };
+const GUIDE = { label: "Web-Guide starten", prompt: "Führ mich per Web-Guide durch Stripe", tooltip: "Führt dich live im Browser durch die Einrichtung." };
 const card = (buttons, extra = {}) => ({ title: "Rand der Karte", heading: "👉 📦 Ready — Fertig, shippen?", lang: "de", buttons, ...extra });
 const answered = (question, answer) => ({ type: "user", uuid: "a1", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t", content: `Your questions have been answered: "${question}"="${answer}". You can now continue.` }] } });
 
@@ -37,6 +38,33 @@ function run(dir, rel, payload) {
   });
   return { out: res.stdout, err: res.stderr, status: res.status };
 }
+
+// #1469: only Ship and the web guide are decided in the project chat.
+describe("where a project thread's card is decided", () => {
+  const GUIDES = ["Web-Guide starten", "Start web guide"];
+  const ANYWAY = { label: "Trotzdem shippen", prompt: "Ship trotzdem, die Tests sind bekannt rot." };
+  const APP = { label: "App starten", prompt: "Starte die App." };
+  test.each([
+    ["only Ship", [SHIP], true],
+    ["only the web guide", [GUIDE], true],
+    ["Ship and the web guide", [SHIP, GUIDE], true],
+    ["rework next to Ship", [SHIP, REWORK], false],
+    ["rework alone", [REWORK], false],
+    ["ship despite red tests", [ANYWAY], false],
+    ["starting the app next to Ship", [SHIP, APP], false],
+    ["nothing to click", [], false],
+  ])("%s", (_n, buttons, inChat) => {
+    expect(Q.asksInProjectChat(buttons, GUIDES)).toBe(inChat);
+  });
+
+  test("the project chat question always ends on \"Not now\", the Desktop one only when it stands alone", () => {
+    const labels = (q) => q.input.questions[0].options.map((o) => o.label);
+    expect(labels(Q.buildCardQuestion(card([SHIP], { wayOut: true })))).toEqual(["Ship", "Jetzt nicht"]);
+    expect(labels(Q.buildCardQuestion(card([SHIP, GUIDE], { wayOut: true })))).toEqual(["Ship", "Web-Guide starten", "Jetzt nicht"]);
+    expect(labels(Q.buildCardQuestion(card([SHIP, GUIDE], { wayOut: true, lang: "en" })))).toEqual(["Ship", "Web-Guide starten", "Not now"]);
+    expect(labels(Q.buildCardQuestion(card([SHIP, GUIDE])))).toEqual(["Ship", "Web-Guide starten"]);
+  });
+});
 
 describe("card question", () => {
   test("offers exactly the card's actions, primary first, and names the card", () => {

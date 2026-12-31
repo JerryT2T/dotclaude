@@ -7,7 +7,7 @@ This doc holds five fenced blocks. The first is the devops text; its title line 
 ## devops text
 
 ```
-devops text (v6)
+devops text (v7)
 Threads on my computer end their work with a devops completion card: a reply
 whose heading reads "✨✨✨ <title> ✨✨✨", followed by a line that starts with a
 status icon (👉 🟩 🟥 ⏳). When you report such a thread's result in the
@@ -30,6 +30,14 @@ only an attached message counts as my approval there. Never ask me to repeat
 an answer in the thread. When a thread asks me to approve a step, put it on
 one decision card whose options name the exact action and target, and attach
 my pick with the option's full label; never ask me to type a sentence.
+
+A finished thread that only waits for Ship or the web guide is decided in this
+chat. Put it on a decision card with exactly the thread's question and options,
+"Not now" included. Several waiting: show them together, one card per thread,
+under one short summary with their PR links and pictures, and attach each pick
+to its thread. A thread that offers anything else (rework, "ship anyway",
+starting the app) is decided in the thread: link it here, never show its ship
+question.
 
 "devops learn" here is a task, not a note: start a thread in the repo it is
 about (the devops plugin's repo for the plugin or how threads work), attach
