@@ -32,12 +32,13 @@ afterEach(() => {
   }
 });
 
-function run(args, { input, cwd = ROOT } = {}) {
+function run(args, { input, cwd = ROOT, env } = {}) {
   try {
     const stdout = execFileSync("node", [CLI, ...args], {
       input: input ?? "",
       encoding: "utf8",
       cwd,
+      env: { ...process.env, ...env },
     });
     return { code: 0, stdout, stderr: "" };
   } catch (err) {
@@ -1051,7 +1052,7 @@ describe("CLI: guide active / clear", () => {
     run(["guide", "active"], { cwd: dir });
     const file = path.join(dir, ".claude", "auto-guide-active.json");
     const token = JSON.parse(fs.readFileSync(file, "utf8")).token;
-    const r = run(["guide", "pause"], { cwd: dir });
+    const r = run(["guide", "pause", "--no-wake"], { cwd: dir });
     expect(r.code).toBe(0);
     expect(r.stdout.trim()).toBe(`guide-paused ${file}`);
     const data = JSON.parse(fs.readFileSync(file, "utf8"));
@@ -1061,6 +1062,26 @@ describe("CLI: guide active / clear", () => {
 
     run(["guide", "active"], { cwd: dir });
     expect(JSON.parse(fs.readFileSync(file, "utf8")).paused).toBeUndefined();
+  });
+
+  // #1474: a pause disarmed the wake, so a question from the panel reached nobody.
+  test.runIf(process.platform === "win32")("guide pause is refused where the guide can sleep, and leaves an armed sleep alone", () => {
+    const dir = makeTmpDir();
+    const env = { WEB_GUIDE_PING_DIR: path.join(dir, "ping") };
+    run(["guide", "active"], { cwd: dir, env });
+    expect(run(["guide", "pause"], { cwd: dir, env }).code).toBe(0); // no handler: nothing could wake it anyway
+    run(["guide", "active"], { cwd: dir, env });
+    fs.mkdirSync(env.WEB_GUIDE_PING_DIR, { recursive: true });
+    fs.writeFileSync(path.join(env.WEB_GUIDE_PING_DIR, "web-guide-ping.js"), "");
+    expect(run(["payload", "sleep"], { cwd: dir, env }).code).toBe(0);
+    const armed = () => fs.readdirSync(path.join(env.WEB_GUIDE_PING_DIR, "pings")).filter((f) => f.endsWith(".armed")).length;
+    expect(armed()).toBe(1);
+    const r = run(["guide", "pause"], { cwd: dir, env });
+    expect(r.code).toBe(3);
+    expect(r.stderr).toContain("guide-pause-refused");
+    expect(armed()).toBe(1);
+    expect(run(["guide", "pause", "--no-wake"], { cwd: dir, env }).code).toBe(0);
+    expect(armed()).toBe(0);
   });
 
   test("guide pause without a marker exits 1 and creates nothing (#619)", () => {

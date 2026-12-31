@@ -47,7 +47,7 @@
  *   guide status                      → prints JSON {active, ageMinutes,
  *     lastStep} (never the token) so a resumed/compacted turn can recover
  *     which step the overlay was showing.
- *   guide pause                       → sets `paused: true` on the marker
+ *   guide pause [--no-wake]           → sets `paused: true` on the marker
  *     (#619, the 20-min pause step) so stop.flow.guard lets the turn end;
  *     exits 1 when no marker exists.
  *   guide clear                       → clears that marker (guide ended).
@@ -137,7 +137,7 @@ const USAGE = `usage:
   node web-guide.js guide status                       (JSON {active,
                                                         ageMinutes, lastStep},
                                                         never the token)
-  node web-guide.js guide pause                        (#619: mark the guide
+  node web-guide.js guide pause [--no-wake]            (#619: mark the guide
                                                         paused so the stop
                                                         guard lets the turn
                                                         end; token kept)
@@ -1260,6 +1260,13 @@ function main(argv) {
       return;
     }
     if (sub === 'pause') {
+      // #1474: a plain pause disarms the wake ping, so neither a click nor a question in the panel
+      // reaches Claude. Where the guide can sleep it has to; --no-wake is the deliberate exception.
+      if (!rest.includes('--no-wake') && readGuideToken(process.cwd()) && ping.handlerInstalled()) {
+        process.stderr.write('guide-pause-refused: the panel would go deaf. Put the guide to sleep instead (recovery.md § Sleeping: `payload sleep`, then `web-guide-ping.js listen --guide` in the background), so a click or a question in the panel wakes you. Only when the tab does not answer or a sleep already ran out: `guide pause --no-wake`.\n');
+        process.exitCode = 3;
+        return;
+      }
       disarmPing();
       const file = pauseGuide(process.cwd());
       if (file) {

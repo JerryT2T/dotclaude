@@ -152,13 +152,16 @@ guide is active and not paused (protocol.md § Not ending the turn mid-loop).
 
 ## Sleeping — ending the turn without losing the next click
 
-After 10 min without a real event (protocol.md § Sleeping). Prerequisite:
+After 10 min without a real event (protocol.md § Sleeping), **and whenever the turn ends
+while a step of the user's is open** (a question in the chat, a note that asks for
+quiet, other work): a click and a question in the panel then both wake Claude. A bare
+`W guide pause` leaves a deaf panel and is refused where sleeping works (#1474). Prerequisite:
 SKILL.md Step 3.5 ran `web-guide-ping.js install` with the PowerShell tool —
 in the Claude desktop app the Bash tool's processes write to the app's
 virtualized registry, which Edge never reads (no PowerShell tool → Bash).
 
 1. `W payload sleep`. Exit 1 (`ping-unavailable`) → no sleep here: keep
-   polling, pause at 20 min. Otherwise paste stdout into `javascript_tool`:
+   polling, pause at 20 min (`W guide pause`). Otherwise paste stdout into `javascript_tool`:
    `"ok"` → step 2; `"no-sleep"`, `"reinject-needed"` or an error → `W guide
    active` (takes the sleep back), LISTEN again.
 2. Start the listener with the Bash tool and `run_in_background: true`:
@@ -202,7 +205,7 @@ its panel is the only one the user knows: **never open a second tab**, never
 
 1. `node "{PLUGIN_ROOT}/scripts/governor/cli.js" status` — is the computer
    overloaded, and by what?
-2. `W guide pause`.
+2. `W guide pause --no-wake` (this tab cannot take the sleep call).
 3. One chat message ends the turn. It names the browser and the title of the tab
    (from `tabs_context_mcp`), the load when there is one, and what to do:
    „Der Tab „<Titel>" in Edge antwortet gerade nicht (<Programm> lastet den PC
@@ -241,7 +244,8 @@ in the chat leaves them staring at a spinner.
   a `store` refusal, an `AskUserQuestion`, a tool that failed twice), send an
   interim step with the current `index` and a new `id`: title „Frage im Chat",
   text „Ich habe dir im Chat eine Frage gestellt – bitte beantworte sie dort.
-  Danach geht es hier weiter." Then run `W guide pause` and ask — a plain
+  Danach geht es hier weiter." Then put the guide to sleep (§ Sleeping, 1 and 2;
+  `ping-unavailable` → `W guide pause`) and ask — a plain
   chat question ends the turn, and a live guide marker would block that end
   once and push you back into polling. After the answer: `W guide active`, then
   `go("<id>",T)` to the step the question was about.
@@ -277,4 +281,4 @@ as the last chat text of the end report.
 | **done** | `next` from the Fertig button, or the tab closed after the done step was shown. Step 6. |
 | **closed** | The tab closed before the done step and § Tab lost mid-guide could not bring it back. Clear the marker (Step 6.2), report per Step 6.3: which step was last, what is still missing — never claim the goal is reached. |
 | **aborted** | The user pressed × and confirmed „Ja, abbrechen", or „Guide abbrechen" in the work display (the panel says „Abbruch gesendet – Claude beendet den Guide …"), or a tool failed twice. `W payload destroy` if possible, clear the marker, report incl. the error. |
-| **paused** | 20 min without a real event when the guide cannot sleep (§ Sleeping: `ping-unavailable`), or a sleeping guide's listener timed out after 24 h. Send a step with the current `index`, a new `id`, title „Guide pausiert", text „Ich warte gerade nicht aktiv. Schreib im Chat „weiter", wenn du weitermachen willst." — keep the overlay and the marker (its token stays valid), run `W guide pause` (sets `paused` on the marker so the stop guard lets the turn end), report in chat at which step the guide paused and how to resume, end the turn. „weiter" later resumes via § Resuming in a new turn. |
+| **paused** | 20 min without a real event when the guide cannot sleep (§ Sleeping: `ping-unavailable`), or a sleeping guide's listener timed out after 24 h. Send a step with the current `index`, a new `id`, title „Guide pausiert", text „Ich warte gerade nicht aktiv. Schreib im Chat „weiter", wenn du weitermachen willst." — keep the overlay and the marker (its token stays valid), run `W guide pause`, after a timed-out listener with `--no-wake` (sets `paused` on the marker so the stop guard lets the turn end), report in chat at which step the guide paused and how to resume, end the turn. „weiter" later resumes via § Resuming in a new turn. |

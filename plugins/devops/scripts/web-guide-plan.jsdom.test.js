@@ -591,7 +591,7 @@ describe("web-guide.js plan", () => {
       expect(run(["plan", "--tab", "7"]).stdout).toBe(r.stdout.replace(JSON.stringify(load[0]) + ",", "")); // the stored route again
       expect(run(["plan", "-", "--tab", "x"], "[]").status).toBe(1);
       // #1451: one guide, one tab, also after a pause; another one only when the old one is confirmed gone
-      run(["guide", "pause"]);
+      run(["guide", "pause", "--no-wake"]);
       run(["guide", "active"]);
       const second = run(["plan", "--tab", "8"]);
       expect(second).toMatchObject({ status: 1, stdout: "" });
