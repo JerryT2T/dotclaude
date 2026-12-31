@@ -811,7 +811,7 @@ function completionCardLines(hook, toolName, isCodeEdit, editCount, scheduledTas
       'The card is due once the guide ends (done, aborted or closed tab — Step 6/7).',
     );
   }
-  if (cardContract) lines.push(...cardContractLines(hook, scheduledTask, threadMode));
+  if (cardContract) lines.push(...cardContractLines(hook, scheduledTask, threadMode, cardContract === 'first'));
 
   lines.push(...backgroundLaunchLines(hook));
   lines.push(...editMilestoneLines(hook, isCodeEdit, editCount));
@@ -852,11 +852,11 @@ function threadReplyLines(hook, toolName) {
   if (turnState.get(hook.session_id, THREAD_REPLY_KEY) === id) return [];
   try { turnState.set(hook.session_id, THREAD_REPLY_KEY, id); } catch { /* best effort — may repeat once */ }
   return [
-    '[completion-flow] Project thread: this reply went out without the completion card and the thread title still says ⏳. ' +
-    'More work this turn → carry on (the card comes with the result). Background work of yours still runs (tests, an agent, a waiter) and nothing is asked of the person → leave the title: ⏳ is right, 👉 means their move. ' +
-    'Else the turn ends here with work still open (paused, an open step, a question waiting) → ' +
+    '[completion-flow] Project thread: a reply without the completion card, and the title still says ⏳. ' +
+    'More work this turn, or: Background work of yours still runs (tests, an agent, a waiter) and nothing is asked of the person → leave the title. ' +
+    'The turn ends here with work still open (paused, an open step, a question waiting) → ' +
     `${projectThread.renameCall(paused('paused-user'))} now; the reason replaces ✋: ${icon('paused-usage-reset')} usage limit, ${icon('paused-restart')} restart, ${icon('paused-reboot')} reboot. ` +
-    `The turn ends here and nothing is open → ${projectThread.renameCall(plain)} now, so the title stops claiming work.`,
+    `It ends here and nothing is open → ${projectThread.renameCall(plain)} now.`,
   ];
 }
 
@@ -889,6 +889,7 @@ function currentPromptId(hook) {
  * "first" again — the full block then re-entered the context. The marker keeps
  * the prompt's identity; a compaction start (ss.knowledge.index) removes it, so
  * the contract comes once more on the next call, first of the turn or not.
+ * @returns {false|'first'|'again'} 'first' = nothing of it is in the context yet
  */
 function contractDue(hook, firstOfTurn) {
   const sent = readSessionFile(CONTRACT_SENT_FLAG, hook.session_id, { exact: true });
@@ -902,7 +903,7 @@ function contractDue(hook, firstOfTurn) {
     id = currentPromptId(hook);
   }
   try { writeSessionFile(sessionFile(CONTRACT_SENT_FLAG, hook.session_id), id || '-'); } catch { /* best effort */ }
-  return true;
+  return sentId === null ? 'first' : 'again';
 }
 
 /** 2a. Holds where an orchestrator has work after the card (card-turn-end holdReason). */
@@ -1038,7 +1039,7 @@ function cardRenderedLines(hook) {
  * render_completion_card tool description (mcp-server/index.js), which sits in
  * the cached system prompt for the whole session.
  */
-function cardContractLines(hook, scheduledTask, threadMode = 'off') {
+function cardContractLines(hook, scheduledTask, threadMode = 'off', first = true) {
   const lines = [];
   // Offline-first when the completion MCP's heartbeat is dead (#371): each
   // failed rung of the ladder costs a turn, so name the working one first.
@@ -1062,8 +1063,8 @@ function cardContractLines(hook, scheduledTask, threadMode = 'off') {
   // dead heartbeat (description possibly never loaded) needs the path here.
   if (completionDown === 'foreign') lines.push(`No completion MCP server is attributed to this session (the live ones belong to other sessions): if the tool is in your tool list, call it; otherwise render offline: ${offline}.`);
   else if (completionDown) lines.push(`The completion MCP server is NOT running (heartbeat dead) — render offline FIRST: ${offline}.`);
-  // A project thread: the render's result (stderr on the offline path) says how the card is posted.
-  if (threadMode === 'on') {
+  // A project thread: the render's result (stderr on the offline path) says how the card is posted, so once per context is enough.
+  if (threadMode === 'on' && first) {
     lines.push('Project thread: the card is your result reply — post it as its result says (the visual card via mcp__hearthbot__post_widget; post_message only as its fallback; no mcp__visualize__show_widget, no wrap_up). It is the ONLY message about the result: no "pushed, card follows" before it, no closing line after it.');
   }
   return lines;
