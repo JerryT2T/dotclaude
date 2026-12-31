@@ -26,6 +26,7 @@ public sealed class GovSampler {
   [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h, uint flags);
   [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr mon, ref MonInfo mi);
   [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LastInput li);
+  [DllImport("xinput1_4.dll")] static extern int XInputGetState(int slot, out Pad state);
   [DllImport("iphlpapi.dll")] static extern int GetExtendedTcpTable(IntPtr buf, ref int size, bool order, int family, int cls, int reserved);
   [DllImport("pdh.dll", CharSet = CharSet.Unicode)] static extern int PdhOpenQuery(string src, IntPtr user, out IntPtr query);
   [DllImport("pdh.dll", CharSet = CharSet.Unicode)] static extern int PdhAddEnglishCounter(IntPtr query, string path, IntPtr user, out IntPtr counter);
@@ -38,6 +39,7 @@ public sealed class GovSampler {
   [StructLayout(LayoutKind.Sequential)] struct Rect { public int Left, Top, Right, Bottom; }
   [StructLayout(LayoutKind.Sequential)] struct MonInfo { public int Size; public Rect Monitor, Work; public uint Flags; }
   [StructLayout(LayoutKind.Sequential)] struct LastInput { public uint Size, Time; }
+  [StructLayout(LayoutKind.Sequential)] struct Pad { public uint Packet; public ushort Buttons; public byte LT, RT; public short LX, LY, RX, RY; }
   [StructLayout(LayoutKind.Explicit, Size = 16)] struct PdhValue { [FieldOffset(0)] public uint Status; [FieldOffset(8)] public double Value; }
   [StructLayout(LayoutKind.Explicit, Size = 40)] struct PdhRaw { [FieldOffset(0)] public uint Status; [FieldOffset(16)] public long First; [FieldOffset(24)] public long Second; }
 
@@ -255,7 +257,26 @@ public sealed class GovSampler {
     sb.Append(",\"listening\":[").Append(string.Join(",", pids)).Append(']');
   }
 
+  // An Xbox pad does not reset GetLastInputInfo (other sticks report over HID and do): somebody who plays
+  // with one would count as away. In use = a button, a trigger or a stick beyond its dead zone right now.
+  readonly int[] padRetry = new int[4];
+  bool padApi = true, padSeen;
+  int padAt;
+  uint PadIdle() {
+    int t = Environment.TickCount;
+    for (int i = 0; padApi && i < 4; i++) {
+      if (unchecked(t - padRetry[i]) < 0) continue;
+      Pad s; int rc;
+      try { rc = XInputGetState(i, out s); } catch (Exception) { padApi = false; break; }
+      if (rc != 0) { padRetry[i] = unchecked(t + 30000); continue; } // asking an empty slot is the slow case
+      if (s.Buttons != 0 || s.LT > 30 || s.RT > 30 || Pushed(s.LX) || Pushed(s.LY) || Pushed(s.RX) || Pushed(s.RY)) { padAt = t; padSeen = true; }
+    }
+    return padSeen ? unchecked((uint)(t - padAt)) : uint.MaxValue;
+  }
+  static bool Pushed(short v) { return v > 8689 || v < -8689; }
+
   void Foreground() {
+    uint pad = PadIdle();
     IntPtr h = GetForegroundWindow();
     if (h == IntPtr.Zero) { sb.Append(",\"fg\":null"); return; }
     uint pid; Rect r;
@@ -267,7 +288,7 @@ public sealed class GovSampler {
     var li = new LastInput(); li.Size = 8;
     GetLastInputInfo(ref li);
     sb.Append(",\"fg\":{\"pid\":").Append(pid).Append(",\"fullscreen\":").Append(full ? "true" : "false")
-      .Append(",\"idleMs\":").Append(unchecked((uint)Environment.TickCount - li.Time)).Append('}');
+      .Append(",\"idleMs\":").Append(Math.Min(pad, unchecked((uint)Environment.TickCount - li.Time))).Append('}');
   }
 
   public string Sample(bool procs, bool wantGpu, bool all) {

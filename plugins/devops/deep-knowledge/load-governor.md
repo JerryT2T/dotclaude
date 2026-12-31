@@ -104,7 +104,9 @@ run below normal priority (Flow 5a). Concept:
      ≥ `foreign.contendPct` (60 %) of that resource (disk: while pressed);
      all resources while it is the interactive foreground app; game-library,
      learned and `alwaysPriority` apps by measured load or while in the
-     foreground; manual switch. A background app's load never earns priority
+     foreground, until nobody has touched the PC for `foreign.awayMs`
+     (30 min; the first key, mouse or gamepad input gives it back, #1464);
+     manual switch. A background app's load never earns priority
      — it counts toward the budget instead. Never: browsers, chat/IDE hosts,
      script runtimes (node/python …) and **background tools** — `git` and
      everything under `Program Files\Git`, OneDrive / OneDrive.Sync.Service,

@@ -495,12 +495,16 @@ function updatePriority(prev, foreign, now, ctx) {
     const isFg = Boolean(fgPid && a.pids.includes(fgPid));
     const always = listed(cfg.alwaysPriority, a.key, a.name);
     const known = (a.library || learned[a.key]) && !a.launcher;
+    // A game left open in front with nobody at the PC: no claim, neither from the window nor from its own
+    // load, and the old one ends at once instead of decaying. The first input gives it back (#1464).
+    const away = known && isFg && !always && ctx.foreground.idleMs >= f.awayMs;
+    if (away) for (const r of Object.keys(res)) delete res[r];
     // Measured load of an unknown app counts only while it owns the foreground window and that resource
     // is contended — never for background apps, browsers, chat/IDE hosts, background tools or script
     // runtimes: their load counts toward the 80 % budget instead.
-    if (known || (!a.launcher && !a.runtime && isFg)) for (const r of loads) if (known || contended(r)) res[r] = now;
+    if (!away && (known || (!a.launcher && !a.runtime && isFg))) for (const r of loads) if (known || contended(r)) res[r] = now;
     // Library / learned apps: priority while in the foreground (plus measured load, which decays like any app's).
-    if (known && isFg) for (const r of (learned[a.key] && learned[a.key].resources) || PRIORITY_TRIGGERS) res[r] = now;
+    if (known && isFg && !away) for (const r of (learned[a.key] && learned[a.key].resources) || PRIORITY_TRIGGERS) res[r] = now;
     if (always) for (const r of PRIORITY_TRIGGERS) res[r] = now;
     // Learning: only a foreground app with GPU load (3D); never launchers, browsers, IDEs or Claude-driven services.
     const canLearn = !known && !always && !a.launcher && !a.runtime && isFg && loads.includes('gpu');
