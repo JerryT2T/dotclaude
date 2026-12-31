@@ -316,7 +316,7 @@ async function ageCountReason(cwd) {
     hyg = await loadHygiene();
     const scan = hyg && hyg.scanRepo(cwd);
     const settings = require('./devops-config').load(cwd).values.cleanup;
-    if (scan) plan = hyg.planAutoClean(scan, settings, { cwd, projectsDir: hyg.defaultProjectsDir() });
+    if (scan) plan = hyg.planAutoClean(scan, settings, { cwd, projectsDir: hyg.defaultProjectsDir(), removableOnly: true });
   } catch { plan = null; }
   const due = new Set();
   if (plan) {

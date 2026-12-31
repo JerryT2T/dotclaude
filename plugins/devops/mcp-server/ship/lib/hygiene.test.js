@@ -248,6 +248,72 @@ describe("auto-clean — the disk trigger", () => {
     expect(Object.keys(state.sizes)).toEqual([normPath(newer)]);
   });
 
+  /** An ignored folder of `kb` KB beside its marker files, untouched for `ageDays`. */
+  function cacheFolder(wt, name, kb, ageDays, markers) {
+    for (const m of markers) { if (m.endsWith("/")) fs.mkdirSync(path.join(wt, m), { recursive: true }); else fs.writeFileSync(path.join(wt, m), "x"); }
+    const sub = path.join(wt, name, "debug");
+    fs.mkdirSync(sub, { recursive: true });
+    fs.writeFileSync(path.join(sub, "big.bin"), Buffer.alloc(kb * 1024));
+    const t = new Date(NOW - ageDays * DAY);
+    for (const d of [sub, path.join(wt, name)]) fs.utimesSync(d, t, t);
+    return path.join(wt, name);
+  }
+  const ignore = (dir, ...lines) => fs.appendFileSync(path.join(dir, ".git", "info", "exclude"), `\n${lines.join("\n")}\n`);
+  const SMALL = { ...DISK, autoCleanMaxGB: 100 / 1024 / 1024 }; // 100 KB
+  const cachesOf = (plan) => plan.caches.map((c) => `${path.basename(c.path)}:${c.rel}`);
+
+  test("worktrees that stay count too, and lose only their build caches (#1465)", () => {
+    const { dir, c1 } = makeRepo();
+    ignore(dir, "target/", "Library/");
+    const own = sessionWorktree(dir, "unlanded", c1, 8);
+    commitAt(own, "work.txt", "not landed\n", daysAgo(8));
+    const thread = sessionWorktree(dir, "thread-a", c1, 9);
+    const target = cacheFolder(own, "target", 300, 8, ["Cargo.toml"]);
+    const library = cacheFolder(thread, "Library", 200, 9, ["Assets/", "ProjectSettings/"]);
+    for (const n of ["unlanded", "thread-a"]) for (const f of ["index", "HEAD", path.join("logs", "HEAD")]) fs.utimesSync(path.join(dir, ".git", "worktrees", n, f), new Date(NOW - 8 * DAY), new Date(NOW - 8 * DAY));
+
+    const statePath = path.join(mkTmp("hy-state-"), "s.json");
+    const plan = planAutoClean(scanRepo(dir, NOW), SMALL, { cwd: dir, now: NOW, fetchMerged: offline });
+    expect(plan.keptBytes).toBeGreaterThan(500 * 1024);
+    expect(plan.remove).toEqual([]);
+    expect(cachesOf(plan).sort()).toEqual(["thread-a:Library", "unlanded:target"]);
+
+    const res = runHygiene({ cwd: dir, trigger: "ship", settings: SMALL, statePath, now: NOW, fetchMerged: offline });
+    expect(res.autoClean.skipped).toEqual([]);
+    expect(res.autoClean.freedBytes).toBe(500 * 1024);
+    expect(res.card.tests.result).toBe("2 Build-Caches geleert");
+    expect([target, library].map((d) => fs.existsSync(d))).toEqual([false, false]);
+    expect(fs.readFileSync(path.join(own, "work.txt"), "utf8")).toBe("not landed\n");
+    expect(fs.existsSync(path.join(thread, "Assets"))).toBe(true);
+    expect(branches(dir)).toEqual(["main", "thread-a", "unlanded"]);
+  });
+
+  test("a cache stays when git tracks a file in it, when it is no cache, or when it was just built", () => {
+    const { dir, c1 } = makeRepo();
+    ignore(dir, "target/", "node_modules/");
+    const wt = sessionWorktree(dir, "wt-a", c1, 8);
+    cacheFolder(wt, "node_modules", 300, 8, []); // nothing beside it rebuilds it
+    cacheFolder(wt, "target", 300, 1, ["Cargo.toml"]);
+    const plan = () => cachesOf(planAutoClean(scanRepo(dir, NOW), { ...SMALL, autoCleanMinAgeDays: 7 }, { cwd: dir, now: NOW, fetchMerged: offline }));
+    expect(plan()).toEqual([]);
+    const t = new Date(NOW - 8 * DAY);
+    for (const d of ["target/debug", "target"]) fs.utimesSync(path.join(wt, d), t, t);
+    expect(plan()).toEqual(["wt-a:target"]);
+    git(wt, "add", "-f", "target/debug/big.bin");
+    fs.utimesSync(path.join(dir, ".git", "worktrees", "wt-a", "index"), t, t);
+    expect(plan()).toEqual([]);
+  });
+
+  test("what the background run freed is said once on the next card", () => {
+    const { dir, c1 } = makeRepo();
+    sessionWorktree(dir, "wt-a", c1, 1);
+    const statePath = path.join(mkTmp("hy-state-"), "s.json");
+    fs.writeFileSync(statePath, JSON.stringify({ repos: { [normPath(dir)]: { lastAutoClean: { at: "x", removed: [], freedBytes: 11 * GiB, caches: 4 } } } }));
+    const ship = () => runHygiene({ sync: false, cwd: dir, trigger: "ship", settings: DISK, statePath, now: NOW, fetchMerged: offline, spawnWorker: () => true }).card.tests.result;
+    expect(ship()).toBe("läuft im Hintergrund · letztes Mal 11.0 GB frei (4 Build-Caches geleert)");
+    expect(ship()).toBe("läuft im Hintergrund");
+  });
+
   test("a stale cache entry is measured again; a spent budget decides nothing", () => {
     const { dir, c1 } = makeRepo();
     const wt = sessionWorktree(dir, "wt-a", c1, 1);

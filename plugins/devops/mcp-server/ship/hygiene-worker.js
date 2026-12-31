@@ -24,6 +24,8 @@ export function runWorker(job, run = runHygiene) {
       cwd: job.cwd, trigger: "ship", sync: true, settings: { ...job.settings, nudge: false },
       stateKey: job.stateKey, statePath: job.statePath || undefined,
       fetchOwnPrs: () => null,
+      // nobody waits for this process, and a repo can have hundreds of worktrees to measure
+      sizeBudgetMs: 120_000,
     });
     return { ran: true };
   } catch {

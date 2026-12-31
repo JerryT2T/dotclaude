@@ -62,7 +62,7 @@ const SCHEMA = Object.freeze({
     }),
     autoCleanMaxGB: Object.freeze({
       type: 'integer', default: 10, min: 0, max: 100000,
-      doc: 'Kept landed session worktrees above this many GB lose their checkout, oldest first; the branch stays (0 = off).',
+      doc: 'All worktrees together above this many GB: idle ones lose their build caches (node_modules, target, Unity Library), then landed session worktrees above it their checkout, oldest first; branches and work stay (0 = off).',
     }),
     remoteStaleDays: Object.freeze({
       type: 'integer', default: 14, min: 1, max: 3650,
