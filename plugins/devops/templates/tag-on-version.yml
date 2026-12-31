@@ -151,7 +151,13 @@ jobs:
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git tag -a "${TAG}" "${COMMIT}" -m "{\"version\":\"${VERSION}\",\"channel\":\"${CHANNEL}\"}"
-            git push origin "refs/tags/${TAG}"
+            if ! git push origin "refs/tags/${TAG}"; then
+              # A computer that ships sets the same tag itself: when it was faster, the tag is there and all is well.
+              SET="$(git ls-remote --tags origin "refs/tags/${TAG}" "refs/tags/${TAG}^{}" | awk 'NF { sha = $1 } END { print sha }')"
+              [ "$SET" = "$COMMIT" ] || die "Could not set ${TAG} on ${COMMIT} (the remote has: ${SET:-no such tag})"
+              echo "Tag ${TAG} was set by the ship in the meantime - nothing to do."
+              exit 0
+            fi
           fi
           while read -r file tag _; do
             [ -n "$file" ] || continue
