@@ -157,9 +157,15 @@ export { isAgentLeftover };
 const TREE_CHECK_MAX_FILES = 200;
 const LOG_KEEP = 200;
 
+/**
+ * A `git status` may rewrite the index, and the index's age says when a worktree
+ * was last worked in: without this every scan made an idle worktree look fresh (#1465).
+ */
+const READ_ENV = { ...process.env, GIT_OPTIONAL_LOCKS: "0" };
+
 function gitOut(args, cwd, timeout = GIT_TIMEOUT) {
   try {
-    return execFileSync("git", args, { windowsHide: true, cwd, encoding: "utf8", timeout, stdio: ["pipe", "pipe", "pipe"] }).trim();
+    return execFileSync("git", args, { windowsHide: true, env: READ_ENV, cwd, encoding: "utf8", timeout, stdio: ["pipe", "pipe", "pipe"] }).trim();
   } catch {
     return null;
   }
@@ -167,7 +173,7 @@ function gitOut(args, cwd, timeout = GIT_TIMEOUT) {
 
 function gitOk(args, cwd, timeout = GIT_TIMEOUT) {
   try {
-    execFileSync("git", args, { windowsHide: true, cwd, timeout, stdio: ["pipe", "pipe", "pipe"] });
+    execFileSync("git", args, { windowsHide: true, env: READ_ENV, cwd, timeout, stdio: ["pipe", "pipe", "pipe"] });
     return true;
   } catch {
     return false;
@@ -431,7 +437,7 @@ export function reachableFromMerged(cwd, merged, baseRef) {
   if (!merged || !merged.bySha || merged.bySha.size === 0) return new Set();
   const run = (args, input) => {
     try {
-      return execFileSync("git", args, { windowsHide: true,
+      return execFileSync("git", args, { windowsHide: true, env: READ_ENV,
         cwd, input, encoding: "utf8", timeout: GIT_TIMEOUT, maxBuffer: 64 * 1024 * 1024, stdio: ["pipe", "pipe", "pipe"],
       });
     } catch {
@@ -728,7 +734,7 @@ function ownClaudeFiles(wtPath, mainPath, entry) {
 function worktreeContentReason(wtPath, mainPath = null, ownLinks = false) {
   let out;
   try {
-    out = execFileSync("git", ["status", "--porcelain", "-z", "--untracked-files=all", "--ignored=matching"], { windowsHide: true,
+    out = execFileSync("git", ["status", "--porcelain", "-z", "--untracked-files=all", "--ignored=matching"], { windowsHide: true, env: READ_ENV,
       cwd: wtPath, encoding: "utf8", timeout: GIT_TIMEOUT, stdio: ["pipe", "pipe", "pipe"],
     });
   } catch {
@@ -993,7 +999,7 @@ export function openHeadsFromList(all) {
 export function uncommittedCount(wtPath) {
   let out;
   try {
-    out = execFileSync("git", ["status", "--porcelain", "-z", "--untracked-files=all"], { windowsHide: true,
+    out = execFileSync("git", ["status", "--porcelain", "-z", "--untracked-files=all"], { windowsHide: true, env: READ_ENV,
       cwd: wtPath, encoding: "utf8", timeout: GIT_TIMEOUT, stdio: ["pipe", "pipe", "pipe"],
     });
   } catch {

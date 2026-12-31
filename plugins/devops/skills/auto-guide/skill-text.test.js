@@ -31,7 +31,7 @@ describe("the web guide in a cloud session", () => {
     const { rules } = require("../../hooks/session-start/ss.cloud.rules.js");
     const text = rules({ thread: true, pluginRoot: "/p" });
     expect(text).not.toMatch(/Edge and computer-use do not exist/);
-    expect(text).toMatch(/person's Edge:\*\* reachable only when `mcp__claude-in-chrome__\*` tools are offered/);
+    expect(text).toMatch(/`mcp__claude-in-chrome__\*` tools, where offered, drive the person's own Edge/);
   });
 });
 

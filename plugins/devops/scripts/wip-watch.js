@@ -74,11 +74,11 @@ function dirOf(io) {
   return path.join(homeOf(io), '.claude', 'wip-watch');
 }
 
-/** One git call: argument array, timeout, no prompts. Never throws. */
+/** One git call: argument array, timeout, no prompts, no index refresh (its age says when a worktree was last used). Never throws. */
 function git(cwd, args) {
   const r = spawnSync('git', args, {
     cwd, encoding: 'utf8', timeout: GIT_TIMEOUT, windowsHide: true, maxBuffer: 64 * 1024 * 1024,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }, stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   return { ok: r.status === 0 && !r.error, status: r.status, out: r.stdout || '' };
 }
