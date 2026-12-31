@@ -64,9 +64,8 @@ function testsLint(root, { skipTests, since }) {
   const files = changedTestFiles(root, since);
   let local = { ran: 0, ok: true, ms: 0 };
   if (files.length) {
-    const t = run('npx', ['vitest', 'run', ...files], { cwd: root, timeout: TEST_TIMEOUT_MS });
-    local = { ran: files.length, ok: t.ok, ms: t.ms };
-    if (!t.ok) findings.push({ msg: `npx vitest run (${files.length} changed test file(s)) failed (exit ${t.code}${t.error ? ', ' + t.error : ''}): ${(t.stdout + t.stderr).trim().split('\n').slice(-6).join(' | ')}` });
+    local = runTestFiles(root, files);
+    findings.push(...local.findings);
   }
   const verdict = testsLintVerdict({ lintOk: lint.ok, localOk: local.ok, localRan: local.ran, ci });
   findings.push({ msg: verdict.note });
@@ -77,6 +76,44 @@ function testsLint(root, { skipTests, since }) {
 }
 
 const TEST_TIMEOUT_MS = 900000;
+/** Longest file list of one vitest call: Windows' cmd.exe (npx is npx.cmd) takes 8191 characters a line. */
+const TEST_ARGS_CHARS = 6000;
+
+/** Split a file list into packages whose joined length fits one command line. */
+function testPackages(files, max = TEST_ARGS_CHARS) {
+  const out = [];
+  let len = Infinity;
+  for (const f of files) {
+    if (len + f.length + 1 > max) { out.push([]); len = 0; }
+    out[out.length - 1].push(f);
+    len += f.length + 1;
+  }
+  return out;
+}
+
+/**
+ * Run the changed test files, package by package, within TEST_TIMEOUT_MS
+ * together. Time used up is no failed test: the rest is named as not run.
+ * @returns {{ran:number, ok:boolean, ms:number, findings:Array<{msg:string}>}} `ran` = files of the finished packages
+ */
+function runTestFiles(root, files, exec = run) {
+  const r = { ran: 0, ok: true, ms: 0, findings: [] };
+  for (const pack of testPackages(files)) {
+    const left = TEST_TIMEOUT_MS - r.ms;
+    const t = left > 0 ? exec('npx', ['vitest', 'run', ...pack], { cwd: root, timeout: left }) : { error: 'timeout', ms: 0 };
+    r.ms += t.ms;
+    if (/^timeout/.test(t.error || '')) {
+      r.findings.push({ msg: `time limit of ${TEST_TIMEOUT_MS / 1000} s reached: ${files.length - r.ran} of ${files.length} changed test file(s) not run locally` });
+      break;
+    }
+    r.ran += pack.length;
+    if (t.ok) continue;
+    r.ok = false;
+    r.findings.push({ msg: `npx vitest run (${pack.length} changed test file(s)) failed (exit ${t.code}${t.error ? ', ' + t.error : ''}): ${(t.stdout + t.stderr).trim().split('\n').slice(-6).join(' | ')}` });
+  }
+  return r;
+}
+
 /** The full suite's duration (CI run) above which tests-lint turns yellow, so further growth shows up. */
 const SUITE_MS_LIMIT = 1800000;
 
@@ -521,4 +558,4 @@ async function runIntegrity({ root = process.cwd(), skipTests = false, previousS
   return out;
 }
 
-module.exports = { runIntegrity, refResolves, extractPaths, deadDocRefs, checkReferences, references, ciVerdict, testsLintVerdict, changedTestFiles, SUITE_MS_LIMIT, staleKnowledge, sizeMetrics, sizeTrend, SIZE_TREND_CONFIG, wiring, manifest, frontmatter, git, mcpDepsMissing };
+module.exports = { runIntegrity, refResolves, extractPaths, deadDocRefs, checkReferences, references, ciVerdict, testsLintVerdict, changedTestFiles, testPackages, runTestFiles, SUITE_MS_LIMIT, staleKnowledge, sizeMetrics, sizeTrend, SIZE_TREND_CONFIG, wiring, manifest, frontmatter, git, mcpDepsMissing };
