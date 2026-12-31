@@ -10,6 +10,23 @@ const css = (name) => readFileSync(join(here, "deep-knowledge", name), "utf8");
 // The analysis styling spans two parts.
 const analysisCss = () => css("templates-analysis-css.md") + css("templates-analysis-css-2.md");
 
+describe("sender mark (devops, bottom right)", () => {
+  const src = css("templates-panel.md");
+  const rule = (sel) => src.match(new RegExp(`^${sel.replace(/[.:]/g, "\\$&")} \\{[^}]*\\}`, "m"))?.[0] ?? "";
+
+  test("page and ☰ panel each carry it out of the flow and out of the pointer's way", () => {
+    const both = rule("body::after, .concept-decision-panel::after");
+    expect(both).toContain('content: "devops"');
+    expect(both).toMatch(/pointer-events: none/);
+    expect(rule("body::after")).toMatch(/position: fixed/);
+    expect(rule(".concept-decision-panel::after")).toMatch(/position: absolute/);
+  });
+
+  test("it leaves with the eye's calm view, and the page mark while the panel shows its own", () => {
+    expect(rule("body.panel-open::after, body.anno-hidden::after")).toMatch(/visibility: hidden/);
+  });
+});
+
 describe("own note layer against mock CSS", () => {
   const src = css("templates-design-overview-css-2.md");
 

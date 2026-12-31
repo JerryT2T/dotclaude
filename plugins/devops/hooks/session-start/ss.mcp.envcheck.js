@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook ss.mcp.envcheck
- * @version 0.2.0
+ * @version 0.2.1
  * @event SessionStart
  * @plugin devops
  * @description Detect enabled plugins whose .mcp.json references env vars
@@ -140,7 +140,7 @@ const T = lang === 'de' ? {
 const out = [
   'MCP env-var check at session start. Show the user the block between the lines verbatim:',
   '---',
-  `⚠️  **${T.title}**`,
+  `⚠️  **devops: ${T.title}**`,
   '',
   T.intro,
   '',

@@ -1103,7 +1103,7 @@ function renderModeSummary(p) {
   const marker = p.marker || DEFAULTS.marker;
   const count = typeof p.count === 'number' ? ` · ${p.count} Notiz(en)` : '';
   return [
-    `${PANEL_ICONS.running} Sammelmodus AKTIV${count} · Marker "${marker}"`,
+    `${PANEL_ICONS.running} devops: Sammelmodus AKTIV${count} · Marker "${marker}"`,
     `${PANEL_ICONS.stored} Jeder Prompt ohne Marker wird Notiz — das rote Panel dabei ist Absicht, kein Fehler.`,
     '',
     renderCommandLines(p),
@@ -1142,7 +1142,7 @@ function renderHelp(p = {}) {
   const hours = p.expiryHours ?? DEFAULTS.expiryHours;
   const max = p.maxNotes ?? DEFAULTS.maxNotes;
   return [
-    'do-batch — Sammelmodus: erst sammeln, dann EINMAL gebündelt umsetzen.',
+    'devops: do-batch — Sammelmodus: erst sammeln, dann EINMAL gebündelt umsetzen.',
     '',
     'A) Was DU machst',
     '1. /do-batch                 Einschalten. Text hinter dem',

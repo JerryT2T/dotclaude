@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook ss.backup.stale
- * @version 0.3.0
+ * @version 0.3.1
  * @event SessionStart
  * @plugin devops
  * @description One context line about the opt-in backup of ~/.claude: an info
@@ -15,6 +15,7 @@ require('../lib/plugin-guard');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { mark } = require('../lib/devops-mark');
 
 const STALE_MS = 2 * 86_400_000;
 /** Every word of the line, per language; the prompt works in both. */
@@ -93,7 +94,7 @@ function main() {
         process.stdout.write(JSON.stringify({
           hookSpecificOutput: {
             hookEventName: 'SessionStart',
-            additionalContext: `[ss.backup.stale] Show the user this line verbatim in your first reply, once:\n${line}`,
+            additionalContext: `[ss.backup.stale] Show the user this line verbatim in your first reply, once:\n${mark(line)}`,
           },
         }) + '\n');
       }

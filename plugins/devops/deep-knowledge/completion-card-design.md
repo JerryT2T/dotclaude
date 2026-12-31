@@ -39,6 +39,9 @@ Gesamt [time bar | 45 %] noch 6 d 20 h   Fable [...] noch 6 d 20 h   🧠 1180 C
 ---
 ```
 
+Whose card it is stands once on it, quiet: the widget draws "devops" bottom right in the decision box
+(`.card-mark`, no added height), the markdown form ends block 1's last line on ` · devops`.
+
 ### 2.1 Title
 
 - `### **✨✨✨ … ✨✨✨**` stays exactly as today in the terminal — it is the

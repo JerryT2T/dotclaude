@@ -1,7 +1,7 @@
 'use strict';
 /**
  * @module scripts/lib/desktop-notify
- * @version 0.2.0
+ * @version 0.3.0
  * @plugin devops
  * @description One desktop notification from a background node job — Windows
  *   toast (PowerShell + WinRT, no module needed), macOS `osascript`, Linux
@@ -11,6 +11,7 @@
  */
 
 const { spawn, spawnSync } = require('child_process');
+const { mark, NAMED } = require('../../hooks/lib/devops-mark');
 
 const TIMEOUT = 15_000;
 
@@ -34,8 +35,10 @@ function clip(s, n) {
 
 /** The process that shows `{title, body}`: the text is data (env or argv), never part of a script. */
 function notifyCommand(msg, platform = process.platform) {
-  const title = clip(msg && msg.title, 80) || 'devops';
   const body = clip(msg && msg.body, 240);
+  // Windows names PowerShell as the sender, so the title says who it really is.
+  const plain = clip(msg && msg.title, 72) || 'devops';
+  const title = NAMED.test(body) ? plain : mark(plain);
   if (platform === 'win32') {
     return {
       cmd: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', WIN_TOAST],

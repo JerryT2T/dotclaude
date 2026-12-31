@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook stop.session.autosave
- * @version 0.4.0
+ * @version 0.4.1
  * @event Stop
  * @plugin devops
  * @description Safety net for session worktrees: a turn that ends with
@@ -33,6 +33,7 @@
 require('../lib/plugin-guard');
 
 const { parseHookInput } = require('../lib/hook-input');
+const { mark } = require('../lib/devops-mark');
 
 const RUNNING = {
   de: 'Sicherung offener Änderungen läuft noch — Session erst danach archivieren.',
@@ -133,12 +134,12 @@ function conceptAsk(hook, opts = {}) {
  */
 async function main(hook, opts = {}) {
   const out = await autosaveMain(hook, opts);
-  if (hook.agent_id) return out;
-  const ask = conceptAsk(hook, opts);
-  if (!ask) return out;
+  const ask = hook.agent_id ? null : conceptAsk(hook, opts);
   let msg = '';
   try { msg = (out && JSON.parse(out).systemMessage) || ''; } catch { /* keep only the ask */ }
-  return JSON.stringify({ systemMessage: msg ? `${msg}\n${ask}` : ask });
+  const text = [msg, ask].filter(Boolean).join('\n');
+  // The app shows the line without a sender: name devops once.
+  return text ? JSON.stringify({ systemMessage: mark(text) }) : out;
 }
 
 module.exports = { main, conceptAsk, lastCardVariant, RUNNING, FINISHED, DECIDE };

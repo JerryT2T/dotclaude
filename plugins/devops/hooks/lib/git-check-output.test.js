@@ -123,7 +123,7 @@ describe("#268 — findings survive a session that never asks", () => {
         expect(out, label).toContain(rendered);
         // …and it must sit inside the current-repo findings block, immediately
         // after its header, not folded into the ask block.
-        const blockIdx = out.indexOf("**current repo**");
+        const blockIdx = out.findIndex((l) => /^\*\*(devops: )?current repo\*\*$/.test(l));
         expect(blockIdx, label).toBeGreaterThan(-1);
         expect(out[blockIdx + 1], label).toBe(rendered);
       }

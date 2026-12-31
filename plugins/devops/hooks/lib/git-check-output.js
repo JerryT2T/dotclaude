@@ -226,7 +226,7 @@ function compose({ dirty = [], workspace = null, staleNote = null, cwd, ownWorkt
   }
 
   if (workspace) {
-    out.push('**Workspace setup**');
+    out.push(ask ? '**devops: Workspace setup**' : '**Workspace setup**');
     out.push(...workspaceLines(workspace).map(l => (cloud ? l.replace(' (not in a worktree)', '') : l)));
     out.push('');
   }
@@ -235,10 +235,13 @@ function compose({ dirty = [], workspace = null, staleNote = null, cwd, ownWorkt
   // The former `workspace && r.dir === cwd` suppression lived here and is the
   // reason findings could vanish; it is gone on purpose. Do not reintroduce a
   // conditional around this block.
+  // The first block the person sees names its sender (without the ask, the workspace block is Claude's alone).
+  let named = Boolean(workspace && ask);
   for (const r of repos) {
     const lines = issuesOf(r).map(issueLine).filter(Boolean);
     if (lines.length === 0) continue;
-    out.push(r.dir === cwd ? '**current repo**' : `**${r.label}**`);
+    out.push(`**${named ? '' : 'devops: '}${r.dir === cwd ? 'current repo' : r.label}**`);
+    named = true;
     out.push(...lines);
     out.push('');
   }

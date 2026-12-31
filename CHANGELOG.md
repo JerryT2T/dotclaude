@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.470.0] — 2026-12-31
+
+### Added
+- What comes from devops now says so: a small "devops" sits bottom right on the completion card, the panel above the prompt, and concept and analysis pages, without taking extra space. On the pages it hides with the eye button.
+- Backup warnings, collect mode, start notices, toasts and Windows notifications name devops once.
+
+### Changed
+- The name is written "devops" everywhere, in at most three type styles.
+
+### Fixed
+- Claude Projects threads: the title keeps ⏳ while tests or other background work of the thread still run, also when the app moved a long command to the background itself. 👉 now only shows when it is your turn.
+
 ## [0.469.0] — 2026-12-31
 
 ### Added

@@ -779,7 +779,7 @@ describe("cardWidgetHtml", () => {
     const context = html.match(/<div class="card-context" style="([^"]*)"/)[1];
     expect(context).toContain("margin:0 0 4px;");
     expect(context).toContain("font-size:13px;");
-    expect(html.match(/<div class="card-box" style="([^"]*)"/)[1]).toContain("padding:10px 12px;");
+    expect(html.match(/<div class="card-box" style="([^"]*)"/)[1]).toContain("padding:10px 12px 12px;");
     expect(html).not.toContain("margin:3px");
     expect(html).not.toContain("padding:10px 14px");
   });

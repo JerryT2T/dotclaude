@@ -42,6 +42,7 @@ import {
   backlogRuleText,
   compactAdvised,
   compactThreshold,
+  railCornerTaken,
   budgetBarAlt,
   cardTextSvg,
   causeOf,
@@ -461,9 +462,9 @@ test('toasts: permission request, long subagent, SessionStart notices (hook text
   tick(130_000)
   await $.classic.SubagentStop({ agent_id: 'a2', agent_type: 'general-purpose', stop_hook_active: false, agent_transcript_path: '/t' } as any)
   expect(seen.toasts).toEqual([
-    '⚠ Hier: 3 Branches nicht in main gemergt',
-    'Permission request waiting: Claude needs your permission to use Bash',
-    'general-purpose finished after 2 m 10 s: build it',
+    '⚠ devops: Hier: 3 Branches nicht in main gemergt',
+    'devops: Permission request waiting: Claude needs your permission to use Bash',
+    'devops: general-purpose finished after 2 m 10 s: build it',
   ])
 })
 
@@ -482,7 +483,7 @@ test('a long background shell run gets a toast when its notification arrives (ca
   const longOut = await $.prompt.submit({ text: long } as any)
   expect(longOut.text).toBe(long)
   await $.prompt.submit({ text: 'plain prompt mentioning toolu_long' } as any)
-  expect(seen.toasts).toEqual(['Background command "Run tests" completed (exit code 0) · 2 m 10 s'])
+  expect(seen.toasts).toEqual(['devops: Background command "Run tests" completed (exit code 0) · 2 m 10 s'])
 })
 
 test('ship pane shows the checkpoint of this branch and the PR checks', async ($, on) => {
@@ -551,7 +552,7 @@ test('card band: the card tool result puts the template part above the prompt; a
     const band = await $.ui.mount({ ...BAND, surface })
     if (surface === 'terminal') {
       expect((await band.find({ type: 'Text', text: /^Band zeigt/ }))?.text).toBe('Band zeigt die Card')
-      expect((await band.find({ type: 'Text', text: /^01:43$/ }))?.text).toBe('01:43')
+      expect((await band.find({ type: 'Text', text: /^01:43/ }))?.text).toBe('01:43 · devops')
       expect((await band.find({ type: 'Text', text: /Committed/ }))?.text).toBe('👉 📦 Committed — fertig — shippen?')
     }
     if (surface === 'terminal') expect((await band.find({ type: 'Text', text: /Doku/ }))?.text).toBe('› Doku nachziehen')
@@ -757,7 +758,7 @@ test('SessionStart notices: header-format notices (version) become toasts; only 
   await $.classic.SessionStart({ source: 'startup' } as any)
   await $.classic.SessionStart({ source: 'compact' } as any)
   await $.classic.SessionStart({ source: 'clear' } as any)
-  expect(seen.toasts).toEqual(['ℹ devops: lokal 0.371.0 (alpha) · Cloud 0.368.0 updaten', '⚠ Hier: 1 Worktree mit uncommitteter Arbeit'])
+  expect(seen.toasts).toEqual(['ℹ devops: lokal 0.371.0 (alpha) · Cloud 0.368.0 updaten', '⚠ devops: Hier: 1 Worktree mit uncommitteter Arbeit'])
 })
 
 test('concept watchers: a normal end gets no toast, a failed one does at any length; other runs keep the 2-minute rule', async ($, on) => {
@@ -773,7 +774,7 @@ test('concept watchers: a normal end gets no toast, a failed one does at any len
   await $.prompt.submit({ text: note('toolu_w2', 'failed', 'Background command "Relaunch concept pickup waker" failed with exit code 4') } as any)
   tick(7 * 3_600_000)
   await $.prompt.submit({ text: note('toolu_w1', 'completed', 'Background command "Run concept pickup waker" completed (exit code 0)') } as any)
-  expect(seen.toasts).toEqual(['Background command "Relaunch concept pickup waker" failed with exit code 4 · 30 s'])
+  expect(seen.toasts).toEqual(['devops: Background command "Relaunch concept pickup waker" failed with exit code 4 · 30 s'])
 })
 
 test('agents pane: the first background subagent opens it once; content-equal rows merge with a ×n column', async ($, on) => {
@@ -1448,6 +1449,15 @@ test('B2: bars row = the relevant windows only, 110 px, hours-only watermark wit
   expect(bandBars({ ...b, fable: 0 }, t0).map(x => x.label)).toEqual(['Wk', '5h'])
 })
 
+test('the band mark leaves the corner only to a last rail row that fills it', async () => {
+  const row = { cleanupButton: true, folded: false, backlog: false, ring: true }
+  expect(railCornerTaken(row)).toBe(true)
+  expect(railCornerTaken({ ...row, folded: true })).toBe(false) // expanded: the button stands alone in the last row
+  expect(railCornerTaken({ ...row, backlog: true })).toBe(false) // the backlog chip is the last row
+  expect(railCornerTaken({ ...row, ring: false })).toBe(false) // the card column is higher than the one rail row
+  expect(railCornerTaken({ ...row, cleanupButton: false })).toBe(false)
+})
+
 test('B11 cleanup block: one collapsed line + button, expands to the breakdown and the rule, state per session', async ($, on) => {
   const report = idleReport([agentWt(1), agentWt(2), { branch: 'feat', state: 'unlanded', idleDays: 3 }, { kind: 'worktree', path: `${REPO}/.claude/worktrees/x`, state: 'broken' }], {
     parked: [{ branch: 'parked/autosave/a', ageDays: 5 }],
@@ -1459,6 +1469,10 @@ test('B11 cleanup block: one collapsed line + button, expands to the breakdown a
   let band = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect((await band.find({ key: 'cleanup-fold' }))?.props.label).toBe('🧹 5 leftovers ▸')
   expect(await band.find({ key: 'cleanup' })).toBeDefined()
+  // The sender mark is out of the flow in the bottom right corner: no row, no column of its own.
+  const mark = await band.find({ key: 'card-mark' })
+  expect(mark?.props).toMatchObject({ position: 'absolute', right: 0 })
+  expect(JSON.stringify(mark)).toContain('devops')
   expect(await band.find({ key: 'cleanup-detail' })).toBeUndefined()
   await band.press({ key: 'cleanup-fold' })
   await band.unmount()
@@ -1559,7 +1573,7 @@ test('B13 a run of another session blocks a second plan for the same repo', asyn
   await ui.press({ key: 'cleanup-plan' })
   await ui.unmount()
   expect(spawns.length).toBe(0)
-  expect(seen.toasts.at(-1)).toBe('A cleanup is already running in another session')
+  expect(seen.toasts.at(-1)).toBe('devops: A cleanup is already running in another session')
 })
 
 test('B14 learn offer: after a finished run when the same unmerged cause repeats; the offer sends the devops learn prompt', async ($, on) => {
@@ -1634,7 +1648,7 @@ test('B15 the band follows the Claude Code language setting: German band, status
   expect((await band.find({ type: 'Text', text: /^Kontext$/ }))?.text).toBe('Kontext')
   await band.unmount()
   await $.classic.Notification({ notification_type: 'permission_prompt', message: 'Bash' } as any)
-  expect(seen.toasts.at(-1)).toBe('Berechtigungsanfrage wartet: Bash')
+  expect(seen.toasts.at(-1)).toBe('devops: Berechtigungsanfrage wartet: Bash')
 })
 
 test('B15 the language falls back to English for an unknown setting', async ($, on) => {
@@ -2048,9 +2062,9 @@ test('batch: an armed collection files the note via the writer, drops the prompt
   const { seen, calls } = batchEngine(on, () => WRITER_OK(3))
   await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
   const out = await $.prompt.submit({ text: 'Mach den Button blau' } as any)
-  expect(out).toEqual({ drop: '💾 Note #3 saved · "go" runs it' })
+  expect(out).toEqual({ drop: '💾 devops: Note #3 saved · "go" runs it' })
   expect(seen.prompts).toEqual([]) // never reached the hooks beneath: no double filing with the classic hook
-  expect(seen.toasts).toEqual(['💾 Note #3 saved'])
+  expect(seen.toasts).toEqual(['💾 devops: Note #3 saved'])
   expect(calls.length).toBe(1)
   expect(calls[0].argv[0]).toBe('node')
   expect(calls[0].argv[1]).toMatch(/scripts\/batch-note\.js$/)
@@ -2058,7 +2072,7 @@ test('batch: an armed collection files the note via the writer, drops the prompt
   expect(req).toMatchObject({ cwd: '/repo', sessionId: 'sess-1', text: 'Mach den Button blau', attachments: [] })
   expect(req.key).toBeUndefined() // no dedupe: an identical repeat is a second note, never a silent drop
   const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect(await has(band, '📚 Batch · 3')).toBe('📚 Batch · 3')
+  expect(await has(band, '📚 devops: Batch · 3')).toBe('📚 devops: Batch · 3')
   await band.unmount()
 })
 
@@ -2066,7 +2080,7 @@ test('batch: the band shows the standing row while armed (count from batch.md)',
   batchEngine(on, () => WRITER_OK(1))
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect(await has(band, '📚 Batch · 2')).toBe('📚 Batch · 2')
+  expect(await has(band, '📚 devops: Batch · 2')).toBe('📚 devops: Batch · 2')
   await band.unmount()
 })
 
@@ -2130,7 +2144,7 @@ test('batch row: Off ends the mode through scripts/batch-off.js without a prompt
   await band.unmount()
   expect(calls.map(c => c.argv[1].replace(/.*scripts\//, ''))).toEqual(['batch-off.js', 'batch-off.js'])
   expect(JSON.parse(calls[1].stdin)).toEqual({ cwd: '/repo', sessionId: 'sess-1' })
-  expect(seen.toasts.pop()).toBe('📚 Batch off · 2 notes stay in .claude/batch.md')
+  expect(seen.toasts.pop()).toBe('📚 devops: Batch off · 2 notes stay in .claude/batch.md')
   expect(seen.prompts).toEqual([]) // no model turn
 })
 
@@ -2138,7 +2152,7 @@ test('batch row: with no notes yet there is no Go and no list, only Off', async 
   batchEngine(on, () => WRITER_OK(1), { '/repo/.claude/batch.md': '# do-batch notes\n' })
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect(await has(band, '📚 Batch · 0')).toBe('📚 Batch · 0')
+  expect(await has(band, '📚 devops: Batch · 0')).toBe('📚 devops: Batch · 0')
   expect(await band.find({ key: 'batch-go' })).toBeUndefined()
   expect(await band.find({ key: 'batch-fold' })).toBeUndefined()
   expect(await band.find({ key: 'batch-off' })).toBeDefined()
@@ -2152,7 +2166,7 @@ test('A8 batch row: a collection that ended on its own stays — "Sammeln beende
   await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
   const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect(await has(band, 'Collecting ended · 2 notes waiting')).toBeDefined()
-  expect(await has(band, '📚 Batch · ')).toBeUndefined()
+  expect(await has(band, '📚 devops: Batch · ')).toBeUndefined()
   expect((await band.find({ key: 'batch-go' }))?.props.label).toBe('Go')
   expect((await band.find({ key: 'batch-resume' }))?.props.label).toBe('Keep collecting')
   expect(await band.find({ key: 'batch-off' })).toBeUndefined()
@@ -2184,7 +2198,7 @@ test('A8 batch row: "Weiter sammeln" re-arms through scripts/batch-on.js without
   await band.unmount()
   expect(calls.map(c => c.argv[1].replace(/.*scripts\//, ''))).toEqual(['batch-on.js', 'batch-on.js'])
   expect(JSON.parse(calls[1].stdin)).toEqual({ cwd: '/repo', sessionId: 'sess-1' })
-  expect(seen.toasts.pop()).toBe('📚 Collecting again · 2 notes so far')
+  expect(seen.toasts.pop()).toBe('📚 devops: Collecting again · 2 notes so far')
   expect(seen.prompts).toEqual([]) // no model turn
 })
 
@@ -2274,7 +2288,7 @@ test('batch: an @file mention and pasted text travel verbatim to the writer, whi
   const { calls } = batchEngine(on, () => WRITER_OK(4))
   await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
   const text = 'siehe @docs/spec.md und\n```\nzeile 1\nzeile 2\n```'
-  expect(await $.prompt.submit({ text } as any)).toEqual({ drop: '💾 Note #4 saved · "go" runs it' })
+  expect(await $.prompt.submit({ text } as any)).toEqual({ drop: '💾 devops: Note #4 saved · "go" runs it' })
   expect(JSON.parse(calls[0].stdin).text).toBe(text)
 })
 
@@ -2288,8 +2302,8 @@ test('batch: an image the engine cannot hand over whole → next(e) (the hook ta
 })
 
 test('batch helpers: drop reason, writer output, mode view, pre-filter', () => {
-  expect(batchDropReason(7)).toBe('💾 Note #7 saved · "go" runs it')
-  expect(batchDropReason(7, 'de')).toBe('💾 Notiz #7 gemerkt · „go“ setzt um')
+  expect(batchDropReason(7)).toBe('💾 devops: Note #7 saved · "go" runs it')
+  expect(batchDropReason(7, 'de')).toBe('💾 devops: Notiz #7 gemerkt · „go“ setzt um')
   expect(parseWriterOutput('{"ok":true,"n":2,"images":1}\n')).toEqual({ n: 2, images: 1 })
   expect(parseWriterOutput('warn\n{"ok":true,"n":2}\n')).toEqual({ n: 2, images: 0 })
   for (const bad of ['', 'x', '{"ok":false,"n":2}', '{"ok":true,"n":"2"}', '{"ok":true,"n":1.5}', undefined, 5]) expect(parseWriterOutput(bad)).toBeNull()
@@ -3536,7 +3550,7 @@ test('#1: the batch hint card heading shows the live note count, once (no second
   if (!(await has(band, 'Batch — sammelt — 2 Einträge'))) throw new Error(JSON.stringify(await band.find({ key: 'band' })).slice(0, 700))
   expect(await has(band, 'Batch — sammelt — 2 Einträge')).toBeDefined() // batch.md holds 2 notes
   expect(await has(band, '0 Einträge')).toBeUndefined()
-  expect(await has(band, '📚 Batch · ')).toBeUndefined() // one count source: no second chip
+  expect(await has(band, '📚 devops: Batch · ')).toBeUndefined() // one count source: no second chip
   await band.unmount()
 })
 
@@ -3547,7 +3561,7 @@ test('#6: idle collect band: batch chip in the idle row, the expanded breakdown 
   await $.session.measure(MEASURE as any)
   let band = await $.ui.mount({ ...BAND, surface: 'desktop' })
   const idle: any = await band.find({ key: 'idle' })
-  expect(JSON.stringify(idle)).toContain('📚 Batch · 2') // the chip sits inside the idle row, not in a row of its own
+  expect(JSON.stringify(idle)).toContain('📚 devops: Batch · 2') // the chip sits inside the idle row, not in a row of its own
   expect(await band.find({ key: 'cleanup-fold' })).toBeDefined()
   await band.press({ key: 'cleanup-fold' })
   await band.unmount()
@@ -4111,7 +4125,7 @@ test('notices the dispatcher held until the first prompt still become toasts, on
   await $.classic.SessionStart({ source: 'startup' } as any)
   await $.classic.UserPromptSubmit({ prompt: 'hi' } as any)
   await $.classic.UserPromptSubmit({ prompt: 'again' } as any)
-  expect(seen.toasts).toEqual(['ℹ v1 → v2'])
+  expect(seen.toasts).toEqual(['ℹ devops: v1 → v2'])
 })
 
 // --- #1239: an unfinished concept after a restart: one band row, nothing sent before a press ---

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook ss.orphan.nudge
- * @version 0.6.0
+ * @version 0.6.1
  * @event SessionStart
  * @plugin devops
  * @description One-line nudge when the current repo has unlanded work,
@@ -40,6 +40,7 @@ const os = require('os');
 const path = require('path');
 
 const { isUndecided } = require('../lib/park-register');
+const { mark } = require('../lib/devops-mark');
 
 const MAX_AGE_MS = 24 * 3_600_000;
 /** Key in lib/turn-state.js: this session has shown the line. */
@@ -342,7 +343,7 @@ function main() {
         process.stdout.write(JSON.stringify({
           hookSpecificOutput: {
             hookEventName: 'SessionStart',
-            additionalContext: `[ss.orphan.nudge] Show the user this line verbatim in your first reply, once:\n${line}`,
+            additionalContext: `[ss.orphan.nudge] Show the user this line verbatim in your first reply, once:\n${mark(line)}`,
           },
         }) + '\n');
       }

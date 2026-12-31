@@ -25,7 +25,7 @@
  * (one renderer for the live template path and the offline inline HTML);
  * this module resolves the card into its data and builds the instruction.
  *
- * @version 0.11.0
+ * @version 0.12.0
  */
 
 import { readFileSync, writeFileSync } from "node:fs";
@@ -968,7 +968,8 @@ export function cardWidgetMinimal(model) {
   const decision = JSON.stringify({ h: head, bt }).replace(/</g, `${BACKSLASH}u003c`);
   return [
     summaryHtml(lang),
-    `${answerBlock(model)}<div id="dc-card"><p class="card-head" style="margin:0;font-size:14px;font-weight:500">${escapeHtml(head)}</p></div>`,
+    `${answerBlock(model)}<div id="dc-card" style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px"><p class="card-head" style="margin:0;font-size:14px;font-weight:500;min-width:0">${escapeHtml(head)}</p>` +
+      `<span class="card-mark" style="flex:none;font:500 11px/19px system-ui,sans-serif;letter-spacing:.04em;color:var(--text-secondary);opacity:.8">devops</span></div>`,
     `<script type="application/json" id="dc-card-data">${decision}</script>`,
   ].join("\n");
 }

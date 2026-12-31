@@ -42,7 +42,7 @@ const { safeReadTranscript, TRANSCRIPT_TAIL_BYTES, widgetRelayText } = require('
 const { isPromptEntry } = require('./skill-invocations');
 
 /** The stop notice Claude sees next turn; the Desktop stream does not carry it. */
-const STOP_REASON = '[devops] Card shown — turn ended.';
+const STOP_REASON = 'devops: Card shown — turn ended.';
 /** Marks the reminder a blocked hard stop hands Claude (and finds it again). */
 const BLOCKED_TAG = '[card-turn-end]';
 /** Per Stop hook, and for the whole chain — a PostToolUse hook times out at 60 s. */

@@ -1708,7 +1708,7 @@ describe("render_completion_card — evidence heuristics (post-concept fixes)", 
 
   test("test-minimal carries the started thing as its one › line", async () => {
     const text = await cardText({ variant: "test-minimal", summary: "App gestartet", lang: "de", session_id: "test-ev-8", cta: { description: "npm run dev auf 5173" } });
-    expect(text).toMatch(/^› npm run dev auf 5173$/m);
+    expect(text).toMatch(/^› npm run dev auf 5173 · devops$/m);
   });
 });
 
