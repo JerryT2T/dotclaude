@@ -225,9 +225,9 @@
       },
       {
         "hooks": [
-          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/pre-tool-use/pre.waitloop.guard.js\"", "timeout": 5, "commandFilter": "\\b(?:while|until)\\b" }
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/pre-tool-use/pre.waitloop.guard.js\"", "timeout": 5, "commandFilter": "\\b(?:while|until)\\b|\\b[Pp]ython|(?:^|[\\s;&|(\\\\/])py(?:\\.exe)?(?:\\s|$)" }
         ],
-        "matcher": "Bash"
+        "matcher": "Bash|PowerShell"
       },
       {
         "hooks": [

@@ -36,6 +36,17 @@ describe("main", () => {
     expect(main(bash("ls -la"))).toBeNull();
   });
 
+  test("python with nothing to run is refused on Windows, in both shells (#1463)", () => {
+    const win = { platform: "win32" };
+    const r = main(bash("python - 2>/dev/null"), win);
+    expect(r.block).toContain("- python -");
+    expect(r.block).toContain("python -c");
+    expect(main({ tool_name: "PowerShell", tool_input: { command: "python" } }, win).block).toBeTruthy();
+    expect(main(bash("python - <<'EOF'\nEOF"), win).block).toBeTruthy();
+    expect(main(bash("python - 2>/dev/null"), { platform: "linux" })).toBeNull();
+    for (const c of ["python -c 1", "python x.py", "printf x | python -", "python - <<'EOF'\nprint(1)\nEOF"]) expect(main(bash(c), win)).toBeNull();
+  });
+
   test("inline bypass and other tools pass", () => {
     expect(main(bash(`DEVOPS_ALLOW_UNBOUNDED_LOOP=1 ${LOOP}`))).toBeNull();
     expect(main({ tool_name: "PowerShell", tool_input: { command: LOOP } })).toBeNull();
