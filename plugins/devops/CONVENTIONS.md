@@ -224,6 +224,7 @@ no line of its own: users blamed the plugin for other output and never saw what 
 them. Lines go through `mark()` in `hooks/lib/devops-mark.js` (mods: `marked()` in
 `hooks/mods/format.ts`); `blockPrompt` and `desktop-notify` apply it themselves. Panels and
 pages carry the word bottom right, out of the flow. Never mark text Claude writes.
+The name is written `devops` everywhere, also at the start of a sentence: never `DevOps` or `Devops`.
 
 ### Boot Discipline — SessionStart hooks vs. MCP server boot
 

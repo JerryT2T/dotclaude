@@ -164,7 +164,7 @@ describe("a burn whose session went away without a limit (#1439)", () => {
   test("back in the same session, the week has reset: no question, a line for the user, nothing burned", () => {
     const out = decide({ state: gone(lastWeek) });
     expect(out).toMatch(/Reset am 23\.09\./);
-    expect(out).toMatch(/Zeig dem Nutzer zuerst diese Zeile, wörtlich: Die Woche dieses Burns wurde am 23\.09\..* Der Burn ist vorbei/);
+    expect(out).toMatch(/Zeig dem Nutzer zuerst diese Zeile, wörtlich: devops: Die Woche dieses Burns wurde am 23\.09\..* Der Burn ist vorbei/);
     expect(out).not.toMatch(/AskUserQuestion/);
     expect(out).toMatch(/resumed --trigger=manual --choice=off --session=S1/);
     expect(out).toMatch(/resume-check --apply/);

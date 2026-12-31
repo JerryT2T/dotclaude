@@ -38,6 +38,12 @@ describe("devops-mark", () => {
     expect(env({ title: "x".repeat(200), body: "" }).length).toBeLessThanOrEqual(80);
   });
 
+  it("the name is spelled devops wherever a person reads about the plugin", () => {
+    for (const f of ["../../.claude-plugin/plugin.json", "../../../../.claude-plugin/marketplace.json", "../../../../README.md", "../../docs/architecture.html", "../mods/format.ts", "../mods/home.tsx", "../mods/index.tsx"]) {
+      expect(readFileSync(fileURLToPath(new URL(f, import.meta.url)), "utf8"), f).not.toMatch(/\bDev[oO]ps\b/);
+    }
+  });
+
   it("the mods carry the same rule", () => {
     const src = readFileSync(fileURLToPath(new URL("../mods/format.ts", import.meta.url)), "utf8");
     expect(src).toContain(`/${ICON.source}/${ICON.flags}.exec(text)`);

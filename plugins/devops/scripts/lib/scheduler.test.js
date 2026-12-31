@@ -166,9 +166,9 @@ describe("desktop-notify", () => {
     const run = (cmd, args, opts) => { calls.push({ cmd, args, opts }); return f.run(cmd, args, opts); };
     expect(notify({ title: "T'; Remove-Item x", body: "b" }, { platform: "win32", run })).toBe(true);
     expect(calls[0].args.join(" ")).not.toContain("Remove-Item");
-    expect(calls[0].opts.env.DEVOPS_NOTIFY_TITLE).toBe("T'; Remove-Item x");
+    expect(calls[0].opts.env.DEVOPS_NOTIFY_TITLE).toBe("devops: T'; Remove-Item x");
     expect(notify({ title: "t", body: "b" }, { platform: "darwin", run: (c, a) => { calls.push({ c, a }); return { status: 0 }; } })).toBe(true);
-    expect(calls[1].a.slice(-2)).toEqual(["t", "b"]);
+    expect(calls[1].a.slice(-2)).toEqual(["devops: t", "b"]);
     expect(notify({ title: "t", body: "b" }, { platform: "linux", run: () => { throw new Error("no notify-send"); } })).toBe(false);
   });
 });

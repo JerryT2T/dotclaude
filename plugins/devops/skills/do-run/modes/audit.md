@@ -2,7 +2,7 @@
 
 Audit `$ARGUMENTS` (or the whole app) across every quality dimension, prove
 each finding with evidence, then either fix what is safe to fix or hand the
-result over as a DevOps concept page. Triggers, allowed tools and argument
+result over as a devops concept page. Triggers, allowed tools and argument
 hint live in `../SKILL.md`.
 
 ## Step 0 — Load Extensions

@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 
-DevOps automation plugin for Claude Code: you say what you want, Claude builds,
+The devops automation plugin for Claude Code: you say what you want, Claude builds,
 tests, ships and reports back on one card. Hooks, skills, agents and MCP tools
 keep git clean, block risky moves and stop context waste.
 
@@ -182,7 +182,7 @@ is worth a look. Bottom block: one decision. On the Desktop app the card is a
 widget with buttons (`Ship`, `Ändern`, `Fix`, `Promote beta`, `Nachbessern`
 with a prepared answer, `App starten`, …), each with a tooltip.
 
-Prefer the answer as plain chat text, for example to have it read aloud? Devops Home →
+Prefer the answer as plain chat text, for example to have it read aloud? The devops Home pane →
 Einstellungen → Abschlusskarte → Klein keeps title, open decisions and buttons only,
 for all your projects.
 

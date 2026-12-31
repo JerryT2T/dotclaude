@@ -4,13 +4,13 @@
     "name": "JerryT2T"
   },
   "metadata": {
-    "description": "Complete DevOps automation for Claude Code: hooks, skills, templates, and git hygiene.",
+    "description": "Complete devops automation for Claude Code: hooks, skills, templates, and git hygiene.",
     "version": "0.468.1"
   },
   "plugins": [
     {
       "name": "devops",
-      "description": "Complete DevOps automation for Claude Code: hooks, skills, agents, and templates.",
+      "description": "Complete devops automation for Claude Code: hooks, skills, agents, and templates.",
       "version": "0.468.1",
       "author": {
         "name": "Jerry0022"
