@@ -149,16 +149,18 @@ function worktreesOf(repo) {
 }
 
 /**
- * Measure what was not looked at for longest first, until the budget is spent.
+ * Measure what was not tried for longest first, until the budget is spent.
  * Everything already known stays, so a machine too big for one run is complete
- * after a few.
+ * after a few; what alone needs more than the budget only loses its own turn.
+ * The caches and the bin get at most half of it.
  * @param {{home?:string, projects?:string[], places?:object[], worktrees?:Function, clock?:() => number, budgetMs?:number}} [io]
  * @returns {{projects:object[], notReached:string[]}} sizes for the WIP report
  */
 function measure(io = {}) {
   const home = io.home || os.homedir();
   const clock = io.clock || Date.now;
-  const deadline = clock() + (io.budgetMs ?? MEASURE_BUDGET_MS);
+  const budget = io.budgetMs ?? MEASURE_BUDGET_MS;
+  const deadline = clock() + budget;
   const projects = (io.projects || require('./project-folders').projectFolders({ home }).map((p) => p.path)).map(slash);
   const data = readData(home);
   data.projects = Object.fromEntries(Object.entries(data.projects).filter(([p]) => projects.includes(p)));
@@ -167,13 +169,21 @@ function measure(io = {}) {
   const notReached = [];
   const places = io.places || placesOf(readDrives(projects), home);
   data.places = Object.fromEntries(places.map((x) => [x.dir, data.places[x.dir]]).filter(([, v]) => v));
-  for (const x of places) {
-    const size = measureTree(x.dir, deadline, clock);
+  const tried = data.tried && typeof data.tried === 'object' ? data.tried : {};
+  data.tried = Object.fromEntries([...projects, ...places.map((x) => x.dir)].filter((k) => tried[k]).map((k) => [k, tried[k]]));
+  const oldestFirst = (a, b) => (data.tried[a] || 0) - (data.tried[b] || 0);
+  const placesEnd = projects.length ? clock() + budget / 2 : deadline;
+  for (const x of [...places].sort((a, b) => oldestFirst(a.dir, b.dir))) {
+    if (clock() > placesEnd) { notReached.push(x.dir); continue; }
+    data.tried[x.dir] = clock();
+    const size = measureTree(x.dir, placesEnd, clock);
     if (size) data.places[x.dir] = { ...x, bytes: size.bytes, at: clock() }; else notReached.push(x.dir);
   }
   const sum = (caches) => caches.reduce((n, c) => n + c.bytes, 0);
-  for (const p of [...projects].sort((a, b) => ((data.projects[a] || {}).at || 0) - ((data.projects[b] || {}).at || 0))) {
+  for (const p of [...projects].sort(oldestFirst)) {
     if (clock() > deadline) { notReached.push(p); continue; }
+    data.tried[p] = clock();
+    writeData(home, data); // before the work: a killed run must not start with the same one again
     const linked = (io.worktrees || worktreesOf)(p);
     const own = measureTree(p, deadline, clock, linked);
     const worktrees = [];

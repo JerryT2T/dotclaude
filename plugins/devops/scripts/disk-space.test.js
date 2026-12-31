@@ -81,4 +81,14 @@ describe("measure", () => {
     expect(second.projects.map((p) => p.path).sort()).toEqual([at("p1"), at("p2")]);
     expect(second.notReached).toEqual([at("p1")]);
   });
+
+  test("a folder too big for the budget loses its turn to the others", () => {
+    for (let i = 0; i < 12; i++) put(`big/d${i}/f`, 1);
+    put("small/f", 10);
+    for (let i = 0; i < 12; i++) put(`cache/d${i}/f`, 1);
+    let t = 1000;
+    const run = () => measure({ home, projects: [at("big"), at("small")], places: [{ group: "packages", dir: at("cache") }], worktrees: () => [], budgetMs: 12, clock: () => t++ });
+    expect(run().projects).toEqual([]);
+    expect(run().projects.map((p) => p.path)).toEqual([at("small")]);
+  });
 });
