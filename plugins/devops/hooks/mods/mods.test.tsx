@@ -462,8 +462,8 @@ test('toasts: permission request, long subagent, SessionStart notices (hook text
   tick(130_000)
   await $.classic.SubagentStop({ agent_id: 'a2', agent_type: 'general-purpose', stop_hook_active: false, agent_transcript_path: '/t' } as any)
   expect(seen.toasts).toEqual([
-    '⚠ Hier: 3 Branches nicht in main gemergt',
-    'Permission request waiting: Claude needs your permission to use Bash',
+    '⚠ devops: Hier: 3 Branches nicht in main gemergt',
+    'devops: Permission request waiting: Claude needs your permission to use Bash',
     'devops: general-purpose finished after 2 m 10 s: build it',
   ])
 })
@@ -552,7 +552,7 @@ test('card band: the card tool result puts the template part above the prompt; a
     const band = await $.ui.mount({ ...BAND, surface })
     if (surface === 'terminal') {
       expect((await band.find({ type: 'Text', text: /^Band zeigt/ }))?.text).toBe('Band zeigt die Card')
-      expect((await band.find({ type: 'Text', text: /^01:43$/ }))?.text).toBe('01:43')
+      expect((await band.find({ type: 'Text', text: /^01:43/ }))?.text).toBe('01:43 · devops')
       expect((await band.find({ type: 'Text', text: /Committed/ }))?.text).toBe('👉 📦 Committed — fertig — shippen?')
     }
     if (surface === 'terminal') expect((await band.find({ type: 'Text', text: /Doku/ }))?.text).toBe('› Doku nachziehen')
@@ -809,7 +809,7 @@ test('agentRows merges content-equal rows only; passiveSpikeRow computes the cac
   expect(agentRows([{ ...base, id: '1', startedAt: 0, endedAt: 5000 }], NOW)[0].text).toBe('completed devops:qax · sonnet · 5 s · QA')
   const row = passiveSpikeRow(3_300_000, { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 980, cache_creation_input_tokens: 10, model: 'claude-opus' }, null, NOW)
   expect(row).toMatchObject({ mode: 'passive', pause_min: 55, cache_read_share: 0.98, pass: true })
-  expect(verbatimNotices(['[ss.version.notice] … verbatim in your first reply, once:\nℹ v1 → v2'])).toEqual(['ℹ devops: v1 → v2'])
+  expect(verbatimNotices(['[ss.version.notice] … verbatim in your first reply, once:\nℹ v1 → v2'])).toEqual(['ℹ v1 → v2'])
 })
 
 test('branch line: undecided safety copies count like the nudge; a 24-72 h old report shows its age, older hides', async () => {
@@ -2062,7 +2062,7 @@ test('batch: an armed collection files the note via the writer, drops the prompt
   const { seen, calls } = batchEngine(on, () => WRITER_OK(3))
   await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
   const out = await $.prompt.submit({ text: 'Mach den Button blau' } as any)
-  expect(out).toEqual({ drop: '💾 Note #3 saved · "go" runs it' })
+  expect(out).toEqual({ drop: '💾 devops: Note #3 saved · "go" runs it' })
   expect(seen.prompts).toEqual([]) // never reached the hooks beneath: no double filing with the classic hook
   expect(seen.toasts).toEqual(['💾 devops: Note #3 saved'])
   expect(calls.length).toBe(1)
@@ -2288,7 +2288,7 @@ test('batch: an @file mention and pasted text travel verbatim to the writer, whi
   const { calls } = batchEngine(on, () => WRITER_OK(4))
   await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
   const text = 'siehe @docs/spec.md und\n```\nzeile 1\nzeile 2\n```'
-  expect(await $.prompt.submit({ text } as any)).toEqual({ drop: '💾 Note #4 saved · "go" runs it' })
+  expect(await $.prompt.submit({ text } as any)).toEqual({ drop: '💾 devops: Note #4 saved · "go" runs it' })
   expect(JSON.parse(calls[0].stdin).text).toBe(text)
 })
 
@@ -2302,8 +2302,8 @@ test('batch: an image the engine cannot hand over whole → next(e) (the hook ta
 })
 
 test('batch helpers: drop reason, writer output, mode view, pre-filter', () => {
-  expect(batchDropReason(7)).toBe('💾 Note #7 saved · "go" runs it')
-  expect(batchDropReason(7, 'de')).toBe('💾 Notiz #7 gemerkt · „go“ setzt um')
+  expect(batchDropReason(7)).toBe('💾 devops: Note #7 saved · "go" runs it')
+  expect(batchDropReason(7, 'de')).toBe('💾 devops: Notiz #7 gemerkt · „go“ setzt um')
   expect(parseWriterOutput('{"ok":true,"n":2,"images":1}\n')).toEqual({ n: 2, images: 1 })
   expect(parseWriterOutput('warn\n{"ok":true,"n":2}\n')).toEqual({ n: 2, images: 0 })
   for (const bad of ['', 'x', '{"ok":false,"n":2}', '{"ok":true,"n":"2"}', '{"ok":true,"n":1.5}', undefined, 5]) expect(parseWriterOutput(bad)).toBeNull()

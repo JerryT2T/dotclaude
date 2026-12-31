@@ -326,7 +326,7 @@
    * padding needs for it come off the surface's bottom padding, so the card stays as high as before.
    */
   function markHtml(underButtons) {
-    return '<span class="card-mark" style="position:absolute;right:12px;bottom:' + (underButtons ? 2 : 4) + 'px;font-size:10px;line-height:10px;color:' + COLOR.dim + ';opacity:.75;pointer-events:none;user-select:none">devops</span>';
+    return '<span class="card-mark" style="position:absolute;right:12px;bottom:' + (underButtons ? 2 : 4) + 'px;font-size:11px;line-height:10px;color:' + COLOR.dim + ';opacity:.75;pointer-events:none;user-select:none">devops</span>';
   }
 
   function blockBHtml(d) {

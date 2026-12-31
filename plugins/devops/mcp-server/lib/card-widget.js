@@ -969,7 +969,7 @@ export function cardWidgetMinimal(model) {
   return [
     summaryHtml(lang),
     `${answerBlock(model)}<div id="dc-card" style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px"><p class="card-head" style="margin:0;font-size:14px;font-weight:500;min-width:0">${escapeHtml(head)}</p>` +
-      `<span class="card-mark" style="flex:none;font-size:10px;line-height:1.9;color:var(--text-secondary);opacity:.75">devops</span></div>`,
+      `<span class="card-mark" style="flex:none;font-size:11px;line-height:1.7;color:var(--text-secondary);opacity:.75">devops</span></div>`,
     `<script type="application/json" id="dc-card-data">${decision}</script>`,
   ].join("\n");
 }
