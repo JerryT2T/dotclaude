@@ -2981,6 +2981,8 @@ function sessionTitleNote(params) {
       threadTitle,
     );
   }
+  // A thread on a channel without the thread feature: no title of its own is asked for in a container either.
+  if (process.env.CLAUDE_CODE_REMOTE === "true" && projectThreadMode(params.session_id, params.cwd) !== "off") return "";
   const current = currentSessionTitle(params.session_id, params.cwd);
   // A linked sub (its first prompt carried the brief marker) leads every title with 🔗.
   const sub = isLinkedSub(params.session_id, params.cwd);

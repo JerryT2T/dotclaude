@@ -1,4 +1,4 @@
-import { describe, test, expect } from "vitest";
+import { describe, test, expect, vi } from "vitest";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -375,6 +375,24 @@ describe("titlePrefixFor", () => {
 });
 
 describe("titleInstruction", () => {
+  test("a plain cloud session gets the remote rename tool, a project's session nothing (#1462)", () => {
+    vi.stubEnv("CLAUDE_CODE_REMOTE", "true");
+    vi.stubEnv("CLAUDE_CODE_PROJECTS_SESSION", "");
+    vi.stubEnv("CLAUDE_CODE_ENTRYPOINT", "");
+    try {
+      const text = titleInstruction("🟩 ➜ 🚀 ", "X");
+      expect(text).toContain("mcp__claude-code-remote__set_session_title");
+      expect(text).toContain('title:"🟩 ➜ 🚀 X"');
+      expect(text).not.toContain("ccd_session_mgmt");
+      expect(titleInstruction("🟩 ➜ 🚀 ", "🟩 ➜ 🚀 X")).toBe("");
+      expect(titleInstruction("🟩 ➜ 🚀 ", null)).toContain('title:"🟩 ➜ 🚀 " + the title');
+      expect(titleInstruction({ owned: "👉 ➜ 🧭 ", other: null }, "X")).toMatch(/"👉 ➜ 🧭 X".*Otherwise: leave the title/);
+      vi.stubEnv("CLAUDE_CODE_PROJECTS_SESSION", "1");
+      expect(titleInstruction("🟩 ➜ 🚀 ", "X")).toBe("");
+    } finally { vi.unstubAllEnvs(); }
+    expect(titleInstruction("🟩 ➜ 🚀 ", "X")).toContain('mcp__ccd_session_mgmt__set_session_title {session_id:"self", title:"🟩 ➜ 🚀 X"}');
+  });
+
   test("is empty when a mode owns the title", () => {
     expect(titleInstruction(null)).toBe("");
   });

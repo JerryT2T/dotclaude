@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook prompt.flow.title-work
- * @version 0.17.0
+ * @version 0.18.0
  * @event UserPromptSubmit
  * @plugin devops
  * @description Marks a session as "being worked on" in the sidebar: on the
@@ -120,6 +120,9 @@
  *
  *   0.17.0: the same for the long table of an unknown title, once per prefix and
  *   kind of turn; it came in full (~2 KB) on every prompt.
+ *
+ *   0.18.0: a plain cloud session marks its title too, through the remote rename
+ *   tool (lib/cloud-title.js, #1462). A cloud thread stays as in 0.15.0.
  */
 
 require('../lib/plugin-guard');
@@ -147,6 +150,7 @@ const {
 // The pure computation (#1102 Part A): instructions, prefixes and the early title.
 const {
   titlePlan, threadTitlePlan, earlyTitleOf, replyOf, prefixOf, topicLine, directInstruction, freshInstruction, instruction, questionLine, DIRECT_HEAD,
+  CLOUD_HEAD,
 } = require('../lib/title-plan');
 const thread = require('../lib/project-thread');
 
@@ -203,10 +207,13 @@ function planFor(hook, prompt, cwd) {
       burn,
     });
   }
-  // A cloud container has no Desktop app: no session tools, no sidebar.
-  if (require('../lib/environment').isCloud()) return { context: '', sessionTitle: null };
-  const current = currentTitle(hook);
+  const E = require('../lib/environment');
+  if (E.isCloudThread(hook)) return { context: '', sessionTitle: null };
+  // A plain cloud session has no Desktop session tools, but a rename tool of its own (#1462).
+  const cloud = E.isCloud();
+  const current = currentTitle(hook) || (cloud ? require('../lib/cloud-title').lastCloudTitle(hook.transcript_path) : null);
   return titlePlan({
+    cloud,
     prompt,
     current,
     knownSub: knownSub(hook, prompt, current),
@@ -316,7 +323,7 @@ if (require.main === module) {
     // real user message later in the same turn (a "Do it here" click, a card
     // button) would otherwise find it taken and never mark the title (#1094).
     else if (isMachineTurn(prompt) || origin === 'machine' || thread.isColleagueOrigin(origin)) releaseOnce(ONCE_KEY, hook.session_id);
-    if (out.includes(DIRECT_HEAD)) {
+    if (out.includes(DIRECT_HEAD) || out.includes(CLOUD_HEAD)) {
       try { turnState.set(hook.session_id, RULES_KEY, '1'); } catch { /* the rules come once more */ }
     }
     if (plan.table && hook.session_id) {

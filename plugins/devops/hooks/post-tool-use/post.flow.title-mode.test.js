@@ -23,6 +23,23 @@ const skill = (name) => ({ tool_name: "Skill", tool_input: { skill: name } });
 const bash = (command, tool_name = "Bash") => ({ tool_name, tool_input: { command } });
 const run = (hook, title) => main(hook, { readTitle: () => title });
 
+describe("a plain cloud session (#1462)", () => {
+  const cloud = (hook, title, extra = {}) => {
+    vi.stubEnv("CLAUDE_CODE_REMOTE", "true");
+    vi.stubEnv("CLAUDE_CODE_PROJECTS_SESSION", extra.project || "");
+    vi.stubEnv("CLAUDE_CODE_ENTRYPOINT", "");
+    try { return run(hook, title); } finally { vi.unstubAllEnvs(); }
+  };
+  test("the ship head goes through the remote tool; a project's session is left alone", () => {
+    const { context } = cloud(skill("do-ship"), "⏳ ➜ 🤖 X");
+    expect(context).toContain('mcp__claude-code-remote__set_session_title {session_id:<this session\'s id>, title:"⏳ ➜ 🚀 X"}');
+    expect(context).not.toContain("ccd_session_mgmt");
+    expect(cloud(skill("do-ship"), null).context).toContain('title:"⏳ ➜ 🚀 " + the title');
+    expect(cloud(skill("do-ship"), "⏳ ➜ 🚀 X")).toBeNull();
+    expect(cloud(skill("do-ship"), "X", { project: "1" })).toBeNull();
+  });
+});
+
 describe("modeOf", () => {
   test("do-ship skill loads, plugin-qualified or not", () => {
     expect(modeOf(skill("devops:do-ship"))).toBe("ship");

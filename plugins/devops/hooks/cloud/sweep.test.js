@@ -21,7 +21,7 @@ const FORBIDDEN = [
   { what: "settings in the home folder", pattern: /~\/\.claude\/delegation\.json/ },
   { what: "a browser or desktop of the person", pattern: /mcp__Claude_Browser__|Claude-in-Chrome|computer-use|wherever a devops doc says Edge/ },
   { what: "a desktop takeover question", pattern: /desktop takeover|\[desktop-testing\]/ },
-  { what: "the get_session title fallback", pattern: /get_session/ },
+  { what: "the Desktop's get_session title fallback", pattern: /(?<!mcp__claude-code-remote__)get_session/ },
   { what: "an agent card nobody sees", pattern: /Agent card|agent card \(`pre\.agent\.announce`\) is/, where: "thread" },
   { what: "a note per background agent", pattern: /\[pending\] Background agent/, where: "thread" },
   { what: "text in a final message nobody sees", pattern: /restate (?:them|these findings) verbatim in your final message(?!.*post_message)/i, where: "thread" },
