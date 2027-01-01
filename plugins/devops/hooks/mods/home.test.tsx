@@ -324,23 +324,33 @@ test('home: Statistik leads with what devops did, measured, and states its cost 
   expect(pctText(cost!.pct!)).toBe('4,5')
   expect(pctText(12.4)).toBe('12')
   const detail = costDetail(cost!, 'de')
-  expect(detail[0]).toMatch(/^Nicht geladen: 6 Suchen und Lesezugriffe gestoppt/)
-  expect(detail).toContain('Gemessen seit 29.11.: Von ≈ 6,0 M neu geladenen Tokens kamen ≈ 300 k von devops (5,0 %).')
+  expect(detail[0]).toMatch(/^Nicht geladen: in 7 Tagen 6 Suchen und Lesezugriffe gestoppt, 2 davon danach doch geladen und abgezogen\./)
+  expect(detail).toContain('Anteil gemessen seit 29.11.: Von ≈ 6,0 M neu geladenen Tokens kamen ≈ 300 k von devops (5,0 %). Auf die 7 Tage hochgerechnet.')
   expect(detail.some(l => /eher zu hoch/.test(l))).toBe(true)
-  // The balance: kept out minus the hook text that reached the model, said as negative when it is.
-  expect(cost!.balance).toEqual({ kept: 200_000, own: 300_000, net: -100_000 })
-  // The net as a share of the use WITHOUT devops: (kept − own) weighed like the hook text.
-  const netW = (-100_000 / 6_000_000) * inSide
+  // The balance: 7 days on both sides, said as negative when it is.
+  expect(cost!.balance).toEqual({ kept: 200_000, own: 923_000, net: -723_000 })
+  // The net as a share of the use WITHOUT devops: the week's kept at the log's size, minus the log's hook text.
+  const netW = ((200_000 * 300_000 / 923_000 - 300_000) / 6_000_000) * inSide
   expect(Math.abs(cost!.netPct! - (netW * 100) / (inSide + 5 * 1_000_000 + netW))).toBeLessThan(1e-5)
   // The headline says the direction in words, never by a sign; a loss is never called a saving (2026-12-30).
-  expect(costHeadline(cost!, 'de')).toMatchObject({ value: '≈ 1,5 % mehr verbraucht', gain: false })
+  expect(costHeadline(cost!, 'de')).toMatchObject({ value: '≈ 3,7 % mehr verbraucht', note: 'in 7 Tagen, im Vergleich zu Arbeit ohne devops, nach Preis gewichtet', gain: false })
   expect(costHeadline({ ...cost!, netPct: 9.3 }, 'de')).toMatchObject({ value: '≈ 9,3 % eingespart', gain: true })
   expect(costHeadline({ ...cost!, netPct: 0.01 }, 'de')).toMatchObject({ value: 'Kein messbarer Unterschied', gain: null })
   expect(costOwnLine(cost!, 'de')).toBe('devops selbst verbraucht ≈ 4,5 %, das ist schon eingerechnet.')
   expect(costOwnLine({ ...cost!, pct: 0.01 }, 'de')).toMatch(/< 0,1 %/)
-  // Against the token log only the blocks of its own window count, not the whole week's.
-  const win = statModel({ ...d, benefit: { ...d.benefit, keptLog: 25_000, blocksLog: 1 } }).cost!
-  expect(win).toMatchObject({ blocks: 1, balance: { kept: 25_000, own: 300_000, net: -275_000 } })
+  // The token log holds about a day: a week's blocks outside its window still count (Home showed 0 kept, 2027-01-01).
+  const short = { ...d, benefit: { ...d.benefit, keptLog: 0, blocksLog: 0 } }
+  expect(statModel(short).cost!).toMatchObject({ blocks: 6, week: true, balance: { kept: 200_000, own: 923_000 } })
+  expect(statModel(short).cost!.netPct).toBe(cost!.netPct)
+  // A week in which the guard kept out more than devops used is a saving, whatever the log's window holds.
+  expect(statModel({ ...short, benefit: { ...short.benefit, kept7: 2_000_000 } }).cost!.netPct).toBeGreaterThan(0)
+  // Without the week's rollup only the log's own window is left on both sides.
+  const win = statModel({ ...d, overhead: null, benefit: { ...d.benefit, keptLog: 25_000, blocksLog: 1 } }).cost!
+  expect(win).toMatchObject({ blocks: 1, week: false, balance: { kept: 25_000, own: 300_000, net: -275_000 } })
+  expect(costDetail(win, 'de')[0]).toMatch(/^Nicht geladen: seit 29\.11\. 1 Suche oder Lesezugriff gestoppt\. /)
+  expect(costHeadline(win, 'de').note).not.toMatch(/7 Tagen/)
+  // A real 0 says why it is 0.
+  expect(costDetail({ ...cost!, blocks: 0, released: 0 }, 'de')[0]).toMatch(/^Nicht geladen: in 7 Tagen gab es keinen so großen Lesezugriff/)
   expect(barPct(1, 4)).toBe(25)
   expect(barPct(1, 1000)).toBe(2) // a non-zero side never vanishes
   // No hook rollup: the token log alone carries the own use (#1324); with neither there is no cost, no invented net.

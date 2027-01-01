@@ -2502,13 +2502,14 @@ test('footer line: "devops" beside the engine modes; a press opens the devops Ho
   }
   expect(text).toMatch(/Auslieferungen ohne Handarbeit/) // the benefit first, in words
   expect(await home.find({ key: 'home-stat-wins' })).toBeDefined()
-  // The saving leads, in words, also collapsed; devops' own use is the small line (2026-12-30).
-  expect(await home.find({ type: 'Text', text: /^≈ 3,8 % eingespart$/ })).toBeDefined()
+  // The net leads, in words, also collapsed; devops' own use is the small line (2026-12-30). 7 days on both sides:
+  // 400 tokens kept out against 2000 of hook text in the rollup.
+  expect(await home.find({ type: 'Text', text: /^≈ 10 % mehr verbraucht$/ })).toBeDefined()
   expect(await home.find({ type: 'Text', text: /^devops selbst verbraucht ≈ 12 %, das ist schon eingerechnet\.$/ })).toBeDefined()
   expect(await home.find({ key: 'home-stat-detail' })).toBeUndefined() // the detail waits behind „mehr“
   await home.press({ key: 'home-stat-more' })
   expect(await home.find({ key: 'home-stat-kept' })).toBeDefined()
-  expect(await home.find({ type: 'Text', text: /^Nicht geladen: \d+ Suchen und Lesezugriffe gestoppt/ })).toBeDefined()
+  expect(await home.find({ type: 'Text', text: /^Nicht geladen: in 7 Tagen \d+ Suchen und Lesezugriffe gestoppt/ })).toBeDefined()
   expect(await home.find({ type: 'Text', text: /Suchen eingegrenzt/ })).toBeUndefined()
   // What devops costs the PC: open and closed apart, the unmeasured one said in words, never as 0.
   const textAt = async (key: string) => JSON.stringify((await home.find({ key })) ?? '')

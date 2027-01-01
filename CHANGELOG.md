@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.472.1] — 2027-01-02
+
+### Fixed
+- devops Home: the token card no longer shows 0 tokens not loaded on most days. It counted stopped reads only for about a day; both sides of the balance now cover the same 7 days, and a real 0 says why.
+- The savings log keeps 1 MB instead of 256 KB, so a full week fits.
+
 ## [0.472.0] — 2027-01-01
 
 ### Added

@@ -1468,12 +1468,15 @@ export type StatCost = {
   fresh: number | null
   from: number | null
   blocks: number
+  /** Held-back calls that went ahead unchanged afterwards; `week` = `blocks` and `balance` cover 7 days, not the token log's window. */
+  released: number
+  week: boolean
   balance: StatBalance | null
 }
 /**
  * The circa token balance of 7 days: `kept` = what the token guard held back (a held-back broad search at its
- * measured average result, a read at its size, at most one Read page); `own` = the hook text of the same 7 days (token log, else the
- * telemetry rollup's whole hook output); net = kept − own.
+ * measured average result, a read at its size, at most one Read page); `own` = the hook text of the same 7 days (the
+ * telemetry rollup; without it both sides cover the token log's window); net = kept − own.
  */
 export type StatBalance = { kept: number; own: number; net: number }
 
@@ -1495,7 +1498,7 @@ export const PRICE = { write: 1.25, read: 0.1, out: 5 } as const
  * new context; output never comes from devops. Weighting therefore only shrinks the context share by the output part.
  * Main thread and subagents are weighed apart, each hook text against its own side's new context, and summed over
  * the whole use. `kept` (tokens the guard kept out of the main context) gives the net: (kept − own) ÷ (use + kept − own),
- * signed, so the base is the use the same work would have had without devops. `kept` must cover the log's window.
+ * signed, so the base is the use the same work would have had without devops. `kept` must be sized to the log's window.
  */
 export function costShare(t: TokenShare, kept = 0): { ctxPct: number; pct: number; mainPct: number; netPct: number; subShare: number | null } {
   const mainCtx = t.mainCtx ?? t.ctx
@@ -1572,23 +1575,28 @@ export function statModel(d: InfoData | null): { wins: StatFact[]; cost: StatCos
   }
   const t = d.tokens || null
   const b = d.benefit
-  // Against the token log only what was held back in its own window counts: the log can be hours old, the week is not.
-  const kept = (t ? b.keptLog : undefined) ?? b.kept7 ?? b.net7
-  const blocks = (t ? b.blocksLog : undefined) ?? b.blocks7
-  // Own use: the hook text that reached the model (token log); the telemetry rollup only without it.
-  const own = t ? t.ctx : d.overhead ? d.overhead.ownTokens7 : null
+  // Both sides of the balance cover the same 7 days: the savings log and the hook rollup hold them, the token log does
+  // not (capped by size, about a day under heavy use). Counting only the blocks inside the log's window showed 0 kept
+  // on most days, because blocks are rare (2027-01-01). Without the rollup the log's own window is all there is.
+  const own7 = d.overhead && d.overhead.ownTokens7 > 0 ? d.overhead.ownTokens7 : null
+  const logOnly = t !== null && own7 === null
+  const kept = (logOnly ? b.keptLog : undefined) ?? b.kept7 ?? b.net7
+  const blocks = (logOnly ? b.blocksLog : undefined) ?? b.blocks7
+  const own = own7 ?? (t ? t.ctx : d.overhead ? d.overhead.ownTokens7 : null)
   const balance: StatBalance | null = own !== null && (t || b.blocks7 + b.released7 > 0 || kept > 0)
     ? { kept, own, net: kept - own }
     : null
   let cost: StatCost | null = null
   if (t) {
-    const s = costShare(t, kept)
+    // The token log gives the price of one devops token as a share of the use; the week's kept tokens are brought to
+    // the log's size by the own use of both windows, so the net keeps the week's ratio of kept to own.
+    const s = costShare(t, own7 === null ? kept : (kept * t.ctx) / own7)
     cost = {
       own: t.ctx, pct: s.pct, mainPct: s.mainPct, ctxPct: s.ctxPct, netPct: s.netPct, subShare: s.subShare, skipped: t.skipped ?? 0,
-      fresh: t.fresh + (t.subFresh ?? 0), from: t.from, blocks, balance,
+      fresh: t.fresh + (t.subFresh ?? 0), from: t.from, blocks, released: logOnly ? 0 : b.released7, week: !logOnly, balance,
     }
   } else if (d.overhead) {
-    cost = { own: d.overhead.ownTokens7, pct: null, mainPct: null, ctxPct: null, netPct: null, subShare: null, skipped: 0, fresh: null, from: null, blocks, balance }
+    cost = { own: d.overhead.ownTokens7, pct: null, mainPct: null, ctxPct: null, netPct: null, subShare: null, skipped: 0, fresh: null, from: null, blocks, released: b.released7, week: true, balance }
   }
   return { wins, cost }
 }
@@ -1643,7 +1651,7 @@ export function pcDetail(u: PcUsage): string[] {
 export function costHeadline(c: StatCost, loc: Locale): { value: string; note: string; gain: boolean | null } {
   const word = (gain: boolean) => (gain ? 'eingespart' : 'mehr verbraucht')
   if (c.netPct !== null) {
-    const note = 'im Vergleich zu Arbeit ohne devops, nach Preis gewichtet'
+    const note = `${c.week ? 'in 7 Tagen, ' : ''}im Vergleich zu Arbeit ohne devops, nach Preis gewichtet`
     if (Math.abs(c.netPct) < 0.05) return { value: 'Kein messbarer Unterschied', note, gain: null }
     return { value: `≈ ${pctText(Math.abs(c.netPct))} % ${word(c.netPct > 0)}`, note, gain: c.netPct > 0 }
   }
@@ -1665,12 +1673,14 @@ export function costOwnLine(c: StatCost, loc: Locale): string | null {
 export function costDetail(c: StatCost, loc: Locale): string[] {
   const lines: string[] = []
   if (c.balance) {
-    lines.push(`Nicht geladen: ${c.blocks} ${c.blocks === 1 ? 'Suche oder Lesezugriff' : 'Suchen und Lesezugriffe'} gestoppt. Ein Lesezugriff zählt mit höchstens 25 k Tokens, denn mehr lädt er nie auf einmal. Was danach doch geladen wurde, ist nur abgezogen, wenn es derselbe Aufruf war.`)
+    const span = c.week ? 'in 7 Tagen' : c.from !== null ? `seit ${dayMonthDe(c.from)}` : 'im gemessenen Zeitraum'
+    if (c.blocks === 0) lines.push(`Nicht geladen: ${span} gab es keinen so großen Lesezugriff, dass devops ihn stoppen musste. Die 0 ist gemessen.`)
+    else lines.push(`Nicht geladen: ${span} ${c.blocks} ${c.blocks === 1 ? 'Suche oder Lesezugriff' : 'Suchen und Lesezugriffe'} gestoppt${c.released > 0 ? `, ${c.released} davon danach doch geladen und abgezogen` : ''}. Ein Lesezugriff zählt mit höchstens 25 k Tokens, denn mehr lädt er nie auf einmal. Als doch geladen zählt nur derselbe Aufruf.`)
     lines.push('Selbst verbraucht: die Hinweise und Regeln, die devops an Claude schickt.')
     lines.push('Nicht mitgezählt: eingegrenzte Suchen und Aufgaben, die an günstigere Modelle gingen.')
   }
   if (c.pct !== null && c.fresh !== null && c.ctxPct !== null) {
-    lines.push(`Gemessen${c.from !== null ? ` seit ${dayMonthDe(c.from)}` : ''}: Von ≈ ${compactTokens(c.fresh, loc)} neu geladenen Tokens kamen ≈ ${compactTokens(c.own, loc)} von devops (${pctText(c.ctxPct)} %).`)
+    lines.push(`Anteil gemessen${c.from !== null ? ` seit ${dayMonthDe(c.from)}` : ''}: Von ≈ ${compactTokens(c.fresh, loc)} neu geladenen Tokens kamen ≈ ${compactTokens(c.own, loc)} von devops (${pctText(c.ctxPct)} %).${c.week ? ' Auf die 7 Tage hochgerechnet.' : ''}`)
     if (c.subShare !== null && c.mainPct !== null) {
       lines.push(`Subagenten machen ${pctText(c.subShare)} % deines Verbrauchs aus und zählen mit. Nur im Hauptthread gerechnet verbraucht devops ${pctText(c.mainPct)} %.`)
     } else {
