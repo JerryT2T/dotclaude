@@ -42,6 +42,18 @@
         ]
       }
     ],
+    ".claude/rules/devops.md›cloud rules block›wording": [
+      {
+        "ship": "claude/project-thread-enh9uf",
+        "by": "claude",
+        "value": "generated text, revision 6: same rules in shorter words plus one new rule, nothing dropped (#1469)",
+        "decided": true,
+        "at": "2027-01-01T13:48:46.778Z",
+        "hunks": [
+          "343f5ae99200"
+        ]
+      }
+    ],
     ".claude/rules/devops.md›plugin-not-active›wording": [
       {
         "ship": "#1219",
@@ -416,6 +428,18 @@
         "at": "2026-11-24T21:54:36.106Z",
         "hunks": [
           "1757c62b0d8f"
+        ]
+      }
+    ],
+    "browser-tool-strategy.md›cloud fallback›wording": [
+      {
+        "ship": "claude/project-thread-enh9uf",
+        "by": "claude",
+        "value": "ui-check rule and the computer-use ban kept, one sentence on the offered Edge tools added (#1470)",
+        "decided": true,
+        "at": "2027-01-01T13:48:46.778Z",
+        "hunks": [
+          "92af969a5bda"
         ]
       }
     ],
