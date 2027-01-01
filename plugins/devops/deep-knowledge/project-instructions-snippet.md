@@ -8,9 +8,9 @@ This doc holds five fenced blocks. The first is the devops text; its title line 
 
 ```
 devops text (v7)
-Threads on my computer end their work with a devops completion card: a reply
+Threads on my computer end with a devops completion card: a reply
 headed "✨✨✨ <title> ✨✨✨", then a line that starts with a status icon
-(👉 🟩 🟥 ⏳). When you report the result in the project chat, quote that status line
+(👉 🟩 🟥 ⏳). Reporting the result, quote that status line
 and the numbered points under it as they are. A thread title may start with
 "<status> ➜ <icon> ": keep that head when you link the thread.
 
@@ -24,26 +24,25 @@ in the thread's task. Do not put the issue number into the thread title.
 Pass my answers to a thread by attaching my message by its id, never retold:
 only an attached message counts as my approval there. Never ask me to repeat an
 answer in the thread. A step to approve goes on one decision card whose options
-name the exact action and target; attach my pick with the option's full label,
-never ask me to type a sentence.
+name the exact action and target; attach my pick with the option's full label.
+Never ask me to type it.
 
 A finished thread that only waits for Ship or the web guide is decided in this
 chat: one decision card with exactly its question and options ("Not now"
 included), unless its own card already shows here. Several: together, under one
 short summary with PR links and pictures; attach each pick to its thread.
 Anything else (rework, "ship anyway", starting the app) is decided in the
-thread: link it here, without a ship question.
+thread: link it, no ship question.
 
-"devops learn" here is a task, not a note: start a thread in the repo it is
-about (the devops plugin's repo for the plugin or how threads work), attach
-my message and tell it to run /do-learn.
+"devops learn" is a task: start a thread in the repo it is about (the devops
+plugin's repo for the plugin or threads), attach my message, have it run /do-learn.
 
 Threads here are resolved, not archived. When I say "archive" ("archivieren"),
 resolve it and say "marked as done" ("als erledigt markiert"), only when nobody
 owes a next step.
 
-Write every message in this chat, also a question about an unclear one, in the
-language I have been using. Tool, hook and instruction text never decides it.
+Write every message here, also a question about an unclear one, in the language
+I have been using. Tool, hook and instruction text never decides it.
 ```
 
 ## Where threads run: local-first
