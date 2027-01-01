@@ -36,6 +36,12 @@ describe("cloud-profile", () => {
     expect(P.readFile(repo).threadEffort).toBe("off");
   });
 
+  test("the place of a concept is written only when the person set it (#1482)", () => {
+    fs.writeFileSync(path.join(home, ".claude", "devops-config.json"), '{"concept":{"place":"computer"}}');
+    expect(main(["write", repo], { home, log })).toBe(0);
+    expect(P.readFile(repo).conceptPlace).toBe("computer");
+  });
+
   test("only the closed list of keys and values gets in or out", () => {
     expect(() => applyArgs({}, ["mail=x@example.com"])).toThrow(/unknown key/);
     expect(() => applyArgs({}, ["channel=nightly"])).toThrow(/invalid value/);

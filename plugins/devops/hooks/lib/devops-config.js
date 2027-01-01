@@ -93,6 +93,10 @@ const SCHEMA = Object.freeze({
       type: 'boolean', default: true,
       doc: 'auto-concept: write each follow-up round (2+) in a sub-agent, so the session context stays small over many rounds.',
     }),
+    place: Object.freeze({
+      type: 'enum', values: Object.freeze(['artifact', 'computer']), default: 'artifact', globalOnly: true,
+      doc: 'Where a concept asked for in a Claude Project thread opens: "artifact" (default) = a page on claude.ai, also for the phone; "computer" = the live page in Edge on your computer, and the claude.ai page only when no computer is online. Outside a thread it is always the live page.',
+    }),
   }),
   cloud: Object.freeze({
     rulesFile: Object.freeze({

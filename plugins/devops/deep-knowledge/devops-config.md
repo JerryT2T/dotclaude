@@ -23,7 +23,7 @@ When the words do not say which, ask with `AskUserQuestion` ("Nur dieses
 Projekt" / "Alle Projekte") — never pick silently.
 
 In a cloud container (`CLAUDE_CODE_REMOTE=true`) both files are lost with it: only
-`threadLocation.default --global` and `threadEffort.mode --global` are stored (the repo's `.claude/devops-cloud.json`, commit it), every
+`threadLocation.default --global`, `threadEffort.mode --global` and `concept.place --global` are stored (the repo's `.claude/devops-cloud.json`, commit it), every
 other write is refused. Say so; the person sets it on the computer.
 
 ## Commands
@@ -151,8 +151,10 @@ cleanup" / "branches aufräumen" — the auto-cleanup skill).
 | Key | Default | Meaning |
 |---|---|---|
 | `roundAgent` | `true` | From round 2 on, a sub-agent writes the round fragment (auto-concept SKILL.md § Round author). The session keeps only its short report, so its context does not grow with every round. `false` → every round is written in the session itself. |
+| `place` | `artifact` | Global only. Where a concept asked for in a Claude Project thread opens: `artifact` = a page on claude.ai, also for the phone; `computer` = the live page in Edge on the person's computer, and the claude.ai page only when no computer is online (then the reply says why). A cloud thread reads it from the repo's `.claude/devops-cloud.json`: after `set`, run `node "{PLUGIN_ROOT}/scripts/cloud-profile.js" write` in the repo and commit the file. |
 
-"Konzept-Runden ohne Sub-Agent" → `concept.roundAgent false`. The page's look
+"Konzept-Runden ohne Sub-Agent" → `concept.roundAgent false`. "Konzepte immer an meinem PC
+öffnen" → `concept.place computer`. The page's look
 (tokens, fonts, CSP) is no setting: it lives in a `head.html` (per concept, or
 per project at `.claude/skills/auto-concept/head.html`).
 

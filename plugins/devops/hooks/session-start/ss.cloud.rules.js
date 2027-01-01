@@ -12,14 +12,18 @@
 
 const path = require('path');
 
-/** @param {{ thread?: boolean, pluginRoot?: string }} o `thread`: the session belongs to a Claude Project */
-function rules({ thread, pluginRoot = path.resolve(__dirname, '..', '..') }) {
+/**
+ * @param {{ thread?: boolean, conceptPlace?: string, pluginRoot?: string }} o `thread`: the session belongs to a
+ *   Claude Project; `conceptPlace`: the person's setting from the repo's cloud profile
+ */
+function rules({ thread, conceptPlace, pluginRoot = path.resolve(__dirname, '..', '..') }) {
   const script = (name) => `node "${path.join(pluginRoot, 'scripts', name).replace(/\\/g, '/')}"`;
   const lines = [
     '[cloud] This session runs in a claude.ai cloud container, not on the person\'s computer. Where a devops skill or doc says otherwise, this holds:',
   ];
   if (thread) {
     lines.push('- **Questions** (every `AskUserQuestion` and every question written as text in a skill): one `mcp__hearthbot__request_decision` card per question, the skill\'s options in its order (at most four), its recommended one marked (`recommended`, never "(Recommended)" in the label: a label holds 40 bytes and the run contract reads it). The /auto-cleanup deletion gate reads a card only when its question starts with `Dry-Run` and names every branch and worktree; too long for a card: `post_message`. No such tool: ONE numbered `post_message`. That fails too: `message_coordinator` with the questions verbatim. Ask once, then go on with whatever does not depend on the answer.');
+    if (conceptPlace === 'computer') lines.push('- **Concept pages** (/auto-concept) open on the person\'s computer, their setting: hand the concept over and publish no artifact; the claude.ai page only when no computer is online, with that reason in one line (artifact-fallback.md § Concept on the computer).');
   }
   lines.push(
     '- **Later:** a cron, a background agent and a background command end with the container, after about 10 to 15 idle minutes. Longer waits need `mcp__claude-code-remote__send_later`; a refusal means nothing wakes this session, and then no reply says that it continues by itself.',
@@ -39,7 +43,8 @@ if (require.main === module) {
     require('../lib/plugin-guard');
     const E = require('../lib/environment');
     if (E.isCloud()) require('../lib/hook-input').runHook((hook) => {
-      const context = rules({ thread: E.isProjectSession() });
+      const { conceptPlace } = require('../lib/cloud-profile').readProfile({ cwd: hook.cwd });
+      const context = rules({ thread: E.isProjectSession(), conceptPlace });
       const turnState = require('../lib/turn-state');
       if (hook.source !== 'resume') try { turnState.set(hook.session_id, 'threadEffortSent', ''); } catch { /* said once is fine */ }
       if (hook.source === 'resume' && turnState.get(hook.session_id, 'cloudRulesSent') === context) return null;
