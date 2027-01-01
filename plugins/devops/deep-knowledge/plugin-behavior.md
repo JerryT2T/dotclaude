@@ -110,7 +110,7 @@ the `redteam` agent in Wave 0.
   context window (`plan-defaults`, values per plan in `plans.md`)
 - Each block/release (and each local-llm delegation) appends one estimate line
   to `~/.claude/devops-savings.jsonl` (override `DEVOPS_SAVINGS_LOG`, capped at
-  256 KB) — estimates only, read by the plugin audit, never a gate
+  1 MB, so 7 days fit) — estimates only, read by devops Home and the plugin audit, never a gate
 - For Bash, an expensive file only counts when a command actually READS it
   (`hooks/lib/bash-context-cost`). Passing the path as an argument — a server
   start, `ls`, `mv`, `cp`, `wc`, `echo`, `git add` — is free, and so are the
