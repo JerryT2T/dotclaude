@@ -13,6 +13,7 @@ import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { git, gitStrict, detectDefaultBranch, NETWORK_TIMEOUT } from "../lib/git.js";
+import { DEFAULT_UNKNOWN } from "../lib/default-branch.js";
 import { compareCommits, createRelease, dispatchWorkflow, releaseExists } from "../lib/github.js";
 import { isCloudSession, promoteHandoff } from "../lib/tag-handoff.js";
 import { notStartable, tagStartersAt } from "../lib/tag-triggers.js";
@@ -465,7 +466,8 @@ export async function handler(params) {
     // 3. Ancestry guard: only commits reachable from origin/main are promotable.
     // The repo's real default branch (a master-default repo ships as a final
     // tagged ship too, see ship_release) — never a hard-coded "main".
-    const base = detectDefaultBranch(opts) || "main";
+    const base = detectDefaultBranch(opts);
+    if (!base) return { ...result, success: false, error: DEFAULT_UNKNOWN };
     const merged = mergedInto(sha, base, opts);
     if (merged === "no") {
       return { ...result, success: false, error: `ancestry: ${sha.slice(0, 12)} is not an ancestor of origin/${base} — refusing to promote an unmerged/foreign commit` };

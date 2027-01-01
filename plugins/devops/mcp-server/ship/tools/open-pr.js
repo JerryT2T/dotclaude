@@ -10,6 +10,7 @@
 import { z } from "zod";
 import { execFileSync } from "node:child_process";
 import { gitArgs, gitTry, currentBranch, detectDefaultBranch, NETWORK_TIMEOUT } from "../lib/git.js";
+import { DEFAULT_UNKNOWN } from "../lib/default-branch.js";
 import { createPR, findExistingPR, markPRReady } from "../lib/github.js";
 import { createRequire } from "node:module";
 
@@ -40,12 +41,13 @@ export async function handler(params, deps = {}) {
   const warnings = [];
 
   const branch = G.currentBranch(opts);
-  const base = p.base || G.detectDefaultBranch(opts) || "main";
   if (!branch || branch === "HEAD") return { ok: false, error: "detached HEAD — check out the feature branch first" };
+  if (!G.gitTry(["remote", "get-url", "origin"], opts)) return { ok: false, error: "no origin remote" };
+  const base = p.base || G.detectDefaultBranch(opts);
+  if (!base) return { ok: false, error: DEFAULT_UNKNOWN };
   if (branch === base || branch === "main" || branch === "master") {
     return { ok: false, error: `refusing to open a PR from ${branch}: work on a feature branch (the PR targets ${base})` };
   }
-  if (!G.gitTry(["remote", "get-url", "origin"], opts)) return { ok: false, error: "no origin remote" };
 
   try {
     G.gitArgs(["push", "-u", "origin", branch], { ...opts, timeout: NETWORK_TIMEOUT });

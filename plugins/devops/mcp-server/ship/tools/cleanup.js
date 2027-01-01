@@ -8,6 +8,7 @@ import { z } from "zod";
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 import { git, gitArgs, gitTry, isWorktree, getWorktreeBranches, detectDefaultBranch, mergeRefusal, NETWORK_TIMEOUT } from "../lib/git.js";
+import { DEFAULT_UNKNOWN } from "../lib/default-branch.js";
 import { remoteBranchTip, dropTracking, landedIn } from "../lib/remote-branch.js";
 import { dirtySessionWorktrees } from "../lib/worktree.js";
 import { clearSentinel } from "../lib/sentinel.js";
@@ -39,7 +40,7 @@ export function recordShipAnchor(cwd, base, branchSync) {
 
 export const schema = z.object({
   branch: z.string().describe("Feature branch to delete"),
-  base: z.string().default("main").describe("Base branch (should already be checked out)"),
+  base: z.string().optional().describe("Base branch. Default: the repo's default branch (should already be checked out)"),
   cwd: z.string().describe("Working directory of the target repo (required — must be passed by the caller)"),
   keep: z.boolean().default(false).describe("Keep-mode: skip all branch/worktree deletion. Only clears the ship-in-progress sentinel (so Edit guards reset) and the do-ship lockout marker. Use when follow-up work is expected in this same branch/worktree."),
 });
@@ -170,10 +171,12 @@ function deletionProof(branch, base, noRemote, opts) {
 }
 
 export async function handler(params) {
-  const { branch, base, cwd, keep } = params;
+  const { branch, cwd, keep } = params;
   if (!cwd) throw new Error("cwd is required — MCP server runs in the plugin directory, not the target repo");
   const opts = { cwd };
-  const intermediate = base !== (detectDefaultBranch(opts) || "main");
+  const detectedDefault = detectDefaultBranch(opts);
+  const base = params.base || detectedDefault || "main";
+  const intermediate = base !== (detectedDefault || "main");
   const cleaned = [];
   const warnings = [];
 
@@ -277,7 +280,11 @@ export async function handler(params) {
   }
 
   // Guard: the base and the default branch are never a ship's branch.
-  if (branch === base || branch === (detectDefaultBranch(opts) || "main")) {
+  if (!detectedDefault && repoMode === "git") {
+    clearShipState(cwd);
+    return { success: false, error: `${DEFAULT_UNKNOWN} '${branch}' could be that branch. Nothing was deleted.`, cleaned: [], warnings: [] };
+  }
+  if (branch === base || branch === (detectedDefault || "main")) {
     clearShipState(cwd);
     return { success: false, error: `'${branch}' is the base or default branch, not a shipped branch. Nothing was deleted.`, cleaned: [], warnings: [] };
   }
