@@ -434,11 +434,13 @@ describe("the scan runs detached", () => {
   };
 
   test("the worker stores the list as data for the re-check on delivery (#1299); inline prints the rename list", () => {
+    // The hook reads the real boot time: on a PC started less than an hour ago the session counts as ended by it.
+    const head = os.uptime() * 1000 < 60 * MIN ? "👉 ➜ 💻" : "👉 ➜ ⚡";
     const data = JSON.parse(runPhase("bg"));
     expect(data.revalidate).toBe(true);
-    expect(data.stale.map((s) => s.next)).toEqual(["👉 ➜ ⚡ Stale"]);
+    expect(data.stale.map((s) => s.next)).toEqual([`${head} Stale`]);
     expect(typeof data.stale[0].jsonl).toBe("string");
-    expect(finalize(data)).toMatch(/^\[ss\.title\.sweep\][\s\S]*"⏳ ➜ 🤖 Stale" → "👉 ➜ ⚡ Stale"/u);
+    expect(finalize(data)).toMatch(new RegExp(`^\\[ss\\.title\\.sweep\\][\\s\\S]*"⏳ ➜ 🤖 Stale" → "${head} Stale"`, "u"));
     fs.rmSync(path.join(tmp, "seen.json"), { force: true });
     expect(runPhase("inline")).toMatch(/^\[ss\.title\.sweep\]/);
     // #1375: a headless resume cannot rename, so it must not use the list up.
