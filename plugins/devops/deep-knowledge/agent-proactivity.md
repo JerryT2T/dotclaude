@@ -13,7 +13,7 @@ Always-on: this plugin instruction **is** the standing request to use the Agent 
 
 Implementing skills (do-run, auto-concept implement, auto-fix, auto-harden, auto-polish) run through auto-agents.
 
-**Spawn shape:** `subagent_type` + `model` (`haiku`|`sonnet`|`opus`, never a pinned version) on every call, or it is refused. Locating → `devops:scout` (haiku, only there), not `Explore`. Reading with a verdict (triage, diagnose-only) → `devops:analyst` (sonnet), never an implementer. Implementing → `devops:builder` on `sonnet`; opus only for design-heavy/ambiguous work in class `free`. Needs THIS conversation → `subagent_type: "fork"` (session model, no `model`; never for a cheaper run). `general-purpose`/`Explore` only when no devops type fits; `description` ends with the reason. Api-credit on → a first `scout`/`research`/`redteam` spawn is refused once: run `claude-api-agent.js` first.
+**Spawn shape:** `subagent_type` + `model` (`haiku`|`sonnet`|`opus`, never a pinned version) on every call; without one it runs on sonnet. Locating → `devops:scout` (haiku, only there), not `Explore`. Reading with a verdict (triage, diagnose-only) → `devops:analyst` (sonnet), never an implementer. Implementing → `devops:builder` on `sonnet`; opus only for design-heavy/ambiguous work in class `free`. Needs THIS conversation → `subagent_type: "fork"` (session model, no `model`; never for a cheaper run). `general-purpose`/`Explore` only when no devops type fits; `description` ends with the reason. Api-credit on → a first `scout`/`research`/`redteam` spawn is refused once: run `claude-api-agent.js` first.
 
 **Card:** the agent card (`pre.agent.announce`) is your next text, verbatim, also under Quiet; parallel spawns → last card only.
 

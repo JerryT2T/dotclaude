@@ -25,11 +25,12 @@ describe("pre.agent.model - fork needs no model (C2)", () => {
   const gate = require("../lib/agent-model-gate.js");
   const text = JSON.stringify({ type: "user", message: { content: "go" } }) + "\n";
   test("a fork without model passes the gate (also on a Fable session)", () => {
-    expect(gate.wouldRefuse({ subagent_type: "fork", prompt: "x" }, null, text, "t1")).toBe(false);
+    expect(gate.wouldRefuse({ subagent_type: "fork", prompt: "x" }, null, text)).toBe(false);
+    expect(gate.filledModel({ subagent_type: "fork", prompt: "x" }, null)).toBeNull();
     const fable = text + JSON.stringify({ type: "assistant", message: { model: "claude-fable-1" } }) + "\n";
-    expect(gate.wouldRefuse({ subagent_type: "fork", prompt: "x" }, null, fable, "t1")).toBe(false);
+    expect(gate.wouldRefuse({ subagent_type: "fork", prompt: "x" }, null, fable)).toBe(false);
   });
-  test("control: general-purpose without model is still refused", () => {
-    expect(gate.wouldRefuse({ subagent_type: "general-purpose", prompt: "x" }, null, text, "t1")).toBe(true);
+  test("control: general-purpose without model runs on sonnet", () => {
+    expect(gate.filledModel({ subagent_type: "general-purpose", prompt: "x" }, null)).toBe("sonnet");
   });
 });

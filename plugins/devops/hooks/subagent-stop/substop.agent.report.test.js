@@ -56,6 +56,14 @@ describe("substop.agent.report", () => {
     expect(main(hook(file, { agent_type: undefined }))).toBeNull();
   });
 
+  test("the reason names SubagentHandback, the way such an agent hands its report over", () => {
+    expect(JSON.parse(main({ agent_type: "devops:qax", last_assistant_message: "ok" })).reason).toContain("SubagentHandback");
+  });
+
+  test("the concept watcher's report is one word on purpose", () => {
+    expect(main({ agent_type: "devops:concept-watcher", last_assistant_message: "NEW" })).toBeNull();
+  });
+
   test("last_assistant_message from the payload is used when present", () => {
     expect(main({ agent_type: "devops:qax", last_assistant_message: "ok" })).not.toBeNull();
     expect(main({ agent_type: "devops:qax", last_assistant_message: words(40) })).toBeNull();

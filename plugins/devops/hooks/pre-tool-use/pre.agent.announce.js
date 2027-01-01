@@ -102,6 +102,12 @@ function sessionModel(transcriptPath, hookModel) {
   }
 }
 
+/** The model named at the spawn, or the one pre.agent.model fills in when it would inherit the session's; null otherwise. */
+function chosenModel(input, frontmatterModel) {
+  if (typeof input.model === 'string' && input.model) return input.model;
+  try { return require('../lib/agent-model-gate').filledModel(input, frontmatterModel || null); } catch { return null; }
+}
+
 /**
  * The effective `model · effort` of a spawn. An invocation override shows as
  * `default → override`, for the model and for the effort alike.
@@ -110,7 +116,7 @@ function resolve(input, cwd, transcriptPath, hookModel) {
   const file = findAgentFile(input.subagent_type || 'general-purpose', cwd);
   const fm = (file && readFrontmatter(file)) || {};
   const base = fm.model || 'inherit';
-  const override = typeof input.model === 'string' && input.model ? input.model : null;
+  const override = chosenModel(input, fm.model);
 
   const inheritedLabel = () => {
     const id = sessionModel(transcriptPath, hookModel);
@@ -134,10 +140,10 @@ function resolve(input, cwd, transcriptPath, hookModel) {
  * no spaces, for the audit marker.
  */
 function effectiveModel(input, cwd, transcriptPath, hookModel) {
-  const override = typeof input.model === 'string' && input.model ? input.model : null;
-  if (override) return override;
   const file = findAgentFile(input.subagent_type || 'general-purpose', cwd);
   const fm = (file && readFrontmatter(file)) || {};
+  const override = chosenModel(input, fm.model);
+  if (override) return override;
   if (fm.model && fm.model !== 'inherit') return fm.model;
   return sessionModel(transcriptPath, hookModel) || 'inherit';
 }
@@ -236,13 +242,13 @@ function strictWillBlock(cwd, prompt) {
   }
 }
 
-/** True when pre.agent.model refuses this spawn (it runs in parallel). */
-function modelGateWillRefuse(input, cwd, transcriptPath, toolUseId, hookModel) {
+/** True when pre.agent.model refuses this spawn (a Fable session; it runs in parallel). */
+function modelGateWillRefuse(input, cwd, transcriptPath, hookModel) {
   try {
     const file = findAgentFile(input.subagent_type || 'general-purpose', cwd);
     const fm = (file && readFrontmatter(file)) || {};
     const text = require('../lib/agent-card-relay').readTail(transcriptPath);
-    return require('../lib/agent-model-gate').wouldRefuse(input, fm.model || null, text, toolUseId, hookModel);
+    return require('../lib/agent-model-gate').wouldRefuse(input, fm.model || null, text, hookModel);
   } catch {
     return false;
   }
@@ -342,7 +348,7 @@ function main() {
       const cwd = hook.cwd || process.cwd();
       const prompt = typeof input.prompt === 'string' ? input.prompt : '';
       if (strictWillBlock(cwd, prompt)) process.exit(0);
-      if (modelGateWillRefuse(input, cwd, hook.transcript_path, hook.tool_use_id, hook.model)) process.exit(0);
+      if (modelGateWillRefuse(input, cwd, hook.transcript_path, hook.model)) process.exit(0);
       if (shipDelegateWillRefuse(prompt, hook.transcript_path)) process.exit(0);
       if (apiCreditWillRefuse(input, cwd, hook.transcript_path, hook.tool_use_id)) process.exit(0);
 

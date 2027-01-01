@@ -22,8 +22,8 @@ none is a smell (details: `agent-orchestration.md` § Delegation smells).
 Every spawn gets an agent card (`pre.agent.announce`) — show it verbatim as
 the next text, also under Quiet; spawns in one message → only the last card.
 Every spawn names its `model` (family alias, never a pinned version), even
-when it equals the session's: an inheriting spawn is refused once
-(`pre.agent.model`). Effort comes from the agent file (at spawn only per `agent-orchestration.md`). Locating → `scout`
+when it equals the session's: an inheriting spawn runs on `sonnet`
+(`pre.agent.model` fills it in; on a Fable session it is refused). Effort comes from the agent file (at spawn only per `agent-orchestration.md`). Locating → `scout`
 (haiku · medium), not `Explore`; `haiku` only for `scout`. Pure locating stays
 `scout`; a reading task WITH a verdict (issue/branch triage, diagnose-only,
 cause analysis) → `devops:analyst` (sonnet · medium, read-only) — a

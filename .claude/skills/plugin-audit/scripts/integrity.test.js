@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 
 const require = createRequire(import.meta.url);
-const { SIZE_TREND_CONFIG, checkReferences, refResolves, extractPaths, sizeTrend, wiring, mcpDepsMissing, ciVerdict, testsLintVerdict, changedTestFiles, SUITE_MS_LIMIT } = require('./lib/integrity.js');
+const { SIZE_TREND_CONFIG, checkReferences, refResolves, extractPaths, sizeTrend, wiring, mcpDepsMissing, ciVerdict, testsLintVerdict, changedTestFiles, testPackages, runTestFiles, SUITE_MS_LIMIT } = require('./lib/integrity.js');
 const { branchesFromReport } = require('./lib/hygiene.js');
 const { hookCommandPath } = require('./lib/util.js');
 const { frontmatter, mcpToolsOfSource } = require('./lib/footprint.js');
@@ -118,6 +118,30 @@ describe('plugin-audit integrity', () => {
     expect(changedTestFiles(root, '2026-01-01T00:00:00Z', exec)).toEqual(['a/x.test.js', 'a/y.test.js']);
     expect(changedTestFiles(root, null, () => ({ ok: false, stdout: '' }))).toEqual([]);
     fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  // 408 changed files made one call of 25,000 characters: cmd.exe refused it, no test ran (audit v0.470.0, 2026-12-31).
+  it('runs many test files in packages that fit one command line', () => {
+    const files = Array.from({ length: 408 }, (_, n) => `plugins/devops/hooks/some-event/some.hook.name.${n}.test.js`);
+    const packs = testPackages(files);
+    expect(packs.length).toBeGreaterThan(1);
+    expect(packs.flat()).toEqual(files);
+    for (const p of packs) expect(['npx', 'vitest', 'run', ...p].join(' ').length).toBeLessThan(8191);
+    expect(testPackages([])).toEqual([]);
+    const calls = [];
+    const red = runTestFiles('/r', files, (cmd, args) => { calls.push(args.length - 2); return { ok: calls.length !== 2, code: 1, ms: 5, stdout: 'x', stderr: '' }; });
+    expect(calls).toHaveLength(packs.length);
+    expect(red).toMatchObject({ ran: 408, ok: false });
+    expect(red.findings).toHaveLength(1);
+  });
+
+  it('time used up is not a failed test', () => {
+    const files = Array.from({ length: 300 }, (_, n) => `plugins/devops/hooks/some-event/some.hook.name.${n}.test.js`);
+    let n = 0;
+    const r = runTestFiles('/r', files, () => (n++ ? { ok: false, code: null, ms: 1, stdout: '', stderr: '', error: 'timeout after 5 ms' } : { ok: true, code: 0, ms: 1, stdout: '', stderr: '' }));
+    expect(r.ok).toBe(true);
+    expect(r.ran).toBe(testPackages(files)[0].length);
+    expect(r.findings[0].msg).toMatch(/not run locally/);
   });
 
   it('size trend holds a configurable byte budget per area', () => {

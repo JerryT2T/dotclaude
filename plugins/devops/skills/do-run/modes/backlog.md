@@ -230,7 +230,8 @@ timeout is real only where a turn has ended:
    same filter again right before each issue of the Step 4 loop. From all of them build a
    flat, ordered **work queue**, plus a per-milestone tracking set (which issue
    numbers belong to which milestone) so Step 4 can auto-close a milestone once
-   all its issues are done. Track the queue via `TodoWrite`.
+   all its issues are done. Track the queue via `TodoWrite` (no such tool
+   → as `- [ ]` / `- [x]` lines in `BACKLOG-LOG.md`).
    **Record the queue in the run contract** right after building it — a
    milestones-only selection stores only the milestone titles, so without this
    call the contract's `items` stays empty and the card gate's per-item

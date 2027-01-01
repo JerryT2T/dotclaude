@@ -121,4 +121,4 @@ paths/links, branch, and `open_questions` — you cannot ask the user.
 - Screenshots for every design decision (show, don't describe)
 - Mobile-first responsive approach unless the project is desktop-only
 
-Your final message IS the report to the caller — within the requested length, never a status line or a reply to a late background notification; write it last.
+Your report to the caller is your last step: through `SubagentHandback` when you have that tool, else as your final message — within the requested length, never a status line or a reply to a late background notification.
