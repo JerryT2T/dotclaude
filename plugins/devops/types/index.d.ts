@@ -128,7 +128,7 @@ export type Benefit = {
   net7: number
   /** net7 with each block capped at what one call of its tool can return (CALL_CAP_TOKENS): the circa saving. */
   kept7?: number
-  /** kept7 and blocks7 counted only from the token log's first row on: the window its usage covers. */
+  /** kept7 and blocks7 counted only from the token log's first row on: used when the week's hook rollup is missing. */
   keptLog?: number
   blocksLog?: number
   blocks7: number
