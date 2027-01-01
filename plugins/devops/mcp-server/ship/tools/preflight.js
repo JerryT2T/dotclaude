@@ -10,6 +10,7 @@ import { readdirSync, statSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { gitArgs, gitTry, currentBranch, dirtyState, commitsAhead, unpushedCommits, isWorktree, detectParentBranch, detectDefaultBranch, branchExists, fileOverlap, getConfig, parkedConceptPaths, NETWORK_TIMEOUT } from "../lib/git.js";
 import { DEFAULT_UNKNOWN } from "../lib/default-branch.js";
+import { privateConceptLinks } from "../lib/concept-links.js";
 import { foreignTip, trackRemoteBranch } from "../lib/remote-branch.js";
 import { dirtySessionWorktrees } from "../lib/worktree.js";
 import { readVersion, verifyVersionFiles } from "../lib/version.js";
@@ -371,13 +372,20 @@ export async function handler(params) {
   if (ahead === null) errors.push(`Commits ahead of ${aheadRef} could not be counted (git rev-list failed) — unknown, not zero; fetch ${base} and retry`);
   checks.push({ name: "commits-ahead", value: ahead, ok: ahead > 0 });
 
+  // 6b. The address of a private concept page must not reach a public repo (#1490). Before the push below.
+  const linkFiles = noRemote ? [] : privateConceptLinks({ cwd, range: `${aheadRef}...HEAD`, local: [...(state.modified || []), ...(state.untracked || [])] });
+  if (linkFiles.length) {
+    checks.push({ name: "concept-links", ok: false, files: linkFiles });
+    errors.push(`Link to a private concept page in a repo that is not private: ${linkFiles.join(", ")}. Nothing was pushed. Take the file out of every commit of this branch, not only the last one.`);
+  }
+
   // 7. Unpushed commits (must be 0 before shipping; skip when no remote). The ship's own
   //    branch is pushed here instead of ending the ship: 38 ships in two weeks stopped at
   //    this gate only to be restarted after a plain `git push`.
   let unpushed = noRemote ? null : unpushedCommits(opts);
   let autoPushed = null;
   // With an unknown default branch the ship stops anyway, and this branch could be that default.
-  const pushDeferred = (params.autoPush === false || defaultUnknown) && !noRemote && unpushed !== null && unpushed > 0;
+  const pushDeferred = (params.autoPush === false || defaultUnknown || linkFiles.length > 0) && !noRemote && unpushed !== null && unpushed > 0;
   if (!pushDeferred && !noRemote && unpushed !== null && unpushed > 0) {
     autoPushed = pushOwnBranch({ branch, base, defaultBranch, cwd, count: unpushed });
     if (autoPushed.pushed) {

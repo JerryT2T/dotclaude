@@ -235,7 +235,8 @@ owner's wish to decide remotely is given; the hand-off tier is not needed.
   opens it in Edge. Cloud thread (`CLAUDE_CODE_REMOTE=true`): no local browser,
   the command answers `opened:false`; the link is all there is — say so in the
   post. In a container `record` / `mark` / `close` keep a copy of the record in the
-  project files (else `docs/concepts/<slug>.artifact.json`: commit and push it); the same session or
+  project files (else, in a private repo, `docs/concepts/<slug>.artifact.json`: commit and push it; in a public repo the
+  link is never stored, another session needs it from the chat or `list_project_artifacts`); the same session or
   work branch gets it back by itself, any other thread uses the link or `list_project_artifacts`.
 - **Several people on one page.** Everyone the artifact is shared with at
   Contributor or above, project members included, answers on the same page.

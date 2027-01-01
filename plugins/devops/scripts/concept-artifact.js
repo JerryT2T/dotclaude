@@ -311,7 +311,9 @@ function cloudNext(root, rec) {
   const kept = savePointer(root || process.cwd(), rec);
   const keep = kept && kept.kind === 'branch'
     ? `Commit and push ${path.relative(root || process.cwd(), kept.file).replace(/\\/g, '/')} with the page, else this record dies with the container. `
-    : '';
+    : kept && kept.kind === 'withheld'
+      ? 'This repo is public (or its visibility is unknown), so the link to the page is not stored in it: never commit it. Say in one line that another session needs the link from this chat (in a project also `list_project_artifacts`). '
+      : '';
   return `${keep}In a ${CLOUD_WAKE}`;
 }
 
