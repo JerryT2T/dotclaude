@@ -82,7 +82,7 @@ function branchesFromReport(j, why = '') {
   if (p) {
     const cut = (p.unchecked || []).length ? ` - unchecked: ${p.unchecked.slice(0, 3).join(', ')}` : '';
     const how = p.inProgress ? 'the scan was stopped before it finished' : `time budget ${Math.round((p.budgetMs || 0) / 1000)} s`;
-    findings.unshift({ msg: `partial: scanned ${p.reposScanned} of ${p.reposTotal} repo(s), ${p.unitsScanned} of ${p.unitsTotal} worktree/branch unit(s)${p.incompleteFolders ? `, ${p.incompleteFolders} worktree folder(s) cut short` : ''}; the rest is unchecked (${how})${cut}` });
+    findings.unshift({ msg: `partial: scanned ${p.reposScanned} of ${p.reposTotal} repo(s), ${p.unitsScanned} of ${p.unitsTotal} worktree/branch unit(s)${p.incompleteFolders ? `, ${p.incompleteFolders} worktree folder(s) cut short` : ''}${p.uncheckedRefs ? `, ${p.uncheckedRefs} parked or remote branch(es) not reached` : ''}; the rest is unchecked (${how})${cut}` });
     Object.assign(metrics, { partial: true, reposScanned: p.reposScanned, reposTotal: p.reposTotal, unitsScanned: p.unitsScanned, unitsTotal: p.unitsTotal });
   }
   return check('branches', 'Branches / worktrees', atRisk || p || leftovers > 10 ? 'yellow' : 'green', findings.slice(0, 30), { metrics });

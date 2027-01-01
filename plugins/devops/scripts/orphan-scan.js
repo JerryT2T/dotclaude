@@ -28,7 +28,7 @@
  *   truncated = units left unclassified because the repo ran past REPO_BUDGET_MS
  *   units = { total, scanned } classified units of the repo
  *   partial (report level) = { reposScanned, reposTotal, unchecked[], failed[], unitsScanned,
- *     unitsTotal, incompleteFolders, budgetMs, reason } when a budget (per worktree
+ *     unitsTotal, incompleteFolders, uncheckedRefs, budgetMs, reason } when a budget (per worktree
  *     folder, per repo, overall --budget-ms) cut the scan short: a PARTIAL report,
  *     the rest is unchecked, never no report. The report is also written after every
  *     repo (partial.inProgress) so a killed scan leaves what it had.
@@ -155,8 +155,13 @@ async function scanOne(repo, opts = {}) {
   const deadline = Math.min(clock() + (opts.budgetMs ?? REPO_BUDGET_MS), overall);
   const cls = hy.classifyUnits(scan, { ownLinks: true, cwd: repo, projectsDir, fetchMerged: opts.fetchMerged, fetchOpen: opts.fetchOpen, deadline, clock: opts.clock });
 
+  // Each parked ref and remote branch costs a landed proof of its own: past the budget they stay unchecked, counted.
+  let uncheckedRefs = 0;
+  const spent = () => clock() > overall && Boolean(++uncheckedRefs);
+
   const parked = [];
   for (const p of parkRegister.listParked(repo, now)) {
+    if (spent()) continue;
     const landing = hy.landingState(p.sha, p.branch, cls.ctx);
     // landed branches are never parked: they are leftovers hygiene removes
     if (landing.state === 'landed') continue;
@@ -197,10 +202,11 @@ async function scanOne(repo, opts = {}) {
       landedOutside: cls.landedOutside.length,
       // Claude Projects thread work: its own group, never counted as orphaned
       threadWork: (cls.threadWork || []).map((t) => ({ kind: t.kind, branch: t.branch, path: t.path, idleDays: Math.floor(t.ageDays || 0) })),
-      remoteOnly: hy.remoteUnlanded(cls.ctx, scan.defaultBranch, now).map((b) => ({ branch: b.name, ageDays: b.ageDays, state: b.state })),
+      remoteOnly: hy.remoteUnlanded(cls.ctx, scan.defaultBranch, now, { stop: spent }).map((b) => ({ branch: b.name, ageDays: b.ageDays, state: b.state })),
       units: { total: scan.units.length, scanned: scan.units.length - (cls.truncated || 0) },
       offline: cls.merged === null,
       ...(cls.truncated ? { truncated: cls.truncated } : {}),
+      ...(uncheckedRefs ? { uncheckedRefs } : {}),
     },
   };
 }
@@ -382,14 +388,15 @@ async function scanAll(repos, { fetch: doFetch, budgetMs = OVERALL_BUDGET_MS, cl
     const unitsTotal = entries.reduce((n, e) => n + ((e.units && e.units.total) || 0), 0);
     const unitsScanned = entries.reduce((n, e) => n + ((e.units && e.units.scanned) || 0), 0);
     const incompleteFolders = entries.reduce((n, e) => n + (e.reparseFolders || []).filter((f) => f.incomplete).length, 0);
-    const timedOut = unchecked.length > failed.length || unitsScanned < unitsTotal || incompleteFolders > 0;
+    const uncheckedRefs = entries.reduce((n, e) => n + (e.uncheckedRefs || 0), 0);
+    const timedOut = unchecked.length > failed.length || unitsScanned < unitsTotal || incompleteFolders > 0 || uncheckedRefs > 0;
     if (!timedOut && !failed.length && !inProgress) return null;
     const reasons = [
       ...(timedOut ? ['time budget reached - the rest is unchecked'] : []),
       ...(failed.length ? [`${failed.length} repo(s) could not be scanned`] : []),
     ];
     return {
-      reposScanned: entries.length, reposTotal: repos.length, unchecked: [...unchecked], failed: [...failed], unitsScanned, unitsTotal, incompleteFolders, budgetMs,
+      reposScanned: entries.length, reposTotal: repos.length, unchecked: [...unchecked], failed: [...failed], unitsScanned, unitsTotal, incompleteFolders, uncheckedRefs, budgetMs,
       ...(inProgress ? { inProgress: true } : {}),
       reason: reasons.join('; ') || 'scan in progress',
     };

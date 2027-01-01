@@ -105,7 +105,8 @@ const DEFAULT_RULES = [
   { id: 'no-stash-in-worktree', description: 'No bare `git stash` in worktrees (shared stash stack); WIP commits instead.',
     signals: [] },
   { id: 'agent-model-named', description: 'Every Agent spawn names its model explicitly (or uses an agent with its own model).',
-    signals: ['\\[agent-model\\]'] },
+    // Not the bare tag: the audit marker `[agent-model] id=…` goes out with every spawn (it counted 2574 "refusals" for 2457 spawns, 2026-12-31).
+    signals: ['\\[agent-model\\] (?:Spawn refused|`[^`]+` named no model)'] },
   { id: 'branch-guards', description: 'No edits/commits on main or in another session\'s worktree.',
     signals: ['\\[pre\\.main\\.guard\\]', '\\[pre\\.edit\\.branch\\]', '\\[pre\\.worktree\\.split-guard\\]'] },
 ];

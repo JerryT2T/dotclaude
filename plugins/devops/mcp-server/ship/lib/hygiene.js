@@ -1377,7 +1377,7 @@ function hasRemoteBranches(cwd, defaultBranch) {
  * Empty when offline: a squash-merged branch looks the same.
  * @returns {{name:string, sha:string, ageDays:number, state:string}[]}
  */
-export function remoteUnlanded(ctx, defaultBranch, now = Date.now()) {
+export function remoteUnlanded(ctx, defaultBranch, now = Date.now(), { stop } = {}) {
   if (!ctx.merged || !ctx.open) return [];
   const local = new Set((gitOut(["for-each-ref", "--format=%(refname:short)", "refs/heads"], ctx.cwd) || "").split("\n").filter(Boolean));
   const out = gitOut(["for-each-ref", "--format=%(refname)%09%(objectname)%09%(committerdate:unix)", "refs/remotes/origin"], ctx.cwd) || "";
@@ -1390,6 +1390,7 @@ export function remoteUnlanded(ctx, defaultBranch, now = Date.now()) {
     if (ctx.open.names.has(name) || ctx.open.shas.has(sha) || (ctx.open.bases && ctx.open.bases.has(name))) continue;
     // a thread or a cloud session may still come back to it: orphaned only after idle days
     if ((now - Number(ts) * 1000) / DAY_MS < REMOTE_ORPHAN_IDLE_DAYS) continue;
+    if (stop && stop()) continue; // the caller's time budget is spent; `stop` counts what it cuts
     const { state } = landingState(sha, name, ctx);
     if (state === "landed") continue;
     if (state === "partial") {

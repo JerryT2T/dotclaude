@@ -99,6 +99,22 @@ describe("orphan-scan", () => {
     expect(full.entry.truncated).toBeUndefined();
   });
 
+  // The audit's scan ran 240 s on a 180 s budget and left no report: parked refs had no limit (2026-12-31).
+  test("past the overall budget parked refs stay unchecked and make the report partial", async () => {
+    const root = mkRoot();
+    const r = repoIn(root, "app");
+    commitOn(r, "parked/a", "a.txt", "a\n");
+    commitOn(r, "parked/b", "b.txt", "b\n");
+    const late = await scanOne(r, { ...opts, overallDeadline: -1 });
+    expect(late.entry.parked).toEqual([]);
+    expect(late.entry.uncheckedRefs).toBe(2);
+    const { partial } = await scanAll([r], { budgetMs: 1000, clock: () => 0, scan: async () => late });
+    expect(partial).toMatchObject({ uncheckedRefs: 2, reason: expect.stringContaining("time budget") });
+    const full = await scanOne(r, opts);
+    expect(full.entry.parked).toHaveLength(2);
+    expect(full.entry.uncheckedRefs).toBeUndefined();
+  });
+
   test("overall budget: a slow fake repo leaves the rest unchecked and the report is partial, not empty", async () => {
     let t = 0;
     const clock = () => t;

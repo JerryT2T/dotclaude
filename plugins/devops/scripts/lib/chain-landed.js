@@ -1,7 +1,7 @@
 'use strict';
 /**
  * @module scripts/lib/chain-landed
- * @version 0.1.0
+ * @version 0.1.1
  * @plugin devops
  * @description The PR-chain landed proof shared by ship_hygiene (landedVia
  *   "chain") and the cleanup gate. A sub-agent branch merged into an
@@ -107,6 +107,24 @@ function chainLanded(sha, ctx) {
 }
 
 /**
+ * The tree of each commit, null for one this clone does not have. One git process for all of them:
+ * one per head was 576 calls and most of the time of an orphan scan, past any budget (2026-12-31).
+ * @param {string[]} shas
+ * @returns {Map<string,string|null>}
+ */
+function treesOf(shas, cwd) {
+  const out = new Map(shas.map((h) => [h, null]));
+  if (!shas.length) return out;
+  let text;
+  try {
+    text = execFileSync('git', ['cat-file', '--batch-check=%(objectname)'], { windowsHide: true, cwd, encoding: 'utf8', timeout: GIT_TIMEOUT,
+      input: shas.map((h) => `${h}^{tree}\n`).join(''), stdio: ['pipe', 'pipe', 'pipe'] });
+  } catch { return out; }
+  text.split(/\r?\n/).slice(0, shas.length).forEach((line, i) => { if (/^[0-9a-f]{40,64}$/.test(line)) out.set(shas[i], line); });
+  return out;
+}
+
+/**
  * `sha` is an ancestor of a merged PR head whose tree equals the base tree
  * (#983). What landed is exactly that head, so a later commit on the head
  * that edited the same files superseded the branch's change on purpose —
@@ -118,8 +136,9 @@ function supersededByHead(sha, ctx) {
   const baseTree = gitOut(['rev-parse', `${ctx.baseRef}^{tree}`], ctx.cwd);
   if (!baseTree) return false;
   const cache = ctx.headTrees || new Map();
-  for (const head of ctx.heads || []) {
-    if (!cache.has(head)) cache.set(head, gitOut(['rev-parse', '-q', '--verify', `${head}^{tree}`], ctx.cwd));
+  const heads = [...(ctx.heads || [])];
+  for (const [head, tree] of treesOf(heads.filter((h) => !cache.has(h)), ctx.cwd)) cache.set(head, tree);
+  for (const head of heads) {
     if (cache.get(head) === baseTree && gitOk(['merge-base', '--is-ancestor', sha, head], ctx.cwd)) return true;
   }
   return false;
@@ -139,4 +158,4 @@ function fetchMergedHeadShas(cwd, baseBranch, { limit = 300, timeout = 10_000 } 
   } catch { return null; }
 }
 
-module.exports = { chainLanded, supersededByHead, filesInBase, fetchMergedHeadShas, MAX_FILES };
+module.exports = { chainLanded, supersededByHead, filesInBase, fetchMergedHeadShas, treesOf, MAX_FILES };

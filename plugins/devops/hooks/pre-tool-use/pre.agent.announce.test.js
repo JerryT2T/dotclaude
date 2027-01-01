@@ -131,19 +131,19 @@ describe("pre.agent.announce (hook)", () => {
     expect(line(res)).toBe("pox · opus → sonnet · high · background — Scope call");
   });
 
-  test("an inheriting built-in names the session's model with its version", () => {
+  test("an inheriting built-in shows the filled-in model beside the session's", () => {
     const dir = project();
     const res = runHook(dir, {
       input: { subagent_type: "Explore", description: "Sweep hooks", prompt: "x" },
       extra: { transcript_path: transcript(dir, "claude-opus-5-5", { subagent_type: "Explore", description: "Sweep hooks" }) },
     });
-    expect(line(res)).toBe("Explore · opus 5.5 (session) · session effort · background — Sweep hooks");
+    expect(line(res)).toBe("Explore · opus 5.5 (session) → sonnet · session effort · background — Sweep hooks");
   });
 
   test("without a transcript the inherited model stays generic", () => {
     const dir = project();
     const res = runHook(dir, { input: { subagent_type: "general-purpose", prompt: "x" } });
-    expect(line(res)).toBe("general-purpose · session model · session effort · background");
+    expect(line(res)).toBe("general-purpose · session model → sonnet · session effort · background");
   });
 
   test("a project agent's frontmatter is read from .claude/agents", () => {
@@ -177,14 +177,14 @@ describe("pre.agent.announce (hook)", () => {
       input: { subagent_type: "claude-security:explore", prompt: "x" },
       extra: { transcript_path: transcript(dir, "claude-opus-5-5", { subagent_type: "claude-security:explore" }) },
     });
-    expect(line(res)).toBe("claude-security:explore · opus 5.5 (session) · session effort · background");
+    expect(line(res)).toBe("claude-security:explore · opus 5.5 (session) → sonnet · session effort · background");
   });
 
-  test("a first inheriting spawn is not announced — pre.agent.model refuses it", () => {
+  test("an inheriting spawn on a Fable session is not announced — pre.agent.model refuses it", () => {
     const dir = project();
     const res = runHook(dir, {
       input: { subagent_type: "Explore", description: "Sweep hooks", prompt: "x" },
-      extra: { transcript_path: transcript(dir, "claude-opus-5-5") },
+      extra: { transcript_path: transcript(dir, "claude-fable-5-2") },
     });
     expect(res.status).toBe(0);
     expect(res.stdout).toBe("");
@@ -193,7 +193,7 @@ describe("pre.agent.announce (hook)", () => {
   test("an unknown devops role falls back to the session model", () => {
     const dir = project();
     const res = runHook(dir, { input: { subagent_type: "devops:nope", prompt: "x" } });
-    expect(line(res)).toBe("nope · session model · session effort · background");
+    expect(line(res)).toBe("nope · session model → sonnet · session effort · background");
   });
 
   test("feature names its own model now: a downward override shows the arrow, effort stays", () => {
@@ -214,7 +214,7 @@ describe("pre.agent.announce (hook)", () => {
   test("a missing subagent_type is the general-purpose agent", () => {
     const dir = project();
     const res = runHook(dir, { input: { prompt: "x", description: "  multi\n line  " } });
-    expect(line(res)).toBe("general-purpose · session model · session effort · background — multi line");
+    expect(line(res)).toBe("general-purpose · session model → sonnet · session effort · background — multi line");
   });
 
   test("an unreadable transcript or malformed input never breaks the spawn", () => {
@@ -223,7 +223,7 @@ describe("pre.agent.announce (hook)", () => {
       input: { subagent_type: "Explore", prompt: "x" },
       extra: { transcript_path: path.join(dir, "missing.jsonl") },
     });
-    expect(line(res)).toBe("Explore · session model · session effort · background");
+    expect(line(res)).toBe("Explore · session model → sonnet · session effort · background");
 
     const bad = spawnSync(process.execPath, [HOOK], {
       cwd: dir, input: "{not json", encoding: "utf8",
@@ -362,8 +362,9 @@ describe("audit model marker", () => {
     expect(m).not.toMatch(/\n/);
   });
 
-  test("an agent without model falls back to inherit when no transcript names one", () => {
-    expect(mod.effectiveModel({ subagent_type: "no-such-agent" }, os.tmpdir(), null)).toBe("inherit");
+  test("an agent without model runs on the filled-in one; a fork keeps the session's", () => {
+    expect(mod.effectiveModel({ subagent_type: "no-such-agent" }, os.tmpdir(), null)).toBe("sonnet");
+    expect(mod.effectiveModel({ subagent_type: "fork" }, os.tmpdir(), null)).toBe("inherit");
   });
 
   test("no tool_use_id means no marker", () => {

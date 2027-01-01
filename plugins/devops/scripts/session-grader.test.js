@@ -30,7 +30,7 @@ function sampleLines() {
     toolUse("Bash", { command: "git stash push -m wip" }),
     toolUse("Bash", { command: "git stash list" }),
     toolUse("Agent", { subagent_type: "general-purpose", description: "look" }),
-    toolErr("PreToolUse:Agent hook error: [node /p/hooks/pre-tool-use/pre.agent.model.js]: [agent-model] `general-purpose` has no model of its own"),
+    toolErr("PreToolUse:Agent hook error: [node /p/hooks/pre-tool-use/pre.agent.model.js]: [agent-model] Spawn refused once: `general-purpose` has no model of its own"),
     toolErr("PreToolUse:Bash hook error: [node /p/pre.agent.relay.js]: [agent-card-relay] The agent card of your last launch never reached the user."),
     toolUse("Bash", { command: "ls" }),
     toolErr("PreToolUse:Bash hook error: [node /p/pre.agent.relay.js]: [agent-card-relay] The agent card of your last launch never reached the user."),
@@ -119,6 +119,15 @@ describe("deterministic signal counter", () => {
     expect(signals["card-format"]).toBe(1);
     expect(signals["no-stash-in-worktree"]).toBe(1);
     expect(signals["ship-via-do-ship"]).toBeUndefined();
+  });
+
+  test("the audit marker of a spawn is no refusal; the filled-in model is counted", () => {
+    const re = g.DEFAULT_RULES.find((r) => r.id === "agent-model-named").signals.map((x) => new RegExp(x));
+    const hit = (t) => re.some((r) => r.test(t));
+    expect(hit("[agent-model] id=t1 type=devops:qax model=sonnet (audit marker - do not show)")).toBe(false);
+    expect(hit("[agent-model] Explore spawned — for locating")).toBe(false);
+    expect(hit("[agent-model] Spawn refused: `Explore` has no model")).toBe(true);
+    expect(hit("[agent-model] `Explore` named no model: it runs on sonnet.")).toBe(true);
   });
 
   test("each card-pregate refusal counts under exactly the rule of its first reason", () => {

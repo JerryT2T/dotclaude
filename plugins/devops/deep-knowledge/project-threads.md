@@ -31,7 +31,7 @@ What a cloud thread needs without the plugin comes from the repo: `.claude/rules
 | MCP server | links the packages in `mcp-server/vendor/modules`, no `npm install`. After a change of `mcp-server/package.json` run `scripts/build-mcp-vendor.mjs` | `mcp-server/lib/ensure-deps.js` |
 | UI | `scripts/ui-check.js`: headless Chromium, reported as such | |
 | Usage | `get_usage`, the card and the `[budget]` line read the week through one minimal CLI call, reused for 5 minutes. Session start and prompts never wait for it. A failed reading is unknown, never 0 % | `scripts/cloud-usage.js`, `usage.md` § Cloud container |
-| Long runs | `scripts/task-queue.js`: a list with a fixed end, refilled round by round until the end time or the weekly target, kept in the project's shared folder; one `send_later` at a time wakes it | `modes/burn.md` § Cloud |
+| Long runs | `scripts/task-queue.js`: a list with a fixed end, refilled round by round until the end time or the weekly target, kept in the project's shared folder; one `send_later` at a time wakes it | `skills/do-run/modes/burn.md` § Cloud |
 | Hand-over | `scripts/handoff.js write` / `check`, both directions. The computer pushes only with `--push`, into a public repository only after `consent on` | |
 | Diagnosis | "devops status" → version, channel, repository, wake-up, GitHub in five lines | `scripts/cloud-status.js` |
 

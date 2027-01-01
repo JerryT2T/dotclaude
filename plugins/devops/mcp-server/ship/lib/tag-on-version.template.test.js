@@ -125,6 +125,30 @@ echo "$*" >> "$GH_LOG"
     expect(started()).toBe("");
   });
 
+  // Run 52582944352 (2026-12-29): the ship's own tag arrived between the check and the push, the run went red.
+  test("the ship set the same tag in the meantime: green; on another commit: an error", () => {
+    const sha = setUp();
+    const racer = (commit) => {
+      const hook = join(work, ".git/hooks/pre-push");
+      mkdirSync(join(work, ".git/hooks"), { recursive: true });
+      writeFileSync(hook, `#!/bin/bash\ngit -C "${join(dir, "origin.git")}" -c user.name=s -c user.email=s@s tag -a -m x v1.2.0 ${commit}\n`);
+      chmodSync(hook, 0o755);
+    };
+    racer(sha);
+    const r = run();
+    expect(r.stdout).toMatch(/set by the ship in the meantime/);
+    expect(r.status).toBe(0);
+    execFileSync("git", ["-C", join(dir, "origin.git"), "tag", "-d", "v1.2.0"]);
+    git("tag", "-d", "v1.2.0");
+    writeFileSync(join(work, "other.txt"), "x");
+    git("add", "-A"); git("commit", "-q", "-m", "other"); rmSync(join(work, ".git/hooks/pre-push"));
+    git("push", "-q", "origin", "main");
+    racer(git("rev-parse", "HEAD"));
+    const bad = run();
+    expect(bad.status).not.toBe(0);
+    expect(bad.stderr).toMatch(/::error::Could not set v1\.2\.0/);
+  });
+
   test("a build on v* tags is started on the tag; with alpha/ it is left alone", () => {
     const sha = setUp(`${BUILD}  workflow_dispatch:\n`);
     expect(run({ TAG_PREFIX: "alpha/" }).status).toBe(0);

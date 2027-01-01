@@ -10,9 +10,9 @@
  *   plugin hooks also run inside subagents, so an agent spawning an agent hits
  *   the same gate.
  *
- *   Why a gate and not a rewrite: Claude Code ignores `updatedInput` for the
- *   Agent tool (anthropics/claude-code#44412), so the prompt cannot be patched
- *   here. Refusing once with a precise reason makes the caller prepend the
+ *   Why a gate and not a rewrite: Claude Code ignored `updatedInput` for the
+ *   Agent tool (anthropics/claude-code#44412) when this was written; it takes it
+ *   by now (pre.agent.model fills the model that way). Refusing once with a precise reason makes the caller prepend the
  *   block itself; the retry passes.
  *
  *   Worktree agents: an agent spawned with `isolation: worktree` runs in its

@@ -70,7 +70,7 @@ bridge protocol and every message to the user.
    If it still fails, stop and report `BLOCKED` with the problems. Never edit
    the built page, the engine reference or another round.
 
-## Report (your final message, ≤ 12 lines)
+## Report (≤ 12 lines)
 
 - the last build line (`OK …` with rounds / live / bytes, or `BLOCKED` + problems)
 - the template and the sections in order (id · nav label · kind)
@@ -96,4 +96,4 @@ bridge protocol and every message to the user.
   report, or into an explicit open question on the page when the user has to
   decide it.
 
-Your final message IS the report to the caller — within the requested length, never a status line or a reply to a late background notification; write it last.
+Your report to the caller is your last step: through `SubagentHandback` when you have that tool, else as your final message — within the requested length, never a status line or a reply to a late background notification.

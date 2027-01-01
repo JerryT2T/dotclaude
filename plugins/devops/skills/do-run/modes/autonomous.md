@@ -619,7 +619,7 @@ Use `$BROWSER_TOOL` (from Step 3b) for all browser-based visual verification.
   `userFinalTest` item with `afterDeployment: true` — renders under the same
   `🔬 TESTE bitte noch:` block with `— nach Deployment` suffix. Never mark the
   integration "verified" on mocks alone.
-- Track progress via TodoWrite.
+- Track progress via TodoWrite; without that tool (Sonnet 5.6 has none by default) keep the same list as `- [ ]` / `- [x]` lines in `AUTONOMOUS-LOG.md`.
 
 ## Step 6 — Error Handling
 

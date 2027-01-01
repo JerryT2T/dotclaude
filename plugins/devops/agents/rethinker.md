@@ -62,4 +62,4 @@ no code, no file paths.
   the reconciliation step and later the implementing agents own that.
 - Water down your lens to cover everything; the fan-out provides breadth.
 
-Your final message IS the report to the caller — within the requested length, never a status line or a reply to a late background notification; write it last.
+Your report to the caller is your last step: through `SubagentHandback` when you have that tool, else as your final message — within the requested length, never a status line or a reply to a late background notification.
