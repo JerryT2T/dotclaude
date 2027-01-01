@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.471.0] — 2027-01-01
+
+### Changed
+- Agents: a spawn without a model now starts right away on Sonnet instead of being refused once. Sessions on Fable still refuse it.
+- Claude Projects threads: the rule about the result card is said once per context, and the hint after a reply without a card is shorter.
+- Unattended and backlog runs keep their task list in the log file when the app offers no to-do list.
+
+### Fixed
+- Branch check (orphan scan): it gives a report again and names what it did not reach. It started one git process per merged pull request and had no limit for parked and remote branches, so it was stopped without a result.
+- Agents hand over their report the way Claude Code 2.1.353 and later expects it.
+- Release tag workflow: no red run any more when the ship set the same tag first.
+- Two dead references in the docs, and minimatch updated for two moderate advisories.
+
 ## [0.470.0] — 2026-12-31
 
 ### Added
