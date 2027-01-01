@@ -92,7 +92,7 @@ function governorAlive(id, governorDir) {
 
 /**
  * The sessions Claude Code itself lists as open: ids of its records whose pid
- * lives. A record from before the last boot is dead, its pid may be reused.
+ * lives. A record from before the last boot, or with no start time, is dead: its pid may be reused.
  */
 function claudeSessions(dir, bootMs) {
   const ids = new Set();
@@ -102,7 +102,7 @@ function claudeSessions(dir, bootMs) {
     if (!/^\d+\.json$/.test(n)) continue;
     try {
       const r = JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8'));
-      if (!(Number(r.startedAt) < bootMs) && pidAlive(Number(r.pid))) ids.add(r.sessionId);
+      if (Number(r.startedAt) >= bootMs && pidAlive(Number(r.pid))) ids.add(r.sessionId);
     } catch { /* half-written or gone */ }
   }
   return ids;

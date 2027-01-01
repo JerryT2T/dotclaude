@@ -1,11 +1,12 @@
 /**
  * @module lost-work
- * @version 0.1.0
+ * @version 0.1.1
  * @description What a reboot took from a session (#1472): its last completion
  *   card promised to report back on background work (`pending`), then the
  *   computer went down and the work with it. Nothing ever took that promise
  *   back, so the user read the title as "Claude stopped although it worked".
- *   Work that reported back between that card and the reboot is not lost.
+ *   Work that reported back between that card and the reboot is not lost; work
+ *   started after the card does not count, the card never named it.
  *   Read from the transcript's tail; `ss.lost.work` hands it to the resumed
  *   session.
  */
@@ -16,6 +17,8 @@ const os = require('os');
 const TAIL_BYTES = 1024 * 1024;
 const MAX_NAMES = 5;
 const ENDED_RE = /<task-id>\s*([\w-]+)\s*<\/task-id>/g;
+/** A background start as its tool result words it: shell command, subagent. */
+const STARTED_RE = /(?:running in background with ID: |agentId: )([\w-]+)/g;
 const OUTPUT_RE = /Output is being written to: ([^\r\n"]+?\.output)\b/g;
 
 /** Start of this boot in ms. */
@@ -56,8 +59,10 @@ function lostWork(transcript, { bootMs = bootTime() } = {}) {
   let last = 0;
   let outputs = [];
   const ended = new Set(); // tasks that reported back after the card
+  const later = new Set(); // tasks started after the card
   for (const line of text.split('\n')) {
-    if (card && line.includes('<task-notification>')) for (const m of line.matchAll(ENDED_RE)) ended.add(m[1]);
+    if (card) for (const m of line.matchAll(STARTED_RE)) later.add(m[1]);
+    if (card && line.includes('<task-notification>')) for (const m of line.matchAll(ENDED_RE)) if (!later.has(m[1])) ended.add(m[1]);
     if (line.includes('Output is being written to: ')) {
       try { for (const m of JSON.stringify(JSON.parse(line).message || '').matchAll(OUTPUT_RE)) outputs.push(JSON.parse(`"${m[1]}"`)); } catch { /* cut or foreign line */ }
     }
@@ -71,6 +76,7 @@ function lostWork(transcript, { bootMs = bootTime() } = {}) {
       if (b && b.type === 'tool_use' && /__render_completion_card$/.test(String(b.name))) {
         card = { names: pendingNames(b.input), at };
         ended.clear();
+        later.clear();
       }
     }
   }

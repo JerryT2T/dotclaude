@@ -177,6 +177,8 @@ describe("findStaleTitles", () => {
       open("old", 30, bash("b4"));
       claudeRecord("old", process.pid, NOW - 120 * MIN);
       expect(find({ bootMs: NOW - 60 * MIN }).map((s) => s.sessionId).sort()).toEqual(["gone", "old"]);
+      claudeRecord("old", process.pid, null);
+      expect(find({ bootMs: NOW - 60 * MIN }).map((s) => s.sessionId).sort()).toEqual(["gone", "old"]);
     });
 
     test("an agent holds it only while its own transcript moves", () => {

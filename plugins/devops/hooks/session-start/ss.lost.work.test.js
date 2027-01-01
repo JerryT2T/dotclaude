@@ -47,6 +47,12 @@ describe("ss.lost.work", () => {
     expect(buildContext(lost())).toContain("1 of them reported back");
   });
 
+  test("a task started after the card does not count as the card's work", () => {
+    const done = (id) => ({ type: "user", timestamp: BEFORE, message: { role: "user", content: `<task-notification>\n<task-id>${id}</task-id>\n<status>completed</status>\n</task-notification>` } });
+    write(card({ pending: ["build"] }), launch("C:\\t\\x1.output"), done("x1"), say(BEFORE));
+    expect(lost()).toMatchObject({ names: ["build"], ended: 0 });
+  });
+
   test("nothing to say: no pending, a later card without it, an answer since the boot, no transcript", () => {
     write(card({ variant: "ready" }));
     expect(lost()).toBeNull();
