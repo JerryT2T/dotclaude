@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.472.0] — 2027-01-01
+
+### Added
+- Home warns when a project drive runs low and says what fills it (#1466).
+- A session that a reboot ended reads "Reboot" and names the background work that was lost when you resume it (#1472).
+- Web guide: before you pay, Claude looks for voucher codes and tries them in the cart (#1475).
+- Cloud sessions set their own title (#1462).
+- Claude Projects threads: a finished thread asks for the ship in the project chat; rework is asked in the thread (#1469).
+
+### Changed
+- The disk cleanup counts the build caches of kept worktrees and clears the idle ones. Caches of a checkout inside a worktree stay (#1465).
+- The title keeps its hourglass while background work of the session still runs, also work that is no agent (#1473).
+- Claude closes browser tabs it no longer needs (#1471).
+
+### Fixed
+- A forgotten game no longer holds back builds and tests: without input for 30 minutes it loses its priority. Joysticks count as input (#1464).
+- A python call without a script is refused; on Windows it looped forever and used up a core (#1463).
+- An old load reading is no longer reported as the current cause (#1460).
+- Web guide: it stays able to wake Claude while a step of yours is open (#1474), and in cloud threads it appears when the browser tools are there or says why not (#1470).
+- A parent session drops its "Linked" wait when you go on in the side session yourself (#1467).
+- do-run: looking for an interrupted run no longer reports an error when there is none (#1458).
+
 ## [0.471.0] — 2027-01-01
 
 ### Changed
