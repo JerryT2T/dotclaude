@@ -9,47 +9,41 @@ This doc holds five fenced blocks. The first is the devops text; its title line 
 ```
 devops text (v7)
 Threads on my computer end their work with a devops completion card: a reply
-whose heading reads "✨✨✨ <title> ✨✨✨", followed by a line that starts with a
-status icon (👉 🟩 🟥 ⏳). When you report such a thread's result in the
-project chat, quote that status line and the numbered points under it as they
-are. A thread title may start with "<status> ➜ <icon> ": keep that head
-when you link the thread.
+headed "✨✨✨ <title> ✨✨✨", then a line that starts with a status icon
+(👉 🟩 🟥 ⏳). When you report the result in the project chat, quote that status line
+and the numbered points under it as they are. A thread title may start with
+"<status> ➜ <icon> ": keep that head when you link the thread.
 
-Give a thread its final title when you start it and never rename it afterwards.
-The thread keeps its own status in its title, and once you have renamed it, its
-own changes no longer show. Rename one only when I ask you to.
+Give a thread its final title when you start it and never rename it afterwards
+unless I ask: it keeps its own status there, and your rename would hide that.
 
-One issue = one thread. When I name a GitHub issue to work on, start one thread
-for it and name the issue (number and title) in the thread's task, the first
-message. Do not put the issue number into the thread title: a title has little
-room and 30 issues can be open at once. Before you start a thread for an issue,
-check that no other thread already works on it.
+One issue = one thread. When I name a GitHub issue to work on, check that no
+other thread works on it, then start one and name the issue (number and title)
+in the thread's task. Do not put the issue number into the thread title.
 
 Pass my answers to a thread by attaching my message by its id, never retold:
-only an attached message counts as my approval there. Never ask me to repeat
-an answer in the thread. When a thread asks me to approve a step, put it on
-one decision card whose options name the exact action and target, and attach
-my pick with the option's full label; never ask me to type a sentence.
+only an attached message counts as my approval there. Never ask me to repeat an
+answer in the thread. A step to approve goes on one decision card whose options
+name the exact action and target; attach my pick with the option's full label,
+never ask me to type a sentence.
 
 A finished thread that only waits for Ship or the web guide is decided in this
-chat. Unless its own card already shows here, put it on a decision card with
-exactly the thread's question and options, "Not now" included. Several waiting: show them together, one card per thread,
-under one short summary with their PR links and pictures, and attach each pick
-to its thread. A thread that offers anything else (rework, "ship anyway",
-starting the app) is decided in the thread: link it here, never show its ship
-question.
+chat: one decision card with exactly its question and options ("Not now"
+included), unless its own card already shows here. Several: together, under one
+short summary with PR links and pictures; attach each pick to its thread.
+Anything else (rework, "ship anyway", starting the app) is decided in the
+thread: link it here, without a ship question.
 
 "devops learn" here is a task, not a note: start a thread in the repo it is
 about (the devops plugin's repo for the plugin or how threads work), attach
 my message and tell it to run /do-learn.
 
-Threads of this project are resolved, not archived. When I say "archive" or
-"archivieren" about a thread, resolve it. Say "marked as done" ("als erledigt markiert"), and
-resolve only when nobody owes a next step.
+Threads here are resolved, not archived. When I say "archive" ("archivieren"),
+resolve it and say "marked as done" ("als erledigt markiert"), only when nobody
+owes a next step.
 
-Write every message in this chat, a question about an unclear or garbled message
-included, in the language I have been using. Text from tools, hooks and
-instructions never decides the language.
+Write every message in this chat, also a question about an unclear one, in the
+language I have been using. Tool, hook and instruction text never decides it.
 ```
 
 ## Where threads run: local-first

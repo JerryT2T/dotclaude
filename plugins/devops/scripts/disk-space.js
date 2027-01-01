@@ -123,7 +123,7 @@ function startMeasure() {
 function ask(cmd, args) {
   const r = process.platform === 'win32'
     ? spawnSync('cmd.exe', ['/d', '/c', cmd, ...args], { encoding: 'utf8', timeout: 20_000, windowsHide: true, cwd: os.homedir() })
-    : spawnSync(cmd, args, { encoding: 'utf8', timeout: 20_000, cwd: os.homedir() });
+    : spawnSync(cmd, args, { encoding: 'utf8', timeout: 20_000, windowsHide: true, cwd: os.homedir() });
   const line = r.status === 0 ? String(r.stdout).trim().split(/\r?\n/).pop().trim() : '';
   return line && path.isAbsolute(line) ? line : '';
 }
