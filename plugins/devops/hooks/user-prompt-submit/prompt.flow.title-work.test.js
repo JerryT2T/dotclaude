@@ -326,3 +326,45 @@ describe("prompt.flow.title-work — title known from the transcript", () => {
     expect(run("⏳ Login")).toBe("");
   });
 });
+
+describe("a plain cloud session (#1462)", () => {
+  const SET = "mcp__claude-code-remote__set_session_title";
+  const env = (over, fn) => {
+    const keys = ["CLAUDE_CODE_REMOTE", "CLAUDE_CODE_PROJECTS_SESSION", "CLAUDE_CODE_ENTRYPOINT"];
+    const before = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+    for (const k of keys) if (over[k] === undefined) delete process.env[k]; else process.env[k] = over[k];
+    try { return fn(); } finally { for (const k of keys) if (before[k] === undefined) delete process.env[k]; else process.env[k] = before[k]; }
+  };
+  const ask = (hook, over = { CLAUDE_CODE_REMOTE: "true" }) => env(over, () => titleWorkOutput({ prompt: "fix the login", ...hook }, hook.prompt || "fix the login", tmpdir()));
+
+  test("names the remote tool and the exact title; the Desktop output is unchanged", () => {
+    const cloud = ask({ session_title: "X" });
+    expect(cloud).toContain(`${SET} {session_id:<this session's id>, title:"⏳ ➜ 🤖 X"}`);
+    expect(cloud).toContain("mcp__claude-code-remote__get_session {}");
+    expect(cloud).not.toContain("ccd_session_mgmt");
+    const local = ask({ session_title: "X" }, {});
+    expect(local).toContain('mcp__ccd_session_mgmt__set_session_title {session_id:"self", title:"⏳ ➜ 🤖 X"}');
+    expect(local).not.toContain("claude-code-remote");
+  });
+
+  test("a ship order says so, an outcome head is replaced, a marked title needs nothing", () => {
+    expect(ask({ session_title: "X", prompt: "ship it" })).toContain('"⏳ ➜ 🚀 X"');
+    expect(ask({ session_title: "🟩 ➜ 🚀 X" })).toContain('"⏳ ➜ 🤖 X"');
+    expect(ask({ session_title: "⏳ ➜ 🤖 X" })).toBe("");
+  });
+
+  test("an unknown title takes the text from get_session, or the one this session last set", () => {
+    expect(ask({})).toContain('title:"⏳ ➜ 🤖 " + the title');
+    const dir = mkdtempSync(join(tmpdir(), "cloud-title-"));
+    try {
+      const file = join(dir, "s.jsonl");
+      const call = (title) => JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", name: SET, input: { session_id: "c", title } }] } });
+      writeFileSync(file, `${call("🟩 ➜ 🚀 Old")}\n${call("👉 ➜ 📦 Newest")}\n{"type":"user","message":"${SET}"}\n`);
+      expect(ask({ transcript_path: file })).toContain('title:"⏳ ➜ 🤖 Newest"');
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  test("a session of a Claude Project stays silent: its thread title is another tool's", () => {
+    expect(ask({ session_title: "X" }, { CLAUDE_CODE_REMOTE: "true", CLAUDE_CODE_PROJECTS_SESSION: "1" })).toBe("");
+  });
+});

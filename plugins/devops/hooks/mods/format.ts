@@ -1733,6 +1733,16 @@ export function startsTypedTurn(e: { text?: string; isMeta?: unknown; origin?: {
 }
 
 /**
+ * The person's own move in THIS chat: typed, or a press on a band button (a plugin submit). Not a note from the app,
+ * another session or agent, and not a prompt of the app, a hook or a timer (`BURN_TICK: …`, `Read-back check …`). The
+ * openings follow INJECTED_PROMPT in hooks/lib/locale.js by hand: the mod bundle cannot require the CommonJS lib.
+ */
+export function isPersonPrompt(e: { text?: string; isMeta?: unknown }): boolean {
+  const t = afterHarness(e.text || '').trim()
+  return !!t && e.isMeta !== true && !/^(?:<|\[(?:Your previous response|Request interrupted|governor\b)|Another Claude session sent|Continue from where you left off|The app was quit while you were working|This session is being continued|Stop hook feedback:|Silently |Read-back check\b|Base directory for this skill:|Skill \/|(?:Background|Task) \(from the session\b|[A-Z]+(?:_[A-Z]+)+:)/.test(t)
+}
+
+/**
  * A Claude Projects thread prompt: the wake envelope or a coordinator / thread relay, also with uploads in front
  * (`@"C:\…\image.png" <wake …>`). The same envelope rules as hooks/lib/project-thread.js (WAKE_PATTERN, RELAY_PATTERN),
  * kept in step by hand: the mod bundle cannot require the CommonJS lib.

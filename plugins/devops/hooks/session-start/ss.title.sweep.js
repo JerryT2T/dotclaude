@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook ss.title.sweep
- * @version 0.5.0
+ * @version 0.6.0
  * @event SessionStart
  * @plugin devops
  * @description Fixes sidebar titles a crash or an app quit left on ⏳. A turn
@@ -30,6 +30,7 @@
  *   0.5.0 (#1375): a session that finished in a headless resume gets the title
  *   its card demanded (lib/title-pending), not Interrupted. A headless run
  *   itself never sweeps: it cannot rename, and would only mark the list as seen.
+ *   0.6.0 (#1472): a session a reboot killed gets `👉 ➜ 💻`; what it lost, it says itself (ss.lost.work).
  */
 
 require('../lib/plugin-guard');
@@ -64,7 +65,7 @@ function buildContext(stale) {
   return [
     '[ss.title.sweep] Desktop app only, once, silently, in this turn\'s first tool batch: these sessions still',
     'show ⏳ although their transcript has been idle — the app or Claude Code was closed or crashed mid-turn —',
-    'a usage limit cut their turn (👉 ➜ 🔋), they finished in a background run that could not rename them,',
+    'a reboot killed them (👉 ➜ 💻), a usage limit cut their turn (👉 ➜ 🔋), they finished in a background run that could not rename them,',
     'or they show a concept page whose bridge server is gone (🔴: resuming the session reconnects it).',
     `Call mcp__ccd_session_mgmt__list_sessions {limit: 50}; for every row with isRunning:false whose title`,
     'equals a left-hand title below, call mcp__ccd_session_mgmt__set_session_title {session_id: <its sessionId>,',

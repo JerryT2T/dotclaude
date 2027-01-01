@@ -72,3 +72,20 @@ describe("interrupted autonomous run keeps its do-run answers (D1)", () => {
     expect(run("bogus").code).toBe(1);
   });
 });
+
+describe("probe: which interrupted run waits here (#1458)", () => {
+  test("no state files → a plain no for both, exit 0", () => {
+    expect(run("probe")).toEqual({ code: 0, out: { ok: true, autonomous: false, burn: false } });
+  });
+
+  test("a resume file counts even when it cannot be read; a burn only while it is open", () => {
+    fs.writeFileSync(resumeFile(), "not json");
+    const burn = path.join(cwd, "BURN-STATE.json");
+    fs.writeFileSync(burn, JSON.stringify({ status: "finished", queue: [] }));
+    expect(run("probe").out).toMatchObject({ autonomous: true, burn: false });
+    fs.writeFileSync(burn, JSON.stringify({ status: "running", queue: [{ id: "t1", status: "pending" }] }));
+    expect(run("probe").out.burn).toBe(true);
+    fs.writeFileSync(burn, "{");
+    expect(run("probe")).toMatchObject({ code: 0, out: { burn: false } });
+  });
+});

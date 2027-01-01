@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook post.flow.title-mode
- * @version 0.2.0
+ * @version 0.3.0
  * @event PostToolUse
  * @plugin devops
  * @matcher Skill|Bash|PowerShell
@@ -30,7 +30,7 @@ require('../lib/plugin-guard');
 const { runHook } = require('../lib/hook-input');
 const { isSkillTool, normalizeSkillName } = require('../lib/skill-invocations');
 const {
-  SHIPPING_PREFIX, nextTitle, batchTitle, unbatchTitle, readCurrentTitle,
+  SHIPPING_PREFIX, BATCH_PREFIX, nextTitle, batchTitle, unbatchTitle, readCurrentTitle,
 } = require('../lib/session-title');
 
 const TAG = '[post.flow.title-mode]';
@@ -98,6 +98,16 @@ function unknownInstruction(mode) {
   return `${TAG} Title unknown here — run the get_session fallback of ${FALLBACK[mode]} (Desktop app only; skip silently elsewhere). Do not mention this to the user.`;
 }
 
+/** The same mode title in a plain cloud session, through its own rename tool (lib/cloud-title.js, #1462). */
+function cloudReply(mode, reported, hook, deps) {
+  const C = require('../lib/cloud-title');
+  const current = reported === null ? C.lastCloudTitle(hook.transcript_path) : reported;
+  const next = current === null ? null : targetFor(mode, current, { lang: sessionLang(hook, deps), cwd: hook.cwd });
+  if (current !== null && next === null) return null;
+  const head = { ship: SHIPPING_PREFIX, 'batch-on': BATCH_PREFIX, 'batch-off': '' }[mode];
+  return { context: `${TAG} Session title, once: ${current === null ? C.headCall(head) : C.setCall(next)}, in the same message as your next tool call. This replaces the title steps of ${FALLBACK[mode]}.\n${C.RULES}` };
+}
+
 /**
  * The reply for a PostToolUse payload.
  *
@@ -106,10 +116,12 @@ function unknownInstruction(mode) {
  * @returns {{context: string}|null}
  */
 function main(hook, deps = {}) {
-  if (require('../lib/environment').isCloud()) return null; // no sidebar, no session tools
+  const E = require('../lib/environment');
+  if (E.isCloudThread(hook)) return null; // the thread's own title is set elsewhere
   const mode = modeOf(hook);
   if (!mode) return null;
   const current = (deps.readTitle || readCurrentTitle)(hook.transcript_path);
+  if (E.isCloud()) return cloudReply(mode, current, hook, deps);
   if (current === null) return { context: unknownInstruction(mode) };
   const next = targetFor(mode, current, { lang: sessionLang(hook, deps), cwd: hook.cwd });
   return next === null ? null : { context: setInstruction(next, mode) };

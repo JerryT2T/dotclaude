@@ -1,7 +1,7 @@
 <!-- >>> devops (managed) >>> -->
 # Working rules (devops plugin)
 
-Written by the devops plugin (revision 5) and kept current by it. Your own text goes outside the markers.
+Written by the devops plugin (revision 6) and kept current by it. Your own text goes outside the markers.
 
 ## Branches
 - Never work on `main`, `master` or the default branch. Branch off it as `<type>/<topic>`
@@ -28,13 +28,13 @@ Written by the devops plugin (revision 5) and kept current by it. Your own text 
   end the FIRST reply with one line that it runs in the cloud. When the project instructions have no block
   "Where threads run", also ask the coordinator to start the next threads with "Work locally" on a device
   that has this repo checked out. Do the work anyway. Anywhere else, say nothing.
-- The rest needs the person's computer: push the branch, then name in the last reply the branch, what is left
-  and why it only works there, and offer "continue locally". On a yes ask the coordinator for that local
-  thread. It starts once a device is online.
+- The rest needs the person's computer: push the branch, name it in the last reply with what is left and why it
+  only works there, and offer "continue locally". On a yes ask the coordinator for it; it starts once a device is online.
 
 ## Claude Project thread without the devops plugin
-- Only when no skill named `devops:…` is loaded in this session and the prompt is a Claude Project thread
-  (a `<wake …><project …>` envelope): end the FIRST reply with one line that the devops plugin is not
-  active here and is enabled once for the claude.ai account (claude.ai > Plugins), not per project.
-  Anywhere else, say nothing.
+- Only when no skill named `devops:…` is loaded and the prompt is a Claude Project thread (`<wake …><project …>`):
+  end the FIRST reply with one line that the devops plugin is not active here and is enabled once for the
+  claude.ai account (claude.ai > Plugins), not per project. Anywhere else, say nothing.
+- Such a thread is finished and only waits for the ship: ONE decision card Ship / Not now (in the person's language) in the
+  project chat; no card tool: ask the coordinator for it. Something needs rework: no ship question, ask in the thread.
 <!-- <<< devops (managed) <<< -->

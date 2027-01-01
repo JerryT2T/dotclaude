@@ -21,7 +21,7 @@ hook or skill replaces a running `⏳ ➜ 🚀 ` with it (`{PLUGIN_ROOT}/deep-kn
 
 ## Desktop only
 
-**Both tools exist only in the Desktop app.** Deferred is not unavailable: when they sit in the deferred-tools list, load
+**Both tools exist only in the Desktop app** (cloud: next section). Deferred is not unavailable: when they sit in the deferred-tools list, load
 the set tool (fallback: both once with `ToolSearch` `select:mcp__ccd_session_mgmt__get_session,mcp__ccd_session_mgmt__set_session_title`), then call them
 (`{PLUGIN_ROOT}/deep-knowledge/mcp-deferred-tools.md`). In a terminal session, an
 unattended run, or when the call fails for any reason: skip silently — no
@@ -29,6 +29,16 @@ retry, no note to the user, no fallback. The rename is a courtesy, never a
 gate. The completion card's `[SESSION TITLE]` block replaces the prefix with
 the outcome (`🟩 ➜ 🚀 ` / `👉 ➜ 🚧 `, see Step 6; scheme: `{PLUGIN_ROOT}/deep-knowledge/session-title-scheme.md`); never restore a
 remembered title by re-typing it.
+
+## Cloud session
+
+A plain cloud session (`CLAUDE_CODE_REMOTE=true`, no Claude Project) has neither
+Desktop tool but is listed in the app like any other session. There the same
+title goes through `mcp__claude-code-remote__set_session_title {session_id, title}`;
+`mcp__claude-code-remote__get_session {}` names the id and the current title
+(#1462, `hooks/lib/cloud-title.js`). The hooks and the card's `[SESSION TITLE]`
+block name the exact call. A thread of a Claude Project uses `rename_thread`
+instead. No tool there: skip silently, as above.
 
 ## Width budget (all session titles)
 

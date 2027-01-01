@@ -74,6 +74,11 @@ as follows; `{owner}/{repo}` is filled in by `gh` from the remote (write the
 real `owner/repo` when it is not). Skip no step; a refused call is reported,
 never worked around by a merge commit or a lightweight tag.
 
+- **Who decides, and where** — work that only waits for the ship is asked on ONE
+  decision card, exactly Ship / Not now in the person's language, in the project
+  chat (no card tool: the coordinator puts it there). A tapped Ship is the order:
+  run these steps, ask nothing again. Not now: end the turn, the thread stays
+  open. Something needs rework: no ship question, ask in the thread.
 - **Push** — `git push -u origin <branch>` (a branch push works).
 - **5. PR** — `gh api -X POST repos/{owner}/{repo}/pulls -f title='type(scope): summary' -f head='<branch>' -f base='<base>' -f body='Closes #N …'`;
   the answer carries `number` and `html_url`. REST has no ready-for-review call

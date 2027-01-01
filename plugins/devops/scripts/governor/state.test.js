@@ -264,6 +264,7 @@ describe('sample.derive', () => {
     const a = { ts: 0, cores: 4, procs: [{ pid: 1, startMs: 10, cpuMs: 0, ioBytes: 0 }], sys: { disk: { num: 0, base: 0, freq: 1e7 }, pagesIn: 0 } };
     const b = { ts: 1000, cores: 4, procs: [{ pid: 1, startMs: 10, cpuMs: 2000, ioBytes: 5e6 }, { pid: 2, startMs: 900, cpuMs: 500 }], sys: { disk: { num: 1e5, base: 10, freq: 1e7 }, pagesIn: 3000 } };
     const d = derive(derive(null, a), b);
+    expect(derive(null, { ...a, fg: null, idleMs: 5 })).toMatchObject({ fg: null, idleMs: 5 });
     expect(d.procs[0].cpuPct).toBe(50);
     expect(d.procs[0].ioBps).toBe(5e6);
     expect(d.procs[1].cpuPct).toBe(0);

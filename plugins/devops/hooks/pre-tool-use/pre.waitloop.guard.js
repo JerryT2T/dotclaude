@@ -1,17 +1,20 @@
 #!/usr/bin/env node
 /**
  * @hook pre.waitloop.guard
- * @version 0.1.0
+ * @version 0.2.0
  * @event PreToolUse
  * @plugin devops
- * @matcher Bash
- * @description Block unbounded `until`/`while` wait loops and sleepless spin loops in Bash.
+ * @matcher Bash|PowerShell
+ * @description Block unbounded `until`/`while` wait loops, sleepless spin loops and `python` calls with nothing to run.
  *   They outlive their session: 9 of them polled logs for hours on 2026-11-05
  *   and only a reboot ended them. run_in_background is no exemption, because a
  *   background loop with no bound is exactly what leaked; neither is the Bash
  *   tool's timeout, which moves the call to the background instead of killing it.
- *   Matching lives in lib/wait-loop-match. The manifest's `commandFilter` keeps
- *   this module from starting at all unless the command names while or until.
+ *   Also a `python` call with no script and no input, in both shells: on Windows
+ *   it opens a prompt that never ends and spins a core (#1463).
+ *   Matching lives in lib/wait-loop-match and lib/bare-python-match. The manifest's
+ *   `commandFilter` keeps this module from starting at all unless the command
+ *   names while, until or python.
  *
  *   Bypass (only when the user explicitly wants a loop that runs until stopped):
  *   inline `DEVOPS_ALLOW_UNBOUNDED_LOOP=1` in the command, or the variable set in
@@ -39,23 +42,39 @@ function message(found) {
     + 'Inline DEVOPS_ALLOW_UNBOUNDED_LOOP=1 overrides, only when the user asked for a loop that runs until stopped.';
 }
 
+function pythonMessage(found) {
+  return `[wait-loop] Not started. Python has no script and no input here:\n${found.slice(0, 3).map((c) => `- ${c.slice(0, 120)}`).join('\n')}\n`
+    + 'On Windows that opens an interactive prompt which never ends and holds a CPU core; the tool timeout only moves it to the background.\n'
+    + "Give it something to run: python -c '…', a script file, a pipe (printf '…' | python -) or a here-doc that is not empty.\n"
+    + 'No Python call at all, only a word this check misread? Put DEVOPS_ALLOW_UNBOUNDED_LOOP=1 into the command, as a comment.';
+}
+
+const bypassed = (command) => process.env.DEVOPS_ALLOW_UNBOUNDED_LOOP === '1' || require('../lib/wait-loop-match').hasBypass(command);
+
 /**
  * @param {object} hook parsed payload
+ * @param {{platform?: string}} [opts] tests name the platform
  * @returns {{block: string}|null}
  */
-function main(hook) {
-  if (!hook || hook.tool_name !== 'Bash') return null;
+function main(hook, opts = {}) {
+  if (!hook || (hook.tool_name !== 'Bash' && hook.tool_name !== 'PowerShell')) return null;
   const command = hook.tool_input && typeof hook.tool_input.command === 'string' ? hook.tool_input.command : '';
-  if (!/\b(?:while|until)\b/.test(command)) return null;
-  const { findWaitLoops, hasBypass } = require('../lib/wait-loop-match');
-  if (process.env.DEVOPS_ALLOW_UNBOUNDED_LOOP === '1' || hasBypass(command)) return null;
+  // Elsewhere isatty() is false for the null device and Python ends at once.
+  if ((opts.platform || process.platform) === 'win32' && /\bpy(?:thon|\b)/i.test(command)) {
+    const { findBarePython } = require('../lib/bare-python-match');
+    const bare = findBarePython(command, hook.tool_name === 'PowerShell' ? 'powershell' : 'bash');
+    if (bare.length && !bypassed(command)) return { block: pythonMessage(bare) };
+  }
+  if (hook.tool_name !== 'Bash') return null;
+  if (!/\b(?:while|until)\b/.test(command) || bypassed(command)) return null;
+  const { findWaitLoops } = require('../lib/wait-loop-match');
   const found = findWaitLoops(command);
   return found.length ? { block: message(found) } : null;
 }
 
 if (require.main === module) {
   try {
-    require('../lib/hook-input').runHook(main, { event: 'PreToolUse' });
+    require('../lib/hook-input').runHook((hook) => main(hook), { event: 'PreToolUse' });
   } catch {
     // fail open
   }

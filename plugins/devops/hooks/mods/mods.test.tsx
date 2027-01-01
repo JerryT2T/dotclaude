@@ -3806,6 +3806,48 @@ test('finished card (#1343): a side session tells its parent once per outcome; n
   expect(calls.filter(c => c.tool === 'send_message')).toHaveLength(0)
 })
 
+test('linked side session (#1467): the person\'s move in its own chat reaches the parent, nobody else\'s does', async ($, on) => {
+  engine(on)
+  on('turn.start', () => ({ turnId: 't' }))
+  let heading = '👉 🚧 Ship blockiert — Freigabe fehlt'
+  on('tool.call', () => ({ result: {}, text: cardText({ ...REL, h: heading }) }))
+  let title = '🔗 👉 ➜ 📦 Kid'
+  const sent: string[] = []
+  on('mcp.call', (_: unknown, e: { tool: string; args: Record<string, unknown> }) => {
+    if (e.tool === 'send_message') sent.push(`${e.args.session_id} ${e.args.message}`)
+    return { value: { content: [{ type: 'text', text: e.tool === 'get_session' ? JSON.stringify({ sessionId: 'local_kid', title, parentSessionId: 'local_mom' }) : 'ok' }] } }
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const turn = async (text: string) => {
+    await $.turn.start({ text, turnId: `t${sent.length}-${text.length}` } as any)
+    for (let j = 0; j < 200; j++) await Promise.resolve()
+  }
+  // a note of the app, another session's message and a plain session title move nothing
+  await turn('<task-notification>x</task-notification>')
+  await turn('Another Claude session sent a message: go on')
+  await turn('Read-back check for the open page: look into its store')
+  await turn('Continue from where you left off.')
+  await $.tool.call({ tool: CARD_TOOL, summary: 'x' } as any)
+  title = '👉 ➜ 📦 Kid'
+  await turn('ship')
+  expect(sent).toEqual([])
+  // the person answers the waiting sub, and the blocked ship needs them again
+  title = '🔗 👉 ➜ 📦 Kid'
+  await turn('ship')
+  expect(sent).toHaveLength(1)
+  expect(sent[0]).toMatch(/^local_mom <side-sessions-event>Side session working again: local_kid .*Kid — /)
+  await turn('und das auch noch') // its title still waits: the parent knows already
+  expect(sent).toHaveLength(1)
+  title = '🔗 ⏳ ➜ 🚀 Kid'
+  await $.tool.call({ tool: CARD_TOOL, summary: 'x' } as any)
+  await $.tool.call({ tool: CARD_TOOL, summary: 'x' } as any) // the same card again: no second note
+  expect(sent).toHaveLength(2)
+  expect(sent[1]).toContain('Side session waits on the person: local_kid')
+  // a sub that already works gets no "working again"
+  await turn('und noch das')
+  expect(sent).toHaveLength(2)
+})
+
 test('archive button: server unreachable → the request goes out as the person\'s prompt', async ($, on) => {
   const { seen } = engine(on)
   on('tool.call', () => ({ result: {}, text: cardText(REL) }))

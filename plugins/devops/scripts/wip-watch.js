@@ -22,11 +22,15 @@
  *   own. Dedupe: notify only when a notify-worthy finding id is new compared
  *   with the last notified set; zero findings reset that set.
  *
+ *   The weekly run also measures the size per project and worktree at the
+ *   lowest priority within a time budget (scripts/disk-space.js, #1466) and says
+ *   which projects it did not reach. Sizes never notify.
+ *
  *   Runbook: deep-knowledge/wip-watch.md.
  *
  * Usage:
  *   wip-watch.js run                          scheduled entry: scan, report, notify; silent; exit 0
- *   wip-watch.js scan [--json]                scan + write report, print it; never notifies
+ *   wip-watch.js scan [--json] [--sizes]      scan + write report, print it; never notifies
  *   wip-watch.js enable [--roots a,b] [--day sun]   config + weekly job (10:00)
  *   wip-watch.js disable                      config off + remove the job
  *   wip-watch.js status
@@ -70,11 +74,11 @@ function dirOf(io) {
   return path.join(homeOf(io), '.claude', 'wip-watch');
 }
 
-/** One git call: argument array, timeout, no prompts. Never throws. */
+/** One git call: argument array, timeout, no prompts, no index refresh (its age says when a worktree was last used). Never throws. */
 function git(cwd, args) {
   const r = spawnSync('git', args, {
     cwd, encoding: 'utf8', timeout: GIT_TIMEOUT, windowsHide: true, maxBuffer: 64 * 1024 * 1024,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }, stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   return { ok: r.status === 0 && !r.error, status: r.status, out: r.stdout || '' };
 }
@@ -439,6 +443,7 @@ function run(io = {}) {
   const dir = dirOf(io);
   const reportFile = path.join(dir, 'report.json');
   writeJson(reportFile, report);
+  addSizes(report, io, reportFile);
 
   const stateFile = path.join(dir, 'state.json');
   const prev = readJson(stateFile);
@@ -465,10 +470,22 @@ function run(io = {}) {
   return { ran: true, notified: !!shown, report };
 }
 
+/** Sizes come last and may take minutes: the findings are on disk before. A failure leaves the report without them. */
+function addSizes(report, io, reportFile) {
+  try {
+    const disk = require('./disk-space');
+    if (!io.measure) disk.yieldPriority();
+    report.sizes = (io.measure || disk.measure)({ home: homeOf(io) });
+    writeJson(reportFile, report);
+  } catch { /* the findings stand on their own */ }
+}
+
 /** Scan + write the report; never notifies, never touches the dedupe state. */
-function scan(io = {}) {
+function scan(io = {}, { sizes = false } = {}) {
   const report = scanAll(io);
-  writeJson(path.join(dirOf(io), 'report.json'), report);
+  const reportFile = path.join(dirOf(io), 'report.json');
+  writeJson(reportFile, report);
+  if (sizes) addSizes(report, io, reportFile);
   return report;
 }
 
@@ -543,7 +560,7 @@ function main(argv = process.argv.slice(2), io = {}) {
     return 0;
   }
   if (cmd === 'scan') {
-    const report = scan(io);
+    const report = scan(io, { sizes: argv.includes('--sizes') });
     if (argv.includes('--json')) say(JSON.stringify(report, null, 2));
     else {
       for (const r of report.repos) {
@@ -551,6 +568,9 @@ function main(argv = process.argv.slice(2), io = {}) {
         for (const f of r.findings) say(`  [${f.suggestion.action}] ${f.kind} ${f.branch || f.worktree || f.stash || ''} — ${f.suggestion.reason}`);
       }
       if (!report.repos.length) say('nothing found');
+      const gb = (n) => `${(n / 1024 ** 3).toFixed(1)} GB`;
+      for (const p of (report.sizes || { projects: [] }).projects) say(`${gb(p.bytes)} ${p.path} (${p.worktrees.length} worktrees, build caches ${gb(p.worktrees.reduce((n, w) => n + w.caches, p.caches))})`);
+      if (report.sizes && report.sizes.notReached.length) say(`not measured in time: ${report.sizes.notReached.join(', ')}`);
     }
     return 0;
   }

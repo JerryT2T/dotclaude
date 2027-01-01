@@ -356,7 +356,9 @@ const SET_TOOL = "mcp__ccd_session_mgmt__set_session_title";
 export function currentSessionTitle(sessionId, cwd, home = undefined) {
   try {
     const T = hookRequire("lib", "session-title.js");
-    return T.readCurrentTitle(T.findTranscript(sessionId, home, cwd));
+    const file = T.findTranscript(sessionId, home, cwd);
+    const title = T.readCurrentTitle(file);
+    return title === null && process.env.CLAUDE_CODE_REMOTE === "true" ? hookRequire("lib", "cloud-title.js").lastCloudTitle(file) : title;
   } catch {
     return null;
   }
@@ -446,8 +448,7 @@ function setCall(title) {
  */
 export function titleInstruction(prefix, current = null, sub = false) {
   if (prefix === null) return "";
-  // A cloud container has no Desktop session tools and no sidebar.
-  if (process.env.CLAUDE_CODE_REMOTE === "true") return "";
+  if (process.env.CLAUDE_CODE_REMOTE === "true") return cloudTitleInstruction(prefix, current);
   if (typeof current === "string" && current.trim()) return knownTitleInstruction(prefix, current, sub);
   const list =
     `every "<status> ➜ <activity> " prefix (<activity> one emoji, or 🤖🤖🤖; also the older "<status> ➜ <activity> <Word> ┃ " and "<status> ┃ <activity> <Word> " forms) whose status icon is one of ${Object.values(S.STATUS).join(" ")} ` +
@@ -476,6 +477,36 @@ export function titleInstruction(prefix, current = null, sub = false) {
     "An input-validation error (session_id missing) is yours: resend once with session_id:\"self\". " +
     "If either tool is truly unavailable (not even deferred) or fails otherwise: skip silently — no retry, no note, no fallback. " +
     "The card stays the last output of the turn."
+  );
+}
+
+/**
+ * The same block in a plain cloud session, whose rename tool is the remote one
+ * (hooks/lib/cloud-title.js, #1462). A Claude Project session gets none here:
+ * the person sees the thread's title, not this one.
+ */
+function cloudTitleInstruction(prefix, current) {
+  if (hookRequire("lib", "environment.js").isProjectSession()) return "";
+  const C = hookRequire("lib", "cloud-title.js");
+  const known = typeof current === "string" && current.trim();
+  const callFor = (p) => {
+    if (p === null) return null;
+    if (!known) return C.headCall(p);
+    const target = targetTitle(p, current, false);
+    return target === null ? null : C.setCall(target);
+  };
+  const two = typeof prefix === "object";
+  const owned = callFor(two ? prefix.owned : prefix);
+  const other = two ? callFor(prefix.other) : owned;
+  if (owned === null && other === null) return "";
+  const leave = "leave the title (no call)";
+  return (
+    TITLE_HEADER +
+    "Once, before the card's text: " +
+    (two
+      ? `if THIS session runs the open concept page and it stays open after this turn: ${owned || leave}. Otherwise: ${other || leave}. `
+      : `${owned}. `) +
+    `${C.RULES} The card stays the last output of the turn.`
   );
 }
 

@@ -1421,7 +1421,7 @@ function buildGuideLoopReason() {
     '',
     'Never end the turn while the guide waits on the panel: a click on Weiter would sit unanswered in the overlay queue.',
     'A hidden tab is no reason to stop — keep draining; speak in chat only after sending the „Frage im Chat" step.',
-    'To end on purpose, run the pause step (`W guide pause`) or clear the guide (`W guide clear`).',
+    'To end on purpose, put the guide to sleep (recovery.md § Sleeping; `W guide pause` only where that is unavailable) or clear it (`W guide clear`).',
   ].join('\n');
 }
 

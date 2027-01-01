@@ -71,6 +71,15 @@ defaultBranch, findings:[{id, kind, branch?, worktree?, stash?, ahead, behind,
 ageDays, landed, suggestion:{action, reason}}]}], fingerprint}`). The finding
 `id` is a hash of repo + kind + ref + tip sha.
 
+The weekly run (and `scan --sizes`) adds `sizes: {projects:[{path, at, bytes,
+caches, worktrees:[{path, bytes, caches}]}], notReached:[…]}`, largest first:
+what each project and worktree takes and how much of it is rebuildable build
+cache (#1466). It is measured after the findings are written, at the lowest
+process priority and for at most 5 minutes; `notReached` names the projects it
+did not get to, which come first next time (`at` = when a size was taken). The
+sizes live in `~/.claude/disk-space.json`, which devops Home reads too. They
+never cause a notification.
+
 Notify-worthy = every finding that is not `landed` (un-landed work or broken
 state). `~/.claude/wip-watch/state.json` keeps the ids of the last notified
 set. A run notifies only when it has at least one notify-worthy finding AND at

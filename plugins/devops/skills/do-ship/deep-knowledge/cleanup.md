@@ -257,7 +257,8 @@ measurement) to a detached, low-priority worker (`ship/hygiene-worker.js`).
 The card line reads "Aufräumen läuft im Hintergrund" only when there is
 something to remove. The worker uses the same plan and safety gates and writes
 its outcome into the hygiene state (`lastAutoClean`, `damaged`, sizes), so the
-next session's orphan nudge and the cleanup page report it. At most one worker
+next session's orphan nudge and the cleanup page report it; what it freed is
+named once on the next ship's cleanup line ("letztes Mal 11.0 GB frei"). At most one worker
 runs per repo (lock `devops-hygiene-worker.lock` in the git common dir, stale
 after 30 min). `sync: true` restores the old in-process removal. The
 unlanded-work (`atRisk`) lines come from the removal plan and therefore appear

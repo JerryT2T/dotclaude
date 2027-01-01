@@ -296,6 +296,28 @@ describe('watcher tick with a fake adapter', () => {
     }
   });
 
+  it('a learned game in front without input for 30 min lets deferred work run (#1464)', async () => {
+    const Q = require('./queue');
+    fs.writeFileSync(p.learned, JSON.stringify({ 'c:/games/foo': { name: 'Foo', resources: ['cpu', 'gpu', 'disk'] } }));
+    fs.mkdirSync(p.queue, { recursive: true });
+    const game = { pid: 50, ppid: 1, name: 'g.exe', path: 'C:\\Games\\Foo\\g.exe', cmd: '', startMs: 5, cpuPct: 20, gpuPct: 60, memMB: 500 };
+    const clock = { t: 0 };
+    const adapter = createFakeAdapter({ samples: [] });
+    const w = mkWatcher(adapter, clock);
+    await w.init(null);
+    Q.save(p.queue, { id: 'q1', command: 'npx tsc --noEmit', cwd: 'C:/x', status: 'queued', created_at: 0 });
+    const tick = async (idleMs) => { adapter.samples = [{ ...sample(clock.t, [game]), fg: { pid: 50, fullscreen: true, idleMs } }]; await w.tick(); clock.t += 3000; };
+    for (let i = 0; i < 4; i++) await tick(60000);
+    expect(w.st.pressure.priority).toContain('gpu');
+    for (let i = 0; i < 4; i++) await tick(cfg().foreign.awayMs + 1);
+    expect(w.st.pressure.priority).toEqual([]);
+    expect(Q.list(p.queue).find((x) => x.id === 'q1').status).toBe('ready');
+    for (let i = 0; i < 3; i++) { adapter.samples = [{ ...sample(clock.t, [game]), fg: null, idleMs: 2 * cfg().foreign.awayMs }]; await w.tick(); clock.t += 3000; }
+    expect(w.st.pressure.priority).toEqual([]); // the lock screen took the front
+    await tick(100);
+    expect(w.st.pressure.priority).toContain('gpu');
+  });
+
   it('E/F: persists the culprit of a pressed resource and toasts a foreign hog at most once per hour', async () => {
     const clock = { t: 0 };
     writeCfg({ notify: true });

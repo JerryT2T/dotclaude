@@ -145,6 +145,7 @@ import {
   TITLE_CLAMP,
   liveBatchHeading,
   startsTypedTurn,
+  isPersonPrompt,
   isThreadPrompt,
   isThreadTool,
   threadBars,
@@ -817,16 +818,19 @@ function noteSafe(v: string): string {
  * #1272: the parent session and the display name of THIS session, read through get_session before the archive. Null on
  * any miss or error (no parent, older app): the note is a courtesy and stays silent.
  */
-async function probeParentOfSelf($: EngineInterface): Promise<{ parent: string; name: string } | null> {
+async function probeParentOfSelf($: EngineInterface): Promise<{ parent: string; name: string; title: string } | null> {
   try {
     const res = await $.mcp.call('ccd_session_mgmt', 'get_session', { session_id: 'self' })
     if (res.isError) return null
     const text = res.content.map(b => (b && typeof b === 'object' && 'text' in b ? String((b as { text: unknown }).text) : '')).join('')
     const info = JSON.parse(text) as { sessionId?: unknown; title?: unknown; parentSessionId?: unknown }
     const parent = typeof info.parentSessionId === 'string' ? info.parentSessionId.trim() : ''
-    if (!parent) return null
+    if (!parent) {
+      parentless = true
+      return null
+    }
     const name = [info.sessionId, info.title].filter((v): v is string => typeof v === 'string').map(noteSafe).filter(Boolean).join(' ')
-    return { parent, name }
+    return { parent, name, title: typeof info.title === 'string' ? info.title.trim() : '' }
   } catch {
     return null
   }
@@ -851,6 +855,33 @@ async function notifyParentOfFinish($: EngineInterface, heading: string): Promis
       session_id: parent.parent,
       message: `<side-sessions-event>Side session finished: ${parent.name || 'unnamed'} — ${outcome}</side-sessions-event>`,
     })
+  } catch {
+    /* no parent tool, older app: the note is a courtesy */
+  }
+}
+
+/** The running main turn is the person's own move in this chat: the app tells the parent only of turns the parent started. */
+let personTurn = false
+/** get_session named no parent: never asked again on a prompt (a session does not get one later). */
+let parentless = false
+
+/**
+ * #1467: the other two moves of a linked side session (`🔗` title) the person drives in its own chat. `working`: it
+ * waited on them and they answered, so the parent's `👉 ➜ 🔗` asks for nothing any more. `waiting`: that turn ended on a
+ * card that needs them again. Like the finish note it only gives the parent a turn; hooks/lib/side-sessions.js reads the
+ * fixed opening words, and the parent's head follows its whole linked state (an own step or another waiting one keeps 👉).
+ */
+async function notifyParentOfMove($: EngineInterface, move: 'working' | 'waiting', heading = ''): Promise<void> {
+  try {
+    if (parentless) return
+    const p = await probeParentOfSelf($)
+    if (!p || !/^🔗/u.test(p.title) || (move === 'working' && !/^🔗\s*👉/u.test(p.title))) return
+    const text = noteSafe(heading.replace(/^(?:👉|🟥)\s*/u, ''))
+    const key = `${move}:${text}`
+    if ((await read($, parentNoted)) === key) return
+    await update($, parentNoted, () => key)
+    const what = move === 'working' ? `Side session working again: ${p.name} — the person answered in its own chat` : `Side session waits on the person: ${p.name} — ${text}`
+    await $.mcp.call('ccd_session_mgmt', 'send_message', { session_id: p.parent, message: `<side-sessions-event>${what}</side-sessions-event>` })
   } catch {
     /* no parent tool, older app: the note is a courtesy */
   }
@@ -1867,6 +1898,8 @@ export const register: Register = on => {
       // still armed meanwhile, and a second press would queue a second merge (Codex review, 2026-11-17). Matched on the
       // text, not startsTypedTurn: the press is a plugin submit, whose origin the engine may report as 'plugin'.
       if (/^go\b/i.test((e.text || '').trim())) await update($, batchPress, p => (p === 'go' ? 'going' : p))
+      personTurn = isPersonPrompt(e as { text?: string; isMeta?: unknown })
+      if (personTurn) void notifyParentOfMove($, 'working') // read before the model's first call renames the session
       await update($, spike, s => {
         const gapMs = s.lastMainEnd ? now - s.lastMainEnd : 0
         return { ...s, armed: gapMs >= SPIKE_PAUSE_MS ? { turnId: e.turnId, gapMs } : null }
@@ -1944,6 +1977,10 @@ export const register: Register = on => {
         if (isReleaseCard(view)) await update($, released, () => ({ line: releaseLine(view.heading), at: view.at }))
         if (view.title) await update($, lastCard, () => ({ title: view.title, at: view.at }))
         if (isShippedCard(view)) await notifyParentOfFinish($, view.heading)
+        else if (/^(?:👉|🟥)/u.test(view.heading)) {
+          if (personTurn) await notifyParentOfMove($, 'waiting', view.heading)
+          else await update($, parentNoted, n => (n === 'working:' ? '' : n)) // it waits again: the next answer is news
+        }
         const text = recapCardText(view)
         if (text) {
           const at = await $.clock.now()

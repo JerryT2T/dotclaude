@@ -30,6 +30,7 @@
           { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/session-start/ss.ship.verify.js\"", "timeout": 5 },
           { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/session-start/ss.ship.resume.js\"", "timeout": 5, "early": true },
           { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/session-start/ss.run.task.js\"", "timeout": 5, "early": true },
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/session-start/ss.lost.work.js\"", "timeout": 5, "early": true },
           { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/session-start/ss.concept.resume.js\"", "timeout": 5, "early": true },
           { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/session-start/ss.title.sweep.js\"", "timeout": 5 },
           { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/session-start/ss.ci.workflows.sweep.js\"", "timeout": 5 },
@@ -225,9 +226,9 @@
       },
       {
         "hooks": [
-          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/pre-tool-use/pre.waitloop.guard.js\"", "timeout": 5, "commandFilter": "\\b(?:while|until)\\b" }
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/pre-tool-use/pre.waitloop.guard.js\"", "timeout": 5, "commandFilter": "\\b(?:while|until)\\b|\\b[Pp]ython|(?:^|[\\s;&|(\\\\/])py(?:\\.exe)?(?:\\s|$)" }
         ],
-        "matcher": "Bash"
+        "matcher": "Bash|PowerShell"
       },
       {
         "hooks": [

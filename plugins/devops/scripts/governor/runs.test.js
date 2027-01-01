@@ -274,6 +274,21 @@ describe('cli pause', () => {
 });
 
 describe('prompt.governor.resume', () => {
+  it('says once that the app with precedence is gone (#1460)', () => {
+    const before = process.env.DOTCLAUDE_GOVERNOR_HOME;
+    process.env.DOTCLAUDE_GOVERNOR_HOME = dir;
+    try {
+      const { main } = require('../../hooks/user-prompt-submit/prompt.governor.resume');
+      const ask = (o) => { S.writeState(p, { heartbeat: Date.now(), priorityBy: null, ...o }); return main({ session_id: sid, cwd: dir, prompt: 'hi' }); };
+      const sid = `s-prio-${process.pid}-${Date.now()}`;
+      expect(ask({ priorityBy: 'c:/games/foo' })).toBeNull();
+      expect(ask({ priorityBy: 'c:/games/foo' })).toBeNull();
+      expect(ask({ heartbeat: 1 })).toBeNull(); // no current reading: nothing is claimed
+      expect(ask({ priorityAt: Date.now() })).toMatch(/c:\/games\/foo has no precedence any more since \d\d:\d\d/);
+      expect(ask({})).toBeNull();
+    } finally { if (before === undefined) delete process.env.DOTCLAUDE_GOVERNOR_HOME; else process.env.DOTCLAUDE_GOVERNOR_HOME = before; }
+  });
+
   it('hands over the takeover note and names a waiting pause once', () => {
     const before = process.env.DOTCLAUDE_GOVERNOR_HOME;
     process.env.DOTCLAUDE_GOVERNOR_HOME = dir;

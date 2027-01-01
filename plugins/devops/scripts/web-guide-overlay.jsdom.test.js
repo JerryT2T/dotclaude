@@ -811,6 +811,18 @@ describe("wake ping (protocol.md § Sleeping)", () => {
     expect(a.api().state().sleeping).toBe(false);
   });
 
+  test("a question sent from the sleeping panel wakes Claude like a click (#1474)", async () => {
+    const a = page();
+    a.api().setStep(STEP, TOKEN);
+    a.api().sleep(KEY, TOKEN);
+    const field = a.shadow().querySelector(".comment input");
+    field.value = "Welche Zahlungsart?";
+    field.dispatchEvent(new a.w.Event("input"));
+    a.shadow().querySelector(".comment button").click();
+    expect(a.shadow().textContent).toContain("Claude wird geweckt");
+    expect(await a.api().wait(0, TOKEN)).toMatchObject({ type: "comment" });
+  });
+
   test("without sleep() a click never claims a wake", () => {
     const a = page();
     a.api().setStep(STEP, TOKEN);

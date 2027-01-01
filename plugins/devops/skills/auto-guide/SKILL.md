@@ -17,7 +17,7 @@ triggers:
   en: ["guide me through", "web guide", "walk me through the site", "help me set up on <site>"]
   de: ["führe mich durch", "Führ mich per Web-Guide durch", "per Web-Guide", "zeig mir auf der Website", "ich muss das auf der Website machen", "API key anlegen"]
 argument-hint: "[what has to be achieved on which website, and what must come back]"
-allowed-tools: Read, Glob, Bash(node *), AskUserQuestion, mcp__claude-in-chrome__tabs_context_mcp, mcp__claude-in-chrome__tabs_create_mcp, mcp__claude-in-chrome__navigate, mcp__claude-in-chrome__javascript_tool, mcp__claude-in-chrome__browser_batch, mcp__claude-in-chrome__read_page, mcp__claude-in-chrome__file_upload, mcp__claude-in-chrome__computer, mcp__claude-in-chrome__form_input, mcp__claude-in-chrome__find, mcp__plugin_devops_dotclaude__health_check, mcp__plugin_devops_dotclaude__get_usage, mcp__plugin_devops_dotclaude__render_completion_card
+allowed-tools: Read, Glob, Bash(node *), AskUserQuestion, WebSearch, mcp__claude-in-chrome__tabs_context_mcp, mcp__claude-in-chrome__tabs_create_mcp, mcp__claude-in-chrome__tabs_close_mcp, mcp__claude-in-chrome__navigate, mcp__claude-in-chrome__javascript_tool, mcp__claude-in-chrome__browser_batch, mcp__claude-in-chrome__read_page, mcp__claude-in-chrome__file_upload, mcp__claude-in-chrome__computer, mcp__claude-in-chrome__form_input, mcp__claude-in-chrome__find, mcp__plugin_devops_dotclaude__health_check, mcp__plugin_devops_dotclaude__get_usage, mcp__plugin_devops_dotclaude__render_completion_card
 ---
 
 # Web Guide
@@ -39,7 +39,7 @@ The Claude-in-Chrome tools are deferred in most sessions
 (`{PLUGIN_ROOT}/deep-knowledge/mcp-deferred-tools.md`). Load them in ONE call:
 
 ```
-ToolSearch: select:mcp__claude-in-chrome__tabs_context_mcp,mcp__claude-in-chrome__tabs_create_mcp,mcp__claude-in-chrome__browser_batch,mcp__claude-in-chrome__navigate,mcp__claude-in-chrome__javascript_tool,mcp__claude-in-chrome__read_page,mcp__claude-in-chrome__file_upload,mcp__claude-in-chrome__computer,mcp__claude-in-chrome__form_input,mcp__claude-in-chrome__find
+ToolSearch: select:mcp__claude-in-chrome__tabs_context_mcp,mcp__claude-in-chrome__tabs_create_mcp,mcp__claude-in-chrome__tabs_close_mcp,mcp__claude-in-chrome__browser_batch,mcp__claude-in-chrome__navigate,mcp__claude-in-chrome__javascript_tool,mcp__claude-in-chrome__read_page,mcp__claude-in-chrome__file_upload,mcp__claude-in-chrome__computer,mcp__claude-in-chrome__form_input,mcp__claude-in-chrome__find
 ```
 
 Then read the contract once: `deep-knowledge/protocol.md` (what the overlay
@@ -102,6 +102,9 @@ allows it: every stop costs them a walk back to the tab. Where a label or a page
 not certain, that is no problem in Claude's own steps, it looks when it gets there.
 The done step is not part of the plan.
 
+**A purchase** always gets a step of Claude's before the payment: search for vouchers and
+try them in the cart. Read `deep-knowledge/checkout.md` before planning such a route.
+
 Announce once in chat, then go quiet until the guide ends. Name the stops:
 
 > de: "Ich mache das auf `<site>` selbst, in deinem Edge. Dich brauche ich nur
@@ -113,10 +116,15 @@ Announce once in chat, then go quiet until the guide ends. Name the stops:
 
 ## Step 3 — Open the one tab
 
-**In a cloud session or thread** (`CLAUDE_CODE_REMOTE=true`) there is no Edge of
-the user: start a session on their computer (`start_remote_control` when
-offered, else ask the coordinator for a "Work locally" thread) with this guide's
-goal as its prompt, say so in one line and stop. Never a text click list instead.
+**In a cloud session or thread** (`CLAUDE_CODE_REMOTE=true`) what Step 0.5 loaded decides:
+
+- **No `mcp__claude-in-chrome__*` tool:** no Edge of the user. Start a session on
+  their computer (`start_remote_control` when offered, else ask the coordinator
+  for a "Work locally" thread) with this guide's goal as its prompt, say so in
+  one line and stop. Never a text click list instead.
+- **They are there:** they drive the user's real Edge, go on below. Without
+  `file_upload` the panel cannot be loaded: **before the first browser action** say
+  so in one line, then recovery.md § Without the panel replaces Steps 4 and 5.
 
 Only the Claude-in-Chrome extension in the user's Edge qualifies: the site is
 third-party and needs the user's logins. Preview is localhost-only and
@@ -175,6 +183,9 @@ command or background task keeps going and wakes the session; the panel loop
 resumes then). After the panel loop (consent in another tab, a terminal wait) the
 same holds: answer as final text before any further blocking wait. Never bury the
 answer as interim text while a wait continues.
+
+**A turn that ends while a step of the user's is open** puts the guide to sleep first
+(recovery.md § Sleeping), never a bare `guide pause`: the panel must still wake Claude.
 
 **Resuming in a new turn** (an interrupted poll, a card, a chat question,
 compaction): recovery.md § Resuming in a new turn.
@@ -326,7 +337,8 @@ portal; the user sees there where the secret is listed) — and LISTEN for `next
 
 1. If the tab is still alive and `finish` did not run: run
    `node "{PLUGIN_ROOT}/scripts/web-guide.js" payload destroy` and paste stdout
-   into `javascript_tool`. Leave the tab open — closing it is the user's call.
+   into `javascript_tool`. Leave the guide's tab open — closing it is the user's call.
+   Every other tab this session opened is closed (browser-tool-strategy.md § Edge rules 6).
 2. `node "{PLUGIN_ROOT}/scripts/web-guide.js" guide clear` (#526): clears the
    guide-active marker so `stop.flow.guard` goes back to its normal card
    requirement for this session's next turn.
@@ -344,7 +356,7 @@ portal; the user sees there where the secret is listed) — and LISTEN for `next
 | **closed** | The tab closed before the done step and recovery.md § Tab lost mid-guide could not bring it back. Clear the guide-active marker (Step 6.2) and report per Step 6.3. |
 | **aborted** | User pressed × and confirmed „Ja, abbrechen", or a tool failed twice. `destroy()` if possible, clear the guide-active marker (Step 6.2), report per Step 6.3 incl. the error. |
 | **sleeping** | 10 min without a real event: `payload sleep`, `listen --guide` in the background, end the turn with one line; the panel click wakes the session (recovery.md § Sleeping). Not an end — the guide continues on the wake. |
-| **paused** | 20 min without a real event when the guide cannot sleep, or a sleeping guide's listener timed out (24 h): show the „Guide pausiert" step, keep overlay and marker, run `W guide pause` (the stop guard otherwise blocks the turn end once, #619), report where it paused and that „weiter" in the chat resumes it (recovery.md § Ends). |
+| **paused** | 20 min without a real event when the guide cannot sleep, or a sleeping guide's listener timed out (24 h): show the „Guide pausiert" step, keep overlay and marker, run `W guide pause` (after the timeout with `--no-wake`; the stop guard otherwise blocks the turn end once, #619), report where it paused and that „weiter" in the chat resumes it (recovery.md § Ends). |
 
 ## Rules
 

@@ -171,6 +171,38 @@ describe('updatePriority', () => {
     st = P.updatePriority(st, [game({ cpuPct: 1 })], 10.1 * MIN, ctx());
     expect(st.active).toEqual({});
   });
+  describe('a game left open with nobody at the PC (#1464)', () => {
+    const KEY = 'c:/games/foo';
+    const learned = { [KEY]: { resources: ['cpu', 'gpu', 'disk'] } };
+    const at = (idleMs) => ({ pid: 50, fullscreen: true, idleMs });
+    const load = () => [game({ cpuPct: 50, gpuPct: 80 })];
+    const tick = (st, now, idleMs, o = {}) => P.updatePriority(st, load(), now, ctx({ learned, foreground: at(idleMs), ...o }));
+    const away = cfg.foreign.awayMs;
+    it('loses every claim at the limit, its own load included, and gets it back with the first input', () => {
+      let st = tick({}, 0, away - S);
+      expect(Object.keys(st.active).sort()).toEqual(['cpu', 'disk', 'gpu']);
+      st = tick(st, S, away);
+      expect(st.active).toEqual({});
+      expect(P.pressureOf(st, { over: {} }).priority).toEqual([]);
+      st = tick(st, 2 * S, 500);
+      expect(st.active.gpu).toBe(KEY);
+      expect(st.all).toBe(true);
+    });
+    it('the manual switch and alwaysPriority hold as before', () => {
+      expect(tick({}, 0, 2 * away, { manual: true }).all).toBe(true);
+      expect(tick({}, 0, 2 * away, { cfg: { ...cfg, alwaysPriority: ['games/foo'] } }).active.gpu).toBe(KEY);
+    });
+    it('stays away when another window or none is in front, the lock screen for one', () => {
+      for (const foreground of [null, { pid: 7, fullscreen: true, idleMs: 2 * away }]) {
+        const st = tick(tick({}, 0, 0), S, 0, { foreground, idleMs: 2 * away });
+        expect(st.active).toEqual({});
+      }
+      expect(tick({}, 0, 0, { foreground: null, idleMs: S }).active.gpu).toBe(KEY); // somebody is there: its load counts as before
+    });
+    it('no reading of the idle time keeps the claim', () => {
+      expect(tick({}, 0, undefined).active.gpu).toBe(KEY);
+    });
+  });
   describe('an app that exited (#1423)', () => {
     const grace = cfg.foreign.exitGraceMs;
     const learned = { 'c:/games/foo': { resources: ['cpu', 'gpu', 'disk'] } };

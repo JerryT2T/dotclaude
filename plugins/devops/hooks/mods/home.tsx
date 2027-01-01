@@ -95,6 +95,35 @@ export function foldersFrom(text: string): FolderProject[] | null {
   }
 }
 
+type DiskGroup = { name: string; bytes: number }
+type DiskDrive = { root: string; freeBytes: number; totalBytes: number; low: boolean; groups?: DiskGroup[]; measuring?: boolean }
+const DISK_GROUP: Record<string, string> = { 'worktree-caches': 'Build-Caches in Worktrees', packages: 'Paket-Caches', trash: 'Papierkorb' }
+
+/** The answer of scripts/disk-space.js, or null. */
+export function disksFrom(text: string): DiskDrive[] | null {
+  try {
+    const v = JSON.parse(text)
+    return v && Array.isArray(v.drives) ? v.drives.filter((d: DiskDrive) => d && typeof d.root === 'string' && Number.isFinite(d.freeBytes) && Number.isFinite(d.totalBytes)) : null
+  } catch {
+    return null
+  }
+}
+
+/** One line per drive that runs low (#1466): free space, then what fills it. Enough space → no line. */
+export function diskLines(drives: DiskDrive[]): string[] {
+  const gb = (n: number) => {
+    const v = n / 1024 ** 3
+    return `${v < 100 ? v.toFixed(1).replace('.', ',') : Math.round(v)} GB`
+  }
+  return drives
+    .filter(d => d.low)
+    .map(d => {
+      const groups = (d.groups ?? []).slice(0, 3).map(g => `${DISK_GROUP[g.name] ?? g.name} ${gb(g.bytes)}`)
+      if (!groups.length && d.measuring) groups.push('was ihn füllt, wird gerade gemessen')
+      return [`💾 ${d.root.replace(/\/$/, '') || '/'} nur noch ${gb(d.freeBytes)} von ${Math.round(d.totalBytes / 1024 ** 3)} GB frei`, ...groups].join(' · ')
+    })
+}
+
 /** The project picker: `near` = projects with a listed session, `more` = the machine's other folder projects. */
 export function pickerProjects(withSession: FolderProject[], folders: FolderProject[]): { near: FolderProject[]; more: FolderProject[] } {
   const have = new Set(withSession.map(p => p.path.toLowerCase()))
@@ -582,6 +611,9 @@ let cfgProject = ''
 let folders: FolderProject[] = []
 let foldersAt = 0
 let foldersLoading = false
+let disks: DiskDrive[] = []
+let disksAt = 0
+let disksLoading = false
 let cfgData: Record<string, SettingEntry> | null = null
 let cfgFor = ''
 let cfgAt = 0
@@ -737,6 +769,23 @@ function loadFolders($: EngineInterface, now: number, force = false): void {
       // the projects with a session stay pickable
     }
     foldersLoading = false
+    $.ui.invalidate('ui.render')
+  })()
+}
+
+/** Free space of the project drives. Same cache as the browser list. */
+function loadDisks($: EngineInterface, now: number, force = false): void {
+  if (disksLoading || (!force && disksAt && now - disksAt < BROWSER_FRESH_MS)) return
+  disksLoading = true
+  disksAt = now || 1
+  void (async () => {
+    try {
+      const r = await $.process.run(['node', `${$.plugin.root}/scripts/disk-space.js`, '--json'], { timeoutMs: BROWSER_TIMEOUT_MS })
+      disks = (r.exitCode === 0 ? disksFrom(String(r.stdout || '')) : null) ?? disks
+    } catch {
+      // no reading, no line
+    }
+    disksLoading = false
     $.ui.invalidate('ui.render')
   })()
 }
@@ -2539,6 +2588,7 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
   // Two sections, each naming what it counts: SITZUNGEN · alle Projekte (three summary chips) and PROJEKTE · je
   // Projekt (one row per project, this session's project first and the only one whose 🧹 is a press). One text size
   // per level: 16 px summary chips, 14 px project rows, 12 px section heads.
+  loadDisks($, now)
   const m = s.model
   const cleanBusy = busy.get(CLEANUP_KEY)
   const plural = (n: number, one: string, many: string) => (n === 1 ? one : many)
@@ -2634,6 +2684,7 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
   )
   return frame(
     s.error ? <Text key="home-error" color="#f85149">{s.error}</Text> : null,
+    ...diskLines(disks).map((t, i) => <Text key={`home-disk-${i}`} color={STATE_COLOR.waiting}>{t}</Text>),
     sessions,
     projects,
     scrim,

@@ -133,7 +133,7 @@ function reportState(report) {
 
 /**
  * The finished-turn notes in one text.
- * @returns {Array<{ id: string, title: string, state: 'done'|'waiting' }>}
+ * @returns {Array<{ id: string, title: string, state: 'done'|'waiting'|'running' }>}
  */
 function parseNotes(text) {
   const out = [];
@@ -149,7 +149,10 @@ function parseNotes(text) {
   if (text.includes('<side-sessions-event')) {
     for (const m of text.matchAll(/<side-sessions-event\b[^>]*>([\s\S]*?)(?:<\/side-sessions-event>|$)/g)) {
       const id = (m[1].match(EVENT_ID_RE) || [])[0];
-      if (id && /finished/i.test(m[1])) out.push({ id, title: '', state: reportState(m[1].replace(/^[\s\S]*?finished[^\n]*\n?/i, '')) });
+      // Fixed opening words only: the rest of the note quotes a title, which may say anything (#1467).
+      const move = /^\s*Side session (working again|waits on the person): /.exec(m[1]);
+      if (id && move) out.push({ id, title: '', state: move[1] === 'working again' ? 'running' : 'waiting' });
+      else if (id && /finished/i.test(m[1])) out.push({ id, title: '', state: reportState(m[1].replace(/^[\s\S]*?finished[^\n]*\n?/i, '')) });
     }
   }
   return out;

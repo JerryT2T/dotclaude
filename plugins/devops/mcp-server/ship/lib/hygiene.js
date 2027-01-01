@@ -38,6 +38,9 @@
  *          idle for the age above
  *          (newest of HEAD commit and the worktree's index/HEAD/log mtimes),
  *          and its HEAD landed as above — its branch goes with it.
+ *      Build caches (#1465): above `autoCleanMaxGB` an idle worktree that
+ *      stays, whatever its state, loses only its rebuildable ignored cache
+ *      folders (scripts/lib/build-caches.js); its checkout is not touched.
  *      Never touched: the default branch, main/master/HEAD/origin, the
  *      current worktree, the main checkout, any branch checked out anywhere,
  *      remote branches. Every destructive step re-checks its subject right
@@ -87,6 +90,7 @@ const { chainLanded: chainLandedShared, supersededByHead: supersededByHeadShared
 const { isParked, coveringRef } = require("../../../hooks/lib/park-register.js");
 const { clearStaleLocks } = require("../../../scripts/lib/stale-git-locks.js");
 const { safeRemoveDir, findReparsePoints } = require("../../../scripts/lib/safe-remove.js");
+const { measureTree, cacheKeepReason, clearCache } = require("../../../scripts/lib/build-caches.js");
 const { transcriptSaysThread } = require("../../../hooks/lib/project-thread.js");
 const { isAgentLeftover, pickByAgeCount } = require("../../../scripts/lib/cleanup-rule.js");
 
@@ -94,6 +98,10 @@ const DAY_MS = 86_400_000;
 const GB = 1024 ** 3;
 /** Wall-clock budget for measuring worktree sizes in one run; the cache carries the rest to the next ship. */
 export const SIZE_BUDGET_MS = 30_000;
+/** A measured size counts this long: a build in a worktree without a commit leaves no other trace. */
+const SIZE_TTL_MS = 7 * DAY_MS;
+/** A build cache is cleared only in a worktree, and only itself, untouched for this long. */
+const CACHE_IDLE_DAYS = 3;
 const GIT_TIMEOUT = 15_000;
 const NETWORK_TIMEOUT = 60_000;
 /** Per-removal ceiling — a big node_modules takes minutes on Windows; a kill mid-delete leaves an orphan. */
@@ -149,9 +157,15 @@ export { isAgentLeftover };
 const TREE_CHECK_MAX_FILES = 200;
 const LOG_KEEP = 200;
 
+/**
+ * A `git status` may rewrite the index, and the index's age says when a worktree
+ * was last worked in: without this every scan made an idle worktree look fresh (#1465).
+ */
+const READ_ENV = { ...process.env, GIT_OPTIONAL_LOCKS: "0" };
+
 function gitOut(args, cwd, timeout = GIT_TIMEOUT) {
   try {
-    return execFileSync("git", args, { windowsHide: true, cwd, encoding: "utf8", timeout, stdio: ["pipe", "pipe", "pipe"] }).trim();
+    return execFileSync("git", args, { windowsHide: true, env: READ_ENV, cwd, encoding: "utf8", timeout, stdio: ["pipe", "pipe", "pipe"] }).trim();
   } catch {
     return null;
   }
@@ -159,7 +173,7 @@ function gitOut(args, cwd, timeout = GIT_TIMEOUT) {
 
 function gitOk(args, cwd, timeout = GIT_TIMEOUT) {
   try {
-    execFileSync("git", args, { windowsHide: true, cwd, timeout, stdio: ["pipe", "pipe", "pipe"] });
+    execFileSync("git", args, { windowsHide: true, env: READ_ENV, cwd, timeout, stdio: ["pipe", "pipe", "pipe"] });
     return true;
   } catch {
     return false;
@@ -423,7 +437,7 @@ export function reachableFromMerged(cwd, merged, baseRef) {
   if (!merged || !merged.bySha || merged.bySha.size === 0) return new Set();
   const run = (args, input) => {
     try {
-      return execFileSync("git", args, { windowsHide: true,
+      return execFileSync("git", args, { windowsHide: true, env: READ_ENV,
         cwd, input, encoding: "utf8", timeout: GIT_TIMEOUT, maxBuffer: 64 * 1024 * 1024, stdio: ["pipe", "pipe", "pipe"],
       });
     } catch {
@@ -720,7 +734,7 @@ function ownClaudeFiles(wtPath, mainPath, entry) {
 function worktreeContentReason(wtPath, mainPath = null, ownLinks = false) {
   let out;
   try {
-    out = execFileSync("git", ["status", "--porcelain", "-z", "--untracked-files=all", "--ignored=matching"], { windowsHide: true,
+    out = execFileSync("git", ["status", "--porcelain", "-z", "--untracked-files=all", "--ignored=matching"], { windowsHide: true, env: READ_ENV,
       cwd: wtPath, encoding: "utf8", timeout: GIT_TIMEOUT, stdio: ["pipe", "pipe", "pipe"],
     });
   } catch {
@@ -943,16 +957,16 @@ export function dirBytes(dir, deadline, clock = Date.now) {
 }
 
 /**
- * A worktree's size: from `cache` when measured after its last activity,
- * else measured now (null once the run's size budget is spent).
+ * A worktree's size and its build caches: from `cache` when measured after its
+ * last activity, else measured now (null once the run's size budget is spent).
  */
-function worktreeBytes(u, cache, deadline, clock) {
+function worktreeSize(u, cache, deadline, clock) {
   const key = normPath(u.path);
   const hit = cache[key];
-  if (hit && typeof hit.bytes === "number" && hit.at >= u.activityMs) return hit.bytes;
-  const bytes = dirBytes(u.path, deadline, clock);
-  if (bytes !== null) cache[key] = { bytes, at: clock() };
-  return bytes;
+  if (hit && typeof hit.bytes === "number" && hit.at >= u.activityMs && hit.at > clock() - SIZE_TTL_MS) return { bytes: hit.bytes, caches: hit.caches || [] };
+  const size = measureTree(u.path, deadline, clock);
+  if (size) cache[key] = { ...size, at: clock() };
+  return size;
 }
 
 /** Heads of open PRs (branch names and commit ids), via gh; null when gh is unavailable. */
@@ -985,7 +999,7 @@ export function openHeadsFromList(all) {
 export function uncommittedCount(wtPath) {
   let out;
   try {
-    out = execFileSync("git", ["status", "--porcelain", "-z", "--untracked-files=all"], { windowsHide: true,
+    out = execFileSync("git", ["status", "--porcelain", "-z", "--untracked-files=all"], { windowsHide: true, env: READ_ENV,
       cwd: wtPath, encoding: "utf8", timeout: GIT_TIMEOUT, stdio: ["pipe", "pipe", "pipe"],
     });
   } catch {
@@ -1159,15 +1173,19 @@ export function classifyUnits(scan, io) {
  * Which leftovers the auto-clean removes, and which unlanded ones are at risk.
  * Only removable leftovers count, under three triggers (module header): age
  * (`autoCleanGateDays` / `autoCleanMinAgeDays`), count (all but the
- * `autoCleanKeepNewest` newest) and disk (kept session worktrees above
- * `autoCleanMaxGB` lose their checkout, oldest first, the branch stays).
+ * `autoCleanKeepNewest` newest) and disk. Disk measures EVERY linked worktree
+ * (#1465): above `autoCleanMaxGB`, idle ones first lose their rebuildable cache
+ * folders (`caches`, oldest first, unlanded and thread work included: no work
+ * is in them), then removable session worktrees that are above the limit by
+ * themselves lose their checkout, oldest first, the branch stays.
  * A removable sub-agent leftover obeys the same age/count rule (scripts/lib/cleanup-rule.js).
  * 0 switches the count or the disk trigger off. The at-risk check ignores
  * age: unpushed work is worth a warning on the day it is abandoned.
  * @param {{units:object[], defaultBranch:string}} scan
  * @param {{autoCleanGateDays:number, autoCleanMinAgeDays:number, autoCleanKeepNewest?:number, autoCleanMaxGB?:number}} settings
  * @param {{cwd:string, fetchMerged?:Function, projectsDir?:string|null, sizeCache?:object, sizeBudgetMs?:number, clock?:Function}} io
- * @returns {{gateOpen:boolean, reason:string|null, remove:object[], keep:object[], atRisk:object[], offline:boolean, keptBytes:number|null}}
+ *   `removableOnly: true` skips the worktrees that stay and the caches (a caller that only asks about `remove`)
+ * @returns {{gateOpen:boolean, reason:string|null, remove:object[], caches:object[], keep:object[], atRisk:object[], offline:boolean, keptBytes:number|null}}
  */
 export function planAutoClean(scan, settings, io) {
   const gate = settings.autoCleanGateDays;
@@ -1176,7 +1194,7 @@ export function planAutoClean(scan, settings, io) {
   const maxBytes = (settings.autoCleanMaxGB ?? 0) * GB;
   const expiryDays = settings.backupExpiryDays ?? BACKUP_EXPIRY_DAYS;
   if (scan.units.length === 0 && !hasBackupRefs(io.cwd) && !hasRemoteBranches(io.cwd, scan.defaultBranch)) {
-    return { gateOpen: false, reason: "no leftovers", remove: [], keep: [], atRisk: [], threadWork: [], remoteExpire: [], remoteMerged: [], remoteStale: [], offline: false, keptBytes: null };
+    return { gateOpen: false, reason: "no leftovers", remove: [], caches: [], keep: [], atRisk: [], threadWork: [], remoteExpire: [], remoteMerged: [], remoteStale: [], offline: false, keptBytes: null };
   }
   const { ctx, removable, keep: kept, atRisk, threadWork, merged, open } = classifyUnits(scan, io);
   const remote = remoteBranchPlan(ctx, open, scan.defaultBranch, settings.remoteStaleDays ?? REMOTE_STALE_DAYS, io.now ?? Date.now());
@@ -1194,30 +1212,35 @@ export function planAutoClean(scan, settings, io) {
   const { picks, newestFirst } = pickByAgeCount(removable, settings, new Set(picked.keys()));
   for (const { unit, trigger } of picks) pick(unit, trigger);
   let keptBytes = null;
+  let caches = [];
   if (maxBytes > 0) {
-    const cache = io.sizeCache || {};
     const clock = io.clock || Date.now;
     const deadline = clock() + (io.sizeBudgetMs ?? SIZE_BUDGET_MS);
+    const landed = newestFirst.filter((x) => x.kind === "worktree" && !picked.has(x.key));
+    const landedKeys = new Set(landed.map((u) => u.key));
+    const oldestFirst = scan.units.filter((u) => u.kind === "worktree" && !picked.has(u.key)).sort((a, b) => b.ageDays - a.ageDays);
+    const sizes = new Map();
+    let complete = true;
+    for (const u of [...landed, ...(io.removableOnly ? [] : oldestFirst.filter((x) => !landedKeys.has(x.key)))]) {
+      const size = worktreeSize(u, io.sizeCache || {}, deadline, clock);
+      // budget spent: the cache resumes with the next run
+      if (!size) { complete = false; break; }
+      sizes.set(u.key, { ...size });
+    }
+    const sum = [...sizes.values()].reduce((n, s) => n + s.bytes, 0);
+    // a partial sum decides nothing, unless it is above the limit already
+    if (complete || sum > maxBytes) keptBytes = sum;
+    if (!io.removableOnly && sum > maxBytes) caches = cachesToClear(oldestFirst, sizes, sum - maxBytes, maxBytes, ctx);
     let total = 0;
     let over = false;
-    for (const u of newestFirst.filter((x) => x.kind === "worktree" && !picked.has(x.key))) {
-      if (over) {
-        pick(u, "disk", { keepBranch: true });
-        continue;
-      }
-      const bytes = worktreeBytes(u, cache, deadline, clock);
-      // budget spent: decide nothing on a partial sum, the cache resumes next ship
-      if (bytes === null) {
-        total = null;
-        break;
-      }
-      total += bytes;
-      if (total > maxBytes) {
-        over = true;
-        pick(u, "disk", { keepBranch: true });
-      }
+    for (const u of landed) {
+      const size = sizes.get(u.key);
+      if (!over && !size) break;
+      total += over ? 0 : size.bytes;
+      over = over || total > maxBytes;
+      if (over) pick(u, "disk", { keepBranch: true });
     }
-    keptBytes = total;
+    caches = caches.filter((c) => !picked.has(c.key)); // the whole checkout goes
   }
 
   const remove = scan.units.filter((u) => picked.has(u.key)).map((u) => picked.get(u.key));
@@ -1228,10 +1251,12 @@ export function planAutoClean(scan, settings, io) {
       ? "worktree sizes still being measured"
       : `${(keptBytes / GB).toFixed(1)} of at most ${settings.autoCleanMaxGB} GB`);
   }
+  const gateOpen = remove.length > 0 || caches.length > 0 || remoteExpire.length > 0 || remote.merged.length > 0;
   return {
-    gateOpen: remove.length > 0 || remoteExpire.length > 0 || remote.merged.length > 0,
-    reason: remove.length > 0 || remoteExpire.length > 0 || remote.merged.length > 0 ? null : `nothing to remove: ${rules.join(", ")}`,
+    gateOpen,
+    reason: gateOpen ? null : `nothing to remove: ${rules.join(", ")}`,
     remove,
+    caches,
     keep,
     atRisk,
     threadWork,
@@ -1242,6 +1267,32 @@ export function planAutoClean(scan, settings, io) {
     keptBytes,
   };
 }
+
+/**
+ * The build caches that bring the sum back under the limit: oldest worktree
+ * first, its largest cache first. Lowers `bytes` in `sizes` by what goes.
+ */
+function cachesToClear(oldestFirst, sizes, excess, maxBytes, ctx) {
+  const out = [];
+  for (const u of oldestFirst) {
+    const size = sizes.get(u.key);
+    if (excess <= 0) break;
+    if (!size || u.locked || u.ageDays < CACHE_IDLE_DAYS) continue;
+    // not worth a rebuild: hard links into a store free next to nothing
+    const worth = size.caches.filter((c) => c.bytes > maxBytes / 1000).sort((a, b) => b.bytes - a.bytes);
+    if (!worth.length || hasLiveSession(u.path, ctx.projectsDir, ctx.now) || hasMovedSession(u.path, ctx.mainPath, ctx.projectsDir, ctx.now)) continue;
+    for (const c of worth) {
+      if (excess <= 0) break;
+      if (cacheKeepReason(u.path, c.rel, cacheChecks(ctx.now, ctx.paths, ctx.current))) continue;
+      out.push({ kind: "cache", key: u.key, path: u.path, branch: u.branch || null, rel: c.rel, bytes: c.bytes });
+      size.bytes -= c.bytes;
+      excess -= c.bytes;
+    }
+  }
+  return out;
+}
+
+const cacheChecks = (now, paths, current) => ({ now, idleMs: CACHE_IDLE_DAYS * DAY_MS, checkouts: [...(paths || []), current] });
 
 /** Landed safety refs on origin (backup, rescue, salvage, parked, wip) are deleted after this many days. */
 export const BACKUP_EXPIRY_DAYS = 14;
@@ -1501,6 +1552,16 @@ export function executeAutoClean(plan, scan, {
       else branchGone(u.branch, u.head);
     }
   }
+  const registered = (plan.caches || []).length ? listWorktrees(cwd) || [] : [];
+  for (const c of plan.caches || []) {
+    const entry = registered.find((w) => normPath(w.path) === normPath(c.path));
+    const why = deadline - now() <= 0 ? "time-budget"
+      : !entry || entry.locked || normPath(c.path) === scan.current ? "worktree-changed"
+        : hasLiveSession(c.path, projectsDir) || hasMovedSession(c.path, scan.main || null, projectsDir) ? "live-session"
+          : clearCache(c.path, c.rel, cacheChecks(now(), registered.map((w) => w.path), scan.current));
+    if (why) skipped.push({ kind: "cache", path: c.path, branch: c.branch, name: c.rel, reason: why });
+    else removed.push({ kind: "cache", path: c.path, branch: c.branch, name: c.rel, bytes: c.bytes });
+  }
   for (const u of plan.remove.filter((x) => x.kind === "branch")) {
     if (u.archive) {
       const a = archiveTip(u, cwd, date, remotes);
@@ -1651,6 +1712,15 @@ export function findStalePrs(prs, o) {
   return out;
 }
 
+const cachesCleared = (n, de) => (de ? `${plural(n, "Build-Cache", "Build-Caches")} geleert` : `${plural(n, "build cache", "build caches")} cleared`);
+
+/** What the previous background run freed: its worker has no card of its own. */
+function lastFreed(last, de) {
+  if (!last || !(last.freedBytes >= 0.1 * GB)) return "";
+  const what = last.caches ? ` (${cachesCleared(last.caches, de)})` : "";
+  return ` · ${de ? "letztes Mal" : "last time"} ${(last.freedBytes / GB).toFixed(1)} GB ${de ? "frei" : "freed"}${what}`;
+}
+
 /**
  * Ready-made card lines: a `tests` entry for a cleanup that ran, an `open`
  * item for the nudge — `{ text, reply }`, so the card's „Nachbessern"
@@ -1663,12 +1733,13 @@ export function cardLines(result, lang = "de") {
   if (ac && ac.deferred && ac.running) {
     out.tests = {
       method: de ? "Aufräumen (auto)" : "Cleanup (auto)",
-      result: de ? "läuft im Hintergrund" : "running in the background",
+      result: (de ? "läuft im Hintergrund" : "running in the background") + lastFreed(ac.last, de),
     };
   } else if (ac && ac.ran) {
     const b = ac.removed.filter((x) => x.kind === "branch").length;
     const w = ac.removed.filter((x) => x.kind === "worktree").length;
     const r = ac.removed.filter((x) => x.kind === "remote").length;
+    const c = ac.removed.filter((x) => x.kind === "cache").length;
     const parts = [];
     if (b) parts.push(de ? plural(b, "Branch", "Branches") : plural(b, "branch", "branches"));
     if (w) parts.push(de ? plural(w, "Worktree", "Worktrees") : plural(w, "worktree", "worktrees"));
@@ -1677,6 +1748,7 @@ export function cardLines(result, lang = "de") {
       ? `${parts.join(" · ")} ${de ? "entfernt" : "removed"}`
       : (de ? "nichts entfernt" : "nothing removed");
     const arch = ac.removed.filter((x) => x.archived).length;
+    if (c) text = `${parts.length ? `${text} · ` : ""}${cachesCleared(c, de)}`;
     if (arch) text += de ? ` · ${arch} als archive/-Tag gesichert` : ` · ${arch} kept as archive/ tag`;
     if (ac.freedBytes >= 0.1 * GB) text += ` · ${(ac.freedBytes / GB).toFixed(1)} GB ${de ? "frei" : "freed"}`;
     if (ac.skipped.length) text += de ? ` · ${ac.skipped.length} übersprungen` : ` · ${ac.skipped.length} skipped`;
@@ -1841,6 +1913,14 @@ export function runHygiene(p) {
         result.autoClean.reason = "deferred — worker already running";
         result.autoClean.running = true;
       } else {
+        const last = repo.lastAutoClean;
+        if (last && last.freedBytes && !last.told) {
+          result.autoClean.last = { freedBytes: last.freedBytes, caches: last.caches || 0 };
+          // written before the worker starts: afterwards the file is the worker's
+          repo.lastAutoClean = { ...last, told: true };
+          state.repos[key] = repo;
+          writeState(statePath, state);
+        }
         const job = { cwd, stateKey: key, settings, statePath: p.statePath || null };
         result.autoClean.running = (p.spawnWorker || startHygieneWorker)(job) === true;
       }
@@ -1875,12 +1955,12 @@ export function runHygiene(p) {
       result.autoClean.ran = true;
       result.autoClean.removed = done.removed;
       result.autoClean.freedBytes = done.removed
-        .filter((x) => x.kind === "worktree")
-        .reduce((sum, x) => sum + ((sizeCache[normPath(x.path)] || {}).bytes || 0), 0);
-      for (const x of done.removed) if (x.kind === "worktree") delete repo.sizes?.[normPath(x.path)];
+        .reduce((sum, x) => sum + (x.kind === "cache" ? x.bytes : x.kind === "worktree" ? (sizeCache[normPath(x.path)] || {}).bytes || 0 : 0), 0);
+      // a cleared cache changes the size of a worktree that stays: measured again next time
+      for (const x of done.removed) if (x.kind === "worktree" || x.kind === "cache") delete repo.sizes?.[normPath(x.path)];
       result.autoClean.skipped = done.skipped;
       repo.damaged = openDamage(repo, done.skipped.filter((x) => x.orphan).map((x) => x.orphan), now);
-      repo.lastAutoClean = { at: new Date(now).toISOString(), removed: done.removed.slice(0, LOG_KEEP) };
+      repo.lastAutoClean = { at: new Date(now).toISOString(), removed: done.removed.slice(0, LOG_KEEP), freedBytes: result.autoClean.freedBytes, caches: done.removed.filter((x) => x.kind === "cache").length };
       dirty = true;
       scan = scanRepo(cwd, now) || scan;
       result.leftover = scan.units.length;

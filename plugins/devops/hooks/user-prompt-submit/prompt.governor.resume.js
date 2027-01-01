@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @hook prompt.governor.resume
- * @version 0.3.0
+ * @version 0.4.0
  * @event UserPromptSubmit
  * @plugin devops
  * @description Tells the session when deferred heavy commands can run again.
@@ -17,6 +17,8 @@
  *   Before that it ends a headless run of this session that still works (a window left open gets no
  *   SessionStart) and hands Claude the note on what that run did (runs.js, #1428). A pause of this
  *   session that still waits is named once, so work continued by hand drops it.
+ *   Says in words when the app with precedence changed since this session's last
+ *   prompt, so an answer never blames one that is gone (#1460).
  *   Silent and fail-open when disabled or nothing is ready.
  */
 
@@ -75,6 +77,18 @@ function main(hook) {
     Q.save(p.queue, { ...e, mentioned: true });
     out.push(`[governor] Your pause ${e.id} still waits (${e.note}). Doing that work now → node "${cli}" unpause ${e.id}, else the session is continued again later.`);
   }
+  if (!headless && sessionId) try {
+    const { isFresh, priorityNote } = require('../../scripts/governor/reading');
+    const st = S.readState(p);
+    if (isFresh(st, now, cfg.admission.staleMs)) {
+      const file = require('../lib/session-id').sessionFile('dotclaude-devops-governor-priority-told', sessionId);
+      const told = S.readJson(file, null);
+      const by = st.priorityBy || null;
+      const note = priorityNote(told ? told.app : undefined, st);
+      if (!told || told.app !== by) S.writeJson(file, { app: by });
+      if (note) out.push(note);
+    }
+  } catch { /* fail open */ }
   const ready = Q.readyFor(Q.list(p.queue), now, cfg, { cwd, sessionId, liveSessions });
   if (!ready.length) return out.length ? out.join('\n\n') : null;
   const lines = ready.map((e) => {

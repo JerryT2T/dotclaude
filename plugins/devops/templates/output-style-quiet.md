@@ -47,7 +47,8 @@ Speak only when:
 5. **Work the user expects is now waiting or takes much longer than you said**
    (tests held back by the load guard or a game, a limit, a long scan, an extra
    step you added) — say it once, when the wait starts: what it waits for, what
-   continues by itself, whether the user must do anything. A checklist entry
+   continues by itself, whether the user must do anything. A load cause only
+   from a reading of this turn (`governor status`), else "unverified". A checklist entry
    does not count, it notifies no one. Silent again until that changes; a retry
    that is held back again is no change.
 

@@ -309,6 +309,8 @@ const CONCEPT_OFFLINE_PREFIX = prefixOf('concept-offline');
 const INTERRUPTED_PREFIX = prefixOf('interrupted');
 /** A usage limit stopped the session: set by the paused card, the mod band and ss.title.sweep. */
 const LIMIT_PREFIX = prefixOf('paused-usage-reset');
+/** The computer went down: set by the paused card and, for a session a reboot killed, by ss.title.sweep. */
+const REBOOT_PREFIX = prefixOf('paused-reboot');
 
 /** Every single-icon prefix older versions set — still stripped (R4). */
 const LEGACY_PREFIXES = Object.freeze([
@@ -761,6 +763,7 @@ module.exports = {
   CONCEPT_OFFLINE_PREFIX,
   INTERRUPTED_PREFIX,
   LIMIT_PREFIX,
+  REBOOT_PREFIX,
   LEGACY_PREFIXES,
   LEGACY,
   KNOWN_PREFIXES,

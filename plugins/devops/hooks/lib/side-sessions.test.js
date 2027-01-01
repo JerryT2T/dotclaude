@@ -78,6 +78,17 @@ describe("scanLinkedSessions", () => {
     expect(P.scanLinkedSessions(jl(...start("[devops:handoff]", [wait, userText(note("Doku", ID, "Erledigt."))])))).toEqual([]);
   });
 
+  test("the person's moves in the sub's own chat: working again, waits again (#1467)", () => {
+    const ev = (t) => userText(`<side-sessions-event>${t}</side-sessions-event>`);
+    const wait = userText(note("Doku", ID, "Soll ich die Migration trotzdem ausführen?"));
+    const again = ev(`Side session working again: ${ID} 🔗 👉 ➜ 📦 finished waits on the person: Doku — the person answered in its own chat`);
+    const state = (...notes) => P.scanLinkedSessions(jl(...start("[devops:handoff]", notes))).map((s) => s.state);
+    expect(state(wait, again)).toEqual(["running"]);
+    expect(state(wait, again, ev(`Side session waits on the person: ${ID} 🔗 ⏳ ➜ 🚀 Doku — 🚧 Ship blockiert`))).toEqual(["waiting"]);
+    expect(state(wait, again, ev(`Side session finished: ${ID} Doku — 🚀 Released Alpha`))).toEqual([]);
+    expect(S.isSideSessionTurn(again.message.content)).toBe(true);
+  });
+
   test("notes for other ids do not close it; content-array text blocks work", () => {
     const other = { type: "user", message: { role: "user", content: [{ type: "text", text: note("Y", ID2, "done") }] } };
     expect(P.scanLinkedSessions(jl(...start("[devops:handoff]", [other])))).toHaveLength(1);

@@ -62,7 +62,7 @@ const SCHEMA = Object.freeze({
     }),
     autoCleanMaxGB: Object.freeze({
       type: 'integer', default: 10, min: 0, max: 100000,
-      doc: 'Kept landed session worktrees above this many GB lose their checkout, oldest first; the branch stays (0 = off).',
+      doc: 'All worktrees together above this many GB: idle ones lose their build caches (node_modules, target, Unity Library), then landed session worktrees above it their checkout, oldest first; branches and work stay (0 = off).',
     }),
     remoteStaleDays: Object.freeze({
       type: 'integer', default: 14, min: 1, max: 3650,
@@ -245,6 +245,12 @@ const SCHEMA = Object.freeze({
     busyProcesses: Object.freeze({
       type: 'list', default: Object.freeze([]), globalOnly: true,
       doc: 'Comma-separated process-name or command-line fragments (case-insensitive). While one runs, an autonomous run does not power the PC off (waits up to 6 h, then leaves it on). Lock files in %LOCALAPPDATA%\\dotclaude\\busy\\*.lock holding a live PID count too.',
+    }),
+  }),
+  disk: Object.freeze({
+    minFreeGB: Object.freeze({
+      type: 'integer', default: 20, min: 0, max: 100000, globalOnly: true,
+      doc: 'devops Home shows a line when a drive that holds projects has less than this many GB free, with what fills it (0 = off; scripts/disk-space.js).',
     }),
   }),
   wipWatch: Object.freeze({

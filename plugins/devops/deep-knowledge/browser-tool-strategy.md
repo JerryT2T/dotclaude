@@ -54,8 +54,9 @@ Playwright. Fall through silently — no "extension not connected" message.
 Set `$BROWSER_TOOL` to `pane`, `chrome-mcp` or `playwright` (the value `preview`
 from older skills means `pane`). None responds → show the block below and abort
 the browser part of the task. **Cloud container** (`CLAUDE_CODE_REMOTE=true`) is the exception: none of
-the three is needed, run `node "{PLUGIN_ROOT}/scripts/ui-check.js" <url|file>` and report it as checked
-headless. **Never** fall back to computer-use for a page
+the three is needed for a UI check, run `node "{PLUGIN_ROOT}/scripts/ui-check.js" <url|file>` and report it as checked
+headless. `mcp__claude-in-chrome__*` tools offered there drive the user's real Edge: for a task on a website of theirs
+(`auto-guide` Step 3), under the Edge rules below. **Never** fall back to computer-use for a page
 that has a DOM: browsers are read-only tier in computer-use.
 
 ```
@@ -130,6 +131,11 @@ that window.
    tabs, or re-probe after a 1–2 s jitter.
 5. **`tabId` is a number** — coerce a parsed one (`Number($TAB_ID)`) before any
    call; a string fails MCP validation.
+6. **Close what is no longer needed.** The task moves to another site, or a tab has
+   done its job: `tabs_close_mcp` it in the same step. At a hand-over and at the end
+   only the tab the user goes on in is left. Only tabs this session created: one the
+   user opened, or may have, stays open. A tab with something unfinished in it
+   (a filled form, a cart still wanted) is not closed silently: name it and leave it.
 
 ## Guards — every tool
 

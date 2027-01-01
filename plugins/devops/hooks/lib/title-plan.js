@@ -205,7 +205,36 @@ function instruction(prefix = WORK_PREFIX, { machine = false, sent = null } = {}
  *   `firstPrompt`: no transcript yet; `fresh`: isFreshSession of the transcript.
  * @returns {{ context: string, sessionTitle: string|null }} `context` '' = nothing to do.
  */
-function titlePlan({ prompt, current, firstPrompt, fresh, resumesShip = false, batchArmed, knownSub = false, burn, repeat = false, tables = null }) {
+function titlePlan(input) {
+  return input.cloud ? cloudPlan(input) : desktopPlan(input);
+}
+
+/**
+ * The plan of a plain cloud session (lib/cloud-title.js): the same heads through
+ * the remote rename tool. No question head there, nothing would take it back.
+ */
+function cloudPlan({ prompt, current, firstPrompt, resumesShip = false, batchArmed, burn, repeat = false }) {
+  const { RULES, setCall, headCall } = require('./cloud-title');
+  const machine = isMachineTurn(prompt);
+  const prefix = burnPrefix(prefixOf(prompt, resumesShip), burn);
+  const next = current === null ? null : nextTitle(current, { prefix, machine, batchArmed, burn });
+  if (current === null ? machine : next === null) return { context: '', table: null, sessionTitle: null };
+  const topic = firstPrompt && !machine && !isSubSessionBrief(prompt);
+  return {
+    context: [
+      `${CLOUD_HEAD} ${next === null ? headCall(prefix) : setCall(next)}, in the same message as another tool call of this turn.`,
+      ...(topic ? [topicLine()] : []),
+      ...(repeat ? [] : [RULES]),
+    ].join('\n'),
+    table: null,
+    sessionTitle: null,
+  };
+}
+
+/** Opening of the cloud instruction (prompt.flow.title-work records by it that the rules went out). */
+const CLOUD_HEAD = '[prompt.flow.title-work] Session title, once:';
+
+function desktopPlan({ prompt, current, firstPrompt, fresh, resumesShip = false, batchArmed, knownSub = false, burn, repeat = false, tables = null }) {
   // `burn` (title-scheme 3.2): true while this session's burn is open → 🔥 in place of ⏳.
   const prefix = burnPrefix(prefixOf(prompt, resumesShip), burn);
   const machine = isMachineTurn(prompt);
@@ -283,4 +312,4 @@ function replyOf(plan) {
   return JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: plan.context, sessionTitle: plan.sessionTitle } });
 }
 
-module.exports = { DIRECT_HEAD, titlePlan, threadTitlePlan, threadInstruction, earlyTitleOf, replyOf, prefixOf, topicLine, directInstruction, freshInstruction, instruction, questionLine, SUB_SESSION_BRIEF };
+module.exports = { DIRECT_HEAD, CLOUD_HEAD, titlePlan, threadTitlePlan, threadInstruction, earlyTitleOf, replyOf, prefixOf, topicLine, directInstruction, freshInstruction, instruction, questionLine, SUB_SESSION_BRIEF };
