@@ -23,7 +23,7 @@ import { claudeIgnoreCheck, touchesIgnorePolicy } from "../lib/claude-ignore.js"
 import { cloudRulesStep } from "../lib/cloud-rules.js";
 import { scanWorkflows } from "../lib/workflow-hygiene.js";
 import { quotaKey, repoKey, readRecord, describeRecord } from "../lib/ci-quota.js";
-import { pauseWorkflows, sweepOverdue, unrecordedDisabled, pausedLine, resumedLine, handDisabledLine } from "../lib/ci-workflow-guard.js";
+import { pauseWorkflows, sweepOverdue, unrecordedDisabled, pausedLine, notPausedLine, resumedLine, handDisabledLine } from "../lib/ci-workflow-guard.js";
 import { createPR, findExistingPR } from "../lib/github.js";
 import { createRequire } from "node:module";
 
@@ -677,9 +677,12 @@ export async function handler(params) {
       const repo = repoKey(cwd);
       if (rec?.decision?.value === "skip-checks" && repo) {
         const p = pauseWorkflows(repo, { until: rec.resetAt, cwd });
-        if (p.disabled) {
-          workflowGuard.paused = { repo, count: p.total, until: rec.resetAt };
-          warnings.push(pausedLine(repo, p.total, rec.resetAt));
+        if (p.disabled || p.skipped === "already-disabled") {
+          const until = p.until || rec.resetAt;
+          workflowGuard.paused = { repo, count: p.total, until };
+          warnings.push(pausedLine(repo, p.total, until));
+        } else if (p.skipped === "cloud") {
+          warnings.push(notPausedLine(repo, rec.resetAt));
         }
         if (p.errors.length) {
           workflowGuard.pauseErrors = p.errors;

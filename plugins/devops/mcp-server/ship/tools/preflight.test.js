@@ -475,6 +475,19 @@ describe("ship_preflight — #949 pause doomed workflows", () => {
     expect(result.ready).toBe(true);
   });
 
+  test("a later ship names what is still off; a cloud ship says that nothing was paused (#1486)", async () => {
+    quotaLib.recordBlock("o");
+    quotaLib.setDecision("o", "skip-checks");
+    guardLib.pauseWorkflows.mockReturnValue({ disabled: 0, total: 2, errors: [], skipped: "already-disabled", until: "2026-11-01" });
+    const later = await handler({ cwd: CWD });
+    expect(later.workflowGuard.paused).toEqual({ repo: "o/r", count: 2, until: "2026-11-01" });
+    expect(later.warnings).toContain("2 Workflows in o/r bis 2026-11-01 deaktiviert (Minutenlimit)");
+    guardLib.pauseWorkflows.mockReturnValue({ disabled: 0, total: 0, errors: [], skipped: "cloud" });
+    const cloud = await handler({ cwd: CWD });
+    expect(cloud.workflowGuard).toBeNull();
+    expect(cloud.warnings.some((w) => /^Cloud-Sitzung: Workflows in o\/r bleiben an/.test(w))).toBe(true);
+  });
+
   test("no block, no decision or a wait decision: nothing is paused", async () => {
     await handler({ cwd: CWD });
     quotaLib.recordBlock("o");
