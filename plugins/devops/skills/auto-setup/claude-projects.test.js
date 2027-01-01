@@ -11,9 +11,9 @@ const STEP = SKILL.split("## Step 6 — Claude Projects")[1].split("## Step 7")[
 const TEXT = SNIPPET.match(/```\n([\s\S]*?)\n```/)[1];
 
 describe("auto-setup § Claude Projects (D4)", () => {
-  test("the guide has the step before the wrap-up and counts six questions", () => {
+  test("the guide has the step before the wrap-up and counts seven questions", () => {
     expect(SKILL).toMatch(/## Step 6 — Claude Projects[\s\S]*## Step 7 — Wrap up/);
-    expect(SKILL).toContain("six short questions");
+    expect(SKILL).toContain("seven short questions");
   });
 
   test("the step points to the one source and does not copy the text", () => {

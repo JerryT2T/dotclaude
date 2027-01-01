@@ -88,6 +88,16 @@ const SCHEMA = Object.freeze({
       doc: 'Completion card: "full" (default) = result, checks, budget and decision; "minimal" = title, a pointer to the chat text above, what waits for you, and the buttons. The answer is then written as chat text (for reading aloud). A card always ends the work. Also in the devops Home pane (Einstellungen).',
     }),
   }),
+  // What devops writes by itself into files of the person (hooks/lib/auto-changes.js).
+  autoChanges: Object.freeze(Object.fromEntries([
+    ['permissions', 'Permission rule in ~/.claude/settings.json that lets Claude write its own concept files without asking.'],
+    ['statusline', 'Status line in ~/.claude/settings.json, when none is set; it keeps the usage figures current.'],
+    ['thinkingDisplay', 'Setting in ~/.claude/settings.json that shows Claude\'s texts in full instead of as a summary.'],
+    ['gitignore', 'Managed block for Claude\'s runtime files in the .gitignore of a repo, and .claude/rules/devops.md in a new repo.'],
+  ].map(([key, doc]) => [key, Object.freeze({
+    type: 'enum', values: Object.freeze(['ask', 'yes', 'no']), default: 'ask', globalOnly: true,
+    doc: `${doc} "yes" = made without a word, "no" = never, "ask" (no answer yet) = ${key === 'gitignore' ? 'offered, not made' : 'made and named once'}.`,
+  })]))),
   concept: Object.freeze({
     roundAgent: Object.freeze({
       type: 'boolean', default: true,

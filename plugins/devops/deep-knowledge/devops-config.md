@@ -146,6 +146,20 @@ worktrees, worktrees outside `.claude/worktrees/`, the current worktree, the
 default branch, remote branches. Those stay for the cleanup page ("branch
 cleanup" / "branches aufräumen" — the auto-cleanup skill).
 
+### `autoChanges` — what devops writes into your files by itself (global only)
+
+Each `ask` (default, no answer yet), `yes` (made without a word) or `no` (never). Asked in the setup guide (Step 5b).
+
+| Key | What is written | Without an answer |
+|---|---|---|
+| `permissions` | a rule in `~/.claude/settings.json` that lets Claude write its own concept files | made, named once |
+| `statusline` | `statusLine` in `~/.claude/settings.json`, only when none is set; feeds the usage figures | made, named once |
+| `thinkingDisplay` | `env.CLAUDE_CODE_THINKING_DISPLAY_UPDATES=0` in `~/.claude/settings.json` | made, named once |
+| `gitignore` | the managed block in a repo's `.gitignore`, and `.claude/rules/devops.md` in a repo without a commit | offered once per clone; the block goes into `.git/info/exclude` |
+
+`node "{PLUGIN_ROOT}/scripts/devops-changes.js" show` lists what is there, `undo <id|all>` takes it back and stores `no`.
+"Lass die Finger von meiner .gitignore" → `autoChanges.gitignore no`.
+
 ### `concept` — the auto-concept round loop
 
 | Key | Default | Meaning |

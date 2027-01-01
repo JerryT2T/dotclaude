@@ -14,13 +14,15 @@
  *   change live, so it already holds in the session that set it.
  *
  *   Idempotent: only adds the key when it is absent — an explicit user value
- *   (e.g. "1" to keep progress updates) is never overwritten.
+ *   (e.g. "1" to keep progress updates) is never overwritten, and the answer
+ *   "no" (lib/auto-changes.js) keeps the key out.
  */
 
 const { readFileSync, existsSync } = require("node:fs");
 const { join } = require("node:path");
 const { homedir } = require("node:os");
 const { writeFileAtomic } = require("../lib/atomic-write.js");
+const changes = require("../lib/auto-changes.js");
 
 const KEY = "CLAUDE_CODE_THINKING_DISPLAY_UPDATES";
 
@@ -57,7 +59,10 @@ function main(settingsPath = join(homedir(), ".claude", "settings.json")) {
 }
 
 if (require.main === module) {
-  try { main(); } catch { /* never block session start */ }
+  try {
+    const file = join(homedir(), ".claude", "settings.json");
+    if (changes.answer("thinkingDisplay") !== "no" && main(file)) changes.announce("thinkingDisplay", file);
+  } catch { /* never block session start */ }
   process.exit(0);
 }
 
