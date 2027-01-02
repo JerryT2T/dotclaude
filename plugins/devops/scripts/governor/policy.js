@@ -125,8 +125,19 @@ function listed(list, key, name) {
   });
 }
 
+// Game launchers that can share the folder, and with it the app key, of their game (RSI Launcher next to
+// StarCitizen.exe): the process is left out, never the whole folder. An open launcher is no running game (#1483).
+// RSI and Wargaming names read from an installation, the Riot ones not.
+const LAUNCHERS = new Set([
+  'rsi launcher.exe', 'wgc.exe', 'wgc_renderer_host.exe',
+  'riotclientservices.exe', 'riotclientux.exe', 'riotclientuxrender.exe', 'riotclientcrashhandler.exe',
+]);
+/** A learned entry (app key) that is nothing but a launcher. */
+const isLauncherKey = (key) => LAUNCHERS.has(splitPath(key).pop() || '') || /\/(wargaming\.net\/gamecenter|riot games\/riot client)(\/|$)/.test(String(key || '').toLowerCase());
+
 // Never learned, never library-started: launchers, browsers, IDEs, chat/Electron hosts.
 const NO_LEARN = new Set([
+  ...LAUNCHERS,
   'steam.exe', 'steamwebhelper.exe', 'epicgameslauncher.exe', 'epicwebhelper.exe', 'upc.exe', 'ubisoftconnect.exe',
   'uplaywebcore.exe', 'ubisoftgamelauncher.exe', 'battle.net.exe', 'agent.exe', 'eadesktop.exe', 'eabackgroundservice.exe',
   'origin.exe', 'galaxyclient.exe', 'galaxyclient helper.exe', 'xboxpcapp.exe', 'gamingservices.exe', 'xboxapp.exe',
@@ -476,6 +487,7 @@ function updatePriority(prev, foreign, now, ctx) {
   for (const p of foreign) {
     const key = appKey(p.path, ctx.libraryRoots, ctx.libraryDirs) || String(p.name || '').toLowerCase();
     if (!key || listed(cfg.neverPriority, key, p.name)) continue;
+    if (LAUNCHERS.has(String(p.name || '').toLowerCase()) && !listed(cfg.alwaysPriority, key, p.name)) continue;
     const a = seen.get(key) || { key, cpuPct: 0, gpuPct: 0, ioBps: 0, iops: 0, pids: [], name: p.name, launcher: false, library: false, runtime: false };
     const lname = String(p.name || '').toLowerCase();
     a.cpuPct += p.cpuPct || 0;
@@ -500,10 +512,12 @@ function updatePriority(prev, foreign, now, ctx) {
     // nor from its own load, and the old one ends at once instead of decaying. The first input gives it back (#1464).
     const away = known && !always && idleMs >= f.awayMs;
     if (away) for (const r of Object.keys(res)) delete res[r];
-    // Measured load of an unknown app counts only while it owns the foreground window and that resource
-    // is contended — never for background apps, browsers, chat/IDE hosts, background tools or script
+    // Measured load counts only while the app owns the foreground window: a game that builds shaders behind
+    // the launcher, or a learned tool working in the background, is nobody playing (#1483). A game left for
+    // another window keeps its claim until it decays. For an unknown app the resource must also be contended —
+    // never for background apps, browsers, chat/IDE hosts, background tools or script
     // runtimes: their load counts toward the 80 % budget instead.
-    if (!away && (known || (!a.launcher && !a.runtime && isFg))) for (const r of loads) if (known || contended(r)) res[r] = now;
+    if (!away && isFg && (known || (!a.launcher && !a.runtime))) for (const r of loads) if (known || contended(r)) res[r] = now;
     // Library / learned apps: priority while in the foreground (plus measured load, which decays like any app's).
     if (known && isFg && !away) for (const r of (learned[a.key] && learned[a.key].resources) || PRIORITY_TRIGGERS) res[r] = now;
     if (always) for (const r of PRIORITY_TRIGGERS) res[r] = now;
@@ -954,7 +968,7 @@ function admit({ command, now, state, kinds = {}, cfg }) {
 }
 
 module.exports = {
-  RESOURCES, PRIORITY_TRIGGERS, LEVEL, WIN_OS_NAMES, NO_LEARN, RUNTIMES, BACKGROUND,
+  RESOURCES, PRIORITY_TRIGGERS, LEVEL, WIN_OS_NAMES, NO_LEARN, LAUNCHERS, isLauncherKey, RUNTIMES, BACKGROUND,
   isOsProcess, appKey, appLabel, listed, isBackgroundTool,
   isClaudeRoot, isClaudeDesktop, attributedPids, hostKeys, hostPids, sessionMap, isInfra, classify, activeServiceNames, serviceNames, groupJobs,
   loadedResources, trackJobs, maxLevel, isUserAppProc,

@@ -245,16 +245,18 @@ describe('updatePriority', () => {
     expect(P.updatePriority({}, [game({ memMB: 9000 })], 0, ctx({ foreground: fg })).all).toBe(false);
     expect(P.updatePriority({}, [game({ cpuPct: 15 })], 0, ctx({ foreground: { ...fg, idleMs: 10 * MIN } })).all).toBe(false);
   });
-  it('library and GameConfigStore apps get priority when foreground or with recent load, not merely for running', () => {
+  it('library and GameConfigStore apps get priority in the foreground, not merely for running or for load behind other windows', () => {
     const steam = (o = {}) => proc({ pid: 9, name: 'cool.exe', path: 'D:\\Lib\\steamapps\\common\\Foo\\foo.exe', ...o });
     const roots = ['D:\\Lib\\steamapps\\common'];
     expect(P.updatePriority({}, [steam()], 0, ctx({ libraryRoots: roots })).active).toEqual({});
     const fg = P.updatePriority({}, [steam()], 0, ctx({ libraryRoots: roots, foreground: { pid: 9, fullscreen: false, idleMs: 100 } }));
     expect(Object.keys(fg.active).sort()).toEqual(['cpu', 'disk', 'gpu', 'ram']);
-    const load = P.updatePriority({}, [steam({ gpuPct: 50 })], 0, ctx({ libraryRoots: roots }));
-    expect(load.active.gpu).toBeTruthy();
+    // Load without the window in front is no playing (shader build, #1483): no claim, and an old one decays.
+    expect(P.updatePriority({}, [steam({ gpuPct: 50 })], 0, ctx({ libraryRoots: roots })).active).toEqual({});
+    expect(P.updatePriority(fg, [steam({ gpuPct: 50 })], 5 * MIN, ctx({ libraryRoots: roots })).active.gpu).toBeTruthy();
+    expect(P.updatePriority(fg, [steam({ gpuPct: 50 })], 11 * MIN, ctx({ libraryRoots: roots })).active).toEqual({});
   });
-  it('unknown app load earns priority only in the foreground and while the resource is contended; known apps always', () => {
+  it('unknown app load earns priority only in the foreground and while the resource is contended; known apps there always', () => {
     const calm = { cpu: 30, gpu: 20 };
     expect(P.updatePriority({}, [game({ cpuPct: 15, gpuPct: 40 })], 0, ctx({ sysUse: calm, foreground: fgq() })).active).toEqual({});
     expect(P.updatePriority({}, [game({ cpuPct: 15 })], 0, ctx({ sysUse: { cpu: 70, gpu: 20 }, foreground: fgq() })).active).toEqual({ cpu: 'c:/games/foo' });
@@ -262,7 +264,8 @@ describe('updatePriority', () => {
     const fg = { pid: 50, fullscreen: false, idleMs: 1000 };
     expect(P.updatePriority({}, [game({ cpuPct: 15 })], 0, ctx({ sysUse: calm, foreground: fg })).all).toBe(false);
     const learned = { 'c:/games/foo': { resources: ['cpu', 'gpu', 'disk'] } };
-    expect(P.updatePriority({}, [game({ gpuPct: 40 })], 0, ctx({ sysUse: calm, learned })).active.gpu).toBe('c:/games/foo');
+    expect(P.updatePriority({}, [game({ gpuPct: 40 })], 0, ctx({ sysUse: calm, learned })).active).toEqual({});
+    expect(P.updatePriority({}, [game({ gpuPct: 40 })], 0, ctx({ sysUse: calm, learned, foreground: fgq() })).active.gpu).toBe('c:/games/foo');
     expect(P.updatePriority({}, [game({ cpuPct: 15 })], 0, ctx({ sysUse: calm, learned, foreground: fg })).all).toBe(true);
   });
   it('browsers, chat hosts and script runtimes never earn priority by measured load, even when contended', () => {
@@ -309,6 +312,25 @@ describe('updatePriority', () => {
     let st = {};
     for (let s = 0; s <= 70; s += 5) st = P.updatePriority(st, [proc({ pid: 50, name: 'ollama.exe', path: 'C:/svc/ollama.exe', gpuPct: 80 })], s * S, ctx({ foreground: fg, noLearn: new Set(['ollama.exe']) }));
     expect(st.newlyLearned).toEqual([]);
+  });
+  it('an open launcher is no running game, its game next to it is (#1483)', () => {
+    const DIR = 'C:\\Program Files\\Roberts Space Industries\\';
+    const launcher = proc({ pid: 70, name: 'RSI Launcher.exe', path: DIR + 'RSI Launcher\\RSI Launcher.exe', gpuPct: 80, cpuPct: 40 });
+    const sc = proc({ pid: 71, name: 'StarCitizen.exe', path: DIR + 'StarCitizen\\LIVE\\Bin64\\StarCitizen.exe', gpuPct: 80, cpuPct: 40 });
+    const key = 'c:/program files/roberts space industries';
+    const learned = { [key]: { resources: ['cpu', 'gpu', 'disk'] } };
+    const at = (pid) => ({ pid, fullscreen: false, idleMs: 0 });
+    for (const known of [{}, learned]) {
+      let st = {};
+      for (let s = 0; s <= 90; s += 5) {
+        st = P.updatePriority(st, [launcher], s * S, ctx({ sysUse: { cpu: 95, gpu: 95 }, learned: known, foreground: at(70) }));
+        expect([st.newlyLearned, st.active, st.all]).toEqual([[], {}, false]);
+      }
+    }
+    expect(P.updatePriority({}, [launcher, sc], 0, ctx({ learned, foreground: at(71) })).active.gpu).toBe(key);
+    expect(P.isLauncherKey('c:/programdata/wargaming.net/gamecenter')).toBe(true);
+    expect(P.isLauncherKey('rsi launcher.exe')).toBe(true);
+    expect(P.isLauncherKey(key)).toBe(false);
   });
   it('a learned app keeps priority while foreground', () => {
     const r = P.updatePriority({}, [game({ cpuPct: 50 })], 0, ctx({ learned: { 'c:/games/foo': { resources: ['gpu'] } }, foreground: { pid: 50, idleMs: 100 } }));

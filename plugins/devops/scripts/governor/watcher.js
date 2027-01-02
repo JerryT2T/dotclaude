@@ -429,6 +429,12 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
 
     st.budget = budget;
     const learned = { ...reader.readJson(p.learned, {}) };
+    const launchers = Object.keys(learned).filter(P.isLauncherKey);
+    if (launchers.length) {
+      for (const key of launchers) delete learned[key];
+      S.writeJson(p.learned, learned);
+      ev('unlearned', { apps: launchers });
+    }
     const foreign = procs.filter((x) => classes.get(x.pid) === 'foreign');
     const fg = sm.fg && classes.get(sm.fg.pid) === 'foreign' ? sm.fg : null;
     const beforePrio = new Set(st.pressure.priority);

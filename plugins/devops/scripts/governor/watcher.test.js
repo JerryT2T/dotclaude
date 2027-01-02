@@ -318,6 +318,22 @@ describe('watcher tick with a fake adapter', () => {
     expect(w.st.pressure.priority).toContain('gpu');
   });
 
+  it('a learned launcher is dropped, and an open one lets deferred work run (#1483)', async () => {
+    const Q = require('./queue');
+    fs.writeFileSync(p.learned, JSON.stringify({ 'c:/programdata/wargaming.net/gamecenter': { name: 'gamecenter', resources: ['cpu', 'gpu', 'disk'] }, 'c:/games/foo': { name: 'Foo', resources: ['gpu'] } }));
+    fs.mkdirSync(p.queue, { recursive: true });
+    const wgc = { pid: 50, ppid: 1, name: 'wgc.exe', path: 'C:\\ProgramData\\Wargaming.net\\GameCenter\\wgc.exe', cmd: '', startMs: 5, cpuPct: 5, gpuPct: 60, memMB: 500 };
+    const clock = { t: 0 };
+    const adapter = createFakeAdapter({ samples: [] });
+    const w = mkWatcher(adapter, clock);
+    await w.init(null);
+    Q.save(p.queue, { id: 'q1', command: 'npx tsc --noEmit', cwd: 'C:/x', status: 'queued', created_at: 0 });
+    for (let i = 0; i < 25; i++) { adapter.samples = [{ ...sample(clock.t, [wgc]), fg: { pid: 50, fullscreen: false, idleMs: 100 } }]; await w.tick(); clock.t += 3000; }
+    expect(w.st.pressure.priority).toEqual([]);
+    expect(Q.list(p.queue).find((x) => x.id === 'q1').status).toBe('ready');
+    expect(Object.keys(JSON.parse(fs.readFileSync(p.learned, 'utf8')))).toEqual(['c:/games/foo']);
+  });
+
   it('E/F: persists the culprit of a pressed resource and toasts a foreign hog at most once per hour', async () => {
     const clock = { t: 0 };
     writeCfg({ notify: true });

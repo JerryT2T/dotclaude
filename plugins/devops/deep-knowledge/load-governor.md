@@ -103,12 +103,15 @@ run below normal priority (Flow 5a). Concept:
      counts only while it owns the foreground window and the system uses
      ≥ `foreign.contendPct` (60 %) of that resource (disk: while pressed);
      all resources while it is the interactive foreground app; game-library,
-     learned and `alwaysPriority` apps by measured load or while in the
-     foreground, until nobody has touched the PC for `foreign.awayMs`
+     and learned apps while in the foreground (`alwaysPriority` always),
+     until nobody has touched the PC for `foreign.awayMs`
      (30 min, whatever window is in front; the first key, mouse or game
      controller input gives it back, #1464);
-     manual switch. A background app's load never earns priority
-     — it counts toward the budget instead. Never: browsers, chat/IDE hosts,
+     manual switch. A background app's load never earns priority, a game's or a
+     learned tool's neither (shaders built behind a launcher, an uploader at work,
+     #1483) — it counts toward the budget instead. Never: **game launchers** (RSI
+     Launcher, Wargaming Game Center and Riot Client as single processes, since they
+     can share the folder of their game; `LAUNCHERS`), browsers, chat/IDE hosts,
      script runtimes (node/python …) and **background tools** — `git` and
      everything under `Program Files\Git`, OneDrive / OneDrive.Sync.Service,
      7-Zip, the search indexer, Defender, every exe whose name contains
@@ -419,6 +422,13 @@ disk (`scripts/governor/log.js`):
   release reasons, gate decisions and defers, top disk users, error counts —
   top 10 per list.
 
+## "Is a game running?"
+
+Claude asks the governor: `node <plugin>/scripts/governor/cli.js status` → `pressure.priority` / `priorityBy`.
+Never a look at the process list: an open launcher (Steam, RSI, Wargaming, Epic …) is no running game, and a game
+process without its window in front may only be building shaders. Nobody is told "you are playing" from a process
+name. Claude waits for a shader build like for any other load and never ends a game or launcher process.
+
 ## Learning rules
 
 Learned priority is earned only by a **foreground** app showing **GPU (3D)**
@@ -426,8 +436,9 @@ load, after 60 s (15 s fullscreen). CPU-only load, background apps, launchers
 (Steam/Epic/Ubisoft/EA/GOG/Xbox…), browsers, IDEs, chat/Electron hosts,
 background tools, host processes and Claude-driven services (Ollama,
 AnythingLLM) are never learned. Library and
-GameConfigStore apps get priority while in the foreground or with recent
-measured load, not merely for running. RAM is never a priority trigger — it is
+GameConfigStore apps get priority while in the foreground, not merely for
+running or for load behind other windows. A learned entry that is only a launcher is
+dropped at the next scan (event `unlearned`). RAM is never a priority trigger — it is
 only a system-pressure signal of the 80 % rule.
 
 ## Limits (v1)
