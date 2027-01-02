@@ -78,6 +78,8 @@ is not an end either — the limits are the job.
      `leftover` present → the queue was not empty: `order` are tasks from the
      user's prompt or backlog selection, `proposals` came from a round. The
      burn ends the search for work, never the user's order — step 6.
+     `held` instead: the week target was an upper limit, those tasks are
+     listed in the report and not built.
    - `stop` — the run was closed before (`reason: "finished"`): a leftover
      cron or a late agent. Nothing to do, no second `state finish`; delete
      leftover crons as in step 5 and end the turn.
@@ -111,7 +113,9 @@ is not an end either — the limits are the job.
    and `state integration` refuse them unless the session itself is on that
    branch; otherwise `main` is reached only by shipping, which is the
    caller's decision (Step 7). A task that cannot be made green → `B state fail <id>
-   --reason=…` (or `requeue` when the cause is external). Then gate again.
+   --reason=…` (or `requeue` when the cause is external). Then gate again:
+   its `weekLine` (the week now and at the start) goes into the progress line
+   of every landing, word for word, in a thread into the checklist.
    **Remove after merge** — once the merge is verified (sub tip is an
    ancestor of the integration branch, worktree clean) the next step is
    `node "{PLUGIN_ROOT}/scripts/integration-check.js" --integration
