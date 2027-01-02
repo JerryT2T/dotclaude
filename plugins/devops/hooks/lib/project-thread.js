@@ -579,9 +579,9 @@ function renameCall(title) {
   return `${RENAME_TOOL} {title:${JSON.stringify(title)}}`;
 }
 
-/** The rename call when the hook does not know the thread's title: the model does. */
+/** The rename call when the hook does not know the thread's title: the model does, or asks for it (#1479: unsure of it, three turns skipped the rename). */
 function renameCallUnknown(prefix) {
-  return `${RENAME_TOOL} {title:${JSON.stringify(prefix)} + <this thread's current title, without a leading "<status> ➜ <activity> " head (older: "<status> ➜ <activity> <Word> ┃ ")>}`;
+  return `${RENAME_TOOL} {title:${JSON.stringify(prefix)} + <this thread's current title, without a leading "<status> ➜ <activity> " head (older: "<status> ➜ <activity> <Word> ┃ ")>} (title not in your context: mcp__hearthbot__list_threads returns it, one call)`;
 }
 
 /** The title of a `rename_thread` call in one transcript line, or undefined. */
@@ -603,13 +603,27 @@ function renamedTitleOf(line) {
 
 /**
  * The title on record in `~/.claude/devops-band/` (hooks/mods/thread.ts): the
- * mod renames the thread by itself, and the transcript shows none of that.
- * @returns {{ title: string, at: number }|null}
+ * mod renames the thread by itself, and the transcript shows none of that. The
+ * model's own renames are recorded there too (`recordTitle`): in a long
+ * transcript they lie further back than `TAIL_BYTES`.
  */
+const titleFile = (transcriptPath, home) =>
+  path.join(home, '.claude', 'devops-band', `thread-title-${path.basename(transcriptPath, '.jsonl').replace(/[^\w.-]/g, '_')}.json`);
+
+/** Note the title a `rename_thread` call just set. Best effort. */
+function recordTitle(transcriptPath, title, home = os.homedir()) {
+  if (!transcriptPath || typeof title !== 'string' || !title.trim()) return;
+  try {
+    const file = titleFile(transcriptPath, home);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ title, at: Date.now() }));
+  } catch { /* the transcript's tail still knows the recent ones */ }
+}
+
+/** @returns {{ title: string, at: number }|null} */
 function modTitle(transcriptPath, home = os.homedir()) {
   try {
-    const sid = path.basename(transcriptPath, '.jsonl').replace(/[^\w.-]/g, '_');
-    const v = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'devops-band', `thread-title-${sid}.json`), 'utf8'));
+    const v = JSON.parse(fs.readFileSync(titleFile(transcriptPath, home), 'utf8'));
     return v && typeof v.title === 'string' && v.title.trim() && typeof v.at === 'number' ? v : null;
   } catch {
     return null;
@@ -732,5 +746,6 @@ module.exports = {
   renameCall,
   renameCallUnknown,
   lastThreadTitle,
+  recordTitle,
   checklistComplete,
 };

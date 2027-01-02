@@ -99,9 +99,9 @@ export function releasedPrefix(channel, { promoted = false, mandatory = false } 
 
 /** `pause.reason` values the paused title names (#583); `user` and an
  *  unknown reason read `👉 ➜ ✋ `. */
-export const PAUSE_REASONS = Object.freeze(["restart", "reboot", "usage-reset", "user"]);
+export const PAUSE_REASONS = Object.freeze(["restart", "reboot", "usage-reset", "user", "thread"]);
 
-/** `👉 ➜ 🔌 ` — the paused prefix per reason. */
+/** `👉 ➜ 🔌 ` — the paused prefix per reason (`thread`: `⏳ ➜ 🔗 `, the rest runs in another thread). */
 export function pausedPrefix(reason) {
   return S.prefixOf(S.pausedState(reason));
 }

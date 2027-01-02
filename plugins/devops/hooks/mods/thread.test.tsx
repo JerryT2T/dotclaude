@@ -214,6 +214,16 @@ test('open steps: a paused head the model set, and a card, both stand', async ($
   expect(thread().at(-1)?.args.title).toBe('👉 ➜ 📦 Mods')
 })
 
+test('a thread that waits for another one keeps ⏳ ➜ 🔗, with and without open steps (#1479)', async ($, on) => {
+  const { thread } = engine(on, { title: '⏳ ➜ 🤖 Mods' })
+  await startThread($)
+  await $.tool.call({ tool: 'mcp__hearthbot__rename_thread', title: '⏳ ➜ 🔗 Mods' } as any)
+  await end($)
+  await $.tool.call({ tool: CHECKLIST, text: '○ b' } as any)
+  await end($)
+  expect(thread()).toEqual([])
+})
+
 test('prompt: a refused rename changes nothing', async ($, on) => {
   const ask = ASK('⏳ ➜ 🤖 Mods')
   const { files } = engine(on, { title: '👉 ➜ 📦 Mods', context: [ask], fail: ['rename_thread'] })

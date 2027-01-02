@@ -187,7 +187,7 @@ import { HOME_PANE, homeClosed, renderHome, toggleHome } from './home'
 import type { HomeCtx } from './home'
 import { readOptState, switchOff, switchOn } from './optout'
 import { SESSION_LIST_DENY, SESSION_LIST_TOOL, sessionListUnbounded } from './checks'
-import { backgroundTaskId, hasOpenStep, pausedTitle, resumedTitle, postedCardResult, unconfirmedCardResult, postThreadCard, recordThreadTitle, renameThread, statusOf, threadCardFrom, threadTitle, titleRequest, withStatus, withText } from './thread'
+import { backgroundTaskId, hasOpenStep, pausedTitle, resumedTitle, postedCardResult, unconfirmedCardResult, postThreadCard, recordThreadTitle, renameThread, statusOf, threadCardFrom, threadTitle, titleRequest, waitsForThread, withStatus, withText } from './thread'
 import type { OptScope, OptState } from './optout'
 
 /** The switch popup: OFF form while devops is on (session / project / cancel), ON form while it is off. */
@@ -1667,7 +1667,7 @@ async function giveTitleBack($: EngineInterface, limit: boolean): Promise<void> 
   if ((before === null && !stepsOpen) || (await read($, card)) !== null) return
   if (Object.keys(await read($, shells)).length > 0 || (await read($, agents)).some(a => typeof a.endedAt !== 'number')) return
   const now = await threadTitle($)
-  if (statusOf(now) !== '⏳') return
+  if (statusOf(now) !== '⏳' || waitsForThread(now)) return
   const paused = stepsOpen ? pausedTitle(now, limit ? '🔋' : '✋') : null
   const target = paused ?? (statusOf(before) !== '⏳' ? before : null)
   if (target && (await renameThread($, target)) && paused) pausedByMod = paused

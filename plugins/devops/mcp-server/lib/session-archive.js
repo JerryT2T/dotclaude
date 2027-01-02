@@ -102,6 +102,8 @@ export function archiveDecision(params, deps) {
  * @returns {{ resolve: boolean, reason: string }}
  */
 export function resolveDecision(params, deps) {
+  // A thread that waits for another one is not finished (#1479).
+  if (params.variant === "paused" && params.pause && params.pause.reason === "thread") return { resolve: false, reason: "other-thread" };
   const { archive, reason } = archiveDecision(params, { ...deps, desktop: true });
   return { resolve: archive, reason };
 }
@@ -123,6 +125,7 @@ export function resolveInstruction({ resolve, reason }) {
 
 /** Why a thread stays open, per `archiveDecision` reason, as the continuation of "bleibt offen, weil: " / "stays open because: ". */
 const THREAD_WAITS = {
+  "other-thread": { de: "der Rest in einem anderen Thread läuft", en: "the rest runs in another thread" },
   "not-merged": { de: "der Branch noch nicht gemergt ist", en: "the branch is not merged yet" },
   "not-pushed": { de: "der Stand noch nicht gepusht ist", en: "the work is not pushed yet" },
   kept: { de: "der Worktree bewusst behalten wird", en: "the worktree is deliberately kept" },

@@ -143,6 +143,11 @@ export function withStatus(title: string | null | undefined, glyph: string): str
   return `${m[1] || ''}${glyph}${m[3]}${m[4]}`
 }
 
+/** `⏳ ➜ 🔗 X`: the thread's own part is done, the rest runs in another one (#1479). That head stays when the turn ends. */
+export function waitsForThread(title: string | null | undefined): boolean {
+  return /^(🔗\s+)?⏳\s*➜\s*🔗\s/u.test(title || '')
+}
+
 export function statusOf(title: string | null | undefined): string | null {
   return HEAD_RE.exec(title || '')?.[2] ?? null
 }

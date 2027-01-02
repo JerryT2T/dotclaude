@@ -217,6 +217,12 @@ describe("session-archive — the thread counterpart", () => {
     expect(resolveInstruction(d)).toMatch(/Leave the thread open/);
   });
 
+  test("a thread whose rest runs in another one stays open (#1479)", () => {
+    const d = resolveDecision({ variant: "paused", pause: { reason: "thread" } }, {});
+    expect(d).toEqual({ resolve: false, reason: "other-thread" });
+    expect(resolveInstruction(d)).toContain("Leave the thread open");
+  });
+
   test("any other card leaves the call to the model, only for ended work", () => {
     const text = resolveInstruction(resolveDecision(shipped({ variant: "analysis" }), deps()));
     expect(text).toContain("only when the work has ended");

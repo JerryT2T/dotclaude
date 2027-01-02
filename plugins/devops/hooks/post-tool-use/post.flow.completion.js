@@ -828,7 +828,9 @@ const THREAD_REPLY_KEY = 'threadReplyHinted';
  * The card went out with it → the turn is over. A reply without the card while
  * the thread title still says Claude works → once per prompt the exact renames
  * for the case that the turn ends here: the paused head while work is open (a
- * bare title reads as finished, #1418), the plain title when nothing is. No
+ * bare title reads as finished, #1418), `⏳ ➜ 🔗` while the rest runs in another
+ * thread (#1479), the plain title when nothing is. That middle case is named
+ * under a plain or unknown title too: such a thread looks finished. No
  * Stop hook can correct a title there, and a stale ⏳ on an idle thread misleads.
  */
 function threadReplyLines(hook, toolName) {
@@ -841,21 +843,31 @@ function threadReplyLines(hook, toolName) {
   const titles = guardedRequire('../lib/session-title');
   const title = projectThread.lastThreadTitle(hook.transcript_path);
   const kind = title ? titles.classify(title) : 'plain';
-  if (kind !== 'work' && kind !== 'shipping' && kind !== 'process') return [];
-  const plain = titles.stripPrefixes(title).trim();
-  if (!plain) return [];
   const scheme = guardedRequire('../lib/title-scheme');
+  const linked = scheme.prefixOf('linked');
+  const headed = kind === 'work' || kind === 'shipping' || kind === 'process';
+  if ((!headed && kind !== 'plain') || (title && title.startsWith(linked))) return [];
+  const plain = title ? titles.stripPrefixes(title).trim() : '';
+  if (title && !plain) return [];
   const paused = (state) => scheme.carrySubMark(title, scheme.prefixOf(state) + plain);
   const icon = (state) => scheme.prefixOf(state).trim().split(' ').pop();
   const turnState = guardedRequire('../lib/turn-state');
   const id = currentPromptId(hook) || '-';
   if (turnState.get(hook.session_id, THREAD_REPLY_KEY) === id) return [];
   try { turnState.set(hook.session_id, THREAD_REPLY_KEY, id); } catch { /* best effort — may repeat once */ }
+  const elsewhere = title ? projectThread.renameCall(scheme.carrySubMark(title, linked + plain)) : projectThread.renameCallUnknown(linked);
+  if (!headed) {
+    return [
+      '[completion-flow] Project thread: a reply without the completion card under a title without a status. ' +
+      `Only when your own part is done and the rest now runs in ANOTHER thread → ${elsewhere} now, and do not resolve this thread. Anything else → leave the title.`,
+    ];
+  }
   return [
     '[completion-flow] Project thread: a reply without the completion card, and the title still says ⏳. ' +
     'More work this turn, or: Background work of yours still runs (tests, an agent, a waiter) and nothing is asked of the person → leave the title. ' +
     'The turn ends here with work still open (paused, an open step, a question waiting) → ' +
     `${projectThread.renameCall(paused('paused-user'))} now; the reason replaces ✋: ${icon('paused-usage-reset')} usage limit, ${icon('paused-restart')} restart, ${icon('paused-reboot')} reboot. ` +
+    `Your own part is done and the rest runs in ANOTHER thread (nothing for the person to do) → ${elsewhere} now, and do not resolve this thread. ` +
     `It ends here and nothing is open → ${projectThread.renameCall(plain)} now.`,
   ];
 }
@@ -1374,6 +1386,10 @@ function main(hook) {
 
   // A hearthbot call marks the session as a Claude Projects thread (lib/project-thread.js).
   const threadMode = projectThread.threadMode(hook, { deep: true });
+  const answer = hook.tool_response;
+  if (toolName === projectThread.RENAME_TOOL && !(answer && (answer.isError === true || answer.is_error === true))) {
+    projectThread.recordTitle(hook.transcript_path, hook.tool_input && hook.tool_input.title);
+  }
   const { lines, cardContract } = completionCardLines(hook, toolName, isCodeEdit, editCount, scheduledTask, firstOfTurn, threadMode);
   appendIssueStatusInstruction(hook, lines, cardContract);
   return contextOf(lines);

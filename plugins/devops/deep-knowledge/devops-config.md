@@ -300,10 +300,9 @@ Runbook: `deep-knowledge/home-backup.md`.
 
 Lock-file convention: a job may instead write its PID into
 `%LOCALAPPDATA%\dotclaude\busy\<job>.lock`; a lock whose PID is alive counts
-as busy, a dead PID is ignored (stale). The OS fail-safe timer
-(`shutdown /t`, Step 5.0) stays unconditional — it is cancelled before the
-busy wait so it cannot cut the job, but a wedged run is still powered off by
-the watchdog unless the busy check reports a job.
+as busy, a dead PID is ignored (stale). A wedged run is still
+powered off by the watchdog unless the busy check reports a job; a run that
+still makes progress is not (`scripts/autonomous-progress.js`, #1487).
 
 ### `wipWatch` — weekly WIP watch over your repos (opt-in, global only)
 

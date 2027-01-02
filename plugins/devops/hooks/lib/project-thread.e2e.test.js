@@ -109,8 +109,18 @@ describe("a project thread with the feature (alpha)", () => {
     expect(first).toContain(`nothing is open → mcp__hearthbot__rename_thread {title:"${TITLE}"}`);
     expect(first).toMatch(new RegExp(`work still open[^\\n]*?→ mcp__hearthbot__rename_thread \\{title:"👉 ➜ ✋ ${TITLE}"\\}`));
     expect(first).toMatch(/Background work of yours still runs[^\n]*leave the title/);
+    expect(first).toMatch(new RegExp(`ANOTHER thread[^\\n]*?→ mcp__hearthbot__rename_thread \\{title:"⏳ ➜ 🔗 ${TITLE}"\\}`));
     const second = await hook("post-tool-use/post.flow.completion.js", w, reply);
     expect(second).not.toContain("rename_thread");
+  });
+
+  test("under a plain title only the head for work that runs elsewhere is offered (#1479)", async () => {
+    const p = world("alpha", "alpha");
+    p.append({ type: "user", uuid: "u1", projectsUserTurn: true, message: { role: "user", content: wake("rename the folders") } });
+    p.append(renameEntry(TITLE));
+    const out = await hook("post-tool-use/post.flow.completion.js", p, tool("mcp__hearthbot__post_message", { text: "The rest goes to the other thread." }));
+    expect(out).toContain(`rename_thread {title:"⏳ ➜ 🔗 ${TITLE}"}`);
+    expect(out).not.toContain("👉 ➜ ✋");
   });
 
   test("a finished checklist asks for the card", async () => {
