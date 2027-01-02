@@ -773,6 +773,7 @@ function runOnce(ctx, s) {
     };
   }
   writeState(ctx, { lastSuccessAt: ctx.now().toISOString() });
+  desktopNotify.dismiss('Home-Backup'); // a failure that still waits behind a game is settled
   if (warnings.length || excluded.length) {
     writeReport(ctx, 'warning', [excludedNote, ...warnings].filter(Boolean).join(' | '), [], null, excluded);
   }

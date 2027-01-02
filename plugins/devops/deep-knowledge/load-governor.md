@@ -140,6 +140,11 @@ run below normal priority (Flow 5a). Concept:
      "Claude command waiting", not "Claude yields to …": that app is the game
      or the work in front of the user, and a toast over it is the disturbance
      itself. The event is logged with `shown:false, why:"priority-app"`.
+     Notices of other devops jobs (backup, WIP check, update, ended runs; all through
+     `scripts/lib/desktop-notify.js`) wait in `notices.json` and come as one notice once the
+     priority is over (`held-notices.js`, #1489), at most 24 h later; `urgent: true` comes at
+     once. Limit: with Claude Code closed no watcher knows about a game, so a job's notice
+     then shows immediately.
 5. **Plan**: on priority every heavy job on that resource yields at once —
    CPU generators are paused, everything else (servers, foreground, builds,
    GPU generators — flagged `requeue`) is capped (CPU hard cap 10 %,

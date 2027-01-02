@@ -26,6 +26,7 @@ const Q = require('./queue');
 const R = require('./resume');
 const T = require('./turn');
 const Runs = require('./runs');
+const Held = require('./held-notices');
 const { derive } = require('./sample');
 const { createLineage, idOf } = require('./lineage');
 const { createUsage } = require('./usage');
@@ -289,7 +290,14 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
       await notify(cfg, `Claude worked on ${Runs.projectName(r.cwd)}`, `${how} Open it and write a line to get its report.`);
     }
   };
-  const awaited = (t, cfg) => queued().some((e) => R.awaitsResume(e, t, cfg)) 
+  // #1489: notices of other devops jobs that came while an app had priority.
+  const announceHeld = async (t) => {
+    if (Object.keys(st.prio.active || {}).length || !Held.waiting(p, t).length) return;
+    const n = Held.take(p, t);
+    ev('notify', { title: n.title, shown: true, why: 'held-back' });
+    await Promise.resolve(adapter.notify(n.title, n.body)).catch(() => null);
+  };
+  const awaited = (t, cfg) => Held.waiting(p, t).length > 0 || queued().some((e) => R.awaitsResume(e, t, cfg)) 
     || Runs.anyActive(p, t, cfg.resume.maxAgeMs) || Runs.unannounced(p, t, cfg.resume.maxAgeMs).length > 0;
 
   /**
@@ -533,6 +541,7 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
       resumeEnded(t, cfg);
       wakeIdle(t, cfg);
       await announceRuns(t, cfg);
+      await announceHeld(t);
       st.awaited = awaited(t, cfg);
     }
 

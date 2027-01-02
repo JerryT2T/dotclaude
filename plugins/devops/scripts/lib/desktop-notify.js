@@ -1,13 +1,16 @@
 'use strict';
 /**
  * @module scripts/lib/desktop-notify
- * @version 0.3.0
+ * @version 0.4.0
  * @plugin devops
  * @description One desktop notification from a background node job — Windows
  *   toast (PowerShell + WinRT, no module needed), macOS `osascript`, Linux
  *   `notify-send`. Best effort: never throws, returns whether it was shown.
  *   The text is passed as data (environment variables / argv), never spliced
  *   into a script, so a repo or branch name cannot inject code.
+ *   While an app has priority (a game) the notice waits and comes once it is over
+ *   (governor/held-notices.js, #1489). `urgent: true` comes at once: a shutdown that
+ *   is about to happen, a step the person has to take now.
  */
 
 const { spawn, spawnSync } = require('child_process');
@@ -51,13 +54,36 @@ function notifyCommand(msg, platform = process.platform) {
   return { cmd: 'notify-send', args: ['--app-name=devops', title, body], opts: {} };
 }
 
+/** `io.governor`: the governor's paths (tests); a test run without them never reads the developer's own state. */
+function governorPaths(io) {
+  if (io.governor) return io.governor;
+  return process.env.VITEST ? null : require('../governor/config').paths();
+}
+
+function held(msg, io) {
+  try {
+    const p = governorPaths(io);
+    return Boolean(p) && require('../governor/held-notices').hold(p, msg, io.hold);
+  } catch { return false; }
+}
+
+/** A notice that may still wait has become pointless (the next backup went through). */
+function dismiss(key, io = {}) {
+  try {
+    const p = governorPaths(io);
+    if (p) require('../governor/held-notices').drop(p, key);
+  } catch { /* it is shown once more */ }
+}
+
 /**
- * Show `{title, body}`.
- * @param {{title:string, body:string}} msg
- * @param {{platform?:string, run?:Function}} [io]
- * @returns {boolean} shown
+ * Show `{title, body}`, or keep it until the app with priority is done.
+ * @param {{title:string, body:string, key?:string, urgent?:boolean, maxAgeMs?:number}} msg `key` (default: the
+ *   title): a later notice with it replaces a waiting one
+ * @param {{platform?:string, run?:Function, governor?:object}} [io]
+ * @returns {boolean} shown, or sure to be shown later
  */
 function notify(msg, io = {}) {
+  if (held(msg, io)) return true;
   const run = io.run || ((cmd, args, opts) => spawnSync(cmd, args, { timeout: TIMEOUT, windowsHide: true, stdio: 'ignore', ...opts }));
   try {
     const { cmd, args, opts } = notifyCommand(msg, io.platform);
@@ -70,6 +96,7 @@ function notify(msg, io = {}) {
 
 /** The same without waiting, for a hook: nobody learns whether it was shown. */
 function notifyDetached(msg, io = {}) {
+  if (held(msg, io)) return;
   try {
     const { cmd, args, opts } = notifyCommand(msg, io.platform);
     const child = (io.spawn || spawn)(cmd, args, { detached: true, windowsHide: true, stdio: 'ignore', ...opts });
@@ -78,4 +105,4 @@ function notifyDetached(msg, io = {}) {
   } catch { /* best effort */ }
 }
 
-module.exports = { notify, notifyDetached, notifyCommand, WIN_TOAST };
+module.exports = { notify, notifyDetached, dismiss, notifyCommand, WIN_TOAST };
