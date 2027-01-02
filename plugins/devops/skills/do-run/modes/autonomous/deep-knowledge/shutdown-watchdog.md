@@ -5,22 +5,33 @@ fail-safe shutdown timer) and Step 8 (finalization / shutdown). Read this when y
 reach Step 4d. It is split out of SKILL.md so the trigger-time body stays lean
 (progressive disclosure) — the Bash below is only needed at run time.
 
-## Three Shutdown Layers (shutdown mode)
+## Shutdown Layers (shutdown mode)
 
-When the user chose "Ja, herunterfahren", three independent layers guarantee the PC
-powers off — each covers a failure the others can't:
+When the user chose "Ja, herunterfahren", two independent layers guarantee the PC
+powers off once the work has ended or hangs — each covers a failure the others can't:
 
 | Layer | Armed at | Fires | Covers |
 |-------|----------|-------|--------|
-| **Fail-safe timer** (`autonomous-shutdown-timer.js`) | Step 5.0, run start | `shutdown /s /t` after 90 min–5 h | Session wedges before Step 8 (token exhaustion, API hang) — early & OS-level |
-| **In-session shutdown** (Step 8b) | Step 8, after work | `shutdown /s /t 60`, 60 s after completion | The normal happy path; cancels the fail-safe first |
-| **External watchdog** (`autonomous-watchdog.js`) | Step 4d | Scheduled Task after 8 h | Even the fail-safe `shutdown.exe` call could not be placed |
+| **In-session shutdown** (Step 8b) | Step 8, after work | `shutdown /s /t 60`, 60 s after completion | The normal happy path; cancels a fail-safe first |
+| **External watchdog** (`autonomous-watchdog.js`) | Step 4d | Scheduled Task after 8 h, later while the run still makes progress | Session wedges before Step 8 (token exhaustion, API hang) |
+| **Fail-safe timer** (`autonomous-shutdown-timer.js`) | Step 5.0, **only when the watchdog could not be registered** | `shutdown /s /t` after 90 min–5 h | The one net left then |
 
-The fail-safe timer is the answer to "tokens ran out mid-run, the session froze, and
-the PC stayed on all night". It is armed **unconditionally** and **early**, so it does
-not depend on Claude reaching any later step. Step 8 cancels it the instant it runs,
-because by then the session has proven it is alive and the deliberate Step 8 decision
-(graceful 60 s shutdown, or *no* shutdown for BLOCKED) supersedes the blind timer.
+**A run that works is never cut off (#1487).** The watchdog asks
+`autonomous-progress.js` before it acts: a commit, a changed file or a state file
+of the run from the last 45 minutes buys another 10 minutes, again and again, up to
+8 h past the window. The session's transcript is no mark, a hanging run keeps
+writing it. The fail-safe timer cannot ask anything: it fires at a fixed time, also
+into healthy work. So it is armed only where no watchdog stands. The price: a run
+that wedges early keeps the PC on until the watchdog's 8 h instead of at most 5 h.
+
+**Coming back ends the plan.** A watchdog that finds somebody at the PC, or another
+session at work, hands over to `bedtime-shutdown.js start --handover`. That watcher
+asks a person who is back once, in a window: no answer, "no" or a game in front means
+the PC stays on and nothing is armed any more. The 🛏 button and a bedtime phrase are
+the person's own order and never ask.
+
+**The last minute is visible** in every path: `shutdown /s /t 60` with a notice,
+`shutdown /a` cancels it.
 
 ## External Watchdog — Always Armed
 
@@ -30,7 +41,7 @@ Claude — it cannot be blocked by anything inside the session. It is armed in
 
 | Registered `action` | Used by | On firing with flag missing |
 |---------------------|---------|-----------------------------|
-| `shutdown` | shutdown=yes runs | Force-shuts the PC down |
+| `shutdown` | shutdown=yes runs | Powers the PC down after 60 visible seconds |
 | `notify`   | shutdown=no runs (autonomous) | Writes a visible `AUTONOMOUS-STALLED.txt` next to the flag — **no** power-off |
 | `resume`   | shutdown=no runs (backlog-runner) | Notify **and** attempt a guarded one-shot relaunch of `claude` to continue — **no** power-off |
 
@@ -101,7 +112,7 @@ Parse the JSON output:
   `$WATCHDOG_ACTION`, set `$WATCHDOG_REGISTERED=true`
 - `ok: false` or `skipped: true` (non-Windows) → set `$WATCHDOG_REGISTERED=false`,
   log a one-line warning into the report ("⚠ External watchdog konnte nicht
-  angelegt werden — in-session shutdown ist alleinige Absicherung" for shutdown
+  angelegt werden — der Fail-safe-Timer übernimmt (Step 5.0)" for shutdown
   mode, or "⚠ Health-Watchdog konnte nicht angelegt werden — ein Hang bliebe
   unsichtbar" for notify mode). Continue.
 
@@ -114,8 +125,9 @@ explicitly long task during intake ("12h migration", "run overnight benchmark")
 
 ## Fail-Safe Shutdown Timer (Step 5.0)
 
-Armed as the **first action** of Step 5 when shutdown=yes, before any task work.
-It is the inner, early net (the watchdog above is the outer one): a hard OS-level
+Armed as the **first action** of Step 5 when shutdown=yes **and
+`$WATCHDOG_REGISTERED=false`**, before any task work. With a watchdog it is never
+armed: a fixed time would cut off healthy work (#1487). It is a hard OS-level
 `shutdown.exe /s /t <seconds>` placed immediately, so the PC powers off even if the
 session later wedges and never reaches Step 8.
 
@@ -129,8 +141,8 @@ Parse the JSON:
 - `ok:true` → log `armed {minutes} min (source={source})` to `AUTONOMOUS-LOG.md`.
   `source` is `reset-window` | `reset-window-floored` | `reset-window-capped` |
   `fallback-5h` — useful when the user asks on return why the timer was that length.
-- `ok:false` → log `⚠ Fail-safe-Timer konnte nicht gesetzt werden — 8h-Watchdog ist
-  alleinige Absicherung` and continue. Never abort the run over it.
+- `ok:false` → log `⚠ Weder Watchdog noch Fail-safe-Timer gesetzt — der PC geht nur aus,
+  wenn der Lauf selbst zu Ende kommt` and continue. Never abort the run over it.
 - `skipped:true` (non-Windows) → silent, continue.
 - `kept:true` (`armed:false`, with `fireAt` and `owner`) → another session's
   shutdown is already pending and fires at or after ours; Windows holds only one
@@ -172,7 +184,7 @@ re-arm is idempotent.
 
 ### Cancellation (Step 8.0)
 
-Because the timer is unconditional, **Step 8 cancels it before deciding anything**:
+**Step 8 cancels it before deciding anything** (harmless when none was armed):
 
 ```bash
 node "{PLUGIN_ROOT}/scripts/autonomous-shutdown-timer.js" cancel
@@ -285,12 +297,11 @@ run log, the report and the completion card, then do 8c as if shutdown were
 not requested (flag written, PC stays on). With no patterns configured and no
 locks the snapshot returns 0 at once.
 
-The OS fail-safe timer (`shutdown /t`, 8.0) stays unconditional by design: it is
-cancelled before this wait so it cannot cut the job, and Step 5.0 re-arming is
-not needed. The watchdog's forced shutdown (`autonomous-watchdog.js`) runs the
+An armed OS fail-safe timer (`shutdown /t`, 8.0) is cancelled before this wait so
+it cannot cut the job, and Step 5.0 re-arming is not needed. The watchdog's forced shutdown (`autonomous-watchdog.js`) runs the
 same check once and skips the power-off when busy; it also runs
 `sessions-active.js check --all` and, while another session still works, hands
-the power-off to `bedtime-shutdown.js start` instead of forcing it. The same
+the power-off to `bedtime-shutdown.js start --handover` instead of forcing it. The same
 hand-over happens when somebody used the keyboard or mouse in the last 5 min
 (`bedtime-shutdown.js person`): the person came back.
 

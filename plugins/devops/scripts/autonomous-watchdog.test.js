@@ -102,7 +102,10 @@ describe("buildRecoveryScript — mode-specific recovery", () => {
   test("shutdown mode forces a power-off when the flag is missing", () => {
     const s = buildRecoveryScript({ ...base, action: "shutdown" });
     expect(s).toContain("shutdown.exe");
-    expect(s).toContain("/s /t 0");
+    // the last minute is visible and can be cancelled (#1487)
+    expect(s).toContain("/s /t 60");
+    expect(s).toContain("Abbrechen: shutdown /a");
+    expect(s).not.toContain("/t 0");
     expect(s).not.toContain("AUTONOMOUS-STALLED");
   });
 
@@ -136,19 +139,35 @@ describe("buildRecoveryScript — mode-specific recovery", () => {
     const branch = s.indexOf("elseif ($hereExit -eq 3)");
     expect(asked).toBeGreaterThan(-1);
     expect(branch).toBeGreaterThan(asked);
-    expect(s.indexOf("bedtime-shutdown.js' start --exclude 's-1'", branch)).toBeGreaterThan(branch);
-    expect(s.indexOf("bedtime-shutdown.js' start --exclude 's-1'", branch)).toBeLessThan(s.indexOf("shutdown.exe"));
+    expect(s.indexOf("bedtime-shutdown.js' start --handover --exclude 's-1'", branch)).toBeGreaterThan(branch);
+    expect(s.indexOf("bedtime-shutdown.js' start --handover --exclude 's-1'", branch)).toBeLessThan(s.indexOf("shutdown.exe"));
   });
 
   test("the watched run itself never holds the forced power-off back", () => {
     const s = buildRecoveryScript({ ...base, action: "shutdown", sessionId: "5ff58f19-4714-42d6-978d-ac429127f093" });
     expect(s).toContain("sessions-active.js' check --self '5ff58f19-4714-42d6-978d-ac429127f093'");
     expect(s).not.toContain("check --all");
-    expect(s).toContain("bedtime-shutdown.js' start --exclude '5ff58f19-4714-42d6-978d-ac429127f093'");
+    expect(s).toContain("bedtime-shutdown.js' start --handover --exclude '5ff58f19-4714-42d6-978d-ac429127f093'");
     // an id that is not a plain token never reaches the script
     const bad = buildRecoveryScript({ ...base, action: "shutdown", sessionId: "x'; Remove-Item C:/ -Recurse #" });
     expect(bad).toContain("check --all");
     expect(bad).not.toContain("Remove-Item C:");
+  });
+
+  test("a run that still makes progress gets more time, up to a hard end, in every mode (#1487)", () => {
+    for (const action of ["shutdown", "notify", "resume"]) {
+      const s = buildRecoveryScript({ ...base, action, workingDir: "C:\\o'brien", resumePrompt: "x", taskName: "ClaudeAutonomousWatchdog-1" });
+      const loop = s.indexOf("autonomous-progress.js' check --dir 'C:\\o''brien'");
+      expect(loop).toBeGreaterThan(-1);
+      expect(s).toContain("if ($progExit -ne 3) { break }");
+      expect(s).toContain("$hardEnd = (Get-Date).AddHours(8)");
+      // nothing acts before the loop has ended
+      const acts = s.indexOf("flag MISSING");
+      expect(acts).toBeGreaterThan(loop);
+      if (action === "shutdown") expect(s.indexOf("shutdown.exe")).toBeGreaterThan(loop);
+      // a new registration for the folder removes this script: the old task must not measure the new run
+      expect(s.indexOf("$stoodDown = $true")).toBeLessThan(acts);
+    }
   });
 
   test("notify mode writes a visible stalled marker and never powers off", () => {
