@@ -189,7 +189,7 @@ describe('process list in parts', () => {
 
 describe.skipIf(process.platform !== 'win32')('the real Windows helper', () => {
   it('reads this PC: a known child with its command line, its CPU, memory and parent', async () => {
-    const child = spawn(process.execPath, ['-e', 'const t=Date.now();while(Date.now()-t<20000);', 'Käse "x"'], { stdio: 'ignore' });
+    const child = spawn(process.execPath, ['-e', 'const t=Date.now();while(Date.now()-t<60000);', 'Käse "x"'], { stdio: 'ignore' });
     const a = createWin32Adapter(DEFAULTS);
     try {
       await a.start();

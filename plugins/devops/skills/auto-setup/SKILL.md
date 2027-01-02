@@ -11,7 +11,7 @@ invokes: []
 user-invocable: false
 triggers:
   en: ["devops setup", "setup guide", "show devops changes"]
-  de: ["plugin einrichten", "devops einrichten", "devops konfigurieren", "devops änderungen zeigen"]
+  de: ["plugin einrichten", "devops einrichten", "devops konfigurieren", "devops Änderungen zeigen"]
 allowed-tools: Bash(node *), Read, AskUserQuestion, mcp__plugin_devops_dotclaude__get_usage
 ---
 
