@@ -152,7 +152,12 @@ describe("what a thread still owes its title (#1498, #1501, #1497)", () => {
     expect(await hook(WORK, w, prompt(w, wake("ship it")))).not.toContain("rename_thread");
     expect(await call(w, "m4", "mcp__hearthbot__post_message", { text: "done" })).not.toContain("rename_thread");
     expect((await render(w)).stderr).not.toContain("rename_thread {title");
-    await call(w, "m5", LIST, {}, listed(`⏳ ➜ 🤖 ${TITLE}`));
+  });
+
+  test("a later list that shows the session's own title lifts it", async () => {
+    const w = start(`⏳ ➜ 🤖 ${TITLE}`);
+    expect(await call(w, "m1", LIST, {}, listed(TITLE))).toContain("Tell the person once");
+    await call(w, "m2", LIST, {}, listed(`⏳ ➜ 🤖 ${TITLE}`));
     expect(await hook(WORK, w, prompt(w, wake("ship it")))).toContain("rename_thread");
   });
 
