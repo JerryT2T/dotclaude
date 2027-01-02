@@ -287,22 +287,24 @@ function threadInstruction(call) {
  * @param {{ prompt: string, current: string|null, resumesShip?: boolean }} input
  *   `current`: the title this session last gave the thread (`lastThreadTitle`),
  *   null when it never renamed it — the model then prefixes the title it sees.
- * @returns {{ context: string, sessionTitle: null }} never a `sessionTitle`: that
- *   one names the local session, which the person does not see.
+ * @returns {{ context: string, sessionTitle: null, owed: object|null }} never a `sessionTitle`: that
+ *   one names the local session, which the person does not see. `owed`: what lib/thread-title-owed.js
+ *   looks after during the turn.
  */
 function threadTitlePlan({ prompt, origin, current, resumesShip = false, burn }) {
   // `prompt` / `origin` are the dispatcher's unwrapped fields (lib/project-thread.js); a caller without them gets the same split here.
   const view = origin ? { prompt, prompt_origin: origin } : thread.classifyPrompt(prompt);
   const prefix = burnPrefix(prefixOf(view.prompt, resumesShip), burn);
   const machine = isMachineTurn(view.prompt) || view.prompt_origin === 'machine' || thread.isColleagueOrigin(view.prompt_origin);
-  let context = '';
-  if (current === null) {
-    if (!machine) context = threadInstruction(thread.renameCallUnknown(prefix));
-  } else {
-    const next = nextTitle(current, { prefix, machine, clamp: false, burn });
-    if (next !== null) context = threadInstruction(thread.renameCall(next));
-  }
-  return { context, sessionTitle: null };
+  const callFor = (asMachine) => {
+    if (current === null) return asMachine ? null : thread.renameCallUnknown(prefix);
+    const next = nextTitle(current, { prefix, machine: asMachine, clamp: false, burn });
+    return next === null ? null : thread.renameCall(next);
+  };
+  const call = callFor(machine);
+  // A colleague's note keeps every head (#1049), until the thread turns out to work on it (#1501).
+  const later = !call && thread.isColleagueOrigin(view.prompt_origin) ? callFor(false) : null;
+  return { context: call ? threadInstruction(call) : '', sessionTitle: null, owed: call ? { kind: 'asked', call } : later ? { kind: 'resumed', call: later } : null };
 }
 
 /** The hook's stdout for a plan: plain context, or JSON when it sets the title itself too. */

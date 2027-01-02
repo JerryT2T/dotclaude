@@ -72,7 +72,7 @@ import { clampText, clampEllipsis } from "./lib/soft-limits.js";
 import { mdHardBreaks, mdText } from "./lib/card-markdown.js";
 import { summarizeShip, shipDurationTest } from "./ship/lib/ship-timings.js";
 import { CARD_VARIANTS, coerceCardInput, validateCardInput, formatIssues, unknownCardKeys } from "./lib/card-input.js";
-import { batchGuide, conceptCloseoutOnly, conceptUrl, readBatch, readRunContractLine, sameProjectRoot, titlePrefixFor, titleInstruction, demandedTitle, currentSessionTitle, isLinkedSub, burnPhaseOf, burnTitlePrefix, titleStateForKey, hasMandatoryStep, onlyTasksPending, isLocalDone, TITLE_SCHEME, projectThreadMode, currentThreadTitle, threadTitleInstruction, coordinatorSession, coordinatorStatusInstruction } from "./lib/mode-state.js";
+import { batchGuide, conceptCloseoutOnly, conceptUrl, readBatch, readRunContractLine, sameProjectRoot, titlePrefixFor, titleInstruction, demandedTitle, currentSessionTitle, isLinkedSub, burnPhaseOf, burnTitlePrefix, titleStateForKey, hasMandatoryStep, onlyTasksPending, isLocalDone, TITLE_SCHEME, projectThreadMode, currentThreadTitle, threadTitleDeaf, threadTitleInstruction, coordinatorSession, coordinatorStatusInstruction } from "./lib/mode-state.js";
 import { staleServerLine } from "./lib/server-version.js";
 import { GUIDE_HANDOFF_BUTTON, canMinimize, cardDataBlock, conceptOpenButton, continueLocalButton, cardWidgetInstruction, isDesktopSession, modelButtons, safeSessionId, sessionOpenButton, threadCardWidget, THREAD_WIDGET_TOOL, warmCardClient, writeCardWidgetFile } from "./lib/card-widget.js";
 import { bandCarriesCard, writeBandCard } from "./lib/band-marker.js";
@@ -2981,6 +2981,7 @@ function sessionTitleNote(params) {
   if (isThreadCard(params)) {
     const threadTitle = currentThreadTitle(params.session_id, params.cwd);
     recordDemandedTitle(params.session_id, null);
+    if (threadTitleDeaf(params.session_id, params.cwd)) return "";
     const threadPrefix = titlePrefixFor(params, { hasPending, hasConcept, outcome: outcomeTitlePrefix, current: threadTitle });
     return threadTitleInstruction(
       burnPhaseOf(params) === 'running' ? burnTitlePrefix(threadPrefix) : threadPrefix,

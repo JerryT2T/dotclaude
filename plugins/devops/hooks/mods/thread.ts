@@ -258,7 +258,18 @@ export async function recordThreadTitle($: EngineInterface, title: string): Prom
   }
 }
 
+/** The hooks found that the thread list ignores this session's titles (hooks/lib/project-thread.js `titleDeaf`, #1497). */
+async function titleDeaf($: EngineInterface): Promise<boolean> {
+  try {
+    const file = threadTitleFile(await homeDir($), await $.session.id()).replace('/thread-title-', '/thread-deaf-')
+    return Boolean(await $.fs.read(file))
+  } catch {
+    return false
+  }
+}
+
 export async function renameThread($: EngineInterface, title: string): Promise<boolean> {
+  if (await titleDeaf($)) return false
   const ok = await callThread($, 'rename_thread', { title })
   if (ok) await recordThreadTitle($, title)
   return ok

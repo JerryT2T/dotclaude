@@ -198,6 +198,8 @@ function planFor(hook, prompt, cwd) {
   const mode = thread.threadMode({ ...hook, prompt, prompt_raw: thread.promptFields({ ...hook, prompt }).prompt_raw });
   if (mode === 'quiet') return { context: '', sessionTitle: null };
   if (mode === 'on') {
+    // The thread list ignores this session's titles (#1497): nothing to ask for.
+    if (thread.titleDeaf(hook.transcript_path)) return { context: '', sessionTitle: null, owed: null };
     const fields = thread.promptFields({ ...hook, prompt });
     return threadTitlePlan({
       prompt: fields.prompt,
@@ -318,6 +320,7 @@ if (require.main === module) {
     const origin = thread.promptFields(hook).prompt_origin;
     const plan = planFor(hook, prompt, hook.cwd || process.cwd());
     const out = replyOf(plan);
+    if (plan.owed !== undefined) require('../lib/thread-title-owed').owe(hook.session_id, plan.owed);
     if (out) process.stdout.write(out + '\n');
     // A machine turn that left the title alone must not hold the token: a
     // real user message later in the same turn (a "Do it here" click, a card

@@ -566,6 +566,16 @@ export function projectThreadMode(sessionId, cwd, { home = undefined, features =
   }
 }
 
+/** True when the thread list ignores this session's titles (hooks/lib/thread-title-owed.js, #1497): no rename is asked for. */
+export function threadTitleDeaf(sessionId, cwd, home = undefined) {
+  try {
+    const P = hookRequire("lib", "project-thread.js");
+    return P.titleDeaf(hookRequire("lib", "session-title.js").findTranscript(sessionId, home, cwd));
+  } catch {
+    return false;
+  }
+}
+
 /** The title this session last gave its thread (its newest `rename_thread`), `null` when it never did. */
 export function currentThreadTitle(sessionId, cwd, home = undefined) {
   try {

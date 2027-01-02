@@ -816,7 +816,10 @@ function completionCardLines(hook, toolName, isCodeEdit, editCount, scheduledTas
   lines.push(...backgroundLaunchLines(hook));
   lines.push(...editMilestoneLines(hook, isCodeEdit, editCount));
   if (!cardContract && !scheduledTask && threadMode !== 'quiet') lines.push(...turnEndLines(hook, toolName, threadMode));
-  if (threadMode === 'on') lines.push(...threadReplyLines(hook, toolName));
+  if (threadMode === 'on') {
+    if (!projectThread.titleDeaf(hook.transcript_path)) lines.push(...threadReplyLines(hook, toolName));
+    lines.push(...guardedRequire('../lib/thread-title-owed').linesFor(hook, toolName));
+  }
   return { lines, cardContract };
 }
 

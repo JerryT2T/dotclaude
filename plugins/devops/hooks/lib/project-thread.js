@@ -666,6 +666,54 @@ function lastThreadTitle(transcriptPath, maxBytes = TAIL_BYTES, home = os.homedi
   }
 }
 
+/** When the title was last set, by the mod or by a recorded rename; 0 when never. */
+function titleSetAt(transcriptPath, home = os.homedir()) {
+  const own = transcriptPath ? modTitle(transcriptPath, home) : null;
+  return own ? own.at : 0;
+}
+
+/** The id of the thread this session works in, as the runtime writes it on a user entry or into the wake; null when unknown. */
+function ownThreadId(transcriptPath) {
+  if (!transcriptPath) return null;
+  let fd;
+  try {
+    fd = fs.openSync(transcriptPath, 'r');
+    const buf = Buffer.alloc(Math.min(fs.fstatSync(fd).size, HEAD_BYTES));
+    fs.readSync(fd, buf, 0, buf.length, 0);
+    for (const line of buf.toString('utf8').split('\n')) {
+      if (!line.includes('"type":"user"') || !/hearthRelayThreadTs|projectsUserTurn/.test(line)) continue;
+      let e;
+      try { e = JSON.parse(line); } catch { continue; }
+      if (!e || e.type !== 'user') continue;
+      if (typeof e.hearthRelayThreadTs === 'string' && e.hearthRelayThreadTs) return e.hearthRelayThreadTs;
+      const m = e.projectsUserTurn === true ? /<thread\s[^>]*?\bts="(cmsg_[\w-]+)"/.exec(entryText(e)) : null;
+      if (m) return m[1];
+    }
+  } catch { /* unreadable */ } finally {
+    if (fd !== undefined) try { fs.closeSync(fd); } catch { /* ignore */ }
+  }
+  return null;
+}
+
+const deafFile = (transcriptPath, home) => titleFile(transcriptPath, home).replace(/thread-title-(?=[^\\/]*$)/, 'thread-deaf-');
+
+/**
+ * Does the thread list ignore the titles this session sets (#1497, lib/thread-title-owed.js)? Then nothing asks for a
+ * rename any more: it answers "Label set." and changes nothing.
+ */
+function titleDeaf(transcriptPath, home = os.homedir()) {
+  try { return Boolean(transcriptPath) && fs.existsSync(deafFile(transcriptPath, home)); } catch { return false; }
+}
+function setTitleDeaf(transcriptPath, deaf, home = os.homedir()) {
+  if (!transcriptPath) return;
+  const file = deafFile(transcriptPath, home);
+  try {
+    if (!deaf) { fs.rmSync(file, { force: true }); return; }
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ at: Date.now() }));
+  } catch { /* the renames go on without effect, as before */ }
+}
+
 /** Glyphs of a progress checklist line: done, in progress, not started. */
 const CHECK_DONE = /^[✓✔✅]/u;
 const CHECK_STEP = /^[✓✔✅✱○◯•]/u;
@@ -747,5 +795,9 @@ module.exports = {
   renameCallUnknown,
   lastThreadTitle,
   recordTitle,
+  titleSetAt,
+  ownThreadId,
+  titleDeaf,
+  setTitleDeaf,
   checklistComplete,
 };

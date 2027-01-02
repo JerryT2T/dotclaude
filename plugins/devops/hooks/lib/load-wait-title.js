@@ -65,7 +65,7 @@ function clearFlag(sessionId, home) {
 /** `{ thread: true, current }` for a project thread with the feature, `{ thread: false, current }` else. */
 function view(hook) {
   const T = require('./project-thread');
-  if (T.threadMode(hook) === 'on') return { thread: true, current: T.lastThreadTitle(hook.transcript_path) };
+  if (T.threadMode(hook) === 'on') return { thread: true, deaf: T.titleDeaf(hook.transcript_path), current: T.lastThreadTitle(hook.transcript_path) };
   const { readCurrentTitle } = require('./session-title');
   return { thread: false, current: readCurrentTitle(hook.transcript_path) };
 }
@@ -92,7 +92,8 @@ function waitText(hook, deps = {}) {
   try {
     if (!hook || hook.agent_id) return '';
     setFlag(hook.session_id, deps.home);
-    const { thread, current } = view(hook);
+    const { thread, current, deaf } = view(hook);
+    if (deaf) return '';
     const lead = 'The sidebar still shows ⏳ although this session now only waits for the load to drop: 🧘 says Claude watches and carries on by itself.';
     if (thread && current === null) {
       const T = require('./project-thread');
@@ -133,8 +134,8 @@ function restoreText(hook, deps = {}) {
     const open = deps.open || ((sid) => hasOpenDeferral(sid));
     if (open(hook.session_id)) return '';
     clearFlag(hook.session_id, deps.home);
-    const { thread, current } = view(hook);
-    if (S.classify(current) !== 'load-wait') return '';
+    const { thread, current, deaf } = view(hook);
+    if (deaf || S.classify(current) !== 'load-wait') return '';
     const next = S.loadWaitRestoredTitle(current);
     if (!next) return '';
     const call = thread ? require('./project-thread').renameCall(next) : setCall(next);
