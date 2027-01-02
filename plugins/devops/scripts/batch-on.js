@@ -31,7 +31,8 @@ function on(request, now = Date.now()) {
   let notes = 0;
   try { notes = B.countNotes(cwd); } catch { /* count is display only */ }
   const reason = B.expiryReason(cwd, now);
-  if (mode.active === true && !reason) return { ok: true, notes };
+  const own = (() => { try { return B.countOwnNotes(cwd, request.sessionId); } catch { return notes; } })();
+  if (mode.active === true && !reason) { B.claimMode(cwd, request.sessionId); return { ok: true, notes: own }; }
   const opts = {};
   if (typeof request.sessionId === 'string' && request.sessionId) opts.sessionId = request.sessionId;
   else if (typeof mode.sessionId === 'string' && mode.sessionId) opts.sessionId = mode.sessionId;
@@ -46,7 +47,7 @@ function on(request, now = Date.now()) {
     return { ok: false, reason: 'not-armed' };
   }
   try { W.start(cwd); } catch { /* the watchdog only reminds; collecting works without it */ }
-  return { ok: true, notes };
+  return { ok: true, notes: own };
 }
 
 if (require.main === module) {

@@ -981,9 +981,9 @@ function lateBatchNotes(hook) {
     if (!m) return null;
     const B = guardedRequire('../lib/batch-state');
     const cwd = hook.cwd || process.cwd();
-    if (!B.isModeActive(cwd)) return null;
+    if (!B.isCollecting(cwd, hook.session_id)) return null;
     const shown = Number(m[2]);
-    const now = B.countNotes(cwd);
+    const now = B.countOwnNotes(cwd, hook.session_id);
     return now > shown ? { shown, now, lang: m[1] === 'sammelt' ? 'de' : 'en' } : null;
   } catch {
     return null;

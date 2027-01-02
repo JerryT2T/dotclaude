@@ -80,7 +80,7 @@ require('../lib/plugin-guard');
 
 const fs = require('fs');
 const path = require('path');
-const { isModeActive, detectActivation, willBeCollected } = require('../lib/batch-state');
+const { isCollecting, detectActivation, willBeCollected } = require('../lib/batch-state');
 const { isNonUserPrompt } = require('../lib/non-user-prompt');
 const { parseHookInput } = require('../lib/hook-input');
 const { loadAllSkills } = require('../lib/skill-meta');
@@ -275,8 +275,8 @@ function inPluginSourceRepo(cwd) {
 }
 
 /** Router must stay silent: batch mode on/activating, or an AFK lockout. */
-function routerMuted(message, cwd) {
-  try { if (isModeActive(cwd)) return true; } catch {}
+function routerMuted(message, cwd, sessionId) {
+  try { if (isCollecting(cwd, sessionId)) return true; } catch {}
   try { if (detectActivation(message).activating) return true; } catch {}
   try {
     const { readLockout } = require('../../scripts/autonomous-lockout');
@@ -493,7 +493,7 @@ function run(hook) {
   const entries = mentions.map(skill => ({ skill, reason: 'inline mention', explicit: true }));
   let soft = [];
 
-  if (!routerMuted(message, cwd)) {
+  if (!routerMuted(message, cwd, hook.session_id)) {
     const routed = routeMessage(message, loadSkillsCached())
       .filter(r => !entries.some(e => e.skill === r.skill));
     const split = splitSoft(filterRouted(routed, hook, message, cwd), cwd);

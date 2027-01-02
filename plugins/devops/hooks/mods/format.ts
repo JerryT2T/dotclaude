@@ -1925,11 +1925,18 @@ export function batchEndedLine(loc: Locale, n: number): string {
 /** Longest preview line of one note in the band's list. */
 export const BATCH_PREVIEW_CHARS = 80
 
+/** The notes of batch.md with the session that wrote each one ('' for a note without that mark). */
+function batchNotes(notesText: unknown): { session: string; text: string }[] {
+  const raw = typeof notesText === 'string' ? notesText.replace(/\r\n?/g, '\n') : ''
+  const parts = raw.split(/^<!--\s*\d{4}-\d{2}-\d{2}T[^\s>]*?(?:\s+s:([\w-]+))?\s*-->$/m)
+  const out: { session: string; text: string }[] = []
+  for (let i = 1; i < parts.length; i += 2) out.push({ session: parts[i] || '', text: parts[i + 1] || '' })
+  return out
+}
+
 /** Each note's first non-empty line, clipped: the band's zero-token stand-in for `/do-batch status`. */
 export function batchNotePreviews(notesText: unknown): string[] {
-  const raw = typeof notesText === 'string' ? notesText.replace(/\r\n?/g, '\n') : ''
-  const parts = raw.split(/^<!--\s*\d{4}-\d{2}-\d{2}T[^\s>]*?\s*-->$/m).slice(1)
-  return parts.map(batchPreviewLine)
+  return batchNotes(notesText).map(n => batchPreviewLine(n.text))
 }
 
 /** One note's preview: its first non-empty line, clipped to BATCH_PREVIEW_CHARS. */
@@ -1941,23 +1948,26 @@ export function batchPreviewLine(text: unknown): string {
 /**
  * The mode file as the band reads it: this session's collection with the note count and previews; else null.
  * Armed → plain view. Ran out on its own (expired or full) with notes waiting → the view carries `ended`; without notes, or
- * another session's, null.
+ * another session's, null. Two sessions can collect in one folder (#1492): the other one's notes are not counted here.
  */
 export function batchViewFrom(modeText: unknown, notesText: unknown, sessionId: string, now: number): BatchView | null {
-  let mode: { active?: unknown; expiresAt?: unknown; maxNotes?: unknown; sessionId?: unknown } | null = null
+  let mode: { active?: unknown; expiresAt?: unknown; maxNotes?: unknown; sessionId?: unknown; sessions?: unknown } | null = null
   try {
     mode = typeof modeText === 'string' ? JSON.parse(modeText) : null
   } catch {
     mode = null
   }
   if (!mode || typeof mode !== 'object' || mode.active !== true) return null
-  if (typeof mode.sessionId === 'string' && mode.sessionId && sessionId && mode.sessionId !== sessionId) return null
-  const raw = typeof notesText === 'string' ? notesText.replace(/\r\n?/g, '\n') : ''
-  const count = (raw.match(/^<!--\s*\d{4}-\d{2}-\d{2}T[^\s>]*?\s*-->$/gm) || []).length
+  const names = (Array.isArray(mode.sessions) ? mode.sessions : [mode.sessionId]).filter(s => typeof s === 'string' && s)
+  if (names.length && sessionId && !names.includes(sessionId)) return null
+  const all = batchNotes(notesText)
+  const mine = all.filter(n => !n.session || !sessionId || n.session === sessionId || !names.includes(n.session))
+  const count = mine.length
+  const previews = mine.map(n => batchPreviewLine(n.text))
   const ended: 'expired' | 'full' | null =
-    typeof mode.expiresAt === 'string' && now >= Date.parse(mode.expiresAt) ? 'expired' : typeof mode.maxNotes === 'number' && mode.maxNotes > 0 && count >= mode.maxNotes ? 'full' : null
-  if (ended) return count > 0 ? { count, notes: batchNotePreviews(raw), ended } : null
-  return { count, notes: batchNotePreviews(raw) }
+    typeof mode.expiresAt === 'string' && now >= Date.parse(mode.expiresAt) ? 'expired' : typeof mode.maxNotes === 'number' && mode.maxNotes > 0 && all.length >= mode.maxNotes ? 'full' : null
+  if (ended) return count > 0 ? { count, notes: previews, ended } : null
+  return { count, notes: previews }
 }
 
 /** The writer's stdout as a confirmed note number, or null for anything else (no JSON, `ok` not true, no positive integer). */

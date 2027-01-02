@@ -1090,18 +1090,52 @@ describe("cloud thread in a replaced container", () => {
   });
 });
 
-describe("`go` after another session took the queue over", () => {
-  test("is not merged, and says so instead of staying silent", () => {
+describe("two sessions collect in one folder (#1492)", () => {
+  // A session lives when a record under ~/.claude/sessions names it with a running process.
+  const homeWith = (...ids) => {
+    const env = { ...fakeHome({}), DEVOPS_BATCH_NO_SYNC: "1" };
+    const dir = path.join(env.HOME, ".claude", "sessions");
+    fs.mkdirSync(dir, { recursive: true });
+    ids.forEach((sessionId, i) => fs.writeFileSync(path.join(dir, `${i + 1}.json`), JSON.stringify({ sessionId, pid: process.pid, startedAt: 1 })));
+    return env;
+  };
+  const collectBoth = (env) => {
     activate(cwd, { sessionId: "first" });
-    const env = fakeHome({});
     runHook({ prompt: "der Dialog ist zu schmal", session_id: "first" }, env);
     runHook({ prompt: "noch eine Idee aus dem zweiten Fenster", session_id: "second" }, env);
+    expect(runHook({ prompt: "und der Knopf fehlt", session_id: "first" }, env).panel).toContain("#2");
+  };
+
+  test("go merges only this session's notes, names the rest, and leaves the other queue armed", () => {
+    const env = homeWith("first", "second");
+    collectBoth(env);
     const r = runHook({ prompt: "go", session_id: "first" }, env);
-    expect(r.blocked).toBe(false);
-    expect(r.stdout).toContain("Nicht gemerged");
-    expect(r.stdout).toContain("2 Notiz");
-    expect(r.stdout).toContain("/do-batch go");
-    expect(readNotes(cwd)).toHaveLength(2);
+    expect(r.stdout).toContain("2 Notiz(en) gesammelt");
+    expect(r.stdout).toContain("der Knopf fehlt");
+    expect(r.stdout).not.toContain("aus dem zweiten Fenster");
+    expect(r.stdout).toContain("1 Notiz(en) einer anderen laufenden Session");
     expect(isModeActive(cwd)).toBe(true);
+    // The talk about the plan is no note; the second window goes on collecting.
+    expect(runHook({ prompt: "ja, mach das so", session_id: "first" }, env).blocked).toBe(false);
+    expect(runHook({ prompt: "noch etwas", session_id: "second" }, env).blocked).toBe(true);
+  });
+
+  test("an ended session's notes are taken over", () => {
+    const env = homeWith("first");
+    collectBoth(homeWith("first", "second"));
+    const r = runHook({ prompt: "go", session_id: "first" }, env);
+    expect(r.stdout).toContain("3 Notiz(en) gesammelt");
+    expect(r.stdout).toContain("aus dem zweiten Fenster");
+    expect(isModeActive(cwd)).toBe(false);
+  });
+
+  test("a session without notes of its own merges nothing with go, and everything with /do-batch go", () => {
+    const env = homeWith("first", "second", "third");
+    collectBoth(env);
+    const r = runHook({ prompt: "go", session_id: "third" }, env);
+    expect(r.stdout).toContain("Nicht gemerged");
+    expect(r.stdout).toContain("/do-batch go");
+    expect(readNotes(cwd)).toHaveLength(3);
+    expect(runHook({ prompt: "/do-batch go", session_id: "third" }, env).stdout).toContain("3 Notiz(en) gesammelt");
   });
 });

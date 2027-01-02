@@ -220,7 +220,7 @@ function planFor(hook, prompt, cwd) {
     firstPrompt: isFirstPrompt(hook.transcript_path),
     fresh: current === null ? isFreshSession(hook.transcript_path) : false,
     resumesShip: prefixFor(prompt, cwd, hook.transcript_path) === SHIPPING_PREFIX,
-    batchArmed: batchArmedIn(cwd),
+    batchArmed: batchArmedIn(cwd, hook.session_id),
     burn,
     repeat: rulesSent(hook),
     tables: tablesSent(hook),
@@ -264,9 +264,9 @@ function knownSub(hook, prompt, current) {
 }
 
 /** Collect mode state for the title: false only when known off (no mode file / expired), undefined when unreadable. */
-function batchArmedIn(cwd) {
+function batchArmedIn(cwd, sessionId) {
   if (typeof cwd !== 'string' || !cwd) return undefined;
-  try { return require('../lib/batch-state').isModeActive(cwd); } catch { return undefined; }
+  try { return require('../lib/batch-state').isCollecting(cwd, sessionId); } catch { return undefined; }
 }
 
 /** The title the hook sets itself, without the model, or null (see 0.9.0 above). */

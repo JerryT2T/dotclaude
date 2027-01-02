@@ -2318,6 +2318,11 @@ test('batch helpers: drop reason, writer output, mode view, pre-filter', () => {
   expect(batchViewFrom(BATCH_MODE, BATCH_NOTES, 'other', Date.parse('2026-11-12T00:00:00Z'))).toBeNull()
   expect(batchViewFrom(JSON.stringify({ active: false }), BATCH_NOTES, '', NOW)).toBeNull()
   expect(batchViewFrom('{bad', BATCH_NOTES, '', NOW)).toBeNull()
+  // Two sessions in one folder (#1492): each sees its own notes, unmarked ones and those of sessions that no longer collect.
+  const two = JSON.stringify({ active: true, sessionId: 'b', sessions: ['a', 'b'] })
+  const mixed = ['a', 'b', 'gone', ''].map((s, i) => `<!-- 2026-11-10T10:0${i}:00.000Z${s ? ` s:${s}` : ''} -->\nnote ${s || 'plain'}\n`).join('\n')
+  expect(batchViewFrom(two, mixed, 'a', NOW)).toEqual({ count: 3, notes: ['note a', 'note gone', 'note plain'] })
+  expect(batchViewFrom(two, mixed, 'c', NOW)).toBeNull()
   expect(batchMaybeCollectable({ text: 'hello' })).toBe(true)
   expect(batchMaybeCollectable({ text: '', attachments: [{}] })).toBe(true)
   expect(batchMaybeCollectable({ text: '/x' })).toBe(false)

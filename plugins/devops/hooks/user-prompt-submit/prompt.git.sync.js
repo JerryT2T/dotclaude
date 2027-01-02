@@ -69,7 +69,7 @@ function run() {
     // willBeCollected also covers an "Open in default browser:" prompt (blocked by
     // prompt.flow.open-url) — taking the result there would drop the notice.
     if (session.hook && require('../lib/batch-state').willBeCollected(session.hook)) process.exit(0);
-    if (require('../lib/batch-state').isModeActive(cwd)) process.exit(0);
+    if (require('../lib/batch-state').isCollecting(cwd, session.hook && session.hook.session_id)) process.exit(0);
   } catch { /* batch state unreadable — deliver as usual */ }
 
   const result = takeResult(cwd);
