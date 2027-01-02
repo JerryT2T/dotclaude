@@ -1632,11 +1632,21 @@ export function pcBasis(s: PcSide, open: boolean): string {
   return s.cpuBy ? `${time} · CPU-Spitze: ${pcGroup(s.cpuBy)}` : time
 }
 
-/** The PC card's detail behind „mehr“: the parts, then how it is measured and what is not in it. */
-export function pcDetail(u: PcUsage): string[] {
+/** One state's parts behind „mehr“, drawn under that state. */
+export function pcGroups(s: PcSide): string[] {
+  return s.groups.map(g => `${pcGroup(g.id)}: Ø ${pcPct(g.cpu)} · ${memText(g.ramMB)}`)
+}
+
+/** Why a state has no number. `jobs` false = no scheduled devops run is set up; undefined = not known. */
+export function pcMissing(open: boolean, jobs?: boolean): string {
+  if (open) return 'In den letzten 7 Tagen nicht gemessen.'
+  if (jobs === false) return 'Kein geplanter devops-Lauf eingerichtet, deshalb wird hier nichts gemessen.'
+  return 'Wird nur gemessen, wenn ein geplanter Lauf ohne offenes Claude Code läuft; in den letzten 7 Tagen gab es keinen.'
+}
+
+/** The notes on the whole card behind „mehr“: how it is measured and what is not in it. */
+export function pcNotes(u: PcUsage): string[] {
   const lines: string[] = []
-  const s = u.open || u.closed
-  if (s) for (const g of s.groups) lines.push(`${pcGroup(g.id)}: Ø ${pcPct(g.cpu)} · ${memText(g.ramMB)}`)
   if (u.cores > 0 && u.totalMB > 0) lines.push(`100 % = alle ${u.cores} Prozessor-Threads. Eingebaut sind ${memText(u.totalMB)} Arbeitsspeicher.`)
   lines.push('Gemessen alle 15 bis 40 Sekunden. Hooks und Git-Aufrufe leben kürzer und sind hochgerechnet: der Ø stimmt über Stunden, eine Spitze von wenigen Sekunden kann fehlen.')
   lines.push('Nicht enthalten: Claude Code selbst, die Befehle, die Claude ausführt, Grafikkarte, Festplatte und der Virenscanner, der neue Prozesse prüft.')
@@ -2357,7 +2367,8 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
         {pcRow(`home-stat-pc-${id}-head`, title, side ? 'Ø' : '', side ? 'Spitze' : '', true)}
         {side ? pcRow(`home-stat-pc-${id}-cpu`, 'Prozessor', pcPct(side.cpu), pcPct(side.cpuMax)) : null}
         {side ? pcRow(`home-stat-pc-${id}-ram`, 'Arbeitsspeicher', memText(side.ramMB), memText(side.ramMaxMB)) : null}
-        <Text dimColor size="footnote">{side ? pcBasis(side, id === 'open') : 'Noch nichts gemessen.'}</Text>
+        <Text dimColor size="footnote">{side ? pcBasis(side, id === 'open') : pcMissing(id === 'open', s.info?.pcJobs)}</Text>
+        {side && pcMore ? pcGroups(side).map((l, i) => <Text key={`home-stat-pc-${id}-group-${i}`} dimColor size="footnote">{l}</Text>) : null}
       </Box>
     )
     // The PC side of the cost, always drawn: without a measurement the card says so instead of a missing zero.
@@ -2377,7 +2388,8 @@ export async function renderHome($: EngineInterface, e: any, ctx: HomeCtx): Prom
         {pc ? null : <Text key="home-stat-pc-none" dimColor>{PC_NONE}</Text>}
         {pc && pcMore ? (
           <Box key="home-stat-pc-detail" flexDirection="column">
-            {pcDetail(pc).map((l, i) => <Text key={`home-stat-pc-detail-${i}`} dimColor size="footnote">{l}</Text>)}
+            <Text bold size="footnote">Wie gemessen wird</Text>
+            {pcNotes(pc).map((l, i) => <Text key={`home-stat-pc-detail-${i}`} dimColor size="footnote">{l}</Text>)}
           </Box>
         ) : null}
       </Box>

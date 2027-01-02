@@ -206,6 +206,8 @@ export type InfoData = {
   ships: Ships | null
   tokens?: TokenShare | null
   pc?: PcUsage | null
+  /** A scheduled devops job is set up (backup, WIP watch, session grader): only such a run measures the PC while Claude Code is closed. */
+  pcJobs?: boolean
   version: string
   at: number
 }

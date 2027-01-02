@@ -349,6 +349,8 @@ const TELEMETRY_LOG = '/.claude/devops-hook-telemetry.jsonl'
 const TELEMETRY_DAILY = '/.claude/devops-hook-telemetry-daily.json'
 const TOKEN_LOG = '/.claude/devops-token-log.jsonl'
 const PC_USAGE = '/.claude/governor/usage.json'
+const GLOBAL_CONFIG = '/.claude/devops-config.json'
+const GRADER_JOB = '/.claude/devops-jobs/session-grader.js'
 /** The plugin's own MCP server, by its key in .mcp.json. */
 const MCP_SERVER = 'dotclaude'
 /** A green dot is re-checked against the MCP server this often (at a turn's start); a red one after every tool call. */
@@ -525,9 +527,17 @@ async function loadInfo($: EngineInterface): Promise<InfoData> {
     ships: ships === null ? null : shipsFrom(parseJsonl(ships), now),
     tokens,
     pc: pcUsageFrom(await readJson($, `${home}${PC_USAGE}`), now),
+    pcJobs: await hasJobs($, home),
     version: manifest && typeof manifest.version === 'string' ? manifest.version : '',
     at: now,
   }
+}
+
+/** Is a scheduled devops job set up? The two switches are global only; the grader has none, its launcher file tells. */
+async function hasJobs($: EngineInterface, home: string): Promise<boolean> {
+  const c = (await readJson($, `${home}${GLOBAL_CONFIG}`)) as Record<string, { enabled?: unknown } | undefined> | null
+  if (c?.homeBackup?.enabled === true || c?.wipWatch?.enabled === true) return true
+  return Boolean(await readText($, `${home}${GRADER_JOB}`))
 }
 
 // --- devops off / on (concept 20261120-1805-devops-optout, decision d-band = popup, d-back = chip) ---
