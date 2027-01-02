@@ -287,7 +287,7 @@ function threadView(hook) {
   const T = require('./project-thread');
   if (T.threadMode(hook, { deep: true }) !== 'on') return null;
   const transcript = mainTranscript(hook);
-  return { transcript, current: T.lastThreadTitle(transcript) };
+  return { transcript, deaf: T.titleDeaf(transcript), current: T.lastThreadTitle(transcript) };
 }
 
 function threadInstruction(lead, call) {

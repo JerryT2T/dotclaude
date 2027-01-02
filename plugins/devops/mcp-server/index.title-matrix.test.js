@@ -151,6 +151,7 @@ const CASES = [
   ["paused restart", { variant: "paused", pause: { reason: "restart" } }, ["👉", "Restart", "🔌"]],
   ["paused reboot", { variant: "paused", pause: { reason: "reboot" } }, ["👉", "Reboot", "💻"]],
   ["paused usage-reset", { variant: "paused", pause: { reason: "usage-reset", resetAt: "14:00" } }, ["👉", "Limit", "🔋"]],
+  ["paused: another thread does the rest (#1479)", { variant: "paused", pause: { reason: "thread" } }, ["⏳", "Linked", "🔗"]],
   ["paused + open (stays paused)", { variant: "paused", pause: { reason: "restart" }, open: OPEN }, ["👉", "Restart", "🔌"]],
   // pending override
   ["pending on ready", { variant: "ready", pending: [{ name: "qa", kind: "agent", doing: "prüft" }] }, ["⏳", "Team", "🤖"]],

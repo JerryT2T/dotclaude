@@ -58,7 +58,9 @@ auto-agents mit --burn={project root}/BURN-STATE.json — Conveyor statt Waves
 10. retarget an einer Entscheidung → die PC-Entscheidung des Abends hat sich geändert:
     Watchdog mit retarget.watchdog neu registrieren; pc „off" → bedtime-shutdown.js start
     --cap-min <shutdownCapMin>, pc „on" → bedtime-shutdown.js cancel
-11. finish → voller QA-Lauf, wenn seit dem letzten etwas gelandet ist, dann Report
+11. finish → voller QA-Lauf, wenn seit dem letzten etwas gelandet ist, dann Report;
+    leftover.held (Wochenziel war eine Obergrenze) nur auflisten, nicht bauen
+12. Nach jeder Landung: weekLine aus der Gate-Antwort wörtlich in die Fortschrittszeile
 
 ### Browser
 - Tool-Wahl nach deep-knowledge/browser-tool-strategy.md: Browser-Pane für localhost, Claude-in-Chrome (Edge) nur für eingeloggte Seiten, dort gelten die § Edge rules

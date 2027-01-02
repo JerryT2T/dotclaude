@@ -5,7 +5,8 @@
  * Registers a Windows Scheduled Task that fires after N hours. The task checks
  * for a "done-flag" file; if it's missing, the task takes a recovery action
  * depending on the mode it was registered with:
- *   - "shutdown" (shutdown=yes runs): force-shut the PC down.
+ *   - "shutdown" (shutdown=yes runs): power the PC down, 60 s after a visible notice
+ *                that `shutdown /a` cancels.
  *   - "notify"   (shutdown=no runs):  write a visible AUTONOMOUS-STALLED.txt
  *                next to the flag path so a silent hang becomes a visible signal
  *                the user sees on return. Never powers the machine off.
@@ -15,6 +16,10 @@
  *                relaunch is gated by a one-per-run AUTONOMOUS-RECOVERY.flag and
  *                degrades cleanly to notify-only when `claude` is not on PATH.
  *                Never powers the machine off. Requires a resume prompt.
+ *
+ * A run that is only slow is no hang (#1487): while autonomous-progress.js finds a fresh mark of work in
+ * the run's folder (commit, changed file, state file), the task waits and looks again, up to GRACE_HOURS
+ * past the window. Only then, or once the marks stop, it acts.
  *
  * Why this is needed: when Claude is AFK and hits an Anthropic API rate-limit,
  * a crashed subagent, or a wakelock-style hang, the in-session Step 8 is never
@@ -86,6 +91,11 @@ const SENTINEL_SUFFIX = '.json';
 const SENTINEL_EXPIRY_MS = 48 * 3600_000;
 // The longest watchdog window a registration accepts.
 const MAX_HOURS = 24;
+// How long a run that still makes progress may go past its window, and how often the task looks.
+const GRACE_HOURS = 8;
+const PROGRESS_POLL_SEC = 600;
+// The last minute before a power-off is visible and can be cancelled.
+const SHUTDOWN_DELAY_SEC = 60;
 // Every child process is bounded — a hung schtasks/PowerShell must never
 // wedge the autonomous run it is meant to guard.
 const SPAWN_TIMEOUT_MS = 30_000;
@@ -323,10 +333,11 @@ function buildRecoveryScript({
     // power-off back for good. Its session id, known when the task is registered,
     // is left out of the check and of the watcher that takes over.
     // Person guard: whoever came back and stopped the fail-safe timer by hand still
-    // has this task armed; the forced /t 0 would switch the PC off under their hands.
+    // has this task armed; a power-off would switch the PC off under their hands.
+    // `--handover`: coming back ends the plan, the watcher asks that person once (#1487).
     const sid = /^[\w-]{1,80}$/.test(String(sessionId || '')) ? String(sessionId) : '';
     const checkArgs = sid ? `check --self '${sid}'` : 'check --all';
-    const startArgs = sid ? `start --exclude '${sid}'` : 'start';
+    const startArgs = sid ? `start --handover --exclude '${sid}'` : 'start --handover';
     const sessionsPs = psEscape(path.join(__dirname, 'sessions-active.js'));
     const bedtimePs = psEscape(path.join(__dirname, 'bedtime-shutdown.js'));
     recoveryPs = `  Add-Content -Path $logPath -Value "[$ts] flag MISSING at $flag — forcing shutdown"
@@ -346,7 +357,7 @@ function buildRecoveryScript({
     Add-Content -Path $logPath -Value "[$ts] somebody is at the PC — power-off handed to the bedtime watcher ($hereOut)"
     try { & '${nodePs}' '${bedtimePs}' ${startArgs} | Out-Null } catch { Add-Content -Path $logPath -Value "[$ts] bedtime watcher could not be started: $_" }
   } else {
-    & "$env:SystemRoot\\System32\\shutdown.exe" /s /t 0 /c "Claude autonomous watchdog: session unresponsive after ${hours}h, forcing shutdown"
+    & "$env:SystemRoot\\System32\\shutdown.exe" /s /t ${SHUTDOWN_DELAY_SEC} /c "devops: der Lauf reagiert nach ${hours} h nicht mehr. Der PC wird in ${SHUTDOWN_DELAY_SEC} s heruntergefahren. Abbrechen: shutdown /a"
   }`;
   } else if (action === 'resume') {
     const recoveryFlagPs = psEscape(recoveryFlagPath || '');
@@ -380,6 +391,27 @@ ${notifyMarker(' A one-shot resume was attempted (see watchdog log).')}
     recoveryPs = `  Add-Content -Path $logPath -Value "[$ts] flag MISSING at $flag — writing stalled marker (notify mode)"
 ${notifyMarker(' Nothing was shut down.')}`;
   }
+  // Progress guard (#1487). The loop also ends when this run's own script file is gone: `flag`, `unregister`
+  // and a new registration for the folder delete it, and the new run must not be measured by the old task.
+  const dirPs = psEscape(workingDir || '');
+  const progressPs = !workingDir ? '' : `
+$self = $MyInvocation.MyCommand.Path
+$stoodDown = $false
+$hardEnd = (Get-Date).AddHours(${GRACE_HOURS})
+while (-not (Test-Path -LiteralPath $flag)) {
+  if ($self -and -not (Test-Path -LiteralPath $self)) { $stoodDown = $true; break }
+  if ((Get-Date) -ge $hardEnd) { Add-Content -Path $logPath -Value "[$(Get-Date -Format 'o')] hard end reached, ${GRACE_HOURS} h past the window"; break }
+  $progOut = ''
+  try { $progOut = (& '${psEscape(process.execPath)}' '${psEscape(path.join(__dirname, 'autonomous-progress.js'))}' check --dir '${dirPs}') -join ' '; $progExit = $LASTEXITCODE } catch { $progExit = 1 }
+  if ($progExit -ne 3) { break }
+  Add-Content -Path $logPath -Value "[$(Get-Date -Format 'o')] the run still makes progress, looking again in ${PROGRESS_POLL_SEC} s ($progOut)"
+  Start-Sleep -Seconds ${PROGRESS_POLL_SEC}
+}
+if ($stoodDown) {
+  Add-Content -Path $logPath -Value "[$(Get-Date -Format 'o')] this watchdog was stood down while it waited — no action"
+  exit 0
+}
+$ts = (Get-Date -Format 'o')`;
   // A one-shot task is NOT removed by Task Scheduler after it fired (#544):
   // every run left a dead ClaudeAutonomousWatchdog-* entry behind. The script
   // deletes its own task on every exit path; a second delete is a no-op.
@@ -391,7 +423,7 @@ $ts = (Get-Date -Format 'o')
 function Remove-WatchdogTask {
   if (-not $taskName) { return }
   try { & "$env:SystemRoot\\System32\\schtasks.exe" /Delete /TN $taskName /F *> $null } catch {}
-}
+}${progressPs}
 if (Test-Path -LiteralPath $flag) {
   Add-Content -Path $logPath -Value "[$ts] flag present at $flag — no action"
 } else {
@@ -737,6 +769,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  GRACE_HOURS,
   listSentinels,
   quoteWinArg,
   shimSafePrompt,

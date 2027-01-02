@@ -35,6 +35,7 @@ function localValues({ home = os.homedir(), root } = {}) {
   // Only a value the person set: the default needs no file.
   const config = require('../hooks/lib/devops-config').load(root, { home });
   if (config.sources['threadEffort.mode'] === 'global') out.threadEffort = config.values.threadEffort.mode;
+  if (config.sources['concept.place'] === 'global') out.conceptPlace = config.values.concept.place;
   return P.clean(out);
 }
 

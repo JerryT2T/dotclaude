@@ -579,9 +579,9 @@ function renameCall(title) {
   return `${RENAME_TOOL} {title:${JSON.stringify(title)}}`;
 }
 
-/** The rename call when the hook does not know the thread's title: the model does. */
+/** The rename call when the hook does not know the thread's title: the model does, or asks for it (#1479: unsure of it, three turns skipped the rename). */
 function renameCallUnknown(prefix) {
-  return `${RENAME_TOOL} {title:${JSON.stringify(prefix)} + <this thread's current title, without a leading "<status> ➜ <activity> " head (older: "<status> ➜ <activity> <Word> ┃ ")>}`;
+  return `${RENAME_TOOL} {title:${JSON.stringify(prefix)} + <this thread's current title, without a leading "<status> ➜ <activity> " head (older: "<status> ➜ <activity> <Word> ┃ ")>} (title not in your context: mcp__hearthbot__list_threads returns it, one call)`;
 }
 
 /** The title of a `rename_thread` call in one transcript line, or undefined. */
@@ -603,13 +603,27 @@ function renamedTitleOf(line) {
 
 /**
  * The title on record in `~/.claude/devops-band/` (hooks/mods/thread.ts): the
- * mod renames the thread by itself, and the transcript shows none of that.
- * @returns {{ title: string, at: number }|null}
+ * mod renames the thread by itself, and the transcript shows none of that. The
+ * model's own renames are recorded there too (`recordTitle`): in a long
+ * transcript they lie further back than `TAIL_BYTES`.
  */
+const titleFile = (transcriptPath, home) =>
+  path.join(home, '.claude', 'devops-band', `thread-title-${path.basename(transcriptPath, '.jsonl').replace(/[^\w.-]/g, '_')}.json`);
+
+/** Note the title a `rename_thread` call just set. Best effort. */
+function recordTitle(transcriptPath, title, home = os.homedir()) {
+  if (!transcriptPath || typeof title !== 'string' || !title.trim()) return;
+  try {
+    const file = titleFile(transcriptPath, home);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ title, at: Date.now() }));
+  } catch { /* the transcript's tail still knows the recent ones */ }
+}
+
+/** @returns {{ title: string, at: number }|null} */
 function modTitle(transcriptPath, home = os.homedir()) {
   try {
-    const sid = path.basename(transcriptPath, '.jsonl').replace(/[^\w.-]/g, '_');
-    const v = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'devops-band', `thread-title-${sid}.json`), 'utf8'));
+    const v = JSON.parse(fs.readFileSync(titleFile(transcriptPath, home), 'utf8'));
     return v && typeof v.title === 'string' && v.title.trim() && typeof v.at === 'number' ? v : null;
   } catch {
     return null;
@@ -650,6 +664,54 @@ function lastThreadTitle(transcriptPath, maxBytes = TAIL_BYTES, home = os.homedi
   } finally {
     if (fd !== undefined) try { fs.closeSync(fd); } catch { /* ignore */ }
   }
+}
+
+/** When the title was last set, by the mod or by a recorded rename; 0 when never. */
+function titleSetAt(transcriptPath, home = os.homedir()) {
+  const own = transcriptPath ? modTitle(transcriptPath, home) : null;
+  return own ? own.at : 0;
+}
+
+/** The id of the thread this session works in, as the runtime writes it on a user entry or into the wake; null when unknown. */
+function ownThreadId(transcriptPath) {
+  if (!transcriptPath) return null;
+  let fd;
+  try {
+    fd = fs.openSync(transcriptPath, 'r');
+    const buf = Buffer.alloc(Math.min(fs.fstatSync(fd).size, HEAD_BYTES));
+    fs.readSync(fd, buf, 0, buf.length, 0);
+    for (const line of buf.toString('utf8').split('\n')) {
+      if (!line.includes('"type":"user"') || !/hearthRelayThreadTs|projectsUserTurn/.test(line)) continue;
+      let e;
+      try { e = JSON.parse(line); } catch { continue; }
+      if (!e || e.type !== 'user') continue;
+      if (typeof e.hearthRelayThreadTs === 'string' && e.hearthRelayThreadTs) return e.hearthRelayThreadTs;
+      const m = e.projectsUserTurn === true ? /<thread\s[^>]*?\bts="(cmsg_[\w-]+)"/.exec(entryText(e)) : null;
+      if (m) return m[1];
+    }
+  } catch { /* unreadable */ } finally {
+    if (fd !== undefined) try { fs.closeSync(fd); } catch { /* ignore */ }
+  }
+  return null;
+}
+
+const deafFile = (transcriptPath, home) => titleFile(transcriptPath, home).replace(/thread-title-(?=[^\\/]*$)/, 'thread-deaf-');
+
+/**
+ * Does the thread list ignore the titles this session sets (#1497, lib/thread-title-owed.js)? Then nothing asks for a
+ * rename any more: it answers "Label set." and changes nothing.
+ */
+function titleDeaf(transcriptPath, home = os.homedir()) {
+  try { return Boolean(transcriptPath) && fs.existsSync(deafFile(transcriptPath, home)); } catch { return false; }
+}
+function setTitleDeaf(transcriptPath, deaf, home = os.homedir()) {
+  if (!transcriptPath) return;
+  const file = deafFile(transcriptPath, home);
+  try {
+    if (!deaf) { fs.rmSync(file, { force: true }); return; }
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ at: Date.now() }));
+  } catch { /* the renames go on without effect, as before */ }
 }
 
 /** Glyphs of a progress checklist line: done, in progress, not started. */
@@ -732,5 +794,10 @@ module.exports = {
   renameCall,
   renameCallUnknown,
   lastThreadTitle,
+  recordTitle,
+  titleSetAt,
+  ownThreadId,
+  titleDeaf,
+  setTitleDeaf,
   checklistComplete,
 };

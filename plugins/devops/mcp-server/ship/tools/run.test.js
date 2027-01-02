@@ -636,6 +636,13 @@ describe("ship_run — machine load reported by ship_build", () => {
     expect(h.calls.filter((c) => c[0] === "ship_build")).toHaveLength(2);
   });
 
+  test("steps the load governor held back show up on the card (#1503)", async () => {
+    const h = harness({ ship_build: () => ({ ...ok.ship_build(), heldBack: [{ step: "test", heldMs: 390_000 }] }) });
+    const res = await handler(P(), h.deps);
+    expect(res.machineLoad.heldMs).toBe(390_000);
+    expect(res.tests).toContainEqual({ method: "PC-Last", result: "Schritte 6:30 min vom Last-Wächter gebremst" });
+  });
+
   test("the wait for a free machine and raised limits show up on the card", async () => {
     const h = harness({ ship_build: () => ({ ...ok.ship_build(), loadWait: { waitedMs: 150_000, waits: [{ step: "test", waitedMs: 150_000, outcome: "waited" }] }, limitStretched: [{ step: "test", fromSec: 300, toSec: 600, reason: "budget:cpu" }] }) });
     const res = await handler(P(), h.deps);

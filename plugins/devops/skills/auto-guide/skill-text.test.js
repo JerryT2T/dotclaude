@@ -52,6 +52,16 @@ describe("tabs that are no longer needed", () => {
   });
 });
 
+// #1476: a payment took the panel away, the user closed the tab, and Claude slept on.
+test("a sleeping guide looks after a step that left the site", () => {
+  const recovery = read("skills/auto-guide/deep-knowledge/recovery.md");
+  expect(part(recovery, "## Sleeping", "### Looking after")).toMatch(/leave the site[\s\S]*--check 2[\s\S]*`CHECK <key>` \(exit 5\)/);
+  const look = part(recovery, "### Looking after a step elsewhere", "## Resuming");
+  expect(look).toMatch(/tab is gone[\s\S]*open no new tab[\s\S]*guide clear/);
+  expect(look).toMatch(/No screenshot/);
+  expect(look).toMatch(/Never `W guide active` for a look/);
+});
+
 // #1475: nobody has to ask for the voucher search.
 test("a purchase route tries vouchers before the payment step", () => {
   expect(part(skill, "## Step 2", "## Step 3")).toMatch(/A purchase\*\* always gets a step[\s\S]*deep-knowledge\/checkout\.md/);

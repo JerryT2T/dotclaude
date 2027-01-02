@@ -42,6 +42,18 @@
         ]
       }
     ],
+    ".claude/rules/devops.md›Where a thread runs›wording": [
+      {
+        "ship": "claude/project-thread-v5frqu",
+        "by": "Claude (additive edit)",
+        "value": "revision 7: same rules in fewer lines, one rule added",
+        "decided": true,
+        "at": "2027-01-02T10:26:51.178Z",
+        "hunks": [
+          "3f01b59936ee"
+        ]
+      }
+    ],
     ".claude/rules/devops.md›cloud rules block›wording": [
       {
         "ship": "claude/project-thread-enh9uf",
@@ -892,6 +904,18 @@
         ]
       }
     ],
+    "plugins/devops/deep-knowledge/devops-config.md›cloud container›stored keys": [
+      {
+        "ship": "claude/project-thread-v5frqu",
+        "by": "Claude (additive edit)",
+        "value": "both keys kept, concept.place added",
+        "decided": true,
+        "at": "2027-01-02T10:26:51.178Z",
+        "hunks": [
+          "24ee791b0e09"
+        ]
+      }
+    ],
     "plugins/devops/deep-knowledge/devops-config.md›threadLocation.default›meaning": [
       {
         "ship": "claude/project-thread-mnf2w0",
@@ -901,6 +925,30 @@
         "at": "2026-12-23T11:46:15.051Z",
         "hunks": [
           "a4816f2cdf0d"
+        ]
+      }
+    ],
+    "plugins/devops/deep-knowledge/load-governor.md›Pressure›priority": [
+      {
+        "ship": "claude/project-thread-v5frqu",
+        "by": "Claude (additive edit)",
+        "value": "awayMs rule kept, background load rule extended (#1483)",
+        "decided": true,
+        "at": "2027-01-02T10:26:51.178Z",
+        "hunks": [
+          "d26dcdea0846"
+        ]
+      }
+    ],
+    "plugins/devops/deep-knowledge/load-governor.md›Ship steps›time limit": [
+      {
+        "ship": "claude/project-thread-v5frqu",
+        "by": "Claude (additive edit)",
+        "value": "sentence kept, foreground record added before it (#1503)",
+        "decided": true,
+        "at": "2027-01-02T10:26:51.178Z",
+        "hunks": [
+          "778c65beb472"
         ]
       }
     ],

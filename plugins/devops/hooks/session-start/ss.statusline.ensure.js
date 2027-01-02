@@ -12,13 +12,15 @@
  *   usage data minute-fresh with no Edge scrape and no extra Claude turn.
  *
  *   Idempotent: rewrites the launcher each session (so it always points at the
- *   current logic) and only adds the statusLine entry when absent.
+ *   current logic) and only adds the statusLine entry when absent. With the
+ *   person's answer "no" (lib/auto-changes.js) it adds nothing.
  */
 
 const { readFileSync, existsSync } = require("node:fs");
 const { join } = require("node:path");
 const { homedir } = require("node:os");
 const { writeFileAtomic } = require("../lib/atomic-write.js");
+const changes = require("../lib/auto-changes.js");
 
 // A cloud container renders no status line, so its usage data could never arrive.
 if (require("../lib/environment.js").isCloud()) process.exit(0);
@@ -65,6 +67,8 @@ try {
   process.exit(0);
 }
 
+if (changes.answer("statusline") === "no") process.exit(0);
+
 // Load (or start) user settings. Unlike ss.permissions.ensure we DO create a
 // settings file when absent — the native usage source needs the statusLine
 // entry to work at all, and an otherwise-empty settings.json is harmless.
@@ -99,6 +103,7 @@ settings.statusLine = {
 try {
   writeFileAtomic(SETTINGS_PATH, JSON.stringify(settings, null, 2) + "\n");
   console.error("[dotclaude] Registered native usage statusLine — usage data now minute-fresh, no scrape.");
+  changes.announce("statusline", SETTINGS_PATH);
 } catch (err) {
   console.error(`[dotclaude] Could not update ${SETTINGS_PATH}: ${err.message}`);
 }

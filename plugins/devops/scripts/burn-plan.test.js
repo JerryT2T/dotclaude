@@ -462,6 +462,26 @@ describe("the question and the run take the same flags (#1429)", () => {
     expect(line).not.toMatch(/hebt das auf/);
   });
 
+  test("what the target means for the own tasks is said at the start; an upper limit leaves them over (#1491)", () => {
+    const soft = bp.deriveTarget({ usage: u, nowMs: NOW, weekTarget: 90 });
+    const hard = bp.deriveTarget({ usage: u, nowMs: NOW, weekTarget: 90, weekHard: true });
+    expect(bp.startLine({ ok: true }, soft, u)).toContain("am Ziel endet das Auffüllen, deine eigenen Aufgaben werden noch fertig");
+    expect(bp.startLine({ ok: true }, hard, u)).toContain("das ist die Obergrenze");
+    expect(cli(["plan", "--queue=[]", "--week-target=90", "--week-hard"]).target).toMatchObject({ weekTargetPct: 90, weekHard: true });
+    expect(() => cli(["plan", "--queue=[]", "--week-hard"])).toThrow();
+    const at = (target) => ({ status: "running", burn: { active: true }, events: [], inFlight: [], done: [], lanes: 1, profile: "standard", plan: { remainingAtFirstStart: 60 }, target,
+      queue: [{ ...task("a"), source: "user" }, { ...task("b"), source: "user" }] });
+    const at90 = usage({ weeklyUsed: 90, weeklyResetMin: 68 * 60 });
+    const built = bp.gate(at(soft), at90, NOW, null);
+    expect(built).toMatchObject({ decision: "finish", reason: "week-target", leftover: { order: ["a", "b"] }, weekLine: "Woche 90 % (Start 40 %), Ziel 90 %" });
+    const held = bp.gate(at(hard), at90, NOW, null);
+    expect(held).toMatchObject({ decision: "finish", reason: "week-target", leftover: { order: [], held: ["a", "b"] } });
+    const report = bp.formatReport(bp.buildReport(held.state, at90, NOW));
+    expect(report).toContain("weil 90 % deine Obergrenze war");
+    expect(report.match(/^ {2}• /gm)).toHaveLength(2);
+    expect(bp.retarget({ ...at(hard) }, { pc: "off", usage: u, nowMs: NOW }).target.weekHard).toBe(true);
+  });
+
   test("an unreadable usage is not a missing 5-hour window", () => {
     const bad = { ok: false, reason: "stale" };
     expect(bp.deriveHorizon({ usage: bad, nowMs: NOW, pc: "off" })).toEqual({ horizonAt: new Date(NOW + bp.NIGHT_HOURS * 3600000).toISOString(), why: "usage-unknown" });

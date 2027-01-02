@@ -420,8 +420,8 @@ Register the external watchdog — a Windows Scheduled Task firing after 8h
 **outside** Claude, immune to any in-session hang. Arm it in **both** shutdown
 choices; only the recovery action differs (derive `$ACTION` from Step 2 Q3):
 
-- shutdown=yes → `action=shutdown` — deadman switch: force-shutdown if the
-  session wedged before Step 8.
+- shutdown=yes → `action=shutdown` — deadman switch: powers off if the
+  session wedged before Step 8; a run that still makes progress gets more time.
 - shutdown=no → `action=notify` — health-watchdog: writes a visible
   `AUTONOMOUS-STALLED.txt` if wedged, **never** powers off.
 
@@ -517,13 +517,13 @@ user is demonstrably back, and `prompt.burn.resume` asks its one question
 
 ## Step 5 — Autonomous Execution
 
-### 5.0 — Arm Fail-Safe Shutdown Timer (shutdown mode only)
+### 5.0 — Fail-Safe Shutdown Timer (shutdown mode, only without a watchdog)
 
-**FIRST action, before any other work — only if shutdown=yes.** The 8h external
-watchdog (Step 4d) is the *outer* net; this is the *inner, early* one. It places a
-hard OS-level shutdown timer the instant the run begins, so the PC powers off even
-if this session later wedges (token exhaustion, Anthropic API hang, stuck subagent)
-and never reaches Step 8 — the exact "tokens ran out, PC stayed on all night" case.
+**Only if shutdown=yes and Step 4d could not register the watchdog
+(`$WATCHDOG_REGISTERED=false`)** — then as the FIRST action, before any other work.
+With a watchdog skip this step: the timer fires at a fixed time and cannot tell a
+hang from a run that is still working, the watchdog can (#1487). Without one it is the
+only net for a session that wedges and never reaches Step 8.
 
 ```bash
 node "{PLUGIN_ROOT}/scripts/autonomous-shutdown-timer.js" arm
@@ -537,10 +537,9 @@ to **5 h** if usage data stays missing/stale. It calls
 `shutdown.exe /s /t <seconds>` directly with an absolute path and a guaranteed-local
 CWD (UNC-safe). Parse the JSON: on `ok:true` log the armed window
 (`{minutes} min, source={source}`) to `AUTONOMOUS-LOG.md`; on `ok:false` or
-`skipped:true` (non-Windows) log a one-line warning and continue — the 8h watchdog
-still covers the gap.
+`skipped:true` (non-Windows) log a one-line warning and continue.
 
-Because this timer is **unconditional**, Step 8 cancels it the moment it runs (the
+Step 8 cancels an armed timer the moment it runs (the
 deliberate Step 8 decision supersedes the blind timer). Full rationale and the
 Step 8 interaction: `{PLUGIN_ROOT}/skills/do-run/modes/autonomous/deep-knowledge/shutdown-watchdog.md` § Fail-Safe Shutdown Timer.
 

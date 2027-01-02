@@ -21,7 +21,7 @@ function run(prompt, session, locale = "de") {
   const res = spawnSync(process.execPath, [HOOK], {
     input: JSON.stringify({ cwd, session_id: session, prompt }),
     cwd,
-    env: { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp, DOTCLAUDE_OS_LOCALE: locale },
+    env: { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp, HOME: tmp, USERPROFILE: tmp, DOTCLAUDE_OS_LOCALE: locale },
     encoding: "utf8",
   });
   return { code: res.status, stdout: res.stdout || "" };

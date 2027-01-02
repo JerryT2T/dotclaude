@@ -1,7 +1,7 @@
 <!-- >>> devops (managed) >>> -->
 # Working rules (devops plugin)
 
-Written by the devops plugin (revision 6) and kept current by it. Your own text goes outside the markers.
+Written by the devops plugin (revision 7) and kept current by it. Your own text goes outside the markers.
 
 ## Branches
 - Never work on `main`, `master` or the default branch. Branch off it as `<type>/<topic>`
@@ -24,10 +24,9 @@ Written by the devops plugin (revision 6) and kept current by it. Your own text 
   what works now, what was tested and how, what is open (branch and PR link in the last point).
 
 ## Where a thread runs
-- A Claude Project thread (a `<wake …><project …>` prompt) in a cloud container (`CLAUDE_CODE_REMOTE=true`):
-  end the FIRST reply with one line that it runs in the cloud. When the project instructions have no block
-  "Where threads run", also ask the coordinator to start the next threads with "Work locally" on a device
-  that has this repo checked out. Do the work anyway. Anywhere else, say nothing.
+- A Claude Project thread (a `<wake …><project …>` prompt) in a cloud container (`CLAUDE_CODE_REMOTE=true`): end the FIRST
+  reply with one line that it runs in the cloud. No block "Where threads run" in the project instructions: also ask the
+  coordinator to start the next threads with "Work locally" on a device that has this repo. Do the work. Else say nothing.
 - The rest needs the person's computer: push the branch, name it in the last reply with what is left and why it
   only works there, and offer "continue locally". On a yes ask the coordinator for it; it starts once a device is online.
 
@@ -37,4 +36,5 @@ Written by the devops plugin (revision 6) and kept current by it. Your own text 
   claude.ai account (claude.ai > Plugins), not per project. Anywhere else, say nothing.
 - Such a thread is finished and only waits for the ship: ONE decision card Ship / Not now (in the person's language) in the
   project chat; no card tool: ask the coordinator for it. Something needs rework: no ship question, ask in the thread.
+- A rule about how devops behaves goes to an issue on the plugin repo (JerryT2T/dotclaude), never to project memory.
 <!-- <<< devops (managed) <<< -->

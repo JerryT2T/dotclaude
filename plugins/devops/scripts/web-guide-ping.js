@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @script web-guide-ping
- * @version 0.2.0
+ * @version 0.3.0
  * @description Zero-token wake channel for `/auto-guide` (protocol.md
  *   § Sleeping). After ~10 min without a panel event the skill puts the guide
  *   to sleep instead of long-polling: the overlay gets the guide's ping key,
@@ -25,12 +25,14 @@
  *   uninstall          → removes the registry key (state dir is left alone)
  *   status             → JSON {command, armed}: the registered command or null
  *   key                → prints a fresh random key (32 hex chars)
- *   listen <key>|--guide [--hours N]
+ *   listen <key>|--guide [--hours N] [--check MIN]
  *                      → arms the key (`--guide`: the active guide's ping key
  *     from `<cwd>/.claude/auto-guide-active.json`), blocks until a ping for it
  *     arrives, prints `PING <key>` and exits 0; `TIMEOUT <key>` exit 3 after N
  *     hours (default 24); `DISARMED <key>` exit 4 once the arm file is gone
- *     (the guide resumed another way). A ping that arrived before `listen`
+ *     (the guide resumed another way); `CHECK <key>` exit 5 after MIN minutes with
+ *     --check: time for one look at the tab, the key stays armed, so a click in
+ *     between is taken by the next `listen` (recovery.md § Sleeping, #1476). A ping that arrived before `listen`
  *     started is consumed at once.
  *   arm <key> / disarm <key>
  *                      → create / remove the arm file; pings for an unarmed
@@ -126,7 +128,7 @@ function disarm(key) {
   }
 }
 
-function listen(key, hours) {
+function listen(key, hours, checkMin = 0) {
   if (!KEY_RE.test(key || '')) {
     process.stderr.write('listen: key must be 32 lowercase hex chars (use `key`, or --guide)\n');
     process.exitCode = 2;
@@ -134,6 +136,7 @@ function listen(key, hours) {
   }
   arm(key);
   const deadline = Date.now() + hours * 3600 * 1000;
+  const lookAt = checkMin > 0 ? Date.now() + checkMin * 60000 : Infinity;
   let done = false;
   let watcher = null;
   let timer = null;
@@ -154,6 +157,8 @@ function listen(key, hours) {
       finish(`DISARMED ${key}`, 4);
     } else if (Date.now() > deadline) {
       finish(`TIMEOUT ${key}`, 3);
+    } else if (Date.now() > lookAt) {
+      finish(`CHECK ${key}`, 5);
     }
   }
 
@@ -273,8 +278,11 @@ function main(argv) {
   if (cmd === 'listen') {
     const i = rest.indexOf('--hours');
     const hours = i >= 0 ? Number(rest[i + 1]) : 24;
+    const c = rest.indexOf('--check');
+    const checkMin = c >= 0 ? Number(rest[c + 1]) : 0;
+    if (c >= 0 && !(checkMin > 0)) { process.stderr.write('listen: --check needs minutes above 0\n'); process.exitCode = 2; return; }
     const key = a === '--guide' ? guidePingKey() : a;
-    return listen(key, Number.isFinite(hours) && hours > 0 ? hours : 24);
+    return listen(key, Number.isFinite(hours) && hours > 0 ? hours : 24, checkMin);
   }
   if (cmd === 'arm') {
     if (!KEY_RE.test(a || '')) { process.exitCode = 2; return; }
@@ -291,7 +299,7 @@ function main(argv) {
   if (cmd === 'install') return install();
   if (cmd === 'uninstall') return uninstall();
   if (cmd === 'status') return status();
-  process.stderr.write('usage: web-guide-ping install|uninstall|status|key|listen <key>|--guide [--hours N]|arm <key>|disarm <key>|handle <url>\n');
+  process.stderr.write('usage: web-guide-ping install|uninstall|status|key|listen <key>|--guide [--hours N] [--check MIN]|arm <key>|disarm <key>|handle <url>\n');
   process.exitCode = 2;
 }
 

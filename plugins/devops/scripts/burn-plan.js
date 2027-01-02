@@ -52,6 +52,8 @@
  *                       [--pc=off|on] [--hardness=expiring|all] [--horizon=<hours>|reset]
  *                       [--refill=on|off] [--week-target=N]  (the person's own goal, % of
  *                       the week used; wins over the derived keep and --reserve)
+ *                       [--week-hard]  (with --week-target: an upper limit, the person's own
+ *                       tasks are left over at it instead of built after the burn)
  *   burn-plan.js init   --queue=<json|@file> --slug=S --integration-branch=B
  *                       [--session=ID] [--resume-auto=continue|off]
  *                       [--auto-armed=yes|no] [--force] + the plan flags above
@@ -353,7 +355,7 @@ function deriveKeep({ usage, nowMs, horizonAt = null, horizonWhy = null, hardnes
 }
 
 /** Both targets of a run in one object — what `init` stores as `state.target`. */
-function deriveTarget({ usage, nowMs, pc = 'on', hardness = 'expiring', horizon, weekTarget, burnSpentPct = 0 } = {}) {
+function deriveTarget({ usage, nowMs, pc = 'on', hardness = 'expiring', horizon, weekTarget, weekHard = false, burnSpentPct = 0 } = {}) {
   const h = deriveHorizon({ usage, nowMs, pc, horizon });
   let k = deriveKeep({ usage, nowMs, horizonAt: h.horizonAt, horizonWhy: h.why, hardness, burnSpentPct });
   // The person's own goal is exact: higher or lower than the derived keep, and no run to the limit past it.
@@ -371,7 +373,7 @@ function deriveTarget({ usage, nowMs, pc = 'on', hardness = 'expiring', horizon,
     horizonAt: h.horizonAt,
     horizonWhy: h.why,
     ...(horizon !== undefined && horizon !== null ? { horizonAsked: horizon } : {}),
-    ...(asked ? { weekTargetPct: weekTarget } : {}),
+    ...(asked ? { weekTargetPct: weekTarget, ...(weekHard ? { weekHard: true } : {}) } : {}),
   };
 }
 
@@ -435,7 +437,7 @@ function rederiveTarget(state, { pc, usage, nowMs }) {
   const endMs = Date.parse(t.horizonAt);
   const keepEnd = !t.stale && t.horizonWhy === 'asked' && endMs > nowMs;
   // Last week's goal says nothing about a new week.
-  const next = deriveTarget({ usage, nowMs, pc: pc || t.pc, hardness: t.hardness, horizon: keepEnd ? (endMs - nowMs) / 3600000 : t.horizonAsked, weekTarget: t.stale ? undefined : t.weekTargetPct, burnSpentPct: prior + own });
+  const next = deriveTarget({ usage, nowMs, pc: pc || t.pc, hardness: t.hardness, horizon: keepEnd ? (endMs - nowMs) / 3600000 : t.horizonAsked, weekTarget: t.stale ? undefined : t.weekTargetPct, weekHard: t.weekHard, burnSpentPct: prior + own });
   // A state from before `reserveAskedPct` knows its reserve only where it raised the keep.
   applyReserve(next, t.reserveAskedPct !== undefined ? t.reserveAskedPct : (t.keepWhy === 'reserve' ? t.keepPct : undefined));
   if (keepEnd) next.horizonAsked = t.horizonAsked;
@@ -1292,6 +1294,7 @@ function gate(state, usage, nowMs, calibration, { claim = true, env = {} } = {})
     queue: s.queue.length,
     ...extra,
     ...netCron(decision, extra),
+    ...(weekLine(s) ? { weekLine: weekLine(s) } : {}),
     // Whoever calls the gate first after the reset has this for the user too (#1439).
     ...((extra.drainReason || extra.reason) === 'week-reset' ? { userLine: weekOverLine(s) } : {}),
     state: s,
@@ -1299,7 +1302,9 @@ function gate(state, usage, nowMs, calibration, { claim = true, env = {} } = {})
   // A drain ends the search for new work, not the user's order (#1441): what is still queued is named, split by who asked for it.
   const finishOut = (reason) => {
     const ids = (core) => s.queue.filter((t) => CORE_GENERATORS.has(generatorOf(t)) === core).map((t) => t.id);
-    return out('finish', { reason, ...(s.queue.length ? { leftover: { order: ids(true), proposals: ids(false) } } : {}) });
+    // "At most 90 %" holds for the user's own tasks too (#1491): named, not built.
+    const held = weekHeld(s, reason);
+    return out('finish', { reason, ...(s.queue.length ? { leftover: { order: held ? [] : ids(true), ...(held ? { held: ids(true) } : {}), proposals: ids(false) } } : {}) });
   };
   const drainOut = (reason) => {
     enterDrain(s, reason, nowMs);
@@ -1825,8 +1830,23 @@ function buildReport(state, usage, nowMs) {
     stats,
     groups: rows,
     proposals: (state.proposals || []).map((p) => ({ text: p.text, why: p.why || null, options: p.options || null, generator: p.generator || null })),
+    held: weekHeld(state, state.drainReason) ? (state.queue || []).filter((t) => CORE_GENERATORS.has(generatorOf(t))).map((t) => t.task) : [],
     open: { queue: (state.queue || []).length, inFlight: (state.inFlight || []).length, skipped: (state.skipped || []).length },
   };
+}
+
+/** Did the run end at a week target the person set as an upper limit? */
+function weekHeld(state, reason) {
+  return reason === 'week-target' && Boolean(state.target && state.target.weekHard);
+}
+
+/** The week now and at the start, for the start line, every progress line and the report; null without a reading. */
+function weekLine(state) {
+  const now = state.budgetAt && state.budgetAt.remainingPct;
+  const first = state.plan && (typeof state.plan.remainingAtFirstStart === 'number' ? state.plan.remainingAtFirstStart : state.plan.remainingAtStart);
+  if (typeof now !== 'number') return null;
+  const used = (r) => `${round1(100 - r)} %`;
+  return `Woche ${used(now)}${typeof first === 'number' ? ` (Start ${used(first)})` : ''}${state.target && state.target.weekTargetPct ? `, ${state.target.weekHard ? 'Obergrenze' : 'Ziel'} ${state.target.weekTargetPct} %` : ''}`;
 }
 
 const END_REASON_TEXT = {
@@ -1867,6 +1887,10 @@ function formatReport(r) {
   if (r.proposals && r.proposals.length) {
     lines.push('Vorschläge — deine Entscheidung, nichts davon ist gebaut:');
     for (const p of r.proposals) lines.push(`  • ${p.text}${p.options ? ` (${p.options.join(' | ')})` : ''}`);
+  }
+  if (r.held && r.held.length) {
+    lines.push(`Aus deinem Auftrag liegen geblieben, weil ${r.target.weekTargetPct} % deine Obergrenze war:`);
+    for (const t of r.held) lines.push(`  • ${t}`);
   }
   if (r.open.queue || r.open.inFlight) lines.push(`Offen: ${r.open.queue} in der Queue, ${r.open.inFlight} unterwegs`);
   return lines.join('\n');
@@ -2805,6 +2829,13 @@ function cli(argv) {
   }
 }
 
+/** --week-hard: the week target is an upper limit. Without a target there is nothing to limit. */
+function parseWeekHard(opts) {
+  if (opts['week-hard'] === undefined) return false;
+  if (opts['week-target'] === undefined || opts['week-hard'] !== true) throw new Error('--week-hard takes no value and needs --week-target=N');
+  return true;
+}
+
 /** --lane-cap (1–16 lanes) and --reserve (0–50 % of the week), validated. */
 function planKnobs(opts) {
   const horizon = opts.horizon === undefined || opts.horizon === true ? undefined
@@ -2817,6 +2848,7 @@ function planKnobs(opts) {
     refill: parseChoice('refill', opts.refill, ['on', 'off'], 'on') === 'on',
     horizon,
     weekTarget: opts['week-target'] === undefined ? undefined : parseNumberOpt('week-target', opts['week-target'], undefined, { min: 1, max: 100 }),
+    weekHard: parseWeekHard(opts),
   };
 }
 
@@ -2842,7 +2874,7 @@ function targetFor(opts, usage, now, knobs) {
   const weekEnd = usage && usage.ok && usage.weeklyResetMin != null ? now + usage.weeklyResetMin * 60000 : NaN;
   const burnSpentPct = ledgerSpent(readJson(LEDGER_FILE()), weekEnd);
   const target = applyReserve(
-    deriveTarget({ usage, nowMs: now, pc: pc || 'on', hardness: hardness || 'expiring', horizon: knobs.horizon, weekTarget: knobs.weekTarget, burnSpentPct }),
+    deriveTarget({ usage, nowMs: now, pc: pc || 'on', hardness: hardness || 'expiring', horizon: knobs.horizon, weekTarget: knobs.weekTarget, weekHard: knobs.weekHard, burnSpentPct }),
     opts.reserve === undefined ? undefined : knobs.reservePct,
   );
   target.priorBurnPct = round1(burnSpentPct);
@@ -2911,6 +2943,8 @@ function startLine(plan, target, usage) {
   const limit = target.keepToLimitPct < target.keepPct
     ? `; ohne andere Session und mit Neustart über das Betriebssystem bis ${round1(100 - target.keepToLimitPct)} %` : '';
   parts.push(`Woche: ${round1(usage.weeklyUsed)} % verbraucht, der Burn geht bis ${round1(100 - target.keepPct)} % (${KEEP_WHY_TEXT[target.keepWhy] || target.keepWhy}${limit})`);
+  // #1491: whoever names a percent reads it as a limit unless told otherwise.
+  if (target.keepWhy === 'target') parts.push(target.weekHard ? 'das ist die Obergrenze: dort endet auch dein Auftrag nach den laufenden Aufgaben, der Rest wird aufgelistet' : 'am Ziel endet das Auffüllen, deine eigenen Aufgaben werden noch fertig');
   if (target.hardness !== 'all' && target.keepWhy !== 'target' && target.keepPct > WEEK_FLOOR_PCT) parts.push('„alles leer“ im Prompt hebt das auf');
   const why = HORIZON_WHY_TEXT[target.horizonWhy];
   parts.push(target.horizonAt ? `Ende spätestens ${localStamp(Date.parse(target.horizonAt))}${why ? ` (${why})` : ''}` : 'läuft, bis das Wochenziel erreicht ist oder die Woche zurückgesetzt wird');

@@ -57,7 +57,7 @@ Two numbers, derived once at `init` and stored as `state.target`:
   week that resets at the horizon always keeps just the 1 % floor (#1400).
 - **The week's keep** (`keepPct`): what the burn leaves untouched.
   - The user named a weekly target (`--week-target=N`) → exactly 100 − N, also
-    for a run to the limit; wins over the rules below and `--reserve`, and
+    for a run to the limit (with `--week-hard` their own tasks stop there too); wins over the rules below and `--reserve`, and
     ends with that week.
   - The user said "alles" (`hardness: all`), or the week resets before the
     burn ends → nothing but the reading's own 1 %.

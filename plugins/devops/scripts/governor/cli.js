@@ -4,7 +4,9 @@
  * @description `node cli.js status | priority on|off | not-priority <app> |
  *   always-priority <app> | queue | log | report [--hours N] |
  *   wait <queue-id> | wait --command "<cmd>" [--timeout 15m] | stop |
- *   pause --note "<what is left>" [--reason game|load] [--until-exit <exe>] | unpause <id>`.
+ *   pause --note "<what is left>" [--reason game|load] [--until-exit <exe>] | unpause <id> |
+ *   processes [--session <id>]`.
+ *   `processes` (#1484) lists what this session started and still runs; it ends nothing.
  *   `pause` (#1428) registers work Claude stopped by itself: the watcher continues the session once the
  *   app is gone and nothing presses, also after its process ended.
  *   Writes only CLI-owned files (control.json, config.json); the watcher
@@ -119,6 +121,30 @@ function spawnWatcher() {
   try { require('child_process').spawn(process.execPath, [require('path').join(__dirname, 'watcher.js')], { detached: true, stdio: 'ignore', windowsHide: true }).unref(); } catch { /* the next session starts it */ }
 }
 
+/** `processes`: what this session started and still runs (#1484). @returns {Promise<0|1>} */
+async function listProcesses(p, argv, out) {
+  const i = argv.indexOf('--session');
+  const sid = i >= 0 ? argv[i + 1] : process.env.CLAUDE_CODE_SESSION_ID;
+  const rec = S.readDir(p.sessions).map((x) => x.data).find((d) => d && sid && d.sessionId === sid) || null;
+  const rootPid = (i < 0 && Number(process.env.CLAUDE_PID)) || (rec && rec.claudePid);
+  if (!rootPid) { out('processes: this session is not known (no CLAUDE_PID and no governor record)'); return 1; }
+  const cfg = loadConfig(p);
+  const adapter = require('./adapters').createAdapter(process.platform, cfg);
+  if (!adapter) { out('processes: Windows only'); return 1; }
+  const SP = require('./session-procs');
+  let raw;
+  await adapter.start();
+  try { raw = await adapter.sample({ gpu: false, procs: true }); } finally { await adapter.stop(); }
+  const owned = S.readJson(SP.fileOf(p), null);
+  const rows = Array.isArray(raw && raw.procs)
+    ? SP.ofSession(raw.procs, { rootPid, sessionStarts: rec ? [rec.startedAt] : [], owned: owned || {}, selfPids: adapter.selfPids })
+    : null;
+  if (!rows) { out('processes: the process list could not be read, unknown whether anything is left'); return 1; }
+  const st = S.readState(p);
+  out(SP.render(rows, { watcher: Boolean(owned && st && Date.now() - (st.heartbeat || 0) < cfg.admission.staleMs) }));
+  return 0;
+}
+
 function run(argv, out = (s) => process.stdout.write(`${s}\n`)) {
   const p = paths();
   const [cmd, arg] = argv;
@@ -196,6 +222,7 @@ function run(argv, out = (s) => process.stdout.write(`${s}\n`)) {
       out(`pause ${e.id} dropped`);
       return 0;
     }
+    case 'processes': return listProcesses(p, argv, out);
     case 'stop': {
       S.writeJson(p.control, { ...S.readJson(p.control, {}), stopAt: now });
       const st = S.readState(p);
@@ -225,7 +252,7 @@ function run(argv, out = (s) => process.stdout.write(`${s}\n`)) {
       return 0;
     }
     default:
-      out('usage: governor status | priority on|off | not-priority <app> | always-priority <app> | queue | log [--runs N] [--tail] | report [--hours N] | wait <queue-id> | wait --command "<cmd>" [--timeout 15m] | pause --note "<what is left>" [--reason game|load] [--until-exit <exe>] | unpause <id> | stop');
+      out('usage: governor status | priority on|off | not-priority <app> | always-priority <app> | queue | log [--runs N] [--tail] | report [--hours N] | wait <queue-id> | wait --command "<cmd>" [--timeout 15m] | pause --note "<what is left>" [--reason game|load] [--until-exit <exe>] | unpause <id> | processes [--session <id>] | stop');
       return 2;
   }
 }

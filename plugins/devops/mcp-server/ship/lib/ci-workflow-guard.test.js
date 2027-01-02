@@ -1,4 +1,4 @@
-import { describe, test, expect, beforeEach, afterEach } from "vitest";
+import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,8 +10,8 @@ import {
 const NOW = Date.parse("2026-10-29T10:00:00Z");
 const UNTIL = "2026-11-01T00:00:00.000Z";
 let dir, file;
-beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "ci-guard-")); file = join(dir, "q.json"); });
-afterEach(() => rmSync(dir, { recursive: true, force: true }));
+beforeEach(() => { vi.stubEnv("CLAUDE_CODE_REMOTE", ""); dir = mkdtempSync(join(tmpdir(), "ci-guard-")); file = join(dir, "q.json"); });
+afterEach(() => { vi.unstubAllEnvs(); rmSync(dir, { recursive: true, force: true }); });
 
 const W = (id, name, state, on) => ({ id, name, path: `.github/workflows/${name}.yml`, state, on });
 
@@ -134,11 +134,18 @@ describe("pauseWorkflows", () => {
     expect(mutations(calls)).toEqual([]);
     expect(readDisabled("o/r", { file })).toBeNull();
   });
+  test("a cloud session pauses nothing: its record would end with the container (#1486)", () => {
+    const { gh, calls } = fakeGh({ "o/r": repoOf(wfs()) });
+    const r = pauseWorkflows("o/r", { until: UNTIL, gh, file, now: NOW, env: { CLAUDE_CODE_REMOTE: "true" } });
+    expect(r).toMatchObject({ disabled: 0, skipped: "cloud" });
+    expect(calls).toEqual([]);
+    expect(readDisabled("o/r", { file })).toBeNull();
+  });
   test("a second ship in the period does nothing", () => {
     const { gh, calls } = fakeGh({ "o/r": repoOf(wfs()) });
     pauseWorkflows("o/r", { until: UNTIL, gh, file, now: NOW });
     calls.length = 0;
-    expect(pauseWorkflows("o/r", { until: UNTIL, gh, file, now: NOW }).skipped).toBe("already-disabled");
+    expect(pauseWorkflows("o/r", { until: UNTIL, gh, file, now: NOW })).toMatchObject({ skipped: "already-disabled", total: 1, until: UNTIL });
     expect(calls).toEqual([]);
   });
   test("write-ahead: the record exists before disable runs, and survives its failure", () => {

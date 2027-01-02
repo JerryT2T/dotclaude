@@ -47,7 +47,7 @@ async function main(hook, { pollMs = POLL_MS, deadlineMs = DEADLINE_MS } = {}) {
   if (W.readEntries(hook.session_id).length) return null;
   const thread = W.threadView(hook);
   if (thread) {
-    const text = W.threadRestoreText(thread.current);
+    const text = thread.deaf ? null : W.threadRestoreText(thread.current);
     if (!text) return null;
     if (W.isMainIdle(require('../lib/agent-card-relay').readTail(thread.transcript))) W.markWake(hook.session_id);
     return { block: text };

@@ -49,6 +49,7 @@
  *      gave with `scripts/thread-location.js name` stays. The transcript is noted
  *      as the source of the project's own name (`lib/thread-seen.js`).
  *      2 to 4 need a real project id: a test or eval run's made-up one is no project.
+ *   6. One line per thread session: a devops rule goes to an issue, not to project memory (#1480).
  *   5. One line per thread session: PRs come from the ship step, `gh pr create` is
  *      blocked by pre.ship.guard (which blocks in every repo).
  *   Neither 2, 3 nor 4 runs in a cloud container (CLAUDE_CODE_REMOTE=true): its state does
@@ -73,6 +74,18 @@ const PR_LINE =
   '[thread-pr] PRs in this repo are opened by the devops ship step, not by `gh pr create`: push the branch, ' +
   'then end on the completion card (`ready`), or run do-ship when the person asked to ship. ' +
   '`gh pr create` / `gh pr merge` are blocked here.';
+
+const MEMORY_FLAG = 'dotclaude-devops-thread-memory-notice';
+
+/** Stands against the thread prompt's own "save lasting facts to project memory" (#1480). */
+const MEMORY_LINE =
+  '[thread-memory] A correction or rule about how devops behaves (skill, hook, card, thread title, ship, burn, concept, web guide, load governor) is a plugin learning: ' +
+  'do-learn, which files an issue on the plugin repo, and the issue link in your reply. Never save it to project memory or auto-memory, not as a stopgap either. Only when the person asks for memory in so many words.';
+
+/** Once per thread session; a cloud thread reads the same in its `[cloud]` block (ss.cloud.rules). */
+function memoryNotice({ mode, said, cloud = false }) {
+  return mode === 'on' && !said && !cloud ? MEMORY_LINE : '';
+}
 
 const SNIPPET_REL = 'deep-knowledge/project-instructions-snippet.md';
 
@@ -257,6 +270,14 @@ if (require.main === module) {
         }
       } catch { /* advisory */ }
       try {
+        const memorySaid = readSessionFile(MEMORY_FLAG, hook.session_id, { exact: true }) !== null;
+        const memory = memoryNotice({ mode, said: memorySaid, cloud: require('../lib/environment').isCloud() });
+        if (memory) {
+          try { writeSessionFile(sessionFile(MEMORY_FLAG, hook.session_id), '1'); } catch { /* advisory */ }
+          parts.push(memory);
+        }
+      } catch { /* advisory */ }
+      try {
         const seen = require('../lib/thread-seen');
         const wakeId = P.projectId(typeof hook.prompt_raw === 'string' ? hook.prompt_raw : hook.prompt);
         const id = seen.isProjectId(wakeId) ? wakeId : '';
@@ -287,4 +308,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { idle, decide, prNotice, PR_LINE, PR_LINE_CLOUD, PR_FLAG, hint, blockCheck, nameProject, LINE, FLAG, HINT_TEXT, BLOCK_TEXT, SENT_TEXT, setupSentText };
+module.exports = { idle, decide, memoryNotice, MEMORY_LINE, prNotice, PR_LINE, PR_LINE_CLOUD, PR_FLAG, hint, blockCheck, nameProject, LINE, FLAG, HINT_TEXT, BLOCK_TEXT, SENT_TEXT, setupSentText };

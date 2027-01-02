@@ -25,11 +25,12 @@ function off(request) {
   if (!cwd) return { ok: false, reason: 'no-cwd' };
   if (!B.readMode(cwd)) return { ok: false, reason: 'inactive' };
   if (B.isForeignSession(cwd, request.sessionId)) return { ok: false, reason: 'foreign' };
-  try { W.stopCmd(cwd); } catch { /* a watchdog that cannot be stopped expires on its own */ }
-  B.deactivate(cwd);
-  if (B.readMode(cwd)) return { ok: false, reason: 'still-active' };
+  // Another live session that collects in this folder keeps its mode and its watchdog (#1492).
+  const shared = B.deactivate(cwd, { sessionId: request.sessionId });
+  if (!shared) try { W.stopCmd(cwd); } catch { /* a watchdog that cannot be stopped expires on its own */ }
+  if (!shared && B.readMode(cwd)) return { ok: false, reason: 'still-active' };
   let notes = 0;
-  try { notes = B.countNotes(cwd); } catch { /* count is display only */ }
+  try { notes = B.countOwnNotes(cwd, request.sessionId); } catch { /* count is display only */ }
   return { ok: true, notes };
 }
 

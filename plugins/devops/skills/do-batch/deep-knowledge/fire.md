@@ -23,6 +23,13 @@ nothing. The same session keeps its marker after the mode expired. `/do-batch go
 another session's notes on purpose. A mode file without a `sessionId` (older versions) counts
 as owned by everyone.
 
+**Two sessions that collect in one folder (#1492)** share `batch.md`, not the notes: each note's
+head line carries its session (`<!-- <time> s:<session id> -->`). The marker merges only this
+session's notes, those without a mark and those of sessions that have ended. Notes of another live
+session stay in the file with its mode armed; the injected context says how many, pass that on in
+one line. `archiveNotes` and `deactivate` keep to the same split by themselves: never move, edit or
+merge the others by hand.
+
 **4.0 Bring main into the branch BEFORE reading a single note.** The notes may
 be hours old; a plan checked against a stale base rebuilds what main already
 has or collides with it at ship time.

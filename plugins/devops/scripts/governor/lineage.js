@@ -97,6 +97,12 @@ function createLineage(adapter) {
       return procs.filter((p) => known.has(idOf(p)) && isWork(p) && !parentOf(p, byPid)).map((p) => p.pid);
     },
 
+    /** Id of the Claude process `p` belongs to, or null. Valid after `remember`. */
+    rootIdOf(p) {
+      const root = known.get(idOf(p));
+      return root ? idOf(root) : null;
+    },
+
     /** Note what is Claude's in this scan, with the Claude process it belongs to. */
     remember(procs, attributed) {
       const byPid = new Map(procs.map((p) => [p.pid, p]));

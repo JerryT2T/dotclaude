@@ -37,6 +37,8 @@ beforeEach(() => {
   fs.mkdirSync(repo);
   for (const k of ["TMPDIR", "TMP", "TEMP"]) process.env[k] = dir;
   delete process.env.DOTCLAUDE_RUN_CONTRACT;
+  // A Desktop worktree session sets GIT_CEILING_DIRECTORIES: with it the files alone never decide.
+  for (const k of Object.keys(process.env)) if (/^GIT_/.test(k)) delete process.env[k];
   git("init", "-q", "-b", "main");
   git("-c", "user.email=t@example.com", "-c", "user.name=T", "commit", "-q", "--allow-empty", "-m", "c");
   git("update-ref", "refs/remotes/origin/main", "HEAD");

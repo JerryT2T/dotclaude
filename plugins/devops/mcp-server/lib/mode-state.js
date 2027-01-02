@@ -99,9 +99,9 @@ export function releasedPrefix(channel, { promoted = false, mandatory = false } 
 
 /** `pause.reason` values the paused title names (#583); `user` and an
  *  unknown reason read `👉 ➜ ✋ `. */
-export const PAUSE_REASONS = Object.freeze(["restart", "reboot", "usage-reset", "user"]);
+export const PAUSE_REASONS = Object.freeze(["restart", "reboot", "usage-reset", "user", "thread"]);
 
-/** `👉 ➜ 🔌 ` — the paused prefix per reason. */
+/** `👉 ➜ 🔌 ` — the paused prefix per reason (`thread`: `⏳ ➜ 🔗 `, the rest runs in another thread). */
 export function pausedPrefix(reason) {
   return S.prefixOf(S.pausedState(reason));
 }
@@ -563,6 +563,16 @@ export function projectThreadMode(sessionId, cwd, { home = undefined, features =
     return P.threadMode({ session_id: sessionId, transcript_path: T.findTranscript(sessionId, home, cwd) }, { deep: true, features });
   } catch {
     return "off";
+  }
+}
+
+/** True when the thread list ignores this session's titles (hooks/lib/thread-title-owed.js, #1497): no rename is asked for. */
+export function threadTitleDeaf(sessionId, cwd, home = undefined) {
+  try {
+    const P = hookRequire("lib", "project-thread.js");
+    return P.titleDeaf(hookRequire("lib", "session-title.js").findTranscript(sessionId, home, cwd));
+  } catch {
+    return false;
   }
 }
 

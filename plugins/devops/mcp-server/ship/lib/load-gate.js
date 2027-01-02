@@ -9,7 +9,7 @@
  *   machine that was already over budget, every step ran many times slower,
  *   hit its limit and was started again from zero.
  *
- *   Two questions, both answered from the watcher's state file with the same
+ *   Questions, answered from the watcher's state file with the same
  *   policy.admit the gate uses:
  *   - waitForLoad(command): may this step start now? While the answer is no,
  *     the ship waits and asks again every few seconds — the load changes while
@@ -18,6 +18,11 @@
  *   - machinePressed(): asked when a running step reaches its time limit. A
  *     pressed machine means "slow, not stuck": the caller raises the limit in
  *     place instead of killing the step.
+ *
+ *   - holdForeground(step): while a step runs, the watcher knows that somebody
+ *     waits for it (#1503).
+ *   - heldBack(pid): is the running step capped or paused right now? The ship
+ *     says so in its progress line and result.
  *
  *   An admitted step is recorded like a gate admission (state.recordAdmission),
  *   so ships and shell commands starting in the same seconds see each other's
@@ -28,6 +33,7 @@
  */
 
 import { createRequire } from "node:module";
+import { join } from "node:path";
 
 const require = createRequire(import.meta.url);
 
@@ -131,6 +137,36 @@ export async function waitForLoad(command, {
     }
   } catch {
     return { outcome: "free", waitedMs: Math.max(0, now() - start) };
+  }
+}
+
+/**
+ * Tell the watcher that this process waits for what it starts next, until the returned function is called.
+ * @returns {() => void}
+ */
+export function holdForeground(step, command, { now = Date.now(), gov = readGovernor(), pid = process.pid } = {}) {
+  try {
+    if (!gov || !gov.cfg.enabled) return () => {};
+    const file = join(gov.p.foreground, `ship-${pid}-${step}.json`);
+    gov.S.writeJson(file, { ppid: pid, startedAt: now, command: String(command).slice(0, 160), kind: gov.P.commandKind(command) });
+    return () => { try { gov.S.removeFile(file); } catch { /* the watcher's sweep takes it */ } };
+  } catch {
+    return () => {};
+  }
+}
+
+/**
+ * Does the governor hold the step with this root pid back right now?
+ * @returns {{ level: "capped"|"paused", text: string }|null}
+ */
+export function heldBack(pid, { now = Date.now(), gov = readGovernor() } = {}) {
+  try {
+    const state = gov && gov.cfg.enabled ? freshState(gov, now) : null;
+    const t = state && (state.throttles || []).find((x) => String(x.jobId).startsWith(`${pid}@`) || (x.pids || []).some((p) => p.pid === pid));
+    if (!t) return null;
+    return { level: t.level === gov.P.LEVEL.PAUSE ? "paused" : "capped", text: (t.resources || []).join(", ").toUpperCase() };
+  } catch {
+    return null;
   }
 }
 

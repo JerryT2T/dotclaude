@@ -9,6 +9,7 @@ import {
   isMachinePrompt, isExpandedCommand, hasAttachment, attachmentRefs, detectActivation,
   startsWithMarker, stripMarker, looksLikeQuestion, validateMarker,
   classify, willBeCollected, notesPath, modePath, isForeignSession, claimMode,
+  splitNotes, countOwnNotes, adoptNotes, isCollecting, addNoteLines as extendNote,
   loadConfig, saveConfig, configPath, effectiveMarker,
   parseBatchCommand, renderModeSummary, describeMode, renderHelp,
   PANEL_ICONS, renderCommandLines, renderAutoEndNotice,
@@ -1151,6 +1152,84 @@ describe("session scope (#841)", () => {
 
   test("explicit /do-batch go adopts even foreign notes", () => {
     expect(classify({ text: "/do-batch go", marker: "los", modeActive: false, foreign: true })).toBe("execute");
+  });
+});
+
+describe("two sessions collect in one folder (#1492)", () => {
+  const alive = (id) => id === "s-a" || id === "s-b";
+  const texts = (list) => list.map((n) => n.text);
+  beforeEach(() => {
+    activate(cwd, { sessionId: "s-a" });
+    appendNote(cwd, "A eins", "2026-08-16T10:00:00Z", { sessionId: "s-a" });
+    claimMode(cwd, "s-b", { alive });
+    appendNote(cwd, "B eins", "2026-08-16T10:01:00Z", { sessionId: "s-b" });
+    claimMode(cwd, "s-a", { alive });
+    appendNote(cwd, "A zwei", "2026-08-16T10:02:00Z", { sessionId: "s-a" });
+  });
+
+  test("a note carries its session; each one sees its own", () => {
+    expect(texts(splitNotes(cwd, "s-a", { alive }).mine)).toEqual(["A eins", "A zwei"]);
+    expect(texts(splitNotes(cwd, "s-a", { alive }).others)).toEqual(["B eins"]);
+    expect(countOwnNotes(cwd, "s-b", { alive })).toBe(1);
+    expect(readMode(cwd).sessions).toEqual(["s-b", "s-a"]);
+  });
+
+  test("notes of an ended session and unmarked ones go to whoever fires", () => {
+    appendNote(cwd, "ohne Kennung");
+    const onlyA = (id) => id === "s-a";
+    expect(texts(splitNotes(cwd, "s-a", { alive: onlyA }).mine)).toEqual(["A eins", "B eins", "A zwei", "ohne Kennung"]);
+  });
+
+  test("archive and deactivate leave the other live session's notes and mode", () => {
+    const dest = archiveNotes(cwd, "2026-08-16T11:00:00Z", undefined, { sessionId: "s-a", alive });
+    const archived = fs.readFileSync(dest, "utf8");
+    expect(archived).toContain("A eins");
+    expect(archived).not.toContain("B eins");
+    expect(texts(readNotes(cwd))).toEqual(["B eins"]);
+    expect(deactivate(cwd, { sessionId: "s-a", alive })).toBe(true);
+    expect(isCollecting(cwd, "s-a")).toBe(false);
+    expect(isCollecting(cwd, "s-a", "/do-batch on")).toBe(true);
+    expect(isCollecting(cwd, "s-b")).toBe(true);
+    expect(willBeCollected({ cwd, session_id: "s-a", prompt: "ja, so machen" })).toBe(false);
+    expect(willBeCollected({ cwd, session_id: "s-b", prompt: "noch eine Idee" })).toBe(true);
+    expect(archiveNotes(cwd, undefined, undefined, { sessionId: "s-a", alive })).toBeNull();
+    expect(deactivate(cwd, { sessionId: "s-b", alive })).toBe(false);
+    expect(readMode(cwd)).toBeNull();
+  });
+
+  test("a note the other session files while this one archives is kept in the queue", () => {
+    let filed = false;
+    // The liveness look happens between reading the notes and moving the file.
+    const slow = (id) => { if (!filed) { filed = true; appendNote(cwd, "B zwei", undefined, { sessionId: "s-b" }); } return alive(id); };
+    const dest = archiveNotes(cwd, "2026-08-16T11:00:00Z", undefined, { sessionId: "s-a", alive: slow });
+    expect(texts(readNotes(cwd))).toEqual(["B eins", "B zwei"]);
+    expect(fs.readFileSync(dest, "utf8")).not.toContain("B zwei");
+  });
+
+  test("a line the person wrote above the first note survives archive and adopt", () => {
+    const file = path.join(cwd, ".claude", "batch.md");
+    const add = () => fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace("reads this file.\n", "reads this file.\nBitte zuerst das Login.\n"));
+    add();
+    adoptNotes(cwd, "s-a");
+    expect(fs.readFileSync(file, "utf8")).toContain("Bitte zuerst das Login.");
+    appendNote(cwd, "B drei", undefined, { sessionId: "s-b" });
+    const dest = archiveNotes(cwd, "2026-08-16T11:00:00Z", undefined, { sessionId: "s-a", alive });
+    expect(fs.readFileSync(dest, "utf8")).toContain("Bitte zuerst das Login.");
+    expect(texts(readNotes(cwd))).toEqual(["B drei"]);
+  });
+
+  test("adopting marks the notes as this session's; a note can still be extended", () => {
+    adoptNotes(cwd, "s-c");
+    expect(readNotes(cwd).map((n) => n.session)).toEqual(["s-c", "s-c", "s-c"]);
+    expect(extendNote(cwd, "2026-08-16T10:01:00.000Z", ["[Anhang-Datei] x.png"])).toBe(true);
+    expect(readNotes(cwd)[1].text).toBe("B eins\n[Anhang-Datei] x.png");
+    expect(readNotes(cwd)).toHaveLength(3);
+  });
+
+  test("a session with own notes is never foreign, even after the other one armed the mode again", () => {
+    activate(cwd, { sessionId: "s-b" });
+    expect(isForeignSession(cwd, "s-a")).toBe(false);
+    expect(isForeignSession(cwd, "s-c")).toBe(true);
   });
 });
 

@@ -1,6 +1,6 @@
 /**
  * @module batch-state
- * @version 0.8.0
+ * @version 0.9.0
  * @description State and classification for the `/do-batch` collect mode.
  *
  * Collect mode batches user prompts into `.claude/batch.md` instead of acting
@@ -262,6 +262,71 @@ function expiryReason(cwd, now) {
   return null;
 }
 
+// ── whose queue (#841, #1492) ──────────────────────────────────────────────
+// Two sessions in one folder share the file, not the notes: each note carries the session that wrote it, and the mode
+// record lists the sessions that collect (`sessions`) and those that have fired while another still collects (`left`).
+// A session whose process has ended owns nothing any more: its notes go to whoever fires next, as before.
+
+const sessionTag = (id) => (typeof id === 'string' ? id.replace(/[^\w-]/g, '') : '');
+
+/** The session of a shell command Claude runs; the skill's `node -e` calls pass no id. */
+const envSession = () => process.env.CLAUDE_CODE_SESSION_ID || '';
+
+const sessionAlive = (id) => { try { return require('./process-start').processStartOf(id) > 0; } catch { return false; } };
+
+/** The sessions the mode record names as collecting. */
+function members(mode) {
+  const list = Array.isArray(mode && mode.sessions) ? mode.sessions : [mode && mode.sessionId];
+  return list.filter((s) => typeof s === 'string' && s);
+}
+
+const leftIds = (mode) => (Array.isArray(mode && mode.left) ? mode.left.filter((s) => typeof s === 'string') : []);
+
+/** Has this session fired or switched off while another one goes on collecting? */
+function hasLeft(cwd, sessionId) {
+  return Boolean(sessionId) && leftIds(readMode(cwd)).includes(sessionId);
+}
+
+/** Is collect mode on FOR THIS SESSION? `text`: a `/do-batch` call that arms it again counts as on. */
+function isCollecting(cwd, sessionId, text = '', now) {
+  if (!isModeActive(cwd, now)) return false;
+  if (!hasLeft(cwd, sessionId)) return true;
+  const inv = text ? parseBatchCommand(text) : null;
+  return Boolean(inv && REARM_ROUTES.has(inv.route));
+}
+
+/**
+ * The notes this session may merge (its own, unmarked ones, those of ended sessions) and the ones of other live sessions.
+ * Without a session id every note counts as its own.
+ * @returns {{mine:{at:string,text:string,session?:string}[], others:{at:string,text:string,session?:string}[]}}
+ */
+function splitNotes(cwd, sessionId, { alive = sessionAlive, notes = readNotes(cwd) } = {}) {
+  const me = sessionTag(sessionId);
+  const seen = new Map();
+  const lives = (id) => { if (!seen.has(id)) seen.set(id, Boolean(alive(id))); return seen.get(id); };
+  const mine = [];
+  const others = [];
+  for (const n of notes) (me && n.session && n.session !== me && lives(n.session) ? others : mine).push(n);
+  return { mine, others };
+}
+
+/** How many notes this session would merge. */
+const countOwnNotes = (cwd, sessionId, opts) => splitNotes(cwd, sessionId, opts).mine.length;
+
+const noteChunk = (n) => `\n<!-- ${n.at}${n.session ? ` s:${n.session}` : ''} -->\n${n.text}\n`;
+
+/** `/do-batch go` in a session without notes of its own takes the others' on purpose: from now on they are its own. */
+function adoptNotes(cwd, sessionId) {
+  const me = sessionTag(sessionId);
+  if (!me || !countNotes(cwd)) return;
+  // Moved aside, read there, then appended: a note another session files meanwhile is in one of the two files.
+  const tmp = `${notesPath(cwd)}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`; // pid alone: dispatch/lanes.js would queue every hook behind this file
+  fs.renameSync(notesPath(cwd), tmp);
+  const raw = readText(tmp);
+  fs.appendFileSync(notesPath(cwd), preambleOf(raw) + parseNotes(raw).map((n) => noteChunk({ ...n, session: me })).join(''), 'utf8');
+  fs.unlinkSync(tmp);
+}
+
 function activate(cwd, opts = {}) {
   const cfg = loadConfig();
   const startedAt = opts.startedAt ? new Date(opts.startedAt) : new Date();
@@ -276,7 +341,7 @@ function activate(cwd, opts = {}) {
   // The collecting session (#841). Optional: the skill activates from a shell
   // that has no session id, so the hook stamps it on the first prompt it sees
   // (`claimMode`).
-  if (typeof opts.sessionId === 'string' && opts.sessionId) mode.sessionId = opts.sessionId;
+  if (typeof opts.sessionId === 'string' && opts.sessionId) { mode.sessionId = opts.sessionId; mode.sessions = [opts.sessionId]; }
   fs.mkdirSync(claudeDir(cwd), { recursive: true });
   fs.writeFileSync(modePath(cwd), JSON.stringify(mode, null, 2) + '\n', 'utf8');
   return mode;
@@ -287,7 +352,8 @@ function activate(cwd, opts = {}) {
  *
  * Notes and mode file are project-scoped, so a session that never collected
  * anything inherits whatever an earlier session left behind. Only a mode
- * record that names a DIFFERENT session counts as foreign. A legacy
+ * record that names DIFFERENT sessions counts as foreign, and only for a
+ * session that has no note of its own in the queue (#1492). A legacy
  * `batch-mode.json` (no `sessionId`), a missing mode file and a prompt without
  * a session id are all "not foreign": nothing proves the notes are somebody
  * else's, and the old guarantee (an expired mode must not strand its notes)
@@ -295,23 +361,27 @@ function activate(cwd, opts = {}) {
  */
 function isForeignSession(cwd, sessionId) {
   if (typeof sessionId !== 'string' || !sessionId) return false;
-  const mode = readMode(cwd);
-  return Boolean(mode && typeof mode.sessionId === 'string' && mode.sessionId
-    && mode.sessionId !== sessionId);
+  const names = members(readMode(cwd));
+  if (!names.length || names.includes(sessionId)) return false;
+  return !readNotes(cwd).some((n) => n.session === sessionTag(sessionId));
 }
 
 /**
- * Record `sessionId` as the collecting session. The session that last
- * collected owns the queue, so a `/clear` (new session_id, mode still active)
- * carries the queue over instead of orphaning it. No-op without a mode file.
+ * Record `sessionId` as a collecting session, beside the others that still
+ * live. An ended one drops out, so a `/clear` (new session_id, mode still
+ * active) carries the queue over instead of orphaning it. No-op without a mode file.
  * @returns {boolean} true when the file changed
  */
-function claimMode(cwd, sessionId) {
+function claimMode(cwd, sessionId, { alive = sessionAlive } = {}) {
   if (typeof sessionId !== 'string' || !sessionId) return false;
   const mode = readMode(cwd);
-  if (!mode || mode.sessionId === sessionId) return false;
+  if (!mode) return false;
+  const next = { ...mode, sessionId, sessions: [...members(mode).filter((s) => s !== sessionId && alive(s)), sessionId] };
+  const left = leftIds(mode).filter((s) => s !== sessionId);
+  if (left.length) next.left = left; else delete next.left;
+  if (JSON.stringify(next) === JSON.stringify(mode)) return false;
   try {
-    fs.writeFileSync(modePath(cwd), JSON.stringify({ ...mode, sessionId }, null, 2) + '\n', 'utf8');
+    fs.writeFileSync(modePath(cwd), JSON.stringify(next, null, 2) + '\n', 'utf8');
     return true;
   } catch {
     return false;
@@ -330,27 +400,43 @@ function stripHarnessBlocks(text) {
   return typeof text === 'string' ? text.replace(HARNESS_BLOCK, '').trim() : '';
 }
 
-function deactivate(cwd) {
+/**
+ * End collection for this session. The mode itself ends with the last live session that collects.
+ * @returns {boolean} true when it stays armed for another session
+ */
+function deactivate(cwd, { sessionId = envSession(), alive = sessionAlive } = {}) {
+  const mode = sessionId ? readMode(cwd) : null;
+  const others = members(mode).filter((s) => s !== sessionId && alive(s));
+  if (others.length) {
+    const next = { ...mode, sessionId: others[others.length - 1], sessions: others, left: [...leftIds(mode).filter((s) => s !== sessionId), sessionId] };
+    try { fs.writeFileSync(modePath(cwd), JSON.stringify(next, null, 2) + '\n', 'utf8'); return true; } catch { /* off for everyone is the safe side */ }
+  }
   try { fs.unlinkSync(modePath(cwd)); } catch { /* already gone */ }
+  return false;
 }
 
 // ── notes ──────────────────────────────────────────────────────────────────
+
+const NOTES_HEADER = '# do-batch notes\n\nCollected prompts, newest last. Edit freely — the merge reads this file.\n';
+
+/** A note's head line: its time and, since #1492, the session that wrote it. */
+const NOTE_HEAD = '<!--\\s*(\\d{4}-\\d{2}-\\d{2}T[^\\s>]*?)(?:\\s+s:([\\w-]+))?\\s*-->';
+const NOTE_RE = new RegExp(`${NOTE_HEAD}\\n([\\s\\S]*?)(?=\\n${NOTE_HEAD}\\n|$)`, 'g');
+const NEXT_HEAD_RE = new RegExp(`\\r?\\n${NOTE_HEAD}\\r?\\n`);
 
 /**
  * Append one note. Uses appendFileSync, never read-modify-write: the optional
  * compaction child rewrites the file, and a read-modify-write here would lose
  * whichever side held the stale snapshot.
- * @returns {number} note count after the append
+ * @returns {number} note count after the append: with `sessionId` the notes that session would merge, else all
  */
-function appendNote(cwd, text, when) {
+function appendNote(cwd, text, when, { sessionId } = {}) {
   const stamp = (when ? new Date(when) : new Date()).toISOString();
   fs.mkdirSync(claudeDir(cwd), { recursive: true });
   const file = notesPath(cwd);
-  const header = fs.existsSync(file)
-    ? ''
-    : '# do-batch notes\n\nCollected prompts, newest last. Edit freely — the merge reads this file.\n';
-  fs.appendFileSync(file, `${header}\n<!-- ${stamp} -->\n${String(text).trim()}\n`, 'utf8');
-  return countNotes(cwd);
+  const header = fs.existsSync(file) ? '' : NOTES_HEADER;
+  fs.appendFileSync(file, header + noteChunk({ at: stamp, session: sessionTag(sessionId), text: String(text).trim() }), 'utf8');
+  return countOwnNotes(cwd, sessionId);
 }
 
 /**
@@ -362,18 +448,27 @@ function appendNote(cwd, text, when) {
  * separator matches nothing, so the whole queue would read as EMPTY and the
  * merge would fire on zero notes with no error anywhere.
  *
- * @returns {{at:string,text:string}[]}
+ * @returns {{at:string,text:string,session?:string}[]}
  */
 function readNotes(cwd) {
-  let raw;
-  try { raw = fs.readFileSync(notesPath(cwd), 'utf8').replace(/\r\n?/g, '\n'); } catch { return []; }
+  try { return parseNotes(readText(notesPath(cwd))); } catch { return []; }
+}
+
+const readText = (file) => fs.readFileSync(file, 'utf8').replace(/\r\n?/g, '\n');
+
+/** What stands above the first note: the header and whatever a person wrote under it ("Edit freely"). */
+function preambleOf(raw) {
+  const first = raw.search(new RegExp(`^${NOTE_HEAD}$`, 'm'));
+  return (first < 0 ? raw : raw.slice(0, first)).replace(/\n+$/, '\n') || NOTES_HEADER;
+}
+
+function parseNotes(raw) {
   const out = [];
   // The separator is a DATE stamp, not any one-word comment: a note quoting
   // `<!-- todo -->` on its own line used to split into two notes (AUD-C056).
-  const re = /<!--\s*(\d{4}-\d{2}-\d{2}T[^\s>]*?)\s*-->\n([\s\S]*?)(?=\n<!--\s*\d{4}-\d{2}-\d{2}T[^\s>]*?\s*-->\n|$)/g;
-  for (const m of raw.matchAll(re)) {
-    const text = m[2].trim();
-    if (text) out.push({ at: m[1], text });
+  for (const m of raw.matchAll(NOTE_RE)) {
+    const text = m[3].trim();
+    if (text) out.push({ at: m[1], text, ...(m[2] ? { session: m[2] } : {}) });
   }
   return out;
 }
@@ -433,14 +528,26 @@ function clearNotes(cwd) {
   try { fs.unlinkSync(notesPath(cwd)); } catch { /* already gone */ }
 }
 
-/** Archive the notes next to the file so a merge never destroys the original. */
-function archiveNotes(cwd, stampSource, shared = SHARED_DIR) {
+/**
+ * Archive the notes next to the file so a merge never destroys the original. Notes of another live session stay in
+ * the queue (#1492). @returns {string|null} the archive, null when there is nothing of this session's
+ */
+function archiveNotes(cwd, stampSource, shared = SHARED_DIR, { sessionId = envSession(), alive = sessionAlive } = {}) {
   const file = notesPath(cwd);
   if (!fs.existsSync(file)) return null;
+  const first = splitNotes(cwd, sessionId, { alive });
+  if (first.others.length && !first.mine.length) return null;
   const stamp = (stampSource ? new Date(stampSource) : new Date())
     .toISOString().replace(/[:.]/g, '-');
   const dest = path.join(claudeDir(cwd), `batch-${stamp}.md`);
   fs.renameSync(file, dest);
+  // Read again after the move: a note another session filed meanwhile moved along and goes back to the queue.
+  const raw = readText(dest);
+  const { mine, others } = splitNotes(cwd, sessionId, { alive, notes: parseNotes(raw) });
+  if (others.length) {
+    fs.appendFileSync(file, NOTES_HEADER + others.map(noteChunk).join(''), 'utf8');
+    fs.writeFileSync(dest, preambleOf(raw) + mine.map(noteChunk).join(''), 'utf8');
+  }
   if (process.env.CLAUDE_CODE_REMOTE === 'true') try { dropSharedCopies(cwd, dest, shared); } catch { /* no copy outside this container */ }
   // Image copies of long-finished collections go now (#490) — never those of
   // the collection just archived, which the hand-off still points at.
@@ -707,10 +814,10 @@ function addNoteLines(cwd, at, lines) {
   let raw;
   try { raw = fs.readFileSync(file, 'utf8'); } catch { return false; }
   const eol = raw.includes('\r\n') ? '\r\n' : '\n';
-  const header = `<!-- ${at} -->`;
+  const header = (raw.match(new RegExp(`<!-- ${at.replace(/[.+]/g, '\\$&')}(?: s:[\\w-]+)? -->`)) || [])[0];
+  if (!header) return false;
   const start = raw.indexOf(header);
-  if (start < 0) return false;
-  const next = raw.slice(start + header.length).search(/\r?\n<!--\s*\d{4}-\d{2}-\d{2}T[^\s>]*?\s*-->\r?\n/);
+  const next = raw.slice(start + header.length).search(NEXT_HEAD_RE);
   const end = next < 0 ? raw.length : start + header.length + next;
   const body = raw.slice(0, end).replace(/\s+$/, '');
   const out = `${body}${eol}${lines.join(eol)}${eol}${raw.slice(end).replace(/^\s*/, next < 0 ? '' : eol)}`;
@@ -1353,7 +1460,7 @@ function willBeCollected(hookInput) {
     const text = hookInput.prompt || hookInput.user_message || hookInput.message || '';
     if (parseOpenUrlPrompt(text)) return true;
     const cwd = hookInput.cwd || process.cwd();
-    if (!isModeActive(cwd)) return false;
+    if (!isCollecting(cwd, hookInput.session_id, text)) return false;
     const verdict = classify({ text, hookInput, marker: effectiveMarker(cwd), modeActive: true });
     return verdict === 'collect' || verdict === 'rearm';
   } catch {
@@ -1371,7 +1478,7 @@ module.exports = {
   ACTIVATION_CONTENT_MIN,
   configPath, claudeDir, notesPath, modePath, activityPath, lockPath,
   loadConfig, saveConfig,
-  readMode, isModeActive, expiryReason, activate, deactivate, isForeignSession, claimMode,
+  readMode, isModeActive, expiryReason, activate, deactivate, isForeignSession, claimMode, hasLeft, isCollecting, splitNotes, countOwnNotes, adoptNotes,
   appendNote, readNotes, countNotes, clearNotes, archiveNotes, stripHarnessBlocks,
   IMAGE_MATCH_WINDOW_MS, IMAGE_LATE_MATCH_MAX_MS, assetsDir, sessionImageDirs, listImagesIn, unclaimedImages,
   claimImages, imagesNear, captureSessionImages, assignImagesToNotes, attachmentFileLines,

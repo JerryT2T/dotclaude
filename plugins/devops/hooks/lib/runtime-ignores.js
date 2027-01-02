@@ -265,6 +265,14 @@ function join(lines) {
   return t.length ? t.join('\n') + '\n' : '';
 }
 
+/** `.gitignore` text without the managed block; every other line stays as it is. */
+function removeBlock(text) {
+  const lines = lf(text).split('\n');
+  const { kept, first } = cut(lines, blockRanges(lines, BLOCK_START, BLOCK_END));
+  if (first > 0 && kept[first - 1] === '' && (kept[first] === '' || kept[first] === undefined)) kept.splice(first - 1, 1);
+  return kept.join('\n');
+}
+
 const PLACEHOLDER = '\u0000claude-managed-block';
 const CLAUDE_COMMENT = /claude|\bai\b|devops|plugin|session|runtime/i;
 
@@ -598,5 +606,5 @@ module.exports = {
   BLOCK_START, BLOCK_END, LEGACY_START, LEGACY_END,
   allEntries, workPathspec, renderBlock, applyBlock, normalizePattern, isBlockEntry,
   migrateGitignore, stripExclude, check, policyDeviations, touchesIgnorePolicy,
-  applyExcludeFallback, trackedUnderBlock, untrackCommand, shellQuote,
+  applyExcludeFallback, removeBlock, trackedUnderBlock, untrackCommand, shellQuote,
 };

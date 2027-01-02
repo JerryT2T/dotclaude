@@ -170,6 +170,12 @@
         "pre.thread.card"
       ],
       [
+        "pre.thread.silent"
+      ],
+      [
+        "pre.memory.guard"
+      ],
+      [
         "pre.strict.agent-gate"
       ],
       [

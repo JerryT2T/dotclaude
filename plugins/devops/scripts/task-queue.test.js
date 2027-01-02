@@ -84,17 +84,37 @@ describe("task-queue in the cloud: the limits are the job", () => {
   };
   const go = (m, args, now = T0, o = {}) => { m.now = now; return run(args, { file, now, usage: m.read, ...o }); };
 
-  test("the week is stated at the start, per round and at the end, and ends the run at the target", () => {
+  test("the week is stated at the start, per round and at the end; an upper limit stops after the running task and names the rest (#1491)", () => {
     const m = meter(54);
-    expect(go(m, ["init", "--max", "50", "--hours", "8", "--until-week", "60", "a", "b"]).usage).toBe("week 54% (start 54%, +0 points, all sessions of the account), stops at 60%");
+    expect(go(m, ["init", "--max", "50", "--hours", "8", "--until-week", "60", "--hard", "a", "b", "c"]).usage)
+      .toBe("week 54% (start 54%, +0 points, all sessions of the account), upper limit 60%: stops there after the running task, own tasks included");
     m.pct = 57;
     expect(go(m, ["next"]).usage).toContain("week 57% (start 54%, +3 points");
     go(m, ["done", "1", "--result", "ok"]);
     m.pct = 60;
     const end = go(m, ["next"]);
-    expect(end.stop).toBe("the week is at 60%, the target was 60%");
+    expect(end.stop).toBe("the week is at 60%, the limit was 60%");
+    expect(end.leftOver).toEqual(["b", "c"]);
     expect(end.usage).toContain("+6 points");
     expect(m.ages.at(-1)).toBeLessThanOrEqual(60000);
+  });
+
+  test("at a plain target the person's own tasks are finished, a round's are not (#1491)", () => {
+    const m = meter(54);
+    expect(go(m, ["init", "--max", "50", "--hours", "8", "--refill", "--until-week", "60", "a"]).usage)
+      .toContain("target 60%: nothing is added from there on, the own tasks are still finished");
+    go(m, ["next"]);
+    go(m, ["done", "1", "--result", "ok"]);
+    expect(go(m, ["next"]).refill).toBeTruthy();
+    go(m, ["add", "found one", "found two"]);
+    go(m, ["add", "asked for later"]);
+    m.pct = 61;
+    expect(go(m, ["next"]).task.text).toBe("asked for later");
+    go(m, ["done", "4", "--result", "ok"]);
+    const end = go(m, ["next"]);
+    expect(end.stop).toBe("the week is at 61%, the target was 60%");
+    expect(end.leftOver).toEqual(["found one", "found two"]);
+    expect(q(["init", "--max", "3", "--hours", "2", "--hard", "a"]).ok).toBe(false);
   });
 
   test("an unknown week never stops the run and never reads as a number", () => {

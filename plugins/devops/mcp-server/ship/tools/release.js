@@ -6,6 +6,7 @@
 import { z } from "zod";
 import { execFileSync } from "node:child_process";
 import { gitArgs, gitTry, currentBranch, headShort, dirtyState, isWorktree, isRebasedOnto, fileOverlap, syncLocalBranch, treeOf, detectDefaultBranch, NETWORK_TIMEOUT } from "../lib/git.js";
+import { DEFAULT_UNKNOWN } from "../lib/default-branch.js";
 import { foreignTip, trackRemoteBranch } from "../lib/remote-branch.js";
 import { getRemoteTagRest, createPR, mergePR, findExistingPR, watchPRChecks, deleteRemoteBranch, markPRReady, workflowRunActive, DEFAULT_CHECKS_TIMEOUT_SEC } from "../lib/github.js";
 import { acquireLandingLock, LANDING_LOCK_TTL_MS, LANDING_LOCK_HEARTBEAT_MS } from "../lib/landing-lock.js";
@@ -86,7 +87,7 @@ export function isInteractiveShip(params) {
 export const PR_TITLE_MAX = 70;
 
 export const schema = z.object({
-  base: z.string().default("main").describe("Base branch for PR (may be a feature branch for intermediate merges)"),
+  base: z.string().optional().describe("Base branch for PR. Default: the repo's default branch (may be a feature branch for intermediate merges)"),
   title: z.string().describe("PR title (conventional commit format). Aim for ≤70 chars — a longer title is clamped on a word boundary, not rejected."),
   body: z.string().describe("PR body (must start with Closes #N if applicable)"),
   tag: z.string().nullable().optional().describe("Bare version tag (e.g. v0.18.0), published as alpha/<tag> (ring model). OMIT: defaults to v<version> from the version file (what ship_version_bump wrote). null: ship WITHOUT a ring tag; the result carries tagSkipped + tagWarning, never a silent gap (#372). Ignored for intermediate merges"),
@@ -570,7 +571,7 @@ async function finishMerged(ctx) {
 }
 
 export async function handler(params) {
-  const { base, body, releaseNotes, commitMessage, mergeStrategy, skipChecks, checksTimeoutSec } = params;
+  const { body, releaseNotes, commitMessage, mergeStrategy, skipChecks, checksTimeoutSec } = params;
   // Clamp rather than reject: by the time we get here preflight, build and the
   // version bump have already committed, so failing on title length would abort
   // the pipeline with the version raised and no PR to show for it.
@@ -644,7 +645,10 @@ export async function handler(params) {
   // Against the repo's real default branch, not the literal "main": a
   // master-based repo (common without a remote) is a final ship, not an
   // intermediate one that silently skips its tag.
-  const intermediate = base !== (detectDefaultBranch(opts) || "main");
+  const detectedDefault = detectDefaultBranch(opts);
+  if (!detectedDefault && !noRemote) return { success: false, error: DEFAULT_UNKNOWN };
+  const base = params.base || detectedDefault || "main";
+  const intermediate = base !== (detectedDefault || "main");
   // An earlier call of this ship merged this very HEAD. Uncommitted work with a message is a new ship: committed below.
   const pending = commitMessage && !noRemote ? dirtyState(opts) : null;
   const landedBefore = noRemote || pending?.dirty || pending?.error ? null : landedEarlier({ branch, base, opts });

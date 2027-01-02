@@ -323,18 +323,39 @@ export function syncLocalBranch(branch, opts = {}) {
   }
 }
 
+/** The one question a clone without origin/HEAD asks its remote. */
+const DEFAULT_BRANCH_TIMEOUT = 20_000;
+
 /**
- * Detect the repository's default branch (the branch `origin/HEAD` points to,
- * typically "main" or "master"). Returns null if origin/HEAD is not set.
+ * The default branch as the remote names it, stored as origin/HEAD so that every later
+ * reader in this clone (hooks, hygiene, git itself) is right as well. null: no answer.
+ */
+function askRemoteDefaultBranch(opts) {
+  const net = { ...opts, timeout: DEFAULT_BRANCH_TIMEOUT };
+  const m = /^ref:\s+refs\/heads\/(\S+)\s+HEAD\s*$/m.exec(gitTry(["ls-remote", "--symref", "origin", "HEAD"], net) || "");
+  if (!m) return null;
+  const name = m[1];
+  // set-head refuses a branch without a tracking ref, which a single-branch clone lacks.
+  if (!gitTry(["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${name}`], opts)) {
+    gitTry(["fetch", "--no-tags", "origin", `+refs/heads/${name}:refs/remotes/origin/${name}`], { ...opts, timeout: NETWORK_TIMEOUT });
+  }
+  gitTry(["remote", "set-head", "origin", name], opts);
+  return name;
+}
+
+/**
+ * Detect the repository's default branch: the branch `origin/HEAD` points to, or, when a clone
+ * lacks that ref (cloud sessions, #1485), the one the remote names.
  *
- * Callers should fall back to "main" when null is returned — a repo without
- * origin/HEAD is either a fresh local repo or one whose remote.origin.HEAD
- * was never resolved (`git remote set-head origin --auto`).
+ * null WITH an origin means unknown: say so, never assume "main" — the real default branch would
+ * then pass as an intermediate one and ship without a version. null without an origin means a
+ * fresh local repo; there the caller falls back to "main".
  */
 export function detectDefaultBranch(opts) {
   const ref = git("symbolic-ref --short refs/remotes/origin/HEAD", opts);
   if (!ref) {
-    // No origin/HEAD — typical for a repo without a remote, where many
+    if (gitTry(["remote", "get-url", "origin"], opts)) return askRemoteDefaultBranch(opts);
+    // No remote, where many
     // `git init`s still default to master. The local branch that exists is
     // the base a local ship merges into; "main" stays the caller's fallback.
     for (const name of ["main", "master"]) {

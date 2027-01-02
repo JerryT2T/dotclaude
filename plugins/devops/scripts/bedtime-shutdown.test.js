@@ -101,8 +101,9 @@ describe("run", () => {
     let t = NOW;
     let i = 0;
     const written = [];
-    const calls = { idle: 0, human: 0, busy: 0, shutdown: 0 };
-    const state = await bed.run({ capMin: extra.capMin || 600 }, {
+    const calls = { idle: 0, human: 0, busy: 0, shutdown: 0, ask: 0 };
+    const state = await bed.run({ capMin: extra.capMin || 600, handover: extra.handover }, {
+      ask: () => { calls.ask++; return extra.answer; },
       now: () => t,
       sleep: async (ms) => { t += ms; },
       check: () => ({ active: polls[Math.min(i++, polls.length - 1)] }),
@@ -111,6 +112,7 @@ describe("run", () => {
       busy: () => { calls.busy++; return extra.busy ? extra.busy(t - NOW) : []; },
       shutdown: (now) => { calls.shutdown++; return extra.shutdownFails ? { ok: false, error: "boom" } : { ok: true, shutdownAt: now + 60_000 }; },
       write: (s) => written.push({ ...s }),
+      explicit: () => (extra.explicitAfter !== undefined ? t - NOW >= extra.explicitAfter : false),
       cancelled: () => (extra.cancelAfter ? t - NOW >= extra.cancelAfter : false),
     });
     return { state, written, calls, elapsed: t - NOW };
@@ -166,6 +168,56 @@ describe("run", () => {
     }
   });
 
+  // #1487: a power-off a watchdog handed over is nobody's order; coming back ends it.
+  describe("after a hand-over", () => {
+    const work = [{ name: "A", why: "working", detail: "" }];
+    const back = { handover: true, idleSec: () => 5 };
+
+    test("a person who is back is asked once; no answer leaves no armed shutdown, also while a session works", async () => {
+      for (const polls of [[work], [[]]]) {
+        const { state, calls } = await drive(polls, { ...back, answer: "stay" });
+        expect(state).toMatchObject({ phase: "cancelled", note: "returned" });
+        expect(calls).toMatchObject({ ask: 1, shutdown: 0 });
+        expect(bed.isArmed(state, state.updatedAt, () => true)).toBe(false);
+      }
+    });
+
+    test("somebody who comes back later is noticed within minutes", async () => {
+      const { state, elapsed } = await drive([work], { handover: true, answer: "stay", idleSec: (ms) => (ms >= 60 * MIN ? 5 : 3600) });
+      expect(state.note).toBe("returned");
+      expect(elapsed).toBeLessThan(60 * MIN + bed.RETURN_POLL_MS + 2 * MIN);
+    });
+
+    test("'switch off' makes it their own plan: asked once, off when they are gone", async () => {
+      const { state, calls } = await drive([[]], { handover: true, answer: "off", idleSec: (ms) => (ms < 10 * MIN ? 5 : 3600) });
+      expect(state.phase).toBe("shutdown");
+      expect(calls.ask).toBe(1);
+    });
+
+    test("the person asks for the power-off themself: no question any more, off when they are gone", async () => {
+      const { state, calls } = await drive([work, work, work, []], { handover: true, answer: "stay", explicitAfter: 0, idleSec: (ms) => (ms < 10 * MIN ? 5 : 3600) });
+      expect(state.phase).toBe("shutdown");
+      expect(calls.ask).toBe(0);
+    });
+
+    test("device noise is nobody: no question, the PC goes off", async () => {
+      const { state, calls } = await drive([[]], { handover: true, answer: "stay", idleSec: () => 0, human: () => ({ by: "", cursor: "5,5" }) });
+      expect(state.phase).toBe("shutdown");
+      expect(calls.ask).toBe(0);
+    });
+
+    test("a bedtime order of the person's own never asks", async () => {
+      const { calls } = await drive([work], { capMin: 30, idleSec: () => 5, answer: "stay" });
+      expect(calls.ask).toBe(0);
+    });
+
+    test("the window preselects no, closes by itself and stays below the time a reader calls the watcher dead", () => {
+      expect(bed.askScript()).toContain(`, ${bed.ASK_SEC}, `);
+      expect(bed.askScript()).toContain("4 + 32 + 256 + 4096");
+      expect(bed.ASK_SEC * 1000 + bed.POLL_MS).toBeLessThan(bed.STALE_MS);
+    });
+  });
+
   test("silent windows with work in between do not add up", async () => {
     const a = [{ name: "A", why: "working", detail: "" }];
     // quiet from the start, a session works for 3 min in the middle of the silence, quiet again
@@ -218,6 +270,12 @@ describe("extendCap", () => {
     const r = bed.extendCap(cur, NOW + 600 * MIN, (file, text) => written.push([file, JSON.parse(text)]));
     expect(r).toMatchObject({ ok: true, already: true, extended: true, capAt: NOW + 600 * MIN });
     expect(written).toEqual([[bed.extendPath(), { capAt: NOW + 600 * MIN }]]);
+  });
+
+  test("the person's own order is handed over with the cap", () => {
+    let text = "";
+    bed.extendCap({ ...cur, handover: true }, NOW + 60 * MIN, (_f, t) => { text = t; }, true);
+    expect(JSON.parse(text)).toEqual({ capAt: NOW + 60 * MIN, explicit: true });
   });
 
   test("a hand-over that could not be written is not reported as extended: the watcher keeps its old cap", () => {

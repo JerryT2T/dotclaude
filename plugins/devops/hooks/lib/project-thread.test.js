@@ -265,6 +265,20 @@ describe("project-thread — the thread's title", () => {
     expect(last(none)).toBe("🟩 ➜ 🚀 By the mod");
   });
 
+  test("a recorded rename is known however far back it lies in the transcript (#1479)", () => {
+    const home = path.join(dir, "home-recorded");
+    const file = transcriptFile("recorded", [
+      rename("⏳ ➜ 🤖 Long ago", { timestamp: "2026-12-21T10:00:00.000Z" }),
+      { type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "x".repeat(5000) }] } },
+    ]);
+    expect(pt.lastThreadTitle(file, 2000, home)).toBeNull();
+    pt.recordTitle(file, "⏳ ➜ 🤖 Long ago", home);
+    expect(pt.lastThreadTitle(file, 2000, home)).toBe("⏳ ➜ 🤖 Long ago");
+    pt.recordTitle(file, "   ", home);
+    expect(pt.lastThreadTitle(file, 2000, home)).toBe("⏳ ➜ 🤖 Long ago");
+    expect(pt.renameCallUnknown("⏳ ➜ 🔗 ")).toContain("mcp__hearthbot__list_threads");
+  });
+
   test("the rename calls are exact and JSON-escaped", () => {
     expect(pt.renameCall('Fix "quotes" ┃ x')).toBe('mcp__hearthbot__rename_thread {title:"Fix \\"quotes\\" ┃ x"}');
     expect(pt.renameCallUnknown("⏳ ➜ 🤖 ")).toContain('{title:"⏳ ➜ 🤖 " + <this thread\'s current title');

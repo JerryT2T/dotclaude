@@ -343,6 +343,7 @@ function buildMergeContext(notes, rest, notesFile, opts = {}) {
   const head = [
     `[do-batch] Der Nutzer hat ${n} Notiz(en) gesammelt und löst jetzt die Umsetzung aus.`,
     `Notizdatei: ${notesFile}`,
+    ...(opts.others ? [`In der Datei stehen auch ${opts.others} Notiz(en) einer anderen laufenden Session (Kopfzeile mit fremder \`s:\`-Kennung). Sie gehören NICHT zu diesem Plan und bleiben liegen; nenne das in einer Zeile.`] : []),
   ];
   if (opts.stale) {
     head.push(
@@ -557,7 +558,7 @@ function buildAttachmentGuard(marker, refs) {
     '4. Speichern — eine Notiz, ein Aufruf (Text über stdin im gequoteten Heredoc, nie in Shell-Anführungszeichen;',
     '   Befehl, Notiztext und die Endzeile NOTE stehen ohne Einrückung in Spalte 0):',
     '',
-    `node -e "require(process.argv[1]).appendNote(process.cwd(), require('fs').readFileSync(0, 'utf8'))" "${STATE_MODULE}" <<'NOTE'`,
+    `node -e "require(process.argv[1]).appendNote(process.cwd(), require('fs').readFileSync(0, 'utf8'), undefined, { sessionId: process.env.CLAUDE_CODE_SESSION_ID })" "${STATE_MODULE}" <<'NOTE'`,
     '<notiztext>',
     'NOTE',
     '',
@@ -785,10 +786,21 @@ function leftoverMerge(cwd) {
  * @param {{cwd:string,text:string,marker:string,modeActive:boolean,sessionId?:string}} ctx
  * @param {{buildMergeContext?:Function, write?:Function}} [deps] test seam
  */
-function fireMerge({ cwd, text, marker, modeActive, sessionId, transcriptPath, rest: restOverride }, deps = {}) {
+function fireMerge({ cwd, text, marker, modeActive, sessionId, transcriptPath, rest: restOverride, adopt = false }, deps = {}) {
   const build = deps.buildMergeContext || buildMergeContext;
   const write = deps.write || ((s) => process.stdout.write(s));
-  const notes = attachLateImages(cwd, sessionId, B.readNotes(cwd), Date.now(), transcriptPath);
+  // Only this session's notes (#1492). `/do-batch go` without any of its own takes the others' over on purpose.
+  let split = B.splitNotes(cwd, sessionId);
+  if (adopt && !split.mine.length && split.others.length) {
+    B.adoptNotes(cwd, sessionId);
+    split = B.splitNotes(cwd, sessionId);
+  }
+  const others = split.others.length;
+  const notes = attachLateImages(cwd, sessionId, split.mine, Date.now(), transcriptPath);
+  if (notes.length === 0 && others) {
+    write(`[do-batch] Nicht gemerged: diese Session hat keine eigenen Notizen; ${others} Notiz(en) gehören einer anderen laufenden Session in diesem Ordner. Sag das in einer Zeile; \`/do-batch go\` übernimmt sie hierher.\n`);
+    return;
+  }
   if (notes.length === 0) {
     // Nothing parsed. Never a silent exit — see buildEmptyQueueNotice.
     let exists = false;
@@ -801,7 +813,7 @@ function fireMerge({ cwd, text, marker, modeActive, sessionId, transcriptPath, r
     // this turn — collection must end here, or the turn's own follow-up
     // (the user's answer) is swallowed as a note. A truly empty queue keeps
     // the mode armed: the user just fired early.
-    if (exists && bytes > 0) { try { B.deactivate(cwd); } catch { /* best effort */ } }
+    if (exists && bytes > 0) { try { B.deactivate(cwd, { sessionId }); } catch { /* best effort */ } }
     return;
   }
   const rest = typeof restOverride === 'string' ? restOverride : B.stripMarker(text, marker);
@@ -811,7 +823,7 @@ function fireMerge({ cwd, text, marker, modeActive, sessionId, transcriptPath, r
   // The title off the transcript tail, so the context names the exact value
   // (no get_session round trip); null → the get_session fallback.
   const title = readCurrentTitle(transcriptPath || undefined);
-  write(`${build(notes, rest, B.notesPath(cwd), { stale: !modeActive, sync, title, titleCtx: { lang: sessionLocale(sessionId), cwd } })}\n`);
+  write(`${build(notes, rest, B.notesPath(cwd), { stale: !modeActive, others, sync, title, titleCtx: { lang: sessionLocale(sessionId), cwd } })}\n`);
   // The hand-off is enforced, not hoped for: pre.run.contract refuses edits and
   // commits until do-run / auto-concept is invoked (run-contract spec E).
   // H-B15: written only AFTER the context went out — a merge context that
@@ -821,7 +833,8 @@ function fireMerge({ cwd, text, marker, modeActive, sessionId, transcriptPath, r
   // the implementation — approvals, answers to Claude's questions, course
   // corrections — and collecting those is actively wrong: they are blocked,
   // erased and answered by nobody. Re-arming is an explicit `/do-batch on`.
-  B.deactivate(cwd);
+  // Another live session that collects here keeps its mode.
+  B.deactivate(cwd, { sessionId });
 }
 
 /** The thread's id that a replaced container keeps. */
@@ -884,7 +897,7 @@ process.stdin.on('end', () => {
   let verdict;
   let foreign = false;
   try {
-    modeActive = B.isModeActive(cwd);
+    modeActive = B.isCollecting(cwd, hook.session_id, text);
     marker = B.effectiveMarker(cwd);
     foreign = B.isForeignSession(cwd, hook.session_id);
     verdict = B.classify({ text, hookInput: hook, marker, modeActive, foreign });
@@ -909,11 +922,13 @@ process.stdin.on('end', () => {
     // prompt is the user's own, so it runs untouched — no merge, no hand-off
     // gate. A mode still active is its owner's live collection: leave it be.
     // Otherwise the notes are orphaned: archive (never delete) and say where.
-    if (!modeActive) {
+    if (B.hasLeft(cwd, hook.session_id)) process.exit(0); // it has merged its own; the rest is the other session's
+    const others = (() => { try { return B.splitNotes(cwd, hook.session_id).others.length; } catch { return 0; } })();
+    if (!modeActive && !others) {
       try {
-        const dest = B.archiveNotes(cwd);
+        const dest = B.archiveNotes(cwd, undefined, undefined, { sessionId: hook.session_id });
         if (dest) {
-          B.deactivate(cwd);
+          B.deactivate(cwd, { sessionId: hook.session_id });
           process.stdout.write(`[do-batch] Notizen einer anderen Session archiviert (nicht gemerged): ${dest} — \`/do-batch go\` übernimmt sie bewusst.\n`);
         }
       } catch { /* advisory — the prompt still runs */ }
@@ -933,8 +948,9 @@ process.stdin.on('end', () => {
     // `/do-batch go <text>` fires the same merge (AUD-C027); its residue is
     // the text beside the trigger, as after a marker.
     let rest;
-    try { const inv = B.parseBatchCommand(text); if (inv?.route === 'go') rest = inv.residue; } catch { /* marker path */ }
-    try { fireMerge({ cwd, text, marker, modeActive, sessionId: hook.session_id || null, transcriptPath: hook.transcript_path || null, rest }); } catch { /* non-fatal — the turn still runs */ }
+    let adopt = false;
+    try { const inv = B.parseBatchCommand(text); if (inv?.route === 'go') { rest = inv.residue; adopt = true; } } catch { /* marker path */ }
+    try { fireMerge({ cwd, text, marker, modeActive, sessionId: hook.session_id || null, transcriptPath: hook.transcript_path || null, rest, adopt }); } catch { /* non-fatal — the turn still runs */ }
     process.exit(0);
   }
 
@@ -967,8 +983,8 @@ process.stdin.on('end', () => {
       const now = Date.now();
       const copies = captureNoteImages(cwd, hook.session_id, now);
       const noteText = [residue, copies.length ? B.attachmentFileLines(copies) : ''].filter(Boolean).join('\n');
-      const before = B.countNotes(cwd);
-      const count = noteText ? B.appendNote(cwd, noteText, now) : before;
+      const before = B.countOwnNotes(cwd, hook.session_id);
+      const count = noteText ? B.appendNote(cwd, noteText, now, { sessionId: hook.session_id }) : before;
       if (noteText && count <= before) {
         // Nothing landed — blocking would erase the text with no note (AUD-C006).
         process.stderr.write('[do-batch] Aufruf konnte nicht als Notiz gespeichert werden — Skill übernimmt.\n');
@@ -1025,8 +1041,8 @@ process.stdin.on('end', () => {
       process.stdout.write(`${buildAttachmentGuard(marker, [])}\n`);
       process.exit(0);
     }
-    const before = B.countNotes(cwd);
-    const count = B.appendNote(cwd, noteText, now);
+    const before = B.countOwnNotes(cwd, hook.session_id);
+    const count = B.appendNote(cwd, noteText, now, { sessionId: hook.session_id });
     if (count <= before) {
       process.stderr.write('[do-batch] Notiz konnte nicht gespeichert werden — Prompt läuft normal weiter.\n');
       process.exit(0);

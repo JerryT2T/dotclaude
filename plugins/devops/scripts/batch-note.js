@@ -132,7 +132,7 @@ function fileNote(req, now = Date.now()) {
   let modeActive;
   let foreign;
   try {
-    modeActive = B.isModeActive(cwd, now);
+    modeActive = B.isCollecting(cwd, sessionId, '', now);
     if (!modeActive) return { ok: false, reason: B.expiryReason(cwd, now) || 'inactive' };
     foreign = B.isForeignSession(cwd, sessionId);
     if (foreign) return { ok: false, reason: 'foreign' };
@@ -158,8 +158,8 @@ function fileNote(req, now = Date.now()) {
     const mentions = fileMentions(cwd, text);
     const noteText = [text.trim(), B.attachmentFileLines([...mentions, ...copies])].filter(Boolean).join('\n');
     if (!noteText) return { ok: false, reason: 'empty' };
-    const before = B.countNotes(cwd);
-    const n = B.appendNote(cwd, noteText, now);
+    const before = B.countOwnNotes(cwd, sessionId);
+    const n = B.appendNote(cwd, noteText, now, { sessionId });
     if (!(n > before)) throw new Error('note not stored');
     const result = { ok: true, n, images: copies.length };
     try { if (key) rememberKey(cwd, key, result, now); } catch { /* the note is filed; a missed key only weakens the retry guard */ }

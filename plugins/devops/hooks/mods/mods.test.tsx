@@ -2318,6 +2318,11 @@ test('batch helpers: drop reason, writer output, mode view, pre-filter', () => {
   expect(batchViewFrom(BATCH_MODE, BATCH_NOTES, 'other', Date.parse('2026-11-12T00:00:00Z'))).toBeNull()
   expect(batchViewFrom(JSON.stringify({ active: false }), BATCH_NOTES, '', NOW)).toBeNull()
   expect(batchViewFrom('{bad', BATCH_NOTES, '', NOW)).toBeNull()
+  // Two sessions in one folder (#1492): each sees its own notes, unmarked ones and those of sessions that no longer collect.
+  const two = JSON.stringify({ active: true, sessionId: 'b', sessions: ['a', 'b'] })
+  const mixed = ['a', 'b', 'gone', ''].map((s, i) => `<!-- 2026-11-10T10:0${i}:00.000Z${s ? ` s:${s}` : ''} -->\nnote ${s || 'plain'}\n`).join('\n')
+  expect(batchViewFrom(two, mixed, 'a', NOW)).toEqual({ count: 3, notes: ['note a', 'note gone', 'note plain'] })
+  expect(batchViewFrom(two, mixed, 'c', NOW)).toBeNull()
   expect(batchMaybeCollectable({ text: 'hello' })).toBe(true)
   expect(batchMaybeCollectable({ text: '', attachments: [{}] })).toBe(true)
   expect(batchMaybeCollectable({ text: '/x' })).toBe(false)
@@ -2515,10 +2520,12 @@ test('footer line: "devops" beside the engine modes; a press opens the devops Ho
   const textAt = async (key: string) => JSON.stringify((await home.find({ key })) ?? '')
   expect(await textAt('home-stat-pc-open-cpu')).toMatch(/Prozessor.*2,9 %.*38 %/)
   expect(await textAt('home-stat-pc-open-ram')).toMatch(/Arbeitsspeicher.*700 MB.*2,8 GB/)
-  expect(await textAt('home-stat-pc-closed')).toMatch(/geschlossen.*Noch nichts gemessen/)
+  expect(await textAt('home-stat-pc-closed')).toMatch(/geschlossen.*Kein geplanter devops-Lauf eingerichtet/)
   expect(await home.find({ key: 'home-stat-pc-detail' })).toBeUndefined()
   await home.press({ key: 'home-stat-pc-more' })
-  expect(await home.find({ type: 'Text', text: /^Last-Wächter: Ø 2,0 % · 300 MB$/ })).toBeDefined()
+  expect(await textAt('home-stat-pc-open')).toMatch(/Last-Wächter: Ø 2,0 % · 300 MB/) // under its own state (#1500)
+  expect(await textAt('home-stat-pc-detail')).toMatch(/Wie gemessen wird.*100 % = alle/)
+  expect(await textAt('home-stat-pc-detail')).not.toMatch(/Last-Wächter/)
   expect(await home.find({ type: 'Text', text: /devops 9.9.9/ })).toBeDefined()
   // The ⏻ in the head owns on/off now (C17): no switch row in any tab.
   expect(await home.find({ key: 'home-devops-switch' })).toBeUndefined()
@@ -2529,6 +2536,29 @@ test('footer line: "devops" beside the engine modes; a press opens the devops Ho
   expect(seen.prompts).toEqual([])
   expect(forks).toEqual([])
   expect(seen.writes).toEqual([])
+})
+
+test('Home → Statistik: each state of the PC card has its own parts; a missing one names its reason (#1500)', async ($, on) => {
+  const side = { ms: 60_000, runs: 1, cpu: 3 * 60_000, ram: 80 * 60_000, cpuMax: 6, cpuBy: 'jobs', ramMax: 120, ramBy: 'jobs', groups: { jobs: { cpu: 3 * 60_000, ram: 80 * 60_000 } } }
+  const usage = (day: object) => JSON.stringify({ v: 1, cores: 12, totalMB: 32690, days: { [iso(NOW).slice(0, 10)]: day } })
+  const files: Record<string, string> = { ...LOG_FILES, '/.claude/governor/usage.json': usage({ closed: side }), '/.claude/devops-config.json': JSON.stringify({ homeBackup: { enabled: true } }) }
+  engine(on, { files })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const mount = () => $.ui.mount({ ...pane('devops-home', 'devops Home'), surface: 'desktop' } as any)
+  let home = await mount()
+  await home.press({ key: 'home-tab-stats' })
+  for (let i = 0; i < 40 && !(await home.find({ key: 'home-stat-pc-closed' })); i++) {
+    await home.unmount()
+    for (let j = 0; j < 200; j++) await Promise.resolve()
+    home = await mount()
+  }
+  const textAt = async (key: string) => JSON.stringify((await home.find({ key })) ?? '')
+  expect(await textAt('home-stat-pc-open')).toMatch(/In den letzten 7 Tagen nicht gemessen/)
+  expect(await textAt('home-stat-pc-closed')).not.toMatch(/Geplante Läufe: Ø/) // „mehr“ is closed
+  if (!(await home.find({ key: 'home-stat-pc-detail' }))) await home.press({ key: 'home-stat-pc-more' })
+  expect(await textAt('home-stat-pc-closed')).toMatch(/Geplante Läufe: Ø 3,0 % · 80 MB/)
+  expect(await textAt('home-stat-pc-open')).not.toMatch(/Geplante Läufe: Ø/)
+  await home.unmount()
 })
 
 test('Home → Einstellungen: a folder project without a session can be picked and its settings are read', async ($, on) => {

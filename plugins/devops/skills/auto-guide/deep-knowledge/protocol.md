@@ -192,7 +192,10 @@ click in the panel → claude-guide://ping/<key>/ → handler writes <key>.ping
   `conhost.exe` as „Host für Konsolenfenster"). The panel says so while the
   wake is pending.
 - **Limits.** A navigation while Claude sleeps removes the panel and nobody
-  re-injects it — the user then writes „weiter" in the chat (the paused path).
+  re-injects it — the user then writes „weiter" in the chat (the paused path). While the
+  open step leaves the site, `listen --check` wakes Claude for five looks at the tab within about
+  77 minutes (recovery.md § Looking after a step elsewhere), so a finished payment or a closed
+  tab is noticed without a click.
   An app restart kills the listener: same fallback. No handler on macOS/Linux:
   there the guide pauses as before.
 

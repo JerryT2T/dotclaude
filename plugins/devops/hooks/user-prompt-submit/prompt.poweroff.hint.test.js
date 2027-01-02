@@ -57,4 +57,17 @@ describe("prompt.poweroff.hint", () => {
     timer("s1", Date.now() - 1000);
     expect(say("hallo")).toBe("");
   });
+
+  test("a watchdog past its time that waits for the run is still named, until its script or its grace is gone (#1487)", () => {
+    const scriptPath = path.join(tmp, "claude-autonomous-watchdog-4.ps1");
+    fs.writeFileSync(scriptPath, "");
+    const due = Date.now() - Math.min(HOUR, os.uptime() * 500); // after the boot
+    watchdog(4, { fireAt: new Date(due).toISOString(), scriptPath });
+    expect(say("lass den PC an")).toMatch(/waits while the run still works.*unregister ClaudeAutonomousWatchdog-4/s);
+    fs.unlinkSync(scriptPath);
+    expect(say("lass den PC an", "s1")).toBe("");
+    watchdog(5, { fireAt: new Date(Date.now() - 9 * HOUR).toISOString(), scriptPath: path.join(tmp, "x.ps1") });
+    fs.writeFileSync(path.join(tmp, "x.ps1"), "");
+    expect(say("hallo")).toBe("");
+  });
 });

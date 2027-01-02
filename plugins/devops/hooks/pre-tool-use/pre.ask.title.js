@@ -52,9 +52,9 @@ function threadRedirect(hook) {
   if (thread.threadMode(hook, { deep: true }) !== 'on') return null;
   const current = thread.lastThreadTitle(hook.transcript_path);
   const target = current === null ? null : ask.questionTitle(current);
-  const call = current === null ? thread.renameCallUnknown(ask.QUESTION_PREFIX)
+  const call = thread.titleDeaf(hook.transcript_path) ? null : current === null ? thread.renameCallUnknown(ask.QUESTION_PREFIX)
     : target ? thread.renameCall(target) : null; // already a question head: nothing to rename
-  return { block: ask.threadQuestionText(call || 'no rename (the title already shows the question head)') };
+  return { block: ask.threadQuestionText(call || 'no rename (the title already shows the question head, or the thread list ignores it)') };
 }
 
 function main(hook) {
