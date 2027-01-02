@@ -321,7 +321,7 @@ function adoptNotes(cwd, sessionId) {
   const notes = readNotes(cwd);
   if (!me || !notes.length) return;
   // Moved aside, then appended: a note another session files meanwhile is never overwritten.
-  const tmp = `${notesPath(cwd)}.${process.pid}.tmp`;
+  const tmp = `${notesPath(cwd)}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`; // pid alone: dispatch/lanes.js would queue every hook behind this file
   fs.renameSync(notesPath(cwd), tmp);
   fs.appendFileSync(notesPath(cwd), NOTES_HEADER + notes.map((n) => noteChunk({ ...n, session: me })).join(''), 'utf8');
   fs.unlinkSync(tmp);
