@@ -112,6 +112,7 @@ describe("run", () => {
       busy: () => { calls.busy++; return extra.busy ? extra.busy(t - NOW) : []; },
       shutdown: (now) => { calls.shutdown++; return extra.shutdownFails ? { ok: false, error: "boom" } : { ok: true, shutdownAt: now + 60_000 }; },
       write: (s) => written.push({ ...s }),
+      explicit: () => (extra.explicitAfter !== undefined ? t - NOW >= extra.explicitAfter : false),
       cancelled: () => (extra.cancelAfter ? t - NOW >= extra.cancelAfter : false),
     });
     return { state, written, calls, elapsed: t - NOW };
@@ -193,6 +194,12 @@ describe("run", () => {
       expect(calls.ask).toBe(1);
     });
 
+    test("the person asks for the power-off themself: no question any more, off when they are gone", async () => {
+      const { state, calls } = await drive([work, work, work, []], { handover: true, answer: "stay", explicitAfter: 0, idleSec: (ms) => (ms < 10 * MIN ? 5 : 3600) });
+      expect(state.phase).toBe("shutdown");
+      expect(calls.ask).toBe(0);
+    });
+
     test("device noise is nobody: no question, the PC goes off", async () => {
       const { state, calls } = await drive([[]], { handover: true, answer: "stay", idleSec: () => 0, human: () => ({ by: "", cursor: "5,5" }) });
       expect(state.phase).toBe("shutdown");
@@ -263,6 +270,12 @@ describe("extendCap", () => {
     const r = bed.extendCap(cur, NOW + 600 * MIN, (file, text) => written.push([file, JSON.parse(text)]));
     expect(r).toMatchObject({ ok: true, already: true, extended: true, capAt: NOW + 600 * MIN });
     expect(written).toEqual([[bed.extendPath(), { capAt: NOW + 600 * MIN }]]);
+  });
+
+  test("the person's own order is handed over with the cap", () => {
+    let text = "";
+    bed.extendCap({ ...cur, handover: true }, NOW + 60 * MIN, (_f, t) => { text = t; }, true);
+    expect(JSON.parse(text)).toEqual({ capAt: NOW + 60 * MIN, explicit: true });
   });
 
   test("a hand-over that could not be written is not reported as extended: the watcher keeps its old cap", () => {

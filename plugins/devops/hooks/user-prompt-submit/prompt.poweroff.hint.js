@@ -11,12 +11,20 @@
  *   Windows only, so elsewhere there is nothing to name.
  */
 
+const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
 const FLAG = 'dotclaude-devops-poweroff-hint';
 const script = (name) => `node "${path.resolve(__dirname, '..', '..', 'scripts', name).replace(/\\/g, '/')}"`;
 
-/** The power-offs `sessionId` armed that are still ahead: [{ key, what, at, cancel }]. */
+/** A watchdog past its time waits while the run works (#1487): its script is there until it ends, and it dies with the boot. */
+function stillWaiting(data, at, now, graceHours) {
+  return now < at + graceHours * 3600_000 && now - os.uptime() * 1000 < at
+    && typeof data.scriptPath === 'string' && fs.existsSync(data.scriptPath);
+}
+
+/** The power-offs `sessionId` armed that are still ahead or waiting: [{ key, what, at, cancel }]. */
 function armedBy(sessionId, now) {
   const out = [];
   const timer = require('../../scripts/autonomous-shutdown-timer').readMarker();
@@ -26,8 +34,11 @@ function armedBy(sessionId, now) {
   const W = require('../../scripts/autonomous-watchdog');
   for (const { data } of W.listSentinels()) {
     const at = Date.parse(data.fireAt);
-    if (data.sessionId !== sessionId || data.action !== 'shutdown' || !(at > now) || !W.isValidWatchdogTaskName(data.taskName)) continue;
-    out.push({ key: data.taskName, what: 'the watchdog task (powers off unless the run finished)', at, cancel: `${script('autonomous-watchdog.js')} unregister ${data.taskName}` });
+    if (data.sessionId !== sessionId || data.action !== 'shutdown' || !W.isValidWatchdogTaskName(data.taskName)) continue;
+    const ahead = at > now;
+    if (!ahead && !stillWaiting(data, at, now, W.GRACE_HOURS)) continue;
+    out.push({ key: ahead ? data.taskName : `${data.taskName}:waiting`, at,
+      what: ahead ? 'the watchdog task (powers off unless the run finished)' : 'the watchdog task, overdue: it waits while the run still works and powers off once the work stops, due since', cancel: `${script('autonomous-watchdog.js')} unregister ${data.taskName}` });
   }
   return out;
 }

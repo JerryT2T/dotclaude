@@ -769,6 +769,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  GRACE_HOURS,
   listSentinels,
   quoteWinArg,
   shimSafePrompt,

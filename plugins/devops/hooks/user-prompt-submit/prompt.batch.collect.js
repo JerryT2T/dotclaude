@@ -558,7 +558,7 @@ function buildAttachmentGuard(marker, refs) {
     '4. Speichern — eine Notiz, ein Aufruf (Text über stdin im gequoteten Heredoc, nie in Shell-Anführungszeichen;',
     '   Befehl, Notiztext und die Endzeile NOTE stehen ohne Einrückung in Spalte 0):',
     '',
-    `node -e "require(process.argv[1]).appendNote(process.cwd(), require('fs').readFileSync(0, 'utf8'))" "${STATE_MODULE}" <<'NOTE'`,
+    `node -e "require(process.argv[1]).appendNote(process.cwd(), require('fs').readFileSync(0, 'utf8'), undefined, { sessionId: process.env.CLAUDE_CODE_SESSION_ID })" "${STATE_MODULE}" <<'NOTE'`,
     '<notiztext>',
     'NOTE',
     '',

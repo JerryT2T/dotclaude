@@ -87,8 +87,11 @@ function undo(id, { home = os.homedir(), cwd = process.cwd() } = {}) {
   if (!ids.every((i) => CHANGES[i] || i === OWN_ID)) throw new Error(`unknown id "${id}", valid: all, ${[...Object.keys(CHANGES), OWN_ID].join(', ')}`);
   const there = inspect({ home, cwd }).filter((r) => r.there).map((r) => r.id);
   const done = [];
+  const logged = new Set(readLog(home).map((c) => c.id));
   for (const i of ids) {
     if (CHANGES[i]) setValue(`autoChanges.${i}`, 'no', 'global', cwd, { home });
+    // The switch for the full texts can be the person's own: "all" takes only a noted one, its own id always.
+    if (i === 'thinkingDisplay' && id === 'all' && !logged.has(i)) continue;
     if (there.includes(i)) { takeBack(i, { home, cwd }); done.push(i); }
   }
   return done;

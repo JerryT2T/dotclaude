@@ -21,8 +21,8 @@ const { execFileSync } = require('child_process');
 const WITHIN_MIN = 45;
 const EXIT_PROGRESS = 3;
 const STATE_FILES = ['AUTONOMOUS-LOG.md', 'AUTONOMOUS-RESUME.json', 'BURN-STATE.json', 'BACKLOG-LOG.md'];
-/** Enough to see whether anything moved; a huge unstaged tree must not hold the watchdog up. */
-const MAX_FILES = 500;
+/** A huge unstaged tree must not hold the watchdog up; thousands of files take well under a second. */
+const STAT_BUDGET_MS = 10_000;
 
 const mtime = (file) => { try { return fs.statSync(file).mtimeMs; } catch { return 0; } };
 
@@ -37,8 +37,9 @@ function newestMark(dir) {
   const marks = STATE_FILES.map((f) => ({ mark: f, at: mtime(path.join(dir, f)) }));
   marks.push({ mark: 'commit', at: Number(git(dir, ['log', '-1', '--format=%ct', 'HEAD']).trim()) * 1000 || 0 });
   const top = git(dir, ['rev-parse', '--show-toplevel']).trim() || dir;
-  const changed = git(dir, ['status', '--porcelain', '-z', '--no-renames', '--untracked-files=all']).split('\0').filter(Boolean).slice(0, MAX_FILES);
-  for (const line of changed) marks.push({ mark: line.slice(3), at: mtime(path.join(top, line.slice(3))) });
+  const changed = git(dir, ['status', '--porcelain', '-z', '--no-renames', '--untracked-files=all']).split('\0').filter(Boolean);
+  const end = Date.now() + STAT_BUDGET_MS;
+  for (const line of changed) if (Date.now() < end) marks.push({ mark: line.slice(3), at: mtime(path.join(top, line.slice(3))) });
   const best = marks.reduce((a, b) => (b.at > a.at ? b : a));
   return best.at ? best : null;
 }

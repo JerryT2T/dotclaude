@@ -300,13 +300,13 @@ function isCollecting(cwd, sessionId, text = '', now) {
  * Without a session id every note counts as its own.
  * @returns {{mine:{at:string,text:string,session?:string}[], others:{at:string,text:string,session?:string}[]}}
  */
-function splitNotes(cwd, sessionId, { alive = sessionAlive } = {}) {
+function splitNotes(cwd, sessionId, { alive = sessionAlive, notes = readNotes(cwd) } = {}) {
   const me = sessionTag(sessionId);
   const seen = new Map();
   const lives = (id) => { if (!seen.has(id)) seen.set(id, Boolean(alive(id))); return seen.get(id); };
   const mine = [];
   const others = [];
-  for (const n of readNotes(cwd)) (me && n.session && n.session !== me && lives(n.session) ? others : mine).push(n);
+  for (const n of notes) (me && n.session && n.session !== me && lives(n.session) ? others : mine).push(n);
   return { mine, others };
 }
 
@@ -318,12 +318,12 @@ const noteChunk = (n) => `\n<!-- ${n.at}${n.session ? ` s:${n.session}` : ''} --
 /** `/do-batch go` in a session without notes of its own takes the others' on purpose: from now on they are its own. */
 function adoptNotes(cwd, sessionId) {
   const me = sessionTag(sessionId);
-  const notes = readNotes(cwd);
-  if (!me || !notes.length) return;
-  // Moved aside, then appended: a note another session files meanwhile is never overwritten.
+  if (!me || !countNotes(cwd)) return;
+  // Moved aside, read there, then appended: a note another session files meanwhile is in one of the two files.
   const tmp = `${notesPath(cwd)}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`; // pid alone: dispatch/lanes.js would queue every hook behind this file
   fs.renameSync(notesPath(cwd), tmp);
-  fs.appendFileSync(notesPath(cwd), NOTES_HEADER + notes.map((n) => noteChunk({ ...n, session: me })).join(''), 'utf8');
+  const raw = readText(tmp);
+  fs.appendFileSync(notesPath(cwd), preambleOf(raw) + parseNotes(raw).map((n) => noteChunk({ ...n, session: me })).join(''), 'utf8');
   fs.unlinkSync(tmp);
 }
 
@@ -451,8 +451,18 @@ function appendNote(cwd, text, when, { sessionId } = {}) {
  * @returns {{at:string,text:string,session?:string}[]}
  */
 function readNotes(cwd) {
-  let raw;
-  try { raw = fs.readFileSync(notesPath(cwd), 'utf8').replace(/\r\n?/g, '\n'); } catch { return []; }
+  try { return parseNotes(readText(notesPath(cwd))); } catch { return []; }
+}
+
+const readText = (file) => fs.readFileSync(file, 'utf8').replace(/\r\n?/g, '\n');
+
+/** What stands above the first note: the header and whatever a person wrote under it ("Edit freely"). */
+function preambleOf(raw) {
+  const first = raw.search(new RegExp(`^${NOTE_HEAD}$`, 'm'));
+  return (first < 0 ? raw : raw.slice(0, first)).replace(/\n+$/, '\n') || NOTES_HEADER;
+}
+
+function parseNotes(raw) {
   const out = [];
   // The separator is a DATE stamp, not any one-word comment: a note quoting
   // `<!-- todo -->` on its own line used to split into two notes (AUD-C056).
@@ -525,15 +535,18 @@ function clearNotes(cwd) {
 function archiveNotes(cwd, stampSource, shared = SHARED_DIR, { sessionId = envSession(), alive = sessionAlive } = {}) {
   const file = notesPath(cwd);
   if (!fs.existsSync(file)) return null;
-  const { mine, others } = splitNotes(cwd, sessionId, { alive });
-  if (others.length && !mine.length) return null;
+  const first = splitNotes(cwd, sessionId, { alive });
+  if (first.others.length && !first.mine.length) return null;
   const stamp = (stampSource ? new Date(stampSource) : new Date())
     .toISOString().replace(/[:.]/g, '-');
   const dest = path.join(claudeDir(cwd), `batch-${stamp}.md`);
   fs.renameSync(file, dest);
+  // Read again after the move: a note another session filed meanwhile moved along and goes back to the queue.
+  const raw = readText(dest);
+  const { mine, others } = splitNotes(cwd, sessionId, { alive, notes: parseNotes(raw) });
   if (others.length) {
     fs.appendFileSync(file, NOTES_HEADER + others.map(noteChunk).join(''), 'utf8');
-    fs.writeFileSync(dest, NOTES_HEADER + mine.map(noteChunk).join(''), 'utf8');
+    fs.writeFileSync(dest, preambleOf(raw) + mine.map(noteChunk).join(''), 'utf8');
   }
   if (process.env.CLAUDE_CODE_REMOTE === 'true') try { dropSharedCopies(cwd, dest, shared); } catch { /* no copy outside this container */ }
   // Image copies of long-finished collections go now (#490) — never those of

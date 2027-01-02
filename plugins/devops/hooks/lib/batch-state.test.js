@@ -1197,6 +1197,27 @@ describe("two sessions collect in one folder (#1492)", () => {
     expect(readMode(cwd)).toBeNull();
   });
 
+  test("a note the other session files while this one archives is kept in the queue", () => {
+    let filed = false;
+    // The liveness look happens between reading the notes and moving the file.
+    const slow = (id) => { if (!filed) { filed = true; appendNote(cwd, "B zwei", undefined, { sessionId: "s-b" }); } return alive(id); };
+    const dest = archiveNotes(cwd, "2026-08-16T11:00:00Z", undefined, { sessionId: "s-a", alive: slow });
+    expect(texts(readNotes(cwd))).toEqual(["B eins", "B zwei"]);
+    expect(fs.readFileSync(dest, "utf8")).not.toContain("B zwei");
+  });
+
+  test("a line the person wrote above the first note survives archive and adopt", () => {
+    const file = path.join(cwd, ".claude", "batch.md");
+    const add = () => fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace("reads this file.\n", "reads this file.\nBitte zuerst das Login.\n"));
+    add();
+    adoptNotes(cwd, "s-a");
+    expect(fs.readFileSync(file, "utf8")).toContain("Bitte zuerst das Login.");
+    appendNote(cwd, "B drei", undefined, { sessionId: "s-b" });
+    const dest = archiveNotes(cwd, "2026-08-16T11:00:00Z", undefined, { sessionId: "s-a", alive });
+    expect(fs.readFileSync(dest, "utf8")).toContain("Bitte zuerst das Login.");
+    expect(texts(readNotes(cwd))).toEqual(["B drei"]);
+  });
+
   test("adopting marks the notes as this session's; a note can still be extended", () => {
     adoptNotes(cwd, "s-c");
     expect(readNotes(cwd).map((n) => n.session)).toEqual(["s-c", "s-c", "s-c"]);

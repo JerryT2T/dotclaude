@@ -157,7 +157,7 @@ Each `ask` (default, no answer yet), `yes` (made without a word) or `no` (never)
 | `thinkingDisplay` | `env.CLAUDE_CODE_THINKING_DISPLAY_UPDATES=0` in `~/.claude/settings.json` | made, named once |
 | `gitignore` | the managed block in a repo's `.gitignore`, and `.claude/rules/devops.md` in a repo without a commit | offered once per clone; the block goes into `.git/info/exclude` |
 
-`node "{PLUGIN_ROOT}/scripts/devops-changes.js" show` lists what is there, `undo <id|all>` takes it back and stores `no`.
+`node "{PLUGIN_ROOT}/scripts/devops-changes.js" show` lists what is there, `undo <id|all>` takes it back and stores `no`. `all` leaves `thinkingDisplay` alone when devops has no note of having written it: it can be the person's own, and its own id takes it back.
 "Lass die Finger von meiner .gitignore" → `autoChanges.gitignore no`.
 
 ### `concept` — the auto-concept round loop

@@ -72,6 +72,13 @@ describe("changes devops makes by itself", () => {
     expect(fs.readFileSync(path.join(repo, ".gitignore"), "utf8")).toBe("dist/\n\nlocal/\n");
   });
 
+  test("the full-text switch without a note of devops can be the person's own: only its id takes it back", () => {
+    fs.writeFileSync(settings(), '{"env":{"CLAUDE_CODE_THINKING_DISPLAY_UPDATES":"0"}}');
+    expect(undo("all", { home, cwd: repo })).not.toContain("thinkingDisplay");
+    expect(JSON.parse(fs.readFileSync(settings(), "utf8")).env).toBeDefined();
+    expect(undo("thinkingDisplay", { home, cwd: repo })).toEqual(["thinkingDisplay"]);
+  });
+
   test("a status line of the person's own is never taken for devops'", () => {
     fs.writeFileSync(settings(), '{"statusLine":{"type":"command","command":"my-line"}}');
     expect(undo("statusline", { home, cwd: repo })).toEqual([]);

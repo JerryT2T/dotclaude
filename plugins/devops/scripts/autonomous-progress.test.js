@@ -39,6 +39,13 @@ describe("does the watched run still get somewhere (#1487)", () => {
     expect(check(dir)).toMatchObject({ progress: true, mark: "commit" });
   });
 
+  it("the one fresh file among more than 500 old ones is found", () => {
+    for (let i = 0; i < 520; i++) { const f = `u${String(i).padStart(3, "0")}.txt`; fs.writeFileSync(path.join(dir, f), ""); age(f, 90); }
+    fs.writeFileSync(path.join(dir, "zz.txt"), "");
+    age("zz.txt", 5);
+    expect(check(dir)).toMatchObject({ progress: true, mark: "zz.txt" });
+  });
+
   it("a folder without git and without marks is none", () => {
     const bare = fs.mkdtempSync(path.join(os.tmpdir(), "progress-bare-"));
     expect(check(bare)).toEqual({ progress: false, mark: null, ageMin: null });

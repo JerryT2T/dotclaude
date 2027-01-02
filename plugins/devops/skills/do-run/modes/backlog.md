@@ -401,8 +401,11 @@ the lockout. The lockout expires 24 h after it was armed, so re-run the same
 `arm backlog-runner` command at the start of every issue — it refreshes `since`
 and a night run longer than a day never loses it mid-queue.
 
-Then, if shutdown=yes, arm the fail-safe shutdown timer
-(`scripts/autonomous-shutdown-timer.js arm`). Read
+Then, if shutdown=yes **and step 4 could not register the watchdog**
+(`ok: false` or `skipped: true`), arm the fail-safe shutdown timer
+(`scripts/autonomous-shutdown-timer.js arm`). Next to a registered watchdog
+never: the timer fires at a fixed time, also in the middle of healthy work
+(#1487). Read
 `{PLUGIN_ROOT}/deep-knowledge/autonomous-execution.md` at the start of this step. Maintain an
 append-only `BACKLOG-LOG.md` decision journal (one timestamped line per judgment
 call). Run the mandatory pre-mortem (`{PLUGIN_ROOT}/deep-knowledge/pre-mortem.md`) before the

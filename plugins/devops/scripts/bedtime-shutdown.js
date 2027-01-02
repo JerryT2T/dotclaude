@@ -106,6 +106,11 @@ function readExtend(file = extendPath()) {
   }
 }
 
+/** The person themself asked for the power-off while a hand-over watcher ran: nobody is asked any more. */
+function readExplicit(file = extendPath()) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')).explicit === true; } catch { return false; }
+}
+
 function pidAlive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
@@ -362,6 +367,7 @@ async function run({ capMin = CAP_MIN, exclude = [], handover = false } = {}, de
     // A burn that started after this watcher may run longer than its cap.
     const wanted = (deps.extend || readExtend)();
     if (wanted > state.capAt) state.capAt = wanted;
+    if (state.handover && (deps.explicit || readExplicit)()) delete state.handover;
     // Asked once: whoever says "switch off" has made it their own plan, from there on the usual rules hold.
     if (state.handover && (!lookedAt || now() - lookedAt >= RETURN_POLL_MS) && returned()) {
       write(Object.assign(state, { phase: 'person', note: 'asking', updatedAt: now() }));
@@ -418,9 +424,9 @@ function argNum(argv, flag, def) {
  * counts as extended: a caller that plans its own end after the cap must not
  * be told about a cap the watcher never saw.
  */
-function extendCap(cur, wanted, write = (file, text) => fs.writeFileSync(file, text)) {
+function extendCap(cur, wanted, write = (file, text) => fs.writeFileSync(file, text), explicit = false) {
   try {
-    write(extendPath(), JSON.stringify({ capAt: wanted }));
+    write(extendPath(), JSON.stringify({ capAt: wanted, ...(explicit ? { explicit } : {}) }));
   } catch (e) {
     return { ok: true, armed: true, already: true, extended: false, extendError: String((e && e.message) || e), ...cur };
   }
@@ -435,7 +441,9 @@ function start(argv) {
   if (isArmed(cur, now)) {
     // Never shorten a running watcher; a longer cap is handed over and picked up at its next poll.
     const wanted = now + capMin * 60_000;
-    if (argv.includes('--cap-min') && wanted > cur.capAt) return extendCap(cur, wanted);
+    // "Switch it off when you are done", said by the person: a hand-over watcher must not ask them, or stay on without an answer.
+    const explicit = Boolean(cur.handover) && !argv.includes('--handover');
+    if (explicit || (argv.includes('--cap-min') && wanted > cur.capAt)) return extendCap(cur, Math.max(wanted, cur.capAt), undefined, explicit || readExplicit());
     return { ok: true, armed: true, already: true, ...cur };
   }
   try { fs.unlinkSync(extendPath()); } catch { /* none */ }
@@ -513,4 +521,4 @@ async function main(argv) {
 
 if (require.main === module) main(process.argv.slice(2)).then(c => process.exit(c));
 
-module.exports = { step, run, askScript, RETURN_POLL_MS, ASK_SEC, isArmed, abortWanted, excludeFrom, cimLaunchScript, launchViaCim, userIdleSeconds, quoteWinArg, readState, writeState, statePath, extendPath, readExtend, extendCap, start, status, person, cancel, QUIET_MS, AWAY_MS, STALE_MS, CAP_MIN, POLL_MS, LIVE_PHASES };
+module.exports = { step, run, askScript, RETURN_POLL_MS, ASK_SEC, isArmed, abortWanted, excludeFrom, cimLaunchScript, launchViaCim, userIdleSeconds, quoteWinArg, readState, writeState, statePath, extendPath, readExtend, readExplicit, extendCap, start, status, person, cancel, QUIET_MS, AWAY_MS, STALE_MS, CAP_MIN, POLL_MS, LIVE_PHASES };
