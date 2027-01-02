@@ -7,7 +7,7 @@ import { z } from "zod";
 import { execFileSync } from "node:child_process";
 import { gitArgs, gitTry, currentBranch, headShort, dirtyState, isWorktree, isRebasedOnto, fileOverlap, syncLocalBranch, treeOf, detectDefaultBranch, NETWORK_TIMEOUT } from "../lib/git.js";
 import { foreignTip, trackRemoteBranch } from "../lib/remote-branch.js";
-import { getRemoteTagRest, createPR, mergePR, findExistingPR, watchPRChecks, deleteRemoteBranch, markPRReady, workflowRunActive, DEFAULT_CHECKS_TIMEOUT_SEC } from "../lib/github.js";
+import { getRemoteTagRest, createPR, mergePR, findExistingPR, watchPRChecks, deleteRemoteBranch, markPRReady, editPRBody, workflowRunActive, DEFAULT_CHECKS_TIMEOUT_SEC } from "../lib/github.js";
 import { acquireLandingLock, LANDING_LOCK_TTL_MS, LANDING_LOCK_HEARTBEAT_MS } from "../lib/landing-lock.js";
 import { beatShipTurns } from "../lib/ship-turn.js";
 import { channelFields } from "../lib/channel-state.js";
@@ -25,6 +25,7 @@ import { readVersion } from "../lib/version.js";
 import { versionFilesSchema } from "./version-bump.js";
 import { localMerge, localTag, LocalMergeError } from "../lib/local-merge.js";
 import { versionOnlyOverlap } from "../lib/version-rebase.js";
+import { localProof, mergeText, withMark } from "../lib/local-ci.js";
 import { mergeVersionFiles, survivalGate, gateDetail } from "../lib/merge-integrate.js";
 import { baseVersionOf, semverAbove } from "../lib/base-version.js";
 import { landedEarlier } from "../lib/landed-merge.js";
@@ -964,6 +965,18 @@ export async function handler(params) {
     // now, so this ship's CI runs normally and gates the merge. A failed enable
     // keeps the record as pending-enable (retried by the next ship / sweep).
     reenableRecordedWorkflows(cwd, result, { revoking: params.quotaDecision === "revoke" });
+    // A private repo whose test jobs were green here on exactly this state: GitHub leaves them out. It reads the
+    // PR body the moment the push arrives, so an open PR gets the mark before it, a new one with its creation.
+    const proof = localProof(cwd);
+    const prBody = proof ? withMark(body, proof.prLine) : body;
+    if (proof) {
+      result.localCi = { jobs: proof.jobs, sha: proof.sha };
+      const open = findExistingPR({ base, head: branch }, opts);
+      try { if (open) editPRBody(open.number, (b) => withMark(b, proof.prLine), opts); } catch (e) {
+        result.localCi.warning = "the PR could not be marked, so GitHub runs the jobs too";
+        (result.warnings ||= []).push(`${result.localCi.warning}: ${String(e.message || e).split("\n")[0].slice(0, 200)}`);
+      }
+    }
     lock.refresh(); // fetch + rebase above blocked the heartbeat timer
     gitArgs(["push", "-u", "origin", branch, leaseArg], { cwd, timeout: 60_000 });
     lock.refresh();
@@ -981,13 +994,13 @@ export async function handler(params) {
       pr = existingPR;
       result.prReused = true;
     } else {
-      pr = createPR({ title, body, base, head: branch }, opts);
+      pr = createPR({ title, body: prBody, base, head: branch }, opts);
       if (pr.existing) result.prReused = true;
     }
     // A draft PR opened early by ship_preflight (earlyPush) goes ready now, with
     // the final title/body, before the CI wait.
     if (pr.isDraft) {
-      const ready = markPRReady(pr.number, { title, body }, opts);
+      const ready = markPRReady(pr.number, { title, body: prBody }, opts);
       result.draftPrReady = ready.ok;
       if (!ready.ok) (result.warnings ||= []).push(`gh pr ready #${pr.number} failed: ${ready.error}`);
       else if (ready.editError) (result.warnings ||= []).push(`PR #${pr.number} title/body not refreshed: ${ready.editError}`);
@@ -1145,6 +1158,7 @@ export async function handler(params) {
         waitedMs: Date.now() - checksStartedAt,
       };
       ciChecks = checkResult.checks || [];
+      if (result.localCi) result.localCi.leftOut = ciChecks.filter((c) => c.bucket === "skipping").length;
       // #508: watchPRChecks only reaches "no-checks" after riding out its grace
       // window when the initial probe found nothing — `noChecksReason` says so
       // instead of a silent verdict on a head that simply hasn't reported yet.
@@ -1327,7 +1341,12 @@ export async function handler(params) {
     const baseBeforeMerge = gitTry(["rev-parse", `origin/${base}`], opts)?.trim() || null;
     const headSha = gitTry(["rev-parse", "HEAD"], opts)?.trim() || null;
     // `headSha`: over REST GitHub refuses the merge when the branch got a commit nobody tested here.
-    const merge = mergePR(pr.number, base, opts, { skipDeleteBranch: worktree, strategy: mergeStrategy, headBranch: branch, headSha });
+    // The merge puts the same tree on the base branch; the mark spares the repeat there as well.
+    let text = null;
+    if (proof && proof.sha === headSha) {
+      try { text = mergeText(cwd, { title, number: pr.number, base, line: proof.mergeLine, commits: mergeStrategy === "squash" }); } catch { /* GitHub's own text, and its run */ }
+    }
+    const merge = mergePR(pr.number, base, opts, { skipDeleteBranch: worktree, strategy: mergeStrategy, headBranch: branch, headSha, ...(text ? { text } : {}) });
     await finishMerged({ ...ship, merge, shippedTree, worktree, baseBeforeMerge, headSha });
     result.success = true;
   } catch (e) {

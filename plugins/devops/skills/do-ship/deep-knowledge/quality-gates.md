@@ -33,12 +33,14 @@ Run the full test suite only if:
 If the full suite already passed on the **same build-ID** earlier in the
 session → skip. Log: `Tests skipped — already passed on build <hash>`.
 
-### Full suite: CI check first, local fallback on quota exhaustion
+### Full suite: CI check first in a public repo, this machine first in a private one
 
 Hard invariant: **never merge without one full green suite on the exact tree** —
 either the CI `suite` check (`.github/workflows/ci-suite.yml`: 8 `suite (shard N/8)`
 jobs + the aggregate `suite`) or a local full run recorded for that tree.
 
+- Private repo: the full suite runs where the session runs, see § Private repos below. The rest of this
+  list is a public repo, or one whose visibility GitHub did not tell.
 - CI suite declared + Actions quota not exhausted: `ship_build` runs lint + only the
   tests beside the diff (its own `<stem>[.<topic>].test` files; `vitest related` when a changed
   source file has none) and returns `testScope: "related"`, `fullSuiteVia: "ci"`;
@@ -62,6 +64,38 @@ green full local suite on HEAD's tree (else `full-suite-required`). Leave `testC
 the auto-detected test script.
 
 Details and result fields: [build-reuse.md](build-reuse.md) § Test scope.
+
+### Private repos: test here, GitHub leaves it out
+
+A private repo pays for every Actions minute, and its CI repeats what the ship just ran. Public repos
+(free runners) are untouched. Code: `mcp-server/ship/lib/local-ci.js`.
+
+1. **Here first.** With a CI `suite` job, `ship_build` runs the full suite locally instead of the related
+   tests. In a cloud container a red suite is not the last word: the build falls back to the related tests
+   and the CI `suite` check decides (a container may lack what the suite needs). On the PC red stays red.
+2. **The test jobs of the repo's CI.** For every job that carries the condition below, `ship_build` runs the
+   job's remaining commands too (a typecheck, a second package), behind the same load gate as the other
+   steps, and records the job for the exact tree, 24 h. Result: `localCi { green[], onGithub[{job, reason}] }`.
+   A red command there is no red ship (`optional: true`): GitHub runs that job as before.
+3. **The mark.** When every such job was green on HEAD's tree, `ship_release` writes
+   `<!-- Locally-Green=<head sha> -->` into the PR body before the push and `Locally-Green=<tree>` into the
+   merge commit. A tree that differs only by the ship's own version number and CHANGELOG counts as the same.
+   Any other state has no mark and runs on GitHub.
+4. **The condition.** GitHub evaluates the job's `if:` without a runner: no minute is spent, and a skipped job
+   reports "Success", also as a required check. `[skip ci]` is no substitute: it leaves a required check
+   pending, which blocks the merge, and stops every other workflow.
+
+`ship_run` adds the condition itself (own commit, `localCi { added, jobs }`) to jobs that run on pull
+requests and that this machine can stand in for. Left alone: a job with its own `if`, a matrix, services, an
+artifact or an action beyond setup; commands other than npm / vitest / tsc / eslint / pytest / cargo / go /
+dotnet checks; browser and deploy scripts; self-hosted runners; a job another job `needs`; a workflow another
+one waits for (`workflow_run`). Such a repo opens no early draft PR: it would pay for a state nobody tested.
+
+The card line "CI auf GitHub" names the jobs left out, only when GitHub reported them as skipped
+(`release.localCi.leftOut`).
+
+Off: `# local-first: off` in the workflow file, or `DEVOPS_SHIP_LOCAL_FIRST=0` on the machine (the condition may
+stay, without a mark every job runs).
 
 ### Step time limit
 

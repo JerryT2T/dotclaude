@@ -20,6 +20,8 @@ import {
   BUSY_PCT, MAX_LOCK_EXTENSION_MS, buildLoad, buildPreRunWarning, classifyFailure, createLockWatch, isEnvCleanupFailure, parseFailingTests, parseLockWait, readLockHolder, sampleCpu, withMeasuredWait,
 } from "../lib/test-step.js";
 import * as loadGate from "../lib/load-gate.js";
+import { localFirst, runLocalCi } from "../lib/local-ci.js";
+import { isCloudSession } from "../lib/tag-handoff.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -229,7 +231,7 @@ function capture() {
  * Resolves, never rejects:
  * { status, signal, stdout, stderr, failure: "timeout"|"output-overflow"|null, error, limitSec, stretched }.
  */
-function spawnCapped(cmd, cwd, limitSec, { label = "step", progress = null, onLimit = null, maxMs = null } = {}) {
+function spawnCapped(cmd, cwd, limitSec, { label = "step", progress = null, onLimit = null, maxMs = null, env = {} } = {}) {
   return new Promise((resolve) => {
     const started = Date.now();
     let limitMs = limitSec * 1000;
@@ -260,7 +262,7 @@ function spawnCapped(cmd, cwd, limitSec, { label = "step", progress = null, onLi
         cwd, shell: true, windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
         // The longest this step may run, raises under load included: a project's own build guard that reads it
         // does not end the build before the harness would (#1405).
-        env: { ...process.env, DEVOPS_STEP_TIMEOUT_SEC: String(Math.round(Math.max(limitMs, maxMs || 0) / 1000)) },
+        env: { ...process.env, ...env, DEVOPS_STEP_TIMEOUT_SEC: String(Math.round(Math.max(limitMs, maxMs || 0) / 1000)) },
         // POSIX: own process group, so the kill reaches the shell's grandchildren too.
         detached: process.platform !== "win32",
       });
@@ -644,17 +646,49 @@ export async function handler(params, ctx = {}) {
       quotaExhausted: ciQuotaExhausted(cwd),
     });
     const narrowed = params.testCmd != null && !!detected.test && normalizeCmd(params.testCmd) !== normalizeCmd(detected.test);
+    // A private repo with a CI suite tests here first. Asked only where the answer decides something.
+    const ownMachine = () => {
+      const i = ciInputs();
+      return i.ciSuite === null && i.workflowPresent && i.githubOrigin && !i.quotaExhausted && localFirst(cwd);
+    };
+    let here = false;
     const planScope = params.testCmd == null
-      ? () => decideTestScope({ ...ciInputs(), changed: changedVsBase(cwd), cwd })
+      ? () => { here = ownMachine(); return decideTestScope({ ...ciInputs(), localFirst: here, changed: changedVsBase(cwd), cwd }); }
       : narrowed ? () => decideNarrowedScope({ testCmd, ...ciInputs() }) : null;
     // A narrowed run never reuses a recorded green: it is no full-suite proof either way.
     const reuseGreen = narrowed ? false : params.reuseGreen;
-    const { step: testResult, extra } = await testStep(testCmd, cwd, limitSec, reuseGreen, planScope, { ...stepCtx("test"), admit });
+    let { step: testResult, extra } = await testStep(testCmd, cwd, limitSec, reuseGreen, planScope, { ...stepCtx("test"), admit });
+    if (!testResult.success && here && isCloudSession()) {
+      // A cloud container lacks things a suite may need (a desktop, Windows): red there is GitHub's to judge.
+      const why = testResult.failure ? `stopped (${testResult.failure})` : `red (${(extra.failingTests || []).length} tests)`;
+      loadWarnings.push({ step: "test", warning: `the full suite was ${why} in this cloud container — the CI \`suite\` check decides instead` });
+      ({ step: testResult, extra } = await testStep(testCmd, cwd, limitSec, false,
+        () => decideTestScope({ ...ciInputs(), changed: changedVsBase(cwd), cwd }), { ...stepCtx("test"), admit }));
+    }
     testExtra = extra;
     steps.push(testResult);
     if (!testResult.success) {
       return { success: false, buildId: null, steps, failedAt: "test", ...timeoutNote("test", testResult), ...testExtra, ...loadFields(), warnings: [...genWarnings, ...loadWarnings] };
     }
+  }
+
+  // What the repo's CI test jobs run beyond that, so that GitHub can leave them out (private repos only).
+  let localCi = null;
+  if (params.ciSuite !== true) {
+    try {
+      localCi = await runLocalCi({
+        cwd,
+        done: steps.filter((s) => s.success && !s.skipped && s.cmd && !(s.step === "test" && testExtra.testScope === "related")).map((s) => s.cmd),
+        exec: async (cmd, dir, env) => {
+          await admit("test", cmd);
+          const left = Math.floor((deadline - Date.now()) / 1000);
+          if (left < 30) return { success: false };
+          const r = await run(cmd, dir, Math.min(limitSec, left), { label: `ci: ${cmd}`, progress, onLimit: onLimit("test"), env });
+          steps.push({ step: "ci", cmd, success: r.success, ...(r.success ? {} : { optional: true, output: r.output.slice(-800) }) });
+          return r;
+        },
+      });
+    } catch (e) { loadWarnings.push({ step: "ci", warning: `the repo's CI jobs were not run here: ${String(e.message || e).split("\n")[0]}` }); }
   }
 
   // Build-ID
@@ -666,6 +700,7 @@ export async function handler(params, ctx = {}) {
     steps,
     detected: { build: !!buildCmd, lint: !!lintCmd, test: !!testCmd },
     ...testExtra,
+    ...(localCi ? { localCi } : {}),
     ...loadFields(),
     warnings: [...genWarnings, ...loadWarnings],
   };

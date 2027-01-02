@@ -45,6 +45,7 @@ import { readVersion, bumpVersion, verifyVersionFiles, updateVersionFiles } from
 import { versionFilesSchema } from "./version-bump.js";
 import { recordTiming, summarizeShip, shipDurationTest } from "../lib/ship-timings.js";
 import { probeCiQuota } from "../lib/ci-quota-probe.js";
+import { adoptSkip, sparesGithub } from "../lib/local-ci.js";
 import { readPRForLand, landEligibility, mergePR, deleteRemoteBranch, isTransientProbeError } from "../lib/github.js";
 import { detectRepoMode, refusesGitWrites } from "../lib/repo-mode.js";
 import { mergeOnto, survivalGate, gateDetail, recordDecisions } from "../lib/merge-integrate.js";
@@ -290,6 +291,7 @@ function defaultDeps() {
       try { return (await import("../lib/test-results.js")).treeKey(cwd, opts)?.treeHash || null; } catch { return null; }
     },
     checkpoint: { open: (cwd, o) => cp.openCheckpoint(cwd, o), write: cp.writeCheckpoint, record: cp.recordShipStep },
+    localCi: { first: sparesGithub, adopt: adoptSkip },
     tagWorkflow: { add: addTagWorkflow, drop: dropTagWorkflow, clearOffer: require("../../../hooks/lib/setup-offer.js").clearOffer },
     recordTiming,
     summarize: summarizeShip,
@@ -323,6 +325,21 @@ async function landDependabotPr(params, deps) {
   return { ok: true, stage: "land", landed: { pr: landPr, base: pr.baseRefName, branch: pr.headRefName, mergeSha: merged.sha, verified: merged.verified, ...(verdict.alreadyMerged ? { alreadyMerged: true } : {}) }, stagesRun: [], stagesSkipped: [], warnings };
 }
 
+/** Where the repo's own CI test jobs ran: the card line of a private repo, else null. */
+export function localCiTest(rel, build, lang) {
+  const en = lang === "en";
+  // Only what GitHub reports as skipped counts as left out, never the mark alone.
+  const spared = rel && rel.localCi && rel.localCi.leftOut > 0 ? rel.localCi.jobs : [];
+  const open = (build && build.localCi && build.localCi.onGithub) || [];
+  if (!spared.length && !open.length) return null;
+  return {
+    method: en ? "CI on GitHub" : "CI auf GitHub",
+    result: spared.length
+      ? (en ? `left out, this exact state was green here (${spared.join(", ")})` : `ausgelassen, genau dieser Stand war hier schon grün (${spared.join(", ")})`)
+      : (en ? "ran there" : "lief dort") + (open.length ? `: ${open.map((o) => `${o.job}, ${o.reason}`).join("; ")}` : ""),
+  };
+}
+
 function overlapStrategy(pre) {
   const c = (pre.checks || []).find((x) => x && x.name === "file-overlap");
   return c && c.ok === false ? "merge" : "squash";
@@ -333,7 +350,7 @@ function buildTests(build, lang) {
   const de = lang !== "en";
   const out = (build.steps || []).filter((s) => s && s.step).map((s) => ({
     method: `ship_build: ${s.step}`,
-    result: s.skipped ? (de ? "übersprungen" : "skipped") : s.reused ? (de ? "grün (wiederverwendet)" : "green (reused)") : s.success ? (de ? "grün" : "green") : (de ? "rot" : "red"),
+    result: s.optional ? (de ? "hier nicht grün, GitHub prüft es" : "not green here, GitHub decides") : s.skipped ? (de ? "übersprungen" : "skipped") : s.reused ? (de ? "grün (wiederverwendet)" : "green (reused)") : s.success ? (de ? "grün" : "green") : (de ? "rot" : "red"),
   }));
   if (build.testScope) {
     out.push({
@@ -455,12 +472,18 @@ async function runStages(params, deps, held) {
     const cp = deps.checkpoint.open(cwd);
     if (cp) deps.checkpoint.write(cwd, { ...cp, run });
   };
-  /** GitHub refused a push because of the workflow commit this ship added itself: go on without it. */
+  /** GitHub refused a push because of a workflow commit this ship added itself: go on without it. */
   const dropRefusedWorkflow = (error) => {
-    const t = run.tagWorkflow;
-    if (!t || !t.added || !isWorkflowScopeRefusal(error) || !deps.tagWorkflow.drop(cwd, t.sha, (run.preflight && run.preflight.base) || params.base || "main")) return false;
-    saveRun({ tagWorkflow: { added: false, reason: "GitHub refused the push of workflow files: this session's token has no `workflow` scope" } });
-    return true;
+    if (!isWorkflowScopeRefusal(error)) return false;
+    let dropped = false;
+    // The newest first: taking a commit out rewrites the ones after it, never the ones before.
+    for (const name of ["localCi", "tagWorkflow"]) {
+      const t = run[name];
+      if (!t || !t.added || !deps.tagWorkflow.drop(cwd, t.sha, (run.preflight && run.preflight.base) || params.base || "main")) continue;
+      saveRun({ [name]: { added: false, reason: "GitHub refused the push of workflow files: this session's token has no `workflow` scope" } });
+      dropped = true;
+    }
+    return dropped;
   };
   /** The tree a green build (plus the bump) stands for; a re-call builds again only when it changed. */
   const noteTested = async () => saveRun({ bumpTree: await deps.treeHash(cwd, { exclude: [LEDGER_PATH] }) });
@@ -613,8 +636,11 @@ async function runStages(params, deps, held) {
 
     // ── preflight + conflict-free rebase loop ────────────────────────────────
     if (!done && !bumped) {
+      // An early draft PR starts CI during the build. Where GitHub leaves out what is green here, that start would
+      // only pay for a state nobody has tested yet, and a second time for the release commit.
+      const early = params.earlyPush && !deps.localCi.first(cwd);
       for (let round = 0; ; round++) {
-        const r = await call("ship_preflight", preflightParams(params.earlyPush));
+        const r = await call("ship_preflight", preflightParams(early));
         out.preflight = r;
         // An earlier call added the workflow and ended before its push: this push is refused for it, on every call.
         if (dropRefusedWorkflow([...(r.errors || []), r.earlyPush && r.earlyPush.error].join("\n"))) continue;
@@ -659,6 +685,13 @@ async function runStages(params, deps, held) {
       if (t && t.note) out.warnings.push(t.note);
     }
 
+    // ── private repo: GitHub leaves out the test jobs that were green here ────
+    if (!done && !bumped && !run.localCi) {
+      const a = deps.localCi.adopt({ cwd, mode: pre.mode, intermediate: pre.intermediate });
+      if (a) saveRun({ localCi: a });
+      if (a && !a.added) out.warnings.push(`the CI test jobs keep running on GitHub: ${a.reason}`);
+    }
+
     // ── early CI-quota probe (before ship_build picks the test scope) ───────
     if (!done && !bumped && pre.mode === "git") out.ciQuota = deps.probe(cwd, {});
 
@@ -685,7 +718,7 @@ async function runStages(params, deps, held) {
         }
         saveRun({
           buildTree: await deps.treeHash(cwd),
-          build: { steps: b.steps || [], testScope: b.testScope || null, fullSuiteVia: b.fullSuiteVia || null, testScopeReason: b.testScopeReason || null, relatedFiles: b.relatedFiles || null, buildId: b.buildId || null },
+          build: { steps: b.steps || [], testScope: b.testScope || null, fullSuiteVia: b.fullSuiteVia || null, localCi: b.localCi || null, testScopeReason: b.testScopeReason || null, relatedFiles: b.relatedFiles || null, buildId: b.buildId || null },
         });
       }
       if (params.codexGate && !params.codex) {
@@ -761,7 +794,7 @@ async function runStages(params, deps, held) {
         const b = await buildCall(buildParams);
         if (!b.success) return needs("build-red", { steps: (b.steps || []).filter((s) => s && !s.success), ...(answered ? { afterMergeDecisions: true } : { afterChange: true }) });
         await noteTested();
-        saveRun({ buildTree: await deps.treeHash(cwd), build: { ...(run.build || {}), steps: b.steps || [], testScope: b.testScope || null, fullSuiteVia: b.fullSuiteVia || null } });
+        saveRun({ buildTree: await deps.treeHash(cwd), build: { ...(run.build || {}), steps: b.steps || [], testScope: b.testScope || null, fullSuiteVia: b.fullSuiteVia || null, localCi: b.localCi || null } });
       }
     }
     if (merged) {
@@ -797,7 +830,7 @@ async function runStages(params, deps, held) {
           // Full local suite on this tree. It takes 30+ min on a busy machine: a shorter limit only wastes the run.
           const b = await buildCall({ ...buildParams, ciSuite: false, testCmd: null, stepTimeoutSec: Math.max(buildParams.stepTimeoutSec || 0, 3600) });
           if (!b.success) return needs("build-red", { steps: (b.steps || []).filter((s) => s && !s.success), fullSuite: true });
-          saveRun({ build: { ...(run.build || {}), steps: b.steps || [], testScope: b.testScope || "full", fullSuiteVia: "local" } });
+          saveRun({ build: { ...(run.build || {}), steps: b.steps || [], testScope: b.testScope || "full", fullSuiteVia: "local", localCi: b.localCi || null } });
           rebuilt = true;
           continue;
         }
@@ -828,7 +861,7 @@ async function runStages(params, deps, held) {
           const b = await buildCall(buildParams); // retest the rebased tree
           if (!b.success) return needs("build-red", { steps: (b.steps || []).filter((s) => s && !s.success), afterRebase: true });
           await noteTested();
-          saveRun({ build: { ...(run.build || {}), steps: b.steps || [], testScope: b.testScope || null, fullSuiteVia: b.fullSuiteVia || null } });
+          saveRun({ build: { ...(run.build || {}), steps: b.steps || [], testScope: b.testScope || null, fullSuiteVia: b.fullSuiteVia || null, localCi: b.localCi || null } });
           out.purposeRecheck = !!rel.baseAdvancedDuringChecks; // the model re-runs the Step 1d full check
           continue;
         }
@@ -905,6 +938,9 @@ async function runStages(params, deps, held) {
     if (rel && rel.checks && rel.checks.status) {
       tests.push({ method: "CI-Checks", result: `${rel.checks.status}${rel.checks.passed ? ` · ${rel.checks.passed} ✓` : ""}${rel.checks.waitedMs ? ` · ${Math.round(rel.checks.waitedMs / 1000)} s` : ""}` });
     }
+    const ci = localCiTest(rel, run.build, lang);
+    if (ci) tests.push(ci);
+    if (run.localCi) out.localCi = run.localCi;
     if (out.hygiene && out.hygiene.tests) tests.push(out.hygiene.tests);
     if (out.turn && out.turn.waitedMs >= 10_000) {
       tests.push({ method: lang === "en" ? "Ship turn" : "Ship-Reihenfolge", result: lang === "en" ? `waited ${fmtMin(out.turn.waitedMs)} for ${out.turn.position - 1} ship(s) ahead` : `${fmtMin(out.turn.waitedMs)} auf ${out.turn.position - 1} Ship(s) davor gewartet` });

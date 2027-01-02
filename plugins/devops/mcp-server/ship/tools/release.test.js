@@ -65,6 +65,7 @@ vi.mock("../lib/github.js", () => ({
   watchPRChecks: vi.fn(() => ({ status: "passed", checks: [] })),
   deleteRemoteBranch: vi.fn(() => ({ ok: true, method: "gh-api" })),
   markPRReady: vi.fn(() => ({ ok: true })),
+  editPRBody: vi.fn(),
   workflowRunActive: vi.fn(() => false),
   getRemoteTagRest: vi.fn(() => ({ exists: false })),
   DEFAULT_CHECKS_TIMEOUT_SEC: 1800,
@@ -134,7 +135,15 @@ vi.mock("../lib/merge-integrate.js", async (importOriginal) => ({
   survivalGate: vi.fn(() => ({ ok: true, open: [], lost: [], survivedCount: 0, resolvedCount: 0, anchor: null })),
 }));
 
+// The proof has its own real-git suite (lib/local-ci.test.js).
+vi.mock("../lib/local-ci.js", async (importOriginal) => ({
+  ...(await importOriginal()),
+  localProof: vi.fn(() => null),
+  mergeText: vi.fn((_cwd, o) => ({ subject: `${o.title} (#${o.number})`, body: o.line })),
+}));
+
 import { handler, PR_TITLE_MAX } from "./release.js";
+import * as localCi from "../lib/local-ci.js";
 import { mergeVersionFiles as rebaseVersionFiles, survivalGate } from "../lib/merge-integrate.js";
 import * as localMergeLib from "../lib/local-merge.js";
 import { readVersion } from "../lib/version.js";
@@ -2124,5 +2133,51 @@ describe("full-suite merge gate (M6)", () => {
     const { localFullGreen } = await import("./release.js");
     testResults.findFullGreen.mockReturnValue(null);
     expect(await localFullGreen("/repo")).toBeNull();
+  });
+});
+
+describe("ship_release — a state that was green here is marked for GitHub", () => {
+  const proof = { sha: "s1", tree: "T1", jobs: ["ci.yml: check"], prLine: "<!-- Locally-Green=s1 -->", mergeLine: "Locally-Green=T1" };
+  const pushOrder = () => gitLib.gitArgs.mock.invocationCallOrder[gitLib.gitArgs.mock.calls.findIndex((c) => c[0][0] === "push")];
+  beforeEach(() => {
+    localCi.localProof.mockReturnValue(proof);
+    gitLib.gitTry.mockImplementation((a, o) => (a[0] === "rev-parse" && a[1] === "HEAD" ? "s1" : gitLib.git(a.join(" "), o)));
+    ghLib.watchPRChecks.mockReturnValue({ status: "passed", checks: [{ name: "check", bucket: "skipping" }] });
+  });
+  afterEach(() => localCi.localProof.mockReturnValue(null));
+
+  test("a new PR is opened with the mark, the merge commit names the tree", async () => {
+    const res = await handler(params());
+    expect(res.success).toBe(true);
+    expect(ghLib.createPR.mock.calls[0][0].body).toBe("## Summary\nCloses #1\n\n<!-- Locally-Green=s1 -->");
+    expect(ghLib.mergePR.mock.calls[0][3].text).toEqual({ subject: "feat: thing (#42)", body: "Locally-Green=T1" });
+    expect(res.localCi).toMatchObject({ jobs: ["ci.yml: check"], leftOut: 1 });
+  });
+
+  test("an open PR is marked before the push that GitHub reacts to", async () => {
+    ghLib.findExistingPR.mockReturnValue({ number: 7, url: "u", mergeable: "MERGEABLE" });
+    await handler(params());
+    expect(ghLib.editPRBody.mock.calls[0][0]).toBe(7);
+    expect(ghLib.editPRBody.mock.calls[0][1]("old")).toBe("old\n\n<!-- Locally-Green=s1 -->");
+    expect(ghLib.editPRBody.mock.invocationCallOrder[0]).toBeLessThan(pushOrder());
+  });
+
+  test("a mark that cannot be set costs a run on GitHub, not the ship", async () => {
+    ghLib.findExistingPR.mockReturnValue({ number: 7, url: "u", mergeable: "MERGEABLE" });
+    ghLib.editPRBody.mockImplementationOnce(() => { throw new Error("HTTP 502"); });
+    const res = await handler(params());
+    expect(res.success).toBe(true);
+    expect(res.warnings.join()).toMatch(/GitHub runs the jobs too: HTTP 502/);
+  });
+
+  test("without a proof nothing is marked; a HEAD that moved gets no mark on the merge", async () => {
+    gitLib.gitTry.mockImplementation((a, o) => (a[0] === "rev-parse" && a[1] === "HEAD" ? "s2" : gitLib.git(a.join(" "), o)));
+    await handler(params());
+    expect(ghLib.mergePR.mock.calls[0][3]).not.toHaveProperty("text");
+    localCi.localProof.mockReturnValue(null);
+    ghLib.createPR.mockClear();
+    const res = await handler(params());
+    expect(ghLib.createPR.mock.calls[0][0].body).toBe("## Summary\nCloses #1");
+    expect(res).not.toHaveProperty("localCi");
   });
 });

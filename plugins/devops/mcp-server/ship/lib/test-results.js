@@ -138,13 +138,17 @@ export function recordResult(cwd, { treeHash, testCmd, passed, durationMs = null
   return save(path, data) ? rec : null;
 }
 
-/** The reusable green record for this tree + command, or null. */
-export function findGreen(cwd, { treeHash, testCmd, maxAgeMs = REUSE_TTL_MS, now = Date.now(), file } = {}) {
+/**
+ * The reusable green record for this tree + command, or null. `accept(treeHash)` takes the place of an
+ * identical tree for a caller that knows which other trees count as the same state (local-ci.js).
+ */
+export function findGreen(cwd, { treeHash, accept, testCmd, maxAgeMs = REUSE_TTL_MS, now = Date.now(), file } = {}) {
   const path = storePath(cwd, { file });
-  if (!path || !treeHash || !testCmd) return null;
+  if (!path || !(treeHash || accept) || !testCmd) return null;
   const cmd = normalizeCmd(testCmd);
-  const hit = load(path).records.filter((r) => r && r.passed === true && r.treeHash === treeHash && r.testCmd === cmd)
-    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
+  const hit = load(path).records.filter((r) => r && r.passed === true && r.testCmd === cmd)
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+    .find((r) => (treeHash ? r.treeHash === treeHash : accept(r.treeHash)));
   if (!hit) return null;
   const age = now - Date.parse(hit.at);
   return Number.isFinite(age) && age >= 0 && age <= maxAgeMs ? hit : null;

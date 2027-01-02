@@ -59,12 +59,13 @@ function accountOf(key) {
   return key ? key.split("/")[0] : null;
 }
 
-/** "public" | "private" | "internal", or null without an answer (offline, no gh). Asked once per process. */
+/** "public" | "private" | "internal", or null without an answer (offline, no gh). An answer is asked for once per process. */
 const visibilities = new Map();
 function visibilityOf(repo, cwd, api) {
   if (!visibilities.has(repo)) {
     let visibility = null;
     try { visibility = api(`repos/${repo}`, cwd)?.visibility || null; } catch { /* the account's record applies */ }
+    if (!visibility) return null; // the server lives for days: a moment offline must not stay the answer
     visibilities.set(repo, visibility);
   }
   return visibilities.get(repo);
@@ -94,9 +95,13 @@ export function quotaKey(cwd, { remoteUrl, file, now, api = ghApi } = {}) {
 export function mayEndBlock(cwd, key, { remoteUrl, api = ghApi } = {}) {
   if (!key) return false;
   if (key.includes("#")) return true; // a public repo's own record
+  return isPrivateRepo(cwd, { remoteUrl, api });
+}
+
+/** Does GitHub say the origin repo is not public? Unknown (offline, no gh, no origin): false. */
+export function isPrivateRepo(cwd, { remoteUrl, api = ghApi } = {}) {
   const repo = repoKey(cwd, { remoteUrl });
-  if (!repo) return false;
-  return ["private", "internal"].includes(visibilityOf(repo, cwd, api));
+  return !!repo && ["private", "internal"].includes(visibilityOf(repo, cwd, api));
 }
 
 /** 1st of the next month 00:00 UTC (the documented fallback when the reset date is unknown). */

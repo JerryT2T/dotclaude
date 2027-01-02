@@ -4,7 +4,7 @@ vi.mock("zod", () => {
   const node = new Proxy(() => node, { get: () => () => node });
   return { z: { object: () => node, string: () => node, boolean: () => node, enum: () => node, number: () => node, array: () => node, preprocess: () => node } };
 });
-import { handler, insertChangelogEntry, prTextDefaults, TURN_PARK_MS } from "./run.js";
+import { handler, localCiTest, insertChangelogEntry, prTextDefaults, TURN_PARK_MS } from "./run.js";
 
 const ver = vi.hoisted(() => ({ current: "1.2.3", drift: [], synced: [] }));
 vi.mock("../lib/version.js", () => ({ verifyVersionFiles: () => ({ consistent: !ver.drift.length, mismatches: ver.drift.map((file) => ({ file })) }), updateVersionFiles: (...a) => { ver.synced.push(a); return []; }, readVersion: () => ({ version: ver.current, file: "package.json" }), bumpVersion: (v, b) => (b === "minor" ? "1.3.0" : b === "major" ? "2.0.0" : "1.2.4") }));
@@ -718,5 +718,49 @@ describe("ship_run — a cloud ship brings its own tag workflow (#1437)", () => 
     const res = await handler(P(), harness({ ship_release: untagged }).deps);
     expect(res.release.tagHandoff.setupOffer).toBeDefined();
     expect(res).not.toHaveProperty("tagWorkflow");
+  });
+});
+
+describe("ship_run — a private repo spares GitHub the tests", () => {
+  const local = (over = {}) => ({ first: vi.fn(() => true), adopt: vi.fn(() => ({ added: true, sha: "w1", paths: ["ci.yml"], jobs: ["ci.yml: check"] })), ...over });
+
+  test("no early draft PR, the condition is committed before the build, the card says what was left out", async () => {
+    const order = [];
+    const h = harness({
+      ship_build: () => { order.push("build"); return ok.ship_build(); },
+      ship_release: () => ({ ...ok.ship_release(), localCi: { jobs: ["ci.yml: check"], leftOut: 1 } }),
+    });
+    h.deps.localCi = local({ adopt: vi.fn(() => { order.push("adopt"); return { added: true, sha: "w1", paths: [], jobs: [] }; }) });
+    const res = await handler(P(), h.deps);
+    expect(h.calls[0][1].earlyPush).toBe(false);
+    expect(order).toEqual(["adopt", "build"]);
+    expect(res.localCi).toMatchObject({ added: true });
+    expect(res.tests.find((t) => t.method === "CI auf GitHub").result).toBe("ausgelassen, genau dieser Stand war hier schon grün (ci.yml: check)");
+  });
+
+  test("any other repo keeps the early draft PR and gets no line", async () => {
+    const h = harness();
+    h.deps.localCi = { first: () => false, adopt: () => null };
+    const res = await handler(P(), h.deps);
+    expect(h.calls[0][1].earlyPush).toBe(true);
+    expect(res).not.toHaveProperty("localCi");
+    expect(res.tests.some((t) => t.method === "CI auf GitHub")).toBe(false);
+  });
+
+  test("a push refused for workflow files drops both commits, the newer one first", async () => {
+    let n = 0;
+    const h = harness({ ship_release: () => (++n === 1 ? { success: false, error: "refusing to allow an OAuth App to create or update workflow `ci.yml` without `workflow` scope" } : ok.ship_release()) });
+    h.deps.localCi = local();
+    h.deps.tagWorkflow.add = vi.fn(() => ({ added: true, sha: "c1", paths: ["x.yml"] }));
+    const res = await handler(P(), h.deps);
+    expect(res.ok).toBe(true);
+    expect(h.deps.tagWorkflow.drop.mock.calls.map((c) => c[1])).toEqual(["w1", "c1"]);
+    expect(res.localCi).toMatchObject({ added: false });
+  });
+
+  test("the line claims nothing GitHub did not confirm", () => {
+    const build = { localCi: { onGithub: [{ job: "ci.yml: check", reason: "`npm test` was not green here" }] } };
+    expect(localCiTest({ localCi: { jobs: ["ci.yml: check"], leftOut: 0 } }, null, "en")).toBeNull();
+    expect(localCiTest({}, build, "en")).toEqual({ method: "CI on GitHub", result: "ran there: ci.yml: check, `npm test` was not green here" });
   });
 });
