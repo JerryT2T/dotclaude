@@ -427,9 +427,10 @@ async function runStages(params, deps, held) {
   // call ceiling) — a restart from zero under the same load only repeats the wait. Nor when the build's own time
   // guard ended it (inner): a higher step limit does not move that guard (#1405).
   const noteLoad = (b) => {
-    if (!b || (!b.loadWait && !b.limitStretched)) return;
+    if (!b || (!b.loadWait && !b.limitStretched && !b.heldBack)) return;
     const m = out.machineLoad || { waitedMs: 0, stretched: [] };
-    out.machineLoad = { waitedMs: m.waitedMs + ((b.loadWait && b.loadWait.waitedMs) || 0), stretched: [...m.stretched, ...(b.limitStretched || [])] };
+    const heldMs = (m.heldMs || 0) + (b.heldBack || []).reduce((n, h) => n + h.heldMs, 0);
+    out.machineLoad = { waitedMs: m.waitedMs + ((b.loadWait && b.loadWait.waitedMs) || 0), stretched: [...m.stretched, ...(b.limitStretched || [])], ...(heldMs ? { heldMs } : {}) };
   };
   const stretchedStep = (b) => (b.limitStretched || []).some((x) => x.step === b.timeoutHit.step);
   const buildCall = async (p) => {
@@ -910,11 +911,12 @@ async function runStages(params, deps, held) {
       tests.push({ method: lang === "en" ? "Ship turn" : "Ship-Reihenfolge", result: lang === "en" ? `waited ${fmtMin(out.turn.waitedMs)} for ${out.turn.position - 1} ship(s) ahead` : `${fmtMin(out.turn.waitedMs)} auf ${out.turn.position - 1} Ship(s) davor gewartet` });
     }
     const ml = out.machineLoad;
-    if (ml && (ml.waitedMs >= 10_000 || ml.stretched.length)) {
+    if (ml && (ml.waitedMs >= 10_000 || ml.stretched.length || ml.heldMs)) {
       const en = lang === "en";
       const parts = [];
       if (ml.waitedMs >= 10_000) parts.push(en ? `waited ${fmtMin(ml.waitedMs)} for a free machine` : `${fmtMin(ml.waitedMs)} auf freie Ressourcen gewartet`);
       if (ml.stretched.length) parts.push(en ? `time limit raised ${ml.stretched.length}x under load` : `Zeitlimit ${ml.stretched.length}x unter Last verlängert`);
+      if (ml.heldMs) parts.push(en ? `steps held back for ${fmtMin(ml.heldMs)} by the load governor` : `Schritte ${fmtMin(ml.heldMs)} vom Last-Wächter gebremst`);
       tests.push({ method: en ? "Machine load" : "PC-Last", result: parts.join(" · ") });
     }
     const dur = shipDurationTest(summary, lang);

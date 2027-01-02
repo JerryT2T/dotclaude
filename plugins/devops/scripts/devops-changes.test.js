@@ -82,6 +82,6 @@ describe("changes devops makes by itself", () => {
     git("config", "merge.conflictstyle", "diff3");
     expect(undo("all", { home, cwd: repo })).not.toContain("conflictStyle");
     expect(undo("conflictStyle", { home, cwd: repo })).toEqual(["conflictStyle"]);
-    expect(() => git("config", "--get", "merge.conflictstyle")).toThrow();
+    expect(() => git("config", "--local", "--get", "merge.conflictstyle")).toThrow();
   });
 });

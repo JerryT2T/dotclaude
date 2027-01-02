@@ -96,7 +96,10 @@ run below normal priority (Flow 5a). Concept:
    already smoothed — 2026-12-19: a Claude vitest run held CPU at 100 % for
    30 min with 0 heavy jobs), and `culprit` names that job instead of
    Defender/OS processes that merely scan its children. Kinds: server (listens on a port), foreground (Claude
-   waits on it), generator (heavy > 2 min), build.
+   waits on it), generator (heavy > 2 min), build. A build, lint or test run
+   stays `build` however long it takes, told by the command line of any of its
+   processes (`isWorkRun` in `policy.js`, #1503: a ship's test suite became a
+   generator after two minutes and stood still for six).
 4. **Pressure** = foreign priority per resource ∪ over budget.
    - **Priority** (a running app: decays 10 min after its last load; an app
      that exited: gone after `foreign.exitGraceMs`, 20 s). Only the
@@ -488,7 +491,10 @@ sees them. It asks the same `policy.admit` through
 the ship waits and asks again every 5 s (bounded, default 10 min per call, then
 it starts anyway); admitted → the step is recorded with `recordAdmission` like a
 gate admission, so ships and shell commands that start in the same seconds see
-each other's slot and RAM reservation. A step that reaches its time limit while
+each other's slot and RAM reservation. While a step runs, a foreground record
+with the ship server as parent (`ppid`) says that somebody waits for it, so it
+is capped at most; held back for a minute or longer, the progress line and the
+result (`heldBack`, `machineLoad.heldMs`) name it (#1503). A step that reaches its time limit while
 `pressure.priority` / `pressure.over` names CPU, disk or RAM (or free RAM is
 under the admission headroom) gets its limit doubled in place. No fresh watcher
 state → every question fails open. Details and result fields:

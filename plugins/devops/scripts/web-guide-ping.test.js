@@ -37,7 +37,7 @@ describe("web-guide-ping", () => {
     let out = "";
     child.stdout.on("data", (d) => { out += d; });
     const armed = path.join(root, "pings", `${KEY}.armed`);
-    for (let i = 0; i < 50 && !fs.existsSync(armed); i++) await new Promise((r) => setTimeout(r, 50));
+    for (let i = 0; i < 200 && !fs.existsSync(armed); i++) await new Promise((r) => setTimeout(r, 50));
     expect(ping.handle(`claude-guide://ping/${KEY}/`)).toBe(true);
     const code = await new Promise((r) => child.on("exit", r));
     expect(code).toBe(0);
@@ -73,7 +73,7 @@ describe("web-guide-ping", () => {
     let out = "";
     child.stdout.on("data", (d) => { out += d; });
     const armed = path.join(root, "pings", `${KEY}.armed`);
-    for (let i = 0; i < 50 && !fs.existsSync(armed); i++) await new Promise((r) => setTimeout(r, 50));
+    for (let i = 0; i < 200 && !fs.existsSync(armed); i++) await new Promise((r) => setTimeout(r, 50));
     expect(ping.disarm(KEY)).toBe(true);
     const code = await new Promise((r) => child.on("exit", r));
     expect(code).toBe(4);

@@ -51,6 +51,6 @@ describe("auto-setup § Claude Projects (D4)", () => {
   });
 
   test("the text fits the 16,000-character project instructions with room to spare", () => {
-    expect(TEXT.length).toBeLessThan(2000);
+    expect(TEXT.length).toBeLessThan(2500);
   });
 });

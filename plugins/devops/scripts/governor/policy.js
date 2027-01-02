@@ -363,10 +363,11 @@ function groupJobs(procs, classes, listening = new Set(), sessionOf = new Map())
     const id = `${root.pid}@${Math.round(root.startMs || 0)}`;
     let j = jobs.get(id);
     if (!j) {
-      j = { id, rootPid: root.pid, startMs: root.startMs || 0, name: root.name, cmd: root.cmd || '', session: sessionOf.get(root.pid) || null, pids: [], cpuPct: 0, gpuPct: 0, ioBps: 0, iops: 0, memMB: 0, listening: false };
+      j = { id, rootPid: root.pid, startMs: root.startMs || 0, ppid: root.ppid, name: root.name, cmd: root.cmd || '', cmds: [], session: sessionOf.get(root.pid) || null, pids: [], cpuPct: 0, gpuPct: 0, ioBps: 0, iops: 0, memMB: 0, listening: false };
       jobs.set(id, j);
     }
     j.pids.push({ pid: p.pid, startMs: p.startMs || 0 });
+    j.cmds.push(p.cmd || '');
     j.cpuPct += p.cpuPct || 0;
     j.gpuPct = Math.max(j.gpuPct, p.gpuPct || 0);
     j.ioBps += p.ioBps || 0;
@@ -390,10 +391,25 @@ function loadedResources(load, th, { diskBusy = true, ram = true } = {}) {
   return r;
 }
 
-/** The foreground record a job belongs to (same session when both are known). */
+/**
+ * The foreground record a job belongs to (same session when both are known). A ship names itself as the parent of its
+ * step instead (`ppid`, mcp-server/ship/lib/load-gate.js): matched by session alone, the step was foreground only
+ * while some other command of the session ran (#1503).
+ */
 function foregroundOf(j, records) {
   return (records || []).find((f) => Number.isFinite(f.startedAt) && j.startMs >= f.startedAt - 2000
-    && (!j.session || !f.sessionId || f.sessionId === j.session)) || null;
+    && (f.ppid ? f.ppid === j.ppid : !j.session || !f.sessionId || f.sessionId === j.session)) || null;
+}
+
+// A build, lint or test run, by the command line of any of its processes: the npm script or the tool itself.
+const WORK_RUN = /(?:^|[\\/\s"'])(?:npm|pnpm|yarn|bun)(?:-cli\.c?js|\.cmd|\.exe)?["']?\s+(?:run(?:-script)?\s+|-\S+\s+)*(?:test|t|build|lint|typecheck|ci|install|e2e)\b|node_modules[\\/](?:\.bin[\\/])?(?:@playwright[\\/]test|vitest|jest|mocha|playwright|cypress|eslint|typescript|tsc|webpack|rollup|vite|turbo|nx)\b|(?:^|[\\/\s"'])(?:vitest|jest|mocha|eslint|tsc|pytest|msbuild|ninja|make|cmake|cargo|dotnet|gradlew?|mvnw?)(?:\.exe|\.cmd|\.bat)?["']?(?:\s|$)/i;
+/** What the generator class is for: renders, encodes, local models, training. */
+const GENERATOR_RUN = /(?:^|[\\/\s"'])(?:ffmpeg|blender|handbrakecli|whisper|llama-cli|ollama)(?:\.exe)?["']?(?:\s|$)|\bpython3?(?:\.exe)?["']?\s+["']?\S*(?:train|finetune|fine_tune|render|generate|benchmark)/i;
+
+/** Is the job a build, lint or test run? Then it is capped at most, however long it takes (#1503). */
+function isWorkRun(j) {
+  const cmds = j.cmds || [j.cmd || ''];
+  return cmds.some((c) => WORK_RUN.test(c)) && !cmds.some((c) => GENERATOR_RUN.test(c));
 }
 
 /**
@@ -430,17 +446,19 @@ function trackJobs(prev, jobs, now, cfg, ctx = {}) {
     const res = Array.from(new Set([...(p.res || []), ...(heavySince !== null ? loads : [])]));
     const gpu = p.gpu || (heavySince !== null && (j.gpuPct || 0) > th.gpuPct);
     const fg = foregroundOf(j, ctx.foreground);
+    // Sticky: between two test files a runner's tree can show only its workers.
+    const work = Boolean(p.work) || isWorkRun(j);
     let kind = 'build';
     // An app the user interacts with (owns the foreground window, or a non-headless browser/IDE/chat
     // process) that Claude happened to launch is the user's now: never throttled.
     if (ctx.userPids && j.pids.some((x) => ctx.userPids.has(x.pid))) kind = 'user-app';
     else if (j.listening) kind = 'server';
     else if (fg) kind = 'foreground';
-    else if (heavySince !== null && now - heavySince >= th.generatorMs) kind = 'generator';
+    else if (!work && heavySince !== null && now - heavySince >= th.generatorMs) kind = 'generator';
     out[j.id] = {
       ...p, id: j.id, rootPid: j.rootPid, startMs: j.startMs, name: j.name, cmd: j.cmd, session: j.session, pids: j.pids,
       cpuPct: j.cpuPct, gpuPct: j.gpuPct, ioBps: j.ioBps, iops: j.iops, memMB: j.memMB,
-      overSince, lastOver, heavySince, heavy: heavySince !== null, res, gpu, kind, churn, churnNow: fresh,
+      overSince, lastOver, heavySince, heavy: heavySince !== null, res, gpu, kind, work, churn, churnNow: fresh,
       cmdKind: p.cmdKind || (fg && fg.kind) || null,
       peakMB: Math.max(p.peakMB || 0, j.memMB || 0),
     };

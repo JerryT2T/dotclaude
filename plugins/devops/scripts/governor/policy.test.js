@@ -148,6 +148,29 @@ describe('trackJobs', () => {
     expect(P.maxLevel(run({ cpuPct: 30, gpuPct: 50 }, 150))).toBe(P.LEVEL.CAP);
     expect(P.maxLevel(run({ cpuPct: 30, listening: true }, 200))).toBe(P.LEVEL.CAP);
   });
+  it.each([
+    ['cmd.exe /d /s /c "npm run test"'],
+    ['"C:\\Program Files\\nodejs\\node.exe" "C:\\n\\npm-cli.js" run build'],
+    ['"C:\\nodejs\\node.exe" "P:\\x\\node_modules\\vitest\\vitest.mjs" run'],
+    ['node P:/x/node_modules/eslint/bin/eslint.js .'],
+    ['C:\\Python\\Scripts\\pytest.exe -q'],
+  ])('a build, lint or test run is capped at most, however long it takes: %s (#1503)', (cmd) => {
+    for (const load of [{ cmd }, { cmd: 'cmd.exe', cmds: ['cmd.exe', cmd] }]) {
+      const t = run({ cpuPct: 30, ...load }, 600);
+      expect([t.kind, P.maxLevel(t)]).toEqual(['build', P.LEVEL.CAP]);
+    }
+  });
+  it.each([
+    ['"C:\\Program Files\\Blender\\blender.exe" -b x.blend -a'],
+    ['python train.py --epochs 3'],
+    ['node P:/x/build/render-frames.js'],
+    ['cmd.exe /d /s /c "npm run build && ffmpeg -i a b"'],
+  ])('a render of the same age is still a generator: %s', (cmd) => expect(run({ cpuPct: 30, cmd }, 600).kind).toBe('generator'));
+  it('a ship step is foreground by its parent, not by another command of the session (#1503)', () => {
+    const ship = [{ startedAt: 0, ppid: 77 }];
+    expect(run({ cpuPct: 30, ppid: 77 }, 600, { foreground: ship }).kind).toBe('foreground');
+    expect(run({ cpuPct: 30, ppid: 78 }, 600, { foreground: ship }).kind).toBe('generator');
+  });
 });
 
 describe('updatePriority', () => {
@@ -197,7 +220,7 @@ describe('updatePriority', () => {
         const st = tick(tick({}, 0, 0), S, 0, { foreground, idleMs: 2 * away });
         expect(st.active).toEqual({});
       }
-      expect(tick({}, 0, 0, { foreground: null, idleMs: S }).active.gpu).toBe(KEY); // somebody is there: its load counts as before
+      expect(tick({}, 0, 0, { foreground: null, idleMs: S }).active).toEqual({}); // somebody is there, but not in the game (#1483)
     });
     it('no reading of the idle time keeps the claim', () => {
       expect(tick({}, 0, undefined).active.gpu).toBe(KEY);

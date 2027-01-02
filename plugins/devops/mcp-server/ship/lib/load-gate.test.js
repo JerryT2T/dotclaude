@@ -2,7 +2,7 @@ import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { askLoad, reserveLoad, waitForLoad, machinePressed, readGovernor, DEFAULT_LOAD_WAIT_SEC } from "./load-gate.js";
+import { askLoad, reserveLoad, waitForLoad, machinePressed, holdForeground, heldBack, readGovernor, DEFAULT_LOAD_WAIT_SEC } from "./load-gate.js";
 
 const NOW = 1_800_000_000_000;
 let home, saved;
@@ -175,5 +175,27 @@ describe("machinePressed — asked when a step reaches its limit", () => {
     expect(pressed()).toMatchObject({ pressed: true, resources: ["ram"], reason: "budget:ram" });
     state({ pressure: { priority: ["gpu"], over: ["gpu"] } });
     expect(pressed()).toEqual({ pressed: false });
+  });
+});
+
+describe("a running step: awaited by this process, held back by the governor (#1503)", () => {
+  test("the foreground record names this process as the parent and goes away again", () => {
+    const done = holdForeground("test", "npm run test", { now: NOW });
+    const file = join(home, "foreground", `ship-${process.pid}-test.json`);
+    expect(JSON.parse(readFileSync(file, "utf8"))).toMatchObject({ ppid: process.pid, startedAt: NOW, kind: "npm test" });
+    done();
+    expect(existsSync(file)).toBe(false);
+    expect(() => holdForeground("test", "npm test", { gov: null })()).not.toThrow();
+  });
+
+  test("heldBack reads the level of the step's own job only", () => {
+    const at = (pid) => heldBack(pid, { now: NOW, gov: readGovernor() });
+    expect(at(41)).toBeNull();
+    state({ throttles: [{ jobId: "41@1000", level: 2, resources: ["cpu", "ram"], pids: [{ pid: 41 }, { pid: 42 }] }] });
+    expect(at(41)).toEqual({ level: "paused", text: "CPU, RAM" });
+    expect(at(42)).toMatchObject({ level: "paused" });
+    expect(at(43)).toBeNull();
+    state({ heartbeat: NOW - 10 * 60_000, throttles: [{ jobId: "41@1000", level: 1, resources: ["cpu"], pids: [] }] });
+    expect(at(41)).toBeNull();
   });
 });
