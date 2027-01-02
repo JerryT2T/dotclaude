@@ -15,6 +15,7 @@ run below normal priority (Flow 5a). Concept:
 | Deferred-command queue (drift check, 24 h expiry) | `scripts/governor/queue.js` |
 | Counters → rates | `scripts/governor/sample.js` |
 | Parent links Windows has lost (Git Bash, ended shells) | `scripts/governor/lineage.js` |
+| What a session started and still runs (`cli.js processes`, `session-procs.json`) | `scripts/governor/session-procs.js` |
 | Game libraries (Steam, Epic, GOG, Ubisoft, EA, Xbox, GameConfigStore) | `scripts/governor/libraries.js` |
 | Watcher loop (one for all sessions) | `scripts/governor/watcher.js` |
 | CLI (incl. `wait`, `report`) | `scripts/governor/cli.js` |

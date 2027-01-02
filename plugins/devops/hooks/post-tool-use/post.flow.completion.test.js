@@ -244,6 +244,23 @@ describe("post.flow.completion — pending reminder", () => {
     cleanup(dir);
   });
 
+  test("names the leftovers once per session, at the first background command only (#1484)", () => {
+    const dir = project();
+    const start = () => runHook(dir, "s-leftovers", "Bash", {
+      tool_input: { command: "npm run dev", description: "Start the dev server", run_in_background: true },
+      tool_response: "Command running in background with ID: b68oycrr6. Output is being written to: x",
+    });
+    expect(start()).toMatch(/\[leftovers\].*governor\/cli\.js" processes/);
+    const again = start();
+    expect(again).toContain("[pending]");
+    expect(again).not.toContain("[leftovers]");
+    const agent = runHook(dir, "s-leftovers-agent", "Agent", {
+      tool_input: { subagent_type: "devops:qax", run_in_background: true }, tool_response: AGENT_LAUNCH,
+    });
+    expect(agent).not.toContain("[leftovers]");
+    cleanup(dir);
+  });
+
   // What PostToolUse really receives for a shell call is the structured result,
   // and it never carries the sentence the model reads — only backgroundTaskId
   // (plus timedOutAfterMs when the harness moved a foreground call at its timeout).

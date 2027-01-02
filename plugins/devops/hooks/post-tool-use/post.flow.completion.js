@@ -1116,6 +1116,19 @@ function turnEndLines(hook, toolName, threadMode = 'off') {
     : `[completion-flow] Last plan step done: no work left → end with ${call} now (no closing text).`];
 }
 
+/** Once per session, at the first background command on the person's computer: what was started is ended again (#1484). */
+function leftoverRule(hook, launched) {
+  if (launched.kind !== 'task' || require('../lib/environment').isCloud()) return [];
+  const turnState = guardedRequire('../lib/turn-state');
+  if (!turnState || turnState.get(hook.session_id, 'leftoverRuleSent') !== null) return [];
+  try { turnState.set(hook.session_id, 'leftoverRuleSent', '1'); } catch { /* said once more */ }
+  const cli = path.join(__dirname, '..', '..', 'scripts', 'governor', 'cli.js').replace(/\\/g, '/');
+  return [
+    `[leftovers] Before the last card, end every process this session started for its work, by its task id or pid, never by name: \`node "${cli}" processes\` lists them. ` +
+    'Never end what the person or another session started. What stays on purpose (a server or app to try, an open concept page, an armed watcher) is named on the card.',
+  ];
+}
+
 /**
  * 2d. Background work started by THIS tool call. Injected loudly and
  * immediately, so the card carries `pending` on the first try instead of
@@ -1139,6 +1152,7 @@ function backgroundLaunchLines(hook) {
     return [
       `[pending] ${LAUNCH_NOUN[launched.kind] || 'Background task'} started: ${launched.name} — ` +
       'if it still runs when you finish, the card must carry the `pending` field.',
+      ...leftoverRule(hook, launched),
     ];
   }
   return [];

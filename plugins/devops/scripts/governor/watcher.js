@@ -27,6 +27,7 @@ const R = require('./resume');
 const T = require('./turn');
 const Runs = require('./runs');
 const Held = require('./held-notices');
+const SessionProcs = require('./session-procs');
 const { derive } = require('./sample');
 const { createLineage, idOf } = require('./lineage');
 const { createUsage } = require('./usage');
@@ -334,7 +335,10 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
 
     const scopePid = Number(process.env.DOTCLAUDE_GOVERNOR_SCOPE_PID) || 0; // smoke/test scope: only this tree is Claude's
     const attributed = scopePid ? P.attributedPids(procs, { extraRoots: [scopePid], claudeRoots: false }) : P.attributedPids(procs, { extraRoots: lineage.orphanPids(procs) });
-    if (sm.freshProcs) lineage.remember(procs, attributed);
+    if (sm.freshProcs) {
+      lineage.remember(procs, attributed);
+      try { st.owned = SessionProcs.remember(p, procs, (x) => lineage.rootIdOf(x), st.owned); } catch { /* the list of leftovers is then shorter */ }
+    }
     const sessionOf = scopePid ? new Map() : P.sessionMap(procs, sessionPids);
 
     const env = { platform: process.platform, systemRoot: process.env.SystemRoot };
