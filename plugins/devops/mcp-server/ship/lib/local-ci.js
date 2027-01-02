@@ -21,7 +21,7 @@
 
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { triggersOf } from "./ci-workflow-guard.js";
 import { isPrivateRepo } from "./ci-quota.js";
 import { findGreen, normalizeCmd, recordResult, treeKey } from "./test-results.js";
@@ -127,7 +127,8 @@ export function readWorkflow(text) {
 // ── what a job needs, as commands for this machine ─────────────────────────────────────────────────────────
 
 const SETUP_USES = /^(actions\/(checkout|setup-node|setup-python|setup-go|setup-dotnet|cache)|dtolnay\/rust-toolchain|Swatinem\/rust-cache)@/;
-const SETUP_RUN = /^(npm (ci|i|install)|(python3? -m )?pip3? install)( |$)/;
+/** Never run here: packagesCurrent checks that this machine has what it would install. */
+const SETUP_RUN = /^npm (ci|i|install)( -[\w=-]+)*$/;
 const CHECK_RUN = /^(npm (test|t|run [\w:.-]+)|npx (vitest|jest|tsc|eslint)|(python3? -m )?pytest|cargo (test|check|clippy|build|fmt)|go (test|vet|build)|dotnet (test|build))( |$)/;
 const TEST_RUN = /^(npm (test|t)|npm run test(:[\w:.-]+)?|npx (vitest|jest)|(python3? -m )?pytest|cargo test|go test|dotnet test)( |$)/;
 /** npm scripts with an effect outside the checkout, or that need a browser: GitHub's job. */
@@ -135,7 +136,7 @@ const OUTWARD = /^npm run \S*(deploy|publish|release|e2e|playwright|migrat|uploa
 const SHELL_CHARS = /[;&|<>$`"'\\()%^*?!]/;
 
 /**
- * The job's check commands `{ commands: [{ cmd, dir, env }] }`, or `{ blocked: reason }` when this machine
+ * The job's check commands `{ commands: [{ cmd, dir, env }], installs: [dir] }`, or `{ blocked: reason }` when this machine
  * cannot stand in for the whole job.
  */
 export function planJob(job, wfEnv = {}) {
@@ -143,6 +144,7 @@ export function planJob(job, wfEnv = {}) {
   if (job.special) return blocked(`uses \`${job.special}\``);
   if (!/^(ubuntu|windows|macos)-[\w.-]+$/.test(job.runsOn)) return blocked("does not name a GitHub runner");
   const commands = [];
+  const installs = [];
   for (const s of job.steps) {
     if (s.uses) {
       if (/^actions\/upload-artifact@/.test(s.uses) && /failure\(\)/.test(s.if || "")) continue;
@@ -157,12 +159,12 @@ export function planJob(job, wfEnv = {}) {
     if ([dir, ...Object.values(env)].some((v) => v.includes("${{"))) return blocked("values only GitHub knows");
     if (/^([/\\]|[A-Za-z]:)|\.\./.test(dir)) return blocked("a directory outside the repo");
     for (const cmd of s.run) {
-      if (SETUP_RUN.test(cmd)) continue;
+      if (SETUP_RUN.test(cmd)) { installs.push(dir); continue; }
       if (!CHECK_RUN.test(cmd) || OUTWARD.test(cmd) || SHELL_CHARS.test(cmd)) return blocked(`\`${cmd.slice(0, 60)}\``);
       commands.push({ cmd, dir, env });
     }
   }
-  return commands.some((c) => TEST_RUN.test(c.cmd)) ? { commands } : blocked("runs no test suite");
+  return commands.some((c) => TEST_RUN.test(c.cmd)) ? { commands, installs } : blocked("runs no test suite");
 }
 
 function workflows(cwd) {
@@ -205,6 +207,26 @@ export function sparesGithub(cwd, o) {
   return (skippableJobs(cwd).length > 0 || adoptableJobs(cwd).length > 0) && localFirst(cwd, o);
 }
 
+/**
+ * Does the checkout have the packages `npm ci` would install in `dir`? npm notes what it installed in
+ * node_modules/.package-lock.json; a worktree uses the node_modules of a directory above it. A package that is
+ * missing counts only when it is not one npm may leave out (optional, for another platform).
+ */
+export function packagesCurrent(cwd, dir = "") {
+  const packages = (p) => JSON.parse(readFileSync(p, "utf8")).packages || {};
+  try {
+    const want = packages(join(cwd, dir, "package-lock.json"));
+    let at = resolve(cwd, dir);
+    while (!existsSync(join(at, "node_modules", ".package-lock.json"))) {
+      if (dirname(at) === at) return false;
+      at = dirname(at);
+    }
+    const have = packages(join(at, "node_modules", ".package-lock.json"));
+    return Object.entries(want).every(([path, p]) => !path.includes("node_modules/") || p.link ||
+      (have[path] ? have[path].version === p.version && have[path].integrity === p.integrity : !!(p.optional || p.devOptional || p.os || p.cpu)));
+  } catch { return false; }
+}
+
 // ── half 1: run and record ─────────────────────────────────────────────────────────────────────────────────
 
 /**
@@ -224,7 +246,6 @@ export async function runLocalCi({ cwd, done = [], exec, file, ...o }) {
   const runOne = async (c) => {
     const at = join(cwd, c.dir);
     if (!existsSync(at)) return `${c.dir} does not exist`;
-    if (/^np[mx] /.test(c.cmd) && c.dir && !existsSync(join(at, "node_modules"))) return `no node_modules in ${c.dir}`;
     const r = await exec(c.cmd, at, c.env);
     return r.success ? null : `\`${c.cmd}\` was not green here`;
   };
@@ -232,6 +253,8 @@ export async function runLocalCi({ cwd, done = [], exec, file, ...o }) {
   for (const j of jobs) {
     const name = `${j.file}: ${j.job}`;
     let reason = j.blocked || (before ? null : "the state of the checkout could not be read");
+    const stale = reason ? undefined : j.installs.find((d) => !packagesCurrent(cwd, d));
+    if (stale !== undefined) reason = `the installed packages${stale ? ` in ${stale}` : ""} are not those of package-lock.json`;
     if (!reason && !findGreen(cwd, { treeHash: before, testCmd: j.key, file })) {
       for (const c of j.commands) {
         if (!ran.has(id(c))) ran.set(id(c), await runOne(c));

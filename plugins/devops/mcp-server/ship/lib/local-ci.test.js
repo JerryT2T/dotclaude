@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  MARK, SKIP_IF, adoptSkip, adoptableJobs, localFirst, localProof, mergeText, onlyVersionDiffers, planJob, readWorkflow,
+  MARK, SKIP_IF, adoptSkip, adoptableJobs, localFirst, localProof, mergeText, onlyVersionDiffers, packagesCurrent, planJob, readWorkflow,
   runLocalCi, skippableJobs, sparesGithub, withMark,
 } from "./local-ci.js";
 
@@ -13,6 +13,8 @@ let cwd, n = 0;
 const git = (...a) => execFileSync("git", a, { cwd, encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "pipe"] }).trim();
 const put = (p, text) => { mkdirSync(join(cwd, p, ".."), { recursive: true }); writeFileSync(join(cwd, p), text); };
 const commit = (m) => { git("add", "-A"); git("commit", "-qm", m); };
+const lock = (packages, dir = "") => put(join(dir, "package-lock.json"), JSON.stringify({ packages }));
+const installed = (packages) => put("node_modules/.package-lock.json", JSON.stringify({ packages }));
 const api = (visibility) => () => ({ visibility });
 const PRIVATE = { api: api("private") };
 
@@ -58,6 +60,9 @@ beforeEach(() => {
   git("config", "core.autocrlf", "false");
   git("remote", "add", "origin", `https://github.com/o/local-ci-${process.pid}-${n++}.git`);
   put("package.json", '{\n  "name": "x",\n  "version": "1.0.0",\n  "dependencies": { "y": "1.0.0" }\n}\n');
+  put(".gitignore", "node_modules\n");
+  lock({ "": {}, "node_modules/y": { version: "1.0.0", integrity: "a" } });
+  installed({ "node_modules/y": { version: "1.0.0", integrity: "a" } });
   put(".github/workflows/ci.yml", CI);
   commit("base");
   git("update-ref", "refs/remotes/origin/main", "HEAD");
@@ -106,6 +111,7 @@ describe("planJob: what this machine can stand in for", () => {
   });
 
   test.each([
+    ["packages nobody can compare", steps("run: pip install pytest", "run: pytest -q")],
     ["a browser suite", steps("run: npm test", "run: npx playwright test")],
     ["a deploy", steps("run: npm test", "run: npm run deploy")],
     ["a shell construct", steps("run: npm test && rm -rf x")],
@@ -225,6 +231,22 @@ describe("runLocalCi and localProof", () => {
     const r = await runLocalCi({ cwd, exec: async (c) => ({ success: c !== "npm run typecheck" }), ...PRIVATE });
     expect(r).toEqual({ green: [], onGithub: [{ job: "ci.yml: check", reason: "`npm run typecheck` was not green here" }] });
     expect(localProof(cwd, PRIVATE)).toBeNull();
+  });
+
+  test("packages other than the lockfile's prove nothing", async () => {
+    adopt();
+    installed({ "node_modules/y": { version: "0.9.0", integrity: "b" } });
+    const exec = green();
+    const r = await runLocalCi({ cwd, exec, ...PRIVATE });
+    expect(r.onGithub[0].reason).toMatch(/not those of package-lock\.json/);
+    expect(exec).not.toHaveBeenCalled();
+    installed({});
+    expect(packagesCurrent(cwd)).toBe(false);
+    lock({ "": {}, "node_modules/z-linux": { version: "1.0.0", optional: true, os: ["linux"] } });
+    expect(packagesCurrent(cwd)).toBe(true);
+    lock({ "": {}, "node_modules/y": { version: "1.0.0" } }, "app"); // a directory without its own node_modules uses the one above
+    installed({ "node_modules/y": { version: "1.0.0" } });
+    expect(packagesCurrent(cwd, "app")).toBe(true);
   });
 
   test("commands that changed the checkout prove nothing", async () => {

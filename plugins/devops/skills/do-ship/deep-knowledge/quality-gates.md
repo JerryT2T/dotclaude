@@ -76,6 +76,7 @@ A private repo pays for every Actions minute, and its CI repeats what the ship j
 2. **The test jobs of the repo's CI.** For every job that carries the condition below, `ship_build` runs the
    job's remaining commands too (a typecheck, a second package), behind the same load gate as the other
    steps, and records the job for the exact tree, 24 h. Result: `localCi { green[], onGithub[{job, reason}] }`.
+   Nothing is installed: when `node_modules` is not what `package-lock.json` names, the job stays on GitHub.
    A red command there is no red ship (`optional: true`): GitHub runs that job as before.
 3. **The mark.** When every such job was green on HEAD's tree, `ship_release` writes
    `<!-- Locally-Green=<head sha> -->` into the PR body before the push and `Locally-Green=<tree>` into the
@@ -88,7 +89,7 @@ A private repo pays for every Actions minute, and its CI repeats what the ship j
 `ship_run` adds the condition itself (own commit, `localCi { added, jobs }`) to jobs that run on pull
 requests and that this machine can stand in for. Left alone: a job with its own `if`, a matrix, services, an
 artifact or an action beyond setup; commands other than npm / vitest / tsc / eslint / pytest / cargo / go /
-dotnet checks; browser and deploy scripts; self-hosted runners; a job another job `needs`; a workflow another
+dotnet checks; `pip install` (the installed packages cannot be compared); browser and deploy scripts; self-hosted runners; a job another job `needs`; a workflow another
 one waits for (`workflow_run`). Such a repo opens no early draft PR: it would pay for a state nobody tested.
 
 The card line "CI auf GitHub" names the jobs left out, only when GitHub reported them as skipped
