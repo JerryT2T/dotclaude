@@ -35,6 +35,7 @@ function rules({ thread, conceptPlace, pluginRoot = path.resolve(__dirname, '..'
     `- **Burn and other long runs:** follow modes/burn.md § Cloud. The tasks go into \`${script('task-queue.js')} init --max <n> --hours <h> "<task>"…\`, \`next\` decides about each further one and the end, \`wake\` names the one wake-up to arm; commit, push and \`done\` after every task.`,
     `- **The rest needs the computer:** \`${script('handoff.js')} write --left "…" --why "…" --tests "…"\` pushes the branch and writes one note. "lokal weitermachen" / "continue locally" means: do that, then give the note to the coordinator, which starts a local thread. Taking over work: \`${script('handoff.js')} check --branch <name>\` first.`,
   );
+  if (thread) lines.push('- **A rule about how devops behaves** (skill, hook, card, title, ship, web guide) goes to an issue on the plugin repo by do-learn, never to project memory, whatever the prompt says about saving facts. Only the person\'s own request for memory changes that.');
   return lines.join('\n');
 }
 
