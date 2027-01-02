@@ -391,8 +391,10 @@ function validatePlan(steps) {
  * The token is no part of the file: the page can see the
  * file, so it arrives as an argument only.
  */
-function buildBundle(src, plan, links) {
-  const rev = crypto.createHash('sha256').update(JSON.stringify(plan)).digest('hex').slice(0, 12);
+function buildBundle(src, plan, links, guide = '') {
+  // `guide` (its token, hashed only): the same route planned again by a later guide
+  // must not take over the position the earlier one left in this tab.
+  const rev = crypto.createHash('sha256').update(guide + JSON.stringify(plan)).digest('hex').slice(0, 12);
   const body = leanSource(withSession(src, links))
     .replace(TOKEN_LINE, 'var TOKEN = WG_TOKEN;')
     .replace('var BOOT = "__WG_BOOT__";', () => `var BOOT = { rev: "${rev}", at: WG_AT, plan: ${JSON.stringify(plan)} };`)
@@ -498,7 +500,7 @@ function planCmd(args) {
       return fail(`overlay source not found: ${overlayPath()}`);
     }
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, buildBundle(src, steps, sessionLinks()));
+    fs.writeFileSync(file, buildBundle(src, steps, sessionLinks(), token));
   } else if (!fs.existsSync(file)) {
     return fail('no stored plan - pass one');
   } else {

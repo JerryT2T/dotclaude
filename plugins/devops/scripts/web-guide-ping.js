@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @script web-guide-ping
- * @version 0.3.0
+ * @version 0.4.0
  * @description Zero-token wake channel for `/auto-guide` (protocol.md
  *   § Sleeping). After ~10 min without a panel event the skill puts the guide
  *   to sleep instead of long-polling: the overlay gets the guide's ping key,
@@ -34,6 +34,11 @@
  *     --check: time for one look at the tab, the key stays armed, so a click in
  *     between is taken by the next `listen` (recovery.md § Sleeping, #1476). A ping that arrived before `listen`
  *     started is consumed at once.
+ *                      With `--guide` it also watches the titles of Edge's tabs
+ *     (web-guide-tabs.ps1, no model call): `GONE <key>` exit 6 a few seconds after
+ *     the panel vanished from its tab (reload, other page, tab closed) or when the
+ *     panel itself calls. It cannot see the panel for 5 min and there is no --check
+ *     → `CHECK <key>`. `--no-watch` leaves the watching out.
  *   arm <key> / disarm <key>
  *                      → create / remove the arm file; pings for an unarmed
  *     key are dropped
@@ -48,13 +53,17 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawn } = require('child_process');
 
 const SCHEME = 'claude-guide';
 const KEY_RE = /^[a-f0-9]{32}$/;
 const URL_RE = /^claude-guide:\/\/ping\/([a-f0-9]{32})\/?$/i;
 const ARM_TTL_MS = 48 * 3600 * 1000;
 const POLL_MS = 2000;
+const UNKNOWN_MS = 60000; // tab strip unreadable for this long after the panel was seen: have a look
+const BLIND_MS = 5 * 60000;
+const GONE_MAX = 5; // more wakes than this within GONE_SPAN_MS: the page throws the panel out
+const GONE_SPAN_MS = 10 * 60000;
 
 function stateDir() {
   // Not under AppData: the Claude desktop app is MSIX-packaged, and processes
@@ -128,7 +137,80 @@ function disarm(key) {
   }
 }
 
-function listen(key, hours, checkMin = 0) {
+/** The invisible characters the sleeping panel puts in front of its tab's title; same in the overlay and the .ps1. */
+function beaconOf(key) {
+  return [...key.slice(0, 5)].map((c) => {
+    const d = parseInt(c, 16);
+    return String.fromCharCode(0x2061 + (d >> 2), 0x2061 + (d & 3));
+  }).join('');
+}
+
+/**
+ * What the letters of web-guide-tabs.ps1 mean for a sleeping guide. Nothing counts
+ * before the panel was seen once; then one miss can be a page still loading, two are not.
+ * @returns {(letter:string, now?:number) => ''|'seen'|'gone'}
+ */
+function tabJudge() {
+  let seen = false, missed = 0, unknownAt = 0;
+  return (letter, now = Date.now()) => {
+    if (letter === 'T' || letter === 'B') {
+      seen = true;
+      missed = unknownAt = 0;
+      return 'seen';
+    }
+    if (!seen) return '';
+    if (letter === 'U') {
+      unknownAt = unknownAt || now;
+      return now - unknownAt >= UNKNOWN_MS ? 'gone' : '';
+    }
+    if (letter !== 'N' && letter !== 'X') return '';
+    unknownAt = 0;
+    return ++missed >= 2 ? 'gone' : '';
+  };
+}
+
+/** Start the title watch. @returns {{stop: () => void}|null} null where it cannot run */
+function watchTabs(key, { onSeen, onGone, onEnd }, start = spawn) {
+  const script = path.join(__dirname, 'web-guide-tabs.ps1');
+  if (start === spawn && (process.platform !== 'win32' || !fs.existsSync(script))) return null;
+  const exe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const child = start(exe, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script,
+    '-Beacon', key.slice(0, 5), '-ParentPid', String(process.pid)], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+  const judge = tabJudge();
+  let rest = '';
+  child.stdout.on('data', (d) => {
+    const lines = (rest + d).split(/\r?\n/);
+    rest = lines.pop();
+    for (const l of lines) {
+      const r = judge(l.trim());
+      if (r === 'seen') onSeen();
+      if (r === 'gone') return onGone();
+    }
+  });
+  child.on('error', onEnd);
+  child.on('exit', onEnd);
+  return { stop: () => { try { child.kill(); } catch { /* ended already */ } } };
+}
+
+function goneLog(key, now, add) {
+  const file = path.join(pingDir(), 'gone.json');
+  let all = [];
+  try {
+    all = JSON.parse(fs.readFileSync(file, 'utf8')).filter((x) => now - x.ts < GONE_SPAN_MS);
+  } catch { /* none yet */ }
+  if (add) {
+    all.push({ key, ts: now });
+    try { fs.writeFileSync(file, JSON.stringify(all)); } catch { /* only a brake */ }
+  }
+  return all.filter((x) => x.key === key).length;
+}
+
+/** Does this page keep throwing the panel out? Then every further wake would only cost usage. */
+function goneTooOften(key, now = Date.now()) {
+  return goneLog(key, now, false) >= GONE_MAX;
+}
+
+function listen(key, hours, checkMin = 0, watch = false) {
   if (!KEY_RE.test(key || '')) {
     process.stderr.write('listen: key must be 32 lowercase hex chars (use `key`, or --guide)\n');
     process.exitCode = 2;
@@ -136,8 +218,12 @@ function listen(key, hours, checkMin = 0) {
   }
   arm(key);
   const deadline = Date.now() + hours * 3600 * 1000;
-  const lookAt = checkMin > 0 ? Date.now() + checkMin * 60000 : Infinity;
+  let lookAt = checkMin > 0 ? Date.now() + checkMin * 60000 : Infinity;
+  // Nobody sees the panel: then a look after some minutes, unless one is planned anyway.
+  const blind = () => { if (lookAt === Infinity) lookAt = Date.now() + BLIND_MS; };
   let done = false;
+  let tabs = null;
+  let blindLook = false;
   let watcher = null;
   let timer = null;
 
@@ -145,6 +231,7 @@ function listen(key, hours, checkMin = 0) {
     if (done) return;
     done = true;
     if (watcher) watcher.close();
+    if (tabs) tabs.stop();
     clearInterval(timer);
     process.stdout.write(`${line}\n`);
     process.exitCode = code;
@@ -171,6 +258,20 @@ function listen(key, hours, checkMin = 0) {
   }
   timer = setInterval(check, POLL_MS);
   check();
+  if (done || !watch) return;
+  blind();
+  blindLook = checkMin <= 0;
+  if (goneTooOften(key)) return;
+  tabs = watchTabs(key, {
+    onSeen: () => { if (blindLook) { lookAt = Infinity; blindLook = false; } },
+    onGone: () => {
+      check(); // a click that arrived in the same moment goes first
+      if (done) return;
+      goneLog(key, Date.now(), true);
+      finish(`GONE ${key}`, 6);
+    },
+    onEnd: () => { if (!done) { blind(); blindLook = false; } },
+  });
 }
 
 function guidePingKey() {
@@ -282,7 +383,7 @@ function main(argv) {
     const checkMin = c >= 0 ? Number(rest[c + 1]) : 0;
     if (c >= 0 && !(checkMin > 0)) { process.stderr.write('listen: --check needs minutes above 0\n'); process.exitCode = 2; return; }
     const key = a === '--guide' ? guidePingKey() : a;
-    return listen(key, Number.isFinite(hours) && hours > 0 ? hours : 24, checkMin);
+    return listen(key, Number.isFinite(hours) && hours > 0 ? hours : 24, checkMin, a === '--guide' && !rest.includes('--no-watch'));
   }
   if (cmd === 'arm') {
     if (!KEY_RE.test(a || '')) { process.exitCode = 2; return; }
@@ -299,11 +400,11 @@ function main(argv) {
   if (cmd === 'install') return install();
   if (cmd === 'uninstall') return uninstall();
   if (cmd === 'status') return status();
-  process.stderr.write('usage: web-guide-ping install|uninstall|status|key|listen <key>|--guide [--hours N] [--check MIN]|arm <key>|disarm <key>|handle <url>\n');
+  process.stderr.write('usage: web-guide-ping install|uninstall|status|key|listen <key>|--guide [--hours N] [--check MIN] [--no-watch]|arm <key>|disarm <key>|handle <url>\n');
   process.exitCode = 2;
 }
 
-module.exports = { parseUrl, handle, isArmed, arm, disarm, consume, handlerCommand, registeredCommand, handlerInstalled, stateDir };
+module.exports = { parseUrl, handle, isArmed, arm, disarm, consume, handlerCommand, registeredCommand, handlerInstalled, stateDir, beaconOf, tabJudge, watchTabs, goneTooOften, goneLog };
 
 if (require.main === module) {
   main(process.argv.slice(2));

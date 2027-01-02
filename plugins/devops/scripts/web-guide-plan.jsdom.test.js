@@ -29,7 +29,7 @@ const PLAN = [
 const windows = [];
 afterEach(() => { for (const w of windows.splice(0)) w.close(); });
 
-function page({ plan = PLAN, at, url = "https://site.example/", body = "<h1>Start</h1>", session, now, focus = false } = {}) {
+function page({ plan = PLAN, at, url = "https://site.example/", body = "<h1>Start</h1>", session, now, guide, focus = false } = {}) {
   const dom = new JSDOM(`<!doctype html><html><body>${body}</body></html>`, { url, runScripts: "outside-only", pretendToBeVisual: true });
   const w = dom.window;
   windows.push(w);
@@ -39,7 +39,7 @@ function page({ plan = PLAN, at, url = "https://site.example/", body = "<h1>Star
   let shadow = null;
   const orig = w.Element.prototype.attachShadow;
   w.Element.prototype.attachShadow = function (o) { shadow = orig.call(this, o); return shadow; };
-  const start = w.eval(buildBundle(SRC, plan, null));
+  const start = w.eval(buildBundle(SRC, plan, null, guide));
   const result = start(TOKEN, at);
   w.Element.prototype.attachShadow = orig;
   const p = {
@@ -105,6 +105,26 @@ describe("the panel moves on by itself", () => {
     await p.poll();
     const next = page({ session: p.session(), url: "https://site.example/keys", now: at + 40 * 60_000 });
     expect(next.id()).toBe("3");
+  });
+
+  test("a guide that slept for hours comes back at its step; the same route of a later guide starts anew", () => {
+    const p = page();
+    p.api.go("3", TOKEN);
+    const later = { session: p.session(), now: Date.now() + 5 * 3600_000 };
+    expect(page(later).id()).toBe("3");
+    expect(page({ ...later, guide: "later" }).id()).toBe("1");
+  });
+
+  test("a site that empties its storage while leaving does not lose the panel", () => {
+    const p = page({ session: { wgS: "(source)" } });
+    p.api.go("2", TOKEN);
+    p.w.sessionStorage.clear();
+    p.w.dispatchEvent(new p.w.Event("beforeunload"));
+    expect(p.session().wgS).toBe("(source)");
+    expect(page({ session: p.session() }).id()).toBe("2");
+    p.api.destroy(TOKEN);
+    p.w.dispatchEvent(new p.w.Event("beforeunload"));
+    expect(p.session().wgS).toBeUndefined();
   });
 
   test("a text that only loads late is no proof", async () => {

@@ -62,6 +62,15 @@ test("a sleeping guide looks after a step that left the site", () => {
   expect(look).toMatch(/Never `W guide active` for a look/);
 });
 
+// 2027-01-02: a reload took the panel away while Claude slept, and only „weiter" in the chat brought it back.
+test("a sleeping guide puts a vanished panel back by itself", () => {
+  expect(part(recovery, "## Sleeping", "### Panel gone")).toMatch(/`GONE <key>` \(exit 6\)[^\n]*§ Panel gone while asleep/);
+  const gone = part(recovery, "### Panel gone while asleep", "### Looking after");
+  expect(gone).toMatch(/may not touch \(a payment or bank page[\s\S]*nothing is loaded\s+there and nothing read/);
+  expect(gone).toMatch(/`W guide active` and LISTEN/);
+  expect(gone).toMatch(/sleep again at once/);
+});
+
 // #1475: nobody has to ask for the voucher search.
 test("a purchase route tries vouchers before the payment step", () => {
   expect(part(skill, "## Step 2", "## Step 3")).toMatch(/A purchase\*\* always gets a step[\s\S]*deep-knowledge\/checkout\.md/);

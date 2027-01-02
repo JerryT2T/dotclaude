@@ -1,6 +1,6 @@
 ---
 name: auto-guide
-version: 0.4.0
+version: 0.5.0
 description: >-
   Claude does a website task itself in the user's own Edge tab (create an API
   key or OAuth app, change settings, fill in forms) and calls the user, through
@@ -355,7 +355,7 @@ portal; the user sees there where the secret is listed) — and LISTEN for `next
 |-----|-----------|
 | **closed** | The tab closed before the done step and recovery.md § Tab lost mid-guide could not bring it back. Clear the guide-active marker (Step 6.2) and report per Step 6.3. |
 | **aborted** | User pressed × and confirmed „Ja, abbrechen", or a tool failed twice. `destroy()` if possible, clear the guide-active marker (Step 6.2), report per Step 6.3 incl. the error. |
-| **sleeping** | 10 min without a real event: `payload sleep`, `listen --guide` in the background, end the turn with one line; the panel click wakes the session (recovery.md § Sleeping); a step that leaves the site (payment, login elsewhere) is also looked after with `--check`, so a finished or closed tab gets its wrap-up. Not an end — the guide continues on the wake. |
+| **sleeping** | 10 min without a real event: `payload sleep`, `listen --guide` in the background, end the turn with one line; the panel click wakes the session, and so does a panel that vanished by a reload or another page: Claude puts it back by itself (recovery.md § Sleeping); a step that leaves the site (payment, login elsewhere) is also looked after with `--check`, so a finished or closed tab gets its wrap-up. Not an end — the guide continues on the wake. |
 | **paused** | 20 min without a real event when the guide cannot sleep, or a sleeping guide's listener timed out (24 h): show the „Guide pausiert" step, keep overlay and marker, run `W guide pause` (after the timeout with `--no-wake`; the stop guard otherwise blocks the turn end once, #619), report where it paused and that „weiter" in the chat resumes it (recovery.md § Ends). |
 
 ## Rules
