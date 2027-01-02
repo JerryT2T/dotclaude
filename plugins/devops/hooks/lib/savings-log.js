@@ -28,7 +28,9 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const MAX_BYTES = 256 * 1024;
+// devops Home sets 7 days of this log against 7 days of hook text. 256 KB held 10 days at ~18 KB a day,
+// and the half left after a rotation less than a week.
+const MAX_BYTES = 1024 * 1024;
 
 function logPath() {
   return process.env.DEVOPS_SAVINGS_LOG || path.join(os.homedir(), '.claude', 'devops-savings.jsonl');

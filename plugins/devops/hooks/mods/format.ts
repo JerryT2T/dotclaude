@@ -2019,8 +2019,9 @@ function numberOf(v: unknown): number {
  * identical call went ahead saved nothing), never below 0 — an ESTIMATE. `narrowed` rows are the measured
  * ones (an upper bound each) and count over the whole log, `since` its first row. `last` = the newest
  * observed benefit: a search that came back narrower, or text the local model wrote.
- * `logFrom` = the token log's first row: that log is capped by size and can hold hours instead of 7 days, so a
- * share of its usage may only count the blocks of the same window (`keptLog`, `blocksLog`).
+ * The 7 days are the same UTC days as overheadFrom's (`weekStart`), so the two can be set against each other.
+ * `logFrom` = the token log's first row: that log is capped by size and can hold hours instead of 7 days.
+ * `keptLog` / `blocksLog` count its window only; statModel needs them when the rollup of the week is missing.
  */
 export function benefitFrom(rows: ReadonlyArray<Record<string, unknown>>, now: number, logFrom?: number): Benefit {
   let blocked = 0
@@ -2029,13 +2030,14 @@ export function benefitFrom(rows: ReadonlyArray<Record<string, unknown>>, now: n
   let releasedCapped = 0
   let logNet = 0
   let logBlocks = 0
+  const from7 = weekStart(now)
   const b: Benefit = { net7: 0, kept7: 0, blocks7: 0, released7: 0, narrowed: 0, narrowedTokens: 0, since: null, last: null }
   for (const row of rows) {
     const at = timeOf(row)
     if (!Number.isFinite(at)) continue
     if (b.since === null || at < b.since) b.since = at
     const tokens = Math.max(0, numberOf(row.estTokens))
-    const recent = now - at < WEEK_MS
+    const recent = at >= from7
     const inLog = recent && logFrom !== undefined && at >= logFrom
     if (row.source === 'token-guard' && row.op === 'blocked' && recent) {
       blocked += tokens
@@ -2080,11 +2082,16 @@ function cappedEstimate(row: Record<string, unknown>, tokens: number): number {
   return cap === undefined ? tokens : Math.min(tokens, cap)
 }
 
+/** 00:00 UTC six days before today: the first moment of "the last 7 UTC days", today included. */
+export function weekStart(now: number): number {
+  return Date.parse(new Date(now - WEEK_MS + 86_400_000).toISOString().slice(0, 10))
+}
+
 /** What the plugin itself cost and how often a guard stepped in, last 7 UTC days of the hook-telemetry rollup. */
 export function overheadFrom(daily: unknown, now: number): Overhead | null {
   const days = daily && typeof daily === 'object' ? (daily as { days?: unknown }).days : null
   if (!days || typeof days !== 'object') return null
-  const from = new Date(now - WEEK_MS + 86_400_000).toISOString().slice(0, 10)
+  const from = new Date(weekStart(now)).toISOString().slice(0, 10)
   let chars = 0
   let blocks = 0
   const blocksBy: Record<string, number> = {}
