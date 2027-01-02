@@ -21,10 +21,18 @@ It fires whenever a task is fully completed and Claude is waiting for the next u
 2. **Issue status** — for each tracked issue (via `prompt.issue.detect` hook)
    this session worked on, update its status; an issue the prompt only cited
    stays untouched — no status change, no comment
-3. **Completion Card** — render per `templates/completion-card.md`, anatomy
+3. **Leftovers** — on the person's computer, end every process this session
+   started for the work (dev server, watcher, test browser, helper script)
+   before the last card, by its task id or pid: `node <plugin>/scripts/governor/cli.js
+   processes` lists them, also those whose shell has ended. Never by name, and
+   never what the person or another session started. What stays on purpose is
+   named on the card: a server or app they are meant to try, the bridge of an
+   open concept page, an armed watcher. A server of the browser pane ends with
+   `preview_stop` (#1484)
+4. **Completion Card** — render per `templates/completion-card.md`, anatomy
    pinned in `deep-knowledge/completion-card-design.md` (source of truth when
    the two disagree)
-4. **Ship recommendation** — after 5+ code edits, recommend `/do-ship`
+5. **Ship recommendation** — after 5+ code edits, recommend `/do-ship`
 
 **Card anatomy** (full spec: `deep-knowledge/completion-card-design.md`): two
 blocks, nothing between them. Block 1 — title (`### **✨✨✨ … ✨✨✨**`, the
