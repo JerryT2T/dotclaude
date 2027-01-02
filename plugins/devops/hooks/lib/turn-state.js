@@ -32,6 +32,7 @@
  *     orphanNudgeShown     ss.orphan.nudge — shown in this session
  *     threadTitleOwed      prompt.flow.title-work / thread-title-owed — rename this turn still owes the thread
  *     threadTitleCheck     thread-title-owed — thread list read back once
+ *     memoryGuardHeld      pre.memory.guard — texts held back once
  *     answerReemit         stop.flow.guard #757 — answer re-emit asked
  *
  *   Never throws on read (missing / corrupt file → `{}`); `set` / `del`

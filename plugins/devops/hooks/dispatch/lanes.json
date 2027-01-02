@@ -3,237 +3,96 @@
   "lanes": {
     "SessionStart": [
       [
-        "ss.plugin.update"
-      ],
-      [
-        "ss.permissions.ensure"
-      ],
-      [
-        "ss.statusline.ensure"
-      ],
-      [
-        "ss.thinking.display"
-      ],
-      [
-        "ss.knowledge.index"
-      ],
-      [
-        "ss.cloud.rules"
+        "ss.plugin.update",
+        "ss.permissions.ensure",
+        "ss.statusline.ensure",
+        "ss.thinking.display",
+        "ss.knowledge.index",
+        "ss.cloud.rules",
+        "ss.mcp.envcheck",
+        "ss.mcp.verify",
+        "ss.mcp.failcache",
+        "ss.mcp.reap",
+        "ss.watchdog.reap",
+        "ss.tmp.sweep",
+        "ss.tokens.scan",
+        "ss.project.setup",
+        "ss.catalog.remote",
+        "ss.setup.firstrun",
+        "ss.git.check",
+        "ss.git.sync",
+        "ss.orphan.nudge",
+        "ss.mods.load",
+        "ss.backup.stale",
+        "ss.routines.check",
+        "ss.ship.verify",
+        "ss.ship.resume",
+        "ss.run.task",
+        "ss.lost.work",
+        "ss.concept.resume",
+        "ss.title.sweep",
+        "ss.ci.workflows.sweep",
+        "ss.team.changelog",
+        "ss.governor.attach"
       ],
       [
         "ss.mcp.deps"
-      ],
-      [
-        "ss.mcp.envcheck"
-      ],
-      [
-        "ss.mcp.verify"
-      ],
-      [
-        "ss.mcp.failcache"
-      ],
-      [
-        "ss.mcp.reap"
-      ],
-      [
-        "ss.watchdog.reap"
-      ],
-      [
-        "ss.tmp.sweep"
-      ],
-      [
-        "ss.tokens.scan"
-      ],
-      [
-        "ss.project.setup"
-      ],
-      [
-        "ss.catalog.remote"
-      ],
-      [
-        "ss.setup.firstrun"
-      ],
-      [
-        "ss.git.check"
-      ],
-      [
-        "ss.git.sync"
-      ],
-      [
-        "ss.orphan.nudge"
-      ],
-      [
-        "ss.mods.load"
-      ],
-      [
-        "ss.backup.stale"
-      ],
-      [
-        "ss.routines.check"
-      ],
-      [
-        "ss.ship.verify"
-      ],
-      [
-        "ss.ship.resume"
-      ],
-      [
-        "ss.run.task"
-      ],
-      [
-        "ss.lost.work"
-      ],
-      [
-        "ss.concept.resume"
-      ],
-      [
-        "ss.title.sweep"
-      ],
-      [
-        "ss.ci.workflows.sweep"
-      ],
-      [
-        "ss.team.changelog"
-      ],
-      [
-        "ss.governor.attach"
       ]
     ],
     "PreToolUse": [
       [
-        "pre.cloud.wake"
-      ],
-      [
-        "pre.tokens.guard"
-      ],
-      [
-        "pre.ship.guard"
-      ],
-      [
-        "pre.main.guard"
-      ],
-      [
-        "pre.thread.rights"
-      ],
-      [
-        "pre.worktree.split-guard"
-      ],
-      [
-        "pre.test.fullguard"
-      ],
-      [
-        "pre.thread.rights"
-      ],
-      [
-        "pre.bash.output-filter"
-      ],
-      [
-        "pre.merge.guard"
-      ],
-      [
-        "pre.issue.guard"
-      ],
-      [
-        "pre.crawl.guard"
-      ],
-      [
-        "pre.redirect.scope"
-      ],
-      [
-        "pre.cleanup.gate"
-      ],
-      [
-        "pre.plugin.scope"
-      ],
-      [
-        "pre.edit.branch"
-      ],
-      [
-        "pre.frustrated.readonly"
-      ],
-      [
-        "pre.readme.standards"
-      ],
-      [
-        "pre.mcp.health"
-      ],
-      [
-        "pre.ask.title"
-      ],
-      [
-        "pre.concept.implement-order"
-      ],
-      [
-        "pre.thread.guide"
-      ],
-      [
-        "pre.thread.card"
-      ],
-      [
-        "pre.strict.agent-gate"
-      ],
-      [
-        "pre.agent.model"
-      ],
-      [
-        "pre.agent.apicredit"
-      ],
-      [
-        "pre.agent.announce"
-      ],
-      [
-        "pre.ship.delegate"
-      ],
-      [
-        "pre.agent.relay"
-      ],
-      [
-        "pre.run.contract"
-      ],
-      [
-        "pre.governor.gate"
-      ],
-      [
-        "pre.waitloop.guard"
-      ],
-      [
+        "pre.cloud.wake",
+        "pre.tokens.guard",
+        "pre.ship.guard",
+        "pre.main.guard",
+        "pre.thread.rights",
+        "pre.worktree.split-guard",
+        "pre.test.fullguard",
+        "pre.thread.rights",
+        "pre.bash.output-filter",
+        "pre.merge.guard",
+        "pre.issue.guard",
+        "pre.crawl.guard",
+        "pre.redirect.scope",
+        "pre.cleanup.gate",
+        "pre.plugin.scope",
+        "pre.edit.branch",
+        "pre.frustrated.readonly",
+        "pre.readme.standards",
+        "pre.mcp.health",
+        "pre.ask.title",
+        "pre.concept.implement-order",
+        "pre.thread.guide",
+        "pre.thread.card",
+        "pre.memory.guard",
+        "pre.strict.agent-gate",
+        "pre.agent.model",
+        "pre.agent.apicredit",
+        "pre.agent.announce",
+        "pre.ship.delegate",
+        "pre.agent.relay",
+        "pre.run.contract",
+        "pre.governor.gate",
+        "pre.waitloop.guard",
         "pre.visible-browser.guard"
       ]
     ],
     "PreToolUse:fast": [
       [
-        "pre.tokens.guard"
-      ],
-      [
-        "pre.session.archive"
-      ],
-      [
-        "pre.session.list.limit"
-      ],
-      [
-        "pre.title.topic"
-      ],
-      [
-        "pre.thread.session"
-      ],
-      [
-        "pre.plugin.session"
-      ],
-      [
-        "pre.ask.title"
-      ],
-      [
+        "pre.tokens.guard",
+        "pre.session.archive",
+        "pre.session.list.limit",
+        "pre.title.topic",
+        "pre.thread.session",
+        "pre.plugin.session",
+        "pre.ask.title",
         "pre.agent.relay"
       ]
     ],
     "SubagentStop": [
       [
-        "substop.agent.wip"
-      ],
-      [
-        "substop.approval.clear"
-      ],
-      [
+        "substop.agent.wip",
+        "substop.approval.clear",
         "substop.agent.report"
       ]
     ],
@@ -244,273 +103,531 @@
     ],
     "PostToolUse": [
       [
-        "post.cloud.wake"
-      ],
-      [
-        "post.flow.completion"
-      ],
-      [
-        "post.approval.clear"
-      ],
-      [
-        "post.concept.gate"
-      ],
-      [
-        "post.concept.title"
-      ],
-      [
-        "post.claude.budget"
-      ],
-      [
-        "post.agent.nudge"
-      ],
-      [
-        "post.agent.savings"
-      ],
-      [
-        "post.design.remind"
-      ],
-      [
-        "post.api.cache"
-      ],
-      [
-        "post.run.contract"
-      ],
-      [
-        "post.ask.answers"
-      ],
-      [
-        "post.card.answer"
-      ],
-      [
-        "post.ask.title"
-      ],
-      [
-        "post.cleanup.gate"
-      ],
-      [
-        "post.skill.marker"
-      ],
-      [
-        "post.skill.overrides"
-      ],
-      [
-        "post.flow.title-mode"
-      ],
-      [
-        "post.project.setup"
-      ],
-      [
-        "post.governor.clear"
-      ],
-      [
-        "post.worktree.enter"
-      ],
-      [
-        "post.backup.routine"
-      ],
-      [
-        "post.test.record"
-      ],
-      [
-        "post.test.release"
-      ],
-      [
-        "post.secrets.inventory"
-      ],
-      [
+        "post.cloud.wake",
+        "post.flow.completion",
+        "post.approval.clear",
+        "post.concept.gate",
+        "post.concept.title",
+        "post.claude.budget",
+        "post.agent.nudge",
+        "post.agent.savings",
+        "post.design.remind",
+        "post.api.cache",
+        "post.run.contract",
+        "post.ask.answers",
+        "post.card.answer",
+        "post.ask.title",
+        "post.cleanup.gate",
+        "post.skill.marker",
+        "post.skill.overrides",
+        "post.flow.title-mode",
+        "post.project.setup",
+        "post.governor.clear",
+        "post.worktree.enter",
+        "post.backup.routine",
+        "post.test.record",
+        "post.test.release",
+        "post.secrets.inventory",
         "post.tools.omitted"
       ]
     ],
     "PostToolUse:fast": [
       [
-        "post.flow.completion"
-      ],
-      [
-        "post.approval.clear"
-      ],
-      [
+        "post.flow.completion",
+        "post.approval.clear",
         "post.ask.title"
       ]
     ],
     "PostToolUseFailure": [
       [
-        "post.cloud.wake"
-      ],
-      [
-        "post.governor.clear"
-      ],
-      [
-        "post.test.release"
-      ],
-      [
-        "post.bash.repeatfail"
-      ],
-      [
+        "post.cloud.wake",
+        "post.governor.clear",
+        "post.test.release",
+        "post.bash.repeatfail",
         "post.approval.clear"
       ]
     ],
     "PostToolUseFailure:fast": [
       [
-        "post.flow.completion"
-      ],
-      [
+        "post.flow.completion",
         "post.approval.clear"
       ]
     ],
     "Stop": [
       [
-        "stop.git.sync"
-      ],
-      [
-        "stop.flow.browsertest"
-      ],
-      [
-        "stop.agent.relay"
-      ],
-      [
-        "stop.hook.hardend"
-      ],
-      [
-        "stop.flow.guard"
-      ],
-      [
-        "stop.guide.handoff"
-      ],
-      [
-        "stop.concept.armed"
-      ],
-      [
-        "stop.strict.release"
-      ],
-      [
-        "stop.governor.turn"
-      ],
-      [
-        "stop.mcp.reap"
-      ],
-      [
+        "stop.git.sync",
+        "stop.flow.browsertest",
+        "stop.agent.relay",
+        "stop.hook.hardend",
+        "stop.flow.guard",
+        "stop.guide.handoff",
+        "stop.concept.armed",
+        "stop.strict.release",
+        "stop.governor.turn",
+        "stop.mcp.reap",
         "stop.session.autosave"
       ]
     ],
     "UserPromptSubmit": [
       [
-        "prompt.flow.open-url"
-      ],
-      [
-        "prompt.batch.collect"
-      ],
-      [
-        "prompt.run.contract"
-      ],
-      [
-        "prompt.poweroff.hint"
-      ],
-      [
-        "prompt.flow.silent-turn"
-      ],
-      [
-        "prompt.thread.notices"
-      ],
-      [
-        "prompt.cleanup.gate"
-      ],
-      [
-        "prompt.flow.title-work"
-      ],
-      [
-        "prompt.knowledge.dispatch"
-      ],
-      [
+        "prompt.flow.open-url",
+        "prompt.batch.collect",
+        "prompt.run.contract",
+        "prompt.poweroff.hint",
+        "prompt.flow.silent-turn",
+        "prompt.thread.notices",
+        "prompt.cleanup.gate",
+        "prompt.flow.title-work",
+        "prompt.knowledge.dispatch",
         "prompt.knowledge.anchor",
-        "prompt.git.sync"
-      ],
-      [
-        "prompt.issue.detect"
-      ],
-      [
-        "prompt.plugin.scope"
-      ],
-      [
-        "prompt.skill.enforce"
-      ],
-      [
-        "prompt.skill.overrides"
-      ],
-      [
-        "prompt.frustrated.detect"
-      ],
-      [
-        "prompt.strict.enforce"
-      ],
-      [
-        "prompt.ship.detect"
-      ],
-      [
-        "prompt.flow.appstart"
-      ],
-      [
-        "prompt.burn.resume"
-      ],
-      [
-        "prompt.worktree.branch-guard"
-      ],
-      [
-        "prompt.governor.resume"
-      ],
-      [
-        "prompt.hook.hardend"
-      ],
-      [
-        "prompt.cloud.wake"
-      ],
-      [
+        "prompt.git.sync",
+        "prompt.issue.detect",
+        "prompt.plugin.scope",
+        "prompt.skill.enforce",
+        "prompt.skill.overrides",
+        "prompt.frustrated.detect",
+        "prompt.strict.enforce",
+        "prompt.ship.detect",
+        "prompt.flow.appstart",
+        "prompt.burn.resume",
+        "prompt.worktree.branch-guard",
+        "prompt.governor.resume",
+        "prompt.hook.hardend",
+        "prompt.cloud.wake",
         "prompt.cloud.state"
       ]
     ]
   },
   "writers": {
+    "ss.plugin.update": [
+      "hooks/lib/batch-state.js"
+    ],
+    "ss.permissions.ensure": [
+      "hooks/lib/batch-state.js"
+    ],
+    "ss.statusline.ensure": [
+      "hooks/lib/batch-state.js"
+    ],
+    "ss.thinking.display": [
+      "hooks/lib/batch-state.js"
+    ],
+    "ss.knowledge.index": [
+      "hooks/lib/batch-state.js"
+    ],
+    "ss.cloud.rules": [
+      "hooks/lib/batch-state.js"
+    ],
+    "ss.mcp.envcheck": [
+      "hooks/lib/batch-state.js"
+    ],
+    "ss.mcp.verify": [
+      "hooks/lib/batch-state.js"
+    ],
+    "ss.mcp.failcache": [
+      "hooks/lib/batch-state.js"
+    ],
+    "ss.mcp.reap": [
+      "hooks/lib/batch-state.js"
+    ],
+    "ss.watchdog.reap": [
+      "hooks/lib/batch-state.js"
+    ],
+    "ss.tmp.sweep": [
+      "hooks/lib/batch-state.js"
+    ],
+    "ss.tokens.scan": [
+      "hooks/lib/batch-state.js"
+    ],
+    "ss.project.setup": [
+      "hooks/lib/batch-state.js"
+    ],
+    "ss.catalog.remote": [
+      "hooks/lib/batch-state.js"
+    ],
+    "ss.setup.firstrun": [
+      "hooks/lib/batch-state.js"
+    ],
+    "ss.git.check": [
+      "hooks/lib/batch-state.js"
+    ],
     "ss.git.sync": [
+      "hooks/lib/batch-state.js",
       "hooks/lib/git-sync-bg.js",
       "hooks/lib/git-sync-land.js",
       "hooks/lib/knowledge-anchor.js"
     ],
+    "ss.orphan.nudge": [
+      "hooks/lib/batch-state.js"
+    ],
+    "ss.mods.load": [
+      "hooks/lib/batch-state.js"
+    ],
+    "ss.backup.stale": [
+      "hooks/lib/batch-state.js"
+    ],
     "ss.routines.check": [
+      "hooks/lib/batch-state.js",
       "scripts/disk-space.js",
       "scripts/home-backup.js",
       "scripts/secret-inventory.js",
       "scripts/web-guide-ping.js",
       "scripts/wip-watch.js"
     ],
+    "ss.ship.verify": [
+      "hooks/lib/batch-state.js"
+    ],
+    "ss.ship.resume": [
+      "hooks/lib/batch-state.js"
+    ],
+    "ss.run.task": [
+      "hooks/lib/batch-state.js"
+    ],
+    "ss.lost.work": [
+      "hooks/lib/batch-state.js"
+    ],
     "ss.concept.resume": [
+      "hooks/lib/batch-state.js",
       "scripts/lib/concept-watcher.js"
     ],
+    "ss.title.sweep": [
+      "hooks/lib/batch-state.js"
+    ],
+    "ss.ci.workflows.sweep": [
+      "hooks/lib/batch-state.js"
+    ],
+    "ss.team.changelog": [
+      "hooks/lib/batch-state.js"
+    ],
+    "ss.governor.attach": [
+      "hooks/lib/batch-state.js"
+    ],
+    "pre.cloud.wake": [
+      "hooks/lib/batch-state.js"
+    ],
+    "pre.tokens.guard": [
+      "hooks/lib/batch-state.js"
+    ],
+    "pre.ship.guard": [
+      "hooks/lib/batch-state.js"
+    ],
+    "pre.main.guard": [
+      "hooks/lib/batch-state.js"
+    ],
+    "pre.thread.rights": [
+      "hooks/lib/batch-state.js"
+    ],
+    "pre.worktree.split-guard": [
+      "hooks/lib/batch-state.js"
+    ],
+    "pre.test.fullguard": [
+      "hooks/lib/batch-state.js"
+    ],
+    "pre.bash.output-filter": [
+      "hooks/lib/batch-state.js"
+    ],
     "pre.merge.guard": [
+      "hooks/lib/batch-state.js",
       "hooks/lib/knowledge-anchor.js"
     ],
+    "pre.issue.guard": [
+      "hooks/lib/batch-state.js"
+    ],
+    "pre.crawl.guard": [
+      "hooks/lib/batch-state.js"
+    ],
+    "pre.redirect.scope": [
+      "hooks/lib/batch-state.js"
+    ],
+    "pre.cleanup.gate": [
+      "hooks/lib/batch-state.js"
+    ],
+    "pre.plugin.scope": [
+      "hooks/lib/batch-state.js"
+    ],
+    "pre.edit.branch": [
+      "hooks/lib/batch-state.js"
+    ],
+    "pre.frustrated.readonly": [
+      "hooks/lib/batch-state.js"
+    ],
+    "pre.readme.standards": [
+      "hooks/lib/batch-state.js"
+    ],
+    "pre.mcp.health": [
+      "hooks/lib/batch-state.js"
+    ],
+    "pre.ask.title": [
+      "hooks/lib/batch-state.js"
+    ],
+    "pre.concept.implement-order": [
+      "hooks/lib/batch-state.js"
+    ],
+    "pre.thread.guide": [
+      "hooks/lib/batch-state.js"
+    ],
+    "pre.thread.card": [
+      "hooks/lib/batch-state.js"
+    ],
+    "pre.memory.guard": [
+      "hooks/lib/batch-state.js"
+    ],
+    "pre.strict.agent-gate": [
+      "hooks/lib/batch-state.js"
+    ],
+    "pre.agent.model": [
+      "hooks/lib/batch-state.js"
+    ],
+    "pre.agent.apicredit": [
+      "hooks/lib/batch-state.js"
+    ],
+    "pre.agent.announce": [
+      "hooks/lib/batch-state.js"
+    ],
+    "pre.ship.delegate": [
+      "hooks/lib/batch-state.js"
+    ],
+    "pre.agent.relay": [
+      "hooks/lib/batch-state.js"
+    ],
+    "pre.run.contract": [
+      "hooks/lib/batch-state.js"
+    ],
+    "pre.governor.gate": [
+      "hooks/lib/batch-state.js"
+    ],
+    "pre.waitloop.guard": [
+      "hooks/lib/batch-state.js"
+    ],
+    "pre.visible-browser.guard": [
+      "hooks/lib/batch-state.js"
+    ],
+    "pre.session.archive": [
+      "hooks/lib/batch-state.js"
+    ],
+    "pre.session.list.limit": [
+      "hooks/lib/batch-state.js"
+    ],
+    "pre.title.topic": [
+      "hooks/lib/batch-state.js"
+    ],
+    "pre.thread.session": [
+      "hooks/lib/batch-state.js"
+    ],
+    "pre.plugin.session": [
+      "hooks/lib/batch-state.js"
+    ],
+    "substop.agent.wip": [
+      "hooks/lib/batch-state.js"
+    ],
+    "substop.approval.clear": [
+      "hooks/lib/batch-state.js"
+    ],
+    "substop.agent.report": [
+      "hooks/lib/batch-state.js"
+    ],
+    "sub.plugin.root": [
+      "hooks/lib/batch-state.js"
+    ],
+    "post.cloud.wake": [
+      "hooks/lib/batch-state.js"
+    ],
+    "post.flow.completion": [
+      "hooks/lib/batch-state.js"
+    ],
+    "post.approval.clear": [
+      "hooks/lib/batch-state.js"
+    ],
+    "post.concept.gate": [
+      "hooks/lib/batch-state.js"
+    ],
+    "post.concept.title": [
+      "hooks/lib/batch-state.js"
+    ],
+    "post.claude.budget": [
+      "hooks/lib/batch-state.js"
+    ],
+    "post.agent.nudge": [
+      "hooks/lib/batch-state.js"
+    ],
+    "post.agent.savings": [
+      "hooks/lib/batch-state.js"
+    ],
+    "post.design.remind": [
+      "hooks/lib/batch-state.js"
+    ],
+    "post.api.cache": [
+      "hooks/lib/batch-state.js"
+    ],
+    "post.run.contract": [
+      "hooks/lib/batch-state.js"
+    ],
+    "post.ask.answers": [
+      "hooks/lib/batch-state.js"
+    ],
+    "post.card.answer": [
+      "hooks/lib/batch-state.js"
+    ],
+    "post.ask.title": [
+      "hooks/lib/batch-state.js"
+    ],
+    "post.cleanup.gate": [
+      "hooks/lib/batch-state.js"
+    ],
+    "post.skill.marker": [
+      "hooks/lib/batch-state.js"
+    ],
+    "post.skill.overrides": [
+      "hooks/lib/batch-state.js"
+    ],
+    "post.flow.title-mode": [
+      "hooks/lib/batch-state.js"
+    ],
+    "post.project.setup": [
+      "hooks/lib/batch-state.js"
+    ],
+    "post.governor.clear": [
+      "hooks/lib/batch-state.js"
+    ],
+    "post.worktree.enter": [
+      "hooks/lib/batch-state.js"
+    ],
+    "post.backup.routine": [
+      "hooks/lib/batch-state.js"
+    ],
+    "post.test.record": [
+      "hooks/lib/batch-state.js"
+    ],
+    "post.test.release": [
+      "hooks/lib/batch-state.js"
+    ],
     "post.secrets.inventory": [
+      "hooks/lib/batch-state.js",
       "scripts/disk-space.js",
       "scripts/secret-inventory.js",
       "scripts/wip-watch.js"
     ],
+    "post.tools.omitted": [
+      "hooks/lib/batch-state.js"
+    ],
+    "post.bash.repeatfail": [
+      "hooks/lib/batch-state.js"
+    ],
     "stop.git.sync": [
+      "hooks/lib/batch-state.js",
       "hooks/lib/git-sync-bg.js",
       "hooks/lib/git-sync-land.js",
       "hooks/lib/knowledge-anchor.js"
     ],
+    "stop.flow.browsertest": [
+      "hooks/lib/batch-state.js"
+    ],
+    "stop.agent.relay": [
+      "hooks/lib/batch-state.js"
+    ],
+    "stop.hook.hardend": [
+      "hooks/lib/batch-state.js"
+    ],
+    "stop.flow.guard": [
+      "hooks/lib/batch-state.js"
+    ],
+    "stop.guide.handoff": [
+      "hooks/lib/batch-state.js"
+    ],
+    "stop.concept.armed": [
+      "hooks/lib/batch-state.js"
+    ],
+    "stop.strict.release": [
+      "hooks/lib/batch-state.js"
+    ],
+    "stop.governor.turn": [
+      "hooks/lib/batch-state.js"
+    ],
+    "stop.mcp.reap": [
+      "hooks/lib/batch-state.js"
+    ],
+    "stop.session.autosave": [
+      "hooks/lib/batch-state.js"
+    ],
+    "prompt.flow.open-url": [
+      "hooks/lib/batch-state.js"
+    ],
+    "prompt.batch.collect": [
+      "hooks/lib/batch-state.js"
+    ],
+    "prompt.run.contract": [
+      "hooks/lib/batch-state.js"
+    ],
+    "prompt.poweroff.hint": [
+      "hooks/lib/batch-state.js"
+    ],
+    "prompt.flow.silent-turn": [
+      "hooks/lib/batch-state.js"
+    ],
+    "prompt.thread.notices": [
+      "hooks/lib/batch-state.js"
+    ],
+    "prompt.cleanup.gate": [
+      "hooks/lib/batch-state.js"
+    ],
+    "prompt.flow.title-work": [
+      "hooks/lib/batch-state.js"
+    ],
+    "prompt.knowledge.dispatch": [
+      "hooks/lib/batch-state.js"
+    ],
     "prompt.knowledge.anchor": [
+      "hooks/lib/batch-state.js",
       "hooks/lib/knowledge-anchor.js"
     ],
     "prompt.git.sync": [
+      "hooks/lib/batch-state.js",
       "hooks/lib/git-sync-bg.js",
       "hooks/lib/git-sync-land.js",
       "hooks/lib/knowledge-anchor.js",
       "hooks/lib/merge-queue.js"
     ],
+    "prompt.issue.detect": [
+      "hooks/lib/batch-state.js"
+    ],
+    "prompt.plugin.scope": [
+      "hooks/lib/batch-state.js"
+    ],
     "prompt.skill.enforce": [
+      "hooks/lib/batch-state.js",
       "scripts/lib/concept-watcher.js"
     ],
+    "prompt.skill.overrides": [
+      "hooks/lib/batch-state.js"
+    ],
+    "prompt.frustrated.detect": [
+      "hooks/lib/batch-state.js"
+    ],
+    "prompt.strict.enforce": [
+      "hooks/lib/batch-state.js"
+    ],
+    "prompt.ship.detect": [
+      "hooks/lib/batch-state.js"
+    ],
+    "prompt.flow.appstart": [
+      "hooks/lib/batch-state.js"
+    ],
+    "prompt.burn.resume": [
+      "hooks/lib/batch-state.js"
+    ],
+    "prompt.worktree.branch-guard": [
+      "hooks/lib/batch-state.js"
+    ],
+    "prompt.governor.resume": [
+      "hooks/lib/batch-state.js"
+    ],
+    "prompt.hook.hardend": [
+      "hooks/lib/batch-state.js"
+    ],
+    "prompt.cloud.wake": [
+      "hooks/lib/batch-state.js"
+    ],
     "prompt.cloud.state": [
+      "hooks/lib/batch-state.js",
       "scripts/statusline-usage.js",
       "scripts/task-queue.js"
     ]

@@ -187,6 +187,12 @@
       },
       {
         "hooks": [
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/pre-tool-use/pre.memory.guard.js\"", "timeout": 5 }
+        ],
+        "matcher": "mcp__memory__memory_write|mcp__memory__memory_append|mcp__memory__memory_str_replace|Edit|Write|MultiEdit"
+      },
+      {
+        "hooks": [
           { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/pre-tool-use/pre.strict.agent-gate.js\"" },
           { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/pre-tool-use/pre.agent.model.js\"" },
           { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/pre-tool-use/pre.agent.apicredit.js\"" },
