@@ -3,7 +3,7 @@
 // (secret never in storage), C062 (empty options), C063 (clipboard), C064
 // (visible labels). The fake-DOM suite in web-guide-overlay.test.js covers
 // the timer-driven heartbeat (C038).
-import { describe, test, expect } from "vitest";
+import { describe, test, expect, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -124,7 +124,7 @@ describe("AUD-C007: the hosting page cannot own the channel", () => {
     expect(d.configurable).toBe(false);
     expect(Object.isFrozen(a.api())).toBe(true);
     a.w.eval('window.claudeGuide = { version: "x" }; try { window.claudeGuide.wait = function () {}; } catch (e) {}');
-    expect(a.api().version).toBe("2.3.0");
+    expect(a.api().version).toBe("2.4.0");
     expect(a.api().wait.length).toBe(2);
   });
 
@@ -145,7 +145,7 @@ describe("AUD-C007: the hosting page cannot own the channel", () => {
   });
 
   test("a page-predefined same-version global yields already-injected (hostile on a fresh document)", () => {
-    const a = page({ pageScript: 'window.claudeGuide = { version: "2.3.0" };' });
+    const a = page({ pageScript: 'window.claudeGuide = { version: "2.4.0" };' });
     expect(a.result).toBe("already-injected");
     expect(a.w.document.querySelector("[id^=wg-host-]")).toBeNull();
   });
@@ -153,7 +153,7 @@ describe("AUD-C007: the hosting page cannot own the channel", () => {
   test("a page-defined configurable global of another version is replaced", () => {
     const a = page({ pageScript: 'window.claudeGuide = { version: "0.0.1", destroy: function () {} };' });
     expect(a.result).toBe("injected");
-    expect(a.api().version).toBe("2.3.0");
+    expect(a.api().version).toBe("2.4.0");
   });
 
   test("the token never reaches page-readable storage", () => {
@@ -828,6 +828,30 @@ describe("wake ping (protocol.md § Sleeping)", () => {
     a.api().setStep(STEP, TOKEN);
     btn(a, "Weiter").click();
     expect(a.shadow().textContent).not.toContain("Claude wird geweckt");
+  });
+
+  // The panel is seen from outside by its tab's title (protocol.md § Noticing that the panel is gone).
+  test("asleep, the title carries the beacon of the ping key; awake, it is the site's own again", async () => {
+    const a = page();
+    a.w.document.title = "Shop";
+    a.api().setStep(STEP, TOKEN);
+    a.api().sleep(KEY, TOKEN);
+    const title = a.w.document.title;
+    expect(title).toBe(require("./web-guide-ping.js").beaconOf(KEY) + "Shop");
+    expect(title.slice(0, 10)).toMatch(/^[\u2061-\u2064]{10}$/);
+    a.w.document.title = "(1) Shop";
+    await vi.waitFor(() => expect(a.w.document.title).toBe(title.slice(0, 10) + "(1) Shop"), { timeout: 2000 });
+    await a.api().wait(0, TOKEN);
+    expect(a.w.document.title).toBe("(1) Shop");
+  });
+
+  test("an event that needs Claude takes the beacon off, so it wakes without the ping", () => {
+    const a = page();
+    a.w.document.title = "Shop";
+    a.api().setStep(STEP, TOKEN);
+    a.api().sleep(KEY, TOKEN);
+    btn(a, "Weiter").click();
+    expect(a.w.document.title).toBe("Shop");
   });
 
   test("setStep() ends the sleep", () => {

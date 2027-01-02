@@ -191,13 +191,35 @@ click in the panel → claude-guide://ping/<key>/ → handler writes <key>.ping
   (`FriendlyAppName` on the verb; without it the dialog names
   `conhost.exe` as „Host für Konsolenfenster"). The panel says so while the
   wake is pending.
-- **Limits.** A navigation while Claude sleeps removes the panel and nobody
-  re-injects it — the user then writes „weiter" in the chat (the paused path). While the
-  open step leaves the site, `listen --check` wakes Claude for five looks at the tab within about
-  77 minutes (recovery.md § Looking after a step elsewhere), so a finished payment or a closed
-  tab is noticed without a click.
-  An app restart kills the listener: same fallback. No handler on macOS/Linux:
-  there the guide pauses as before.
+- **Limits.** While the open step is on another site, `listen --check` wakes Claude for
+  looks at the tab at growing intervals (recovery.md § Looking after a step elsewhere).
+  An app restart kills the listener: the user writes „weiter" in the chat. No handler on
+  macOS/Linux: there the guide pauses, and nobody notices a lost panel.
+
+### Noticing that the panel is gone (2.4.0)
+
+A reload, another page or a closed tab takes the panel away, and nothing in the page can
+say so: Edge launches the ping only from a gesture, and the extension cannot run code in new
+documents. So the panel leaves a sign that is readable from outside. While it sleeps, the
+tab's title starts with ten invisible characters (the beacon, made from the first five hex
+digits of the ping key; zero width, default-ignorable). `listen --guide` starts
+`web-guide-tabs.ps1`, which reads the titles of Edge's windows every 2 s, and the tab strip
+(UI Automation) only when no window title has the beacon: after a change, else every 30 s.
+It prints one letter per look, never a title, and never enters a web page. No model call
+until the panel is really gone: then `GONE` (exit 6).
+
+- Gone = missed twice in a row after it was seen once. A background tab still counts as
+  there, so changing tabs wakes nobody. Checked in Edge 159, 2027-01-02: reload, link, other
+  site and closed tab were noticed after 3–4 s, in a background tab within about 30 s.
+- The panel puts the beacon back when the site rewrites its title (a counter, also in a
+  background tab).
+- **The panel can call this way too:** for an event that needs Claude it takes the beacon off.
+  That works without a gesture (the page proved the step that comes before one of Claude's) and
+  before the user has allowed the ping in Edge.
+- Tab strip unreadable for 60 s → `GONE` once; the panel never seen for 5 min → `CHECK`. Five
+  `GONE` within 10 minutes → no more watching for that while: the page throws the panel out, and every
+  wake costs a turn.
+- Cost while asleep: one PowerShell process with about 70 MB and next to no CPU.
 
 ## Roles
 
@@ -438,7 +460,7 @@ forever — it always gets a definitive (if unobserved) resolution.
 ### State
 
 ```json
-{ "version": "2.3.0", "working": false, "paused": false, "stepId": "3", "collapsed": false, "edgeTab": false, "queued": 0, "url": "https://…", "pendingWaiter": false, "lastDeliveredId": null, "lastDeliveredStepId": null, "sent": false, "sleeping": false, "destroyed": false }
+{ "version": "2.4.0", "working": false, "paused": false, "stepId": "3", "collapsed": false, "edgeTab": false, "queued": 0, "url": "https://…", "pendingWaiter": false, "lastDeliveredId": null, "lastDeliveredStepId": null, "sent": false, "sleeping": false, "destroyed": false }
 ```
 
 `pendingWaiter` is `true` while a `wait()` call is currently armed (waiting
@@ -484,7 +506,8 @@ no icons.
 Storage is page-writable and therefore untrusted: the overlay validates the
 shape of everything it restores (numbers for `pos`, the Step schema for
 `step`, known `input.type`, `options` a string array), ignores a saved step
-older than 30 minutes, and never lets a corrupt entry throw before
+older than 30 minutes (26 hours when it belongs to the route of this very guide, same `rev`: a
+sleeping guide must not start over at step 1), and never lets a corrupt entry throw before
 `window.claudeGuide` exists — a broken entry is dropped, never a brick.
 
 The overlay uses a **closed** shadow root on a host with a random id, so
@@ -542,7 +565,10 @@ project's `.env` without being pasted into chat. Rules:
 Every reload or redirect drops the overlay — it lives only in the page's JS
 context, and none of the allowed tools can register a script for new documents.
 On the same origin the next poll of the chain mounts it again from
-`sessionStorage`; another origin needs LOAD (recovery.md § Another origin).
+`sessionStorage`; another origin needs LOAD (recovery.md § Another origin). A site that empties
+its storage before the page changes (signing out often does) does not get rid of it: the panel
+puts its source and its state back while the page is being left. Nobody polls because the guide
+sleeps → § Noticing that the panel is gone.
 
 ## Not ending the turn mid-loop (#526)
 

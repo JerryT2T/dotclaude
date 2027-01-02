@@ -177,6 +177,7 @@ The listener's task notification is the wake:
 | Listener ends with | Action |
 |--------------------|--------|
 | `PING <key>` (exit 0) | The user clicked. § Resuming in a new turn — `guide active` disarms the key, the first poll hands the click over. |
+| `GONE <key>` (exit 6) | The panel vanished from its tab, or it calls without a click: § Panel gone while asleep. |
 | `CHECK <key>` (exit 5) | Time for one look at the tab: § Looking after a step elsewhere. |
 | `DISARMED <key>` (exit 4) | The guide was resumed another way (a chat message, a pause, the end). Answer nothing. |
 | `TIMEOUT <key>` (exit 3, 24 h) | Step 7 · paused. |
@@ -185,14 +186,32 @@ The listener's task notification is the wake:
 A chat message from the user while the guide sleeps resumes it the normal way
 (§ Resuming); its `guide active` disarms the listener. The first wake on a new
 site makes Edge ask whether „Claude Webguide" may open — the panel tells the
-user to click „Öffnen". A navigation while Claude sleeps removes the panel
-(nobody re-injects it); the user then writes „weiter" in the chat, or the look below finds it.
+user to click „Öffnen".
+
+### Panel gone while asleep
+
+The user reloaded, went to another page or closed the tab. They wait for nothing and wrote
+nothing: bring the panel back without a word in the chat.
+
+1. `tabs_context_mcp`. The tab is gone → the row „The tab is gone" below.
+2. The address is one Claude may not touch (a payment or bank page, a login provider, claude.ai
+   Settings / Customize / Plugins), or the open step is done on that other site: nothing is loaded
+   there and nothing read. Go on with § Looking after a step elsewhere, `--check 2`.
+3. Otherwise `W guide active` and LISTEN. On the same site its first poll mounts the panel at the
+   step it had, and hands over what the user did meanwhile. `… is not a function` → another
+   origin: LOAD there only if it is a page of the route (§ Another origin), else as in 2.
+4. An event, a page change or a step proven → the loop goes on as usual (SKILL.md 5). One chain
+   with nothing new → sleep again at once (1 to 3 above), not after 10 min, and end the turn without text.
+   In a step with `why: "payment"`, `"code"` or `"secret"`, and when the turn had ended for a question
+   in the chat: only the first poll of LISTEN, then sleep again.
 
 ### Looking after a step elsewhere (#1476)
 
 A payment or a login on another site takes the panel away, and a closed tab says nothing: no
 click can wake Claude when the user is done. So the sleeping guide looks by itself, at growing
-intervals: `--check 2`, then 5, 10, 20, 40, then a last `listen` without `--check` (24 h).
+intervals: `--check 2`, then 5, 10, 20, 40, then a last `listen` with
+`--no-watch` and without `--check` (24 h; without the flag it would ask for a look every 5 min, because
+it sees no panel).
 
 On `CHECK`: one `tabs_context_mcp`, and with the tab there one `javascript_tool` call that
 returns only `location.href` and whether the step's `expect` text is on the page. No screenshot
@@ -203,9 +222,11 @@ takes the sleep back.
 |---|---|
 | The `expect` of the open step is met | The step is done: `W guide active`, go on with the route (panel gone → `W plan` and LOAD), or Step 6 when it was the last one. |
 | The tab is gone | A possible finish, **not** § Tab lost mid-guide: open no new tab. Check the result where that is possible without the user (the order list of the shop, a mail connector the session already has), then report „fertig", or „wahrscheinlich fertig, bestätigen konnte ich es nicht" with what would show it. `W guide clear`. |
+| Back on the guide's own site, no panel there | § Panel gone while asleep, 3. |
 | Neither | The user is still at it. Say nothing: `W payload sleep` (keeps the marker fresh, its output is not pasted), `listen --guide --hours 24 --check <next interval>` in the background, end the turn with no text. |
 
-After the last look a finish is only noticed through a click or a chat message.
+After the last look a finish is only noticed through a click or a chat message. The title watch
+does not help here: there is no panel whose disappearance it could see.
 
 ## Resuming in a new turn (also after compaction or a restart)
 

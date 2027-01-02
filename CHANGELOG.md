@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.475.0] — 2027-01-02
+
+### Added
+- Web guide: when a reload or another page takes the panel away while Claude sleeps, Claude notices it by itself and puts the panel back. No extra browser extension, and waiting uses no tokens. Payment, bank and foreign login pages stay untouched.
+
+### Fixed
+- Web guide: after more than 30 minutes of sleep, a reload no longer starts the guide over at step 1.
+- Web guide: a site that empties its storage when you sign out no longer loses the panel.
+
 ## [0.474.0] — 2027-01-02
 
 ### Changed

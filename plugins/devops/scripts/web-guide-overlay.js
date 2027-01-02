@@ -1,6 +1,6 @@
 /**
  * @script web-guide-overlay
- * @version 2.3.0
+ * @version 2.4.0
  * @plugin devops
  * @description In-page overlay for /auto-guide. Injected verbatim via the
  *   Claude-in-Chrome javascript_tool into a third-party page. Renders a
@@ -27,7 +27,7 @@
   var nativeObjectCreate = Object.create;
   var nativeDefineProperty = Object.defineProperty;
 
-  var VERSION = "2.3.0";
+  var VERSION = "2.4.0";
   // AUD-C007: per-guide channel token, substituted by `web-guide.js payload
   // inject` (32 hex chars). setStep()/wait() must pass it and every event
   // echoes it, so a page script can neither push steps nor steal events.
@@ -82,6 +82,11 @@
   var POS_STORAGE_KEY = "__wg.pos";
   var QUEUE_STORAGE_KEY = "__wg.queue";
   var STEP_TTL_MS = 30 * 60 * 1000;
+  // The route of this very guide (same rev): as long as a guide may sleep.
+  var ROUTE_TTL_MS = 26 * 3600 * 1000;
+  // The stored source of this panel. A site that empties its storage (signing out often
+  // does) would take the panel away for good, so onLeave() puts it back.
+  var SOURCE_KEY = "wgS", source = null;
   // AUD-C038 / #530: raised from 10s — javascript_tool round trips routinely
   // take 10-20s between polls, which made the old threshold fire during
   // Claude's normal gaps. 45s stays well under the 90s "delivered but no
@@ -100,6 +105,11 @@
   var PING_KEY_RE = /^[0-9a-f]{32}$/;
   var PING_GRACE_MS = 60000;
   var pingKey = null, sleeping = false, pingedAt = 0;
+  // Beacon (protocol.md § Noticing that the panel is gone): while Claude sleeps the tab's
+  // title starts with ten invisible characters made from the ping key. A local process
+  // reads them off Edge's tab titles; a new document does not have them.
+  var beacon = "", shownBeacon = "", titleWatch = null, titleAt = 0, titleTimer = null;
+  var TITLE_GAP_MS = 250; // never fight a site's own title faster than this
 
   var currentStep = null, collapsed = true, edgeTab = false, pos = { right: 24, bottom: 24 };
   var eventQueue = [], pendingWaiter = null, abortConfirm = false;
@@ -263,7 +273,7 @@
     try {
       var saved = JSON.parse(sessionStorage.getItem(STORAGE_KEY) || "null");
       if (saved && typeof saved === "object") {
-        if (saved.step && typeof saved.ts === "number" && Date.now() - saved.ts <= STEP_TTL_MS) {
+        if (saved.step && typeof saved.ts === "number" && Date.now() - saved.ts <= (BOOT.rev && saved.rev === BOOT.rev ? ROUTE_TTL_MS : STEP_TTL_MS)) {
           var sanitized = sanitizeStep(saved.step);
           if (sanitized) currentStep = sanitized;
           // The stored route carries Claude's later corrections. It only counts
@@ -1106,12 +1116,53 @@
   function markTitle(away) {
     if (attention && !document.hidden && document.hasFocus()) attention = false;
     var mark = attention ? TITLE_YOU : away || "";
+    paintTitle(mark);
+  }
+  function paintTitle(mark) {
     var title = String(document.title ?? "");
+    if (shownBeacon && title.indexOf(shownBeacon) === 0) title = title.slice(shownBeacon.length);
+    var show = mark;
     if (titleMark && title.indexOf(titleMark) === 0) title = title.slice(titleMark.length).replace(/^ ·\s*/, "");
-    else if (mark === titleMark) return;
+    else if (mark === titleMark) show = ""; // the site replaced it: not put back until it changes
     titleMark = mark;
-    var want = mark ? mark + " · " + title : title;
+    shownBeacon = beacon;
+    var want = beacon + (show ? show + " · " + title : title);
     if (document.title !== want) document.title = want;
+  }
+  // Same characters in web-guide-ping.js (beaconOf).
+  function beaconOf(key) {
+    return key.slice(0, 5).split("").map((c) => {
+      var d = parseInt(c, 16);
+      return String.fromCharCode(0x2061 + (d >> 2), 0x2061 + (d & 3));
+    }).join("");
+  }
+  // A site that writes its title anew (an unread counter) must not look like a lost panel,
+  // also in a background tab, where watch() does not run often enough.
+  function keepBeacon() {
+    if (!beacon || titleTimer || String(document.title ?? "").indexOf(beacon) === 0) return;
+    var wait = titleAt + TITLE_GAP_MS - Date.now();
+    if (wait > 0) {
+      titleTimer = setTimeout(() => { titleTimer = null; keepBeacon(); }, wait);
+      return;
+    }
+    titleAt = Date.now();
+    paintTitle(titleMark);
+  }
+  function setBeacon(text) {
+    if (beacon === text) return;
+    beacon = text;
+    clearTimeout(titleTimer);
+    titleTimer = null;
+    if (titleWatch) titleWatch.disconnect();
+    titleWatch = null;
+    paintTitle(titleMark);
+    if (!text || !document.head || typeof window.MutationObserver !== "function") return;
+    titleWatch = new window.MutationObserver(keepBeacon);
+    titleWatch.observe(document.head, { childList: true, subtree: true, characterData: true });
+  }
+  function setAsleep(on) {
+    sleeping = on;
+    setBeacon(on ? beaconOf(pingKey) : "");
   }
 
   // A frame around the control the step names, so nobody has to search for it.
@@ -1454,7 +1505,12 @@
     noListenerAtClick = noListenerNow();
     eventQueue.push(event);
     saveQueue();
-    if (sleeping && pingKey && !listenerLive()) firePing();
+    if (sleeping && pingKey && !listenerLive()) {
+      // Taking the beacon off wakes Claude too: without a gesture (the page itself proved
+      // the step) and before the person has allowed the ping in Edge.
+      if (!event.quiet) setBeacon("");
+      firePing();
+    }
     // Hand off to the current pendingWaiter only while it is young enough to
     // plausibly still be alive. Once it has plausibly already exceeded the
     // CDP eval's hard limit, resolving it here would drop the event into a
@@ -2425,8 +2481,22 @@
     if (e.relatedTarget === host) e.stopPropagation();
   }
 
+  function readSource() {
+    try {
+      source = sessionStorage.getItem(SOURCE_KEY) || source;
+    } catch { /* storage blocked: nothing to keep */ }
+  }
+  function keepSource() {
+    try {
+      if (!plan || !source || sessionStorage.getItem(SOURCE_KEY)) return;
+      sessionStorage.setItem(SOURCE_KEY, source);
+      saveState();
+      saveQueue();
+    } catch { /* storage blocked or full: the page change goes on */ }
+  }
   function onLeave() {
     leavingAt = Date.now();
+    keepSource();
     if (inWork()) tickWork();
     if (!pendingWaiter || !pendingWaiter.poll) return;
     var waiter = pendingWaiter;
@@ -2618,7 +2688,8 @@
       planRev = String(rev || "");
       planPos = maxPos = p;
       askPending = doneNotice = "";
-      sleeping = false;
+      setAsleep(false);
+      readSource();
       noteUnmet(pageText());
       showPos(p);
       watch();
@@ -2719,7 +2790,8 @@
     // out, the rest of the chain returns at once.
     poll: function (ms, token, ack, n) {
       if (!authorized(token)) return Promise.resolve('{"type":"bad-token"}');
-      noListenerAtClick = sleeping = awaitingResponse = false;
+      noListenerAtClick = awaitingResponse = false;
+      setAsleep(false);
       pingedAt = 0;
       lastPoll = lastTouch = Date.now();
       if (pendingWaiter) {
@@ -2797,7 +2869,7 @@
       contentUpdated = !isNewStep && !clickAgain && !sameStepContent(step, currentStep);
       if (clickAgain || contentUpdated) sentFlag = false;
       awaitingResponse = false; // Claude just sent us something — it isn't waiting any more
-      sleeping = false;
+      setAsleep(false);
       pingedAt = 0;
       handOver(currentStep, step);
       currentStep = step;
@@ -2828,7 +2900,7 @@
       // wait() nor receives an event.
       if (!authorized(token)) return Promise.resolve({ type: "bad-token" });
       noListenerAtClick = false;
-      sleeping = false; // any wait(), the drain included, means Claude is awake
+      setAsleep(false); // any wait(), the drain included, means Claude is awake
       pingedAt = 0;
       lastPoll = Date.now(); // #513: heartbeat — every wait() records a poll.
       awaitingResponse = false; // #530: a new poll means Claude is listening again
@@ -2902,7 +2974,7 @@
       if (!authorized(token)) return "bad-token";
       if (typeof key !== "string" || !PING_KEY_RE.test(key)) return "bad-key";
       pingKey = key;
-      sleeping = true;
+      setAsleep(true);
       pingedAt = 0;
       return "ok";
     },
@@ -2972,6 +3044,7 @@
       recap = null;
       recapUntil = 0;
       attention = paused = false;
+      setAsleep(false);
       markTitle();
       tookMs = tookPlan = 0;
       takenOver = false;
@@ -2982,8 +3055,7 @@
       currentStep = null;
       eventQueue = [];
       destroyed = true;
-      sleeping = false;
-      pingKey = null;
+      source = pingKey = null;
       pingedAt = 0;
       sentFlag = false;
       contentUpdated = false;
@@ -2992,7 +3064,7 @@
       savedChecklist = [];
       try {
         sessionStorage.removeItem(STORAGE_KEY);
-        sessionStorage.removeItem("wgS"); // the stored panel source (web-guide.js LOADER)
+        sessionStorage.removeItem(SOURCE_KEY); // the stored panel source (web-guide.js LOADER)
       } catch {}
       try {
         sessionStorage.removeItem(QUEUE_STORAGE_KEY);
@@ -3016,6 +3088,7 @@
   }
   mount();
 
+  readSource();
   try {
     loadState();
     loadQueue();

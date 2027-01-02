@@ -59,7 +59,17 @@ test("a sleeping guide looks after a step that left the site", () => {
   const look = part(recovery, "### Looking after a step elsewhere", "## Resuming");
   expect(look).toMatch(/tab is gone[\s\S]*open no new tab[\s\S]*guide clear/);
   expect(look).toMatch(/No screenshot/);
+  expect(look).toMatch(/a last `listen` with\s+`--no-watch`/); // else a look every 5 min for a day
   expect(look).toMatch(/Never `W guide active` for a look/);
+});
+
+// 2027-01-02: a reload took the panel away while Claude slept, and only „weiter" in the chat brought it back.
+test("a sleeping guide puts a vanished panel back by itself", () => {
+  expect(part(recovery, "## Sleeping", "### Panel gone")).toMatch(/`GONE <key>` \(exit 6\)[^\n]*§ Panel gone while asleep/);
+  const gone = part(recovery, "### Panel gone while asleep", "### Looking after");
+  expect(gone).toMatch(/may not touch \(a payment or bank page[\s\S]*nothing is loaded\s+there and nothing read/);
+  expect(gone).toMatch(/`W guide active` and LISTEN/);
+  expect(gone).toMatch(/sleep again at once/);
 });
 
 // #1475: nobody has to ask for the voucher search.

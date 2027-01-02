@@ -3,6 +3,7 @@ import { spawn } from "child_process";
 import fs from "fs";
 import os from "os";
 import path from "path";
+import { EventEmitter } from "events";
 
 // Spike 2026-11-15 (protocol.md § Spike): the wake ping must only ever drop a
 // marker for an armed 32-hex key, and `listen` must exit on that marker.
@@ -79,4 +80,60 @@ describe("web-guide-ping", () => {
     expect(code).toBe(4);
     expect(out.trim()).toBe(`DISARMED ${KEY}`);
   }, 15000);
+});
+
+// protocol.md § Noticing that the panel is gone
+describe("the title watch of a sleeping guide", () => {
+  const run = (letters, judge = ping.tabJudge()) => letters.split("").map((l) => judge(l) || "-").join(" ");
+
+  test("gone = seen once, then missed twice in a row", () => {
+    expect(run("TNN")).toBe("seen - gone");
+    expect(run("BXX")).toBe("seen - gone");
+    expect(run("TNBNTN")).toBe("seen - seen - seen -"); // a tab change, a slow page
+    expect(run("NNXXUU")).toBe("- - - - - -"); // never seen: nothing to miss
+  });
+
+  test("an unreadable tab strip counts only after a minute", () => {
+    const judge = ping.tabJudge();
+    judge("T", 0);
+    expect(judge("U", 1000)).toBe("");
+    expect(judge("U", 40000)).toBe("");
+    expect(judge("U", 61001)).toBe("gone");
+  });
+
+  test("the watcher gets five digits of the key, and its letters may arrive in pieces", () => {
+    const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), kill: () => {} });
+    const calls = [];
+    let args;
+    ping.watchTabs(KEY, { onSeen: () => calls.push("seen"), onGone: () => calls.push("gone"), onEnd: () => calls.push("end") },
+      (_exe, a) => { args = a; return child; });
+    expect(args.join(" ")).toContain("-Beacon 01234 ");
+    expect(args.join(" ")).not.toContain(KEY);
+    for (const d of ["T\r", "\nN\r\n", "N\r\n"]) child.stdout.emit("data", d);
+    child.emit("exit");
+    expect(calls).toEqual(["seen", "gone", "end"]);
+  });
+
+  test("a page that keeps throwing the panel out stops the watching for a while", () => {
+    const now = Date.now();
+    for (let i = 0; i < 5; i++) {
+      expect(ping.goneTooOften(KEY, now)).toBe(false);
+      ping.goneLog(KEY, now, true);
+    }
+    expect(ping.goneTooOften(KEY, now)).toBe(true);
+    expect(ping.goneTooOften("f".repeat(32), now)).toBe(false);
+    expect(ping.goneTooOften(KEY, now + 11 * 60000)).toBe(false);
+  });
+
+  test.runIf(process.platform === "win32")("the real script answers with a letter and ends with its parent", async () => {
+    const holder = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"]);
+    const exe = path.join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+    const child = spawn(exe, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path.join(__dirname, "web-guide-tabs.ps1"),
+      "-Beacon", "01234", "-ParentPid", String(holder.pid), "-TickMs", "200"], { windowsHide: true });
+    const first = await new Promise((r) => { child.stdout.once("data", (d) => r(String(d).trim()[0])); child.once("exit", () => r("exit")); });
+    expect("NUX").toContain(first);
+    const ended = new Promise((r) => child.once("exit", r));
+    holder.kill();
+    expect(await ended).toBe(0);
+  }, 45000);
 });
