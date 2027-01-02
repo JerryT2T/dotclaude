@@ -2484,7 +2484,7 @@
   function readSource() {
     try {
       source = sessionStorage.getItem(SOURCE_KEY) || source;
-    } catch {}
+    } catch { /* storage blocked: nothing to keep */ }
   }
   function keepSource() {
     try {
@@ -2492,7 +2492,7 @@
       sessionStorage.setItem(SOURCE_KEY, source);
       saveState();
       saveQueue();
-    } catch {}
+    } catch { /* storage blocked or full: the page change goes on */ }
   }
   function onLeave() {
     leavingAt = Date.now();
