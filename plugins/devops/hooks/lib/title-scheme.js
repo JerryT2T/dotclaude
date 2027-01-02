@@ -214,9 +214,10 @@ const LEGACY_STATES = Object.freeze({
 /** `cta.activity` of an aborted card → its named abort state. */
 const ABORT_ACTIVITIES = Object.freeze(['ship', 'promote', 'test', 'concept', 'batch', 'analysis', 'agents']);
 
-/** `pause.reason` → paused state id; `user` and anything unknown → paused-user. */
+/** `pause.reason` → paused state id; `user` and anything unknown → paused-user. `thread`: the rest runs in another thread, nobody waits for the person → ⏳ Linked (#1479). */
 function pausedState(reason) {
   const r = String(reason ?? '').trim().toLowerCase();
+  if (r === 'thread') return 'linked';
   return STATES['paused-' + r] && r !== 'user' ? 'paused-' + r : 'paused-user';
 }
 

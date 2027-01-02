@@ -26,7 +26,7 @@ const { isCloud } = require('../hooks/lib/environment');
 const { lost } = require('../hooks/lib/cloud-profile');
 
 /** Cloud container: the global settings that have a place that survives (key in the repo's cloud profile). */
-const CLOUD_KEYS = { 'threadLocation.default': 'threadLocation', 'threadEffort.mode': 'threadEffort' };
+const CLOUD_KEYS = { 'threadLocation.default': 'threadLocation', 'threadEffort.mode': 'threadEffort', 'concept.place': 'conceptPlace' };
 
 function cloudStore(key, value, args) {
   if (!CLOUD_KEYS[key] || args.scope !== 'global') fail(lost(`${key} (${args.scope})`));

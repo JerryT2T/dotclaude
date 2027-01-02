@@ -143,6 +143,11 @@ export function withStatus(title: string | null | undefined, glyph: string): str
   return `${m[1] || ''}${glyph}${m[3]}${m[4]}`
 }
 
+/** `⏳ ➜ 🔗 X`: the thread's own part is done, the rest runs in another one (#1479). That head stays when the turn ends. */
+export function waitsForThread(title: string | null | undefined): boolean {
+  return /^(🔗\s+)?⏳\s*➜\s*🔗\s/u.test(title || '')
+}
+
 export function statusOf(title: string | null | undefined): string | null {
   return HEAD_RE.exec(title || '')?.[2] ?? null
 }
@@ -253,7 +258,18 @@ export async function recordThreadTitle($: EngineInterface, title: string): Prom
   }
 }
 
+/** The hooks found that the thread list ignores this session's titles (hooks/lib/project-thread.js `titleDeaf`, #1497). */
+async function titleDeaf($: EngineInterface): Promise<boolean> {
+  try {
+    const file = threadTitleFile(await homeDir($), await $.session.id()).replace('/thread-title-', '/thread-deaf-')
+    return Boolean(await $.fs.read(file))
+  } catch {
+    return false
+  }
+}
+
 export async function renameThread($: EngineInterface, title: string): Promise<boolean> {
+  if (await titleDeaf($)) return false
   const ok = await callThread($, 'rename_thread', { title })
   if (ok) await recordThreadTitle($, title)
   return ok

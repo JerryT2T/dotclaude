@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.473.0] — 2027-01-02
+
+### Added
+- devops asks before it changes your own files (Claude settings, .gitignore). "Show devops changes" lists what it wrote and takes it back (#1488).
+- You choose where a concept page from a project thread opens: on claude.ai or on your computer (#1482).
+- A session lists the processes it left running and ends them when its work is done (#1484).
+- Two sessions in one folder can collect prompts at the same time; each keeps its own notes (#1492).
+- A weekly burn target can be a hard upper limit, and the run says what the target means (#1491).
+- devops Home: the PC cost card lists the parts under the state they belong to and says why a value is missing (#1500).
+- A rule about devops behaviour is held back once before it lands in the memory of one project; it belongs in an issue (#1480, #1481).
+
+### Changed
+- Desktop notices wait while a game has priority and come as one notice afterwards (#1489).
+- Loosening a rule, starting a program for you and permanent system changes are asked once, as a numbered message (#1493).
+
+### Fixed
+- The PC stays on while an autonomous run still works, and somebody who is back is asked first (#1487).
+- The test run of a ship is slowed down at most, never paused, and the ship says when it is held back (#1503).
+- An open game launcher no longer counts as a running game (#1483).
+- Project threads: the title shows the working state again after a note, a skipped rename is caught up, a thread whose rest runs elsewhere shows that it waits, and a thread no longer ends silently while its work still runs (#1479, #1497, #1498, #1501, #1502).
+- Web guide: a finished or closed tab is noticed while the guide sleeps (#1476).
+- Ship: the default branch is read from the remote when the clone does not know it, and a cloud session pauses no workflows (#1485, #1486).
+- The link of a private concept page stays out of public repos (#1490).
+
 ## [0.472.1] — 2027-01-02
 
 ### Fixed

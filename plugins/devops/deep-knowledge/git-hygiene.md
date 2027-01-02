@@ -82,7 +82,7 @@ Commit message format and granularity: [commit-conventions.md](commit-convention
 See [merge-safety.md](merge-safety.md) for full details on preventing silent overwrites.
 
 - **Rebase before merge** — mandatory when base has diverged (enforced by `ship_release`)
-- **diff3 conflict style** — required for all developers (`git config merge.conflictstyle diff3`)
+- **diff3 conflict style** — recommended for all developers (`git config merge.conflictstyle diff3`); devops uses it for its own merges and never writes it into a repo's config (#1488)
 - **No auto-resolve** — `git-sync.js` never uses `--ours`; conflicts abort and warn
 
 ## Session-worktree hygiene

@@ -72,7 +72,7 @@ import { clampText, clampEllipsis } from "./lib/soft-limits.js";
 import { mdHardBreaks, mdText } from "./lib/card-markdown.js";
 import { summarizeShip, shipDurationTest } from "./ship/lib/ship-timings.js";
 import { CARD_VARIANTS, coerceCardInput, validateCardInput, formatIssues, unknownCardKeys } from "./lib/card-input.js";
-import { batchGuide, conceptCloseoutOnly, conceptUrl, readBatch, readRunContractLine, sameProjectRoot, titlePrefixFor, titleInstruction, demandedTitle, currentSessionTitle, isLinkedSub, burnPhaseOf, burnTitlePrefix, titleStateForKey, hasMandatoryStep, onlyTasksPending, isLocalDone, TITLE_SCHEME, projectThreadMode, currentThreadTitle, threadTitleInstruction, coordinatorSession, coordinatorStatusInstruction } from "./lib/mode-state.js";
+import { batchGuide, conceptCloseoutOnly, conceptUrl, readBatch, readRunContractLine, sameProjectRoot, titlePrefixFor, titleInstruction, demandedTitle, currentSessionTitle, isLinkedSub, burnPhaseOf, burnTitlePrefix, titleStateForKey, hasMandatoryStep, onlyTasksPending, isLocalDone, TITLE_SCHEME, projectThreadMode, currentThreadTitle, threadTitleDeaf, threadTitleInstruction, coordinatorSession, coordinatorStatusInstruction } from "./lib/mode-state.js";
 import { staleServerLine } from "./lib/server-version.js";
 import { GUIDE_HANDOFF_BUTTON, canMinimize, cardDataBlock, conceptOpenButton, continueLocalButton, cardWidgetInstruction, isDesktopSession, modelButtons, safeSessionId, sessionOpenButton, threadCardWidget, THREAD_WIDGET_TOOL, warmCardClient, writeCardWidgetFile } from "./lib/card-widget.js";
 import { bandCarriesCard, writeBandCard } from "./lib/band-marker.js";
@@ -1531,6 +1531,7 @@ const HEADINGS = {
       restart: 'Claude Code neu starten',
       reboot: 'PC neu starten',
       'usage-reset': 'weiter nach dem Limit-Reset' + (c.resetAt ? ` (${c.resetAt})` : ''),
+      thread: 'der Rest läuft in einem anderen Thread',
     })[c.pauseReason] || 'weiter, wann du willst',
     pending: (c) => `noch nicht fertig — ${c.what}`,
     concept: (c) => c.what,
@@ -1581,6 +1582,7 @@ const HEADINGS = {
       restart: 'restart Claude Code',
       reboot: 'restart the PC',
       'usage-reset': 'continue after the limit reset' + (c.resetAt ? ` (${c.resetAt})` : ''),
+      thread: 'the rest runs in another thread',
     })[c.pauseReason] || 'pick it up whenever you like',
     pending: (c) => `not done yet — ${c.what}`,
     concept: (c) => c.what,
@@ -2195,11 +2197,13 @@ function pausedResumeLine(pause, lang) {
   const at = pause && pause.resetAt;
   if (lang === 'en') {
     if (reason === 'restart') return 'Restart Claude Code, then write here to continue.';
+    if (reason === 'thread') return 'Nothing for you to do here: this thread waits for the other one.';
     if (reason === 'reboot') return 'Restart the PC, then open this session and write here to continue.';
     if (reason === 'usage-reset') return (at ? `After the limit resets at ${at}` : 'After the limit resets') + ', write here to continue.';
     return 'Write here to continue.';
   }
   if (reason === 'restart') return 'Claude Code neu starten, dann hier schreiben, um weiterzumachen.';
+  if (reason === 'thread') return 'Für dich ist hier nichts zu tun: dieser Thread wartet auf den anderen.';
   if (reason === 'reboot') return 'PC neu starten, dann diese Session öffnen und hier schreiben, um weiterzumachen.';
   if (reason === 'usage-reset') return (at ? `Nach dem Limit-Reset um ${at}` : 'Nach dem Limit-Reset') + ' hier schreiben, um weiterzumachen.';
   return 'Schreib hier, um weiterzumachen.';
@@ -2977,6 +2981,7 @@ function sessionTitleNote(params) {
   if (isThreadCard(params)) {
     const threadTitle = currentThreadTitle(params.session_id, params.cwd);
     recordDemandedTitle(params.session_id, null);
+    if (threadTitleDeaf(params.session_id, params.cwd)) return "";
     const threadPrefix = titlePrefixFor(params, { hasPending, hasConcept, outcome: outcomeTitlePrefix, current: threadTitle });
     return threadTitleInstruction(
       burnPhaseOf(params) === 'running' ? burnTitlePrefix(threadPrefix) : threadPrefix,
@@ -3772,7 +3777,7 @@ server.registerTool(
       "test-minimal = user started the app via prompt, no edits yet; ready = code/doc changes (>=1 edit), no app — also when implementation was handed to agents still running (+ pending); " +
       "finished unshipped commits in a linked side session = ready + open {text, reply: \"ship\"}, never analysis; " +
       "analysis = nothing changed ANYWHERE (answer/investigation only; never for work outside the repo, delegated work or a mode activation); " +
-      "paused = the user pauses to continue later OR the next step is a Claude Code restart / reboot / usage-limit reset (pass pause:{reason:\"restart\"|\"reboot\"|\"usage-reset\"}); " +
+      "paused = the user pauses to continue later OR the next step is a Claude Code restart / reboot / usage-limit reset (pass pause:{reason:\"restart\"|\"reboot\"|\"usage-reset\"}) OR this project thread's own part is done and the rest runs in another thread (pause:{reason:\"thread\"}); " +
       "fallback = work outside the repo with no repo diff (DB op, deploy, data migration, settings change) or unsure — never for a page the user should open and try (that is test + `preview`). A mode activation (batch, concept) uses its override, never analysis. " +
       "POINT LENGTH: decision first, detail into `answer`; a longer point is refused once, the retry clamps it with “…”. " +
       "BAND: when the mod band carries this session's card (no Remote Control) the CARD WIDGET shrinks to the answer + one heading line and the result adds a [CARD DATA] block — never output it, never pass it to the widget. " +
@@ -3925,7 +3930,7 @@ server.registerTool(
       pause: z.preprocess(
         v => typeof v === 'string' ? tryParse(v) : v,
         z.object({
-          reason: z.enum(["restart", "reboot", "usage-reset", "user"]).optional().describe("What unblocks the work: restart Claude Code (new plugin/MCP version, settings change) · reboot the machine · wait for usage-limit reset · 'user' (default) = user paused it."),
+          reason: z.enum(["restart", "reboot", "usage-reset", "user", "thread"]).optional().describe("What unblocks the work: restart Claude Code (new plugin/MCP version, settings change) · reboot the machine · wait for usage-limit reset · 'thread' = another project thread does the rest, the person has nothing to do · 'user' (default) = user paused it."),
           resetAt: z.string().optional().describe("usage-reset only: when the limit resets, as the user reads it ('23:40', 'Mo 09:00')."),
         }).optional(),
       ).describe("paused variant only: why the work stops (#583). Omit for a plain user pause."),

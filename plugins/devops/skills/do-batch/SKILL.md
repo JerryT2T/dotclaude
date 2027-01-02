@@ -117,7 +117,7 @@ anything beyond the route word (Step 1), file it now — after `activate`, befor
 the confirmation:
 
 ```bash
-node -e "require('{PLUGIN_ROOT}/hooks/lib/batch-state.js').appendNote(process.cwd(), require('fs').readFileSync(0, 'utf8'))" <<'NOTE'
+node -e "require('{PLUGIN_ROOT}/hooks/lib/batch-state.js').appendNote(process.cwd(), require('fs').readFileSync(0, 'utf8'), undefined, { sessionId: process.env.CLAUDE_CODE_SESSION_ID })" <<'NOTE'
 <text>
 NOTE
 ```

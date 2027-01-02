@@ -167,7 +167,8 @@ virtualized registry, which Edge never reads (no PowerShell tool → Bash).
 2. Start the listener with the Bash tool and `run_in_background: true`:
    `node "{PLUGIN_ROOT}/scripts/web-guide-ping.js" listen --guide --hours 24`
    (from the project directory, like every `W` call — it reads the key from
-   the guide marker).
+   the guide marker). Does the user's open step leave the site (a payment, a login or an
+   `expect.url` on another host)? Then add `--check 2`: § Looking after a step elsewhere.
 3. End the turn with one chat line — „Guide schläft – „Weiter“ im Panel weckt
    mich.“ — no card (the guide marker exempts the turn) and no report.
 
@@ -176,6 +177,7 @@ The listener's task notification is the wake:
 | Listener ends with | Action |
 |--------------------|--------|
 | `PING <key>` (exit 0) | The user clicked. § Resuming in a new turn — `guide active` disarms the key, the first poll hands the click over. |
+| `CHECK <key>` (exit 5) | Time for one look at the tab: § Looking after a step elsewhere. |
 | `DISARMED <key>` (exit 4) | The guide was resumed another way (a chat message, a pause, the end). Answer nothing. |
 | `TIMEOUT <key>` (exit 3, 24 h) | Step 7 · paused. |
 | killed / any other exit | Nothing; „weiter" in the chat still resumes. |
@@ -184,7 +186,26 @@ A chat message from the user while the guide sleeps resumes it the normal way
 (§ Resuming); its `guide active` disarms the listener. The first wake on a new
 site makes Edge ask whether „Claude Webguide" may open — the panel tells the
 user to click „Öffnen". A navigation while Claude sleeps removes the panel
-(nobody re-injects it); the user then writes „weiter" in the chat.
+(nobody re-injects it); the user then writes „weiter" in the chat, or the look below finds it.
+
+### Looking after a step elsewhere (#1476)
+
+A payment or a login on another site takes the panel away, and a closed tab says nothing: no
+click can wake Claude when the user is done. So the sleeping guide looks by itself, at growing
+intervals: `--check 2`, then 5, 10, 20, 40, then a last `listen` without `--check` (24 h).
+
+On `CHECK`: one `tabs_context_mcp`, and with the tab there one `javascript_tool` call that
+returns only `location.href` and whether the step's `expect` text is on the page. No screenshot
+and no page text: payment data or a code may be on screen. Never `W guide active` for a look, it
+takes the sleep back.
+
+| Found | Action |
+|---|---|
+| The `expect` of the open step is met | The step is done: `W guide active`, go on with the route (panel gone → `W plan` and LOAD), or Step 6 when it was the last one. |
+| The tab is gone | A possible finish, **not** § Tab lost mid-guide: open no new tab. Check the result where that is possible without the user (the order list of the shop, a mail connector the session already has), then report „fertig", or „wahrscheinlich fertig, bestätigen konnte ich es nicht" with what would show it. `W guide clear`. |
+| Neither | The user is still at it. Say nothing: `W payload sleep` (keeps the marker fresh, its output is not pasted), `listen --guide --hours 24 --check <next interval>` in the background, end the turn with no text. |
+
+After the last look a finish is only noticed through a click or a chat message.
 
 ## Resuming in a new turn (also after compaction or a restart)
 
@@ -223,7 +244,8 @@ Claude in Chrome can dissolve its tab group on its own: twice right after the
 user clicked "Add secret" on GitHub (a form submit that navigates, #1353).
 The user's tab still exists but is out of reach, so every call fails with
 `navigated or closed` and `tabs_context_mcp` no longer lists `$TAB_ID`. Before
-the done step this is not the user ending the guide, so bring it back:
+the done step this is not the user ending the guide, so bring it back (exception: a look at a
+sleeping guide whose step left the site, § Looking after a step elsewhere):
 
 1. `tabs_context_mcp({ createIfEmpty: true })`; the new tab becomes `$TAB_ID`
    (Step 3.1 rules).

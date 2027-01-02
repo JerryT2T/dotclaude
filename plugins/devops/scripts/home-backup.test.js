@@ -934,6 +934,8 @@ describe('nested git repos', () => {
     const all = reportTxt() + JSON.stringify(report()) + fs.readFileSync(path.join(claude, hb.LOG_FILE), 'utf8') + res.lines.join('');
     expect(all).not.toMatch(/s3cretpass|token=abc/);
     expect(hb.status(opts({ run: () => ({ status: 1, stdout: '', stderr: '' }) })).lines.join('\n')).toContain('skills/cloned skill [x]');
+    // a key of its own: the success that follows takes back only a waiting failure notice
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ key: 'Home-Backup: Ordner' }));
     // same set the next day: still successful, reported, but not notified again
     expect(notify).toHaveBeenCalledTimes(1);
     expect(hb.runBackup(opts({ now: day(20) }))).toMatchObject({ code: 0, status: 'unchanged' });

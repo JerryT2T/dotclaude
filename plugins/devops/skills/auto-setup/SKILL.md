@@ -1,16 +1,17 @@
 ---
 name: auto-setup
-version: 0.1.0
+version: 0.2.0
 description: >-
   First-run setup guide for the devops plugin (output style, plan, API credit,
-  agent delegation, language); re-runnable any time. Triggers on: "devops
-  setup", "setup guide", "devops einrichten".
+  agent delegation, language, what devops changes by itself); re-runnable any
+  time. Triggers on: "devops setup", "setup guide", "devops einrichten", "show
+  devops changes", "devops Änderungen zeigen".
 layer: 0
 invokes: []
 user-invocable: false
 triggers:
-  en: ["devops setup", "setup guide"]
-  de: ["plugin einrichten", "devops einrichten", "devops konfigurieren"]
+  en: ["devops setup", "setup guide", "show devops changes"]
+  de: ["plugin einrichten", "devops einrichten", "devops konfigurieren", "devops Änderungen zeigen"]
 allowed-tools: Bash(node *), Read, AskUserQuestion, mcp__plugin_devops_dotclaude__get_usage
 ---
 
@@ -26,8 +27,8 @@ Injected by the override loader (`[skill-overrides]` block); none shown → none
 
 ## Cloud container (`CLAUDE_CODE_REMOTE=true`)
 
-`~/.claude` is lost with the container. Skip Steps 1 and 3 and say why in one line (the style and the
-API-credit switch live there); the intro counts the remaining questions. `devops-setup.js` writes language
+`~/.claude` is lost with the container. Skip Steps 1, 3 and 5b and say why in one line (the style, the
+API-credit switch and the settings of Step 5b live there); the intro counts the remaining questions. `devops-setup.js` writes language
 and delegation into the repo's `.claude/devops-cloud.json` by itself: commit and push it, and say that it
 applies to cloud sessions of this repo.
 
@@ -39,9 +40,15 @@ applies to cloud sessions of this repo.
   2. *Benefit* — what changes for the user.
   3. *Scope* — **"Gilt dann immer"** / "Applies always" when the effect holds for every session after the answer, or **"Hängt von deiner Wahl ab"** / "Depends on your choice" when the answer picks between variants.
 - Option order is fixed per question, `(Recommended)` / `(Empfohlen)` on the first option (`deep-knowledge/decision-format.md` § Option order). The last option is always the "leave as is" choice. Never ask "ask me what" style boxes.
-- Writes go through `node "{PLUGIN_ROOT}/scripts/devops-setup.js"` (language, quiet, delegation) or `scripts/devops-config.js` (API credit) — never edit `~/.claude/settings.json` by hand or in any other way.
+- Writes go through `node "{PLUGIN_ROOT}/scripts/devops-setup.js"` (language, quiet, delegation, changes) or `scripts/devops-config.js` (API credit) — never edit `~/.claude/settings.json` by hand or in any other way.
 - A user who answers "leave as is" or closes a box: skip that topic, continue. Say at the end that `devops setup` repeats the guide.
-- Start with one line: what the guide is, six short questions, nothing changes without an answer.
+- Start with one line: what the guide is, seven short questions, nothing changes without an answer.
+
+## "devops Änderungen zeigen" / "show devops changes"
+
+No guide then: run `node "{PLUGIN_ROOT}/scripts/devops-changes.js" show` in the repo and give the person its list.
+"Nimm … zurück" / "take … back" → `… devops-changes.js undo <id>` (or `undo all`), then say what was taken back and
+that it stays away. A `.gitignore` change is versioned: on a branch, never on `main`.
 
 ## Step 1 — Quiet output style
 
@@ -103,6 +110,20 @@ api-credits.md (`apiCredit.webGuide`). Never put a key into `settings.json`.
 Put the option matching `[ui-locale]` first. Deutsch/English →
 `devops-setup.js language <de|en>`. If `language` is already set in
 `settings.json`, skip the box and say which value is active.
+
+## Step 5b — What devops changes by itself
+
+| | de | en |
+|---|---|---|
+| Header | `Eigene Änderungen` | `Own changes` |
+| Question | Problem: devops trägt manches selbst in deine Dateien ein, ohne dass du es mitbekommst: in deinen Claude-Einstellungen eine Erlaubnis für eigene Konzept-Dateien, eine Statuszeile (nur wenn du keine hast) und die ungekürzte Anzeige von Claudes Texten, in Repos einen Block in der `.gitignore`. Nutzen: Du entscheidest das einmal. Gilt dann immer; „devops Änderungen zeigen" listet alles auf und nimmt es zurück. | Problem: devops writes some things into your files without you noticing: in your Claude settings a permission for its own concept files, a status line (only when you have none) and the full display of Claude's texts, in repos a block in `.gitignore`. Benefit: you decide it once. Applies always; "show devops changes" lists everything and takes it back. |
+| Options | `Alle übernehmen (Empfohlen)` / `Einzeln auswählen` / `Keine` | `Apply all (Recommended)` / `Choose` / `None` |
+
+→ `node "{PLUGIN_ROOT}/scripts/devops-setup.js" changes <all|none>`. "Einzeln auswählen" / "Choose" → one more box,
+`multiSelect: true`, one option each: `Konzept-Dateien ohne Rückfrage` (`permissions`), `Statuszeile` (`statusline`),
+`Texte ungekürzt` (`thinkingDisplay`), `.gitignore-Block` (`gitignore`) → `changes <id,id>`. Without the
+`.gitignore` block the same lines go into `.git/info/exclude`, which only this clone sees. "None" takes nothing back
+that is already there: name `devops-changes.js undo` for that. Closing the box leaves everything as it is.
 
 ## Step 6 — Claude Projects
 

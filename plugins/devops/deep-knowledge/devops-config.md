@@ -23,7 +23,7 @@ When the words do not say which, ask with `AskUserQuestion` ("Nur dieses
 Projekt" / "Alle Projekte") — never pick silently.
 
 In a cloud container (`CLAUDE_CODE_REMOTE=true`) both files are lost with it: only
-`threadLocation.default --global` and `threadEffort.mode --global` are stored (the repo's `.claude/devops-cloud.json`, commit it), every
+`threadLocation.default --global`, `threadEffort.mode --global` and `concept.place --global` are stored (the repo's `.claude/devops-cloud.json`, commit it), every
 other write is refused. Say so; the person sets it on the computer.
 
 ## Commands
@@ -146,13 +146,29 @@ worktrees, worktrees outside `.claude/worktrees/`, the current worktree, the
 default branch, remote branches. Those stay for the cleanup page ("branch
 cleanup" / "branches aufräumen" — the auto-cleanup skill).
 
+### `autoChanges` — what devops writes into your files by itself (global only)
+
+Each `ask` (default, no answer yet), `yes` (made without a word) or `no` (never). Asked in the setup guide (Step 5b).
+
+| Key | What is written | Without an answer |
+|---|---|---|
+| `permissions` | a rule in `~/.claude/settings.json` that lets Claude write its own concept files | made, named once |
+| `statusline` | `statusLine` in `~/.claude/settings.json`, only when none is set; feeds the usage figures | made, named once |
+| `thinkingDisplay` | `env.CLAUDE_CODE_THINKING_DISPLAY_UPDATES=0` in `~/.claude/settings.json` | made, named once |
+| `gitignore` | the managed block in a repo's `.gitignore`, and `.claude/rules/devops.md` in a repo without a commit | offered once per clone; the block goes into `.git/info/exclude` |
+
+`node "{PLUGIN_ROOT}/scripts/devops-changes.js" show` lists what is there, `undo <id|all>` takes it back and stores `no`. `all` leaves `thinkingDisplay` alone when devops has no note of having written it: it can be the person's own, and its own id takes it back.
+"Lass die Finger von meiner .gitignore" → `autoChanges.gitignore no`.
+
 ### `concept` — the auto-concept round loop
 
 | Key | Default | Meaning |
 |---|---|---|
 | `roundAgent` | `true` | From round 2 on, a sub-agent writes the round fragment (auto-concept SKILL.md § Round author). The session keeps only its short report, so its context does not grow with every round. `false` → every round is written in the session itself. |
+| `place` | `artifact` | Global only. Where a concept asked for in a Claude Project thread opens: `artifact` = a page on claude.ai, also for the phone; `computer` = the live page in Edge on the person's computer, and the claude.ai page only when no computer is online (then the reply says why). A cloud thread reads it from the repo's `.claude/devops-cloud.json`: after `set`, run `node "{PLUGIN_ROOT}/scripts/cloud-profile.js" write` in the repo and commit the file. |
 
-"Konzept-Runden ohne Sub-Agent" → `concept.roundAgent false`. The page's look
+"Konzept-Runden ohne Sub-Agent" → `concept.roundAgent false`. "Konzepte immer an meinem PC
+öffnen" → `concept.place computer`. The page's look
 (tokens, fonts, CSP) is no setting: it lives in a `head.html` (per concept, or
 per project at `.claude/skills/auto-concept/head.html`).
 
@@ -284,10 +300,9 @@ Runbook: `deep-knowledge/home-backup.md`.
 
 Lock-file convention: a job may instead write its PID into
 `%LOCALAPPDATA%\dotclaude\busy\<job>.lock`; a lock whose PID is alive counts
-as busy, a dead PID is ignored (stale). The OS fail-safe timer
-(`shutdown /t`, Step 5.0) stays unconditional — it is cancelled before the
-busy wait so it cannot cut the job, but a wedged run is still powered off by
-the watchdog unless the busy check reports a job.
+as busy, a dead PID is ignored (stale). A wedged run is still
+powered off by the watchdog unless the busy check reports a job; a run that
+still makes progress is not (`scripts/autonomous-progress.js`, #1487).
 
 ### `wipWatch` — weekly WIP watch over your repos (opt-in, global only)
 

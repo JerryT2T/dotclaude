@@ -196,6 +196,8 @@ function ownCeilingLine(text) {
 const MAX_OUTPUT = 64 * 1024 * 1024;
 /** Progress heartbeat while a step runs, and how often its limit is checked. */
 const HEARTBEAT_MS = 30_000;
+/** A step held back for this long is named in the progress line and the result (#1503). */
+const HELD_NOTE_MS = 60_000;
 const TICK_MS = 1000;
 
 /** 4m10s / 45s. */
@@ -229,9 +231,10 @@ function capture() {
  * asked once per reached limit: it returns the milliseconds to add (the
  * machine is pressed — the step is slow, not stuck) or 0 (stop the step).
  * Resolves, never rejects:
- * { status, signal, stdout, stderr, failure: "timeout"|"output-overflow"|null, error, limitSec, stretched }.
+ * { status, signal, stdout, stderr, failure: "timeout"|"output-overflow"|null, error, limitSec, stretched, heldMs }.
+ * `held(pid)` tells on every heartbeat whether the load governor holds the step back; heldMs sums that up.
  */
-function spawnCapped(cmd, cwd, limitSec, { label = "step", progress = null, onLimit = null, maxMs = null, env = {} } = {}) {
+function spawnCapped(cmd, cwd, limitSec, { label = "step", progress = null, onLimit = null, maxMs = null, held = null, env = {} } = {}) {
   return new Promise((resolve) => {
     const started = Date.now();
     let limitMs = limitSec * 1000;
@@ -245,12 +248,13 @@ function spawnCapped(cmd, cwd, limitSec, { label = "step", progress = null, onLi
     let child;
     let tick;
     let beat;
+    let heldMs = 0;
     const finish = (status, signal, error = null) => {
       if (settled) return;
       settled = true;
       clearInterval(tick);
       clearInterval(beat);
-      resolve({ status, signal, stdout: out.text(), stderr: err.text(), failure, error, lockWaitMs: watch.waitedMs(), limitSec: Math.round(limitMs / 1000), stretched });
+      resolve({ status, signal, stdout: out.text(), stderr: err.text(), failure, error, lockWaitMs: watch.waitedMs(), limitSec: Math.round(limitMs / 1000), stretched, heldMs });
     };
     const stop = (kind) => {
       if (failure) return;
@@ -292,10 +296,13 @@ function spawnCapped(cmd, cwd, limitSec, { label = "step", progress = null, onLi
         stop("timeout");
       }
     }, TICK_MS);
-    if (progress) {
+    if (progress || held) {
       beat = setInterval(() => {
         const waited = watch.waitedMs();
-        progress(`${label}: running ${fmtDur(Date.now() - started)}${waited >= 1000 ? `, lock wait ${fmtDur(waited)}` : ""}`);
+        const h = held ? held(child.pid) : null;
+        if (h) heldMs += HEARTBEAT_MS;
+        const note = h && heldMs >= HELD_NOTE_MS ? `, held back by the load governor for ${fmtDur(heldMs)} (${h.level}${h.text ? `: ${h.text}` : ""})` : "";
+        if (progress) progress(`${label}: running ${fmtDur(Date.now() - started)}${waited >= 1000 ? `, lock wait ${fmtDur(waited)}` : ""}${note}`);
       }, HEARTBEAT_MS);
     }
     child.on("error", (e) => finish(null, null, e));
@@ -317,8 +324,11 @@ function nameFailure(out, failure, limitSec, tail) {
   return out;
 }
 
-/** `limitStretched` for a step whose limit was raised while it ran, else nothing. */
-const stretchNote = (r) => (r.stretched && r.stretched.length ? { limitStretched: r.stretched } : {});
+/** `limitStretched` for a step whose limit was raised while it ran, `heldMs` for one the governor held back, else nothing. */
+const stretchNote = (r) => ({
+  ...(r.stretched && r.stretched.length ? { limitStretched: r.stretched } : {}),
+  ...(r.heldMs >= HELD_NOTE_MS ? { heldMs: r.heldMs } : {}),
+});
 
 async function run(cmd, cwd, limitSec = DEFAULT_STEP_TIMEOUT_SEC, ctx = {}) {
   const r = await spawnCapped(cmd, cwd, limitSec, ctx);
@@ -571,11 +581,19 @@ export async function handler(params, ctx = {}) {
     if (progress) progress(`${step}: reached the ${fromSec} s limit while the machine is under load (${load.text || load.reason}) — limit raised to ${toSec} s`);
     return grant;
   };
-  const stepCtx = (step) => ({ label: step, progress, onLimit: onLimit(step), maxMs: deadline - Date.now() - laterMs(step) });
+  const held = (pid) => { try { return gate.heldBack(pid); } catch { return null; } };
+  const stepCtx = (step) => ({ label: step, progress, held, onLimit: onLimit(step), maxMs: deadline - Date.now() - laterMs(step) });
+  /** Runs `fn` while the governor knows that the ship waits for this step. */
+  const awaited = async (step, cmd, fn) => {
+    let done = null;
+    try { done = gate.holdForeground(step, cmd); } catch { /* the step runs without it */ }
+    try { return await fn(); } finally { if (done) done(); }
+  };
   /** loadWait / limitStretched for the result, on every exit. */
   const loadFields = () => ({
     ...(loadWaits.length ? { loadWait: { waitedMs: loadWaits.reduce((n, w) => n + w.waitedMs, 0), waits: loadWaits } } : {}),
     ...(stretches.length ? { limitStretched: stretches } : {}),
+    ...(steps.some((s) => s.heldMs) ? { heldBack: steps.filter((s) => s.heldMs).map((s) => ({ step: s.step, heldMs: s.heldMs })) } : {}),
   });
 
   // Generator failures are non-fatal to the build, but MUST NOT be swallowed
@@ -616,7 +634,7 @@ export async function handler(params, ctx = {}) {
   // Build (skip if no build script detected/provided)
   if (buildCmd) {
     await admit("build", buildCmd);
-    const buildResult = await run(buildCmd, cwd, limitSec, stepCtx("build"));
+    const buildResult = await awaited("build", buildCmd, () => run(buildCmd, cwd, limitSec, stepCtx("build")));
     steps.push({ step: "build", cmd: buildCmd, ...buildResult });
     if (!buildResult.success) {
       return { success: false, buildId: null, steps, failedAt: "build", ...timeoutNote("build", buildResult), ...(await innerCeiling(buildResult)), ...loadFields(), warnings: [...genWarnings, ...loadWarnings] };
@@ -626,7 +644,7 @@ export async function handler(params, ctx = {}) {
   // Lint
   if (lintCmd) {
     await admit("lint", lintCmd);
-    const lintResult = await run(lintCmd, cwd, limitSec, stepCtx("lint"));
+    const lintResult = await awaited("lint", lintCmd, () => run(lintCmd, cwd, limitSec, stepCtx("lint")));
     steps.push({ step: "lint", cmd: lintCmd, ...lintResult });
     if (!lintResult.success) {
       return { success: false, buildId: null, steps, failedAt: "lint", ...timeoutNote("lint", lintResult), ...loadFields(), warnings: [...genWarnings, ...loadWarnings] };
@@ -657,13 +675,13 @@ export async function handler(params, ctx = {}) {
       : narrowed ? () => decideNarrowedScope({ testCmd, ...ciInputs() }) : null;
     // A narrowed run never reuses a recorded green: it is no full-suite proof either way.
     const reuseGreen = narrowed ? false : params.reuseGreen;
-    let { step: testResult, extra } = await testStep(testCmd, cwd, limitSec, reuseGreen, planScope, { ...stepCtx("test"), admit });
+    const suite = (reuse, scope) => awaited("test", testCmd, () => testStep(testCmd, cwd, limitSec, reuse, scope, { ...stepCtx("test"), admit }));
+    let { step: testResult, extra } = await suite(reuseGreen, planScope);
     if (!testResult.success && here && isCloudSession()) {
       // A cloud container lacks things a suite may need (a desktop, Windows): red there is GitHub's to judge.
       const why = testResult.failure ? `stopped (${testResult.failure})` : `red (${(extra.failingTests || []).length} tests)`;
       loadWarnings.push({ step: "test", warning: `the full suite was ${why} in this cloud container — the CI \`suite\` check decides instead` });
-      ({ step: testResult, extra } = await testStep(testCmd, cwd, limitSec, false,
-        () => decideTestScope({ ...ciInputs(), changed: changedVsBase(cwd), cwd }), { ...stepCtx("test"), admit }));
+      ({ step: testResult, extra } = await suite(false, () => decideTestScope({ ...ciInputs(), changed: changedVsBase(cwd), cwd })));
     }
     testExtra = extra;
     steps.push(testResult);
@@ -683,7 +701,7 @@ export async function handler(params, ctx = {}) {
           await admit("test", cmd);
           const left = Math.floor((deadline - Date.now()) / 1000);
           if (left < 30) return { success: false };
-          const r = await run(cmd, dir, Math.min(limitSec, left), { label: `ci: ${cmd}`, progress, onLimit: onLimit("test"), env });
+          const r = await awaited("ci", cmd, () => run(cmd, dir, Math.min(limitSec, left), { label: `ci: ${cmd}`, progress, held, onLimit: onLimit("test"), env }));
           steps.push({ step: "ci", cmd, success: r.success, ...(r.success ? {} : { optional: true, output: r.output.slice(-800) }) });
           return r;
         },

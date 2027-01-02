@@ -29,20 +29,33 @@ function initRepo({ commit = true } = {}) {
   if (commit) { git(dir, "add", "-A"); git(dir, "commit", "-q", "-m", "init"); }
   return dir;
 }
+/** A home whose person agreed to changes in versioned files (#1488). */
+const agreedHome = () => {
+  const home = mkTmp("psr-home-");
+  fs.mkdirSync(path.join(home, ".claude"), { recursive: true });
+  fs.writeFileSync(path.join(home, ".claude", "devops-config.json"), '{"autoChanges":{"gitignore":"yes"}}');
+  return home;
+};
 const rulesFile = (repo) => path.join(repo, ".claude", "rules", "devops.md");
 
 describe("ss.project.setup — the cloud rules file is part of a NEW repo's project setup", () => {
   test("a repo without a commit gets .claude/rules/devops.md once; the write is idempotent", () => {
     const repo = initRepo({ commit: false });
-    const home = mkTmp("psr-home-");
+    const home = agreedHome();
     expect(setupProject({ cwd: repo, home }).rules).toBe("written");
     expect(fs.readFileSync(rulesFile(repo), "utf8")).toContain("<!-- >>> devops (managed) >>> -->");
     expect(setupProject({ cwd: repo, home }).rules).toBe("current");
   });
 
+  test("without the person's agreement a new repo gets no rules file", () => {
+    const repo = initRepo({ commit: false });
+    expect(setupProject({ cwd: repo, home: mkTmp("psr-home-") }).rules).toBe("skipped");
+    expect(fs.existsSync(rulesFile(repo))).toBe(false);
+  });
+
   test("an established repo is never written into from a session start (its next ship adds the file)", () => {
     const repo = initRepo();
-    const res = setupProject({ cwd: repo, home: mkTmp("psr-home-") });
+    const res = setupProject({ cwd: repo, home: agreedHome() });
     expect(res.rules).toBe("skipped");
     expect(fs.existsSync(rulesFile(repo))).toBe(false);
   });
@@ -51,7 +64,7 @@ describe("ss.project.setup — the cloud rules file is part of a NEW repo's proj
     const repo = initRepo({ commit: false });
     fs.mkdirSync(path.join(repo, ".claude"), { recursive: true });
     fs.writeFileSync(path.join(repo, ".claude", "devops-config.json"), JSON.stringify({ cloud: { rulesFile: false } }));
-    expect(setupProject({ cwd: repo, home: mkTmp("psr-home-") }).rules).toBe("off");
+    expect(setupProject({ cwd: repo, home: agreedHome() }).rules).toBe("off");
     expect(fs.existsSync(rulesFile(repo))).toBe(false);
   });
 });

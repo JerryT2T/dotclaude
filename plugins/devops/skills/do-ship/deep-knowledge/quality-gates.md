@@ -92,7 +92,7 @@ dotnet checks; browser and deploy scripts; self-hosted runners; a job another jo
 one waits for (`workflow_run`). Such a repo opens no early draft PR: it would pay for a state nobody tested.
 
 The card line "CI auf GitHub" names the jobs left out, only when GitHub reported them as skipped
-(`release.localCi.leftOut`).
+(`release.localCi.leftOut`). "CI-Datei ergänzt" names the jobs that got the condition in this ship.
 
 Off: `# local-first: off` in the workflow file, or `DEVOPS_SHIP_LOCAL_FIRST=0` on the machine (the condition may
 stay, without a mark every job runs).

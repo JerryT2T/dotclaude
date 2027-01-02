@@ -286,12 +286,6 @@ const ON_MAIN = branch === MAIN;
 
 if (repoBusy()) quit('a merge/rebase/cherry-pick is in progress or the index has unmerged entries');
 
-// Ensure diff3 is set for meaningful conflict markers
-const conflictStyle = git(['config', '--get', 'merge.conflictstyle']);
-if (conflictStyle !== 'diff3' && conflictStyle !== 'zdiff3') {
-  git(['config', 'merge.conflictstyle', 'diff3']);
-}
-
 // Build parent chain from branch name hierarchy.
 // For "feat/auth/login" → [main, feat, feat/auth]
 function getParentChain(branchName) {

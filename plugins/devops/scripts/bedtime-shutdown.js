@@ -30,12 +30,15 @@
  * A reader treats a `waiting`-family state not updated for STALE_MS as dead.
  *
  * CLI (stdout: one JSON line, the state plus `ok`):
- *   start [--cap-min 600] [--exclude <session id>]...
+ *   start [--cap-min 600] [--handover] [--exclude <session id>]...
  *                           arm (idempotent: a live watcher is reported, not doubled; a longer --cap-min
  *                           extends the live watcher's cap, a shorter one never shortens it). The watcher is
  *                           started through WMI so it is no child of the caller (a plain detached child
  *                           when WMI fails) and must have claimed the state before start answers ok.
  *                           --exclude leaves a session out — the wedged run a watchdog hands over for.
+ *                           --handover: nobody asked for this power-off tonight, a watchdog handed it over. A
+ *                           person who is back is asked once in a window; no answer, "no" or a game in front
+ *                           means the PC stays on and the watcher ends (phase cancelled, note "returned", #1487).
  *   status                  the current state (`armed` true/false)
  *   cancel                  stop the watcher and abort a shutdown it placed
  *   person                  is somebody at the PC? { here, idleSec }, exit 3 = input within AWAY_MS (the autonomous watchdog asks)
@@ -59,6 +62,10 @@ const LISTEN_MS = 25_000;
 /** Listening windows further apart than this do not add up to one stretch without input. */
 const LISTEN_GAP_MS = 90_000;
 const BUSY_RECHECK_MS = 5 * 60_000;
+/** After a hand-over: how often to look for somebody who is back, also while sessions still work. */
+const RETURN_POLL_MS = 4 * 60_000;
+/** How long the question to them stays open. Below STALE_MS: the watcher writes nothing meanwhile. */
+const ASK_SEC = 120;
 /** A waiting state older than this has no watcher behind it any more. */
 const STALE_MS = 3 * 60_000;
 const LIVE_PHASES = new Set(['waiting', 'person', 'busy-job']);
@@ -97,6 +104,11 @@ function readExtend(file = extendPath()) {
   } catch {
     return 0;
   }
+}
+
+/** The person themself asked for the power-off while a hand-over watcher ran: nobody is asked any more. */
+function readExplicit(file = extendPath()) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')).explicit === true; } catch { return false; }
 }
 
 function pidAlive(pid) {
@@ -167,6 +179,29 @@ function userIdleSeconds() {
     return r.status === 0 && Number.isFinite(n) && n >= 0 ? n : null;
   } catch {
     return null;
+  }
+}
+
+/** Does an app (a game) hold priority? A question over it would take the keyboard away. */
+function gameInFront() {
+  try { return require('./governor/held-notices').priorityHeld(require('./governor/config').paths()); } catch { return false; }
+}
+
+/** The window that asks: yes/no, "no" preselected, gone by itself after ASK_SEC. */
+function askScript(sec = ASK_SEC) {
+  const text = 'Claude wollte den PC ausschalten, sobald alles fertig ist. Soll das so bleiben?`n`nJa: ausschalten, wenn alles fertig und niemand mehr am PC ist.`nNein oder keine Antwort: der PC bleibt an.';
+  return `$a = (New-Object -ComObject WScript.Shell).Popup("${text}", ${sec}, "devops: PC ausschalten?", 4 + 32 + 256 + 4096)\n[Console]::Out.Write($a)`;
+}
+
+/** Ask the person who is back. @returns {'off'|'stay'} everything but a clear yes means stay */
+function askReturned() {
+  if (gameInFront()) return 'stay';
+  try {
+    const r = spawnSync('powershell.exe', ['-NoProfile', '-STA', '-EncodedCommand', Buffer.from(askScript(), 'utf16le').toString('base64')],
+      { encoding: 'utf8', timeout: (ASK_SEC + 30) * 1000, windowsHide: true, cwd: safeCwd() });
+    return r.status === 0 && String(r.stdout || '').trim() === '6' ? 'off' : 'stay';
+  } catch {
+    return 'stay';
   }
 }
 
@@ -281,10 +316,10 @@ function waitForClaim(pid, ms = 10_000) {
 const brief = active => active.slice(0, 40).map(a => ({ name: a.name, project: a.project || '', why: a.why, detail: a.detail }));
 
 /**
- * The watcher loop. deps (tests): now, sleep, check, idleSec, human, busy, shutdown, write, cancelled.
+ * The watcher loop. deps (tests): now, sleep, check, idleSec, human, ask, busy, shutdown, write, cancelled.
  * @returns {Promise<object>} the final state
  */
-async function run({ capMin = CAP_MIN, exclude = [] } = {}, deps = {}) {
+async function run({ capMin = CAP_MIN, exclude = [], handover = false } = {}, deps = {}) {
   const now = deps.now || Date.now;
   const sleep = deps.sleep || (ms => new Promise(r => setTimeout(r, ms)));
   const sessions = require('./sessions-active.js');
@@ -292,7 +327,7 @@ async function run({ capMin = CAP_MIN, exclude = [] } = {}, deps = {}) {
   const check = deps.check || (() => sessions.check({ cache, selfIds: exclude }));
   const write = deps.write || writeState;
   const startedAt = now();
-  const state = { pid: process.pid, claimed: true, startedAt, capAt: startedAt + capMin * 60_000, updatedAt: startedAt, phase: 'waiting', active: [], quietSince: 0, shutdownAt: 0, note: '', inputNoise: false, exclude };
+  const state = { pid: process.pid, claimed: true, startedAt, capAt: startedAt + capMin * 60_000, updatedAt: startedAt, phase: 'waiting', active: [], quietSince: 0, shutdownAt: 0, note: '', inputNoise: false, exclude, ...(handover ? { handover } : {}) };
   // Claim the state before the first poll: from here on a foreign pid in it means "stop".
   write(state);
   const cancelled = deps.cancelled || (() => { const s = readState(); return !!s && s.pid !== process.pid; });
@@ -300,6 +335,15 @@ async function run({ capMin = CAP_MIN, exclude = [] } = {}, deps = {}) {
   let presence = null;
   let silence = null;
   let jobs = null;
+  let lookedAt = 0;
+  /** After a hand-over: is a person back? Only one that is heard counts, device noise does not. */
+  const returned = () => {
+    lookedAt = now();
+    const idleSec = (deps.idleSec || userIdleSeconds)();
+    if (idleSec === null || idleSec * 1000 >= AWAY_MS) return false;
+    const heard = human(LISTEN_MS, '');
+    return !heard || Boolean(heard.by); // listening that fails leaves Windows' own answer
+  };
   /**
    * The idle time without device noise. A short one is only believed when a person is heard: until then the
    * time since the first silent listening window counts. Listening that fails leaves Windows' own answer.
@@ -323,6 +367,18 @@ async function run({ capMin = CAP_MIN, exclude = [] } = {}, deps = {}) {
     // A burn that started after this watcher may run longer than its cap.
     const wanted = (deps.extend || readExtend)();
     if (wanted > state.capAt) state.capAt = wanted;
+    if (state.handover && (deps.explicit || readExplicit)()) delete state.handover;
+    // Asked once: whoever says "switch off" has made it their own plan, from there on the usual rules hold.
+    if (state.handover && (!lookedAt || now() - lookedAt >= RETURN_POLL_MS) && returned()) {
+      write(Object.assign(state, { phase: 'person', note: 'asking', updatedAt: now() }));
+      const answer = (deps.ask || askReturned)();
+      if (cancelled()) return state;
+      if (answer !== 'off') {
+        write(Object.assign(state, { phase: 'cancelled', note: 'returned', updatedAt: now() }));
+        return state;
+      }
+      delete state.handover;
+    }
     let active;
     try { active = check().active; } catch { active = state.active.length ? state.active : [{ name: 'Sitzungsprüfung', why: 'error', detail: '' }]; }
     const seen = { now: now(), capAt: state.capAt, quietSince: state.quietSince, active };
@@ -368,9 +424,9 @@ function argNum(argv, flag, def) {
  * counts as extended: a caller that plans its own end after the cap must not
  * be told about a cap the watcher never saw.
  */
-function extendCap(cur, wanted, write = (file, text) => fs.writeFileSync(file, text)) {
+function extendCap(cur, wanted, write = (file, text) => fs.writeFileSync(file, text), explicit = false) {
   try {
-    write(extendPath(), JSON.stringify({ capAt: wanted }));
+    write(extendPath(), JSON.stringify({ capAt: wanted, ...(explicit ? { explicit } : {}) }));
   } catch (e) {
     return { ok: true, armed: true, already: true, extended: false, extendError: String((e && e.message) || e), ...cur };
   }
@@ -385,14 +441,16 @@ function start(argv) {
   if (isArmed(cur, now)) {
     // Never shorten a running watcher; a longer cap is handed over and picked up at its next poll.
     const wanted = now + capMin * 60_000;
-    if (argv.includes('--cap-min') && wanted > cur.capAt) return extendCap(cur, wanted);
+    // "Switch it off when you are done", said by the person: a hand-over watcher must not ask them, or stay on without an answer.
+    const explicit = Boolean(cur.handover) && !argv.includes('--handover');
+    if (explicit || (argv.includes('--cap-min') && wanted > cur.capAt)) return extendCap(cur, Math.max(wanted, cur.capAt), undefined, explicit || readExplicit());
     return { ok: true, armed: true, already: true, ...cur };
   }
   try { fs.unlinkSync(extendPath()); } catch { /* none */ }
   const exclude = excludeFrom(argv);
   let active = [];
   try { active = require('./sessions-active.js').check({ selfIds: exclude }).active; } catch { /* the watcher's first poll fills it */ }
-  const args = [__filename, 'run', '--cap-min', String(capMin), ...exclude.flatMap(id => ['--exclude', id])];
+  const args = [__filename, 'run', '--cap-min', String(capMin), ...(argv.includes('--handover') ? ['--handover'] : []), ...exclude.flatMap(id => ['--exclude', id])];
   // Outside the caller's job first; a plain detached child when WMI is not there. Either way the watcher must
   // have claimed the state before this reports "armed" — a watcher that died at once is an error, not a wait.
   let via = 'cim';
@@ -440,7 +498,7 @@ async function main(argv) {
   const cmd = argv[0];
   try {
     if (cmd === 'run') {
-      await run({ capMin: argNum(argv, '--cap-min', CAP_MIN), exclude: excludeFrom(argv) });
+      await run({ capMin: argNum(argv, '--cap-min', CAP_MIN), exclude: excludeFrom(argv), handover: argv.includes('--handover') });
       return 0;
     }
     if (cmd === 'person') {
@@ -450,7 +508,7 @@ async function main(argv) {
     }
     const res = cmd === 'start' ? start(argv) : cmd === 'status' ? status() : cmd === 'cancel' ? cancel() : null;
     if (!res) {
-      process.stderr.write('usage: bedtime-shutdown.js start [--cap-min N] [--exclude <id>] | status | person | cancel\n');
+      process.stderr.write('usage: bedtime-shutdown.js start [--cap-min N] [--handover] [--exclude <id>] | status | person | cancel\n');
       return 1;
     }
     process.stdout.write(`${JSON.stringify(res)}\n`);
@@ -463,4 +521,4 @@ async function main(argv) {
 
 if (require.main === module) main(process.argv.slice(2)).then(c => process.exit(c));
 
-module.exports = { step, run, isArmed, abortWanted, excludeFrom, cimLaunchScript, launchViaCim, userIdleSeconds, quoteWinArg, readState, writeState, statePath, extendPath, readExtend, extendCap, start, status, person, cancel, QUIET_MS, AWAY_MS, STALE_MS, CAP_MIN, POLL_MS, LIVE_PHASES };
+module.exports = { step, run, askScript, RETURN_POLL_MS, ASK_SEC, isArmed, abortWanted, excludeFrom, cimLaunchScript, launchViaCim, userIdleSeconds, quoteWinArg, readState, writeState, statePath, extendPath, readExtend, readExplicit, extendCap, start, status, person, cancel, QUIET_MS, AWAY_MS, STALE_MS, CAP_MIN, POLL_MS, LIVE_PHASES };

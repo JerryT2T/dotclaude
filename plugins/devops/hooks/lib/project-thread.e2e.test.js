@@ -81,6 +81,95 @@ async function render(w, card = {}) {
 beforeAll(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), "thread-e2e-")); });
 afterAll(() => { try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* best-effort temp cleanup */ } });
 
+const NOTE = '<relay from="coordinator" session="session_01TESTTESTTEST"><note>carry on with your work</note></relay>';
+
+describe("what a thread still owes its title (#1498, #1501, #1497)", () => {
+  let n = 0;
+  const WORK = "user-prompt-submit/prompt.flow.title-work.js";
+  const POST = "post-tool-use/post.flow.completion.js";
+  const start = (title) => {
+    const w = world(`owed-${++n}`, "alpha");
+    w.append({ type: "user", uuid: "u1", projectsUserTurn: true, hearthRelayThreadTs: "cmsg_OWN", message: { role: "user", content: wake("rename the folders") } });
+    if (title) w.append(renameEntry(title));
+    return w;
+  };
+  /** One tool call of the assistant message `msg`, as the transcript and the hook see it. */
+  const call = async (w, msg, name, input = {}, response = "ok") => {
+    const id = `t${++n}`;
+    w.append({ type: "assistant", message: { role: "assistant", id: msg, content: [{ type: "tool_use", id, name, input }] } });
+    return hook(POST, w, { ...tool(name, input), tool_use_id: id, tool_response: response });
+  };
+  const RENAME = "mcp__hearthbot__rename_thread";
+  const REMINDER = "[thread-title] The rename from the start";
+
+  test("first wake without the rename: one reminder after the first batch, never a second", async () => {
+    const w = start();
+    await hook(WORK, w, prompt(w, wake("rename the folders")));
+    expect(await call(w, "m1", "Read")).not.toContain(REMINDER);
+    expect(await call(w, "m1", "Glob")).not.toContain(REMINDER);
+    const next = await call(w, "m2", "Read");
+    expect(next).toContain(REMINDER);
+    expect(next.split(`${RENAME} {title:`).length - 1).toBe(1);
+    expect(await call(w, "m3", "Read")).not.toContain(REMINDER);
+  });
+
+  test("a batch with the rename, and a turn that only acknowledges, get none", async () => {
+    const w = start();
+    await hook(WORK, w, prompt(w, wake("rename the folders")));
+    await call(w, "m1", RENAME, { title: `⏳ ➜ 🤖 ${TITLE}` }, "Label set.");
+    await call(w, "m1", "Read");
+    expect(await call(w, "m2", "Read")).not.toContain(REMINDER);
+    const ack = start();
+    await hook(WORK, ack, prompt(ack, wake("thanks")));
+    expect(await call(ack, "m1", "mcp__hearthbot__react")).not.toContain(REMINDER);
+    expect(await call(ack, "m2", "mcp__hearthbot__no_reply_needed")).not.toContain(REMINDER);
+  });
+
+  test.each([`🧘 ➜ 🤖 ${TITLE}`, `👉 ➜ ✋ ${TITLE}`, `🟩 ➜ 🚀 ${TITLE}`, null])("a coordinator note that makes the thread work again under %s gets exactly one rename", async (title) => {
+    const w = start(title);
+    expect(await hook(WORK, w, prompt(w, NOTE))).not.toContain("rename_thread");
+    expect(await call(w, "m1", "Read")).not.toContain("works again");
+    const out = await call(w, "m2", "Edit", { file_path: "x" });
+    expect(out).toContain(`works again, its title still shows the old status: ${RENAME} {title:"⏳ ➜ 🤖 ${title ? TITLE : '" + <this thread'}`);
+    expect(await call(w, "m3", "Edit", { file_path: "x" })).not.toContain("works again");
+  });
+
+  test("the same note with reads and a reply only gets none", async () => {
+    const w = start(`🟩 ➜ 🚀 ${TITLE}`);
+    await hook(WORK, w, prompt(w, NOTE));
+    for (const [m, t] of [["m1", "Read"], ["m2", "Grep"], ["m3", "mcp__hearthbot__post_message"]]) expect(await call(w, m, t, { text: "fine" })).not.toContain("works again");
+  });
+
+  const listed = (title) => [{ type: "text", text: `Untrusted content follows.\n<child-session-output>\n    ${JSON.stringify({ sessions: [{ thread_id: "cmsg_OTHER", title: "x" }, { thread_id: "cmsg_OWN", title }], total: 2 })}\n</child-session-output>` }];
+  const LIST = "mcp__hearthbot__list_threads";
+
+  test.each([TITLE, "A name somebody else gave"])("the list shows %s instead of the head: told once, no rename any more", async (title) => {
+    const w = start(`⏳ ➜ 🤖 ${TITLE}`);
+    expect(await call(w, "m1", "Read")).toContain(LIST);
+    const out = await call(w, "m2", LIST, { limit: 20 }, listed(title));
+    expect(out).toContain("Tell the person once");
+    expect(await call(w, "m3", LIST, {}, listed(title))).not.toContain("Tell the person");
+    expect(await hook(WORK, w, prompt(w, wake("ship it")))).not.toContain("rename_thread");
+    expect(await call(w, "m4", "mcp__hearthbot__post_message", { text: "done" })).not.toContain("rename_thread");
+    expect((await render(w)).stderr).not.toContain("rename_thread {title");
+  });
+
+  test("a later list that shows the session's own title lifts it", async () => {
+    const w = start(`⏳ ➜ 🤖 ${TITLE}`);
+    expect(await call(w, "m1", LIST, {}, listed(TITLE))).toContain("Tell the person once");
+    await call(w, "m2", LIST, {}, listed(`⏳ ➜ 🤖 ${TITLE}`));
+    expect(await hook(WORK, w, prompt(w, wake("ship it")))).toContain("rename_thread");
+  });
+
+  test("the list shows the head: everything stays as it is, and it is asked for once", async () => {
+    const w = start(`⏳ ➜ 🤖 ${TITLE}`);
+    await call(w, "m1", "Read");
+    expect(await call(w, "m2", LIST, {}, listed(`⏳ ➜ 🤖 ${TITLE}`))).not.toContain("Tell the person");
+    expect(await call(w, "m3", "Read")).not.toContain(LIST);
+    expect(await hook(WORK, w, prompt(w, wake("ship it")))).toContain(`rename_thread {title:"⏳ ➜ 🚀 ${TITLE}"}`);
+  });
+});
+
 describe("a project thread with the feature (alpha)", () => {
   let w;
   beforeAll(() => {
@@ -109,8 +198,18 @@ describe("a project thread with the feature (alpha)", () => {
     expect(first).toContain(`nothing is open → mcp__hearthbot__rename_thread {title:"${TITLE}"}`);
     expect(first).toMatch(new RegExp(`work still open[^\\n]*?→ mcp__hearthbot__rename_thread \\{title:"👉 ➜ ✋ ${TITLE}"\\}`));
     expect(first).toMatch(/Background work of yours still runs[^\n]*leave the title/);
+    expect(first).toMatch(new RegExp(`ANOTHER thread[^\\n]*?→ mcp__hearthbot__rename_thread \\{title:"⏳ ➜ 🔗 ${TITLE}"\\}`));
     const second = await hook("post-tool-use/post.flow.completion.js", w, reply);
     expect(second).not.toContain("rename_thread");
+  });
+
+  test("under a plain title only the head for work that runs elsewhere is offered (#1479)", async () => {
+    const p = world("alpha-plain", "alpha");
+    p.append({ type: "user", uuid: "u1", projectsUserTurn: true, message: { role: "user", content: wake("rename the folders") } });
+    p.append(renameEntry(TITLE));
+    const out = await hook("post-tool-use/post.flow.completion.js", p, tool("mcp__hearthbot__post_message", { text: "The rest goes to the other thread." }));
+    expect(out).toContain(`rename_thread {title:"⏳ ➜ 🔗 ${TITLE}"}`);
+    expect(out).not.toContain("👉 ➜ ✋");
   });
 
   test("a finished checklist asks for the card", async () => {

@@ -43,8 +43,8 @@ describe("cloud-rules block", () => {
     const text = cr.applyBlock("");
     expect(text).toMatch(/## Where a thread runs/);
     expect(text).toMatch(/CLAUDE_CODE_REMOTE=true/);
-    expect(text).toMatch(/"Work locally" on a device\s+that has this repo checked out/);
-    expect(text).toMatch(/Do the work anyway/);
+    expect(text).toMatch(/"Work locally" on a device that has this repo/);
+    expect(text).toMatch(/Do the work\./);
     expect(text).toMatch(/offer "continue locally"/);
     expect(text).toMatch(/starts once a device is online/);
     // generic: no machine, user or path of the author leaks into a file every repo carries
@@ -53,7 +53,7 @@ describe("cloud-rules block", () => {
 
   test("the request for local threads goes out only without a location block, and the file still fits", () => {
     const text = cr.applyBlock("");
-    expect(text).toMatch(/When the project instructions have no block\s+"Where threads run", also ask/);
+    expect(text).toMatch(/No block "Where threads run" in the project instructions: also ask/);
     expect(text).not.toMatch(/## Cloud thread announces itself/);
     expect(text.trimEnd().split("\n").length).toBeLessThanOrEqual(cr.MAX_LINES);
   });
@@ -101,7 +101,7 @@ describe("two plugin versions on one repo", () => {
   // Same revision, other text = the two versions overwrite each other again.
   test("the text belongs to its revision: changed it? raise REVISION and pin the new hash here", () => {
     const hash = createHash("sha256").update(cr.renderBlock().replace(/revision \d+/, "")).digest("hex").slice(0, 12);
-    expect([cr.REVISION, hash]).toEqual([6, "29268c27230e"]);
+    expect([cr.REVISION, hash]).toEqual([7, "5d0722694a0f"]);
   });
 });
 

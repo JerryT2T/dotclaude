@@ -136,7 +136,7 @@ returns `needs: "conflict"` / `"merge-decisions"` only when you must act.
 
 The tool **auto-detects** the correct base branch:
 - If on a sub-branch like `feat/42-video-filters-core`, it detects `feat/42-video-filters` as the parent and uses it as base.
-- Otherwise it uses the repository's default branch (resolves `origin/HEAD` — typically `main`, but `master` or any other name works too). Falls back to `main` if `origin/HEAD` is not set.
+- Otherwise it uses the repository's default branch (resolves `origin/HEAD` — typically `main`, but `master` or any other name works too). A clone without `origin/HEAD` asks the remote once and stores the answer; when the remote does not answer, the ship stops with "Default branch unknown" instead of assuming `main` (#1485). Only a repo without a remote falls back to its local `main` / `master`.
 - You can override by passing an explicit base: `ship_preflight({ base: "feat/42", cwd: "<cwd>" })`.
 
 ## Carried-forward fields

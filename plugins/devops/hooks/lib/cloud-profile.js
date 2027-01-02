@@ -5,7 +5,7 @@
  * @plugin devops
  * @description The few settings of the person's computer a cloud container cannot know,
  *   carried by the repo: `.claude/devops-cloud.json`. A container starts with an empty home,
- *   so channel pin, delegation switch, language, thread location and thread effort are missing there.
+ *   so channel pin, delegation switch, language, thread location, thread effort and the place of a concept are missing there.
  *
  *   A closed list of keys with closed value sets: anything else in the file is ignored, and
  *   `render` cannot write anything else, so no personal data can get in (the repo may be
@@ -25,6 +25,7 @@ const KEYS = Object.freeze({
   language: Object.freeze(['de', 'en']),
   threadLocation: Object.freeze(['local-first', 'local-only', 'cloud-first', 'ask']),
   threadEffort: Object.freeze(['off', 'by-task']),
+  conceptPlace: Object.freeze(['artifact', 'computer']),
 });
 
 /** Only known keys with known values. */

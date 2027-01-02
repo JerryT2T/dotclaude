@@ -59,17 +59,21 @@ session; another thread gets the next open one. A session without any call for
 2 hours has lost its task, so during a long task run `Q status` now and then.
 
 1. **Tasks:** split the prompt as in Step 2. No backlog is collected up front.
-2. **List:** `Q init --max 50 --hours <h> --refill --until-week <percent|auto> "<task>" …`.
+2. **List:** `Q init --max 50 --hours <h> --refill --until-week <percent|auto> [--hard] "<task>" …`.
    - No time named → `--hours 8`. It is a hard end, as `--max` is.
    - No percent named → `auto`: what the person needs until the weekly reset
      stays. "bis 90 %" → `90`. "alles leer" and the like → `100`.
+   - At the percent the filling up ends, the person's own tasks are still
+     done. "höchstens 90 %", "nicht über 90 %", "at most 90 %" → `90 --hard`:
+     the run stops after the running task, `leftOver` names the rest.
    - A `note` in the answer (the week is already past that point): the given
      tasks are done, nothing is added.
 3. **Wake-up:** `Q wake`. `arm: true` → one call of the `tool` it names, at the
    time it names, with its `prompt` word for word (it carries the `wakeId`).
    Never a second one beside it. Refused, or no such tool → `Q wake --refused`.
 4. **Start line** from `Q status`: tasks, end time, `usage` as it stands, the
-   weekly target, and `wake`. With `none` there, say it plainly: a replaced
+   weekly target with what it means for their own tasks (both are in
+   `usage`), and `wake`. With `none` there, say it plainly: a replaced
    container stops the run until the person writes.
 5. **Each round:** `Q next`.
    - `task` → do it, commit, push the branch, `Q done <id> --result "<one
@@ -94,7 +98,7 @@ session; another thread gets the next open one. A session without any call for
    - `Q end` refuses for another thread's live run. `--force` only when the
      person asks to stop that run.
    - `stop` → step 6.
-6. **Report:** the reason `stop` gives, the results, and the week at the start
+6. **Report:** the reason `stop` gives, the results, what `leftOver` names, and the week at the start
    and at the end from `usage`. The points cover the whole account, other
    sessions included: never call them the cost of this run. Landing follows the
    rules of the run, as on the computer.
@@ -198,13 +202,14 @@ asked: not how hard, not which sources, not the plan.
    | a phrase that only implies it: a bedtime phrase ("ich gehe ins Bett", "gute Nacht") · "ich bin gleich wieder da" | `burn-activity.js pc --set=<off\|on> --source=preset` — never replaces an explicit word, never stops a watcher |
    | "alles leer", "komplett aufbrauchen", "bis 100 %", "Woche leer machen", "nichts übrig lassen" | `burn-activity.js hardness --set=all --source=preset` — the week goes down to its last percent |
    | "bis zum Reset", "für N Stunden" | `--horizon=reset` / `--horizon=<N>` for `brief` and `init` |
-   | a weekly target: "Woche auf 90 %", "bis 90 %" (N = share of the week used) | `--week-target=90` for `brief` and `init` — exact, higher or lower than the derived keep and any `--reserve` |
+   | a weekly target: "Woche auf 90 %", "bis 90 %" (N = share of the week used) | `--week-target=90` for `brief` and `init` — exact, higher or lower than the derived keep and any `--reserve`. It ends the filling up; their own tasks are still built afterwards |
+   | an upper limit: "höchstens 90 %", "nicht über 90 %", "maximal 90 %", "at most 90 %" | `--week-target=90 --week-hard` — also their own tasks stop there, the report lists them |
 
    Without a hardness phrase the burn takes what would **expire**: the week
    keeps what the user needs at their own pace until its reset — decided,
    not asked. The start line (Step 2) names the number and the phrase that
    lifts it.
-2. `burn-plan.js brief [--horizon=<reset|N>] [--reserve=N] [--week-target=N]`
+2. `burn-plan.js brief [--horizon=<reset|N>] [--reserve=N] [--week-target=N] [--week-hard]`
    (the same flags `init` gets, so the question shows what the run does;
    `--discuss` calls too) → `askPc`, `pc`, `pcPending`, `peers`, `ifPcOff`,
    `ifPcOn`, `autostart`, `thread`.
@@ -333,7 +338,7 @@ asked: not how hard, not which sources, not the plan.
 
    ```bash
    burn-plan.js init --queue=@<queue.json> --slug=<slug> --integration-branch=burn/<slug> \
-     [--horizon=<reset|N>] [--reserve=N] [--week-target=N] [--resume-auto=off]
+     [--horizon=<reset|N>] [--reserve=N] [--week-target=N] [--week-hard] [--resume-auto=off]
    ```
 
    (`burn-plan.js plan --queue=@<queue.json>` prints the same plan without
@@ -420,7 +425,8 @@ the card:
   enough". An empty queue is the gate's `refill`.
 - **The end of the burn is not the end of the order** — what `finish` names in
   `leftover.order` is the user's own work and is built afterwards as a normal
-  run (conveyor step 6); `leftover.proposals` are report text.
+  run (conveyor step 6); `leftover.held` (an upper limit for the week) is
+  listed, not built; `leftover.proposals` are report text.
 - **The script decides, the model executes** — targets, plan, spawn, refill,
   window, fit, resume action and prune safety come from `burn-plan.js`;
   never compute or override them by hand.

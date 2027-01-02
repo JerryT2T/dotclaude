@@ -23,6 +23,7 @@ import { execFileSync } from "node:child_process";
 import {
   readRecord, readDisabled, recordDisabled, setDisabledState, dropDisabled, listDisabled, lastPauseReset, claimHandDisabled,
 } from "./ci-quota.js";
+import { isCloudSession } from "./tag-handoff.js";
 
 /** The real gh CLI; throws on a non-zero exit. */
 export function realGh(args, { cwd } = {}) {
@@ -167,13 +168,16 @@ export function pickDoomed(repo, { gh = realGh, cwd } = {}) {
 
 /**
  * Disable the repo's doomed workflows until `until`. Private repos only.
- * Returns { repo, disabled (newly), total (recorded), errors[], skipped? }.
+ * Never in a cloud session (#1486): the record that switches them on again ends with the container, so
+ * they would stay off until somebody notices. The doomed runs then only send their mails.
+ * Returns { repo, disabled (newly), total (recorded), errors[], skipped?, until? }.
  */
-export function pauseWorkflows(repo, { until, gh = realGh, cwd, file, now = Date.now() } = {}) {
+export function pauseWorkflows(repo, { until, gh = realGh, cwd, file, now = Date.now(), env = process.env } = {}) {
   const res = { repo, disabled: 0, total: 0, errors: [] };
+  if (isCloudSession(env)) return { ...res, skipped: "cloud" };
   const existing = readDisabled(repo, { file });
   if (existing?.state === "disabled" && Date.parse(existing.until) > now) {
-    return { ...res, total: existing.ids.length, skipped: "already-disabled" };
+    return { ...res, total: existing.ids.length, until: existing.until, skipped: "already-disabled" };
   }
   if (!isPrivate(repo, { gh, cwd })) return { ...res, skipped: "not-private" };
   let doomed;
@@ -272,6 +276,7 @@ export function overdueRepos({ file, now = Date.now() } = {}) {
 
 /** Card texts (release-results.md § Account-limited CI). */
 export function pausedLine(repo, n, until) { return `${n} Workflows in ${repo} bis ${until} deaktiviert (Minutenlimit)`; }
+export function notPausedLine(repo, until) { return `Cloud-Sitzung: Workflows in ${repo} bleiben an und schlagen bis ${until} fehl (Minutenlimit)`; }
 export function resumedLine(repo, n) { return `${n} Workflows in ${repo} wieder aktiviert`; }
 export function handDisabledLine(repo, workflows) {
   return `Abgeschaltet ohne Eintrag in ${repo}: ${workflows.map((w) => w.name || w.path).join(", ")} - fragen, ob wieder an`;

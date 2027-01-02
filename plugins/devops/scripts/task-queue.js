@@ -2,13 +2,13 @@
 'use strict';
 /**
  * @script task-queue
- * @version 0.2.0
+ * @version 0.3.0
  * @plugin devops
  * @description A long run in a claude.ai cloud container: a list of tasks with a fixed end,
  *   where burn-plan.js has no PC, no lanes and no lasting cron to work with. In a Claude Project
  *   the list lies in the project's shared folder, so the next container goes on where this one stopped.
  *
- *     init --max <tasks> --hours <h> [--refill] [--until-week <percent|auto>] "<task>" …
+ *     init --max <tasks> --hours <h> [--refill] [--until-week <percent|auto> [--hard]] "<task>" …
  *                                                 a new list; --max and --hours are required
  *     add "<task>" …                              never raises the limits; the answer to `refill`
  *     add --none                                  the source named by `refill` had nothing
@@ -31,7 +31,9 @@
  *   read-modify-write holds `<list>.lock`.
  *
  *   In the cloud every answer carries `usage`, the account's week in percent now and at the start
- *   (scripts/cloud-usage.js, reused for 5 minutes). `--until-week` ends the run at that percent, and
+ *   (scripts/cloud-usage.js, reused for 5 minutes). `--until-week` ends the filling up at that percent:
+ *   no new round, no task of a round, the person's own tasks are still done. With `--hard` it is an
+ *   upper limit: the run stops after the running task and `leftOver` names the rest (#1491). Both end
  *   at the weekly reset; `auto` leaves what the person needs until then, by the rule of a burn on
  *   the computer (burn-plan.js deriveKeep). An unknown reading never ends a run and never counts
  *   as 0 %: the number of tasks and the end time hold without it.
@@ -126,6 +128,11 @@ function locked(file, fn, { staleMs, waitMs } = LOCK) {
 }
 
 const worked = (q) => q.tasks.filter((t) => t.state === 'done' || t.state === 'given-up').length;
+/** Is the week at the run's percent? A reading that is missing never says so. */
+const atTarget = (q) => typeof q.untilWeek === 'number' && Boolean(q.usage) && q.usage.weekPct >= q.untilWeek;
+/** What may still start: at a soft target only what the person asked for, never a task of a round. */
+const startable = (q) => (t) => t.state === 'open' && !(t.refill && atTarget(q));
+
 /** Why the run is over, or null. */
 function stopReason(q, now) {
   if (q.ended) return 'ended';
@@ -134,7 +141,7 @@ function stopReason(q, now) {
   if (typeof q.untilWeek === 'number') {
     const reset = q.usage && Date.parse(q.usage.weekResetAt || '');
     if (reset && now >= reset) return 'the week has reset: the target was for the week before';
-    if (q.usage && q.usage.weekPct >= q.untilWeek) return `the week is at ${q.usage.weekPct}%, the target was ${q.untilWeek}%`;
+    if (atTarget(q) && (q.hard || !q.tasks.some((t) => t.state === 'running' || startable(q)(t)))) return `the week is at ${q.usage.weekPct}%, the ${q.hard ? 'limit' : 'target'} was ${q.untilWeek}%`;
   }
   if (!hasOpen(q)) return !q.refill ? 'every task is through' : q.refill.over ? 'nothing left worth doing: every source came back empty' : null;
   return null;
@@ -194,12 +201,12 @@ function usageLine(q) {
   if (u.weekPct == null) return `week unknown (${u.reason})`;
   const moved = Math.round((u.weekPct - u.startPct) * 10) / 10;
   return `week ${u.weekPct}% (start ${u.startPct}%, ${moved >= 0 ? '+' : ''}${moved} points, all sessions of the account)`
-    + (typeof q.untilWeek === 'number' ? `, stops at ${q.untilWeek}%` : '') + (u.reason ? `, last reading from ${u.at}: ${u.reason}` : '');
+    + (typeof q.untilWeek !== 'number' ? '' : q.hard ? `, upper limit ${q.untilWeek}%: stops there after the running task, own tasks included` : `, target ${q.untilWeek}%: nothing is added from there on, the own tasks are still finished`) + (u.reason ? `, last reading from ${u.at}: ${u.reason}` : '');
 }
 
 const isOpen = (q, now = Date.now()) => Boolean(q) && !stopReason(q, now);
 const report = (q, now, me) => ({
-  open: isOpen(q, now), stop: stopReason(q, now), done: q.tasks.filter((t) => t.state === 'done').length, of: q.tasks.length, max: q.max,
+  open: isOpen(q, now), stop: stopReason(q, now), ...(stopReason(q, now) && hasOpen(q) ? { leftOver: q.tasks.filter((t) => t.state === 'open' || t.state === 'running').map((t) => t.text) } : {}), done: q.tasks.filter((t) => t.state === 'done').length, of: q.tasks.length, max: q.max,
   until: new Date(q.deadline).toISOString(), refills: Boolean(q.refill), usage: usageLine(q), wake: wakeLine(q, me, now), ...(q.note ? { note: q.note } : {}), tasks: q.tasks,
 });
 
@@ -222,7 +229,7 @@ function run(argv, { file, now = Date.now(), usage = null, refused = false, sess
   const o = { text: [] };
   for (let i = 0; i < rest.length; i++) {
     const m = /^--(max|hours|result|commit|until-week|session)$/.exec(rest[i]);
-    const flag = /^--(refill|none|refused|force|again)$/.exec(rest[i]);
+    const flag = /^--(refill|none|refused|force|again|hard)$/.exec(rest[i]);
     if (flag) o[flag[1]] = true; else if (m) o[m[1]] = rest[++i]; else o.text.push(rest[i]);
   }
   const me = o.session || session;
@@ -264,11 +271,12 @@ function apply(cmd, o, { file, now, usage, refused, me }) {
     // A task of the old list may still be at work: its ids stay taken, a late `done` hits nothing.
     const base = q && q.tasks.some((t) => t.state === 'running') ? topId : 0;
     if (week !== undefined && week !== 'auto' && !(Number(week) >= 1 && Number(week) <= 100)) return { ok: false, error: '--until-week: a percent from 1 to 100, or `auto`' };
+    if (o.hard && week === undefined) return { ok: false, error: '--hard belongs to --until-week' };
     const fresh = {
       version: 1, started: now, deadline: now + hours * 3600000, max: Math.floor(max), tasks: o.text.map((t, i) => task(t, base + i + 1)),
       base, owner: me, seen: { [me]: now },
       ...(o.refill ? { refill: { round: 0, empty: [] } } : {}),
-      ...(week === undefined ? {} : { untilWeek: week === 'auto' ? 'auto' : Number(week) }),
+      ...(week === undefined ? {} : { untilWeek: week === 'auto' ? 'auto' : Number(week), ...(o.hard ? { hard: true } : {}) }),
       wakes: refused ? { [me]: { refused: true } } : {},
     };
     takeUsage(fresh, usage, now);
@@ -286,10 +294,12 @@ function apply(cmd, o, { file, now, usage, refused, me }) {
   if (cmd === 'add') {
     if (!o.text.length && !o.none) return { ok: false, error: 'no task given; a source that had nothing: `add --none`' };
     const next = Math.max(q.base || 0, topId) + 1;
-    o.text.forEach((t, i) => q.tasks.push(task(t, next + i)));
     const asked = q.refill && q.refill.asked;
+    // Answer to a round: found by the run. Anything else is the person's own task.
+    const found = Boolean(asked) && (!asked.session || asked.session === me);
+    o.text.forEach((t, i) => q.tasks.push({ ...task(t, next + i), ...(found ? { refill: true } : {}) }));
     if (q.refill && o.text.length) q.refill.empty = []; // something new opens every source again
-    if (asked && (!asked.session || asked.session === me)) { // only who was asked answers
+    if (found) { // only who was asked answers
       if (!o.text.length && asked.lastCall) q.refill.over = true;
       else if (!o.text.length) q.refill.empty.push(asked.source);
       q.refill.asked = null;
@@ -343,8 +353,8 @@ function apply(cmd, o, { file, now, usage, refused, me }) {
       const after = stopReason(q, now);
       if (after) { save(file, q); return { ok: true, stop: after, ...report(q, now, me) }; }
       if (worked(q) + busy >= q.max) return wait(`the last ${busy} task(s) of the limit run in another session`);
-      t = q.tasks.find((x) => x.state === 'open');
-      if (!t && !q.refill) return wait(`${busy} task(s) still run in another session`);
+      t = q.tasks.find(startable(q));
+      if (!t && (!q.refill || atTarget(q))) return wait(`${busy} task(s) still run in another session`);
     }
     if (!t) {
       const asked = q.refill.asked;
@@ -372,7 +382,7 @@ function apply(cmd, o, { file, now, usage, refused, me }) {
     save(file, q);
     return { ok: true, task: t, ...report(q, now, me) };
   }
-  return { ok: false, error: 'usage: task-queue.js init --max <n> --hours <h> [--refill] [--until-week <percent|auto>] "<task>"… | add "<task>"… | add --none | next [--again] | wake [--refused] | done <id> --result <text> | fail <id> --result <text> | status | end [--force]' };
+  return { ok: false, error: 'usage: task-queue.js init --max <n> --hours <h> [--refill] [--until-week <percent|auto> [--hard]] "<task>"… | add "<task>"… | add --none | next [--again] | wake [--refused] | done <id> --result <text> | fail <id> --result <text> | status | end [--force]' };
 }
 
 if (require.main === module) {

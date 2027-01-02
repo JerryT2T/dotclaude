@@ -9,6 +9,8 @@ import { execFileSync } from "node:child_process";
 import { readdirSync, statSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { gitArgs, gitTry, currentBranch, dirtyState, commitsAhead, unpushedCommits, isWorktree, detectParentBranch, detectDefaultBranch, branchExists, fileOverlap, getConfig, parkedConceptPaths, NETWORK_TIMEOUT } from "../lib/git.js";
+import { DEFAULT_UNKNOWN } from "../lib/default-branch.js";
+import { privateConceptLinks } from "../lib/concept-links.js";
 import { foreignTip, trackRemoteBranch } from "../lib/remote-branch.js";
 import { dirtySessionWorktrees } from "../lib/worktree.js";
 import { readVersion, verifyVersionFiles } from "../lib/version.js";
@@ -22,7 +24,7 @@ import { claudeIgnoreCheck, touchesIgnorePolicy } from "../lib/claude-ignore.js"
 import { cloudRulesStep } from "../lib/cloud-rules.js";
 import { scanWorkflows } from "../lib/workflow-hygiene.js";
 import { quotaKey, repoKey, readRecord, describeRecord } from "../lib/ci-quota.js";
-import { pauseWorkflows, sweepOverdue, unrecordedDisabled, pausedLine, resumedLine, handDisabledLine } from "../lib/ci-workflow-guard.js";
+import { pauseWorkflows, sweepOverdue, unrecordedDisabled, pausedLine, notPausedLine, resumedLine, handDisabledLine } from "../lib/ci-workflow-guard.js";
 import { createPR, findExistingPR } from "../lib/github.js";
 import { createRequire } from "node:module";
 
@@ -305,7 +307,10 @@ export async function handler(params) {
 
   // Resolve the repo's default branch once — used both as a fallback for `base`
   // and as the reference point for the "intermediate merge" check below.
-  const defaultBranch = detectDefaultBranch(opts) || "main";
+  const detectedDefault = detectDefaultBranch(opts);
+  const defaultUnknown = !detectedDefault && !noRemote;
+  const defaultBranch = detectedDefault || "main";
+  if (defaultUnknown) errors.push(DEFAULT_UNKNOWN);
   const baseWasExplicit = typeof base === "string" && base.length > 0;
 
   // 2. Auto-detect parent branch for sub-branch → feature-branch merges.
@@ -328,7 +333,7 @@ export async function handler(params) {
   }
   checks.push({ name: "branch", value: branch, ok: !errors.length });
 
-  checks.push({ name: "default-branch", value: defaultBranch });
+  checks.push(defaultUnknown ? { name: "default-branch", value: "unknown", ok: false } : { name: "default-branch", value: defaultBranch });
   if (autoDetectedBase) {
     checks.push({ name: "auto-detected-base", value: autoDetectedBase, source: "sub-branch naming" });
   } else if (!baseWasExplicit && base === defaultBranch && branch && (branch.match(/\//g) || []).length >= 2) {
@@ -367,12 +372,20 @@ export async function handler(params) {
   if (ahead === null) errors.push(`Commits ahead of ${aheadRef} could not be counted (git rev-list failed) — unknown, not zero; fetch ${base} and retry`);
   checks.push({ name: "commits-ahead", value: ahead, ok: ahead > 0 });
 
+  // 6b. The address of a private concept page must not reach a public repo (#1490). Before the push below.
+  const linkFiles = noRemote ? [] : privateConceptLinks({ cwd, range: `${aheadRef}...HEAD`, local: [...(state.modified || []), ...(state.untracked || [])] });
+  if (linkFiles.length) {
+    checks.push({ name: "concept-links", ok: false, files: linkFiles });
+    errors.push(`Link to a private concept page in a repo that is not private: ${linkFiles.join(", ")}. Nothing was pushed. Take the file out of every commit of this branch, not only the last one.`);
+  }
+
   // 7. Unpushed commits (must be 0 before shipping; skip when no remote). The ship's own
   //    branch is pushed here instead of ending the ship: 38 ships in two weeks stopped at
   //    this gate only to be restarted after a plain `git push`.
   let unpushed = noRemote ? null : unpushedCommits(opts);
   let autoPushed = null;
-  const pushDeferred = params.autoPush === false && !noRemote && unpushed !== null && unpushed > 0;
+  // With an unknown default branch the ship stops anyway, and this branch could be that default.
+  const pushDeferred = (params.autoPush === false || defaultUnknown || linkFiles.length > 0) && !noRemote && unpushed !== null && unpushed > 0;
   if (!pushDeferred && !noRemote && unpushed !== null && unpushed > 0) {
     autoPushed = pushOwnBranch({ branch, base, defaultBranch, cwd, count: unpushed });
     if (autoPushed.pushed) {
@@ -672,9 +685,12 @@ export async function handler(params) {
       const repo = repoKey(cwd);
       if (rec?.decision?.value === "skip-checks" && repo) {
         const p = pauseWorkflows(repo, { until: rec.resetAt, cwd });
-        if (p.disabled) {
-          workflowGuard.paused = { repo, count: p.total, until: rec.resetAt };
-          warnings.push(pausedLine(repo, p.total, rec.resetAt));
+        if (p.disabled || p.skipped === "already-disabled") {
+          const until = p.until || rec.resetAt;
+          workflowGuard.paused = { repo, count: p.total, until };
+          warnings.push(pausedLine(repo, p.total, until));
+        } else if (p.skipped === "cloud") {
+          warnings.push(notPausedLine(repo, rec.resetAt));
         }
         if (p.errors.length) {
           workflowGuard.pauseErrors = p.errors;

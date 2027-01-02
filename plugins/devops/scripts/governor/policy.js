@@ -125,8 +125,19 @@ function listed(list, key, name) {
   });
 }
 
+// Game launchers that can share the folder, and with it the app key, of their game (RSI Launcher next to
+// StarCitizen.exe): the process is left out, never the whole folder. An open launcher is no running game (#1483).
+// RSI and Wargaming names read from an installation, the Riot ones not.
+const LAUNCHERS = new Set([
+  'rsi launcher.exe', 'wgc.exe', 'wgc_renderer_host.exe',
+  'riotclientservices.exe', 'riotclientux.exe', 'riotclientuxrender.exe', 'riotclientcrashhandler.exe',
+]);
+/** A learned entry (app key) that is nothing but a launcher. */
+const isLauncherKey = (key) => LAUNCHERS.has(splitPath(key).pop() || '') || /\/(wargaming\.net\/gamecenter|riot games\/riot client)(\/|$)/.test(String(key || '').toLowerCase());
+
 // Never learned, never library-started: launchers, browsers, IDEs, chat/Electron hosts.
 const NO_LEARN = new Set([
+  ...LAUNCHERS,
   'steam.exe', 'steamwebhelper.exe', 'epicgameslauncher.exe', 'epicwebhelper.exe', 'upc.exe', 'ubisoftconnect.exe',
   'uplaywebcore.exe', 'ubisoftgamelauncher.exe', 'battle.net.exe', 'agent.exe', 'eadesktop.exe', 'eabackgroundservice.exe',
   'origin.exe', 'galaxyclient.exe', 'galaxyclient helper.exe', 'xboxpcapp.exe', 'gamingservices.exe', 'xboxapp.exe',
@@ -352,10 +363,11 @@ function groupJobs(procs, classes, listening = new Set(), sessionOf = new Map())
     const id = `${root.pid}@${Math.round(root.startMs || 0)}`;
     let j = jobs.get(id);
     if (!j) {
-      j = { id, rootPid: root.pid, startMs: root.startMs || 0, name: root.name, cmd: root.cmd || '', session: sessionOf.get(root.pid) || null, pids: [], cpuPct: 0, gpuPct: 0, ioBps: 0, iops: 0, memMB: 0, listening: false };
+      j = { id, rootPid: root.pid, startMs: root.startMs || 0, ppid: root.ppid, name: root.name, cmd: root.cmd || '', cmds: [], session: sessionOf.get(root.pid) || null, pids: [], cpuPct: 0, gpuPct: 0, ioBps: 0, iops: 0, memMB: 0, listening: false };
       jobs.set(id, j);
     }
     j.pids.push({ pid: p.pid, startMs: p.startMs || 0 });
+    j.cmds.push(p.cmd || '');
     j.cpuPct += p.cpuPct || 0;
     j.gpuPct = Math.max(j.gpuPct, p.gpuPct || 0);
     j.ioBps += p.ioBps || 0;
@@ -379,10 +391,25 @@ function loadedResources(load, th, { diskBusy = true, ram = true } = {}) {
   return r;
 }
 
-/** The foreground record a job belongs to (same session when both are known). */
+/**
+ * The foreground record a job belongs to (same session when both are known). A ship names itself as the parent of its
+ * step instead (`ppid`, mcp-server/ship/lib/load-gate.js): matched by session alone, the step was foreground only
+ * while some other command of the session ran (#1503).
+ */
 function foregroundOf(j, records) {
   return (records || []).find((f) => Number.isFinite(f.startedAt) && j.startMs >= f.startedAt - 2000
-    && (!j.session || !f.sessionId || f.sessionId === j.session)) || null;
+    && (f.ppid ? f.ppid === j.ppid : !j.session || !f.sessionId || f.sessionId === j.session)) || null;
+}
+
+// A build, lint or test run, by the command line of any of its processes: the npm script or the tool itself.
+const WORK_RUN = /(?:^|[\\/\s"'])(?:npm|pnpm|yarn|bun)(?:-cli\.c?js|\.cmd|\.exe)?["']?\s+(?:run(?:-script)?\s+|-\S+\s+)*(?:test|t|build|lint|typecheck|ci|install|e2e)\b|node_modules[\\/](?:\.bin[\\/])?(?:@playwright[\\/]test|vitest|jest|mocha|playwright|cypress|eslint|typescript|tsc|webpack|rollup|vite|turbo|nx)\b|(?:^|[\\/\s"'])(?:vitest|jest|mocha|eslint|tsc|pytest|msbuild|ninja|make|cmake|cargo|dotnet|gradlew?|mvnw?)(?:\.exe|\.cmd|\.bat)?["']?(?:\s|$)/i;
+/** What the generator class is for: renders, encodes, local models, training. */
+const GENERATOR_RUN = /(?:^|[\\/\s"'])(?:ffmpeg|blender|handbrakecli|whisper|llama-cli|ollama)(?:\.exe)?["']?(?:\s|$)|\bpython3?(?:\.exe)?["']?\s+["']?\S*(?:train|finetune|fine_tune|render|generate|benchmark)/i;
+
+/** Is the job a build, lint or test run? Then it is capped at most, however long it takes (#1503). */
+function isWorkRun(j) {
+  const cmds = j.cmds || [j.cmd || ''];
+  return cmds.some((c) => WORK_RUN.test(c)) && !cmds.some((c) => GENERATOR_RUN.test(c));
 }
 
 /**
@@ -419,17 +446,19 @@ function trackJobs(prev, jobs, now, cfg, ctx = {}) {
     const res = Array.from(new Set([...(p.res || []), ...(heavySince !== null ? loads : [])]));
     const gpu = p.gpu || (heavySince !== null && (j.gpuPct || 0) > th.gpuPct);
     const fg = foregroundOf(j, ctx.foreground);
+    // Sticky: between two test files a runner's tree can show only its workers.
+    const work = Boolean(p.work) || isWorkRun(j);
     let kind = 'build';
     // An app the user interacts with (owns the foreground window, or a non-headless browser/IDE/chat
     // process) that Claude happened to launch is the user's now: never throttled.
     if (ctx.userPids && j.pids.some((x) => ctx.userPids.has(x.pid))) kind = 'user-app';
     else if (j.listening) kind = 'server';
     else if (fg) kind = 'foreground';
-    else if (heavySince !== null && now - heavySince >= th.generatorMs) kind = 'generator';
+    else if (!work && heavySince !== null && now - heavySince >= th.generatorMs) kind = 'generator';
     out[j.id] = {
       ...p, id: j.id, rootPid: j.rootPid, startMs: j.startMs, name: j.name, cmd: j.cmd, session: j.session, pids: j.pids,
       cpuPct: j.cpuPct, gpuPct: j.gpuPct, ioBps: j.ioBps, iops: j.iops, memMB: j.memMB,
-      overSince, lastOver, heavySince, heavy: heavySince !== null, res, gpu, kind, churn, churnNow: fresh,
+      overSince, lastOver, heavySince, heavy: heavySince !== null, res, gpu, kind, work, churn, churnNow: fresh,
       cmdKind: p.cmdKind || (fg && fg.kind) || null,
       peakMB: Math.max(p.peakMB || 0, j.memMB || 0),
     };
@@ -476,6 +505,7 @@ function updatePriority(prev, foreign, now, ctx) {
   for (const p of foreign) {
     const key = appKey(p.path, ctx.libraryRoots, ctx.libraryDirs) || String(p.name || '').toLowerCase();
     if (!key || listed(cfg.neverPriority, key, p.name)) continue;
+    if (LAUNCHERS.has(String(p.name || '').toLowerCase()) && !listed(cfg.alwaysPriority, key, p.name)) continue;
     const a = seen.get(key) || { key, cpuPct: 0, gpuPct: 0, ioBps: 0, iops: 0, pids: [], name: p.name, launcher: false, library: false, runtime: false };
     const lname = String(p.name || '').toLowerCase();
     a.cpuPct += p.cpuPct || 0;
@@ -500,10 +530,12 @@ function updatePriority(prev, foreign, now, ctx) {
     // nor from its own load, and the old one ends at once instead of decaying. The first input gives it back (#1464).
     const away = known && !always && idleMs >= f.awayMs;
     if (away) for (const r of Object.keys(res)) delete res[r];
-    // Measured load of an unknown app counts only while it owns the foreground window and that resource
-    // is contended — never for background apps, browsers, chat/IDE hosts, background tools or script
+    // Measured load counts only while the app owns the foreground window: a game that builds shaders behind
+    // the launcher, or a learned tool working in the background, is nobody playing (#1483). A game left for
+    // another window keeps its claim until it decays. For an unknown app the resource must also be contended —
+    // never for background apps, browsers, chat/IDE hosts, background tools or script
     // runtimes: their load counts toward the 80 % budget instead.
-    if (!away && (known || (!a.launcher && !a.runtime && isFg))) for (const r of loads) if (known || contended(r)) res[r] = now;
+    if (!away && isFg && (known || (!a.launcher && !a.runtime))) for (const r of loads) if (known || contended(r)) res[r] = now;
     // Library / learned apps: priority while in the foreground (plus measured load, which decays like any app's).
     if (known && isFg && !away) for (const r of (learned[a.key] && learned[a.key].resources) || PRIORITY_TRIGGERS) res[r] = now;
     if (always) for (const r of PRIORITY_TRIGGERS) res[r] = now;
@@ -954,7 +986,7 @@ function admit({ command, now, state, kinds = {}, cfg }) {
 }
 
 module.exports = {
-  RESOURCES, PRIORITY_TRIGGERS, LEVEL, WIN_OS_NAMES, NO_LEARN, RUNTIMES, BACKGROUND,
+  RESOURCES, PRIORITY_TRIGGERS, LEVEL, WIN_OS_NAMES, NO_LEARN, LAUNCHERS, isLauncherKey, RUNTIMES, BACKGROUND,
   isOsProcess, appKey, appLabel, listed, isBackgroundTool,
   isClaudeRoot, isClaudeDesktop, attributedPids, hostKeys, hostPids, sessionMap, isInfra, classify, activeServiceNames, serviceNames, groupJobs,
   loadedResources, trackJobs, maxLevel, isUserAppProc,

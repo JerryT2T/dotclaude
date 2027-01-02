@@ -18,7 +18,10 @@
  *      goes into `.git/info/exclude` as a fallback, so a fresh clone or a new
  *      worktree is covered from its first session; `migrate` removes that
  *      copy. Nothing is written into `.gitignore` while a rebase or merge is
- *      in progress.
+ *      in progress. All of this only when the person agreed to it
+ *      (lib/auto-changes.js, #1488): without that the versioned files stay as
+ *      they are, the block goes into `.git/info/exclude`, and a stale block is
+ *      offered once per clone.
  *   2. A new repository (no commit yet, or no root `.gitignore`) gets a
  *      one-time offer of the project setup — once per clone, recorded in
  *      ~/.claude/devops-project-setup.json; the setup itself only runs when
@@ -45,6 +48,7 @@ const { execFileSync } = require('child_process');
 const { findRepoRoot, gitCommonDir, samePath } = require('../lib/project-root');
 const { applyBlock, migrateGitignore, applyExcludeFallback, BLOCK_START } = require('../lib/runtime-ignores');
 const cloudRules = require('../../scripts/cloud-rules');
+const changes = require('../lib/auto-changes');
 
 const STATE_FILE = 'devops-project-setup.json';
 
@@ -110,9 +114,10 @@ function syncExcludeFallback(commonDir) {
  * @param {string} root work-tree root
  * @param {boolean} isNew no commit yet
  * @param {string|null} [commonDir] the clone's git common dir (for the fallback)
- * @returns {'written'|'current'|'fallback'|'skipped'|'error'}
+ * @param {boolean} [agreed] the person agreed to changes in versioned files; else a due change is 'offer'
+ * @returns {'written'|'current'|'fallback'|'skipped'|'offer'|'error'}
  */
-function syncGitignore(root, isNew, commonDir = null) {
+function syncGitignore(root, isNew, commonDir = null, agreed = true) {
   const file = path.join(root, '.gitignore');
   let old = '';
   try { old = fs.readFileSync(file, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') return 'error'; /* locked is not absent */ }
@@ -128,6 +133,10 @@ function syncGitignore(root, isNew, commonDir = null) {
   // current block goes into the clone's shared info/exclude instead, until the
   // main checkout (or a ship) carries the refresh.
   if (hasBlock && commonDir && isLinkedWorktree(root, commonDir)) return syncExcludeFallback(commonDir);
+  if (!agreed) {
+    if (commonDir) syncExcludeFallback(commonDir);
+    return 'offer';
+  }
   try {
     writeKeepingEol(file, old, next);
     return 'written';
@@ -176,6 +185,23 @@ function readState(file) {
   return { offered: {} };
 }
 
+function writeState(file, state) {
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(state, null, 2) + '\n');
+  } catch { /* the offer may repeat once — harmless */ }
+}
+
+/** The block in `.gitignore` is out of date and nobody has answered yet whether devops may rewrite it. */
+function staleBlockOffer(root, pluginRoot) {
+  const script = (name) => `node "${path.join(pluginRoot, 'scripts', name).replace(/\\/g, '/')}"`;
+  return [
+    `[ss.project.setup] The devops block in ${root.replace(/\\/g, '/')}/.gitignore is out of date. Nothing was changed: the file is versioned.`,
+    `Offer the user the update in ONE short line of your first reply. On a yes: ${script('claude-ignore.js')} migrate, on a branch. Always yes or never: ${script('devops-config.js')} set autoChanges.gitignore yes|no --global.`,
+    'This offer is made once per repository — do not repeat it later in the session.',
+  ].join('\n');
+}
+
 /**
  * Run both steps for `cwd`.
  * @param {{cwd:string, home?:string, pluginRoot?:string}} o
@@ -195,18 +221,23 @@ function setupProject({ cwd, home = os.homedir(), pluginRoot = path.resolve(__di
   if (!common) return { gitignore: null, offer: null };
 
   const reason = newRepoReason(root);
-  const gitignore = syncGitignore(root, reason === 'no commit yet', common);
-  const rules = syncCloudRules(root, reason === 'no commit yet');
-  if (!reason) return { gitignore, rules, offer: null };
+  const choice = changes.answer('gitignore', { home });
+  const gitignore = syncGitignore(root, reason === 'no commit yet', common, choice === 'yes');
+  if (gitignore === 'written') changes.record('gitignore', path.join(root, '.gitignore'), { home });
+  const rules = syncCloudRules(root, reason === 'no commit yet' && choice === 'yes');
   const stateFile = path.join(home, '.claude', STATE_FILE);
   const state = readState(stateFile);
   const key = path.resolve(common).replace(/\\/g, '/').toLowerCase();
+  if (!reason) {
+    const due = gitignore === 'offer' && choice === 'ask' && !state.offered[`${key}#ignore`];
+    if (!due) return { gitignore, rules, offer: null };
+    state.offered[`${key}#ignore`] = new Date().toISOString();
+    writeState(stateFile, state);
+    return { gitignore, rules, offer: staleBlockOffer(root, pluginRoot) };
+  }
   if (state.offered[key]) return { gitignore, rules, offer: null };
   state.offered[key] = new Date().toISOString();
-  try {
-    fs.mkdirSync(path.dirname(stateFile), { recursive: true });
-    fs.writeFileSync(stateFile, JSON.stringify(state, null, 2) + '\n');
-  } catch { /* the offer may repeat once — harmless */ }
+  writeState(stateFile, state);
 
   const doc = path.join(pluginRoot, 'deep-knowledge', 'project-setup.md').replace(/\\/g, '/');
   const offer = [

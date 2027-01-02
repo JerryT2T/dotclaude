@@ -26,6 +26,8 @@ const Q = require('./queue');
 const R = require('./resume');
 const T = require('./turn');
 const Runs = require('./runs');
+const Held = require('./held-notices');
+const SessionProcs = require('./session-procs');
 const { derive } = require('./sample');
 const { createLineage, idOf } = require('./lineage');
 const { createUsage } = require('./usage');
@@ -289,7 +291,14 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
       await notify(cfg, `Claude worked on ${Runs.projectName(r.cwd)}`, `${how} Open it and write a line to get its report.`);
     }
   };
-  const awaited = (t, cfg) => queued().some((e) => R.awaitsResume(e, t, cfg)) 
+  // #1489: notices of other devops jobs that came while an app had priority.
+  const announceHeld = async (t) => {
+    if (Object.keys(st.prio.active || {}).length || !Held.waiting(p, t).length) return;
+    const n = Held.take(p, t);
+    ev('notify', { title: n.title, shown: true, why: 'held-back' });
+    await Promise.resolve(adapter.notify(n.title, n.body)).catch(() => null);
+  };
+  const awaited = (t, cfg) => Held.waiting(p, t).length > 0 || queued().some((e) => R.awaitsResume(e, t, cfg)) 
     || Runs.anyActive(p, t, cfg.resume.maxAgeMs) || Runs.unannounced(p, t, cfg.resume.maxAgeMs).length > 0;
 
   /**
@@ -326,7 +335,10 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
 
     const scopePid = Number(process.env.DOTCLAUDE_GOVERNOR_SCOPE_PID) || 0; // smoke/test scope: only this tree is Claude's
     const attributed = scopePid ? P.attributedPids(procs, { extraRoots: [scopePid], claudeRoots: false }) : P.attributedPids(procs, { extraRoots: lineage.orphanPids(procs) });
-    if (sm.freshProcs) lineage.remember(procs, attributed);
+    if (sm.freshProcs) {
+      lineage.remember(procs, attributed);
+      try { st.owned = SessionProcs.remember(p, procs, (x) => lineage.rootIdOf(x), st.owned); } catch { /* the list of leftovers is then shorter */ }
+    }
     const sessionOf = scopePid ? new Map() : P.sessionMap(procs, sessionPids);
 
     const env = { platform: process.platform, systemRoot: process.env.SystemRoot };
@@ -429,6 +441,12 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
 
     st.budget = budget;
     const learned = { ...reader.readJson(p.learned, {}) };
+    const launchers = Object.keys(learned).filter(P.isLauncherKey);
+    if (launchers.length) {
+      for (const key of launchers) delete learned[key];
+      S.writeJson(p.learned, learned);
+      ev('unlearned', { apps: launchers });
+    }
     const foreign = procs.filter((x) => classes.get(x.pid) === 'foreign');
     const fg = sm.fg && classes.get(sm.fg.pid) === 'foreign' ? sm.fg : null;
     const beforePrio = new Set(st.pressure.priority);
@@ -527,6 +545,7 @@ function createWatcher({ adapter, p, loadCfg, now, deps = {} }) {
       resumeEnded(t, cfg);
       wakeIdle(t, cfg);
       await announceRuns(t, cfg);
+      await announceHeld(t);
       st.awaited = awaited(t, cfg);
     }
 

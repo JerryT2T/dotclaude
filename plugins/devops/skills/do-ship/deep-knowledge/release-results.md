@@ -143,8 +143,10 @@ So the plugin pauses them itself — no question, no card button:
   Never touched: hand-disabled, tag-only, `workflow_dispatch`/schedule-only,
   dynamic (Dependabot, CodeQL), any public repo. The ids are recorded
   write-ahead in `~/.claude/devops-ci-quota.json` (`disabledWorkflows`,
-  state `pending-disable` → `disabled`). Result: `workflowGuard.paused`.
+  state `pending-disable` → `disabled`). Result: `workflowGuard.paused`, also from a later ship in the same period.
   Card line (`tests` area, German): `N Workflows in <repo> bis <reset> deaktiviert (Minutenlimit)`.
+- **Never in a cloud session** (#1486): the record ends with the container, so nothing would switch them on again.
+  Nothing is paused there; the preflight warning says that runs fail until the reset. They cost no minutes, only mails.
 - **Re-enable**: the first ship after the reset / `quotaCleared` / `quotaDecision: "revoke"`
   enables exactly the recorded ids before its PR push (`workflowsReenabled`) and
   waits for CI normally. Card line: `N Workflows in <repo> wieder aktiviert`.

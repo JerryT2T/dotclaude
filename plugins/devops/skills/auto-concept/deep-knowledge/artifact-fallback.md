@@ -225,6 +225,17 @@ A concept that starts in a thread takes this path by itself: the person sees
 only what the thread posts, so no localhost bridge page is of use there. The
 owner's wish to decide remotely is given; the hand-off tier is not needed.
 
+- **Concept on the computer.** The setting `concept.place` says where the person wants it: cloud thread → the
+  `[cloud]` block names it when it is `computer`; thread on this computer →
+  `node "{PLUGIN_ROOT}/scripts/devops-config.js" get concept.place`. `artifact` (default) → the rest of this section.
+  With `computer`:
+  - **Thread on this computer:** no artifact. Bridge page in Edge as outside a thread (SKILL.md Steps 3–5).
+  - **Cloud thread:** publish nothing. Start a session on their computer (`start_remote_control` when offered, else
+    ask the coordinator for a "Work locally" thread) with the whole brief as its prompt: the person's words, the
+    files and findings it needs (push them first), and "open it as the live page on this computer, publish no
+    artifact". A topic without a repo goes along as text and is committed nowhere.
+  - **No device online, or the start is refused:** the artifact after all, and the post names the reason in one line.
+  - **Either way** the first reply says where the page is: on the computer, or the claude.ai link.
 - **Publish and post:** steps 1–4 (build with `--thread`: the page then shows
   „schreib im Thread ‚abgeschickt‘“ after every submit, since its comment wake
   reports `sent` but never reaches a thread), then post the artifact link with
@@ -235,7 +246,8 @@ owner's wish to decide remotely is given; the hand-off tier is not needed.
   opens it in Edge. Cloud thread (`CLAUDE_CODE_REMOTE=true`): no local browser,
   the command answers `opened:false`; the link is all there is — say so in the
   post. In a container `record` / `mark` / `close` keep a copy of the record in the
-  project files (else `docs/concepts/<slug>.artifact.json`: commit and push it); the same session or
+  project files (else, in a private repo, `docs/concepts/<slug>.artifact.json`: commit and push it; in a public repo the
+  link is never stored, another session needs it from the chat or `list_project_artifacts`); the same session or
   work branch gets it back by itself, any other thread uses the link or `list_project_artifacts`.
 - **Several people on one page.** Everyone the artifact is shared with at
   Contributor or above, project members included, answers on the same page.

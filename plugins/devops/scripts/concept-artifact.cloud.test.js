@@ -10,6 +10,8 @@ import path from "node:path";
 const require = createRequire(import.meta.url);
 const A = require("./concept-artifact.js");
 const { openArtifactConcepts } = require("../hooks/lib/concept-armed.js");
+const visibility = require("./lib/repo-visibility.js");
+const realAsk = visibility.ask;
 
 const URL = "https://claude.ai/artifact/PSQCR843phfF1A5ycAYEPx";
 const PAGE = "docs/concepts/plan.html";
@@ -19,6 +21,8 @@ let dir, saved;
 const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@e.x", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
 
 beforeEach(() => {
+  visibility.forget();
+  visibility.ask = () => "PRIVATE";
   saved = Object.fromEntries(ENV.map((k) => [k, process.env[k]]));
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "concept-cloud-"));
   process.env.CLAUDE_CODE_REMOTE = "true";
@@ -26,6 +30,7 @@ beforeEach(() => {
   process.env.DEVOPS_PROJECT_FILES = path.join(dir, "absent");
 });
 afterEach(() => {
+  visibility.ask = realAsk;
   for (const k of ENV) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; }
   fs.rmSync(dir, { recursive: true, force: true });
 });
@@ -73,6 +78,15 @@ describe("concept record across a replaced cloud container", () => {
     const out = A.digest({ page: PAGE, submissions: submissions(two), session: "s", root: two });
     expect(out.record).toBe(URL);
     expect(out.markIds).toBe("d1");
+  });
+
+  test.each([["public", "PUBLIC"], ["unknown", null]])("a %s repo never gets the link (#1490)", (_name, answer) => {
+    visibility.ask = () => answer;
+    const { one, rec } = firstContainer();
+    expect(fs.readdirSync(path.join(one, "docs", "concepts"))).toEqual(["plan.html"]);
+    expect(rec.ok).toBe(true);
+    expect(rec.next).toContain("never commit it");
+    expect(rec.next).not.toContain("Commit and push");
   });
 
   test("in a thread it lives in the project files, processed ids and implement order included", () => {

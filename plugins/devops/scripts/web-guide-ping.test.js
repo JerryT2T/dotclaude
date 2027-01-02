@@ -37,13 +37,26 @@ describe("web-guide-ping", () => {
     let out = "";
     child.stdout.on("data", (d) => { out += d; });
     const armed = path.join(root, "pings", `${KEY}.armed`);
-    for (let i = 0; i < 50 && !fs.existsSync(armed); i++) await new Promise((r) => setTimeout(r, 50));
+    for (let i = 0; i < 200 && !fs.existsSync(armed); i++) await new Promise((r) => setTimeout(r, 50));
     expect(ping.handle(`claude-guide://ping/${KEY}/`)).toBe(true);
     const code = await new Promise((r) => child.on("exit", r));
     expect(code).toBe(0);
     expect(out.trim()).toBe(`PING ${KEY}`);
     expect(fs.existsSync(path.join(root, "pings", `${KEY}.ping`))).toBe(false);
   }, 15000);
+
+  test("--check ends with CHECK and keeps the key armed; a click in between is not lost (#1476)", async () => {
+    const run = (...args) => new Promise((resolve) => {
+      const child = spawn(process.execPath, [CLI, "listen", KEY, ...args], { env: { ...process.env, WEB_GUIDE_PING_DIR: root } });
+      let out = "";
+      child.stdout.on("data", (d) => { out += d; });
+      child.on("exit", (code) => resolve([code, out.trim()]));
+    });
+    expect(await run("--check", "0.01")).toEqual([5, `CHECK ${KEY}`]);
+    expect(ping.handle(`claude-guide://ping/${KEY}/`)).toBe(true);
+    expect(await run("--check", "5")).toEqual([0, `PING ${KEY}`]);
+    expect((await run("--check", "soon"))[0]).toBe(2);
+  }, 20000);
 
   test("disarm drops a leftover ping, so the next sleep does not wake at once", () => {
     ping.arm(KEY);
@@ -60,7 +73,7 @@ describe("web-guide-ping", () => {
     let out = "";
     child.stdout.on("data", (d) => { out += d; });
     const armed = path.join(root, "pings", `${KEY}.armed`);
-    for (let i = 0; i < 50 && !fs.existsSync(armed); i++) await new Promise((r) => setTimeout(r, 50));
+    for (let i = 0; i < 200 && !fs.existsSync(armed); i++) await new Promise((r) => setTimeout(r, 50));
     expect(ping.disarm(KEY)).toBe(true);
     const code = await new Promise((r) => child.on("exit", r));
     expect(code).toBe(4);

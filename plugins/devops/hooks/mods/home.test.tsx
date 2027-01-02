@@ -3,7 +3,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { agoText, batchPrompt, bedFrom, cleanupAllPrompt, sessionKind, bedLines, bedText, cleanupFrom, prereqSummary, homeModel, infoTiles, isBatchTitle, kindOf, needsConfirm, paceWord, projectOf, ringSvgSource, ringsFrom, resetText, sessionsFrom } from './home'
 import { pcUsageFrom } from './format'
-import { cardSizeFrom, cardSizeLabel, apiCreditFrom, apiCreditLabel, barLabel, barPct, bedChipSvg, bedControl, bedSvg, costDetail, costHeadline, costOwnLine, costShare, memText, newestOf, offText, pcBasis, pcDetail, pcPct, pctText, prereqWord, spanText, statModel, styleFrom, styleLabel, tourDone, TOUR_STEPS } from './home'
+import { cardSizeFrom, cardSizeLabel, apiCreditFrom, apiCreditLabel, barLabel, barPct, bedChipSvg, bedControl, bedSvg, costDetail, costHeadline, costOwnLine, costShare, memText, newestOf, offText, pcBasis, pcGroups, pcMissing, pcNotes, pcPct, pctText, prereqWord, spanText, statModel, styleFrom, styleLabel, tourDone, TOUR_STEPS } from './home'
 import { blankLabel, chipSvg, deepLinkCommands, gearSvg, refreshSvg, scopeText, switchSvg, textSvg } from './home'
 import { diskLines, disksFrom, foldersFrom, pickerProjects } from './home'
 import { SETTING_ROWS, settingArgs, settingScope, settingsFrom } from './home'
@@ -495,8 +495,14 @@ test('home: Statistik says what devops costs the PC, open and closed apart, aver
   expect(u.closed).toMatchObject({ runs: 1, cpu: 3, ramMB: 80, cpuMax: 6 })
   expect(pcBasis(u.open!, true)).toBe('2 h gemessen · CPU-Spitze: Ship mit Build und Tests')
   expect(pcBasis(u.closed!, false)).toBe('nur in einem geplanten Lauf, zusammen 1 min · CPU-Spitze: Geplante Läufe')
-  expect(pcDetail(u)[0]).toBe('Last-Wächter: Ø 1,5 % · 100 MB')
-  expect(pcDetail(u).join(' ')).toMatch(/12 Prozessor-Threads.*31,9 GB.*hochgerechnet.*Nicht enthalten: Claude Code selbst/)
+  expect(pcGroups(u.open!)).toEqual(['Last-Wächter: Ø 1,5 % · 100 MB', 'MCP-Server der Sitzungen: Ø 0,5 % · 400 MB'])
+  expect(pcGroups(u.closed!)).toEqual([])
+  expect(pcNotes(u).join(' ')).not.toMatch(/Last-Wächter/) // the parts stand under their state (#1500)
+  expect(pcMissing(false, true)).toMatch(/geplanter Lauf ohne offenes Claude Code.*gab es keinen/)
+  expect(pcMissing(false)).toBe(pcMissing(false, true))
+  expect(pcMissing(false, false)).toMatch(/Kein geplanter devops-Lauf eingerichtet/)
+  expect(pcMissing(true, false)).toBe('In den letzten 7 Tagen nicht gemessen.')
+  expect(pcNotes(u).join(' ')).toMatch(/12 Prozessor-Threads.*31,9 GB.*hochgerechnet.*Nicht enthalten: Claude Code selbst/)
   // Nothing measured is no zero.
   for (const none of [null, {}, { v: 2, days: {} }, { v: 1, days: {} }, { v: 1, days: { '2026-12-30': { open: { ms: 0 } } } }]) expect(pcUsageFrom(none, now)).toBeNull()
   expect([pcPct(0), pcPct(0.004), pcPct(0.04), pcPct(2.94), pcPct(38.2)]).toEqual(['0,0 %', '< 0,01 %', '0,04 %', '2,9 %', '38 %'])

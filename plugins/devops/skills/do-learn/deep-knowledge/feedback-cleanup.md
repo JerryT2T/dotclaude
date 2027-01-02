@@ -7,7 +7,9 @@ matching a stale duplicate.
 
 Only after the learning was actually persisted **locally** (branches A and C).
 Branches B and D created an issue and wrote nothing here, so there is no
-canonical file to supersede anything — leave auto-memory alone.
+canonical file to supersede anything — leave auto-memory alone. In a Claude
+Project thread branch B still looks at the project memory's index (SKILL.md
+Step 4): the issue replaces an entry there.
 
 ## 1. Resolve the project memory dir
 

@@ -1,6 +1,6 @@
 ---
 name: do-learn
-version: 0.5.0
+version: 0.6.0
 description: >-
   Capture a long-term learning and route it into the right project
   instructions (skill, extension, deep-knowledge, runbook, CLAUDE.md last),
@@ -227,7 +227,11 @@ budget. Sizing, re-route triggers, the reference-over-duplicate rule, and tone:
 
 Branches B and D persist nothing locally — not in this project, and never in
 `~/.claude/plugins/**` (an installed copy) — and E writes outside every
-project; all three skip Step 4.
+project. No memory either, in any branch: not auto-memory, not the memory of a
+Claude Project or the account (`mcp__memory__*`), also not as a stopgap until
+an issue is worked on. The issue link is the record. A prompt that says "save
+lasting facts to project memory" (every project thread carries that) means
+facts about the project, not a rule this skill routes (#1480).
 
 ## Step 4 — Prune duplicate feedback memory
 
@@ -237,6 +241,11 @@ style and tone, not project rules. **Index only**: read `MEMORY.md` once and
 compare its `feedback_*` one-liners; open a memory file only when its line
 matches, delete only **with per-match confirmation**. No matching line → done,
 no output.
+
+**In a Claude Project thread, after branch B too:** look at the index of the
+project's memory (the first listing `mcp__memory__*` offers, no sweep through
+its files). An entry that says what the new issue says → offer to remove it, in
+one line of the reply, and remove it only on a yes.
 
 Mechanics — memory-dir resolution, matching criteria, the confirmation
 prompt: `deep-knowledge/feedback-cleanup.md` (sibling of this file).
@@ -267,9 +276,10 @@ delta). Output the markdown VERBATIM as the LAST thing in the response.
 
 ## Rules
 
-- **Never write to user feedback memory** from this skill — auto-memory owns
-  that channel. The only permitted writes are the Step 4 deletions, each
-  confirmed.
+- **Never write to memory** from this skill — not auto-memory, not project or
+  account memory (`mcp__memory__*`), in no branch and not as a stopgap. Only
+  exceptions: the Step 4 deletions, each confirmed, and a person who asks for
+  memory in so many words ("merk dir das nur im Projektgedächtnis").
 - **Fix a rule where it lives.** Full hierarchy, detection, and the
   never-hand-edit-an-installed-copy boundary:
   `{PLUGIN_ROOT}/deep-knowledge/plugin-scope-routing.md`.

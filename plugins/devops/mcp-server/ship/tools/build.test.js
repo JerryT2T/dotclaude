@@ -47,10 +47,13 @@ vi.mock("../lib/test-step.js", async (importOriginal) => ({
 }));
 
 // The load governor's answers (lib/load-gate.js has its own suite): a free machine unless a test says otherwise.
+const released = vi.hoisted(() => vi.fn());
 vi.mock("../lib/load-gate.js", () => ({
   DEFAULT_LOAD_WAIT_SEC: 600,
   waitForLoad: vi.fn(async () => ({ outcome: "free", waitedMs: 0 })),
   machinePressed: vi.fn(() => ({ pressed: false })),
+  holdForeground: vi.fn(() => released),
+  heldBack: vi.fn(() => null),
 }));
 
 // Private repos test here first (lib/local-ci.js has its own suite): a repo of unknown visibility unless a test says otherwise.
@@ -58,7 +61,7 @@ vi.mock("../lib/local-ci.js", () => ({ localFirst: vi.fn(() => false), runLocalC
 
 import { handler, latestCacheVersion } from "./build.js";
 import { localFirst, runLocalCi } from "../lib/local-ci.js";
-import { waitForLoad, machinePressed } from "../lib/load-gate.js";
+import { waitForLoad, machinePressed, holdForeground, heldBack } from "../lib/load-gate.js";
 import { execSync, spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { treeKey, findGreen, recordResult, usualDurationMs } from "../lib/test-results.js";
@@ -783,6 +786,24 @@ describe("ship_build — a step at its limit on a pressed machine gets more time
     expect(res.limitStretched).toEqual([{ step: "test", fromSec: 30, toSec: 60, reason: "priority:game.exe" }]);
     expect(res.steps.find((s) => s.step === "test").limitStretched).toEqual([{ fromSec: 30, toSec: 60 }]);
     expect(progress.mock.calls.map((c) => c[0])).toContain("test: reached the 30 s limit while the machine is under load (CPU: game.exe has priority) — limit raised to 60 s");
+  });
+
+  test("a step the governor holds back for over a minute says so while it runs and in the result (#1503)", async () => {
+    heldBack.mockImplementation(() => ({ level: "capped", text: "CPU" }));
+    const progress = vi.fn();
+    released.mockClear();
+    const p = buildWithTests({ stepTimeoutSec: 300 }, { progress });
+    await vi.advanceTimersByTimeAsync(95_000);
+    expect(holdForeground).toHaveBeenCalledWith("test", expect.any(String));
+    expect(released).not.toHaveBeenCalled();
+    child.emit("close", 0, null);
+    const res = await p;
+    heldBack.mockImplementation(() => null);
+    const lines = progress.mock.calls.map((c) => c[0]).filter((l) => /^test: running/.test(l));
+    expect(lines[0]).not.toMatch(/held back/);
+    expect(lines.at(-1)).toMatch(/held back by the load governor for 1m30s \(capped: CPU\)/);
+    expect(res.heldBack).toEqual([{ step: "test", heldMs: 90_000 }]);
+    expect(released).toHaveBeenCalledTimes(1);
   });
 
   test("the load is asked again at every limit: free by then → stopped, with the raised limit named", async () => {

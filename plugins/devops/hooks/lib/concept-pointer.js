@@ -6,8 +6,10 @@
  *   (`.claude/concepts/<slug>/artifact.json`) is gitignored and dies with the
  *   container, while the page stays live and keeps taking submissions. A copy
  *   without anything machine-specific is kept where the next container finds it:
- *   the project's shared folder in a thread, else `docs/concepts/<slug>.artifact.json`
- *   on the work branch (committed and pushed by the session). It comes back only
+ *   the project's shared folder in a thread, else, in a private repo only,
+ *   `docs/concepts/<slug>.artifact.json` on the work branch (committed and pushed by
+ *   the session). In a public repo that would publish the address of a private page
+ *   for good, so nothing is kept there (#1490). It comes back only
  *   for the same session or the same work branch, so two threads of one repo do
  *   not pick each other's concepts up. A closed concept has no copy.
  *   Never throws: without a copy the concept is found by its link.
@@ -17,6 +19,7 @@
 const fs = require('fs');
 const path = require('path');
 const { isCloud, cloudRepo } = require('./environment');
+const visibility = require('../../scripts/lib/repo-visibility');
 
 const SHARED = '/mnt/project-files';
 const SLUG_RE = /^[a-zA-Z0-9._-]{1,80}$/;
@@ -46,7 +49,8 @@ const branchFile = (root, slug) => path.join(root, 'docs', 'concepts', `${slug}.
 
 /**
  * Keep (or, once closed, drop) the durable copy of `rec`.
- * @returns {{kind:'project-files'|'branch', file:string}|null} null: nothing kept
+ * @returns {{kind:'project-files'|'branch', file:string}|{kind:'withheld'}|null} withheld: the repo is
+ *   public or nobody says it is private. null: nothing to keep
  */
 function savePointer(root, rec, env = process.env) {
   if (!isCloud(env) || !rec || !SLUG_RE.test(String(rec.slug || ''))) return null;
@@ -55,6 +59,7 @@ function savePointer(root, rec, env = process.env) {
     const inThread = fs.existsSync(shared);
     const file = inThread ? path.join(shared, 'devops', 'concepts', sharedName(root, rec.slug)) : branchFile(root, rec.slug);
     if (rec.open !== true || !rec.url) { fs.rmSync(file, { force: true }); return null; }
+    if (!inThread && !visibility.isPrivateRepo(root)) { fs.rmSync(file, { force: true }); return { kind: 'withheld' }; }
     const copy = { session: sessionKey(env), branch: workBranch(root) };
     for (const key of KEPT) if (rec[key] !== undefined) copy[key] = rec[key];
     const text = `${JSON.stringify(copy, null, 2)}\n`;

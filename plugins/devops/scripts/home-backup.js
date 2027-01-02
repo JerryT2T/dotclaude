@@ -656,7 +656,8 @@ function notifyExcluded(ctx, excluded) {
     : null;
   if (fingerprint === (readState(ctx).excludedFingerprint || null)) return;
   writeState(ctx, { excludedFingerprint: fingerprint });
-  if (fingerprint) ctx.notify({ title: 'Home-Backup', body: `${excluded.length} Ordner mit eigenem Git-Repo nicht gesichert — siehe ~/.claude/${REPORT_TXT}` });
+  // A key of its own: the run's other notice would replace it, and its success would take it back.
+  if (fingerprint) ctx.notify({ key: 'Home-Backup: Ordner', title: 'Home-Backup', body: `${excluded.length} Ordner mit eigenem Git-Repo nicht gesichert — siehe ~/.claude/${REPORT_TXT}` });
 }
 
 /** Refresh our own generated .gitignore when the allowlist grew; a hand-made one stays untouched. */
@@ -773,6 +774,7 @@ function runOnce(ctx, s) {
     };
   }
   writeState(ctx, { lastSuccessAt: ctx.now().toISOString() });
+  desktopNotify.dismiss('Home-Backup'); // a failure that still waits behind a game is settled
   if (warnings.length || excluded.length) {
     writeReport(ctx, 'warning', [excludedNote, ...warnings].filter(Boolean).join(' | '), [], null, excluded);
   }

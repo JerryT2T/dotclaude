@@ -41,10 +41,18 @@ function initRepo({ commit = true, gitignore = true } = {}) {
 const gitignoreOf = (repo) => fs.readFileSync(path.join(repo, ".gitignore"), "utf8");
 const blocks = (text) => text.split("\n").filter((l) => l.startsWith(BLOCK_START)).length;
 
+/** A home whose person agreed to changes in versioned files (#1488). */
+const agreedHome = () => {
+  const home = mkTmp("ps-home-");
+  fs.mkdirSync(path.join(home, ".claude"));
+  fs.writeFileSync(path.join(home, ".claude", "devops-config.json"), '{"autoChanges":{"gitignore":"yes"}}');
+  return home;
+};
+
 describe("ss.project.setup — the managed block lives in .gitignore; info/exclude only as the pre-migrate fallback", () => {
   test("a repo without a commit gets the block once; runtime files vanish from status, config does not", () => {
     const repo = initRepo({ commit: false });
-    const home = mkTmp("ps-home-");
+    const home = agreedHome();
     const excludeBefore = fs.readFileSync(path.join(repo, ".git", "info", "exclude"), "utf8");
     expect(setupProject({ cwd: repo, home }).gitignore).toBe("written");
     expect(setupProject({ cwd: repo, home }).gitignore).toBe("current");
@@ -66,7 +74,7 @@ describe("ss.project.setup — the managed block lives in .gitignore; info/exclu
 
   test("an established repo without the block keeps its .gitignore — the block goes into info/exclude as a fallback", () => {
     const repo = initRepo();
-    const home = mkTmp("ps-home-");
+    const home = agreedHome();
     const before = gitignoreOf(repo);
     expect(setupProject({ cwd: repo, home }).gitignore).toBe("fallback");
     expect(setupProject({ cwd: repo, home }).gitignore).toBe("current");
@@ -86,7 +94,7 @@ describe("ss.project.setup — the managed block lives in .gitignore; info/exclu
     const repo = initRepo();
     const file = path.join(repo, ".git", "info", "exclude");
     fs.writeFileSync(file, "mine.txt\n# >>> devops-plugin runtime state >>>\n.claude/batch.md\n# <<< devops-plugin runtime state <<<\n");
-    expect(setupProject({ cwd: repo, home: mkTmp("ps-home-") }).gitignore).toBe("fallback");
+    expect(setupProject({ cwd: repo, home: agreedHome() }).gitignore).toBe("fallback");
     const text = fs.readFileSync(file, "utf8");
     expect(text).toContain("mine.txt");
     expect(text).not.toContain("devops-plugin runtime state");
@@ -96,7 +104,7 @@ describe("ss.project.setup — the managed block lives in .gitignore; info/exclu
   test("a stale block is rewritten in place, user lines around it survive", () => {
     const repo = initRepo();
     fs.writeFileSync(path.join(repo, ".gitignore"), `dist/\n\n${BLOCK_START}\n**/.claude/batch.md\n${BLOCK_END}\n\nlocal/\n`);
-    expect(setupProject({ cwd: repo, home: mkTmp("ps-home-") }).gitignore).toBe("written");
+    expect(setupProject({ cwd: repo, home: agreedHome() }).gitignore).toBe("written");
     const text = gitignoreOf(repo);
     expect(blocks(text)).toBe(1);
     expect(text.startsWith("dist/\n")).toBe(true);
@@ -108,7 +116,7 @@ describe("ss.project.setup — the managed block lives in .gitignore; info/exclu
     const repo = initRepo();
     fs.writeFileSync(path.join(repo, ".gitignore"), `${BLOCK_START}\n${BLOCK_END}\n`);
     fs.writeFileSync(path.join(repo, ".git", "MERGE_HEAD"), "0".repeat(40) + "\n");
-    expect(setupProject({ cwd: repo, home: mkTmp("ps-home-") }).gitignore).toBe("skipped");
+    expect(setupProject({ cwd: repo, home: agreedHome() }).gitignore).toBe("skipped");
   });
 
   // #1182: a stale block in a linked worktree is no stray diff in the tracked
@@ -120,7 +128,7 @@ describe("ss.project.setup — the managed block lives in .gitignore; info/exclu
     git(repo, "commit", "-q", "-m", "block");
     const wt = path.join(mkTmp("ps-wt-"), "w1");
     git(repo, "worktree", "add", "-q", "-b", "w1", wt);
-    expect(setupProject({ cwd: wt, home: mkTmp("ps-home-") }).gitignore).toBe("fallback");
+    expect(setupProject({ cwd: wt, home: agreedHome() }).gitignore).toBe("fallback");
     expect(git(wt, "status", "--porcelain", "--", ".gitignore")).toBe("");
     expect(gitignoreOf(wt)).not.toContain("**/.claude/batch.md");
     const exclude = fs.readFileSync(path.join(repo, ".git", "info", "exclude"), "utf8");
@@ -129,9 +137,9 @@ describe("ss.project.setup — the managed block lives in .gitignore; info/exclu
     fs.mkdirSync(path.join(wt, ".claude"), { recursive: true });
     fs.writeFileSync(path.join(wt, ".claude", "batch.md"), "x");
     expect(git(wt, "status", "--porcelain", "--untracked-files=all")).not.toContain("batch.md");
-    expect(setupProject({ cwd: wt, home: mkTmp("ps-home-") }).gitignore).toBe("current");
+    expect(setupProject({ cwd: wt, home: agreedHome() }).gitignore).toBe("current");
     // the main checkout still refreshes its own file
-    expect(setupProject({ cwd: repo, home: mkTmp("ps-home-") }).gitignore).toBe("written");
+    expect(setupProject({ cwd: repo, home: agreedHome() }).gitignore).toBe("written");
   });
 
   test("a git repo at ~/.claude (the home backup) is never touched", () => {

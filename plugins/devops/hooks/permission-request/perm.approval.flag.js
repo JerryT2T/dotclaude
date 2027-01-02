@@ -28,7 +28,7 @@ function main(hook) {
   const thread = W.threadView(hook);
   if (thread) {
     // A Claude Projects thread: the title the person sees is the thread's (rename_thread).
-    const text = W.threadWaitText(thread.current);
+    const text = thread.deaf ? null : W.threadWaitText(thread.current);
     if (!text) return null;
     if (W.isMainIdle(require('../lib/agent-card-relay').readTail(thread.transcript))) W.markWake(hook.session_id);
     return { block: text };

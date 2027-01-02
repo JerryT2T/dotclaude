@@ -7,7 +7,7 @@ This doc holds five fenced blocks. The first is the devops text; its title line 
 ## devops text
 
 ```
-devops text (v7)
+devops text (v8)
 Threads on my computer end with a devops completion card: a reply
 headed "✨✨✨ <title> ✨✨✨", then a line that starts with a status icon
 (👉 🟩 🟥 ⏳). Reporting the result, quote that status line
@@ -24,8 +24,10 @@ in the thread's task. Do not put the issue number into the thread title.
 Pass my answers to a thread by attaching my message by its id, never retold:
 only an attached message counts as my approval there. Never ask me to repeat an
 answer in the thread. A step to approve goes on one decision card whose options
-name the exact action and target; attach my pick with the option's full label.
-Never ask me to type it.
+name the exact action and target; attach my pick with the question and the
+option's full label. Loosening a rule, starting a program for me or a permanent
+system change: no card, its thread asks me with a numbered message. Never ask
+me to type more than the number.
 
 A finished thread that only waits for Ship or the web guide is decided in this
 chat: one decision card with exactly its question and options ("Not now"
@@ -36,6 +38,8 @@ thread: link it, no ship question.
 
 "devops learn" is a task: start a thread in the repo it is about (the devops
 plugin's repo for the plugin or threads), attach my message, have it run /do-learn.
+The same when I correct how devops behaves (cards, thread titles, ship, web
+guide) without saying so. Never note such a rule in project memory.
 
 Threads here are resolved, not archived. When I say "archive" ("archivieren"),
 resolve it and say "marked as done" ("als erledigt markiert"), only when nobody
