@@ -209,7 +209,9 @@ nothing: bring the panel back without a word in the chat.
 
 A payment or a login on another site takes the panel away, and a closed tab says nothing: no
 click can wake Claude when the user is done. So the sleeping guide looks by itself, at growing
-intervals: `--check 2`, then 5, 10, 20, 40, then a last `listen` without `--check` (24 h).
+intervals: `--check 2`, then 5, 10, 20, 40, then a last `listen` with
+`--no-watch` and without `--check` (24 h; without the flag it would ask for a look every 5 min, because
+it sees no panel).
 
 On `CHECK`: one `tabs_context_mcp`, and with the tab there one `javascript_tool` call that
 returns only `location.href` and whether the step's `expect` text is on the page. No screenshot

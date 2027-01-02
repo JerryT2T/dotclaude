@@ -59,6 +59,7 @@ test("a sleeping guide looks after a step that left the site", () => {
   const look = part(recovery, "### Looking after a step elsewhere", "## Resuming");
   expect(look).toMatch(/tab is gone[\s\S]*open no new tab[\s\S]*guide clear/);
   expect(look).toMatch(/No screenshot/);
+  expect(look).toMatch(/a last `listen` with\s+`--no-watch`/); // else a look every 5 min for a day
   expect(look).toMatch(/Never `W guide active` for a look/);
 });
 
