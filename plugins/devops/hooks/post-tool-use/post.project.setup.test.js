@@ -34,9 +34,13 @@ function project() {
   return dir;
 }
 
-function runHook(dir, { command, sessionId = "s1", extraEnv = {} } = {}) {
+function runHook(dir, { command, sessionId = "s1", extraEnv = {}, agreed = true } = {}) {
   const tmpDir = mkTmp("post-project-setup-tmp-");
   const home = mkTmp("post-project-setup-home-");
+  if (agreed) { // the person's yes to changes in versioned files (#1488)
+    fs.mkdirSync(path.join(home, ".claude"));
+    fs.writeFileSync(path.join(home, ".claude", "devops-config.json"), '{"autoChanges":{"gitignore":"yes"}}');
+  }
   const res = spawnSync(process.execPath, [HOOK], {
     cwd: dir,
     input: JSON.stringify({
@@ -91,6 +95,14 @@ describe("post.project.setup — e2e: git init mid-session triggers the same off
     // A repeated `git init` in the same clone (same HOME) does not offer again.
     const second = runHook(dir, { command: "git init", extraEnv: { HOME: first.home, USERPROFILE: first.home } });
     expect(second.stdout.trim()).toBe("");
+  });
+
+  test("without the person's yes the setup is offered, .gitignore stays unwritten (#1488)", () => {
+    const dir = project();
+    git(dir, "init", "-q", "-b", "main");
+    const res = runHook(dir, { command: "git init", agreed: false });
+    expect(JSON.parse(res.stdout).hookSpecificOutput.additionalContext).toContain("New repository");
+    expect(fs.existsSync(path.join(dir, ".gitignore"))).toBe(false);
   });
 
   test("`git -C <dir> init` targets the named directory, not the session cwd", () => {
