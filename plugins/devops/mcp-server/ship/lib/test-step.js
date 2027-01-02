@@ -374,6 +374,7 @@ export function directTests(files, { exists = existsSync, list = readdirSync, cw
  * @param {boolean} p.workflowPresent  .github/workflows declares job `suite`
  * @param {boolean} p.githubOrigin     origin is on github.com
  * @param {boolean} p.quotaExhausted   a CI-quota record (Actions minutes out) is active
+ * @param {boolean} [p.localFirst]     private repo: the suite runs here first, GitHub spends no minutes on it
  * @param {{files: string[], deleted: string[]}|null} p.changed diff vs base
  * @param {string} [p.cwd]
  * @param {(f: string) => boolean} [p.exists]
@@ -396,13 +397,14 @@ export function decideNarrowedScope({ testCmd, ciSuite = null, workflowPresent, 
   };
 }
 
-export function decideTestScope({ ciSuite = null, workflowPresent, githubOrigin, quotaExhausted, changed, cwd = ".", exists, list } = {}) {
+export function decideTestScope({ ciSuite = null, workflowPresent, githubOrigin, quotaExhausted, localFirst = false, changed, cwd = ".", exists, list } = {}) {
   const full = (reason) => ({ scope: "full", fullSuiteVia: "local", reason });
   if (ciSuite === false) return full("ciSuite=false — full suite runs locally");
   if (ciSuite !== true && !(workflowPresent && githubOrigin)) {
     return full(`no CI full-suite check (needs a \`${CI_SUITE_JOB}\` job in .github/workflows and a github.com origin) — full suite runs locally`);
   }
   if (quotaExhausted) return full("CI quota (GitHub Actions minutes) is exhausted — full suite runs locally");
+  if (localFirst) return full("private repo — the full suite runs on this machine first, not on paid GitHub minutes");
   if (!changed) return full("changed files vs the base branch could not be computed — full suite runs locally");
   if (changed.files.length === 0 && changed.deleted.length === 0) return full("no changes vs the base branch — full suite runs locally");
   if (changed.deleted.length > 0) return full(`deleted/renamed files (${changed.deleted[0]}${changed.deleted.length > 1 ? ", …" : ""}) — importers cannot be resolved, full suite runs locally`);

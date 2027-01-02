@@ -91,6 +91,16 @@ describe("mergePR — success path", () => {
     expect(args[args.indexOf("--match-head-commit") + 1]).toBe("c".repeat(40));
   });
 
+  test("a given commit text goes with a squash, never with a rebase", () => {
+    routeExec({ "gh pr merge": "", "gh pr view": "MERGED", "git fetch origin": "", "git rev-parse --short": "abc\n" });
+    const text = { subject: "feat: x (#42)", body: "Locally-Green=t" };
+    mergePR(42, "main", undefined, { ...noSleep, text });
+    expect(execFileSync.mock.calls[0][1]).toEqual(expect.arrayContaining(["--subject", text.subject, "--body", text.body]));
+    execFileSync.mockClear();
+    mergePR(42, "main", undefined, { ...noSleep, text, strategy: "rebase" });
+    expect(execFileSync.mock.calls[0][1]).not.toContain("--subject");
+  });
+
   test("includes --delete-branch by default", () => {
     routeExec({ "gh pr merge": "", "gh pr view": "MERGED", "git fetch origin": "", "git rev-parse --short": "abc\n" });
     mergePR(42, "main", undefined, noSleep);

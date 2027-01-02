@@ -41,6 +41,9 @@ vi.mock("../lib/test-step.js", async (importOriginal) => ({
   ...(await importOriginal()),
   sampleCpu: vi.fn(async () => ({ busyPct: 10, cores: 8 })),
   readLockHolder: vi.fn(() => null),
+  ciSuiteWorkflowPresent: vi.fn(() => false),
+  hasGithubOrigin: vi.fn(() => false),
+  changedVsBase: vi.fn(() => null),
 }));
 
 // The load governor's answers (lib/load-gate.js has its own suite): a free machine unless a test says otherwise.
@@ -53,12 +56,16 @@ vi.mock("../lib/load-gate.js", () => ({
   heldBack: vi.fn(() => null),
 }));
 
+// Private repos test here first (lib/local-ci.js has its own suite): a repo of unknown visibility unless a test says otherwise.
+vi.mock("../lib/local-ci.js", () => ({ localFirst: vi.fn(() => false), runLocalCi: vi.fn(async () => null) }));
+
 import { handler, latestCacheVersion } from "./build.js";
+import { localFirst, runLocalCi } from "../lib/local-ci.js";
 import { waitForLoad, machinePressed, holdForeground, heldBack } from "../lib/load-gate.js";
 import { execSync, spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { treeKey, findGreen, recordResult, usualDurationMs } from "../lib/test-results.js";
-import { sampleCpu, readLockHolder } from "../lib/test-step.js";
+import { sampleCpu, readLockHolder, ciSuiteWorkflowPresent, hasGithubOrigin, changedVsBase } from "../lib/test-step.js";
 
 const PLUGIN_ROOT = "/plugin-root";
 const CWD = "/consumer-repo";
@@ -836,5 +843,66 @@ describe("ship_build — a step at its limit on a pressed machine gets more time
     const res = await p;
     expect(res.success).toBe(true);
     expect(res.limitStretched).toEqual([{ step: "test", fromSec: 30, toSec: 60, reason: "cpu:97%" }]);
+  });
+});
+
+describe("ship_build — a private repo tests here first", () => {
+  const scripts = { lint: "eslint .", test: "vitest run" };
+  function setup({ privateRepo, red = false } = {}) {
+    existsSync.mockImplementation((p) => norm(p) === PLUGIN_ROOT || /package\.json$|\.test\.js$/.test(norm(p)));
+    readFileSync.mockImplementation(() => JSON.stringify({ scripts }));
+    treeKey.mockImplementation(() => ({ treeHash: "t1" }));
+    findGreen.mockImplementation(() => null);
+    ciSuiteWorkflowPresent.mockReturnValue(true);
+    hasGithubOrigin.mockReturnValue(true);
+    changedVsBase.mockReturnValue({ files: ["a.test.js"], deleted: [] });
+    localFirst.mockReturnValue(!!privateRepo);
+    runLocalCi.mockImplementation(async () => null);
+    spawn.mockImplementation((cmd) => proc(red && /run test$/.test(cmd) ? { status: 1, stdout: " FAIL  b.test.js > b\n" } : { status: 0, stdout: "ok" }));
+  }
+  const tests = () => execCommands().filter((c) => /run test$|vitest/.test(c));
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    for (const f of [ciSuiteWorkflowPresent, hasGithubOrigin, localFirst]) f.mockReturnValue(false);
+    runLocalCi.mockImplementation(async () => null);
+  });
+
+  test("private: the full suite here, recorded; public or unknown: unchanged, related tests and CI", async () => {
+    setup({ privateRepo: true });
+    expect(await handler({ cwd: CWD })).toMatchObject({ success: true, testScope: "full", fullSuiteVia: "local", testScopeReason: expect.stringMatching(/private repo/) });
+    expect(recordResult).toHaveBeenCalledTimes(1);
+    setup({ privateRepo: false });
+    expect(await handler({ cwd: CWD })).toMatchObject({ success: true, testScope: "related", fullSuiteVia: "ci" });
+  });
+
+  test("red in the cloud: the CI suite decides; red on the PC stays red", async () => {
+    setup({ privateRepo: true, red: true });
+    vi.stubEnv("CLAUDE_CODE_REMOTE", "true");
+    const cloud = await handler({ cwd: CWD });
+    expect(cloud).toMatchObject({ success: true, testScope: "related", fullSuiteVia: "ci" });
+    expect(cloud.warnings.map((w) => w.warning).join()).toMatch(/red \(1 tests\) in this cloud container/);
+    expect(tests().some((c) => /a\.test\.js/.test(c))).toBe(true);
+    vi.stubEnv("CLAUDE_CODE_REMOTE", "");
+    expect(await handler({ cwd: CWD })).toMatchObject({ success: false, failedAt: "test" });
+  });
+
+  test("the CI jobs get the commands that were green, and a red one is no red ship", async () => {
+    setup({ privateRepo: true });
+    spawn.mockImplementation((cmd) => proc({ status: /typecheck/.test(cmd) ? 1 : 0, stdout: "out" }));
+    runLocalCi.mockImplementation(async ({ exec }) => {
+      const r = await exec("npm run typecheck", CWD, { MOCK: "1" });
+      return { green: [], onGithub: [{ job: "ci.yml: check", reason: String(r.success) }] };
+    });
+    const res = await handler({ cwd: CWD });
+    expect(runLocalCi.mock.calls.at(-1)[0].done).toEqual(["npm run lint", "npm run test"]);
+    expect(spawn.mock.calls.at(-1)[1].env.MOCK).toBe("1");
+    expect(res).toMatchObject({ success: true, localCi: { onGithub: [{ reason: "false" }] } });
+    expect(res.steps.at(-1)).toMatchObject({ step: "ci", success: false, optional: true });
+  });
+
+  test("ciSuite: true is an order for CI", async () => {
+    setup({ privateRepo: true });
+    expect(await handler({ cwd: CWD, ciSuite: true })).toMatchObject({ fullSuiteVia: "ci" });
+    expect(runLocalCi).not.toHaveBeenCalled();
   });
 });

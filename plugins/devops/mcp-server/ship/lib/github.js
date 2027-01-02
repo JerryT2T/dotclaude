@@ -305,6 +305,12 @@ export function markPRReady(prNumber, { title, body } = {}, opts = {}) {
   return { ok: true };
 }
 
+/** Rewrite an open PR's body: `edit(current) => next`. Plain REST, so it works with either transport. Throws. */
+export function editPRBody(prNumber, edit, opts = {}) {
+  const body = edit(restPR(prNumber, opts)?.body || "");
+  ghApi("PATCH", `repos/{owner}/{repo}/pulls/${prNumber}`, { body }, opts);
+}
+
 /**
  * REST variant of markPRReady (#1202). The ready-for-review flip itself is a
  * GraphQL mutation on GitHub; the cloud proxy offers it as its own route
@@ -510,6 +516,9 @@ function mergePRWith(prNumber, base, opts, flags) {
   const args = ["pr", "merge", String(prNumber), `--${strategy}`, "--admin"];
   // `--admin` skips GitHub's own up-to-date rule: pin the head that was tested here.
   if (flags.headSha) args.push("--match-head-commit", flags.headSha);
+  // A rebase merge writes no commit of its own that could carry a text.
+  const text = strategy === "rebase" ? null : flags.text;
+  if (text) args.push("--subject", text.subject, "--body", text.body);
   // gh deletes whatever the branch holds by then. With the merged head known it is deleted below, pinned to it.
   const pinnedDelete = !flags.skipDeleteBranch && !!flags.headBranch && !!flags.headSha;
   if (!flags.skipDeleteBranch && !pinnedDelete) args.push("--delete-branch");
@@ -520,7 +529,7 @@ function mergePRWith(prNumber, base, opts, flags) {
     mergeCmdError = null;
     viaGh(() => gh(args, opts), () => {
       // REST merge (#1202): PUT …/merge, then the branch delete gh's --delete-branch did.
-      const r = ghApi("PUT", `repos/{owner}/{repo}/pulls/${prNumber}/merge`, { merge_method: strategy, ...(flags.headSha ? { sha: flags.headSha } : {}) }, opts);
+      const r = ghApi("PUT", `repos/{owner}/{repo}/pulls/${prNumber}/merge`, { merge_method: strategy, ...(flags.headSha ? { sha: flags.headSha } : {}), ...(text ? { commit_title: text.subject, commit_message: text.body } : {}) }, opts);
       if (r && r.merged === false) throw new Error(r.message || "merge refused");
       restMerged = true;
     });

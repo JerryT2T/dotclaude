@@ -82,6 +82,7 @@ diff skips the local test step. Result:
 testScope: "related", fullSuiteVia: "ci", relatedFiles: [...], testScopeReason
 ```
 
+A private repo never takes this path: its full suite runs here ([quality-gates.md](quality-gates.md) § Private repos).
 It falls back to the full suite (`testScope: "full"`, `fullSuiteVia: "local"`, recorded in the
 store as above) when: no CI suite, `ciSuite: false`, an explicit `testCmd`, quota exhausted, the
 diff cannot be computed or is empty, a file was deleted/renamed, the diff touches

@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.474.0] — 2027-01-02
+
+### Changed
+- Private repos test where the session runs, and GitHub leaves those test jobs out when exactly this state was green there. That saves Actions minutes; public repos still test on GitHub first. The ship adds the needed condition to the workflow file itself and says so on the card (off: `# local-first: off`).
+
 ## [0.473.0] — 2027-01-02
 
 ### Added
